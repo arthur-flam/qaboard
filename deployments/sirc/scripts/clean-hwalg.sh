@@ -2,8 +2,8 @@
 # Deletes HW_ALG's old artifacts and outputs that the database may not know about, except the milestones' commits.
 # They used to be the qaboard_clean_untracked_hwalg_* commands of the backend, with these folders hard-coded.
 # WARNING: don't run this unless you know what you are doing.
-#   sirc/scripts/clean-hwalg.sh artifacts [--use-cache]
-#   sirc/scripts/clean-hwalg.sh outputs <user> [--use-cache]
+#   sirc/scripts/clean-hwalg.sh artifacts
+#   sirc/scripts/clean-hwalg.sh outputs <user>
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 # Run from the qaboard checkout of the production host
