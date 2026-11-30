@@ -42,8 +42,9 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
   `benchmarks.py` read their metrics, by the file names the web app's viewers recognize.
 - Everything a run tells the server besides its results (files, heartbeats): `reporting.py` `RunReporter`, used by
   `qa run` and `start_run()`. Runs report at least every 2 minutes, else the server fails them (`heartbeat.py`).
-- Requests go through `http_client.py` (retries only when a call asks for them); `api.notify_qa_database` and a few
-  older callers still use `requests` directly. Refusal codes: `conventions.py` `Reason`, shared with the backend.
+- Requests go through `http_client.py` (retries only when a call asks for them); a few older callers still use
+  `requests` directly (`api.notify_qa_database` its thread's session; `qa batch` sends its runs from a few threads,
+  `api.notify_runs`). Refusal codes: `conventions.py` `Reason`, shared with the backend.
 - A run's files fetched from the server, and their cache: `run_files.py`.
 - `tests/test_active_run.py` has a fake server that answers like the real endpoints: change them together.
 - Design and decisions: `docs/design/ingest-upload-sdk.md` (what's left: §3); limits: `docs/warts.md`.
