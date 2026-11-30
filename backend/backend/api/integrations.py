@@ -13,6 +13,7 @@ from urllib.parse import urlparse, urljoin
 from flask import request, jsonify, make_response, g
 import requests
 from requests import Request, Session
+from requests.exceptions import RequestException
 from requests.utils import quote
 from requests.auth import HTTPBasicAuth
 
@@ -801,56 +802,58 @@ def jenkins_build():
   credentials = jenkins_hostname_credentials(url)
   if not credentials:
     return jsonify({"error": f"ERROR: QA-Board has no credentials for the Jenkins server {urlparse(url).hostname}, to check {url}. Admins add it in Admin → Settings → Jenkins."}), 403
-  try:
-    # TODO: add something proper to do retriess
-    # https://urllib3.readthedocs.io/en/latest/reference/urllib3.util.html#urllib3.util.Retry
-    # from requests.adapters import Retry, HTTPAdapter
-    # s = requests.Session()
-    # retries = Retry(total=5, backoff_factor=1, status_forcelist=[ 502, 503, 504 ])
-    # s.mount('http://', HTTPAdapter(max_retries=retries))
-    # s.get("http://httpstat.us/503")
-
-    # @retry(tries=3) # pip install retry...
-    def fetch():
-      # https://docs.python-requests.org/en/master/user/advanced/#timeouts
-      # not redirects: they could go anywhere, with the credentials
-      return requests.get(url, timeout=(60, 3.5*60), allow_redirects=False, **credentials)
-    # LOL Jenkins is super unstable... WIP until we add something proper...
-    import time
-    try:
-      r = fetch()
-    except:
+  def fetch(url):
+    # Jenkins is often slow or flaky: a few tries. No redirects: they could go anywhere, with the credentials
+    for attempt in range(5):
       try:
+        return requests.get(url, timeout=(60, 3.5*60), allow_redirects=False, **jenkins_hostname_credentials(url))
+      except RequestException:
+        if attempt == 4:
+          raise
         time.sleep(1)
-        r = fetch()
-      except:
-        try:
-          time.sleep(1)
-          r = fetch()
-        except:
-          try:
-            time.sleep(1)
-            r = fetch()
-          except:
-            r = fetch()
-  except Exception as e:
-    logger.warning("Could not check the Jenkins build %s: %s", url_for_logs(url), type(e).__name__)
-    return jsonify({"error": f"ERROR: checking the build status: {e}"}), 500
-  try:
-    build_data = r.json()
-    if not isinstance(build_data, dict) or 'building' not in build_data:
-      raise ValueError("not a build")
-  except Exception as e:
-    # never the body: it's whatever the URL answers, read with the server's credentials
-    logger.warning("%s: HTTP %s, not a Jenkins build: %s", url_for_logs(url), r.status_code, e)
-    return jsonify({"error": f"ERROR: malformed Jenkins response, when checking the build status: HTTP {r.status_code} ({r.headers.get('Content-Type')}) from {url}, not a Jenkins build's JSON"}), 500
+
+  def fetch_json(url):
+    """What Jenkins answers at url, and an error response if it's not a build or a queue item.
+    Never the body in errors: it's whatever the URL answers, read with the server's credentials."""
+    try:
+      r = fetch(url)
+    except RequestException as e:
+      logger.warning("Could not check the Jenkins build %s: %s", url_for_logs(url), type(e).__name__)
+      return None, (jsonify({"error": f"ERROR: checking the build status: could not reach {urlparse(url).hostname} ({type(e).__name__})"}), 500)
+    try:
+      build_data = r.json()
+    except ValueError:
+      build_data = None
+    # a build has `building`; a queue item (the URL Jenkins gives when it queues a build) has `why` or `executable`
+    if not isinstance(build_data, dict) or not ({'building', 'why', 'executable', 'cancelled'} & build_data.keys()):
+      logger.warning("%s: HTTP %s, not a Jenkins build", url_for_logs(url), r.status_code)
+      return None, (jsonify({"error": f"ERROR: malformed Jenkins response, when checking the build status: HTTP {r.status_code} ({r.headers.get('Content-Type')}) from {url}, not a Jenkins build's JSON"}), 500)
+    return build_data, None
+
+  build_data, error = fetch_json(url)
+  if error:
+    return error
+  # A queue item whose build started: we check the build
+  executable = build_data.get('executable') if 'building' not in build_data else None
+  if isinstance(executable, dict) and isinstance(executable.get('url'), str):
+    url = f"{jenkins_same_host(executable['url'], url).rstrip('/')}/api/json"
+    if not jenkins_status_url_allowed(url):
+      return jsonify({"error": f"ERROR: {url} is not on a Jenkins server QA-Board has credentials for"}), 403
+    build_data, error = fetch_json(url)
+    if error:
+      return error
   # https://javadoc.jenkins-ci.org/hudson/model/Result.html
   allow_failure = False
-  if build_data.get('blocked'):
-    status = "BLOCKED"
-  if build_data.get('stuck'):
-    status = "STUCK"
-  if build_data['building']:
+  if 'building' not in build_data: # still in Jenkins' queue
+    if build_data.get('cancelled'):
+      status = "canceled"
+    elif build_data.get('stuck'):
+      status = "STUCK"
+    elif build_data.get('blocked'):
+      status = "BLOCKED"
+    else:
+      status = "pending"
+  elif build_data['building']:
     status = "running"
   elif build_data.get('result'):
     if build_data['result'] == 'SUCCESS':

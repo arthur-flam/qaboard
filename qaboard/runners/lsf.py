@@ -163,7 +163,10 @@ class LsfRunner(BaseRunner):
 
 
   def bsub(self, script: str, name: str, log_file: Path | None = None, blocking=False, flags: str = ''):
-    """Runs bsub (via the bridge if any), with retries. `script` is sent via a heredoc."""
+    """
+    Runs bsub (via the bridge if any), with retries. `script` goes to bsub's standard input, which ssh forwards:
+    it is never part of the command line, so the bridge template's quotes can't break it.
+    """
     bsub_command = " ".join(
       [
         # When running without a TTY (usually under su/sudo)
@@ -182,13 +185,10 @@ class LsfRunner(BaseRunner):
         # -o appends to the file (-oo would overwrite)
         *self.bsub_options(),
         flags,
-        '<< "EOF"\n'
-        f"{script}",
-        "\nEOF",
       ]
     )
     if 'QA_BATCH_VERBOSE' in os.environ:
-      ui.echo(bsub_command, dim=True)
+      ui.echo(f"{bsub_command}\n{script}", dim=True)
 
     # This needs to be set at the cluster level
     # Anyway it's easier to handle live logs ourselves
@@ -207,6 +207,7 @@ class LsfRunner(BaseRunner):
       out = subprocess.run(
       bsub_command if not bridge_bsub_command else bridge_bsub_command,
       shell=True,
+      input=f"{script}\n",
       encoding="utf-8",
       capture_output=True,
       )

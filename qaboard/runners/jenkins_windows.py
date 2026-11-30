@@ -72,7 +72,7 @@ def get_error_action(job_options: dict[str, Any] | None) -> str:
 DEFAULT_POLL_TIMEOUT_SECONDS = 2 * 60 * 60  # 2 hours
 DEFAULT_POLL_INTERVAL_SECONDS = 30          # 0.5 minute
 # Statuses while a Jenkins build is not finished yet
-ACTIVE_BUILD_STATUSES = frozenset({"BLOCKED", "STUCK", "running"})
+ACTIVE_BUILD_STATUSES = frozenset({"pending", "BLOCKED", "STUCK", "running"})
 
 def build_powershell_env(context_env: dict[str, Any]) -> list[str]:
   """Render custom node env vars as `$Env:KEY = 'value'` lines (single quotes escaped by doubling).
@@ -186,6 +186,8 @@ def trigger_run(task: str) -> dict:
 
 
 def build_status(build_info):
+  """The build's status. While only the queue item's URL is known, `build_info['url']` becomes what the server
+  checked: the build's once Jenkins started it (queue items expire minutes after)."""
   import requests
   from requests.adapters import HTTPAdapter, Retry
 
@@ -228,7 +230,10 @@ def build_status(build_info):
           raise ValueError
   except Exception:
       ui.fail(f"Could not get the status of the Jenkins job (HTTP {r.status_code}): {_answer(r)}", details=str(r.headers))
-  return r.json()['status']
+  answer = r.json()
+  if 'web_url' not in build_info and answer.get('web_url'):
+    build_info['url'] = answer['web_url']
+  return answer['status']
 
 
 def _poll_jenkins_status(build_info: dict[str, Any], timeout_seconds: float | None = None, interval_seconds: float | None = None) -> str:
@@ -237,6 +242,7 @@ def _poll_jenkins_status(build_info: dict[str, Any], timeout_seconds: float | No
   timeout, interval = resolve_poll_settings(timeout_seconds, interval_seconds)
   max_tries = math.ceil(timeout / interval)
 
+  build_info = dict(build_info) # build_status follows the build once it leaves Jenkins' queue
   status = build_status(build_info)
   tries = 0
   while status in ACTIVE_BUILD_STATUSES and tries < max_tries:
