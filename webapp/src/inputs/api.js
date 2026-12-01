@@ -152,7 +152,7 @@ export const inputsQuery = (project, filters) => {
   });
 };
 
-// The metadata of what the filters match: {metadata: [facets], total} (and one input, not used), the slowest to count.
+// The metadata of what the filters match: {metadata: [facets], total} (`inputs` is empty), the slowest to count.
 // The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
 // while it loads.
 export const facetsQuery = (project, filters) => {

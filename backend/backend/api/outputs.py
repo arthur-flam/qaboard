@@ -28,7 +28,7 @@ from ..metrics_definitions import save_metrics_definitions
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
 from ..attempts import record_attempt
-from ..input_catalog import record_run_in_savepoint
+from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..audit import audit, capped, diff
 from .auth import login_required, is_authorized_user, ingest_access, forbidden_project, require_project_access
@@ -701,7 +701,9 @@ def new_output_webhook():
     database=data['database'],
     autocommit=True,
   )
-  if data.get('input_metadata'):
+  # Runs send their input's metadata every time: written only when it changes (else a write, and a dead row, per run)
+  input_metadata_changed = bool(data.get('input_metadata')) and (test_input.data or {}).get('metadata') != data['input_metadata']
+  if input_metadata_changed:
     test_input.data['metadata'] = data['input_metadata']
     flag_modified(test_input, "data")
 
@@ -825,6 +827,9 @@ def new_output_webhook():
   if is_new_output:
     record_run_in_savepoint(db_session, test_input.id, ci_commit.project_id, new_output=True)
   db_session.commit()
+  if input_metadata_changed:
+    # the Inputs page's cached facets (input_catalog.facets_version). Other projects with the input: FACETS_TTL late.
+    input_metadata_changed_in(ci_commit.project_id)
   if not output.is_pending:
     # maybe the batch's last run: users may want to know
     on_run_ended(db_session, output.data.get('root_command_id'))
