@@ -640,12 +640,11 @@ def fake_lsf(bqueues='QUEUE_NAME PRIO STATUS\nnormal 30 Open:Active\n', bqueues_
   `stat` is the jobs' status for bjobs -o stat, `bwait` bwait's exit code, or an exception it raises.
   """
   commands = []
-  def run(command, shell=True, **kwargs):
+  def run(command, shell=True, input=None, **kwargs):
     commands.append(command)
     if 'bsub' in command:
       if run_jobs:
-        script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
-        REAL_RUN(['bash', '-c', script], check=True)
+        REAL_RUN(['bash', '-c', input], check=True)
       return subprocess.CompletedProcess(command, 0, stdout='Job <1> is submitted', stderr='')
     if 'bqueues' in command:
       return subprocess.CompletedProcess(command, bqueues_code, stdout=bqueues if bqueues_code == 0 else 'nope: No such queue', stderr='')

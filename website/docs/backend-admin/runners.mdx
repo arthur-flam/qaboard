@@ -96,8 +96,8 @@ What the server does with the bridge:
 - **Stop**: `bkill` on the batch's jobs, including the workers of Dask batches.
 
 :::caution[Test the template by hand]
-The commands QA-Board puts in `{bsub_command}` have quotes and here-documents: check that they reach the bridge
-host unchanged, e.g. by running the template with `bjobs -w` in place of `{bsub_command}` from the backend's
+The commands QA-Board puts in `{bsub_command}` have quotes, and `bsub` reads the job's script on its standard
+input: check that they reach the bridge host unchanged, e.g. by running the template with `bjobs -w` in place of `{bsub_command}` from the backend's
 container.
 :::
 

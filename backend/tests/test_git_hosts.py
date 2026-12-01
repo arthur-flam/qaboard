@@ -595,6 +595,43 @@ def test_jenkins_build_urls_use_the_configured_host(integrations, dummy_app, mon
   requests.get.assert_not_called()
 
 
+def test_jenkins_build_status_while_queued(integrations, dummy_app, monkeypatch):
+  # Builds that stay in Jenkins' queue are checked with the queue item's URL: it has no `building`
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t"}})
+  monkeypatch.setattr(integrations.time, "sleep", lambda s: None)
+  requests = MagicMock()
+  monkeypatch.setattr(integrations, "requests", requests)
+  queued = {"url": "http://jenkins/queue/item/7/api/json"}
+  def status_of(queue_item):
+    requests.get.side_effect = None
+    requests.get.return_value = response(json_data=queue_item)
+    data, status = call(integrations, dummy_app, "jenkins_build", queued)
+    assert status == 200, data.get_json()
+    return data.get_json()["status"]
+  assert status_of({"why": "Waiting for next available executor", "blocked": False, "stuck": False}) == "pending"
+  assert status_of({"why": "Waiting", "blocked": True}) == "BLOCKED"
+  assert status_of({"why": "Waiting", "stuck": True}) == "STUCK"
+  assert status_of({"cancelled": True, "executable": None}) == "canceled"
+
+  # Once started, the queue item gives the build, which we check
+  requests.get.side_effect = [
+    response(json_data={"executable": {"url": "http://jenkins.example.com/job/x/12/"}}),
+    response(json_data={"building": True}),
+  ]
+  data, status = call(integrations, dummy_app, "jenkins_build", queued)
+  assert (status, data.get_json()["status"]) == (200, "running")
+  assert requests.get.call_args.args[0] == "http://jenkins/job/x/12/api/json"
+  assert data.get_json()["web_url"] == "http://jenkins/job/x/12/api/json"
+
+  # Network errors are retried, then reported without the URL's details
+  import requests as real_requests
+  requests.get.reset_mock()
+  requests.get.side_effect = real_requests.ConnectionError("http://jenkins/queue/item/7/api/json?token=secret")
+  data, status = call(integrations, dummy_app, "jenkins_build", queued)
+  assert status == 500 and "secret" not in data.get_json()["error"]
+  assert requests.get.call_count == 5
+
+
 def test_jenkins_build_token(integrations, dummy_app, monkeypatch):
   monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t", "crumb": "c"}})
   trigger = response(status_code=201)

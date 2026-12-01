@@ -38,9 +38,11 @@ class FakeBsub:
   """Records the commands sent to bsub."""
   def __init__(self):
     self.commands = []
+    self.scripts = []  # what bsub reads on its standard input
 
   def __call__(self, command, **kwargs):
     self.commands.append(command)
+    self.scripts.append(kwargs.get('input'))
     return subprocess.CompletedProcess(command, 0, stdout='Job <1> is submitted', stderr='')
 
   def names(self):
@@ -89,6 +91,23 @@ class TestLsfOptions(unittest.TestCase):
         LsfRunner(job.run_context).start(blocking=False)
     run.assert_not_called()
 
+  @unittest.skipIf(os.name == 'nt', "shell scripts")
+  def test_bridge_sends_the_script_on_stdin(self):
+    # Templates often put {bsub_command} in single quotes, re-parsed on the bridge host: the script isn't in it
+    from qaboard.runners.lsf import LsfRunner
+    tmp_dir = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp_dir.cleanup)
+    tmp = Path(tmp_dir.name)
+    fake_bsub = tmp / 'bsub'
+    fake_bsub.write_text(f'#!/bin/sh\ncat > "{tmp}/stdin"\necho "Job <42> is submitted"\n')
+    fake_bsub.chmod(0o755)
+    script = """echo "it's" 'a "quoted" script'"""
+    with mock.patch.dict(os.environ, {'PATH': f"{tmp}{os.pathsep}{os.environ['PATH']}"}):
+      job = LsfRunner.submit_detached(script, 'name', tmp / 'log.txt', {'bridge': "sh -c '{bsub_command}'"})
+    self.assertEqual(job, {"lsf_job_id": "42"})
+    stdin = (tmp / 'stdin').read_text()
+    self.assertTrue(stdin.endswith(f"{script}\n"), stdin)
+
 
 class TestLsfConcurrency(unittest.TestCase):
   def start(self, nb_jobs, **job_options):
@@ -134,7 +153,7 @@ class TestLsfConcurrency(unittest.TestCase):
     links_dir = self.output_root.resolve() / 'lsf' / name.split('[')[0]
     self.assertIn(f'-o "{links_dir}/%I/log.lsf.txt"', command)
     # Each array element runs its own command, and logs in its own output directory
-    script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+    script = bsub.scripts[0]
     for index in range(5):
       out = subprocess.run(['sh', '-c', script], env={**os.environ, 'LSB_JOBINDEX': str(index + 1)})
       self.assertEqual(out.returncode, 0)
@@ -157,7 +176,7 @@ class TestLsfConcurrency(unittest.TestCase):
     command = bsub.commands[0]
     output_dir = (self.output_root / 'output0').resolve()
     self.assertIn(f'-o "{output_dir}/log.lsf.txt"', command)
-    script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+    script = bsub.scripts[0]
     out = subprocess.run(['sh', '-c', script], stdout=subprocess.PIPE, encoding='utf-8')
     self.assertEqual(out.returncode, 0)
     self.assertEqual(out.stdout, '')
@@ -178,7 +197,7 @@ class TestLsfConcurrency(unittest.TestCase):
     bsub = FakeBsub()
     with mock.patch('qaboard.runners.lsf.subprocess.run', bsub), has_bsub():
       LsfRunner.start_jobs(jobs, jobs[0].run_context.job_options, blocking=False)
-    script = bsub.commands[0].split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+    script = bsub.scripts[0]
     out = subprocess.run(['bash', '-c', script], env={**os.environ, 'LSB_JOBINDEX': '1'})
     self.assertEqual(out.returncode, 0)
     self.assertEqual(sorted(p.name for p in output_dir.iterdir()), ['log.lsf.txt'])
@@ -659,6 +678,24 @@ class TestJenkinsPolling(unittest.TestCase):
   def test_defaults(self):
     self.assertEqual(self.resolve(), (2 * 60 * 60, 30))
 
+  def test_queued_build_is_followed(self):
+    # Started with only the queue item's URL: we wait while it's pending, then check the build the server found
+    from qaboard.runners.jenkins_windows import poll_jenkins_status
+    answers = iter([
+      {"status": "pending", "web_url": "http://jenkins/queue/item/7/api/json"},
+      {"status": "running", "web_url": "http://jenkins/job/x/12/api/json"},
+      {"status": "success", "web_url": "http://jenkins/job/x/12/api/json"},
+    ])
+    sent = []
+    def post(url, json, **kwargs):
+      sent.append(dict(json))
+      return mock.MagicMock(status_code=200, json=mock.MagicMock(return_value=next(answers)))
+    build_info = {'url': 'http://jenkins/queue/item/7/'}
+    with mock.patch('requests.Session.post', side_effect=post), mock.patch('qaboard.runners.jenkins_windows.time.sleep'), mock.patch('qaboard.runners.jenkins_windows.ui'):
+      self.assertTrue(poll_jenkins_status(build_info, interval_seconds=1))
+    self.assertEqual([s['url'] for s in sent], ['http://jenkins/queue/item/7/', 'http://jenkins/queue/item/7/api/json', 'http://jenkins/job/x/12/api/json'])
+    self.assertEqual(build_info, {'url': 'http://jenkins/queue/item/7/'})
+
   def test_env_overrides_defaults(self):
     with mock.patch.dict(os.environ, {'QA_JENKINS_TIMEOUT': '600', 'QA_JENKINS_STATUS_INTERVAL': '10'}):
       self.assertEqual(self.resolve(), (600, 10))
@@ -963,7 +1000,7 @@ class TestDaskRunner(unittest.TestCase):
     with LocalCluster(n_workers=1, threads_per_worker=2, processes=True, dashboard_address=None) as cluster:
       data['job_options']['scheduler_address'] = cluster.scheduler_address
       tasks_path.write_text(json.dumps(data))
-      script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+      script = bsub.scripts[0]
       out = subprocess.run(['bash', '-c', script], timeout=120)
     self.assertEqual(out.returncode, 0, (logs_dir / 'driver.log').read_text())
     self.assertIn('3 runs done, 0 failed', (logs_dir / 'driver.log').read_text())
@@ -989,7 +1026,7 @@ class TestDaskRunner(unittest.TestCase):
       self.assertEqual(bsub.names(), ['abcdefgh_dask_driver'])
       logs_dir = batch_dir / 'dask' / 'abcdefgh'
       self.assertEqual(json.loads((logs_dir / 'tasks.json').read_text())['job_options']['scheduler_address'], cluster.scheduler_address)
-      script = bsub.commands[0].split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+      script = bsub.scripts[0]
       out = subprocess.run(['bash', '-c', script], timeout=120)
     self.assertEqual(out.returncode, 0, (logs_dir / 'driver.log').read_text())
     self.assertIn('5 runs done, 0 failed', (logs_dir / 'driver.log').read_text())
