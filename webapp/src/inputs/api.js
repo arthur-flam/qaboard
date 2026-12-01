@@ -2,7 +2,7 @@
 // - The Inputs tab lists every input the project's runs (and its subprojects') used: /<project>/inputs
 // - Collections are named, versioned lists of inputs of a project: /<project>/collections/<id>
 // The API is backend/backend/api/inputs.py and collections.py, documented in backend/backend/openapi.yaml.
-import { queryOptions, infiniteQueryOptions } from "@tanstack/react-query";
+import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 import { path_segment, stringify_query } from "../selection";
@@ -17,8 +17,25 @@ import { path_segment, stringify_query } from "../selection";
 export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, sort: 'last_run' };
 export const inputs_sorts = [
   { value: 'last_run', label: 'Last used', title: 'The inputs runs used most recently first' },
-  { value: 'path', label: 'Path', title: 'In alphabetical order of their path' },
+  { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
+  { value: 'runs', label: 'Most runs', title: 'The inputs with the most runs first' },
+  { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
+  { value: 'path_desc', label: 'Path, Z to A', title: 'In reverse alphabetical order of their full path' },
+  { value: 'name', label: 'File name', title: 'In alphabetical order of their file name, whatever their folder' },
 ];
+// ...and by a key of their metadata: "meta:iso" (lowest first), "meta_desc:iso" (highest first). Numbers, also written
+// as text, in their order; the inputs without the key last.
+export const meta_sort = (key, descending = false) => `${descending ? 'meta_desc' : 'meta'}:${key}`;
+// "meta_desc:iso" => {key: "iso", descending: true}, null for the other sorts
+export const parse_meta_sort = sort => {
+  const match = /^(meta|meta_desc):(.+)$/s.exec(sort ?? '');
+  return match ? { key: match[2], descending: match[1] === 'meta_desc' } : null;
+};
+export const sort_label = sort => {
+  const meta = parse_meta_sort(sort);
+  return meta ? `${meta.key}, ${meta.descending ? 'highest' : 'lowest'} first` : inputs_sorts.find(s => s.value === sort)?.label ?? sort;
+};
+const is_sort = sort => inputs_sorts.some(s => s.value === sort) || !!parse_meta_sort(sort);
 
 const text = value => typeof value === 'string' ? value : '';
 const finite = value => typeof value === 'number' && Number.isFinite(value);
@@ -73,7 +90,7 @@ export const inputs_filters_from_query = query => ({
   database: text(query.database),
   meta: parse_meta(query.meta),
   live: query.live !== '0' && query.live !== 'false',
-  sort: inputs_sorts.some(s => s.value === query.sort) ? query.sort : inputs_defaults.sort,
+  sort: is_sort(query.sort) ? query.sort : inputs_defaults.sort,
 });
 
 // Pages of inputs: the grid loads them as users scroll
@@ -109,8 +126,38 @@ export const inputsQuery = (project, filters) => {
     getNextPageParam: inputs_next_offset,
     enabled: !!project,
     staleTime: 60 * 1000,
+    // other filters: the list shown stays until the next one is there, so the page doesn't jump (isPlaceholderData)
+    placeholderData: keepPreviousData,
   });
 };
+
+// The folders in `folder` ('' for all the inputs' folders) that have inputs matching the other filters:
+// {root, location, folders: [{folder, name, count}], here, total}, for the tree of folders, which asks for each folder
+// users open. `location`: the deepest folder all of them are in (chains of single folders are skipped).
+export const foldersQuery = (project, filters, folder) => {
+  const params = { ...inputs_params(project, { ...filters, folder }), sort: undefined, facets: 'folders', limit: 1 };
+  return queryOptions({
+    queryKey: ['inputs', project, 'folders', { ...params, project: undefined }],
+    queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
+    enabled: !!project,
+    staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
+  });
+};
+// The rows under a folder of the tree: its subfolders, named from it ("night", or "2024/night" when single folders
+// were skipped); when its inputs are all in one deeper folder, that one. [{folder, name, count}]
+export const folder_children = (folder, data) => {
+  if (!data) return [];
+  const from = normalize_folder(folder);
+  const relative = path => from && path.startsWith(`${from}/`) ? path.slice(from.length + 1) : path;
+  const location = normalize_folder(data.location);
+  // only folders in it: a row is never its own child, whatever the server answers
+  const inside = (data.folders ?? []).filter(f => !from || (f.folder !== from && f.folder.startsWith(`${from}/`)));
+  if (inside.length > 0) return inside.map(f => ({ folder: f.folder, name: from ? relative(f.folder) : location ? f.name : f.folder, count: f.count }));
+  return location && location !== from && location.startsWith(`${from}/`) ? [{ folder: location, name: relative(location), count: data.total ?? 0 }] : [];
+};
+// Whether `folder` is `ancestor` or in it
+export const in_folder = (folder, ancestor) => !!folder && (folder === ancestor || folder.startsWith(`${ancestor}/`));
 
 // A metadata key's values that contain `search`, counted with the page's filters but the key's own:
 // {key, count, distinct, type, values: [{value, count}]}, for a facet with more values than the 20 it lists
@@ -202,25 +249,6 @@ export const normalize_folder = folder => {
   const raw = String(folder ?? '').trim();
   const parts = raw.split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
   return /^[\\/]/.test(raw) && parts ? `/${parts}` : parts;
-};
-
-// The breadcrumb from `root`, where every input is, to `location`, the folder shown:
-//   ("/mnt/data/x", "/mnt/data/x/night/cam0") => [{name: "/mnt/data/x", folder: ""}, {name: "night", folder: "/mnt/data/x/night"}, {name: "cam0", ...}]
-// The root is one crumb, its full path: it's what tells where the inputs are. A location outside the root (a relative
-// folder of an older link) is a crumb after it.
-export const folder_breadcrumb = (root, location) => {
-  root = normalize_folder(root);
-  location = normalize_folder(location);
-  const absolute = location.startsWith('/') || root.startsWith('/');
-  const crumbs = [{ name: root || (absolute ? '/' : 'All folders'), folder: '' }];
-  if (!location || location === root) return crumbs;
-  if (root && !location.startsWith(`${root}/`)) return [...crumbs, { name: location, folder: location }];
-  const parts = location.slice(root.length).split('/').filter(Boolean);
-  const start = root || (absolute ? '' : null);
-  return [...crumbs, ...parts.map((name, i) => {
-    const below = parts.slice(0, i + 1).join('/');
-    return { name, folder: start === null ? below : `${start}/${below}` };
-  })];
 };
 
 // Where an input is from the folder shown: ("/data/x/night/cam0/1.png", "/data/x") => "night/cam0"

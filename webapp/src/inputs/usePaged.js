@@ -32,6 +32,8 @@ export const usePagedInputs = options => {
     loadMore,
     first,
     isPending: query.isPending,
+    // the list of the previous filters, while the next one loads
+    isPlaceholderData: query.isPlaceholderData,
     isFetching: query.isFetching,
     isFetchingNextPage: query.isFetchingNextPage,
     hasNextPage: query.hasNextPage,

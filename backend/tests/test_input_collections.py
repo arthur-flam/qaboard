@@ -151,8 +151,12 @@ class TestSearchesAndPages:
 
   def test_sort_and_flags(self):
     assert clean_sort(None) == 'last_run' and clean_sort('path') == 'path'
-    with pytest.raises(CollectionError):
-      clean_sort('id; DROP TABLE')
+    assert [clean_sort(s) for s in ('first_run', 'runs', 'path_desc', 'name')] == ['first_run', 'runs', 'path_desc', 'name']
+    # by a metadata key, whatever its name: it's a parameter of the query
+    assert clean_sort('meta:iso') == 'meta:iso' and clean_sort("meta_desc:a:b' --") == "meta_desc:a:b' --"
+    for wrong in ('id; DROP TABLE', 'meta:', 'meta', 'meta:' + 'k' * 201, 'other:iso', ['path']):
+      with pytest.raises(CollectionError):
+        clean_sort(wrong)
     assert flag(None, True) and not flag('0', True) and flag('1', False) and flag('true', False) and not flag('no', True)
 
   def test_thumbnail_sizes(self):

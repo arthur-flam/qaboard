@@ -267,8 +267,31 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
 INPUT_COLUMNS = "ti.id, ti.database, ti.path, ti.data, s.first_run_at, s.last_run_at, s.runs"
 ORDERS = {
   'last_run': "s.last_run_at DESC, ti.id DESC",
+  'first_run': "s.first_run_at DESC, ti.id DESC",
+  'runs': "s.runs DESC, s.last_run_at DESC, ti.id DESC",
   'path': f"{full_path_sql()}, ti.id",
+  'path_desc': f"{full_path_sql()} DESC, ti.id DESC",
+  # the file's name, whatever its folder
+  'name': f"regexp_replace(ti.path, '^.*/', ''), {full_path_sql()}, ti.id",
 }
+# `meta:<key>` and `meta_desc:<key>`: by a key of the metadata
+META_SORTS = {'meta': 'ASC', 'meta_desc': 'DESC'}
+
+
+def order_sql(sort: str) -> tuple:
+  """
+  (ORDER BY's SQL, its parameters) for a sort input_collections.clean_sort accepted. By a metadata key
+  (`meta:iso`, `meta_desc:iso`): numbers, and text that reads as one, in their order, then the other values as text;
+  the inputs without the key last, whatever the direction.
+  """
+  kind, _, key = sort.partition(':')
+  if kind in META_SORTS and key:
+    direction = META_SORTS[kind]
+    value = f"({metadata_sql()} -> :sort_key)"
+    text = f"({metadata_sql()} ->> :sort_key)"
+    return (f"{numeric_sql(value, text)} {direction} NULLS LAST, {text} {direction} NULLS LAST, {full_path_sql()}, ti.id",
+            {"sort_key": key})
+  return ORDERS[sort], {}
 # facets: at most that many values
 MAX_DATABASES = 200
 MAX_FOLDERS = 1000
@@ -283,7 +306,7 @@ METADATA_LOG_RATIO = 10
 
 
 def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'last_run', limit: int = 100, offset: int = 0,
-                with_facets: Optional[bool] = None) -> dict:
+                with_facets: Optional[bool] = None, with_metadata: bool = True) -> dict:
   """
   {inputs, total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata}:
   a page of the inputs of the projects, and what to narrow them with.
@@ -293,8 +316,10 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   - `databases`: those of the matches in the folder. `metadata`: [{key, count, distinct, values: [{value, count}]}],
     the inputs' data.metadata, most common values first; a key's facet ignores its own filter, so users can add values.
   The facets cost more than a page (they read every input in scope): by default they are counted for the first page
-  only (`with_facets` None: offset == 0), and are None on the next ones.
+  only (`with_facets` None: offset == 0), and are None on the next ones. Without `with_metadata`, `databases` and
+  `metadata` are None: the folders only, for a tree of folders that asks for each folder it opens.
   """
+  order, order_params = order_sql(sort)
   params = {**projects_params(projects), **filters.params(), "limit": limit, "offset": offset}
   scope = scope_sql(projects)
   page = rows_of(f"""
@@ -302,15 +327,15 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
     SELECT {INPUT_COLUMNS}
     FROM s JOIN test_inputs ti ON ti.id = s.test_input_id
     {where(filters.search() + filters.narrow())}
-    ORDER BY {ORDERS[sort]}
+    ORDER BY {order}
     LIMIT :limit OFFSET :offset
-  """, params)
+  """, {**params, **order_params})
   if with_facets is None:
     with_facets = offset == 0
   if not with_facets:
     return {"inputs": page, "total": None, "databases": None, "folders": None, "root": None, "location": None,
             "here": None, "metadata": None}
-  return {"inputs": page, **facets_of(scope, params, filters)}
+  return {"inputs": page, **facets_of(scope, params, filters, with_metadata)}
 
 
 def matches_sql(scope: str, filters: InputFilters) -> str:
@@ -326,22 +351,25 @@ def matches_sql(scope: str, filters: InputFilters) -> str:
   """
 
 
-def facets_of(scope: str, params: dict, filters: InputFilters) -> dict:
+def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True) -> dict:
   # The search and live filters once, then the counts
   matches = matches_sql(scope, filters)
   # bytewise: the common prefix of the smallest and largest paths is that of every path (not with a language's collation)
-  facets = one_of(f"""{matches}
-    SELECT
-      (SELECT count(*) FROM m {where(filters.narrow('m'))}) AS total,
-      (SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m
-       {where(filters.in_database('m') + filters.in_metadata('m'))}) AS root,
-      (SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m {where(filters.narrow('m'))}) AS location,
-      (SELECT coalesce(json_agg(d), '[]') FROM (
-        SELECT m.database, count(*) AS count FROM m {where(filters.in_folder('m') + filters.in_metadata('m'))}
-        GROUP BY m.database ORDER BY count(*) DESC, m.database LIMIT {MAX_DATABASES}
-      ) d) AS databases,
-      (SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters)}) r) AS metadata
-  """, params) or {}
+  columns = [
+    f"(SELECT count(*) FROM m {where(filters.narrow('m'))}) AS total",
+    f"""(SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m
+         {where(filters.in_database('m') + filters.in_metadata('m'))}) AS root""",
+    f"""(SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m {where(filters.narrow('m'))}) AS location""",
+  ]
+  if with_metadata:
+    columns += [
+      f"""(SELECT coalesce(json_agg(d), '[]') FROM (
+            SELECT m.database, count(*) AS count FROM m {where(filters.in_folder('m') + filters.in_metadata('m'))}
+            GROUP BY m.database ORDER BY count(*) DESC, m.database LIMIT {MAX_DATABASES}
+          ) d) AS databases""",
+      f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters)}) r) AS metadata",
+    ]
+  facets = one_of(f"{matches} SELECT {', '.join(columns)}", params) or {}
   root = common_folder(*(facets.get('root') or [None, None]))
   location = common_folder(*(facets.get('location') or [None, None]))
   # never above the folder users picked (a relative one has no full path: the location says where it is)
@@ -370,8 +398,8 @@ def facets_of(scope: str, params: dict, filters: InputFilters) -> dict:
     "location": location,
     "here": int(folders.get('here') or 0),
     "folders": [{"folder": folder_of(f), "name": f['name'], "count": int(f['count'])} for f in folders.get('folders') or []],
-    "databases": [{"database": d['database'], "count": int(d['count'])} for d in facets.get('databases') or []],
-    "metadata": metadata_facets(matches, params, filters, facets.get('metadata') or []),
+    "databases": [{"database": d['database'], "count": int(d['count'])} for d in facets.get('databases') or []] if with_metadata else None,
+    "metadata": metadata_facets(matches, params, filters, facets.get('metadata') or []) if with_metadata else None,
   }
 
 
@@ -551,13 +579,14 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   {ids, total, too_many}: the ids of every input that matches the filters, in the order of the list, for "Select all
   matching". At most `cap` ids: when more match, `too_many` is true, `ids` empty and `total` None (not counted).
   """
-  params = {**projects_params(projects), **filters.params(), "limit": cap + 1}
+  order, order_params = order_sql(sort)
+  params = {**projects_params(projects), **filters.params(), **order_params, "limit": cap + 1}
   rows = rows_of(f"""
     WITH s AS ({scope_sql(projects)})
     SELECT ti.id
     FROM s JOIN test_inputs ti ON ti.id = s.test_input_id
     {where(filters.search() + filters.narrow())}
-    ORDER BY {ORDERS[sort]}
+    ORDER BY {order}
     LIMIT :limit
   """, params)
   if len(rows) > cap:
@@ -661,6 +690,45 @@ def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) ->
     ORDER BY o.created_date DESC NULLS LAST, o.id DESC
     LIMIT :limit
   """, {"id": input_id, "projects": list(projects), "limit": limit})
+
+
+# batches listed with an input
+MAX_INPUT_BATCHES = 30
+
+
+def input_batches(input_id: int, projects: Sequence[str], limit: int = MAX_INPUT_BATCHES) -> List[dict]:
+  """
+  The batches of the projects that ran on the input, the latest first: [{batch, project, runs, last_run_at, commit
+  (of its latest run), branch}]. Batches are named in batch files: it says which of them use the input, for the
+  commits that ran. Runs that were deleted count: like `input_runs`, it reads every run of the input.
+  """
+  return rows_of("""
+    SELECT b.label AS batch, c.project_id AS project, count(*)::int AS runs, max(o.created_date) AS last_run_at,
+           (array_agg(c.hexsha ORDER BY o.created_date DESC NULLS LAST, o.id DESC))[1] AS commit,
+           (array_agg(c.branch ORDER BY o.created_date DESC NULLS LAST, o.id DESC))[1] AS branch
+    FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+    WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
+    GROUP BY b.label, c.project_id
+    ORDER BY max(o.created_date) DESC NULLS LAST, b.label
+    LIMIT :limit
+  """, {"id": input_id, "projects": list(projects), "limit": limit})
+
+
+def input_collections(input_id: int, collection_projects: Sequence[str], user_id: Optional[int] = None) -> List[dict]:
+  """
+  The collections of the projects that the user sees and that have the input, [{id, name, project, latest_version,
+  versions: how many have it, in_latest}]: those whose latest version has it first. Not the archived ones.
+  """
+  return rows_of(f"""
+    SELECT c.id, c.name, c.project_id AS project, c.latest_version, count(*)::int AS versions,
+           bool_or(v.version = c.latest_version) AS in_latest
+    FROM collection_members m
+    JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
+    WHERE m.test_input_id = :id AND c.project_id = ANY(:projects) AND c.archived_at IS NULL AND {VISIBLE}
+    GROUP BY c.id
+    ORDER BY bool_or(v.version = c.latest_version) DESC, c.name
+    LIMIT 100
+  """, {"id": input_id, "projects": list(collection_projects), "user_id": user_id})
 
 
 def inputs_outside(input_ids: Sequence[int], projects: Sequence[str]) -> List[int]:

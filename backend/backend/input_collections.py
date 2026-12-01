@@ -35,7 +35,10 @@ THUMBNAIL_SIZES = (64, 128, 256, 512, 1024)
 DEFAULT_THUMBNAIL_SIZE = 256
 
 NAME_SEGMENT = re.compile(r'^[A-Za-z0-9._ -]+$')
-SORTS = ('last_run', 'path')
+SORTS = ('last_run', 'first_run', 'runs', 'path', 'path_desc', 'name')
+# ...and by a key of the metadata: `meta:iso`, `meta_desc:iso` (input_catalog.order_sql)
+META_SORTS = ('meta', 'meta_desc')
+MAX_SORT_KEY_LENGTH = 200
 
 
 class CollectionError(ValueError):
@@ -445,8 +448,13 @@ def clean_page(limit, offset, default_limit: int = DEFAULT_LIMIT, max_limit: int
 def clean_sort(sort) -> str:
   if sort in (None, ''):
     return 'last_run'
+  if not isinstance(sort, str):
+    raise CollectionError(f"`sort` is one of {', '.join(SORTS)}, or meta:<key>, meta_desc:<key>")
+  kind, _, key = sort.partition(':')
+  if kind in META_SORTS and key and len(key) <= MAX_SORT_KEY_LENGTH and '\0' not in key:
+    return sort
   if sort not in SORTS:
-    raise CollectionError(f"`sort` is one of {', '.join(SORTS)}")
+    raise CollectionError(f"`sort` is one of {', '.join(SORTS)}, or meta:<key>, meta_desc:<key>")
   return sort
 
 
