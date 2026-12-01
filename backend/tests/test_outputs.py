@@ -655,3 +655,15 @@ def test_a_runs_input_metadata_is_written_when_it_changes(outputs_api, dummy_app
   # nothing sent: nothing changes
   notify(outputs_api, dummy_app, is_pending=False, metrics={})
   assert test_input.data == {"metadata": {"iso": 800}} and len(told) == 1
+
+
+def test_runs_say_when_their_commit_lacks_their_input(outputs_api, dummy_app):
+  """qa says it of inputs in the repository (qaboard/git.py input_git_state): null when committed, it forgets the state of before"""
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": "untracked"})
+  assert output.data["input_git"] == "untracked"
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": None})
+  assert "input_git" not in output.data
+  # only what qa says
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": "<script>"})
+  assert "input_git" not in output.data

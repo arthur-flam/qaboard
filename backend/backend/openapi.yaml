@@ -2913,6 +2913,7 @@ components:
         is_pending: {type: boolean}
         is_running: {type: boolean}
         output_dir_url: {type: [string, "null"]}
+        input_git: {type: [string, "null"], enum: [outside, ignored, untracked, modified, null], description: "The input is in the repository (a relative database) and the run's commit doesn't have it as it is: the run can't be reproduced from its commit. `null` otherwise."}
 
     UserRef:
       type: [object, "null"]

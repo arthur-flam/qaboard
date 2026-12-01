@@ -240,12 +240,15 @@ Design: `docs/design/inputs-and-collections.md`.
 - Cached facets (5 minutes) don't see runs deleted meanwhile (the live filter's counts), nor metadata changed by
   another project on a shared input. [S, behaviour]
 - Inputs whose database is relative (`database: tests/data`, relative to the project's qaboard.yaml folder in the
-  repository) are stored relative: the web app shows `tests/data/a.png` with nothing saying it's in the repository,
-  and has no thumbnail or viewer for them (the server reads absolute paths only). Their identity is (database, path)
-  across every project: two repositories' `tests/data/a.png` are one input, with one metadata. And one path at every
-  commit, whatever its content then: runs compared across commits may have run on different files, and a run is
-  reproducible only if the file was committed (not untracked, gitignored, modified, or an LFS pointer not fetched),
-  which `qa` doesn't check. [M, behaviour]
+  repository) have no thumbnail or viewer (the server reads absolute paths only); the web app says they're "in the
+  repository", and `qa run` warns when the commit doesn't have the input as it is (`git.input_git_state`, the run's
+  `data.input_git`, a tag in the viewer's runs). Left: their identity is (database, path) across every project, and
+  across commits. Two repositories' `tests/data/a.png` are one input, with one metadata (global); one path is one input
+  at every commit, whatever its content then, so runs compared across commits may have run on different files.
+  Fix: name relative inputs by their project (a `database` like `repo:<project>/tests/data`, or a project column in
+  the unique key), with a migration that splits the shared rows by the projects that ran them, and collections'
+  members with them; and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
+  content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
 - Inputs are never removed: `test_inputs` and `input_projects` rows stay when their runs are deleted, hard deletes
   too. Projects that generate inputs (a new file, a unique name per run) pile up inputs nobody can run again, hidden
   by the live filter but counted by it on every request: the facets' cost grows with the project's history, not

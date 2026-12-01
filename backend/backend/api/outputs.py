@@ -71,6 +71,10 @@ def checked_resources(resources) -> Optional[dict]:
     return None
 
 
+# qaboard/git.py INPUT_GIT_STATES: why a run's commit doesn't have its input, when the input is in the repository
+INPUT_GIT_STATES = ('outside', 'ignored', 'untracked', 'modified')
+
+
 def update_run_data(output, data: dict) -> None:
   """Saves what a run says in `data`, but what only the server sets. Ignores a `resources` that doesn't look like one"""
   kept = {k: v for k, v in data.items() if k not in SERVER_KEYS}
@@ -78,8 +82,11 @@ def update_run_data(output, data: dict) -> None:
     del kept['resources']
   # as much as the server allows of how the run's code differs from its commit (backend/local_changes.py)
   local_changes.allowed_data(kept)
+  # whether the run's commit has its input (in the repository) as it is: one of qaboard/git.py INPUT_GIT_STATES, null when it does
+  if kept.get('input_git') is not None and kept['input_git'] not in INPUT_GIT_STATES:
+    del kept['input_git']
   # a run started without a collection says so with nulls (qaboard/payloads.py RUN_DATA_FIELDS): it forgets the one of before
-  for key in ('collection', 'collection_version', 'collection_id'):
+  for key in ('collection', 'collection_version', 'collection_id', 'input_git'):
     if key in kept and kept[key] is None:
       del kept[key]
       output.data.pop(key, None)

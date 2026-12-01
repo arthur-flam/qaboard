@@ -205,6 +205,8 @@ def serialize_run(row) -> dict:
     'is_pending': bool(row.get('is_pending')),
     'is_running': bool(row.get('is_running')),
     'output_dir_url': output_dir_url,
+    # its input is in the repository, and its commit doesn't have it as it is (qaboard/git.py INPUT_GIT_STATES)
+    'input_git': row.get('input_git'),
   }
 
 
@@ -308,7 +310,7 @@ def input_path(input_id):
     return None, None, input_not_found(project_id)
   absolute = input_file(row['database'], row['path'])
   if absolute is None:
-    return None, None, (jsonify({"error": "This input isn't a file the server reads: its database isn't an absolute path.", "reason": "not_a_file"}), 404)
+    return None, None, (jsonify({"error": "This input is in the project's repository (its database is relative): the server doesn't read it.", "reason": "not_a_file"}), 404)
   # the file browser's rules: only files in the storage, that the user can read
   path, denied = readable_file(f"/s{quote(absolute)}")
   if denied:

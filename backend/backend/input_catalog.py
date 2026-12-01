@@ -851,7 +851,7 @@ def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) ->
            o.data->>'user' AS "user", coalesce(o.data->>'origin', b.origin) AS origin, o.created_date,
            coalesce(o.deleted, false) AS deleted, coalesce(o.is_failed, false) AS is_failed,
            coalesce(o.is_pending, false) AS is_pending, coalesce(o.is_running, false) AS is_running,
-           o.platform, o.configurations, o.output_dir_override
+           o.platform, o.configurations, o.output_dir_override, o.data->>'input_git' AS input_git
     FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
     WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
     ORDER BY o.created_date DESC NULLS LAST, o.id DESC
