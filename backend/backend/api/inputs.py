@@ -87,8 +87,10 @@ def list_inputs():
     limit, offset = clean_page(request.args.get('limit'), request.args.get('offset'))
     # total, databases and folders: by default on the first page only (offset=0), null on the next ones
     # facets=folders: the folders only (the web app's tree of folders, for each folder it opens)
+    # facets=metadata: all but the folders. The web app asks for the count and folders, fast, apart from the metadata
     only_folders = request.args.get('facets') == 'folders'
-    with_facets = only_folders or flag(request.args.get('facets'), offset == 0)
+    only_metadata = request.args.get('facets') == 'metadata'
+    with_facets = only_folders or only_metadata or flag(request.args.get('facets'), offset == 0)
   except CollectionError as e:
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
@@ -98,7 +100,7 @@ def list_inputs():
     found = catalog.list_input_ids(readable_scope(project_id), filters, sort, cap=MAX_INPUTS)
     return jsonify({**found, "max": MAX_INPUTS})
   found = catalog.list_inputs(readable_scope(project_id), filters, sort, limit, offset, with_facets=with_facets,
-                              with_metadata=not only_folders)
+                              with_metadata=not only_folders, with_folders=not only_metadata)
   # which batch-file filters were applied: scripts check it, servers before them ignored `only`/`exclude` (qaboard.inputs.find)
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
   return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched})

@@ -114,7 +114,7 @@ def test_inputs_of_the_subprojects_the_user_can_read(apis, dummy_app):
   assert projects == ['a', 'a/b']
   assert (filters.tokens, filters.folder, filters.live, filters.database, sort, limit, offset) == (['night'], '/n', False, None, 'path', 10, 20)
   # not the first page: no facets
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True, 'with_folders': True}
   assert data['inputs'][0]['full_path'] == '/d/n/a.png' and filters.metadata == {}
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&meta=%7B%22weather%22%3A%5B%22rain%22%5D%7D')
   assert apis.sql.list_inputs.call_args[0][1].metadata == {'weather': ['rain']}
@@ -138,18 +138,21 @@ def test_metadata_values_with_the_filters(apis, dummy_app):
 def test_inputs_facets_on_the_first_page_only(apis, dummy_app):
   apis.sql.list_inputs.return_value = {"inputs": [], "total": None, "databases": None, "folders": None}
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a')
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': True}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': True, 'with_folders': True}
   data = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&offset=200').get_json()
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True, 'with_folders': True}
   assert (data['total'], data['databases'], data['folders']) == (None, None, None)
   # asked for
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&offset=200&facets=1')
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': True}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': True, 'with_folders': True}
   # the folders only: the tree of folders
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&folder=/n&facets=folders&limit=1')
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': False}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': False, 'with_folders': True}
+  # ...and the metadata without them
+  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&facets=metadata&limit=1')
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': True, 'with_folders': False}
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&facets=0')
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True, 'with_folders': True}
 
 
 def test_ids_of_every_matching_input(apis, dummy_app):

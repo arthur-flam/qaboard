@@ -232,8 +232,11 @@ Design: `docs/design/inputs-and-collections.md`.
   again when a filter changes): fine for a few open folders, slow with dozens on 100k inputs. [S, perf]
 - `?database=` still filters (older links), but the web app no longer offers it, nor shows databases: only full
   paths and their folders. Remove the parameter and the `databases` facet once no link uses them. [S, API]
-- Facets cost ~0.4 s on the first page of 31k inputs (the matches read twice, every input's `data` json parsed for
-  the metadata): fine to ~100k inputs, then cache them per filters or keep metadata keys in their own table. [M, perf]
+- Counting is slow because every matching input's `data` json is parsed: on 60k inputs with 7 keys, a page takes
+  0.15 s, the count and folders 0.5 s, the metadata facets 1.2 s (0.35 s to read the inputs, 0.55 s to expand and
+  group their keys, the rest for the histograms), and each filtered key 0.3 s more. The web app shows the inputs,
+  then the count, then the metadata, each when it's there. Past ~100k inputs: metadata keys in their own table
+  (key, value, input), or facets cached per filters. [M, perf]
 - Metadata facets and the web app's ranges read text that looks like a number (`"800"`, `input_catalog.NUMERIC_TEXT`)
   as one, but batch files' `only: {iso: '>=800'}` (`match_sql`, like `qa batch`'s `iterators.match`) compare JSON
   numbers only: the same comparison gives two answers. Keys with a few other values (`"n/a"` among numbers) stay

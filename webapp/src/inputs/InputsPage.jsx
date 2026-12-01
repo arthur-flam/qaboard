@@ -22,7 +22,7 @@ import { is_typing } from "../components/HelpSheet";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
-  meta_sort, parse_meta_sort, sort_label,
+  meta_sort, parse_meta_sort, sort_label, facetsQuery,
   database_label, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta,
 } from "./api";
@@ -401,6 +401,7 @@ const FolderNode = ({ node, depth, project, filters, opened, setOpened }) => {
   </li>;
 };
 
+// Its first folders are those of the page's count when no folder is picked (the same request), and stay known when one is
 const Folders = ({ project, filters, setFilters }) => {
   const { data, isPending } = useQuery(foldersQuery(project, filters, ''));
   const folders = folder_children('', data);
@@ -477,11 +478,17 @@ const InputsPage = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const paged = usePagedInputs(inputsQuery(project, filters));
-  const { first, count, items, item_at, loadMore, isPending, error, refetch, isPlaceholderData } = paged;
-  const metadata = first?.metadata ?? [];
+  // Three requests, each shown when it's there: the inputs by pages (0.1 s), how many match and where (their count and
+  // folders: reads every match), and their metadata (the slowest: reads every match's JSON)
+  const counts = useQuery(foldersQuery(project, filters, filters.folder));
+  const facets = useQuery(facetsQuery(project, filters));
+  // ...of these filters (not the previous ones', shown while the next load)
+  const counted = counts.data && !counts.isPlaceholderData ? counts.data : null;
+  const paged = usePagedInputs(inputsQuery(project, filters), { total: counted?.total ?? null });
+  const { count, items, item_at, loadMore, isPending, error, refetch, isPlaceholderData } = paged;
+  const metadata = facets.data?.metadata ?? [];
   // the folder shown: the server's, deeper than the filter when it skipped single folders
-  const location = first?.location ?? filters.folder;
+  const location = counted?.location ?? filters.folder;
   const collections = useCollections(project);
 
   const [selection, setSelection] = useState(empty_selection);
@@ -494,7 +501,7 @@ const InputsPage = () => {
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
   const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live } };
-  const all_loaded = !isPending && count > 0 && items.length >= count;
+  const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
     if (!next.matching && all_loaded && next.selected.size === count && items.every(i => next.selected.has(i.id))) {
@@ -593,7 +600,7 @@ const InputsPage = () => {
     <Layout>
       <aside className="qa-inputs-aside" aria-label="Filters">
         <Folders project={project} filters={filters} setFilters={setFilters}/>
-        <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={isPending} docs_root={docs_root}/>
+        <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={facets.isPending} docs_root={docs_root}/>
       </aside>
 
       <div className="qa-inputs-main">
@@ -617,14 +624,14 @@ const InputsPage = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, flexWrap: 'wrap' }} aria-live="polite">
-          {isPending ? <span className={Classes.SKELETON}>1,000 inputs</span>
+          {!counted && !(counts.isError && !isPending) ? <span className={Classes.SKELETON}>1,000 inputs</span>
             : <span><strong style={{ fontSize: 15 }}>{count.toLocaleString()}</strong> <span className={Classes.TEXT_MUTED}>input{count === 1 ? '' : 's'}{filtered ? ' match' : ''}</span></span>}
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
           {filtered && <Button variant="minimal" size="small" icon="filter-remove" text="Clear filters" onClick={clearFilters}/>}
           {count > 0 && <Button variant="minimal" size="small" text={all_loaded ? 'Select all' : `Select the ${items.length.toLocaleString()} shown`} onClick={() => changeSelection({ selected: new Map(items.map(i => [i.id, i])), anchor: null })} title={all_loaded ? `Selects the ${count.toLocaleString()} inputs (Ctrl+A in the grid)` : `Selects the ${items.length.toLocaleString()} inputs loaded so far (Ctrl+A in the grid)`}/>}
-          {count > 0 && !all_loaded && !isPending && (too_many
+          {count > 0 && !all_loaded && !isPending && !!counted && (too_many
             ? <Tooltip content={`A collection holds at most ${max_collection_inputs.toLocaleString()} inputs: narrow the filters to select every match.`} placement="bottom">
                 <AnchorButton variant="minimal" size="small" text={`Select all ${count.toLocaleString()} matching`} disabled/>
               </Tooltip>

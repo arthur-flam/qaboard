@@ -366,6 +366,13 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   assert total({'exposure': {'min': 0, 'max': 100}}) == 6
   assert total({'lux': {'min': 1.25, 'max': 1.25}}) == 1
   assert total({'iso': {'min': 200, 'max': 800}, 'people': ['0', '1']}) == 3
+  # leaving values out keeps the inputs without the key (x.png and y.png have no "people")
+  assert total({'people': {'not': ['0']}}) == 6
+  assert total({'people': {'not': ['0', '1', '2']}}) == 2
+  assert total({'people': {'not': ['0']}, 'iso': {'min': 200, 'max': 800}}) == 3
+  # ...and the key's facet still counts every value: users bring one back
+  left_out = {f['key']: f for f in catalog.list_inputs(['range'], InputFilters(metadata={'people': {'not': ['0']}}))['metadata']}
+  assert [v['value'] for v in left_out['people']['values']] == ['0', '1', '2'] and left_out['city']['count'] == 4
   assert catalog.list_input_ids(['range'], InputFilters(metadata={'iso': {'min': 1600, 'max': None}}))['total'] == 2
   # a key with a range keeps its histogram and extent: users move the range
   found = catalog.list_inputs(['range'], InputFilters(metadata={'lux': {'min': 1, 'max': 2}}))
@@ -435,6 +442,12 @@ def test_sorts(db, inputs):
   # a key nobody has, or that looks like SQL: a parameter, every input by path
   assert names("meta:x' OR 1=1 --") == names('path')
   assert catalog.list_input_ids(['sorted'], InputFilters(), sort='meta_desc:iso')['total'] == 5
+
+
+def test_only_the_metadata(db, inputs):
+  """facets=metadata: what's slow to count, without the folders"""
+  found = catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, with_folders=False)
+  assert (found['folders'], found['here']) == (None, None) and found['total'] == 4 and found['metadata'] == []
 
 
 def test_only_the_folders(db, inputs):

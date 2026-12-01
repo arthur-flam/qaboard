@@ -272,8 +272,9 @@ def clean_range(key: str, bounds: dict) -> dict:
 
 def clean_metadata_filters(meta) -> dict:
   """
-  `meta`, JSON {key: value or [values] or {min, max}} => {key: [values as text] or {min, max}}: inputs whose
-  data.metadata[key] is one of the values, or a number in the range
+  `meta`, JSON {key: value or [values] or {min, max} or {not: [values]}} => {key: [values as text] or {min, max} or
+  {not: [values as text]}}: inputs whose data.metadata[key] is one of the values, a number in the range, or none of
+  the values (the inputs without the key too)
   """
   import json
   if meta in (None, ''):
@@ -292,6 +293,14 @@ def clean_metadata_filters(meta) -> dict:
     if isinstance(values, dict):
       if not key or len(key) > MAX_METADATA_TEXT:
         raise CollectionError(f"Metadata filters have keys of 1-{MAX_METADATA_TEXT} characters")
+      if 'not' in values:
+        excluded = values['not'] if isinstance(values['not'], list) else [values['not']]
+        if set(values) != {'not'} or len(excluded) > MAX_METADATA_VALUES:
+          raise CollectionError(f'To leave out values of `{key}`: {{"not": [values]}}, at most {MAX_METADATA_VALUES}')
+        as_text = [v if isinstance(v, str) else json.dumps(v) for v in excluded if v is not None]
+        if as_text:
+          cleaned[key] = {'not': as_text}
+        continue
       cleaned[key] = clean_range(key, values)
       continue
     values = values if isinstance(values, list) else [values]

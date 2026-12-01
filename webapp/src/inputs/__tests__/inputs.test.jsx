@@ -13,7 +13,7 @@ import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref,
+  folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds,
@@ -93,7 +93,8 @@ describe('the API', () => {
   test('inputs: the defaults stay out of the cache key, pages follow the total', async () => {
     const options = inputsQuery('p', inputs_filters_from_query({}));
     expect(options.queryKey).toEqual(['inputs', 'p', { project: undefined, q: undefined, folder: undefined, database: undefined, meta: undefined, live: 1, sort: 'last_run' }]);
-    const filtered = inputsQuery('p', inputs_filters_from_query({ q: ' night ', folder: '/data//night/', live: '0', sort: 'path', database: '/data/a', meta: '{"weather":["rain"]}' }));
+    const filtered_filters = inputs_filters_from_query({ q: ' night ', folder: '/data//night/', live: '0', sort: 'path', database: '/data/a', meta: '{"weather":["rain"]}' });
+    const filtered = inputsQuery('p', filtered_filters);
     expect(filtered.queryKey[2]).toEqual({ project: undefined, q: 'night', folder: '/data/night', database: '/data/a', meta: '{"weather":["rain"]}', live: 0, sort: 'path' });
     expect(inputs_params('p', { live: false })).toMatchObject({ project: 'p', live: 0 });
     expect(options.getNextPageParam({ inputs: [1, 2], total: 5 }, [{ inputs: [1, 2], total: 5 }])).toBe(2);
@@ -109,7 +110,9 @@ describe('the API', () => {
     const calls = stubApi({ 'GET /api/v1/inputs': { inputs: [input(1)], total: 1, databases: [], folders: [] } });
     const queryClient = new QueryClient();
     await queryClient.fetchInfiniteQuery(filtered);
-    expect(calls[0].url).toBe('/api/v1/inputs?project=p&q=night&folder=%2Fdata%2Fnight&database=%2Fdata%2Fa&meta=%7B%22weather%22%3A%5B%22rain%22%5D%7D&live=0&sort=path&limit=200&offset=0');
+    expect(calls[0].url).toBe('/api/v1/inputs?project=p&q=night&folder=%2Fdata%2Fnight&database=%2Fdata%2Fa&meta=%7B%22weather%22%3A%5B%22rain%22%5D%7D&live=0&sort=path&facets=0&limit=200&offset=0');
+    // the counts are asked for apart: the folders with the count, and the metadata
+    expect([foldersQuery('p', filtered_filters, '/data/night').queryKey[3], facetsQuery('p', filtered_filters).queryKey[3]].map(k => [k.facets, k.folder, k.sort, k.limit])).toEqual([['folders', '/data/night', undefined, 1], ['metadata', '/data/night', undefined, 1]]);
   });
 
   test('unknown sorts and folders are normalized from the URL', () => {
@@ -196,6 +199,20 @@ describe('helpers', () => {
     expect(stringify_meta({})).toBe('');
     expect(stringify_meta({ iso: ['800'] })).toBe('{"iso":["800"]}');
     expect(describe_filters({ meta: { weather: ['rain', 'snow'] }, live: false })).toEqual(['weather rain or snow']);
+    // values to leave out: {not: [values]}
+    expect(exclude_meta({}, 'weather', 'rain')).toEqual({ weather: { not: ['rain'] } });
+    expect(exclude_meta({ weather: { not: ['rain'] } }, 'weather', 'snow')).toEqual({ weather: { not: ['rain', 'snow'] } });
+    expect(exclude_meta({ weather: { not: ['rain'] } }, 'weather', 'rain')).toEqual({});
+    // keeping a value replaces those left out, and the other way
+    expect(toggle_meta({ weather: { not: ['rain'] } }, 'weather', 'snow')).toEqual({ weather: ['snow'] });
+    expect(exclude_meta({ weather: ['snow'], iso: { min: 1, max: null } }, 'weather', 'rain')).toEqual({ weather: { not: ['rain'] }, iso: { min: 1, max: null } });
+    expect(invert_meta({ weather: ['rain', 'snow'] }, 'weather')).toEqual({ weather: { not: ['rain', 'snow'] } });
+    expect(invert_meta({ weather: { not: ['rain'] } }, 'weather')).toEqual({ weather: ['rain'] });
+    expect(invert_meta({ iso: { min: 1, max: 2 } }, 'iso')).toEqual({ iso: { min: 1, max: 2 } });
+    expect(parse_meta('{"weather": {"not": ["rain", 3]}, "x": {"not": []}}')).toEqual({ weather: { not: ['rain', '3'] } });
+    expect(stringify_meta({ weather: { not: ['rain'] } })).toBe('{"weather":{"not":["rain"]}}');
+    expect([is_excluded({ not: ['a'] }), is_range({ not: ['a'] }), is_range({ min: 1, max: null }), is_excluded(['a'])]).toEqual([true, false, true, false]);
+    expect(describe_filters({ meta: { weather: { not: ['rain', 'snow'] } }, live: false })).toEqual(['weather not rain or snow']);
   });
 
   test('metadata ranges', () => {
@@ -590,6 +607,40 @@ describe('the Inputs page', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: "Copy the folder's path" }));
     expect(copyWithToast).toHaveBeenCalledWith('/data/captures/night', expect.objectContaining({ what: 'the folder' }));
+  });
+
+  test('metadata: leave values out, invert, clear', async () => {
+    const calls = stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const metadata = () => screen.findByRole('region', { name: 'Metadata' });
+    fireEvent.click(await within(await metadata()).findByRole('button', { name: 'Leave out weather rain' }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ weather: { not: ['rain'] } }));
+    await waitFor(() => expect(calls.some(c => c.url.includes('facets=0') && c.url.includes(`meta=${encodeURIComponent('{"weather":{"not":["rain"]}}')}`))).toBe(true));
+    expect(await screen.findByText('weather not rain')).toBeInTheDocument();
+    expect(await within(await metadata()).findByRole('button', { name: 'Leave out weather rain' })).toHaveAttribute('aria-pressed', 'true');
+    // all but rain => only rain
+    fireEvent.click(within(await metadata()).getByRole('button', { name: 'Invert' }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ weather: ['rain'] }));
+    expect(await within(await metadata()).findByRole('checkbox', { name: /rain/ })).toBeChecked();
+    fireEvent.click(within(await metadata()).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(query_of().meta).toBeUndefined());
+  });
+
+  test('the inputs show before they are counted', async () => {
+    let count;
+    const counted = new Promise(resolve => { count = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      // the page of inputs answers at once, the counts when the test says
+      if (!String(url).includes('facets=0') && String(url).startsWith('/api/v1/inputs?')) await counted;
+      return new Response(JSON.stringify(String(url).startsWith('/api/v1/inputs?') ? (String(url).includes('facets=0') ? { inputs, total: null, folders: null, metadata: null } : inputs_answer()) : { collections: [] }), { status: 200 });
+    }));
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    expect(await screen.findByRole('gridcell', { name: 'IMG_0001.raw' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Metadata' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Select all/ })).not.toBeInTheDocument();
+    count();
+    expect(await screen.findByRole('region', { name: 'Metadata' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Select all' })).toBeInTheDocument();
   });
 
   test('many folders: a filter, the metadata still in view', async () => {

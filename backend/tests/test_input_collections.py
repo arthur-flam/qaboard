@@ -135,6 +135,12 @@ class TestSearchesAndPages:
     # ranges of numbers, a bound can be left out
     assert clean_metadata_filters('{"iso": {"min": 200, "max": 800}, "lux": {"max": 0.5}, "weather": "rain"}') == {
       'iso': {'min': 200, 'max': 800}, 'lux': {'min': None, 'max': 0.5}, 'weather': ['rain']}
+    # values to leave out
+    assert clean_metadata_filters('{"scene": {"not": ["tunnel", 3]}, "hdr": {"not": true}, "x": {"not": []}}') == {
+      'scene': {'not': ['tunnel', '3']}, 'hdr': {'not': ['true']}}
+    for wrong in ('{"scene": {"not": ["a"], "min": 1}}', json.dumps({"scene": {"not": [str(i) for i in range(1000)]}})):
+      with pytest.raises(CollectionError):
+        clean_metadata_filters(wrong)
     for wrong in ('rain', '[1]', '{"": ["a"]}', json.dumps({f"k{i}": "v" for i in range(11)}),
                   '{"iso": {}}', '{"iso": {"min": "1"}}', '{"iso": {"min": true}}', '{"iso": {"from": 1}}',
                   '{"iso": {"min": 2, "max": 1}}', '{"iso": {"min": NaN}}', '{"": {"min": 1}}'):
