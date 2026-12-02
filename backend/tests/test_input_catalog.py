@@ -973,3 +973,38 @@ def test_input_metadata_triggers_scale(db):
   assert time.monotonic() - started < 10
   c.execute("SELECT count(*) AS n FROM input_metadata")
   assert c.fetchone()['n'] == 20000
+
+
+def test_metadata_facets_fall_back_to_sql(db, inputs, monkeypatch):
+  """A store that can't be built (a timeout), or counts that fail: the facets are counted in SQL, in the same transaction"""
+  c = db.cursor
+  for n, camera in enumerate('AAB'):
+    i = add_input(c, f'fb{n}.png')
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": camera}}), i))
+    add_run(c, 'fb', i)
+  expected = catalog.list_inputs(['fb'], InputFilters(metadata={'camera': ['A']}), with_page=False)
+  assert [v['count'] for v in expected['metadata'][0]['values']] == [2, 1]
+  if not metadata_store.ENABLED:
+    return
+  def failing(*args):
+    raise RuntimeError("no")
+  rows_sql = metadata_store.ROWS_SQL
+  metadata_store.clear()
+  monkeypatch.setattr(metadata_store, "ROWS_SQL", "SELECT 1/0 AS n")
+  assert catalog.list_inputs(['fb'], InputFilters(metadata={'camera': ['A']}), with_page=False) == expected
+  monkeypatch.setattr(metadata_store, "ROWS_SQL", rows_sql)
+  metadata_store.clear()
+  monkeypatch.setattr(metadata_store, "counted", failing)
+  assert catalog.list_inputs(['fb'], InputFilters(metadata={'camera': ['A']}), with_page=False) == expected
+
+
+def test_stores_kept_are_bounded(db, inputs, monkeypatch):
+  c = db.cursor
+  for project in ('k1', 'k2'):
+    i = add_input(c, f'{project}.png')
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"a": 1, "b": 2}}), i))
+    add_run(c, project, i)
+  monkeypatch.setattr(metadata_store, "MAX_ROWS_KEPT", 3)
+  for project in ('k1', 'k2'):
+    assert catalog.list_inputs([project], InputFilters(), with_page=False)['metadata']
+  assert list(metadata_store._stores) == ([('k2',)] if metadata_store.ENABLED else [])

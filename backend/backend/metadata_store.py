@@ -19,7 +19,9 @@ Answers are those of metadata_values_sql: the tests run both (backend/tests/test
 - facets of keys whose values are searched (`metadata_values`) are counted in SQL only.
 Scopes with more than MAX_ROWS rows are counted in SQL (memory: ~10 bytes per row, plus ~150 per distinct value).
 """
+import logging
 import math
+import os
 import pickle
 import threading
 import time
@@ -30,11 +32,15 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 
+logger = logging.getLogger(__name__)
+
+
 # rows of input_metadata (inputs x keys) above which a scope is counted in SQL
 MAX_ROWS = 1_000_000
-# scopes kept per process
-MAX_STORES = 8
-ENABLED = True
+# rows kept by a process, all scopes together (~20 bytes per row, plus ~150 per distinct value): the oldest go first
+MAX_ROWS_KEPT = 2_000_000
+# QABOARD_METADATA_STORE=0: always count in SQL
+ENABLED = os.environ.get('QABOARD_METADATA_STORE', '1') not in ('0', 'false', 'no')
 # stores are shared by the server's processes through Redis
 SHARED = True
 
@@ -272,7 +278,7 @@ def store_of(projects: Sequence[str], version: tuple) -> Optional[Store]:
       except Exception:
         redis_failed()
     if not found:
-      store = build(projects)
+      store = build_safely(projects)
       if SHARED and redis_available():
         try:
           redis_client.set(key, pickle.dumps(store, protocol=pickle.HIGHEST_PROTOCOL), ex=FACETS_TTL)
@@ -281,10 +287,26 @@ def store_of(projects: Sequence[str], version: tuple) -> Optional[Store]:
     with _locks_lock:
       _stores.pop(scope, None)
       _stores[scope] = (version, time.monotonic(), store)
-      while len(_stores) > MAX_STORES:
-        _locks.pop(next(iter(_stores)), None)
-        _stores.pop(next(iter(_stores)))
+      # the oldest first, never the one just built
+      while len(_stores) > 1 and sum(len(kept[2].row_value) for kept in _stores.values() if kept[2] is not None) > MAX_ROWS_KEPT:
+        oldest = next(iter(_stores))
+        _stores.pop(oldest)
+        _locks.pop(oldest, None)
     return store
+
+
+def build_safely(projects: Sequence[str]) -> Optional[Store]:
+  """build(), in a savepoint: when it fails (a timeout, a bug), the facets are counted in SQL, in the same transaction"""
+  from .input_catalog import execute
+  execute("SAVEPOINT metadata_store", {})
+  try:
+    store = build(projects)
+  except Exception:
+    execute("ROLLBACK TO SAVEPOINT metadata_store", {})
+    logger.exception("could not build the metadata facets' store: counted in SQL", extra={"projects": list(projects)})
+    return None
+  execute("RELEASE SAVEPOINT metadata_store", {})
+  return store
 
 
 def clear():

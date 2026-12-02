@@ -12,6 +12,7 @@ who can read what. Nothing here commits: the API does.
 """
 import copy
 import datetime
+import logging
 import math
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
@@ -19,6 +20,9 @@ from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_fai
 from .input_collections import like_escape, MAX_RUNS
 # NUMERIC_TEXT: text the facets and the web app's ranges read as a number; METADATA_TYPES: input_metadata.type
 from .metadata_sync import NUMERIC_TEXT, METADATA_TYPES, MAX_VALUE_LENGTH
+
+
+logger = logging.getLogger(__name__)
 
 
 def execute(sql: str, params: dict):
@@ -771,15 +775,15 @@ def no_jit():
 
 
 def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True,
-              version: Optional[tuple] = None) -> dict:
+              version: Optional[tuple] = None, memory: bool = True) -> dict:
   """
   The facets in one query: the matches of the search and live filters are read once (the live filter costs one lookup
   per input in scope), then counted for the total, the folders, the metadata and each filtered key. The metadata
   facets are counted in memory (backend/metadata_store.py) when the scope's store can be (`version`: facets_version,
   if known), else in SQL (metadata_values_sql).
   """
-  store = None
-  if with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS:
+  original_filters, store = filters, None
+  if memory and with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS:
     from . import metadata_store
     store = metadata_store.store_of(params['projects'], (version or facets_version(params['projects']))[:4])
   if filters.meta_keys and len(filters.meta_keys) <= MAX_STORE_FILTERS and (store is not None or not with_metadata):
@@ -838,7 +842,12 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     return f"{location}/{f['name']}" if location else f"/{f['name']}" if f['absolute'] else f['name']
   if store is not None:
     from .metadata_store import counted
-    metadata_rows, key_facets = counted(store, facets.get('metadata_matches'), len(filters.meta_keys), filters.meta_keys)
+    try:
+      metadata_rows, key_facets = counted(store, facets.get('metadata_matches'), len(filters.meta_keys), filters.meta_keys)
+    except Exception:
+      # a bug in memory: the SQL facets still answer (once more the matches, ~0.1-0.3 s)
+      logger.exception("could not count the metadata facets in memory: counted in SQL")
+      return facets_of(scope, params, original_filters, with_metadata, with_folders, version, memory=False)
   else:
     metadata_rows = facets.get('metadata') or []
     key_facets = {key: (facets.get(f'key_facet_{i}') or [None])[0] for i, key in enumerate(filters.meta_keys)} if with_metadata else {}

@@ -228,7 +228,8 @@ without their database.
        at most `FACETS_TTL`, shared by processes through Redis. SQL still says which inputs match, and which metadata
        filters each passes, in the query that counts the folders; the metadata filters are evaluated once per input in
        `m` (`m.passes`) instead of in every count. Counting: 8-20 ms. A store: ~6 MB for 20k inputs with 15 keys (~40k
-       distinct values), built in ~0.45 s (12) on a miss; scopes above `MAX_ROWS` (1M rows) are counted in SQL (1.).
+       distinct values), built in ~0.45 s (12) on a miss; scopes above `MAX_ROWS` (1M rows) are counted in SQL (1.), and so is everything when building or counting fails
+       (in a savepoint), or with `QABOARD_METADATA_STORE=0`. A process keeps 2M rows at most (~40 MB), the oldest go first.
     3. (precomputed unfiltered counts) not needed.
 
     | metadata, median ms (PG 12 / 16) | before | after (1. + 2.) | its count+folders, after |

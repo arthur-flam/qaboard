@@ -238,8 +238,8 @@ Design: `docs/design/inputs-and-collections.md`.
 - `?database=` still filters (older links), but the web app no longer offers it, nor shows databases: only full
   paths and their folders. Remove the parameter and the `databases` facet once no link uses them. [S, API]
 - The metadata facets are counted from `input_metadata` (rows kept by triggers, `backend/metadata_sync.py`) in a store
-  per scope and process (`backend/metadata_store.py`, ~6 MB for 20k inputs with 15 keys, at most 8 scopes, shared
-  through Redis). Each version of a scope's inputs and metadata, and every 5 minutes, one request builds it again
+  per scope and process (`backend/metadata_store.py`, ~6 MB for 20k inputs with 15 keys, 2M rows at most per process,
+  shared through Redis; `QABOARD_METADATA_STORE=0` counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, and every 5 minutes, one request builds it again
   (~0.45 s for 20k inputs on PostgreSQL 12): a project whose CI adds inputs every few minutes pays it often; an update
   of the arrays instead of a rebuild would fix it. Scopes above 1M rows (~65k inputs with 15 keys) are counted in SQL
   from the same rows: ~0.15-0.5 s for 20k inputs. [M, perf]
