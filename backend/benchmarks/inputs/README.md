@@ -9,6 +9,7 @@ realistic project. Measured with it: `docs/design/inputs-and-collections.md` ("C
 - `hidden_inputs.sql`: project `bench/p` with 20k inputs that have runs and `-v hidden=N` inputs whose runs were all
   deleted, for the live filter's refresh (`input_catalog.refresh_hidden`).
 - `bench.py`: times `list_inputs` as the API calls it, for a few filters (`SCENARIOS`), median of `--repeat`.
+- `answers.py`: the metadata facets' answers for many filters and scopes, as JSON: the same before and after a change.
 
 PostgreSQL 12 and 16, as `docker-compose.yml` runs them (with `services/db/qaboard.conf`):
 ```bash
