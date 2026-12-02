@@ -152,7 +152,7 @@ webapp-coverage:
   needs: [webapp-tests]
   script:
     # no tests run again: the shards' results and coverage, merged
-    - npx vitest --merge-reports --coverage --reporter=dot
+    - npx vitest --merge-reports=.vitest-reports --coverage --reporter=dot
     - |
       if [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then
         pip install -q diff-cover
