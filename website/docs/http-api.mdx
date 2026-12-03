@@ -493,12 +493,13 @@ curl -X POST -H "Authorization: Bearer $QABOARD_TOKEN" -H "Content-Type: applica
 Without a token, QA-Board only starts the jobs listed in the project's *qaboard.yaml*.
 
 ## Set up the server and projects {/* #administration */}
-What admins change in the web app's admin pages, and owners in their projects' settings, scripts and agents can do
-through the API too: settings, sign-in providers, users and groups, storage locations, data folders, buckets, quotas,
-project access, the gate, background jobs. Every one of these endpoints is in the [reference](#reference).
+What admins change in the web app's admin pages, and owners in their [projects' settings](#project-settings),
+scripts and agents can do through the API too: settings, sign-in providers, users and groups, storage locations, data
+folders, buckets, quotas, project access, the gate, milestones, background jobs. Every one of these endpoints is in
+the [reference](#reference).
 
-`qa api` calls them with your sign-in, like `gh api` for GitHub. The admin endpoints need a token with the `admin`
-scope:
+`qa api` calls them with your sign-in, like `gh api` for GitHub. Projects' settings only need you to be an owner of
+the project; the server's admin endpoints need a token with the `admin` scope:
 
 ```bash
 qa auth login --scope admin            # an admin approves it in the browser; it expires after a day
@@ -528,6 +529,26 @@ JSON
 qa api project/storage --input bucket.json -F dry_run=true   # 422 with the step that failed, else 200
 qa api project/storage --input bucket.json
 ```
+
+### A project's settings {/* #project-settings */}
+A project's owners change its settings with their usual sign-in, `qa auth login`: no admin scope. Each tab of the
+project's admin pages is a few endpoints (`qa api --describe <path>` for their fields):
+
+| Tab | Endpoints |
+|---|---|
+| **Access** | `GET project/access`, `POST project/access/visibility`, `POST project/access/grants`, `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` (approve or deny) |
+| **Quality gate** | `GET project/settings`, `POST project/settings/gate` (`null` removes it) |
+| **Storage** | `GET project/storage?scope=<project>`, `POST project/storage` (connect a bucket, `dry_run` first), `GET storage/quotas/project`, `POST storage/quotas/requests` |
+| **Audit log** | `GET project/audit` |
+| Milestones (saved references) | `GET milestones`, `POST milestones`, `POST milestones/<id>`, `DELETE milestones/<id>` |
+
+```bash
+qa api project/access/visibility -f project=kitefin/detector -f visibility=internal
+qa api project/settings/gate -f project=kitefin/detector -F 'gate={"rules": [{"metric": "loss", "max_regression": "5%"}]}'
+```
+
+The rest of a project's configuration is in its *qaboard.yaml*, in its repository: its reference branch, batches,
+metrics, runners ([project setup](/docs/project-init)).
 
 What stays out of the API, on purpose:
 - Creating credentials: access tokens, [service accounts](/docs/user-guide/project-access#service-accounts) and the

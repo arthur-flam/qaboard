@@ -1374,6 +1374,175 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
+    post:
+      tags: [Milestones]
+      operationId: createMilestone
+      summary: Save a milestone
+      description: >-
+        A named reference: a commit's batch, optionally filtered, that people pick as the reference to compare with.
+        Needs the `milestones.write` permission on the project (developers and owners) and the `act` scope; reading
+        the results' project if `commit_project` is another. Recorded in the audit log (`milestone.create`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, commit]
+              properties:
+                project: {type: string, example: kitefin/detector}
+                label: {type: string, maxLength: 200, example: "v2.3 release"}
+                group: {type: string, maxLength: 200, description: "Groups milestones in the reference picker, e.g. `releases/2026`."}
+                notes: {type: string, maxLength: 20000}
+                shared: {type: boolean, description: "Shown to everyone who sees the project; else only to you."}
+                commit: {type: string, description: "The commit's id (a sha, or a branch or tag name).", example: 7622c337}
+                batch: {type: string, default: default}
+                filter: {type: string, maxLength: 2000, description: "The runs' filter, as in the web app's filter box."}
+                commit_project: {type: [string, "null"], description: "The commit's project, when the results are another project's."}
+                branch: {type: string, description: "Shown with the milestone."}
+                committer_name: {type: string}
+                message: {type: string}
+      responses:
+        "201":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "No such project."}
+
+  /milestones/{milestone_id}:
+    parameters:
+      - {name: milestone_id, in: path, required: true, schema: {type: integer}}
+    get:
+      tags: [Milestones]
+      operationId: getMilestone
+      summary: Get a milestone
+      description: Anyone who can see its project can see it.
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      tags: [Milestones]
+      operationId: updateMilestone
+      summary: Change a milestone
+      description: >-
+        Only what the body has changes, e.g. point a "best so far" milestone to a better batch. Its owner can change it;
+        a shared milestone without an owner, whoever can save milestones in the project (they become its owner).
+        `refresh_runs: true` looks at its runs again. Recorded in the audit log (`milestone.update`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: {type: string, maxLength: 200, example: "v2.3 release"}
+                group: {type: string, maxLength: 200, description: "Groups milestones in the reference picker, e.g. `releases/2026`."}
+                notes: {type: string, maxLength: 20000}
+                shared: {type: boolean, description: "Shown to everyone who sees the project; else only to you."}
+                commit: {type: string, description: "The commit's id (a sha, or a branch or tag name).", example: 7622c337}
+                batch: {type: string, default: default}
+                filter: {type: string, maxLength: 2000, description: "The runs' filter, as in the web app's filter box."}
+                commit_project: {type: [string, "null"], description: "The commit's project, when the results are another project's."}
+                branch: {type: string, description: "Shown with the milestone."}
+                committer_name: {type: string}
+                message: {type: string}
+                refresh_runs: {type: boolean}
+      responses:
+        "200":
+          description: The milestone.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Milestone"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "Someone else's milestone, or no `milestones.write` permission."}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      tags: [Milestones]
+      operationId: deleteMilestone
+      summary: Delete a milestone
+      description: Same rules as changing it. Recorded in the audit log (`milestone.delete`).
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, const: OK}
+                  id: {type: integer}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: "Someone else's milestone, or no `milestones.write` permission."}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /milestones/{milestone_id}/favorite:
+    parameters:
+      - {name: milestone_id, in: path, required: true, schema: {type: integer}}
+    put:
+      tags: [Milestones]
+      operationId: favoriteMilestone
+      summary: Star a milestone
+      description: Your favorites come first in the reference picker. Personal, not audited.
+      responses:
+        "200":
+          description: Starred.
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: integer}, is_favorite: {type: boolean}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      tags: [Milestones]
+      operationId: unfavoriteMilestone
+      summary: Unstar a milestone
+      responses:
+        "200":
+          description: Unstarred.
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: integer}, is_favorite: {type: boolean}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /milestones/groups/favorite:
+    post:
+      tags: [Milestones]
+      operationId: favoriteMilestoneGroup
+      summary: Star or unstar a group of milestones
+      description: "Personal: seeing the project is enough. Not audited."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, section, group]
+              properties:
+                project: {type: string}
+                section: {type: string, enum: [mine, shared]}
+                group: {type: string, maxLength: 200}
+                is_favorite: {type: boolean, default: true}
+      responses:
+        "200":
+          description: The group's state.
+          content:
+            application/json:
+              schema: {type: object, properties: {section: {type: string}, group: {type: string}, is_favorite: {type: boolean}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "No such project."}
+
   /inputs:
     get:
       tags: [Inputs]

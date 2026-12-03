@@ -1,6 +1,6 @@
 ---
 name: qaboard-server-setup
-description: Configure a running QA-Board server and its projects from the shell, with `qa api` - settings, sign-in (OpenID Connect), users, groups and roles, storage locations, data folders, buckets (bring your own bucket), storage quotas, a project's access and gate, background jobs. Use when asked to set up, configure or administer a QA-Board server or a project's settings, instead of telling the person to click through the admin pages.
+description: Configure a running QA-Board server and its projects from the shell, with `qa api` - a project's settings (access and roles, quality gate, bucket, quotas, milestones, audit log) as its owner, and the server's as an admin (settings, sign-in with OpenID Connect, users, groups, storage locations, data folders, buckets, quotas, background jobs). Use when asked to set up, configure or administer a QA-Board server or a project's settings, instead of telling the person to click through the admin pages.
 ---
 
 # Set up a QA-Board server and its projects, with `qa api`
@@ -16,13 +16,14 @@ https://samsung.github.io/qaboard/docs/deploy. This skill configures a server th
 ```bash
 qa auth status --json                 # which server qa uses (`server`), signed in or not, and any `admin` sign-in
 qa auth login --server <url>          # if not signed in: the person approves it in a browser
-qa auth login --scope admin           # for the admin endpoints (/admin/*, server-wide buckets, quotas, other users)
+qa auth login --scope admin           # only for the server's admin endpoints (/admin/*, group or `*` buckets, quotas)
 ```
+- **A project's settings need no admin scope**: its owners change them with their usual sign-in (owners of a
+  namespace, and the server's admins, own its projects). `GET project/access?project=<id>` says `can_manage`.
 - `--scope admin` prints a code: **ask the person to approve it** at the URL it shows. Only an admin of the server can
   approve it. It expires after a day (`tokens.cli_admin_lifetime_hours`), and is kept next to their sign-in: `qa api`
   uses it, other `qa` commands don't. Never ask for their password or for a token in the chat.
 - `$QABOARD_TOKEN`, when set, wins: a token the person created in **Settings → Access tokens** works too.
-- Project settings (a project's bucket, access, gate) only need the person to be an owner of the project.
 
 ## 2. Find the endpoint, then read before you change
 ```bash
@@ -45,7 +46,12 @@ a whole body. Fields go in the query string of GET and DELETE, else in a JSON bo
 | Sign-in with OpenID Connect | `qa api --describe /admin/sign-in/providers`, then `POST admin/sign-in/providers`, `POST admin/sign-in/providers/<id>/test`. LDAP and SAML come from the environment |
 | Users | `GET admin/users?search=<name>`, `POST admin/users` (local accounts), `POST admin/users/<id>` (`status`, `is_admin`) |
 | Groups and roles | `POST admin/groups`, `POST admin/groups/<id>/members`, `POST admin/groups/<id>/rules` (from sign-in attributes), `POST admin/grants` (a role on all projects) |
-| A project | `POST projects` (or `qa project create`), `POST project/access/visibility`, `POST project/access/grants`, `POST project/settings/gate` |
+| **A project** (owners) | `POST projects` (or `qa project create`); then its admin pages' tabs, below |
+| Project → Access | `GET project/access?project=<id>`, `POST project/access/visibility` (`public`, `internal`, `private`), `POST project/access/grants` (`{project, subject: {type: user\|group, id}, role: viewer\|developer\|owner}`), `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` |
+| Project → Quality gate | `GET project/settings?project=<id>`, `qa api project/settings/gate -f project=<id> -F 'gate={"rules": [...]}'` (`null` removes it) |
+| Project → Storage | `GET project/storage?scope=<id>`, `POST project/storage` with `scope: <id>` (a bucket, below), `GET storage/quotas/project?project=<id>`, `POST storage/quotas/requests` (ask admins for more) |
+| Project → Audit log | `GET project/audit?project=<id>` |
+| Project → milestones (saved references) | `POST milestones` (`{project, commit, batch, filter, label, shared}`), `POST milestones/<id>`, `DELETE milestones/<id>` |
 | Where runs are saved | `POST admin/storage-locations` (s3:// and other URLs runs use), `POST admin/data-folders` (read-only datasets) |
 | A bucket for a project, a group (`team/`) or everyone (`*`) | `qa api project/storage --input bucket.json -F dry_run=true` first: 422 says which step failed (write, read, list, delete). Then without `dry_run`. `POST project/storage/preview` gives the IAM policy and the role's trust policy to give the cloud admin |
 | Storage quotas | `POST storage/quotas`, `GET admin/storage/quotas` |
@@ -58,6 +64,8 @@ a whole body. Fields go in the query string of GET and DELETE, else in a JSON bo
 - **Deletions and clean-ups** (DELETE, `admin/jobs`, `admin/scans/<id>/delete`): say what goes and get the person's
   OK first; run the job with `dry_run: true` and show its counts.
 - Every change is in the audit log with the person's name: `qa api admin/audit -f limit=20` shows what you did.
+- The rest of a project's configuration (reference branch, batches, metrics, runners) is its *qaboard.yaml*, in its
+  repository: that's the `qaboard-integration` skill, not the API.
 - Credentials are created in the web app only: access tokens, service accounts and the CI jobs they trust
   (`session_required`). Tell the person which page: **Settings → Access tokens**, the project's **Access** page.
 - Check the result: read the setting back, `POST admin/sign-in/providers/<id>/test`, the bucket's `test`, and in a

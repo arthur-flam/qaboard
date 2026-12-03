@@ -46,13 +46,15 @@ def test_documented_paths_are_routes():
 
 # Every route of these is documented: settings people change in the web app, so that scripts and coding agents can
 # set up a server and its projects with `qa api` (paths relative to /api/v1)
-DOCUMENTED_PREFIXES = ('/admin/', '/project/', '/projects', '/storage/', '/service-accounts', '/user/', '/auth/device', '/setup', '/audit/', '/directory')
+DOCUMENTED_PREFIXES = ('/admin/', '/project/', '/projects', '/storage/', '/service-accounts', '/user/', '/auth/device', '/setup', '/audit/', '/directory', '/milestones')
 # ...except, with why
 NOT_DOCUMENTED = {
   ('/admin/authorize', 'get'): "nginx asks it before serving the admin tools (auth_request), not for scripts",
   ('/admin/pgadmin/authorize', 'get'): "nginx asks it before serving pgAdmin (auth_request), not for scripts",
   ('/admin/oauth/clients/{}', 'patch'): "the same as POST, documented",
   ('/project/view', 'post'): "the web app counts the pages people open",
+  ('/milestones/import/', 'post'): "the web app moves milestones browsers saved before October 2026, once",
+  ('/milestones/import', 'post'): "the web app moves milestones browsers saved before October 2026, once",
   ('/user/token/', 'post'): "legacy, POST /user/tokens replaces it",
   ('/user/auth/', 'post'): "the web app's sign-in form; scripts use tokens",
   ('/user/logout/', 'post'): "the web app's sign-out; scripts revoke their token",
