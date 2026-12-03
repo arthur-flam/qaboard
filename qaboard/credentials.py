@@ -171,6 +171,63 @@ def save_login(server_url: str, user: str, token: str, token_id: Any = None, min
   write_hosts(hosts)
 
 
+ADMIN_TOKEN_SOURCE = 'hosts.yaml (admin)'
+
+
+def save_admin_login(server_url: str, user: str, token: str, token_id: Any = None, expires_at: str | None = None,
+                     minted_by: str = 'device'):
+  """
+  The token of `qa auth login --scope admin`, kept next to the server's sign-in, not instead of it: it is short-lived,
+  and only `qa api` uses it (admin_login). Other commands keep using the sign-in.
+  """
+  hosts = read_hosts()
+  key, login = find_login(hosts, server_url)
+  login = dict(login or {'user': user})
+  if key is not None:
+    del hosts[key]
+  login['admin'] = {
+    'user': user,
+    'token': token,
+    'token_id': token_id,
+    'expires_at': expires_at,
+    'minted_by': minted_by,
+    'created_at': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
+  }
+  hosts[server_url] = login
+  write_hosts(hosts)
+
+
+def admin_login(server_url: str, hosts: dict[str, Any] | None = None) -> dict[str, Any] | None:
+  """The saved admin sign-in for a server, unless it expired."""
+  _, login = find_login(read_hosts() if hosts is None else hosts, server_url)
+  admin = (login or {}).get('admin')
+  if not isinstance(admin, dict) or not admin.get('token'):
+    return None
+  expires_at = admin.get('expires_at')
+  if isinstance(expires_at, str) and expires_at:
+    try:
+      when = datetime.datetime.fromisoformat(expires_at.replace('Z', '+00:00'))
+      if (when if when.tzinfo else when.replace(tzinfo=datetime.UTC)) <= datetime.datetime.now(datetime.UTC):
+        return None
+    except ValueError:
+      pass
+  return admin
+
+
+def forget_admin_login(server_url: str):
+  hosts = read_hosts()
+  key, login = find_login(hosts, server_url)
+  if key is None or login is None or 'admin' not in login:
+    return
+  del login['admin']
+  if login.get('token'):
+    hosts[key] = login
+  else:
+    # only the admin sign-in was saved
+    del hosts[key]
+  write_hosts(hosts)
+
+
 def forget_login(server_url: str):
   hosts = read_hosts()
   key, _ = find_login(hosts, server_url)
@@ -285,6 +342,8 @@ def describe_source(source: str | None) -> str:
     return "the CI job's ID token, exchanged for a service account's token"
   if source == 'hosts.yaml':
     return str(hosts_path())
+  if source == ADMIN_TOKEN_SOURCE:
+    return f"the \"admin\" sign-in in {hosts_path()} (qa auth login --scope admin)"
   if source == 'secrets.yaml':
     return f"{user_secrets_path} (legacy)"
   return "nowhere"

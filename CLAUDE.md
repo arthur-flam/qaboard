@@ -86,6 +86,9 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/junit.py` and
   `qaboard/benchmarks.py` read metrics from.
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
+- **`qa api`** (`qaboard/api_command.py`) lists and describes endpoints from the server's `backend/backend/openapi.yaml`:
+  a new setting or admin endpoint is documented there (test: `backend/tests/test_openapi.py`), and when it changes
+  how a server is set up, in `skills/qaboard-server-setup/`.
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
 - **Local changes** (`data.local_changes`): written by `qaboard/local_changes.py`, capped to known fields by
   `backend/backend/local_changes.py`, shown by `webapp/src/components/LocalChanges/`.
