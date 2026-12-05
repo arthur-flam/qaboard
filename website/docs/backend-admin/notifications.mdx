@@ -1,0 +1,48 @@
+---
+id: notifications
+sidebar_label: Notifications
+title: Notifications
+description: "Get told when a project is created, someone signs up or signs in for the first time, or anything else the audit log records: by email, Telegram, or a webhook (Slack, Mattermost, Teams...)."
+---
+Admins can be told when things happen on the server: a new project, a new user, someone's first sign-in. Each
+**rule** picks events and a channel: email, Telegram, or a webhook.
+
+## Add a rule
+Open **Admin → Settings → Notifications**, and add a notification:
+- **Events**: what to be told about, e.g. `project.create, auth.signup, auth.first_login`. `*` matches anything:
+  `auth.*` is every sign-in event.
+- **Channel**, and where to send:
+  - **email**: in **To**, user names, emails, or `admins`. Needs the [SMTP server](/docs/deploy#emails).
+  - **telegram**: in **To**, the chat ids (e.g. `-1001234567890` for a group), and in **Token** the bot's token from
+    @BotFather. Add the bot to the group first.
+  - **webhook**: the **Webhook URL**. **Token**, if set, is sent as `Authorization: Bearer <token>`.
+
+Or set `QABOARD_NOTIFICATIONS` in the server's environment, as a JSON list:
+```bash
+QABOARD_NOTIFICATIONS='[{"name": "New projects", "events": ["project.create"], "channel": "email", "to": ["admins"]}]'
+```
+
+## Events
+Every action of the [audit log](/docs/backend-admin/audit-log), named like `category.verb`: the server refuses names
+that match none. The useful ones:
+
+| Event | When |
+|---|---|
+| `project.create` | A project is created |
+| `auth.signup` | Someone creates a local account |
+| `user.create` | An account is created: at a first sign-in with LDAP, SAML or OpenID Connect, or by an admin |
+| `auth.first_login` | Someone signs in for the first time |
+| `access_request.create` | Someone asks for access to a project |
+
+<details>
+<summary>What webhooks receive</summary>
+
+A `POST` with a JSON body: `text` (what Slack, Mattermost and Teams' incoming webhooks show), `event` (e.g.
+`auth.first_login`), `label` (*Signed in for the first time*), and `audit`, the audit event: who, what, the project,
+its details.
+</details>
+
+## When it fails
+Notifications are sent right after the change is saved, in the background: they never slow down or fail what people do.
+They are not retried: a notification that can't be sent (SMTP server down, wrong bot token, webhook answering an
+error) is logged as an error in the backend's [logs](/docs/backend-admin/logs), with what went wrong.

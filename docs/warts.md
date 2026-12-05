@@ -142,6 +142,13 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   given on the prefix from a project's Access tab. A failed ingest after the creation check rolls the project back
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
 
+- Notifications (`backend/notifications/events.py`, `notifications.rules`): sent in a thread after the commit, no
+  delivery state and no retries: a failed one is only logged, and one in flight when a process stops (deploy) is
+  lost. A thread per commit that recorded audit events, even with no rules (the rules are read in it: no SQL in
+  `after_commit`). `auth.first_login` is any sign-in with `last_login_at` unset: accounts that never signed in since
+  that column was added count once. No per-project filter, no test button. `auth.access_request_webhook` and the
+  access request emails (`sign_in/access.py`) predate it and could become default rules. [S, behaviour]
+
 ## CLI
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
   `reset_process_state()`, which the tests' in-process `qa` helpers call. A new global still has to be added there by

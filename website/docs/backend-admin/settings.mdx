@@ -227,6 +227,12 @@ See [server actions](/docs/backend-admin/server-actions).
 | `jobs.failure_emails` | `QABOARD_JOBS_FAILURE_EMAILS` | `true` | Email when a scheduled job (Admin > Storage > Schedules) fails or ends with errors. Requires an SMTP server. |
 | `jobs.failure_email_to` | `QABOARD_JOBS_FAILURE_EMAIL_TO` | The admins | Who gets the emails about scheduled jobs that went wrong: user names or emails. Empty: the admins. |
 
+**Notifications**
+
+| Setting | Environment variable | Default | What it does |
+|---|---|---|---|
+| `notifications.rules` | `QABOARD_NOTIFICATIONS` (JSON) | none | Who is told when which events happen (a project created, a sign-up, a first sign-in...), by email, Telegram or webhook. See [notifications](/docs/backend-admin/notifications). |
+
 **Web app**
 
 | Setting | Environment variable | Default | What it does |

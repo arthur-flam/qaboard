@@ -122,6 +122,7 @@ GROUPS = [
   Group('git', "Git hosts", "git-repo", "Where the projects' repositories live: QA-Board clones them, receives their push webhooks, shows their avatars and CI statuses.", "/docs/backend-admin/git-hosts"),
   Group('jenkins', "Jenkins", "build", "The Jenkins servers that QA-Board starts builds on, for projects' integrations.", "/docs/triggering-third-party-tools#trigger-jenkins-builds"),
   Group('email', "Email", "envelope", "How QA-Board sends emails: to users when their batches end, and to admins when scheduled jobs fail.", "/docs/deploy#emails"),
+  Group('notifications', "Notifications", "notifications", "Tell admins when things happen: projects created, people signing up or signing in for the first time... by email, Telegram or webhooks.", "/docs/backend-admin/notifications"),
   Group('web_app', "Web app", "application", "What the web app shows users: its name, logo and footer, where they get help, the docs, avatars, install instructions."),
   Group('analytics', "Usage analytics", "timeline-line-chart", "What QA-Board records about how people use it (Admin → Usage).", "/docs/backend-admin/usage-analytics"),
   Group('storage', "Storage and performance", "database", "Where exports go, and caches and shortcuts for large projects.", "/docs/backend-admin/storage"),
@@ -159,6 +160,22 @@ def _parse_git_hosts(raw):
         record[secret] = value
     records.append(record)
   return records
+
+
+def _parse_notification_rules(raw):
+  """QABOARD_NOTIFICATIONS: a JSON list of rules, e.g. [{"name": "New projects", "events": ["project.create"], "channel": "email", "to": ["admins"]}]"""
+  try:
+    value = json.loads(raw)
+  except ValueError as e:
+    raise ValueError(f"QABOARD_NOTIFICATIONS must be a JSON list of rules: {e}")
+  if not isinstance(value, list):
+    raise ValueError("QABOARD_NOTIFICATIONS must be a JSON list of rules")
+  return value
+
+
+def _check_notification_rules(rules):
+  from .notifications.events import check_rules
+  check_rules(rules)
 
 
 def _check_url(value, schemes=('http', 'https'), what="a URL"):
@@ -586,6 +603,26 @@ DEFINITIONS = {
     "Who gets the emails about scheduled jobs that went wrong: user names or emails. Empty: the admins.",
     [], list, env='QABOARD_JOBS_FAILURE_EMAIL_TO', parse_env=env_list,
     label="Who gets them", group='email', default_text="The admins.",
+  ),
+
+  # ---- Notifications (backend/notifications/events.py)
+  'notifications.rules': Definition(
+    "Who is told when which events happen. Events are the audit log's actions (project.create, auth.signup, user.create...) and auth.first_login; patterns like auth.* pick several.",
+    [], Records, env='QABOARD_NOTIFICATIONS', parse_env=_parse_notification_rules,
+    label="Notifications", group='notifications', docs="/docs/backend-admin/notifications", record_key='name', record_noun="notification",
+    check=_check_notification_rules,
+    fields=(
+      Field('name', "Name", required=True, placeholder="New projects"),
+      Field('events', "Events", 'list', required=True, placeholder="project.create, auth.signup, auth.first_login",
+            help="Audit log actions, or auth.first_login. * matches anything: auth.*"),
+      Field('channel', "Channel", 'choice', required=True, choices=('email', 'telegram', 'webhook'), default='email'),
+      Field('to', "To", 'list', placeholder="admins, jdoe, team@example.com",
+            help="Email: user names, emails, or admins. Telegram: chat ids, e.g. -1001234567890."),
+      Field('url', "Webhook URL", 'url', placeholder="https://hooks.slack.com/services/…",
+            help="Webhooks: POSTed {text, event, label, audit}. Slack, Mattermost and Teams' incoming webhooks show the text."),
+      Field('token', "Token", secret=True, help="Telegram: the bot's token (from @BotFather). Webhooks: sent as Authorization: Bearer <token>."),
+      Field('enabled', "Enabled", 'bool', default=True),
+    ),
   ),
 
   # ---- Web app
@@ -1188,7 +1225,7 @@ def validate(key: str, value):
       raise ValueError(f"{key} must be a list of texts")
     value = [v.strip() for v in value if v.strip()]
   elif definition.type is Records:
-    return _validate_records(key, definition, value)
+    value = _validate_records(key, definition, value)
   elif definition.type is str:
     if not isinstance(value, str):
       raise ValueError(f"{key} must be a text")
