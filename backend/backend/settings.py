@@ -64,6 +64,23 @@ class Field(NamedTuple):
   placeholder: Optional[str] = None
   help: Optional[str] = None
   default: Any = None
+  # shown, required and kept only when other fields have one of these values, e.g. {"channel": ("telegram",)}
+  when: Optional[dict] = None
+  # list fields: values to pick from, [{"value", "label", "group"}], or a function returning them. Others can be typed.
+  options: Any = None
+
+
+def field_applies(field: Field, record: dict) -> bool:
+  return not field.when or all(record.get(name) in values for name, values in field.when.items())
+
+
+def describe_field(field: Field) -> dict:
+  described = field._asdict()
+  if callable(field.options):
+    described['options'] = field.options()
+  if field.when:
+    described['when'] = {name: list(values) for name, values in field.when.items()}
+  return described
 
 
 class Definition(NamedTuple):
@@ -171,6 +188,11 @@ def _parse_notification_rules(raw):
   if not isinstance(value, list):
     raise ValueError("QABOARD_NOTIFICATIONS must be a JSON list of rules")
   return value
+
+
+def _notification_events():
+  from .notifications.events import event_options
+  return event_options()
 
 
 def _check_notification_rules(rules):
@@ -613,14 +635,17 @@ DEFINITIONS = {
     check=_check_notification_rules,
     fields=(
       Field('name', "Name", required=True, placeholder="New projects"),
-      Field('events', "Events", 'list', required=True, placeholder="project.create, auth.signup, auth.first_login",
-            help="Audit log actions, or auth.first_login. * matches anything: auth.*"),
-      Field('channel', "Channel", 'choice', required=True, choices=('email', 'telegram', 'webhook'), default='email'),
-      Field('to', "To", 'list', placeholder="admins, jdoe, team@example.com",
-            help="Email: user names, emails, or admins. Telegram: chat ids, e.g. -1001234567890."),
-      Field('url', "Webhook URL", 'url', placeholder="https://hooks.slack.com/services/…",
-            help="Webhooks: POSTed {text, event, label, audit}. Slack, Mattermost and Teams' incoming webhooks show the text."),
-      Field('token', "Token", secret=True, help="Telegram: the bot's token (from @BotFather). Webhooks: sent as Authorization: Bearer <token>."),
+      Field('events', "Events", 'list', required=True, options=_notification_events,
+            help="Pick events, or type patterns: * matches anything, e.g. project.*"),
+      Field('channel', "Send by", 'choice', required=True, choices=('email', 'telegram', 'webhook'), default='email'),
+      Field('emails', "To", 'list', required=True, when={'channel': ('email',)}, placeholder="admins, jdoe, team@example.com",
+            help="User names, emails, or admins."),
+      Field('chat_ids', "Chat ids", 'list', required=True, when={'channel': ('telegram',)}, placeholder="-1001234567890",
+            help="Of the users or groups the bot writes to: groups' ids start with -100. Add the bot to the group first."),
+      Field('bot_token', "Bot token", secret=True, required=True, when={'channel': ('telegram',)}, help="From @BotFather."),
+      Field('url', "URL", 'url', required=True, when={'channel': ('webhook',)}, placeholder="https://hooks.slack.com/services/…",
+            help="POSTed {text, event, label, audit}: Slack, Mattermost and Teams' incoming webhooks show the text."),
+      Field('bearer_token', "Bearer token", secret=True, when={'channel': ('webhook',)}, help="Sent as Authorization: Bearer <token>, if set."),
       Field('enabled', "Enabled", 'bool', default=True),
     ),
   ),
@@ -1182,13 +1207,18 @@ def _validate_records(key: str, definition: Definition, value) -> list:
     clean = {}
     if record.get('id'):
       clean['id'] = str(record['id'])
-    for field in definition.fields:
+    # the fields that depend on others (`when`) last, emptied when they don't apply
+    for field in sorted(definition.fields, key=lambda f: f.when is not None):
+      if field.when and not field_applies(field, clean):
+        clean[field.name] = [] if field.type == 'list' else (False if field.type == 'bool' else None)
+        continue
       raw = record.get(field.name, field.default)
       # secrets being kept: see prepare()
       if field.secret and isinstance(raw, dict) and ENCRYPTED in raw:
         clean[field.name] = raw
         continue
       clean[field.name] = _validate_field(key, field, raw)
+    clean = ({'id': clean['id']} if 'id' in clean else {}) | {f.name: clean[f.name] for f in definition.fields if f.name in clean}
     unknown = set(record) - {f.name for f in definition.fields} - {'id'}
     if unknown:
       raise ValueError(f"{key}: unknown field{'s' if len(unknown) > 1 else ''} {', '.join(sorted(unknown))}")
@@ -1427,7 +1457,7 @@ def describe(key: str, user_names=None) -> dict:
     "placeholder": definition.placeholder,
     "docs": definition.docs,
     "multiline": definition.multiline,
-    "fields": [field._asdict() for field in definition.fields] or None,
+    "fields": [describe_field(field) for field in definition.fields] or None,
     "record_key": definition.record_key,
     "record_noun": definition.record_noun,
     # the environment wins: changing the database value would have no effect

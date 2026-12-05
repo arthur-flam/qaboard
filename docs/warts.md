@@ -146,7 +146,7 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   delivery state and no retries: a failed one is only logged, and one in flight when a process stops (deploy) is
   lost. A thread per commit that recorded audit events, even with no rules (the rules are read in it: no SQL in
   `after_commit`). `auth.first_login` is any sign-in with `last_login_at` unset: accounts that never signed in since
-  that column was added count once. No per-project filter, no test button. `auth.access_request_webhook` and the
+  that column was added count once. No per-project filter; the test button sends saved rules only. `auth.access_request_webhook` and the
   access request emails (`sign_in/access.py`) predate it and could become default rules. [S, behaviour]
 
 ## CLI

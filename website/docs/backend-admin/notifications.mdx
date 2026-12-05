@@ -8,19 +8,23 @@ Admins can be told when things happen on the server: a new project, a new user, 
 **rule** picks events and a channel: email, Telegram, or a webhook.
 
 ## Add a rule
-Open **Admin → Settings → Notifications**, and add a notification:
-- **Events**: what to be told about, e.g. `project.create, auth.signup, auth.first_login`. `*` matches anything:
-  `auth.*` is every sign-in event.
-- **Channel**, and where to send:
-  - **email**: in **To**, user names, emails, or `admins`. Needs the [SMTP server](/docs/deploy#emails).
-  - **telegram**: in **To**, the chat ids (e.g. `-1001234567890` for a group), and in **Token** the bot's token from
-    @BotFather. Add the bot to the group first.
-  - **webhook**: the **Webhook URL**. **Token**, if set, is sent as `Authorization: Bearer <token>`.
+Open **Admin → Settings → Notifications**, and **Add a notification**:
+- **Events**: pick them by what happened (*Created a project*, *Signed up*, *Signed in for the first time*...), or
+  type a pattern: `*` matches anything, e.g. `project.*`.
+- **Send by**, and the fields of that channel:
+  - **email**: **To**, user names, emails, or `admins`. Needs the [SMTP server](/docs/deploy#emails).
+  - **telegram**: the **Chat ids** (groups' ids start with `-100`), and the **Bot token** from @BotFather. Add the
+    bot to the group first.
+  - **webhook**: the **URL**, and a **Bearer token**, if it needs one: sent as `Authorization: Bearer <token>`.
+
+Then click <code>➤</code> on its line to **send a test**: it sends the latest event the rule matches now, and shows
+what went wrong if it can't.
 
 Or set `QABOARD_NOTIFICATIONS` in the server's environment, as a JSON list:
 ```bash
-QABOARD_NOTIFICATIONS='[{"name": "New projects", "events": ["project.create"], "channel": "email", "to": ["admins"]}]'
+QABOARD_NOTIFICATIONS='[{"name": "New projects", "events": ["project.create"], "channel": "email", "emails": ["admins"]}]'
 ```
+Telegram rules have `chat_ids` and `bot_token`, webhooks `url` and `bearer_token`.
 
 ## Events
 Every action of the [audit log](/docs/backend-admin/audit-log), named like `category.verb`: the server refuses names
@@ -39,7 +43,7 @@ that match none. The useful ones:
 
 A `POST` with a JSON body: `text` (what Slack, Mattermost and Teams' incoming webhooks show), `event` (e.g.
 `auth.first_login`), `label` (*Signed in for the first time*), and `audit`, the audit event: who, what, the project,
-its details.
+its details. Tests also have `"test": true`.
 </details>
 
 ## When it fails

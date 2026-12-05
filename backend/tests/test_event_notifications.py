@@ -21,7 +21,7 @@ def audit_event(action='project.create', **kwargs):
 
 def rule(**kwargs):
   return {"name": 'r', "events": ['project.create'], "channel": 'webhook', "url": 'https://hooks.example.com/x',
-          "to": [], "token": None, "enabled": True, **kwargs}
+          "emails": [], "chat_ids": [], "bot_token": None, "bearer_token": None, "enabled": True, **kwargs}
 
 
 def test_names_and_derived_events():
@@ -56,22 +56,36 @@ def test_check_rules():
   events.check_rules([rule(events=['auth.*', 'auth.first_login', 'project.create'])])
   with pytest.raises(ValueError, match="no event is called 'projet.create'"):
     events.check_rules([rule(events=['projet.create'])])
-  with pytest.raises(ValueError, match="need a URL"):
-    events.check_rules([rule(url=None)])
-  with pytest.raises(ValueError, match="Telegram needs"):
-    events.check_rules([rule(channel='telegram', to=['-100123'])])
-  with pytest.raises(ValueError, match="need recipients"):
-    events.check_rules([rule(channel='email')])
 
 
 def test_the_setting_validates_rules():
-  value = settings.validate('notifications.rules', [{"name": 'New projects', "events": 'project.create, auth.signup', "channel": 'email', "to": 'admins'}])
-  assert value == [{"name": 'New projects', "events": ['project.create', 'auth.signup'], "channel": 'email', "to": ['admins'],
-                    "url": None, "token": None, "enabled": True}]
+  # the fields of other channels are emptied
+  value = settings.validate('notifications.rules', [{"name": 'New projects', "events": 'project.create, auth.signup', "channel": 'email',
+                                                     "emails": 'admins', "url": 'https://left.over', "chat_ids": ['1']}])
+  assert value == [{"name": 'New projects', "events": ['project.create', 'auth.signup'], "channel": 'email', "emails": ['admins'],
+                    "chat_ids": [], "bot_token": None, "url": None, "bearer_token": None, "enabled": True}]
   with pytest.raises(ValueError, match="no event is called"):
-    settings.validate('notifications.rules', [{"name": 'x', "events": ['nope'], "channel": 'email', "to": ['admins']}])
+    settings.validate('notifications.rules', [{"name": 'x', "events": ['nope'], "channel": 'email', "emails": ['admins']}])
   with pytest.raises(ValueError, match="listed twice"):
-    settings.validate('notifications.rules', [{"name": 'x', "events": ['auth.*'], "channel": 'email', "to": ['admins']}] * 2)
+    settings.validate('notifications.rules', [{"name": 'x', "events": ['auth.*'], "channel": 'email', "emails": ['admins']}] * 2)
+  # what each channel needs
+  with pytest.raises(ValueError, match="To is required"):
+    settings.validate('notifications.rules', [{"name": 'x', "events": ['auth.*'], "channel": 'email'}])
+  with pytest.raises(ValueError, match="Bot token is required"):
+    settings.validate('notifications.rules', [{"name": 'x', "events": ['auth.*'], "channel": 'telegram', "chat_ids": ['-100']}])
+  with pytest.raises(ValueError, match="URL is required"):
+    settings.validate('notifications.rules', [{"name": 'x', "events": ['auth.*'], "channel": 'webhook'}])
+
+
+def test_the_form_describes_events_and_channels():
+  described = {f.name: settings.describe_field(f) for f in settings.DEFINITIONS['notifications.rules'].fields}
+  options = described['events']['options']
+  by_value = {o['value']: o for o in options}
+  assert by_value['project.create'] == {"value": 'project.create', "label": "Created a project", "group": "Project settings"}
+  assert by_value['auth.first_login']['group'] == "Sign-in"
+  assert by_value['auth.*']['group'] == "Patterns"
+  assert described['bot_token']['when'] == {"channel": ['telegram']}
+  assert described['name'].get('when') is None
 
 
 def test_environment_variable(monkeypatch):
@@ -104,7 +118,7 @@ def post(monkeypatch):
 
 def test_webhook(post):
   post.return_value.raise_for_status.return_value = None
-  events.send(rule(token='s3cret'), 'project.create', audit_event())
+  events.send(rule(bearer_token='s3cret'), 'project.create', audit_event())
   (url,), kwargs = post.call_args
   assert url == 'https://hooks.example.com/x'
   assert kwargs['headers'] == {"Authorization": "Bearer s3cret"}
@@ -118,13 +132,13 @@ def test_webhook(post):
 
 def test_telegram(post):
   post.return_value.ok = True
-  events.send(rule(channel='telegram', to=['-1001', '42'], token='123:abc'), 'project.create', audit_event())
+  events.send(rule(channel='telegram', chat_ids=['-1001', '42'], bot_token='123:abc'), 'project.create', audit_event())
   assert [c.args[0] for c in post.call_args_list] == ['https://api.telegram.org/bot123:abc/sendMessage'] * 2
   assert [c.kwargs['json']['chat_id'] for c in post.call_args_list] == ['-1001', '42']
   post.return_value.ok = False
   post.return_value.status_code, post.return_value.text = 400, '{"description": "chat not found"}'
   with pytest.raises(RuntimeError, match="chat not found") as error:
-    events.send(rule(channel='telegram', to=['1'], token='123:abc'), 'project.create', audit_event())
+    events.send(rule(channel='telegram', chat_ids=['1'], bot_token='123:abc'), 'project.create', audit_event())
   assert '123:abc' not in str(error.value)
 
 
@@ -138,7 +152,7 @@ def test_email(monkeypatch):
   monkeypatch.setattr(mail, 'recipient_for', lambda name, email, settings: f"{name}@example.com")
   monkeypatch.setattr(alerts, 'recipients', lambda: ['root@example.com', 'jdoe@example.com'])
   monkeypatch.setattr(settings, 'app_name', lambda: 'QA-Board')
-  events.send(rule(channel='email', to=['admins', 'jdoe', 'ops@example.com']), 'project.create', audit_event())
+  events.send(rule(channel='email', emails=['admins', 'jdoe', 'ops@example.com']), 'project.create', audit_event())
   (to, subject, html, text), kwargs = sent.call_args
   assert to == 'root@example.com, jdoe@example.com, ops@example.com'
   assert subject == "[QA-Board] Created a project: isp/denoiser"
@@ -158,3 +172,11 @@ def test_send_all_logs_failures_and_carries_on(monkeypatch, caplog):
   events.send_all([audit_event()])
   assert calls == ['broken', 'ok']
   assert "Notification 'broken' (webhook) of project.create failed" in caplog.text
+
+
+def test_send_test(post, monkeypatch):
+  post.return_value.raise_for_status.return_value = None
+  monkeypatch.setattr(events, 'sample', lambda rule, actor: ('project.create', audit_event()))
+  sent = events.send_test(rule(), 'admin')
+  assert sent['event'] == 'project.create' and sent['text'].startswith("[QA-Board] Test: Created a project")
+  assert post.call_args.kwargs['json']['test'] is True

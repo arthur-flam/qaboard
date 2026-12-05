@@ -2,6 +2,8 @@
 Admin → Settings: every setting with where its value comes from (backend/settings.py), the variables that only come
 from the environment, and the state of the encryption key of the secrets (backend/encryption.py).
 """
+import logging
+
 from flask import request, jsonify, g
 
 from backend import app, db_session
@@ -9,6 +11,8 @@ from .. import settings as settings_lib
 from .. import encryption, input_scopes
 from ..audit import audit
 from .auth import admin_required
+
+logger = logging.getLogger(__name__)
 
 
 def settings_response():
@@ -136,6 +140,25 @@ def admin_test_email():
   audit('setting.test_email', 'setting', 'email', 'email', meta={"to": to})
   db_session.commit()
   return jsonify({"sent": True, "to": to, "server": f"{settings.host}:{settings.port} ({settings.security})", "sender": settings.sender})
+
+
+@app.route('/api/v1/admin/notifications/test', methods=['POST'])
+@admin_required
+def admin_test_notification():
+  """{name} => sends a saved notification rule now, with the latest event it matches, and says what went wrong"""
+  from ..notifications.events import send_test
+  name = (request.get_json(silent=True) or {}).get('name')
+  rule = next((r for r in settings_lib.setting('notifications.rules') or [] if r.get('name') == name), None)
+  if rule is None:
+    return jsonify({"error": f"No notification is called {name!r}: save it first."}), 404
+  try:
+    sent = send_test(rule, g.actor.user.user_name)
+  except Exception as e:
+    logger.warning("The test of the notification %r (%s) failed: %s", name, rule.get('channel'), type(e).__name__)
+    return jsonify({"error": f"{type(e).__name__}: {str(e) or 'failed'}"}), 502
+  audit('setting.test_notification', 'setting', 'notifications.rules', name, meta={"channel": rule.get('channel'), "event": sent["event"]})
+  db_session.commit()
+  return jsonify({"sent": True, **sent})
 
 
 @app.route('/api/v1/admin/encryption', methods=['GET'])

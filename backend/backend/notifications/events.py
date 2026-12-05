@@ -49,21 +49,24 @@ def matches(patterns: Iterable[str], name: str) -> bool:
   return any(fnmatch.fnmatchcase(name, p) for p in patterns)
 
 
+def event_options() -> List[dict]:
+  """What the admin form offers to pick: every event, by audit log category, then a pattern per kind of event"""
+  from ..audit_actions import ACTIONS, CATEGORIES
+  options = [{"value": name, "label": label_of(name), "group": CATEGORIES[ACTIONS[name].category].label if name in ACTIONS else CATEGORIES['sign_in'].label}
+             for name in event_names()]
+  category_of = {category.label: i for i, category in enumerate(CATEGORIES.values())}
+  options.sort(key=lambda o: (category_of.get(o["group"], len(category_of)), o["label"]))
+  prefixes = sorted({name.split('.')[0] for name in event_names()})
+  return options + [{"value": f"{prefix}.*", "label": f"Any {prefix}.* event", "group": "Patterns"} for prefix in prefixes]
+
+
 def check_rules(rules: list):
   """Definition.check of notifications.rules: raises ValueError with a sentence for people"""
   known = event_names()
   for rule in rules:
-    name = rule.get('name')
     for pattern in rule.get('events') or []:
       if not any(fnmatch.fnmatchcase(n, pattern) for n in known):
-        raise ValueError(f"({name}): no event is called {pattern!r}, e.g. project.create, auth.signup, auth.first_login, auth.*")
-    channel = rule.get('channel')
-    if channel == 'email' and not rule.get('to'):
-      raise ValueError(f"({name}): emails need recipients in To: user names, emails, or admins")
-    if channel == 'telegram' and (not rule.get('to') or not rule.get('token')):
-      raise ValueError(f"({name}): Telegram needs the chat ids in To, and the bot's token")
-    if channel == 'webhook' and not rule.get('url'):
-      raise ValueError(f"({name}): webhooks need a URL")
+        raise ValueError(f"({rule.get('name')}): no event is called {pattern!r}, e.g. project.create, auth.signup, auth.first_login, auth.*")
 
 
 def rules() -> List[dict]:
@@ -84,11 +87,11 @@ def link_of(event: dict) -> Optional[str]:
   return None
 
 
-def text_of(name: str, event: dict) -> str:
+def text_of(name: str, event: dict, test: bool = False) -> str:
   """One or a few lines, for chats and email subjects (the first line)"""
   from ..settings import app_name
   target = f": {event['target_label']}" if event.get("target_label") else ''
-  lines = [f"[{app_name()}] {label_of(name)}{target}"]
+  lines = [f"[{app_name()}] {'Test: ' if test else ''}{label_of(name)}{target}"]
   actor = event.get("actor_label")
   if actor and actor != event.get("target_label"):
     lines.append(f"By {actor}")
@@ -102,11 +105,11 @@ def text_of(name: str, event: dict) -> str:
 
 # Channels: each raises when it fails
 
-def send_email(rule: dict, name: str, event: dict, text: str):
+def send_email(rule: dict, name: str, event: dict, text: str, test: bool = False):
   from .mail import send_email as send, email_settings, recipient_for, is_email
   settings = email_settings()
   to = []
-  for who in rule.get('to') or []:
+  for who in rule.get('emails') or []:
     if who == 'admins':
       from ..jobs.alerts import recipients as admins
       to += admins()
@@ -114,37 +117,59 @@ def send_email(rule: dict, name: str, event: dict, text: str):
       to.append(who if is_email(who) else recipient_for(who, None, settings))
   to = [t for t in dict.fromkeys(to) if t]
   if not to:
-    raise RuntimeError(f"Notification {rule.get('name')!r}: no email address for {rule.get('to')}")
+    raise RuntimeError(f"No email address for {', '.join(rule.get('emails') or [])}")
   html = '<p>' + escape(text).replace('\n', '<br>') + '</p>'
   send(', '.join(to), text.splitlines()[0], html, text, settings=settings,
        headers={'X-QABoard-Notification': name, 'X-QABoard-Project': event.get("project_id")})
 
 
-def send_telegram(rule: dict, name: str, event: dict, text: str):
+def send_telegram(rule: dict, name: str, event: dict, text: str, test: bool = False):
   import requests
-  for chat_id in rule.get('to') or []:
-    response = requests.post(f"https://api.telegram.org/bot{rule['token']}/sendMessage", timeout=TIMEOUT,
+  for chat_id in rule.get('chat_ids') or []:
+    response = requests.post(f"https://api.telegram.org/bot{rule['bot_token']}/sendMessage", timeout=TIMEOUT,
                              json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True})
     if not response.ok:
       # the URL has the token: say what Telegram answered, not the request
       raise RuntimeError(f"Telegram refused the message to {chat_id}: {response.status_code} {response.text[:300]}")
 
 
-def send_webhook(rule: dict, name: str, event: dict, text: str):
-  """POSTs {"text", "event", "label", "audit": the audit event}: `text` is what Slack, Mattermost or Teams' incoming webhooks show"""
+def send_webhook(rule: dict, name: str, event: dict, text: str, test: bool = False):
+  """POSTs {"text", "event", "label", "audit": the audit event, "test"}: `text` is what Slack, Mattermost or Teams' incoming webhooks show"""
   import requests
-  headers = {"Authorization": f"Bearer {rule['token']}"} if rule.get('token') else {}
+  headers = {"Authorization": f"Bearer {rule['bearer_token']}"} if rule.get('bearer_token') else {}
   response = requests.post(rule['url'], timeout=TIMEOUT, headers=headers,
-                           json={"text": text, "event": name, "label": label_of(name), "audit": event})
+                           json={"text": text, "event": name, "label": label_of(name), "audit": event, **({"test": True} if test else {})})
   response.raise_for_status()
 
 
 SENDERS = {'email': send_email, 'telegram': send_telegram, 'webhook': send_webhook}
 
 
-def send(rule: dict, name: str, event: dict):
+def send(rule: dict, name: str, event: dict, test: bool = False):
   """Sends one event with one rule. Raises when it fails."""
-  SENDERS[rule['channel']](rule, name, event, text_of(name, event))
+  SENDERS[rule['channel']](rule, name, event, text_of(name, event, test), test)
+
+
+def sample(rule: dict, actor_label: str):
+  """(name, event) to test a rule with: the latest of the last 1000 audit events it matches, else a made-up one"""
+  from ..audit import serialize
+  from ..models import AuditEvent
+  patterns = rule.get('events') or []
+  for row in AuditEvent.query.order_by(AuditEvent.id.desc()).limit(1000):
+    event = serialize(row)
+    name = next((n for n in reversed(names_of(event)) if matches(patterns, n)), None)
+    if name is not None:
+      return name, event
+  name = next((n for n in event_names() if matches(patterns, n)), 'project.create')
+  return name, {"id": None, "created_at": None, "actor_kind": 'user', "actor_label": actor_label, "action": name,
+                "target_type": None, "target_id": None, "target_label": "(an example)", "project_id": None, "changes": {}, "meta": {}}
+
+
+def send_test(rule: dict, actor_label: str) -> dict:
+  """Sends a rule's test now, in the request: raises when it fails. What was sent: {event, text}"""
+  name, event = sample(rule, actor_label)
+  send(rule, name, event, test=True)
+  return {"event": name, "label": label_of(name), "text": text_of(name, event, test=True)}
 
 
 def deliveries(events: List[dict], all_rules: List[dict]):
