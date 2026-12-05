@@ -63,8 +63,8 @@ const channel_icons = { email: 'envelope', telegram: 'send-message', webhook: 'g
 const recordIcon = (setting, record) => setting.group === 'jenkins' ? 'build' : setting.group === 'git' ? 'git-repo'
   : setting.group === 'notifications' ? channel_icons[record.channel] ?? 'notifications' : 'document';
 
-// rowActions(record): more buttons on each line, e.g. to test a notification
-export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemoveAll, rowActions }) => {
+// rowActions(record): more buttons on each line, formActions(record): in the dialog, e.g. to test a notification
+export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemoveAll, rowActions, formActions }) => {
   const records = Array.isArray(setting.value) ? setting.value : [];
   const [editing, setEditing] = useState(null); // {index, record} (index null: new)
   const [removing, setRemoving] = useState(null);
@@ -103,6 +103,7 @@ export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemov
 
     <RecordDialog
       setting={setting}
+      formActions={formActions}
       editing={editing}
       saving={saving}
       error={error}
@@ -130,18 +131,18 @@ export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemov
 };
 
 
-const RecordDialog = ({ setting, editing, saving, error, onClose, onSave }) => <Dialog
+const RecordDialog = ({ setting, formActions, editing, saving, error, onClose, onSave }) => <Dialog
   isOpen={!!editing}
   onClose={onClose}
   title={editing?.index === null ? `Add to ${setting.label}` : `Edit ${editing ? recordTitle(setting, editing.record) : ''}`}
   icon={editing?.index === null ? 'plus' : 'edit'}
   style={{ width: 560, maxWidth: 'calc(100vw - 32px)' }}
 >
-  {editing && <RecordForm key={editing.index ?? 'new'} setting={setting} initial={editing.record} is_new={editing.index === null} saving={saving} error={error} onClose={onClose} onSave={onSave}/>}
+  {editing && <RecordForm key={editing.index ?? 'new'} setting={setting} formActions={formActions} initial={editing.record} is_new={editing.index === null} saving={saving} error={error} onClose={onClose} onSave={onSave}/>}
 </Dialog>;
 
 
-const RecordForm = ({ setting, initial, is_new, saving, error, onClose, onSave }) => {
+const RecordForm = ({ setting, formActions, initial, is_new, saving, error, onClose, onSave }) => {
   // secret fields: true (kept), or the new text
   const [record, setRecord] = useState(initial);
   const [errors, setErrors] = useState({});
@@ -209,6 +210,7 @@ const RecordForm = ({ setting, initial, is_new, saving, error, onClose, onSave }
       {error && <ErrorText>{error}</ErrorText>}
     </DialogBody>
     <DialogFooter actions={<>
+      {formActions?.(record)}
       <Button text="Cancel" onClick={onClose} disabled={saving}/>
       <Button type="submit" intent={Intent.PRIMARY} text={is_new ? 'Add' : 'Save'} loading={saving}/>
     </>}>

@@ -35,7 +35,7 @@ def encryption_status():
 
 def audited_change(key, before, after):
   definition = settings_lib.DEFINITIONS[key]
-  if definition.secret and definition.mask != 'url':
+  if definition.secret:
     # never the secret, not even masked: whether it's set
     return {"value": {"from": "set" if before else "not set", "to": ("changed" if before else "set") if after else "not set"}}
   return {"value": {"from": settings_lib.masked(key, before), "to": settings_lib.masked(key, after)}}
@@ -145,18 +145,33 @@ def admin_test_email():
 @app.route('/api/v1/admin/notifications/test', methods=['POST'])
 @admin_required
 def admin_test_notification():
-  """{name} => sends a saved notification rule now, with the latest event it matches, and says what went wrong"""
+  """
+  {rule} => sends a notification rule now, saved or being edited, with the latest event it matches, and says what
+  went wrong. Its secrets that are `true` are those saved (the rule with the same id, else name).
+  """
   from ..notifications.events import send_test
-  name = (request.get_json(silent=True) or {}).get('name')
-  rule = next((r for r in settings_lib.setting('notifications.rules') or [] if r.get('name') == name), None)
-  if rule is None:
-    return jsonify({"error": f"No notification is called {name!r}: save it first."}), 404
+  rule = (request.get_json(silent=True) or {}).get('rule')
+  if not isinstance(rule, dict):
+    return jsonify({"error": "Send {\"rule\": {...}}."}), 400
+  definition = settings_lib.DEFINITIONS['notifications.rules']
+  saved = settings_lib.setting('notifications.rules') or []
+  same = next((r for r in saved if rule.get('id') and r.get('id') == rule.get('id')), None) or next((r for r in saved if r.get('name') == rule.get('name')), None)
+  rule = {k: v for k, v in rule.items() if k != 'id'}
+  for field in definition.fields:
+    if field.secret and rule.get(field.name) is True:
+      if not (same or {}).get(field.name):
+        return jsonify({"error": f"Type the {field.label.lower()} again."}), 400
+      rule[field.name] = same[field.name]
+  try:
+    [rule] = settings_lib.validate('notifications.rules', [rule])
+  except ValueError as e:
+    return jsonify({"error": str(e)}), 400
   try:
     sent = send_test(rule, g.actor.user.user_name)
   except Exception as e:
-    logger.warning("The test of the notification %r (%s) failed: %s", name, rule.get('channel'), type(e).__name__)
+    logger.warning("The test of the notification %r (%s) failed: %s", rule.get('name'), rule.get('channel'), type(e).__name__)
     return jsonify({"error": f"{type(e).__name__}: {str(e) or 'failed'}"}), 502
-  audit('setting.test_notification', 'setting', 'notifications.rules', name, meta={"channel": rule.get('channel'), "event": sent["event"]})
+  audit('setting.test_notification', 'setting', 'notifications.rules', rule.get('name'), meta={"channel": rule.get('channel'), "event": sent["event"]})
   db_session.commit()
   return jsonify({"sent": True, **sent})
 

@@ -66,8 +66,12 @@ class Field(NamedTuple):
   default: Any = None
   # shown, required and kept only when other fields have one of these values, e.g. {"channel": ("telegram",)}
   when: Optional[dict] = None
-  # list fields: values to pick from, [{"value", "label", "group"}], or a function returning them. Others can be typed.
+  # list fields: values to pick from, [{"value", "label", "group"}], or a function returning them
   options: Any = None
+  # list fields with options: a regular expression of the other values that can be typed, e.g. "@" for emails
+  typed: Optional[str] = None
+  # list fields with options: what the web app also searches as people type, e.g. "users"
+  search: Optional[str] = None
 
 
 def field_applies(field: Field, record: dict) -> bool:
@@ -114,8 +118,6 @@ class Definition(NamedTuple):
   record_key: Optional[str] = None
   # what a record is, for people: "Jenkins server"
   record_noun: Optional[str] = None
-  # secrets that are URLs are shown as https://hooks.slack.com/…, the others not at all
-  mask: str = 'hidden'
   # extra checks, raises ValueError with a sentence for people
   check: Optional[Callable[[Any], None]] = None
   # a multi-line text
@@ -188,6 +190,19 @@ def _parse_notification_rules(raw):
   if not isinstance(value, list):
     raise ValueError("QABOARD_NOTIFICATIONS must be a JSON list of rules")
   return value
+
+
+def _default_notification_rules():
+  from .notifications.events import DEFAULT_RULES
+  return [dict(rule) for rule in DEFAULT_RULES]
+
+
+def _legacy_webhook_warning():
+  from .notifications.events import LEGACY_WEBHOOK_ENV
+  if (os.environ.get(LEGACY_WEBHOOK_ENV) or '').strip():
+    return (f"Deprecated: access requests are still sent to this webhook. Add a webhook in Notifications (event \"Asked the admins "
+            f"for access\"), then remove ${LEGACY_WEBHOOK_ENV} from the server's environment.")
+  return None
 
 
 def _notification_events():
@@ -363,12 +378,6 @@ DEFINITIONS = {
     "With auth.access_policy \"domains\": the email domains whose users get an account right away, e.g. example.com.",
     [], list, env='QABOARD_ALLOWED_EMAIL_DOMAINS', parse_env=env_list,
     label="Email domains accepted right away", group='sign_in', placeholder="example.com",
-  ),
-  'auth.access_request_webhook': Definition(
-    "An incoming webhook (Slack, Teams, Mattermost...) told when users wait for an admin. QA-Board sends {\"text\": \"...\"}.",
-    None, str, env='QABOARD_ACCESS_REQUEST_WEBHOOK', nullable=True, secret=True, mask='url',
-    label="Access requests webhook", group='sign_in', placeholder="https://hooks.slack.com/services/…",
-    check=_check_url,
   ),
   'auth.local_signup': Definition(
     "Anyone can create a local account with a password. Off by default with LDAP or SAML: local accounts could take the names of directory users.",
@@ -630,20 +639,22 @@ DEFINITIONS = {
   # ---- Notifications (backend/notifications/events.py)
   'notifications.rules': Definition(
     "Who is told when which events happen. Events are the audit log's actions (project.create, auth.signup, user.create...) and auth.first_login; patterns like auth.* pick several.",
-    [], Records, env='QABOARD_NOTIFICATIONS', parse_env=_parse_notification_rules,
+    _default_notification_rules, Records, env='QABOARD_NOTIFICATIONS', parse_env=_parse_notification_rules,
+    default_text="Requests for the admins (access, more storage): emailed to the admins.",
     label="Notifications", group='notifications', docs="/docs/backend-admin/notifications", record_key='name', record_noun="notification",
     check=_check_notification_rules,
     fields=(
       Field('name', "Name", required=True, placeholder="New projects"),
-      Field('events', "Events", 'list', required=True, options=_notification_events,
+      Field('events', "Events", 'list', required=True, options=_notification_events, typed=r'\*',
             help="Pick events, or type patterns: * matches anything, e.g. project.*"),
       Field('channel', "Send by", 'choice', required=True, choices=('email', 'telegram', 'webhook'), default='email'),
-      Field('emails', "To", 'list', required=True, when={'channel': ('email',)}, placeholder="admins, jdoe, team@example.com",
-            help="User names, emails, or admins."),
+      Field('emails', "To", 'list', required=True, when={'channel': ('email',)}, placeholder="Admins, users or emails…",
+            options=({"value": 'admins', "label": "All admins", "group": "Groups"},), typed='@', search='users',
+            help="All the admins, users (found by name), or any email address."),
       Field('chat_ids', "Chat ids", 'list', required=True, when={'channel': ('telegram',)}, placeholder="-1001234567890",
             help="Of the users or groups the bot writes to: groups' ids start with -100. Add the bot to the group first."),
       Field('bot_token', "Bot token", secret=True, required=True, when={'channel': ('telegram',)}, help="From @BotFather."),
-      Field('url', "URL", 'url', required=True, when={'channel': ('webhook',)}, placeholder="https://hooks.slack.com/services/…",
+      Field('url', "URL", 'url', required=True, secret=True, when={'channel': ('webhook',)}, placeholder="https://hooks.slack.com/services/…",
             help="POSTed {text, event, label, audit}: Slack, Mattermost and Teams' incoming webhooks show the text."),
       Field('bearer_token', "Bearer token", secret=True, when={'channel': ('webhook',)}, help="Sent as Authorization: Bearer <token>, if set."),
       Field('enabled', "Enabled", 'bool', default=True),
@@ -839,6 +850,8 @@ class ServerVariable(NamedTuple):
   docs: Optional[str] = None
   # what admins must know about its current value, or None
   warning: Optional[Callable[[], Optional[str]]] = None
+  # replaced by something else: only listed while it is set
+  deprecated: bool = False
 
 
 BOOTSTRAP = "Read when the server starts, before it can reach the database."
@@ -928,6 +941,10 @@ SERVER_VARIABLES = [
                  BOOTSTRAP, lambda: (urlparse(os.environ['SENTRY_DSN']).hostname or "set") if os.environ.get('SENTRY_DSN') else None, docs="/docs/backend-admin/monitoring"),
   ServerVariable('QABOARD_METRICS', "Metrics for Prometheus", 'server', "Serves /metrics on the backend's own port, to private networks, or to who sends QABOARD_METRICS_TOKEN (also QABOARD_METRICS_ALLOWED_NETWORKS).",
                  BOUNDARY, _metrics, default_text="Off", docs="/docs/backend-admin/monitoring#prometheus-metrics"),
+  ServerVariable('QABOARD_ACCESS_REQUEST_WEBHOOK', "Access requests webhook (deprecated)", 'notifications',
+                 "A webhook told when users wait for an admin. Replaced by the webhooks of Notifications.",
+                 "Deprecated: add a notification instead.", lambda: "set" if (os.environ.get('QABOARD_ACCESS_REQUEST_WEBHOOK') or '').strip() else None,
+                 secret=True, docs="/docs/backend-admin/notifications", warning=_legacy_webhook_warning, deprecated=True),
   ServerVariable('QABOARD_VERSION', "Version", 'server', "The deployed version.", "Set by the deployment.", _env('QABOARD_VERSION')),
 
   ServerVariable('QABOARD_LOGIN_TYPE', "Sign-in method", 'sign_in', "LOCAL, LDAP or SAML. Single sign-on providers (Admin → Sign-in) come on top of any of them.",
@@ -1387,16 +1404,13 @@ def _normalize(definition: Definition, value):
 
 
 def masked(key: str, value):
-  """What admins see of a setting: secrets hidden (URLs as https://hooks.slack.com/…), records without their secrets"""
+  """What admins see of a setting: secrets hidden, records without their secrets"""
   definition = DEFINITIONS[key]
   if definition.type is Records and isinstance(value, list):
     secret_fields = {f.name for f in definition.fields if f.secret}
     return [{name: (bool(v) if name in secret_fields else v) for name, v in record.items()} for record in value]
   if not definition.secret or value in (None, ''):
     return value
-  if definition.mask == 'url':
-    url = urlparse(str(value))
-    return f"{url.scheme}://{url.netloc}/…" if url.scheme and url.netloc else MASK
   return MASK
 
 
@@ -1536,7 +1550,8 @@ def describe_groups() -> list:
 
 
 def describe_server() -> list:
-  return [describe_server_variable(v) for v in SERVER_VARIABLES]
+  described = [describe_server_variable(v) for v in SERVER_VARIABLES]
+  return [d for v, d in zip(SERVER_VARIABLES, described) if not v.deprecated or d.get("is_set")]
 
 
 def stored_secrets():

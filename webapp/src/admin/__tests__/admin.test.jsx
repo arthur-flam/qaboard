@@ -522,7 +522,9 @@ describe('Settings', () => {
     await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ intent: 'danger' })));
     render(toaster.show.mock.calls.at(-1)[0].message);
     expect(screen.getByText(/SMTPConnectError: down/)).toBeInTheDocument();
-    expect(calls(fetch, 'POST', '/api/v1/admin/notifications/test').map(([, init]) => JSON.parse(init.body))).toEqual([{ name: 'New projects' }]);
+    expect(calls(fetch, 'POST', '/api/v1/admin/notifications/test').map(([, init]) => JSON.parse(init.body))).toEqual([
+      { rule: { name: 'New projects', events: ['project.create'], channel: 'email', emails: ['admins'], chat_ids: [], bot_token: null } },
+    ]);
 
     fireEvent.click(row.getByRole('button', { name: 'Edit New projects' }));
     const dialog = within(await screen.findByRole('dialog'));
@@ -536,6 +538,11 @@ describe('Settings', () => {
     expect(dialog.getByText('Bot token is required.')).toBeInTheDocument();
     fireEvent.change(dialog.getByLabelText(/^Chat ids/), { target: { value: '-100' } });
     fireEvent.change(dialog.getByLabelText('Bot token'), { target: { value: '1:x' } });
+    // tested before it's saved, as it is in the dialog
+    fireEvent.click(dialog.getByRole('button', { name: 'Send a test' }));
+    await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/admin/notifications/test')).toHaveLength(2));
+    expect(JSON.parse(calls(fetch, 'POST', '/api/v1/admin/notifications/test')[1][1].body)).toEqual(
+      { rule: { name: 'New projects', events: ['project.create'], channel: 'telegram', emails: [], chat_ids: ['-100'], bot_token: '1:x' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(posted(fetch)).toEqual([{ 'notifications.rules': [
       { name: 'New projects', events: ['project.create'], channel: 'telegram', emails: [], chat_ids: ['-100'], bot_token: '1:x' },

@@ -20,10 +20,28 @@ logger = logging.getLogger(__name__)
 CHANNELS = ('email', 'telegram', 'webhook')
 TIMEOUT = 10
 
-# Events that are audit events with something more, e.g. auth.login with meta.first_login: {name: (label, test)}
+def _meta(event: dict) -> dict:
+  return event.get("meta") or {}
+
+
+# Events that are audit events with something more, e.g. auth.login with meta.first_login: {name: (label, category, test)}
 DERIVED = {
-  'auth.first_login': ("Signed in for the first time", lambda e: e["action"] == 'auth.login' and bool((e.get("meta") or {}).get("first_login"))),
+  'auth.first_login': ("Signed in for the first time", 'sign_in', lambda e: e["action"] == 'auth.login' and bool(_meta(e).get("first_login"))),
+  # requests the admins decide: to use QA-Board (sign_in/access.py), for more storage (api/quotas.py) but a member's
+  'access_request.to_admins': ("Asked the admins for access", 'access',
+                               lambda e: e["action"] in ('access_request.create', 'access_request.update') and _meta(e).get("kind") == 'instance'),
+  'quota_request.to_admins': ("Asked the admins for more storage", 'storage',
+                              lambda e: e["action"] == 'quota_request.create' and _meta(e).get("subject") != 'member'),
 }
+
+# The rules of servers whose admins saved none: what admins were told before notifications.rules
+DEFAULT_RULES = [
+  {"id": 'default-requests', "name": "Requests for the admins", "events": ['access_request.to_admins', 'quota_request.to_admins'],
+   "channel": 'email', "emails": ['admins'], "chat_ids": [], "bot_token": None, "url": None, "bearer_token": None, "enabled": True},
+]
+
+# Before notifications.rules, a webhook told about access requests: still read from the environment, as a rule
+LEGACY_WEBHOOK_ENV = 'QABOARD_ACCESS_REQUEST_WEBHOOK'
 
 
 def event_names() -> List[str]:
@@ -42,7 +60,7 @@ def label_of(name: str) -> str:
 
 def names_of(event: dict) -> List[str]:
   """The names of an audit event (serialized, audit.serialize): its action, and the derived events it is"""
-  return [event["action"], *(name for name, (_, test) in DERIVED.items() if test(event))]
+  return [event["action"], *(name for name, (_, _, test) in DERIVED.items() if test(event))]
 
 
 def matches(patterns: Iterable[str], name: str) -> bool:
@@ -52,8 +70,9 @@ def matches(patterns: Iterable[str], name: str) -> bool:
 def event_options() -> List[dict]:
   """What the admin form offers to pick: every event, by audit log category, then a pattern per kind of event"""
   from ..audit_actions import ACTIONS, CATEGORIES
-  options = [{"value": name, "label": label_of(name), "group": CATEGORIES[ACTIONS[name].category].label if name in ACTIONS else CATEGORIES['sign_in'].label}
-             for name in event_names()]
+  def category(name):
+    return ACTIONS[name].category if name in ACTIONS else DERIVED[name][1]
+  options = [{"value": name, "label": label_of(name), "group": CATEGORIES[category(name)].label} for name in event_names()]
   category_of = {category.label: i for i, category in enumerate(CATEGORIES.values())}
   options.sort(key=lambda o: (category_of.get(o["group"], len(category_of)), o["label"]))
   prefixes = sorted({name.split('.')[0] for name in event_names()})
@@ -69,9 +88,21 @@ def check_rules(rules: list):
         raise ValueError(f"({rule.get('name')}): no event is called {pattern!r}, e.g. project.create, auth.signup, auth.first_login, auth.*")
 
 
+def legacy_rule() -> Optional[dict]:
+  """The webhook of $QABOARD_ACCESS_REQUEST_WEBHOOK, deprecated: Admin → Settings → Server warns about it"""
+  import os
+  url = (os.environ.get(LEGACY_WEBHOOK_ENV) or '').strip()
+  if not url:
+    return None
+  return {"id": 'env-access-request-webhook', "name": f"${LEGACY_WEBHOOK_ENV}", "events": ['access_request.to_admins'],
+          "channel": 'webhook', "url": url, "bearer_token": None, "emails": [], "chat_ids": [], "bot_token": None, "enabled": True}
+
+
 def rules() -> List[dict]:
   from ..settings import setting
-  return [r for r in setting('notifications.rules') or [] if r.get('enabled', True)]
+  found = [r for r in setting('notifications.rules') or [] if r.get('enabled', True)]
+  legacy = legacy_rule()
+  return found + ([legacy] if legacy else [])
 
 
 # Rendering
@@ -82,6 +113,8 @@ def link_of(event: dict) -> Optional[str]:
   base = qaboard_url.rstrip('/')
   if event.get("target_type") == 'user' and event.get("target_id"):
     return f"{base}/admin/users/{event['target_id']}"
+  if event.get("target_type") == 'quota':
+    return f"{base}/admin/storage"
   if event.get("project_id"):
     return f"{base}/{quote(event['project_id'], safe='/')}"
   return None
@@ -97,6 +130,8 @@ def text_of(name: str, event: dict, test: bool = False) -> str:
     lines.append(f"By {actor}")
   if event.get("project_id") and event["project_id"] != event.get("target_label"):
     lines.append(f"Project: {event['project_id']}")
+  if _meta(event).get("message"):
+    lines.append(f"Message: {_meta(event)['message']}")
   link = link_of(event)
   if link:
     lines.append(link)
@@ -105,22 +140,50 @@ def text_of(name: str, event: dict, test: bool = False) -> str:
 
 # Channels: each raises when it fails
 
-def send_email(rule: dict, name: str, event: dict, text: str, test: bool = False):
-  from .mail import send_email as send, email_settings, recipient_for, is_email
+class NotConfigured(RuntimeError):
+  """A channel the server can't use, e.g. emails without an SMTP server: logged without a traceback"""
+
+
+def admin_emails() -> List[str]:
+  """The active human admins' emails (or <user name>@email.domain)"""
+  from .mail import recipient_for, email_settings
+  from ..sign_in.access import reviewers
+  settings = email_settings()
+  return [r for r in (recipient_for(u.user_name, u.email, settings) for u in reviewers()) if r]
+
+
+def email_recipients(rule: dict) -> List[str]:
+  """`admins`, user names and emails => emails"""
+  from .mail import recipient_for, email_settings, is_email
   settings = email_settings()
   to = []
   for who in rule.get('emails') or []:
     if who == 'admins':
-      from ..jobs.alerts import recipients as admins
-      to += admins()
+      to += admin_emails()
     else:
-      to.append(who if is_email(who) else recipient_for(who, None, settings))
-  to = [t for t in dict.fromkeys(to) if t]
+      to.append(who.strip() if is_email(who) else recipient_for(who, None, settings))
+  return [t for t in dict.fromkeys(to) if t]
+
+
+def send_email(rule: dict, name: str, event: dict, text: str, test: bool = False):
+  """One email per recipient: they don't see each other's address"""
+  from .mail import send_email as send, email_settings
+  settings = email_settings()
+  if not settings.enabled:
+    raise NotConfigured("Emails are not configured: set the SMTP server in Admin → Settings → Email")
+  to = email_recipients(rule)
   if not to:
     raise RuntimeError(f"No email address for {', '.join(rule.get('emails') or [])}")
   html = '<p>' + escape(text).replace('\n', '<br>') + '</p>'
-  send(', '.join(to), text.splitlines()[0], html, text, settings=settings,
-       headers={'X-QABoard-Notification': name, 'X-QABoard-Project': event.get("project_id")})
+  failed = []
+  for address in to:
+    try:
+      send(address, text.splitlines()[0], html, text, settings=settings,
+           headers={'X-QABoard-Notification': name, 'X-QABoard-Project': event.get("project_id")})
+    except Exception as e:
+      failed.append(f"{address}: {type(e).__name__}: {e}")
+  if failed:
+    raise RuntimeError(f"Not sent to {len(failed)} of {len(to)}: {'; '.join(failed)}")
 
 
 def send_telegram(rule: dict, name: str, event: dict, text: str, test: bool = False):
@@ -182,14 +245,21 @@ def deliveries(events: List[dict], all_rules: List[dict]):
 
 
 def send_all(events: List[dict]):
+  """Sends the events with the rules that match them. A rule that fails is logged: the others are still sent."""
+  for rule, name, event in deliveries(events, rules()):
+    try:
+      send(rule, name, event)
+    except NotConfigured as e:
+      logger.warning("Notification %r of %s not sent: %s", rule.get('name'), name, e)
+    except Exception:
+      logger.exception("Notification %r (%s) of %s failed", rule.get('name'), rule.get('channel'), name,
+                       extra={"notification": rule.get('name'), "event": name})
+
+
+def _in_thread(events: List[dict]):
   from backend import db_session
   try:
-    for rule, name, event in deliveries(events, rules()):
-      try:
-        send(rule, name, event)
-      except Exception:
-        logger.exception("Notification %r (%s) of %s failed", rule.get('name'), rule.get('channel'), name,
-                         extra={"notification": rule.get('name'), "event": name})
+    send_all(events)
   finally:
     # this thread's session (scoped per greenlet/thread), used to read the settings
     db_session.remove()
@@ -200,4 +270,4 @@ def dispatch(events: List[dict]):
   if not events:
     return
   # Not a daemon: scripts (qaboard-admin) wait for their notifications before they exit. Requests are bounded by TIMEOUT.
-  threading.Thread(target=send_all, args=(events,), name='notifications').start()
+  threading.Thread(target=_in_thread, args=(events,), name='notifications').start()

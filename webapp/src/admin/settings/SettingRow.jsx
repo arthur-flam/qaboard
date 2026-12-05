@@ -117,7 +117,8 @@ export const SettingRow = ({ setting, highlighted, wide }) => {
     control = <RecordsControl
       {...control_props}
       onRemoveAll={() => save(null)}
-      rowActions={setting.key === 'notifications.rules' ? record => <TestNotification name={record.name}/> : undefined}
+      rowActions={setting.key === 'notifications.rules' ? record => <TestNotification setting={setting} record={record}/> : undefined}
+      formActions={setting.key === 'notifications.rules' ? record => <TestNotification setting={setting} record={record} text="Send a test"/> : undefined}
     />;
   else if (setting.secret)
     control = <SecretControl {...control_props}/>;

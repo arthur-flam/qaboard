@@ -142,21 +142,65 @@ def test_telegram(post):
   assert '123:abc' not in str(error.value)
 
 
-def test_email(monkeypatch):
+@pytest.fixture
+def email(monkeypatch):
   from backend.notifications import mail
-  from backend.jobs import alerts
   sent = MagicMock()
   monkeypatch.setattr(mail, 'send_email', sent)
   configured = mail.email_settings({"QABOARD_SMTP_HOST": 'smtp', "QABOARD_EMAIL_DOMAIN": 'example.com'})
   monkeypatch.setattr(mail, 'email_settings', lambda: configured)
   monkeypatch.setattr(mail, 'recipient_for', lambda name, email, settings: f"{name}@example.com")
-  monkeypatch.setattr(alerts, 'recipients', lambda: ['root@example.com', 'jdoe@example.com'])
+  monkeypatch.setattr(events, 'admin_emails', lambda: ['root@example.com', 'jdoe@example.com'])
   monkeypatch.setattr(settings, 'app_name', lambda: 'QA-Board')
+  return sent
+
+
+def test_email(email):
   events.send(rule(channel='email', emails=['admins', 'jdoe', 'ops@example.com']), 'project.create', audit_event())
-  (to, subject, html, text), kwargs = sent.call_args
-  assert to == 'root@example.com, jdoe@example.com, ops@example.com'
+  # one email each, without duplicates
+  assert [c.args[0] for c in email.call_args_list] == ['root@example.com', 'jdoe@example.com', 'ops@example.com']
+  (_, subject, _, _), kwargs = email.call_args
   assert subject == "[QA-Board] Created a project: isp/denoiser"
   assert kwargs['headers']['X-QABoard-Notification'] == 'project.create'
+  # who it could reach still gets it
+  email.side_effect = lambda to, *args, **kwargs: (_ for _ in ()).throw(OSError("refused")) if to == 'jdoe@example.com' else None
+  with pytest.raises(RuntimeError, match="Not sent to 1 of 3: jdoe@example.com: OSError: refused"):
+    events.send(rule(channel='email', emails=['admins', 'ops@example.com']), 'project.create', audit_event())
+
+
+def test_emails_not_configured(monkeypatch, caplog):
+  from backend.notifications import mail
+  off = mail.email_settings({})
+  monkeypatch.setattr(mail, 'email_settings', lambda: off)
+  with pytest.raises(events.NotConfigured):
+    events.send(rule(channel='email', emails=['admins']), 'project.create', audit_event())
+  # by default (no rules saved): the admins are emailed the requests they decide, quietly skipped without emails
+  monkeypatch.setattr(events, 'rules', lambda: [dict(r) for r in events.DEFAULT_RULES])
+  events.send_all([audit_event('access_request.create', target_type='user', meta={"kind": 'instance'})])
+  assert "Requests for the admins" in caplog.text and "Traceback" not in caplog.text
+
+
+def test_requests_for_the_admins():
+  access = audit_event('access_request.create', target_type='user', target_id='4', meta={"kind": 'instance', "message": "I'm in the ISP team"})
+  assert events.names_of(access) == ['access_request.create', 'access_request.to_admins']
+  # a project's access requests go to its owners
+  assert events.names_of(audit_event('access_request.create', meta={"role": 'developer'})) == ['access_request.create']
+  assert events.names_of(audit_event('quota_request.create', meta={"subject": 'project'}))[-1] == 'quota_request.to_admins'
+  assert events.names_of(audit_event('quota_request.create', meta={"subject": 'member'})) == ['quota_request.create']
+  [default] = events.DEFAULT_RULES
+  assert [(r['name'], n) for r, n, _ in events.deliveries([access], [default])] == [("Requests for the admins", 'access_request.to_admins')]
+  assert "Message: I'm in the ISP team" in events.text_of('access_request.to_admins', access)
+
+
+def test_the_deprecated_webhook_variable(monkeypatch):
+  import backend.settings
+  monkeypatch.setattr(backend.settings, 'setting', lambda key: [])
+  assert events.rules() == []
+  monkeypatch.setenv('QABOARD_ACCESS_REQUEST_WEBHOOK', 'https://hooks.example.com/old')
+  [legacy] = events.rules()
+  assert legacy['channel'] == 'webhook' and legacy['url'] == 'https://hooks.example.com/old' and legacy['events'] == ['access_request.to_admins']
+  [variable] = [v for v in settings.SERVER_VARIABLES if v.name == 'QABOARD_ACCESS_REQUEST_WEBHOOK']
+  assert "Deprecated" in variable.warning()
 
 
 def test_send_all_logs_failures_and_carries_on(monkeypatch, caplog):
