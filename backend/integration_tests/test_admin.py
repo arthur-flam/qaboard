@@ -613,7 +613,7 @@ def test_secret_settings_are_never_shown(admin):
   assert described["value"] == MASK and described["secret"] is True
   assert setting('git.webhook_secret') == secret
   event = AuditEvent.query.filter(AuditEvent.action == 'setting.update').one()
-  assert 'XXXX' not in str(event.changes) and event.changes["value"]["to"] == MASK
+  assert 'XXXX' not in str(event.changes) and event.changes == {"value": {"from": "not set", "to": "set"}}
   # saving what's shown would lose the real secret
   response = admin.post('/api/v1/admin/settings', json={"git.webhook_secret": MASK})
   assert response.status_code == 400 and "hidden" in response.get_json()["error"]
