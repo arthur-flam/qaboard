@@ -2255,3 +2255,42 @@
   opacity: 0.35;
   cursor: not-allowed;
 }
+
+/* The analysis panel is open but out of view: a cue at the bottom of the images, or of the window when they go past it */
+.qiv-analysis-cue-wrap {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  height: 0;
+}
+.qiv-analysis-cue {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--qiv-accent);
+  border-radius: 13px;
+  background: var(--qiv-surface);
+  color: var(--qiv-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  animation: qiv-cue-in 0.25s ease-out;
+}
+.qiv-analysis-cue:hover {
+  background: var(--qiv-hover);
+}
+@keyframes qiv-cue-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qiv-analysis-cue { animation: none; }
+}

@@ -380,7 +380,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
 | `swapped`, `defaultSwapped`, `onSwappedChange` | `boolean` | `false` | The reference shows first. Control it to swap several viewers at once |
 | `blindTest`, `onBlindTestChange` | `{ a: 'A' \| 'B', revealed? } \| null` | | [A blind test](#blind-test), controlled, e.g. for every viewer of a page |
-| `maxHeight` | `number \| (windowHeight) => number` | `h => h - 160` | The highest images can be |
+| `maxHeight` | `number \| (windowHeight) => number` | `h => h - 160` | The highest images can be. With the analysis panel open, its height is taken off, down to 40% of the window's height |
 | `theme` | `'light' \| 'dark'` | the system's | Or use the [CSS variables](#theming) |
 | `notice`, `toolbarExtra` | React nodes | | Your own things in the toolbar |
 | `className`, `style` | | | On the viewer's root |

@@ -79,6 +79,9 @@ const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 
 // the toolbars of the page stay in view
 const DEFAULT_MAX_HEIGHT = window_height => window_height - 160;
+// With the analysis panel open, the images take at least this share of the window's height
+const MIN_IMAGES_SHARE = 0.4;
+const ANALYSIS_BELOW = { histogram: 'Histogram below', profiles: 'Profiles below', stats: 'Statistics below' };
 
 const copyCanvas = async (canvas, filter) => {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined')
@@ -281,8 +284,11 @@ export const ImageViewer = ({
     last_analysis = value;
     setAnalysisSetting(value);
   };
+  // Opened by users, the panel comes into view (see useRevealAnalysis)
+  const reveal_analysis = useRef(false);
   const toggleAnalysis = () => {
     if (!show_analysis) onUse?.(analysis === 'histogram' ? 'histogram' : 'analysis');
+    reveal_analysis.current = !show_analysis;
     setShowAnalysis(!show_analysis);
   };
   // The channels the analysis shows, and the range of values the histogram highlights on the images (with the channels shown)
@@ -377,13 +383,19 @@ export const ImageViewer = ({
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
-  // In full screen, the analysis panel shows under the images, without scrolling (it scrolls when it's taller than half
-  // the screen)
+  // The analysis panel shows under the images. In full screen, without scrolling (it scrolls when it's taller than half
+  // the screen). Otherwise the images make room for it too, down to MIN_IMAGES_SHARE of the window: users who open it
+  // see it, rather than images filling the window and the panel out of view below. Outside full screen, the room only
+  // grows while it's open: switching views doesn't resize the images back and forth.
   const analysis_panel = useRef(null);
-  const analysis_height = useHeight(analysis_panel, fullscreen && show_analysis);
+  const analysis_height = useHeight(analysis_panel, show_analysis, !fullscreen);
+  const base_height = typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight;
   const max_height = Math.max(120, fullscreen
     ? window_height - header_height - (show_analysis ? analysis_height : 0) - 24
-    : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
+    : show_analysis && analysis_height && !compact
+      ? Math.max(Math.min(base_height, Math.round(MIN_IMAGES_SHARE * window_height)), base_height - analysis_height - 8)
+      : base_height);
+  const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen, reveal_analysis);
   const fit = (columns, rows) => Math.floor(Math.max(0, Math.min(
     (available - (columns - 1) * GAP) / columns,
     (max_height - (rows - 1) * GAP) / rows / aspect,
@@ -1144,6 +1156,14 @@ export const ImageViewer = ({
       {mode === 'single' && !n_way && label(first, 'left')}
       <Minimap controller={controller} image={hidden ? images[first] : images.a} size={size_a} />
     </div>
+    {show_analysis && !fullscreen && analysis_seen === false && <div className="qiv-analysis-cue-wrap">
+      <button
+        type="button"
+        className="qiv-analysis-cue"
+        title="The analysis panel is open under the images: show it (a hides it)"
+        onClick={() => revealAnalysis(analysis_panel.current)}
+      ><Icon icon="chevron-down" size={14} />{ANALYSIS_BELOW[analysis]}</button>
+    </div>}
     {show_analysis && <div ref={analysis_panel} className="qiv-analysis-wrap"><AnalysisPanel
       controller={controller}
       comparing={comparing}
@@ -1173,20 +1193,76 @@ export const ImageViewer = ({
   </div>;
 };
 
-// The height of an element, while `enabled`
-const useHeight = (ref, enabled) => {
+// The height of an element, while `enabled`. With `grow`, the highest since it was enabled.
+const useHeight = (ref, enabled, grow = false) => {
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
-    const measure = () => setHeight(element.offsetHeight);
+    let highest = 0;
+    const measure = () => {
+      highest = grow ? Math.max(highest, element.offsetHeight) : element.offsetHeight;
+      setHeight(highest);
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, enabled]);
+  }, [ref, enabled, grow]);
   return height;
+};
+
+// Scrolls the page (or the viewer's scrolling parents) to show the analysis panel, its top first when it's taller than
+// the window
+const revealAnalysis = element => {
+  if (!element) return;
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const tall = element.getBoundingClientRect().height > 0.9 * window.innerHeight;
+  element.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+};
+
+// Whether the analysis panel is in view (null: unknown, or not watched). When users open it (`revealRef` is set), it
+// comes into view once the images made room for it.
+const useRevealAnalysis = (ref, enabled, revealRef) => {
+  const [seen, setSeen] = useState(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (!enabled || !element) return;
+    let timer = null;
+    // while it scrolls into view, no cue: it'd flash
+    let latest = null;
+    let quiet = null;
+    if (revealRef.current) {
+      quiet = setTimeout(() => {
+        quiet = null;
+        if (latest !== null) setSeen(latest);
+      }, 900);
+      revealRef.current = false;
+      // after the images resized, and the panel drew its first view
+      timer = setTimeout(() => {
+        const { top, bottom } = element.getBoundingClientRect();
+        if (top > window.innerHeight - 48 || bottom > window.innerHeight) revealAnalysis(element);
+      }, 60);
+    }
+    if (typeof IntersectionObserver === 'undefined') return () => {
+      clearTimeout(timer);
+      clearTimeout(quiet);
+    };
+    // seen: some of it shows above the window's bottom 40 pixels
+    const observer = new IntersectionObserver(([entry]) => {
+      latest = entry.isIntersecting;
+      if (quiet === null || latest) setSeen(latest);
+    }, { rootMargin: '0px 0px -40px 0px' });
+    observer.observe(element);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(quiet);
+      observer.disconnect();
+      setSeen(null);
+    };
+  }, [ref, enabled, revealRef]);
+  return seen;
 };
 
 // Screen pixels per image pixel, updated as users zoom
