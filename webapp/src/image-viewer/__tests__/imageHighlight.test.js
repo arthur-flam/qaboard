@@ -176,4 +176,16 @@ describe('analyzeImage, computed by the app', () => {
     }, { url: 'test-app-analysis' }, analysis, { lo: 120, hi: 200 }, channel => ['R', 'B'].includes(channel.key));
     expect(mask).toMatchObject({ selected: 5, total: 10, sampled: false, chunks: [{ scale: 2, w: 1000 }] });
   });
+
+  it("reads the values itself when the app can't (null)", async () => {
+    const reads = [];
+    const getPixels = async (image, region) => {
+      reads.push(region);
+      return { values: Array.from({ length: region.h }, () => Array.from({ length: region.w }, () => 300)), mode: 'I;16' };
+    };
+    const analysis = await analyzeImage(getPixels, { url: 'test-app-without-analysis' }, { x: 0, y: 0, w: 100, h: 80 }, { width: 100, height: 80 }, { kind: 'mono' }, { getImageAnalysis: async () => null });
+    expect(analysis.plan.server).toBeFalsy();
+    expect(analysis.chunks).not.toBeNull();
+    expect(analysis.stats[0].mean).toBe(300);
+  });
 });

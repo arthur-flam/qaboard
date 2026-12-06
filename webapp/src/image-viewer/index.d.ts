@@ -412,7 +412,7 @@ export interface ImageViewerProps {
    * on its server over all the pixels. Without it, the viewer reads the region with getPixels: large views in strips.
    * getPixels is still needed: the viewer reads a patch of 256x256 with it to guess the sensor.
    */
-  getImageAnalysis?: (image: ImageDescriptor, request: ImageAnalysisRequest, options: { signal: AbortSignal }) => Promise<ImageAnalysis>;
+  getImageAnalysis?: (image: ImageDescriptor, request: ImageAnalysisRequest, options: { signal: AbortSignal }) => Promise<ImageAnalysis | null>;
   /** With getImageAnalysis: the pixels of the region in a range of values, to highlight them */
   getImageHighlight?: (image: ImageDescriptor, request: ImageHighlightRequest, options: { signal: AbortSignal }) => Promise<ImageHighlight>;
   /** Without getPixels: why the images' own values aren't available, e.g. "Sign in to read the images' own values" */

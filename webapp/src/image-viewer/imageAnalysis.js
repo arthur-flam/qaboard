@@ -218,19 +218,21 @@ export const analyzeImage = async (getPixels, image, region, size, setting, { si
   const sensor = await sensorOf(getPixels, image, region, size, setting, signal);
   const grouping = sensor.kind === 'mosaic' ? setting.grouping : null;
   const { channels, period, channelAt, perChannel } = channelsOf(sensor, grouping);
-  let analysis;
+  let analysis = null;
   if (getImageAnalysis) {
     const plan = roundedRegion(region);
     onProgress?.(0, 1);
     const layout = layoutOf(sensor, channels, period, channelAt, perChannel);
     const result = await getImageAnalysis(image, { region: plan, layout, black: sensor.black, white: sensor.white }, { signal });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    onProgress?.(1, 1);
-    // nothing read here: the app highlights a range of values too (highlightFromApp)
-    analysis = { ...fromServer(result, sensor, plan), chunks: null, layout };
-  } else {
-    analysis = await analyzeHere(getPixels, image, region, sensor, channels, period, channelAt, perChannel, { signal, onProgress });
+    // null: the app can't for this image (e.g. a server without it), the values are read here
+    if (result) {
+      onProgress?.(1, 1);
+      // nothing read here: the app highlights a range of values too (highlightFromApp)
+      analysis = { ...fromServer(result, sensor, plan), chunks: null, layout };
+    }
   }
+  analysis ??= await analyzeHere(getPixels, image, region, sensor, channels, period, channelAt, perChannel, { signal, onProgress });
   // values above the white level guessed from the values: the bit depth is more, e.g. a dark patch of a 12-bit image
   if (!retried && sensor.sources.bits === 'pixels' && sensor.white !== null && analysis.values[1] > sensor.white) {
     const key = imageKey(image);

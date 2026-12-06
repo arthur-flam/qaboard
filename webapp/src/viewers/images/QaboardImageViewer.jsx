@@ -127,11 +127,17 @@ const layoutParams = layout => layout.kind === 'channels'
   : { layout: 'cfa', period: layout.period, cells: layout.cells.join(','), plane: layout.plane };
 const levelParams = ({ black, white }) => ({ ...(black != null ? { black } : {}), ...(white != null ? { white } : {}) });
 const getImageAnalysis = async (image, { region, layout, ...levels }, { signal }) => {
-  const { data } = await http.get('/api/v1/output/image/analysis', {
-    params: { image_url: image.file, ...region, ...layoutParams(layout), ...levelParams(levels) },
-    signal,
-  });
-  return data;
+  try {
+    const { data } = await http.get('/api/v1/output/image/analysis', {
+      params: { image_url: image.file, ...region, ...layoutParams(layout), ...levelParams(levels) },
+      signal,
+    });
+    return data;
+  } catch (error) {
+    // a server without it: the viewer reads the pixels
+    if (error?.response?.status === 404) return null;
+    throw error;
+  }
 };
 
 // The pixels of a region in a range of values: a mask, downsampled to about maxPixels cells
