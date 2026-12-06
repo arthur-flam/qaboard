@@ -164,6 +164,10 @@ export const ImageViewer = ({
   blindTest: blind_prop,
   onBlindTestChange,
   getPixels,
+  // The analysis of the image's own values over a region, and the pixels in a range, computed by the app (e.g. on its
+  // server, over all the pixels). Without them, the viewer reads the region with getPixels.
+  getImageAnalysis,
+  getImageHighlight,
   imageValuesUnavailable,
   // Told when users use a feature: 'pixel_pin', 'histogram' or 'analysis' (the panel opens). Apps count usage with it.
   onUse,
@@ -1159,6 +1163,8 @@ export const ImageViewer = ({
       images={images}
       sizes={{ a: size_a, b: size_b }}
       getPixels={getPixels}
+      getImageAnalysis={getImageAnalysis}
+      getImageHighlight={getImageHighlight}
       imageValuesUnavailable={imageValuesUnavailable}
       sensor={sensor}
       onSensorChange={setSensorSetting}
