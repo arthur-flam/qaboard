@@ -79,8 +79,6 @@ const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 
 // the toolbars of the page stay in view
 const DEFAULT_MAX_HEIGHT = window_height => window_height - 160;
-// With the analysis panel open, the images take at least this share of the window's height
-const MIN_IMAGES_SHARE = 0.4;
 const ANALYSIS_BELOW = { histogram: 'Histogram below', profiles: 'Profiles below', stats: 'Statistics below' };
 
 const copyCanvas = async (canvas, filter) => {
@@ -383,18 +381,14 @@ export const ImageViewer = ({
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
-  // The analysis panel shows under the images. In full screen, without scrolling (it scrolls when it's taller than half
-  // the screen). Otherwise the images make room for it too, down to MIN_IMAGES_SHARE of the window: users who open it
-  // see it, rather than images filling the window and the panel out of view below. Outside full screen, the room only
-  // grows while it's open: switching views doesn't resize the images back and forth.
+  // In full screen, the analysis panel shows under the images, without scrolling (it scrolls when it's taller than half
+  // the screen). Otherwise the images keep their size: the page scrolls to the panel when users open it, and a cue
+  // says it's below while it's out of view.
   const analysis_panel = useRef(null);
-  const analysis_height = useHeight(analysis_panel, show_analysis, !fullscreen);
-  const base_height = typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight;
+  const analysis_height = useHeight(analysis_panel, fullscreen && show_analysis);
   const max_height = Math.max(120, fullscreen
     ? window_height - header_height - (show_analysis ? analysis_height : 0) - 24
-    : show_analysis && analysis_height && !compact
-      ? Math.max(Math.min(base_height, Math.round(MIN_IMAGES_SHARE * window_height)), base_height - analysis_height - 8)
-      : base_height);
+    : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
   const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen, reveal_analysis);
   const fit = (columns, rows) => Math.floor(Math.max(0, Math.min(
     (available - (columns - 1) * GAP) / columns,
@@ -1193,23 +1187,19 @@ export const ImageViewer = ({
   </div>;
 };
 
-// The height of an element, while `enabled`. With `grow`, the highest since it was enabled.
-const useHeight = (ref, enabled, grow = false) => {
+// The height of an element, while `enabled`
+const useHeight = (ref, enabled) => {
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!enabled || !element) return;
-    let highest = 0;
-    const measure = () => {
-      highest = grow ? Math.max(highest, element.offsetHeight) : element.offsetHeight;
-      setHeight(highest);
-    };
+    const measure = () => setHeight(element.offsetHeight);
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, enabled, grow]);
+  }, [ref, enabled]);
   return height;
 };
 
@@ -1223,7 +1213,7 @@ const revealAnalysis = element => {
 };
 
 // Whether the analysis panel is in view (null: unknown, or not watched). When users open it (`revealRef` is set), it
-// comes into view once the images made room for it.
+// comes into view.
 const useRevealAnalysis = (ref, enabled, revealRef) => {
   const [seen, setSeen] = useState(null);
   useEffect(() => {
@@ -1239,7 +1229,7 @@ const useRevealAnalysis = (ref, enabled, revealRef) => {
         if (latest !== null) setSeen(latest);
       }, 900);
       revealRef.current = false;
-      // after the images resized, and the panel drew its first view
+      // once the panel drew its first view
       timer = setTimeout(() => {
         const { top, bottom } = element.getBoundingClientRect();
         if (top > window.innerHeight - 48 || bottom > window.innerHeight) revealAnalysis(element);
