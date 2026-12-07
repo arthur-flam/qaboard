@@ -618,20 +618,21 @@ def export_file(source, dest, type, user=None):
 _s3_code = re.compile(r'<Code>([^<]{1,64})</Code>')
 
 
-def download(url, dest, size):
+def download(url, dest, size, checks=None):
   """
   Saves a file of a project's bucket at `dest`, from a URL signed for that file: as the user for copies
   (fs_utils.as_user), who never gets the bucket's credentials. Written to a temporary name next to `dest`, then
   renamed: never a partial file, and never replaces one (FileExistsError). Raises DownloadError with the storage's code.
-  The URL is never in errors: it's what lets anyone read the file for a while.
+  The URL is never in errors: it's what lets anyone read the file for a while. `checks`: buckets.address_checks.
   """
   import requests
+  from backend import outbound
   dest = Path(dest)
   temporary = dest.parent / f".qaboard-{os.urandom(6).hex()}.part"
   received = 0
   try:
     try:
-      with requests.Session() as session, session.get(url, stream=True, allow_redirects=False, timeout=DOWNLOAD_TIMEOUT) as response:
+      with buckets.http_session(checks) as session, session.get(url, stream=True, allow_redirects=False, timeout=DOWNLOAD_TIMEOUT) as response:
         if response.status_code >= 300:
           found = _s3_code.search(response.text or '')
           code = found.group(1) if found else f"HTTP{response.status_code}"
@@ -643,8 +644,9 @@ def download(url, dest, size):
             f.write(chunk)
             received += len(chunk)
     except requests.RequestException as e:
-      # not `e`: its text has the URL
-      raise DownloadError(f"Could not reach the project's bucket ({type(e).__name__})", 'Unreachable') from None
+      # not `e`: its text has the URL. A refusal doesn't
+      refusal = outbound.refusal_of(e)
+      raise DownloadError(refusal or f"Could not reach the project's bucket ({type(e).__name__})", 'Unreachable') from None
     if received != size:
       raise DownloadError(f"The bucket gave {received} bytes, not the {size} it listed: the file changed meanwhile", 'SizeMismatch')
     if os.path.lexists(dest):
@@ -676,9 +678,9 @@ def fetch(remote, dest, type, user=None):
     if type == 'copy':
       if user is None:
         raise Exception("Need Login")
-      as_user(user.user_name, download, url, str(dest), remote.size)
+      as_user(user.user_name, download, url, str(dest), remote.size, buckets.address_checks(remote.bucket.options))
     else:
-      download(url, str(dest), remote.size)
+      download(url, str(dest), remote.size, buckets.address_checks(remote.bucket.options))
   except DownloadError as e:
     # storages answer 403 for keys that aren't there to whoever can't list the bucket, and some (moto) for any
     # missing key: the server asks, so that users hear "removed" rather than "refused"
