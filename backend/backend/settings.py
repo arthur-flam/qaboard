@@ -665,7 +665,7 @@ DEFINITIONS = {
     label="Webhooks reach private networks", group='actions', docs="/docs/backend-admin/server-actions#private-networks",
   ),
   'actions.ssh_sessions': Definition(
-    "Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions).",
+    "Admins start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions).",
     True, bool, env='QABOARD_ACTIONS_SSH_SESSIONS', parse_env=env_flag,
     label="Start SSH sessions on Celery workers", group='actions', docs="/docs/backend-admin/server-actions",
   ),

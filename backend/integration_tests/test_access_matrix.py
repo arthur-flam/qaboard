@@ -20,7 +20,7 @@ meant for others (public, or about the caller only) fails here until it's listed
 The owner's own GETs are called first, to check that the generic requests reach the endpoints, and at the end nothing
 the project holds has changed. tests/test_security.py checks from the code that routes that change things need a login.
 Not covered, for lack of objects to name: routes of runs started by agents, commit artifacts, storage jobs and exports,
-videos, project buckets (their ids), and SSH tasks.
+videos, and project buckets (their ids).
 """
 import json
 import re
@@ -105,8 +105,6 @@ SELF = {
 # POSTs that don't change what the project holds, and what viewers and read-only tokens may call
 READS = {
   'check_tuning': "dry run: says what starting a batch would do",
-  'check_files': "records which input files exist, like thumbnails do (not audited: a cache of the disk)",
-  'refresh_output_manifest': "lists the run's files again: the web app asks it for whoever reads the run",
   'storage_preview': "dry run of a delete",
   'favorite_collection': "the caller's favorites", 'favorite_milestone': "the caller's favorites",
   'request_project_access': "outsiders ask the owners for a role",
@@ -123,11 +121,10 @@ OWNED = {
   'project_audit', 'decide_project_access', 'decide_storage_quota', 'set_agent_dispatch', 'delete_agent_dispatch',
   'project_storage', 'save_project_bucket', 'change_project_bucket', 'preview_project_bucket',
 }
-ADMIN_ENDPOINTS = {'admin_buckets'}
+# SSH sessions on the Celery workers (WebCDE): they belong to no project
+ADMIN_ENDPOINTS = {'admin_buckets', 'task_celery'}
 # Routes that can't be called with a generic request: the reason, and where they're checked
-SKIPPED = {
-  'task_celery': "starts an SSH session in a Celery worker: refused unless admins enable server_actions' ssh_sessions (tests/test_server_actions.py)",
-}
+SKIPPED: dict = {}
 
 # self routes that anonymous visitors may call: they answer what a visitor can see
 SELF_FOR_ANONYMOUS = {'get_projects', 'directory', 'check_new_project', 'audit_actions'}

@@ -4,6 +4,9 @@ and stay live until it disconnects.
 
 This will be used by WebCDE to use celery as job scheduler to
 manage remote sessions.
+
+Admins only: the tasks belong to no project, and hold a worker (a slot of the batches' pool) until the SSH
+connection ends.
 """
 import logging
 import time
@@ -14,7 +17,7 @@ from qaboard.runners.celery_app import app as celery_app, ssh_task
 from backend import app, db_session
 from ..audit import audit
 from .. import server_actions
-from .auth import login_required
+from .auth import admin_required
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +27,7 @@ inspector = Inspect(app=celery_app)
 
 
 @app.post("/api/v1/task/celery/<id>")
-@login_required
+@admin_required
 def task_celery(id):
     if refused := server_actions.refusal('ssh_sessions'):
         return refused
