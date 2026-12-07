@@ -135,7 +135,7 @@ def test_unconfirmed_accounts_give_their_name_back(client, emails):
   from backend.database import db_session
   user().email_verification_sent_at -= datetime.timedelta(days=3)
   db_session.commit()
-  answer = signup(client, 'ALICE', 'alice@example.com', password='new')
+  answer = signup(client, 'ALICE', 'alice@example.com', password='new-password')
   assert answer.status_code == 200
   from backend.models import User
   assert [u.user_name for u in User.query.all()] == ["ALICE"]
