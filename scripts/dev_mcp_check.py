@@ -6,7 +6,7 @@
 """
 Checks QA-Board's remote MCP server end to end, the way Open WebUI connects to it: discovery from /mcp alone, a
 client an admin registers, a user's consent, the authorization code with PKCE, MCP tool calls with the user's token,
-refresh, revocation, and a replayed code. Against the development server:
+refresh (twice at once too), revocation, and a replayed code. Against the development server:
 
   uv run scripts/dev.py up --mcp && uv run scripts/dev.py seed
   uv run scripts/dev_mcp_check.py
@@ -21,6 +21,7 @@ import json
 import re
 import secrets
 import sys
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -115,6 +116,21 @@ def main():
     check('compare' in names and 'check_gate' not in names, f"tools: {', '.join(names)}")
     check(not found.is_error, "find_results, as the user")
     print('\n'.join('     ' + line for line in found.content[0].text.splitlines()[:6]))
+    # the token is for the MCP server (its resource): it reads what the tools read, with the seeded data (dev.py seed)
+    seeded = {'project': 'dev/image-pipeline', 'commit': 'feat/stronger-denoise'}
+    _, table = asyncio.run(call_tools(web, tokens['access_token'], [('runs_table', seeded)]))
+    run_ids = re.findall(r'^([0-9a-z]{16}),', table.content[0].text, re.M) if not table.is_error else []
+    if run_ids:
+      calls = [('compare', seeded), ('failures', seeded), ('my_work', {}), ('metric_history', {'project': seeded['project']}),
+               ('look_at_output', {'run_id': run_ids[0]}), ('look_at_output', {'run_id': run_ids[0], 'path': 'out.png'}),
+               ('read_output', {'run_id': run_ids[0], 'path': 'log.txt'}), ('image_access', {'run_id': run_ids[0], 'path': 'out.png'}),
+               ('prepare_tuning', {**seeded, 'batches': ['ci']})]
+      for (name, _), result in zip(calls, asyncio.run(call_tools(web, tokens['access_token'], calls))[1:]):
+        check(not result.is_error, f"{name}: {result.content[0].text.splitlines()[0][:100] if result.content else ''}")
+    else:
+      print(f"     (no seeded runs, the other tools aren't called: {table.content[0].text[:200]})")
+    r = requests.get(f"{web}/api/v1/user/apps", headers={'Authorization': f"Bearer {tokens['access_token']}"})
+    check(r.status_code == 403 and r.json().get('reason') == 'mcp_token', "the token doesn't read the rest of the API")
 
     r = token_endpoint({'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
     refreshed = r.json()
@@ -124,8 +140,11 @@ def main():
     me = requests.get(f"{web}/api/v1/user/me/", headers={'Authorization': f"Bearer {tokens['access_token']}"}).json()
     check(me.get('user_name') == args.user, "the previous access token works until it expires (calls in progress)")
 
+    again = token_endpoint({'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
+    check(again.status_code == 200, "the old refresh token, again at once: tokens (an app that refreshed twice at once)")
+    time.sleep(11)
     check(token_endpoint({'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']}).status_code == 400,
-          "the old refresh token is refused")
+          "the old refresh token, seconds later: refused")
     me = requests.get(f"{web}/api/v1/user/me/", headers={'Authorization': f"Bearer {refreshed['access_token']}"}).json()
     check(not me.get('is_authenticated'), "and its reuse revoked what the grant gave")
 

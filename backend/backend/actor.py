@@ -24,6 +24,7 @@ from flask.sessions import SecureCookieSessionInterface
 
 from .settings import setting
 from . import tokens as tokens_lib
+from .oauth import is_mcp_token
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,15 @@ IMAGES_TOKEN_ENDPOINT = 'authorize_files'
 # What an agent's token calls (api/agents.py)
 SCOPE_AGENT = 'agent'
 AGENT_ENDPOINTS = {'agent_claim', 'agent_report'}
+# What a connected app's token for QA-Board's MCP server calls (oauth.is_mcp_token): what the MCP server (`qa mcp
+# --http`) calls with it for its tools (qaboard/evidence*.py: tests/test_oauth.py checks they're all here), and the
+# check nginx makes for the runs' files and images it reads
+MCP_TOKEN_ENDPOINTS = {
+  'get_current_user', 'get_site_config', 'get_projects', 'get_project', 'list_milestones',
+  'get_commits', 'api_ci_commit', 'compare_commit', 'get_batches', 'list_batches',
+  'get_output', 'get_output_manifest', 'get_rois', 'image_access',
+  'authorize_files', 'object_location',
+}
 
 BATCH_TOKEN_ENDPOINTS = {
   'new_output_webhook', 'report_output_progress', 'add_output_metrics', 'upload_output_file', 'authorize_upload',
@@ -355,6 +365,11 @@ def resolve_actor():
   # An agent's token (backend/agents.py) only asks for the batches to run and reports on them
   if SCOPE_AGENT in (getattr(g.actor.token, 'scopes', None) or []) and request.endpoint not in AGENT_ENDPOINTS:
     return error(403, 'agent_token', "This is an agent's token: it only asks for the batches to run (qa agent run).")
+  # A connected app's token for QA-Board's MCP server (the resource it asked for, RFC 8707) reads what the MCP server
+  # reads with it: backend/oauth.py audience_of
+  if is_mcp_token(g.actor.token) and request.endpoint not in MCP_TOKEN_ENDPOINTS:
+    return error(403, 'mcp_token', "This app's token is for QA-Board's MCP server (/mcp) only. To call the API, the "
+                 "app asks for the resource QA-Board's URL (RFC 8707), and the user allows it again.")
   if not is_api or request.method == 'OPTIONS':
     # git hosts' push webhooks change things too: refused while the server is read-only
     if request.path.startswith('/webhook/') and request.method not in SAFE_METHODS:
