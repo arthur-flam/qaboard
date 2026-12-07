@@ -49,8 +49,8 @@ Until the setup is done, nobody can sign up for a local account: the first accou
 the admin adds people in **Admin → Users** (see [Local accounts](#local-accounts)), connects
 [single sign-on or LDAP](/docs/backend-admin/sign-in), and the **Overview** says what to look at next. The setup page
 closes as soon as the server has an account: from then on, admins come from the ways below. Creating the first admin
-also saves [safer settings for new servers](/docs/backend-admin/settings#new-servers): the image proxy checks
-certificates, and data folders need `QABOARD_DATA_ROOTS`.
+also saves [safer settings for new servers](/docs/backend-admin/settings#new-servers): among them, people who can't
+see a project don't learn whether it exists, and the member pickers don't list everyone.
 
 <details>
 <summary>Automated installs: create the first admin from the environment</summary>

@@ -83,6 +83,24 @@ def test_setup_saves_the_recommended_access_defaults(setup_on, client, defaults)
     assert len(events('setting.update')) == len(RECOMMENDED_SETTINGS) + len(NEW_SERVER_SETTINGS)
 
 
+def test_new_servers_hide_projects_and_users_from_outsiders(setup_on, client, make_client, make_user):
+  """Whatever the defaults chosen: outsiders can't tell which projects exist, nor list the server's users"""
+  from backend import settings
+  from backend.settings import DEFINITIONS
+  # servers set up before keep what they did
+  assert DEFINITIONS['projects.hide_from_outsiders'].default is False and DEFINITIONS['users.directory'].default == 'everyone'
+  assert setup(client, defaults='open').status_code == 201
+  settings.invalidate_cache()
+  make_user('carol')
+  make_user('dave')
+  dave = login(make_client(), 'dave')
+  refused = dave.get('/api/v1/project?project=carol/secret')
+  assert refused.status_code == 403 and refused.get_json()["may_not_exist"] is True and refused.get_json()["owners"] == []
+  # carol shares nothing with dave: found by her exact user name only
+  assert dave.get('/api/v1/directory?q=car').get_json()["users"] == []
+  assert [u["user_name"] for u in dave.get('/api/v1/directory?q=carol').get_json()["users"]] == ["carol"]
+
+
 def test_setup_needs_the_token(setup_on, client):
   response = client.post('/api/v1/setup', json={"token": "nope", "user_name": "eve", "password": PASSWORD})
   assert response.status_code == 403 and response.get_json()["reason"] == "invalid_setup_token"

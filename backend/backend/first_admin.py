@@ -145,6 +145,11 @@ NEW_SERVER_SETTINGS = {
   'storage.data_roots_required': True,
   # projects' webhooks only reach the internet, and the hosts admins configured (backend/outbound.py)
   'actions.webhooks_private_networks': False,
+  # who can't see a project doesn't learn whether it exists, nor who owns it (backend/access/__init__.py)
+  'projects.hide_from_outsiders': True,
+  # the member pickers find the people who share a project, namespace or group with you, others by their exact name
+  # or email: signed-in users can't list the server's users (backend/directory.py)
+  'users.directory': 'shared',
 }
 
 

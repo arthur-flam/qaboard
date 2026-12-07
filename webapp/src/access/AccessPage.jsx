@@ -434,7 +434,7 @@ const RequestAccess = ({ access }) => {
     setSaving(true);
     setError(null);
     requestAccess(queryClient, access.project, { role, message: message.trim() })
-      .then(() => showSuccess("Request sent to the owners"))
+      .then(() => showSuccess(access.may_not_exist ? "Request sent" : "Request sent to the owners"))
       .catch(error => setError(errorMessage(error)))
       .finally(() => setSaving(false));
   };
@@ -472,6 +472,8 @@ const fromNoAccess = (project, error) => {
     project: data.project ?? project, my_role: null, via: null, can_manage: false,
     visibility: { own: null, effective: null, inherited_from: null, default: null },
     owners: data.owners ?? [], grants: [], requests: [], my_request: null, can_request: data.can_request !== false,
+    // projects.hide_from_outsiders: the same answer for projects that don't exist, and owners aren't named
+    may_not_exist: !!data.may_not_exist,
   };
 };
 
@@ -484,7 +486,10 @@ const ProjectAccess = ({ project }) => {
     const access = fromNoAccess(project, error);
     return <>
       <MyRole access={access}/>
-      <Owners owners={access.owners}/>
+      {access.may_not_exist
+        ? <p className={Classes.TEXT_MUTED} style={{ maxWidth: 720 }}>This server doesn't say whether projects you can't see exist, nor who owns
+          them. If this one exists, your request reaches its owners.</p>
+        : <Owners owners={access.owners}/>}
       {access.can_request && <RequestAccess access={access}/>}
     </>;
   }
