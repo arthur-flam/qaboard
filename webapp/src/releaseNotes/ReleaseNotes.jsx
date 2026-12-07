@@ -13,7 +13,6 @@ import {
   DrawerSize,
   Icon,
   InputGroup,
-  NonIdealState,
   Tag,
   Tooltip,
 } from "@blueprintjs/core";
@@ -33,6 +32,7 @@ import {
 } from "./logic";
 import { track } from "../analytics";
 import { useSiteConfig } from "../hooks";
+import { NonIdealState } from "../components/states";
 
 
 const ReleaseNotesContext = createContext({

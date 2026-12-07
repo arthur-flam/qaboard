@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { is_running } from "../../runStatus";
 import { useInView } from "react-intersection-observer";
-import { Button, Callout, Classes, Dialog, DialogBody, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, Tag, Tooltip } from "@blueprintjs/core";
 
 import { useLabels } from "../../hooks";
 import { plot_colors } from "../../sideColors";
@@ -27,6 +27,7 @@ import { cleanFocus, formatStep, groupKeys, itemAt, mediaStepFor, mediaSteps, ne
 import { useMediaModel, useRunText } from "./useMediaModel";
 import { MEDIA_SHORTCUTS, useMediaKeys } from "./useMediaKeys";
 import "./media.css";
+import { Callout } from "../../components/headings";
 
 // cards at least that wide show the contents on the side
 const WIDE = 900;

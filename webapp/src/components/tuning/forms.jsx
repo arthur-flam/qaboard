@@ -11,7 +11,6 @@ import MonacoEditor from "../MonacoEditor";
 
 import {
   Classes,
-  Callout,
   Intent,
   Button,
   FormGroup,
@@ -47,6 +46,7 @@ import { LinkPrefillNotice } from './LinkPrefill'
 import { BatchesForThisRunDialog, BatchesForThisRunCallout, changed_batches, expand_selection, snapshot_for_this_run } from './BatchesForThisRun'
 import { LegacyTuningForm } from './LegacyTuningForm'
 import { useTuningFormVersion, NewFormActions, PreviousFormBanner } from './FormVersion'
+import { Callout } from "../headings";
 
 
 const MAX_RUNS = 5000;

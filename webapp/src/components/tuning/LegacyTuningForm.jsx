@@ -13,7 +13,6 @@ import MonacoEditor from "../MonacoEditor";
 
 import {
   Classes,
-  Callout,
   Intent,
   Button,
   ButtonGroup,
@@ -43,6 +42,7 @@ import { convert_register_pastes } from './registers'
 import { evaluate_code } from './code'
 import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, from_space, grid_to_space, recommended_evaluations } from './optimize_config'
 import Learn from './learn'
+import { Callout } from "../headings";
 
 
 const MAX_RUNS = 5000;

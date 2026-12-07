@@ -8,7 +8,6 @@ import { DateTime } from "luxon";
 import { Icons } from "@blueprintjs/icons";
 import {
   Button,
-  Callout,
   Classes,
   Colors,
   Icon,
@@ -33,6 +32,7 @@ import { useMilestones, useMilestoneActions, useLegacyMilestones, count_legacy }
 import { openMilestoneDialog } from "./MilestoneDialog";
 import { openManageMilestones } from "./ManageMilestones";
 import { SideTags, side_tag_style } from "./SideTags";
+import { Callout } from "../components/headings";
 
 
 const Panel = styled(Menu)`
