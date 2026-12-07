@@ -553,7 +553,7 @@ def test_settings_list(admin):
     'auth.require_sign_in', 'auth.local_signup', 'auth.allowed_origins', 'ingest.auth', 'inputs.shared_by', 'inputs.previews', 'limits.requests_per_minute', 'limits.runs_per_day', 'limits.runs_per_person_month', 'limits.runs_per_day_total', 'limits.projects_per_namespace',
     'tokens.default_lifetime_days', 'tokens.max_lifetime_days', 'tokens.cli_idle_expiry_days', 'tokens.ci_lifetime_minutes', 'oauth.refresh_idle_expiry_days', 'audit.retention_days',
     'auth.access_policy', 'auth.allowed_email_domains', 'auth.provider_order', 'auth.sso_auto_redirect',
-    'auth.signup_verify_email', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
+    'auth.signup_verify_email', 'auth.password_reset', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
     'auth.signups_per_day', 'auth.signups_per_address_per_day', 'auth.blocked_email_domains',
     'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role', 'projects.hide_from_outsiders', 'api.hide_integer_ids', 'users.directory',
     'storage.exports_root', 'storage.others_visible_to', 'jobs.failure_emails', 'jobs.failure_email_to',
@@ -565,6 +565,7 @@ def test_settings_list(admin):
     'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create',
     'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
     'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.webhooks_private_networks', 'actions.ssh_sessions',
+    'banner.text', 'banner.level', 'banner.starts_at', 'banner.ends_at', 'maintenance.read_only', 'maintenance.read_only_message',
   }
   groups = {g["id"] for g in admin.get('/api/v1/admin/settings').get_json()["groups"]}
   assert {s["group"] for s in settings.values()} <= groups
