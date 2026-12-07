@@ -15,9 +15,13 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - **Users' files are served in QA-Board's origin**. `QABOARD_SANDBOX_HTML` (on by default since November 2026)
   sandboxes their HTML, SVG and XML (`services/nginx/conf.d/qaboard-files.conf`, the HTML and plotly viewers):
   in the web app's frames their scripts run in an origin of their own, opened in a tab they show without scripts, so
-  their images still load with the session where files are restricted. Sites that turn it off get stored XSS. Next,
-  serve the storage from another host name (e.g. `files.<qaboard>`, with its own sign-in handoff): reports opened in
-  a tab could run their scripts too, and the class of bugs goes away. [L, behaviour]
+  their images still load with the session where files are restricted. Sites that turn it off get stored XSS. Since
+  December 2026, `QABOARD_FRAME_HTML` (on with the sandbox) answers top-level navigations to them with the file page,
+  which frames them under a "who uploaded it" header (`Sec-Fetch-Dest: document`; older browsers still get the file).
+  Left: they are still served from our host name, so a user's fake sign-in page has our domain; PDFs and images
+  still show on their own; reports that redirect to the app (exports' `0.qa.html`) show a link in the frame. Next,
+  serve the storage from another registrable domain, with a sign-in handoff: [docs/design/user-content-host.md](design/user-content-host.md).
+  [L, behaviour]
 - **What outsiders can still tell with `projects.hide_from_outsiders`** (`integration_tests/test_access_matrix.py` lists them):
   paths under a private project's storage (`/s/...`, `/api/v1/files/authorize`, `/api/v1/files/run`) are refused
   while other paths are open, so a path that names a project tells that it exists (and is private); and where
