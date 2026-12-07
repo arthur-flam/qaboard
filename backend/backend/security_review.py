@@ -244,6 +244,11 @@ CHECKS = [
             "runs qa save-artifacts in it, with the server's account. Projects can send them with qa save-artifacts from "
             "CI, or set recreate_artifacts; agents run work on the projects' own machines.",
         docs="/docs/backend-admin/server-actions"),
+  Check('webhooks', 'medium', setting='actions.webhooks', recommended=False,
+        why="The server sends the HTTP requests of projects' integrations, to the hosts their qaboard.yaml list: "
+            "whoever can create a project makes the server call the hosts they choose. Off, webhook buttons and link "
+            "checks stop working.",
+        docs="/docs/backend-admin/server-actions"),
   Check('webhooks_private_networks', 'high', setting='actions.webhooks_private_networks', recommended=False,
         why="Projects' qaboard.yaml choose where their webhooks go: on, whoever sends results makes the server call hosts "
             "on its own network.",
