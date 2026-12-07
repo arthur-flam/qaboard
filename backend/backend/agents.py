@@ -30,7 +30,7 @@ DECLINED = 'declined'
 # what agents report
 REPORTED = (RUNNING, DONE, FAILED, STOPPED, DECLINED)
 # what we note in a request for ourselves: never sent to agents
-OURS = ('dispatched', 'agent', 'declined')
+OURS = ('dispatched', 'agent', 'declined', 'run_ids')
 
 # an agent asks every few seconds: seen within this, it is online
 ONLINE = datetime.timedelta(seconds=90)
@@ -61,10 +61,19 @@ def is_agent_token(token) -> bool:
   return token is not None and SCOPE in (token.scopes or [])
 
 
+# What an agent's service account needs on a project to run its batches: its token's `agent` scope is checked, its
+# account's role too (the docs make agents' accounts viewers)
+AGENT_PERMISSION = 'project.read'
+
+
 def _covers(token, project_id: str) -> bool:
+  """Whether an agent's token runs the batches of the project: its patterns, and its account's role there"""
   from . import tokens as tokens_lib
+  from .access import authorize
+  from .actor import Actor
   from .service_accounts import allows_project
-  return tokens_lib.matches_project(token.projects or [], project_id) and allows_project(token.user, project_id)
+  return (tokens_lib.matches_project(token.projects or [], project_id) and allows_project(token.user, project_id)
+          and authorize(Actor(token.user), AGENT_PERMISSION, project_id).allowed)
 
 
 def agent_tokens(project_id: Optional[str] = None) -> list:
@@ -473,7 +482,9 @@ def claim(token, info: dict) -> Optional[dict]:
       projects=[request.project_id], expires_at=now + datetime.timedelta(days=30), idle_expiry_days=1, created_by=user,
       actor=Actor(user), data={"command_id": request.id, "project": request.project_id, "commit": request.hexsha, "batch": label, "agent": token.name,
                                 # `qa optimize` also writes its iterations' batches, "<label>|iter<N>" (tokens.batch_allows)
-                                **({"optimize": True} if is_optimization(request) else {})},
+                                **({"optimize": True} if is_optimization(request) else {}),
+                                # a redo only changes the runs it does again (tokens.run_allowed)
+                                **({"runs": request.request['run_ids']} if isinstance(request.request.get('run_ids'), list) else {})},
     )
     _update_submission(request, status='submitted', agent=token.name, agent_status=CLAIMED)
     audit('batch.claim', 'batch', request.batch_id, label, project_id=request.project_id, actor=Actor(token.user, token),

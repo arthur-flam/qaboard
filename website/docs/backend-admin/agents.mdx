@@ -60,7 +60,8 @@ curl -X POST $QABOARD_URL/api/v1/service-accounts/12/tokens -b cookies.txt \
 # {"token": "qab_svc_...", ...}
 ```
 
-An agent's token is refused everywhere else: it reads no project, no run, no file. Like every token it expires (90
+An agent's token is refused everywhere else: it reads no project, no run, no file. It gets the batches of the projects
+its token covers where its service account still has a role: remove the role to stop it. Like every token it expires (90
 days by default, a year at most: choose it when you create it): the Access page shows when, and an agent whose token
 expired stops with *QA-Board refused this agent*. Create a new token for the same service account and restart it.
 

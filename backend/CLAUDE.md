@@ -78,8 +78,9 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
 - Commit artifacts sent with `qa save-artifacts`: `backend/api/commit_artifacts.py`. They belong to who sent them
   (`claim_artifacts`): owners and service accounts replace anyone's, a developer only their own (`sender_trust.py`,
   which also says who changes the project's configuration from its reference branch: `models/CiCommit.py`). Batches started from them get a
-  token of the user that only changes that batch: `tokens.mint_for_batch`, `batch_allows` in `backend/tokens.py`,
-  `actor.BATCH_TOKEN_ENDPOINTS`.
+  token of the user that only changes that batch (a redo's: its runs) and reads what its runs need:
+  `tokens.mint_for_batch`, `batch_allows`, `run_allowed` in `backend/tokens.py`, `actor.BATCH_TOKEN_ENDPOINTS` and
+  `BATCH_TOKEN_READS` (an endpoint `qa` or the SDK reads from a batch's runs goes there).
 - **Agents** (`backend/agents.py`, `api/agents.py`, `models/BatchRequest.py`): a team's `qa agent run` claims the
   batches people start in its projects and runs them on its machine: all of them on servers without
   `QABOARD_TUNING_RUNNER`, those that ask on the others (`run_on: agent` or `agent:<name>`, `agents.wanted`). Redo goes to them too (`redo.redo_with_agent`); requests carry the batches files kept in QA-Board (`batches_files_of`), and agents fetch a commit's artifacts with `GET .../artifacts?shared=1` (also from a shared storage); an agent that isn't the one to run a request gives it back (`agents.decline`). An agent's token is a service account's with the `agent` scope alone, refused everywhere but
