@@ -278,6 +278,8 @@ services:
     - NGINX_USER=nginx
     # Set it for the backend too: the runs' HTML files can't act as whoever opens them (website/docs/viewers.mdx)
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
+    # Users' HTML files opened in a tab show in QA-Board's file page, framed (website/docs/backend-admin/security.mdx)
+    - QABOARD_FRAME_HTML=${QABOARD_FRAME_HTML:-}
     ports:
     - ${QABOARD_PORT_HTTP:-5151}:80
     volumes:

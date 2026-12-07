@@ -76,6 +76,8 @@ spec:
             - {name: NGINX_USER, value: nginx}
             # like the backend, from config (website/docs/viewers.mdx)
             - {name: QABOARD_SANDBOX_HTML, value: {{ .Values.config.QABOARD_SANDBOX_HTML | default "" | quote }}}
+            # users' HTML opened in a tab shows framed in QA-Board's file page (website/docs/backend-admin/security.mdx)
+            - {name: QABOARD_FRAME_HTML, value: {{ .Values.config.QABOARD_FRAME_HTML | default "" | quote }}}
           ports:
             - {name: http, containerPort: 80}
           readinessProbe:
