@@ -581,7 +581,9 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
           <b>Show other results</b> in this row: another commit, a milestone, another project…
           <br/>Only changes what you see, nothing is modified.
         </span>} hoverOpenDelay={200}>
-          <Button size="small" variant="minimal" icon="double-caret-vertical" className={Classes.TEXT_MUTED} aria-label={`Show other results in the ${type === 'new' ? 'new' : 'reference'} row`}/>
+          {/* labelled, it's the row's main action; the caret says it opens a list to pick from, as the row's message
+              and author do. Not a pencil: in QA-Board that is for what changes results, like renaming a batch */}
+          <Button size="small" variant="minimal" endIcon="caret-down" className="qa-change" text="Change" aria-label={`Change what the ${type === 'new' ? 'new' : 'reference'} row shows`}/>
         </Tooltip>
       </PopoverNext>
       {!!commit && <>

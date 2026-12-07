@@ -71,7 +71,7 @@ describe('CommitNavbar', () => {
   it("the Change menu says it only changes the view, and its changes can be undone", async () => {
     renderNavbar({}, '?reference=1234567890abcdef');
     const before = `${window.location.pathname}${window.location.search}`;
-    fireEvent.click(screen.getByRole('button', { name: 'Show other results in the new row' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change what the new row shows' }));
     expect(await screen.findByText(/Only your view changes: nothing is saved or deleted/)).toBeInTheDocument();
     fireEvent.click(screen.getByText('Swap new and the reference'));
     await waitFor(() => expect(window.location.pathname).toBe('/p/commit/1234567890abcdef'));
