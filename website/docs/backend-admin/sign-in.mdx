@@ -245,7 +245,7 @@ they type their user name or email, and get a link by email. `auth.password_rese
 **Admin → Sign-in**) is on by default when `QABOARD_LOGIN_TYPE` is `LOCAL`, QA-Board [sends emails](/docs/deploy#emails)
 and `QABOARD_URL` is set: links use it, never the address of the request. Turn it on yourself for the local accounts
 of a server with LDAP or single sign-on. Without emails, the sign-in page tells people to ask an admin, who
-[resets the password](/docs/backend-admin/managing-users) in **Admin → Users**.
+[resets the password](/docs/backend-admin/user-management) in **Admin → Users**.
 
 - The page answers the same whether or not an account matches: nobody learns which accounts exist.
 - Local accounts with an email get the link, also those waiting for an admin. Accounts from LDAP, SAML or single
