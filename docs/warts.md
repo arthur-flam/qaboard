@@ -536,9 +536,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
   of stereo 48 kHz): a worker. [S, behaviour]
 - The step and the opened sample are in `?controls=` (`media_step`, `media_focus` with the run's id), not in
   `src/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
-- Web app, narrow windows (~700 px): the app's sidebar doesn't collapse by itself, so a run card gets ~460 px; the
-  section fits in it (it wraps and scrolls its tables) but shows little. Collapsing the sidebar under a width is the
-  app's. [S, behaviour]
 - Web app: without an image server, or when it can't read a file, the image viewer shows the file as the browser
   decodes it (PNG, JPEG, WebP, GIF, AVIF, BMP): no tiles (a big image loads whole), and region thumbnails, which are
   IIIF, stay empty. TIFFs and raw formats still need the server. [S, behaviour]
@@ -870,8 +867,13 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   unless workers use `--statedb`. Terminating running tasks needs Celery 5.3+ and the prefork pool. [S, behaviour]
 - `qa batch` started by the server with `QABOARD_TUNING_RUNNER=local`/`celery` (opt-in since November 2026) runs as a
   detached process of the backend container: another replica can't stop it, and redeploying the backend kills it.
-  Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app doesn't know that a
-  server starts no batches: its buttons stay enabled until the refusal comes back. [M, behaviour]
+  Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app says before people
+  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: the file browser's
+  **Redo** (`files/`, its own page) still learns it from the refusal; on servers that run batches with LSF and no
+  bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web app doesn't know who ran
+  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts:
+  `agents.expire_stale` only runs when an agent claims, after it marked itself online, so such a request would never
+  expire and would run whenever an agent starts, days later. [M, behaviour]
 - Listing a batch's tests in the form (`POST /api/v1/tests/group`) runs `qa batch --list` with the project's code
   when its entrypoint defines `iter_inputs`: only with `local`/`celery`, in the scrubbed environment, synchronously in
   the request (240 s at most). With other runners the form can't count the runs (`unlisted`): it could ask the runner
@@ -948,8 +950,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
   single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a
   batch on one image with many command lines still shows as a tuning.
-  Long categorical values are shortened in By parameters' pickers and the Parameters table
-  (`distinct_texts`), not yet on the Plotly axes ("How each parameter affects") nor the parallel coordinates.
 
 ### The app of `qa mcp` (`webapp/src/mcp-app/`, December 2026)
 - **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't

@@ -37,8 +37,9 @@ import { LegacyExportPlugin } from "./plugins/LegacyExportPlugin";
 import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { project_web_url } from "./utils";
-import { errorStatus, errorTitle, isRetryable } from "./api/http";
 import { useAgents } from "./agents";
+import { useBatchSituation } from "./batchSituation";
+import { BatchesUnavailable } from "./components/BatchesUnavailable";
 import { reference_branch_of, without_qaboard_yaml } from "./defaults";
 import { blob_url } from "./git";
 import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
@@ -58,7 +59,8 @@ import { batch_facts, has_result_metrics, is_metrics_view } from "./defaultViews
 import { default_sort_order } from "./selectors/sorting";
 import { several_shown } from "./comparison/sides";
 import { usePrefsStore } from "./stores/prefs";
-import { ViewLoading } from "./components/states";
+import { CannotShow, ViewLoading } from "./components/states";
+import { project_url } from "./selection";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
 const SeriesComparison = lazy(() => import("./viewers/SeriesComparison"));
@@ -146,6 +148,8 @@ const CiCommitResults = () => {
   const { available_metrics } = metrics;
   const { docs_root } = useSiteConfig();
   const { has_agents } = useAgents(project);
+  // whether batches can start from here at all: said first, where the form isn't shown
+  const batch_situation = useBatchSituation(project, { commit: new_commit });
   const user = useUser();
   const refreshCommit = useRefreshCommit();
   const setMetricsView = usePrefsStore(state => state.setMetricsView);
@@ -337,18 +341,15 @@ const CiCommitResults = () => {
       />;
     } else if (new_commit.error) {
       hidden_views = [...results_views, 'parameters'];
-      // e.g. "404 Sorry, we could not find...": a 4xx won't change if we retry. Same title as the commit's bar
-      const status = errorStatus(new_commit.error);
-      const client_error = status >= 400 && status < 500;
-      const not_found = status === 404;
-      commit_state = <NonIdealState
-        icon={not_found ? "search" : "error"}
-        title={not_found ? "Commit not found" : errorTitle(new_commit.error, "this commit")}
-        description={<p>
-          {not_found ? new_commit.error.replace(/^404\s+/, '') : new_commit.error}
-          {client_error && <><br/>Check the commit id, or whether its runs belong to another project.</>}
-        </p>}
-        action={!isRetryable(new_commit.error) ? undefined : <Button icon="refresh" text="Retry" onClick={() => refreshCommit(new_project, new_commit.id ?? null)}/>}
+      // e.g. "404 Sorry, we could not find...": a 4xx won't change if we retry
+      commit_state = <CannotShow
+        error={new_commit.error}
+        refetch={() => refreshCommit(new_project, new_commit.id ?? null)}
+        kind="commit"
+        name={(new_commit.id ?? new_commit_id) ? String(new_commit.id ?? new_commit_id).slice(0, 8) : undefined}
+        hint="Check the commit id, or whether its runs belong to another project."
+        ask="the project's owners"
+        list={{ to: project_url(new_project), text: 'All commits' }}
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'parameters'];
@@ -543,7 +544,9 @@ const CiCommitResults = () => {
               <ViewTitle title="Run Tests / Tuning"/>
               {/* an agent of the project runs batches from its own copy of the repository: no artifacts needed */}
               {Object.keys(config.artifacts || {}).length === 0 && !has_agents
-                ? <NonIdealState
+                ? <>
+                  <BatchesUnavailable situation={batch_situation} project={project} style={{ marginBottom: 16, maxWidth: 900 }}/>
+                  <NonIdealState
                     icon="heatmap"
                     title="Running tests from the web app needs build artifacts"
                     description={<p>
@@ -551,6 +554,7 @@ const CiCommitResults = () => {
                       <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/storage/artifacts`}>Learn how to declare artifacts</a> and <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/tuning-from-the-webapp`}>run tests from the web app</a>.
                     </p>}
                   />
+                </>
                 : <Card>
                   <PrivateContent enabled={true}>
                       <TuningForm
