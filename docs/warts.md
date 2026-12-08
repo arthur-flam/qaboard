@@ -300,8 +300,10 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two
   `log_metrics` that look alike. [S, behaviour]
-- The card's implicit "Logged series" can't be hidden: a batch of 200 such runs polls 200 files. In the Summary's
-  comparison, a highlight is lost when the plots are drawn again while the pointer is on a run (a live refresh). [S, behaviour]
+- In the Summary's comparison of series, a highlight is lost when the plots are drawn again while the pointer is on a
+  run (a live refresh). [S, behaviour]
+- Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
+  media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - Python's and the web app's series parsers round times differently on exact halves of a millisecond. [S, no change]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
@@ -311,10 +313,9 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   series get hundreds of metrics (`summary="none"`, or per series). [S, behaviour]
 - The web app shows cards in **Visualizations** for projects without visualizations only when a run of the batch
   was started from code (`data.sdk`): a `series.jsonl` written by another program needs an `outputs.visualizations`
-  entry. The implicit "Logged series" view isn't in the View options. [S, behaviour]
+  entry. [S, behaviour]
 - The Summary's comparison of runs' series (`SeriesComparison.jsx`) downloads one `series.json` per run, up to 40,
-  only for runs started from code; which runs are hidden and the color-by parameter aren't in the URL; averaging
-  the runs of a group (mean and spread over seeds) isn't done. [M, behaviour]
+  only for runs started from code; averaging the runs of a group (mean and spread over seeds) isn't done. [M, behaviour]
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
@@ -522,8 +523,9 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - The local stack (`docs-media/demo/local-stack/`) assumes Debian or Ubuntu as root (bind mount, `runuser`,
   `/usr/lib/postgresql`, `/mnt/qaboard`), and its ports and defaults are repeated in its scripts: a non-root path
   (`pg_ctl` on `PATH`, results under the stack folder) and one `stack.json` that `stack.py up` writes. [S, no change]
-- Web app: the evolution strip and the contents' thumbnails are for images only; `space` swaps which of new and
-  reference comes first, it isn't an in-place flip; `f` opens the sample inline, not full screen. [S, behaviour]
+- Web app: the evolution strip and the contents' thumbnails are for images only. `f` takes the image viewer full
+  screen only within the few seconds browsers allow after a key press: when the viewer takes longer to load, it stays
+  where it opened. [S, behaviour]
 - Web app: clicking a series plot to pick the media's step is checked in a browser only (Plotly doesn't run in
   jsdom): a Playwright check on the demo stack would keep it. The series' cursor uses the reference's media steps
   only when the series view gets the reference run (it has the series file too). [S, behaviour]
@@ -534,9 +536,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
   of stereo 48 kHz): a worker. [S, behaviour]
 - The step and the opened sample are in `?controls=` (`media_step`, `media_focus` with the run's id), not in
   `src/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
-- Web app, narrow windows (~700 px): the app's sidebar doesn't collapse by itself, so a run card gets ~460 px; the
-  section fits in it (it wraps and scrolls its tables) but shows little. Collapsing the sidebar under a width is the
-  app's. Hovering the timeline previews the new run's first image only, small: new and reference, wider. [S, behaviour]
 - Web app: without an image server, or when it can't read a file, the image viewer shows the file as the browser
   decodes it (PNG, JPEG, WebP, GIF, AVIF, BMP): no tiles (a big image loads whole), and region thumbnails, which are
   IIIF, stay empty. TIFFs and raw formats still need the server. [S, behaviour]
@@ -868,8 +867,13 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   unless workers use `--statedb`. Terminating running tasks needs Celery 5.3+ and the prefork pool. [S, behaviour]
 - `qa batch` started by the server with `QABOARD_TUNING_RUNNER=local`/`celery` (opt-in since November 2026) runs as a
   detached process of the backend container: another replica can't stop it, and redeploying the backend kills it.
-  Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app doesn't know that a
-  server starts no batches: its buttons stay enabled until the refusal comes back. [M, behaviour]
+  Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app says before people
+  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: the file browser's
+  **Redo** (`files/`, its own page) still learns it from the refusal; on servers that run batches with LSF and no
+  bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web app doesn't know who ran
+  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts:
+  `agents.expire_stale` only runs when an agent claims, after it marked itself online, so such a request would never
+  expire and would run whenever an agent starts, days later. [M, behaviour]
 - Listing a batch's tests in the form (`POST /api/v1/tests/group`) runs `qa batch --list` with the project's code
   when its entrypoint defines `iter_inputs`: only with `local`/`celery`, in the scrubbed environment, synchronously in
   the request (240 s at most). With other runners the form can't count the runs (`unlisted`): it could ask the runner
@@ -946,8 +950,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
   single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a
   batch on one image with many command lines still shows as a tuning.
-  Long categorical values are shortened in By parameters' pickers and the Parameters table
-  (`distinct_texts`), not yet on the Plotly axes ("How each parameter affects") nor the parallel coordinates.
 
 ### The app of `qa mcp` (`webapp/src/mcp-app/`, December 2026)
 - **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't
