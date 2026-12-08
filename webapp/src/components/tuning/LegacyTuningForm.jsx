@@ -8,6 +8,8 @@ import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
 import { useUser, useRefreshCommit, updateSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
+import { useBatchSituation } from "../../batchSituation";
+import { BatchesUnavailable } from "../BatchesUnavailable";
 
 import MonacoEditor from "../MonacoEditor";
 
@@ -229,6 +231,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const logged_user = useUser();
   const { docs_root, support_url, email_notifications } = useSiteConfig();
   const form = useTuningForm(project);
+  // whether anything can run it from here (the same as the new form's)
+  const situation = useBatchSituation(project, { commit });
   const updateTuning = usePrefsStore(state => state.updateTuning);
   const refresh = useRefreshCommit();
   const [submitted, setSubmitted] = useState(false);
@@ -237,7 +241,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const touch = name => () => setTouched(touched => touched[name] ? touched : { ...touched, [name]: true });
   const is_missing = (name, value) => !!touched[name] && !value;
 
-  const default_parameter_search_auto = useMemo(() => optimize_template(metrics), [metrics]);
+  const default_parameter_search_auto = useMemo(() => optimize_template(metrics, docs_root), [metrics, docs_root]);
   const default_user = (config.runners || config).lsf?.user;
   const {
     experiment_name = "",
@@ -299,8 +303,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
     const { config: optimize_config, errors } = parse_optimize(parameter_search_auto);
     if (errors.length) return errors;
     const continuing = continuation(commit, experiment_name, optimize_config);
-    return [...check_optimize(optimize_config, metrics).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
-  }, [search_type, parameter_search_auto, metrics, commit, experiment_name]);
+    return [...check_optimize(optimize_config, metrics, docs_root).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
+  }, [search_type, parameter_search_auto, metrics, commit, experiment_name, docs_root]);
   // the answer to the last start, until users change something
   const [submit_check, setSubmitCheck] = useState(null);
   const current_check = submit_check?.request === request ? submit_check : check;
@@ -493,7 +497,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const cannot_tune_on_branch = !!commit?.branch && Array.isArray(tuning_branches) && !branch_matches(commit.branch, tuning_branches, subproject)
     
   return <>
-    {!any_runner_configured && <Callout intent={Intent.WARNING} title="Runs will start on the QA-Board server" icon="warning-sign" style={{marginBottom: '15px'}}>
+    <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 15 }}/>
+    {!any_runner_configured && !situation.blocked && <Callout intent={Intent.WARNING} title="Runs will start on the QA-Board server" icon="warning-sign" style={{marginBottom: '15px'}}>
       <p>This project has no runner for a cluster or task queue: runs share the server's CPUs, and stop if it restarts. <a href={`${docs_root}docs/runners`}>Choose where runs execute</a>, and see <a href={`${docs_root}docs/backend-admin/runners`}>what the server needs</a>.</p>
     </Callout>}
     {check_warnings.length > 0 && <Callout intent={Intent.WARNING} title="Before you start" icon="warning-sign" style={{marginBottom: '15px'}} data-testid="tuning-check-warnings">
@@ -641,6 +646,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
       data-testid="tuning-start"
       disabled={
         submitted ||
+        situation.blocked ||
         !is_logged ||
         check_errors.length > 0 ||
         !user ||
