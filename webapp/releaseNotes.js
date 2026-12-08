@@ -81,9 +81,9 @@ export const releaseNotes = ({ includeDrafts = !!process.env.QABOARD_RELEASE_NOT
     const bundle = id === resolved(ID)
       ? { notes: notes.map(({ html: _html, ...note }) => note) }
       : Object.fromEntries(notes.map(note => [note.slug, note.html]))
-    // The newest note's highlights show on the home page and in the popup: their icons come with the notes, the
-    // others load when they show (blueprintIcons.js)
-    const icons = id === resolved(ID) ? [...new Set((notes[0]?.highlights ?? []).map(h => h.icon || 'star'))] : []
+    // The highlights of the newest notes show on the home page and in the popup (periods that ended in the last 60
+    // days: up to 3 notes): their icons come with the notes, the others load when they show (blueprintIcons.js)
+    const icons = id === resolved(ID) ? [...new Set(notes.slice(0, 3).flatMap(n => n.highlights ?? []).map(h => h.icon || 'star'))] : []
     return `${inline_icons(icons)}export default ${JSON.stringify(bundle)}`
   },
   configureServer(server) {

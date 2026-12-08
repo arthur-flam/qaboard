@@ -76,7 +76,7 @@ export const ReleaseNotesProvider = ({ children, load = loadNotes, popupDelay = 
       setNotes(notes);
       setNewSlugs(new Set(unseenNotes(notes, lastSeen).map(n => n.slug)));
       setPopup(to_popup);
-      // The newest note's icons come with the notes (webapp/releaseNotes.js): those of older ones in the popup load
+      // The newest notes' icons come with them (webapp/releaseNotes.js); others in the popup, if a build is old, load
       // during its delay
       const icons = to_popup.flatMap(note => note.highlights.map(highlight => highlight.icon || "star"))
         .filter(icon => !Icons.getPaths(icon, IconSize.STANDARD));
