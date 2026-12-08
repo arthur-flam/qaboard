@@ -105,6 +105,7 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,
   lineage: what belongs in QA-Board).
+  `docs/no-shared-storage-audit.md` (what still assumes a shared storage, for a cloud instance; exports without one).
 - **Known warts**: `docs/warts.md`, by area (Security, Backend, CLI, SDK runs, Local changes, Logged media, Uploads,
   Runners, Webapp, Deployments). Add what you find but don't fix there, under its area.
 - Site-specific leftovers: `docs/known-issues.md`. Docs to-dos: `docs/TODO.md`; web app follow-ups: `webapp/TODO.md`.
