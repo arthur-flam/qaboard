@@ -52,7 +52,6 @@ import { shared_configuration, reference_pairs, changes_in_all_runs } from "./co
 import { useCommitTab } from "./pageTitle";
 import { RunOriginsContext, useRunOriginsValue } from "./components/runNames";
 import { LocalChangesSharedContext, group_local_changes, local_changes_view } from "./components/LocalChanges/localChanges";
-import { OutputCardDensityControl } from "./components/DensityControl";
 import { NoMetricsGuide, SetupGuideCallout } from "./components/SetupGuide";
 import { batch_facts, has_result_metrics } from "./defaultViews";
 import { VIEWS, is_metrics_view, metrics_views, results_views } from "./views";
@@ -411,8 +410,6 @@ const CiCommitResults = () => {
     sort_by: by === comparison.sorting?.default_by ? undefined : by,
     sort_order: order === default_sort_order(by) ? undefined : order,
   }, { replace: true });
-  // the cards can be compact, like the logs
-  const cards_actions = <><OutputCardDensityControl/>{runs_actions}</>;
   // a tuning batch's runs: one card per run, or one per test with sliders for the parameters
   const by_parameters_switch = explorable(new_batch) && <SegmentedControl
     size="small"
@@ -589,7 +586,7 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{cards_actions}</> : script_plugin}/>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{runs_actions}</> : script_plugin}/>
               {!has_cards
                 ? <NonIdealState
                     icon="heatmap"
@@ -610,7 +607,7 @@ const CiCommitResults = () => {
             </ViewSection>}
 
             {views.includes('output-files') && <ViewSection>
-                <ViewTitle title={VIEWS['output-files'].label} actions={cards_actions}>
+                <ViewTitle title={VIEWS['output-files'].label} actions={runs_actions}>
                   <p className={Classes.TEXT_MUTED}>Storage used by the {nb_runs} run{nb_runs === 1 ? '' : 's'} shown: {humanFileSize(storage, true)}</p>
                 </ViewTitle>
                 {!facts.has_visualizations && !has_result_metrics_ && facts.ready && <div style={{ marginBottom: 16 }}><SetupGuideCallout project={new_project}/></div>}
