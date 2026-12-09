@@ -128,7 +128,7 @@ shots:
   - id: ci/pr-comment
     kind: still
     project: serving-latency
-    shows: 'The comment `qa gate --post-comment github` posts on the shared cache''s pull request (`qa --dryrun gate`, rendered with github-markdown-css in templates/pr-comment.html, a neutral frame with the pull request''s title and branches): "Quality gate: fail", the link to the Metrics Diff, p99 far over its 10% limit.'
+    shows: 'The comment `qa gate --post-comment github` posts on the shared cache''s pull request (`qa --dryrun gate`, rendered with github-markdown-css in templates/pr-comment.html, a neutral frame with the pull request''s title and branches): "Quality gate: fail", the link to the Metrics diff, p99 far over its 10% limit.'
     pages: [landing, use-cases/serving-latency, quality-gate-pull-requests]
     needs: cache-shared vs batch-overflow-fix
     phase: 3
@@ -141,7 +141,7 @@ shots:
       dark: standins/ci/pr-comment-dark.webp
       width: 880
       height: 470
-      alt: 'A pull request comment on the shared cache''s branch, "Quality gate: fail": the commit against main with a link to the Metrics Diff, and the table of checks: p99''s median 378.2 ms against 24.23 ms, 1461.0% worse for a 10% limit, FAIL; throughput 2.4% worse for 5%, pass; no failed runs, pass.'
+      alt: 'A pull request comment on the shared cache''s branch, "Quality gate: fail": the commit against main with a link to the Metrics diff, and the table of checks: p99''s median 378.2 ms against 24.23 ms, 1461.0% worse for a 10% limit, FAIL; throughput 2.4% worse for 5%, pass; no failed runs, pass.'
       caption: With --post-comment, qa gate posts its table on the pull request and updates it on each push.
 
   # Projects and commits
