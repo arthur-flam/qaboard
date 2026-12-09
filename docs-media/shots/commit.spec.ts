@@ -1918,8 +1918,8 @@ shot('commit/named-comparison', {
 shot('commit/run-name-menu', {
   project: IQ,
   url: d => d.commitUrl(IQ, 'merge-bilateral', { reference: 'isp-4-1', view: 'output-list', filter: 'photos/facade linux' }),
-  alt: 'The menu of a run\'s name, photos/facade.png, hovered in its run card: History, this input over time; its batch, '
-    + 'ci; its database and input path; its metadata; and Run Info: sent by ci, 1 s of compute time, created 20 days '
+  alt: 'The menu of a run\'s name, photos/facade.png, hovered in its run card: History, this input over time; its test list, '
+    + 'ci; its database and input path; its metadata; and Run info: sent by ci, 1 s of compute time, created 20 days '
     + 'ago, and its storage.',
   caption: 'Hover a run\'s name: History shows this input over time, and the menu says where the run comes from, who '
     + 'sent it, and what it cost.',
