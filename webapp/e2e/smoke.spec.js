@@ -62,10 +62,10 @@ for (const { name, path, text } of pages) {
   });
 }
 
-// A page that crashes, here on a commit whose batches aren't an object, shows an error page instead of a blank app,
+// A page that crashes, here on a commit whose batch's label isn't a string, shows an error page instead of a blank app,
 // and the app works again on the next page
 test('crashes are caught, and users get back', async ({ page }, testInfo) => {
-  await page.route(url => /^\/api\/v1\/commit\/?$/.test(url.pathname), route => route.fulfill({ json: { ...commit, batches: 'not an object' } }));
+  await page.route(url => /^\/api\/v1\/commit\/?$/.test(url.pathname), route => route.fulfill({ json: { ...commit, batches: { default: { id: 1, label: 42, outputs: {}, data: {} } } } }));
   await page.goto(`/${project}/commit/abc123?token=secret`);
   await expect(page.getByRole('heading', { name: 'This page crashed' })).toBeVisible();
   // without Sentry, users report it themselves, without the URL's secrets
@@ -77,7 +77,7 @@ test('crashes are caught, and users get back', async ({ page }, testInfo) => {
   await expect(page.getByPlaceholder('Filter projects...')).toBeVisible();
   // React logs the errors that boundaries catch
   // (#520: React rendered again synchronously before the boundary caught it)
-  testInfo.errors_seen = testInfo.errors_seen.filter(message => !/reading 'match'|React error #520|able to recover/.test(message));
+  testInfo.errors_seen = testInfo.errors_seen.filter(message => !/reading 'match'|\.match is not a function|React error #520|able to recover/.test(message));
 });
 
 // Explore: groups, subprojects, quiet ones, and the sparklines, at phone width too
