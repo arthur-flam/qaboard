@@ -11,6 +11,7 @@ import { route_paths, app_paths, project_routes } from "./route_paths";
 import { side_color_count } from "./sideColors";
 import { track } from "./analytics";
 import { rules_from_query, rules_defaults } from "./matching/rules";
+import { normalize_views } from "./views";
 
 
 // Names in the URL's query string
@@ -95,9 +96,31 @@ export const date_range_from_query = query => {
 
 const to_day = date => DateTime.fromJSDate(date).toISODate();
 
-// What users type in the date pickers, as toLocaleDateString() writes it (9/17/2026, 17/09/2026, 17.9.2026...), or
-// YYYY-MM-DD: local midnight. `new Date(str)` only reads the US order, and reads 06/09/2026 as June 9 everywhere.
-// null when it's not a date.
+// The date pickers' dates: the browser's locale, with the month's name so that 5 Dec and May 12 can't be mixed up
+// ("Dec 5, 2026", "5 déc. 2026", "2026年12月5日")
+const date_format = { day: 'numeric', month: 'short', year: 'numeric' };
+export const format_local_date = (date, locale) => date == null ? '' : date.toLocaleDateString(locale, date_format);
+
+// The month (1-12) whose name, short or long, is in `text`, e.g. "déc." or "December"
+const month_named = (text, locale) => {
+  const lower = text.toLocaleLowerCase(locale);
+  let found = null;
+  for (const month of ['short', 'long']) {
+    // as written in a date: some languages decline months ("5 июня")
+    const format = new Intl.DateTimeFormat(locale, { ...date_format, month });
+    for (let index = 0; index < 12; index++) {
+      const name = (format.formatToParts(new Date(2026, index, 15)).find(part => part.type === 'month')?.value ?? '')
+        .toLocaleLowerCase(locale).replace(/\.$/, '');
+      // the longest name that matches: "juin" over "jui"
+      if (name && lower.includes(name) && (!found || name.length > found.name.length)) found = { name, month: index + 1 };
+    }
+  }
+  return found?.month ?? null;
+};
+
+// What users type in the date pickers, as format_local_date or toLocaleDateString() write it (Dec 5, 2026, 9/17/2026,
+// 17/09/2026, 17.9.2026...), or YYYY-MM-DD: local midnight. `new Date(str)` only reads the US order, and reads
+// 06/09/2026 as June 9 everywhere. null when it's not a date.
 export const parse_local_date = (str, locale) => {
   const text = (str ?? '').trim();
   if (day.test(text)) {
@@ -105,18 +128,26 @@ export const parse_local_date = (str, locale) => {
     return date.isValid ? date.toJSDate() : null;
   }
   const numbers = text.match(/\d+/g);
-  if (!numbers || numbers.length !== 3) return null;
-  let order;
   try {
-    order = new Intl.DateTimeFormat(locale).formatToParts(new Date(2026, 10, 24))
+    // a month's name, a day and a year
+    if (numbers?.length === 2) {
+      const month = month_named(text, locale);
+      if (!month) return null;
+      const [first, second] = numbers;
+      const [year, day_of_month] = first.length > 2 ? [first, second] : [second, first];
+      const date = DateTime.fromObject({ year: Number(year), month, day: Number(day_of_month) });
+      return date.isValid ? date.toJSDate() : null;
+    }
+    if (!numbers || numbers.length !== 3) return null;
+    const order = new Intl.DateTimeFormat(locale).formatToParts(new Date(2026, 10, 24))
       .map(part => part.type).filter(type => type === 'day' || type === 'month' || type === 'year');
+    if (order.length !== 3) return null;
+    const parts = Object.fromEntries(order.map((type, index) => [type, Number(numbers[index])]));
+    const date = DateTime.fromObject(parts);
+    return date.isValid ? date.toJSDate() : null;
   } catch {
     return null;
   }
-  if (order.length !== 3) return null;
-  const parts = Object.fromEntries(order.map((type, index) => [type, Number(numbers[index])]));
-  const date = DateTime.fromObject(parts);
-  return date.isValid ? date.toJSDate() : null;
 };
 
 
@@ -501,7 +532,8 @@ export const selection_from_url = (match, search) => {
   else
     new_commit_id = query.commit ?? null;
 
-  const selected_views = as_list(query.selected_views)?.map(v => v.replace('_', '-'));
+  // older ids (?selected_views=bit-accuracy) read as the views' ids now
+  const selected_views = normalize_views(as_list(query.selected_views));
 
   const ref_side = {
     project: query.ref_project || project,
