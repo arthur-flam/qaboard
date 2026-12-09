@@ -12,14 +12,14 @@ import { clipRegion } from './regions';
 import { imageKey, thumbnailUrl } from './sources';
 
 // Redraws after the viewers draw (once per frame), and when `deps` change
-const useRedraw = (controller, draw, deps) => {
+export const useRedraw = (controller, draw, deps) => {
   const redraw = useEffectEvent(draw);
   useEffect(() => controller.onDraw(() => redraw()), [controller]);
   // oxlint-disable-next-line react/exhaustive-deps
   useEffect(() => redraw(), deps);
 };
 
-const sizeCanvas = (canvas, width, height, ratio) => {
+export const sizeCanvas = (canvas, width, height, ratio) => {
   const w = Math.max(1, Math.round(width * ratio));
   const h = Math.max(1, Math.round(height * ratio));
   if (canvas.width !== w || canvas.height !== h) {

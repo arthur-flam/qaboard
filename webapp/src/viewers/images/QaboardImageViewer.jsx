@@ -120,6 +120,27 @@ const getPixels = async (image, { x, y, w, h }, { signal }) => {
   return { data: new TypedArray(data), width, height, channels, mode: headers.get('X-Pixels-Mode') ?? undefined, sensor: sensorOf(headers.get('X-Pixels-Sensor')) };
 };
 
+// Tiles the server computes from the images' own values (backend/backend/api/value_tiles.py): the display
+// adjustments' tone, as a PNG, and the largest difference of two images, as log codes (image-viewer/serverTiles.js)
+const getLevelsTile = async (image, { scale, x, y, tone }, { signal }) => {
+  const { data } = await http.get('/api/v1/output/image/levels-tile', {
+    params: { image_url: image.file, scale, x, y, ...tone },
+    responseType: 'blob',
+    signal,
+  });
+  return createImageBitmap(data);
+};
+const inflate = async data => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+const getDiffTile = async (image, other, { scale, x, y }, { signal }) => {
+  const { data, headers } = await http.get('/api/v1/output/image/diff-tile', {
+    params: { image_url: image.file, image_url_ref: other.file, scale, x, y },
+    responseType: 'arraybuffer',
+    signal,
+  });
+  const [height, width] = headers.get('X-Tile-Shape').split(',').map(Number);
+  return { width, height, codes: await inflate(data) };
+};
+
 // The analysis of an image's own values over a region, computed by the server over all its pixels
 // (backend/backend/image_analysis.py): the viewer doesn't read them all
 const layoutParams = layout => layout.kind === 'channels'
@@ -530,6 +551,8 @@ const ImageViewerForRuns = ({
     getPixels={signed_in ? getPixels : undefined}
     getImageAnalysis={signed_in ? getImageAnalysis : undefined}
     getImageHighlight={signed_in ? getImageHighlight : undefined}
+    getLevelsTile={signed_in ? getLevelsTile : undefined}
+    getDiffTile={signed_in ? getDiffTile : undefined}
     imageValuesUnavailable={signed_in ? undefined : SIGN_IN_VALUES}
     onUse={use}
     maxHeight={height => height - (fullscreen ? 120 : 260)}

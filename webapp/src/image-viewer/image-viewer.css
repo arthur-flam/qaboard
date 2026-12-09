@@ -441,6 +441,10 @@
   border-radius: 2px;
   vertical-align: -1px;
 }
+/* where the values differ by less than the difference shows (serverLayers.jsx HATCH) */
+.qiv-swatch-hatch {
+  background: repeating-linear-gradient(-45deg, rgba(230, 30, 30, 0.9) 0 2px, transparent 2px 6px);
+}
 .qiv-diff-value {
   color: var(--qiv-accent);
 }
@@ -466,6 +470,7 @@
 }
 .qiv-pixel-values,
 .qiv-highlight,
+.qiv-server-tiles,
 .qiv-diff {
   position: absolute;
   inset: 0;

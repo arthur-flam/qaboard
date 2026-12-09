@@ -631,13 +631,19 @@ const noVersion = () => 0;
 
 // names: of the images, first then second as they show, e.g. ['new', 'reference']
 // compared: the images compared, to say when their small changes don't show ([{ image, size, name }], see useEightBitDisplay)
-export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, compared = [] }) => {
+// values: whether the app's difference of the images' own values shows ({ ready, error }: DiffValuesLayer), or null
+export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, compared = [], values = null }) => {
   const legend = diffLegend(diff);
   const { method } = normalizeDiff(diff);
   const deeper = useEightBitDisplay(tiles, compared);
   const what = deeper.map(entry => `${entry.name}${entry.info.mode ? ` (${entry.info.mode})` : ''}`).join(' and ');
+  const of_values = !!values?.ready;
   return <div className="qiv-legend" title={DIFF_METHODS[method].description}>
-    {deeper.length > 0 && <span
+    {of_values && <span
+      className="qiv-muted"
+      title={`${method === 'exact' ? 'Red where' : 'Hatched in red where'} the images' own values differ${method === 'exact' ? '' : ' by less than the difference shows'}, even by less than a displayed step. Zoomed out, a pixel of the screen shows the largest difference of the image's pixels under it.${values.error ? ` Some tiles failed: ${values.error}` : ''}`}
+    ><Icon icon="tick" size={12} /> image values</span>}
+    {!of_values && deeper.length > 0 && <span
       className="qiv-warning-text qiv-legend-warning"
       title={`The difference compares the displayed values, in 8 bits. ${what} ${deeper.length > 1 ? 'have' : 'has'} more: changes smaller than a displayed step (1/256 of the range) don't show, not even in "Any change". Hover a pixel for the difference of the image values.`}
     ><Icon icon="warning-sign" size={12} /> 8-bit display</span>}
@@ -650,6 +656,7 @@ export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, c
     {method === 'absolute' && <span>black: identical · {legend.to}: full color</span>}
     {method === 'signed' && <span className="qiv-muted">red: {names[0]} brighter · blue: darker</span>}
     {method === 'exact' && <span><span className="qiv-swatch" style={{ background: 'rgb(230,30,30)' }} /> differs</span>}
+    {of_values && method !== 'exact' && <span><span className="qiv-swatch qiv-swatch-hatch" /> differs by less</span>}
   </div>;
 };
 
