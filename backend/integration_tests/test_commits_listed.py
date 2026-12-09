@@ -1,13 +1,23 @@
 """
 The lists of commits (api.py commit_is_listed): those with batches, and those that had runs, e.g. after people deleted
-their batches to run tests on them again. Not the commits older servers created for each push, which never had runs.
+their batches to run tests on them again. Not those that never had runs: what `qa save-artifacts` sent, or what older
+servers created for each push.
 """
 import datetime
 
+import pytest
+
+from .test_jobs import World, storage  # noqa: F401 (fixtures)
 from .test_ingest import send, set_ingest_auth, PROJECT, SHA
 
 
 SINCE = {"from": "2020-01-01T00:00:00.000Z"}
+RAN = 'd' * 40
+
+
+@pytest.fixture
+def world(storage):
+  return World(storage)
 
 
 def listed(client):
@@ -22,22 +32,24 @@ def counted(client):
   return response.get_json()["all"]
 
 
-def test_commits_whose_batches_were_deleted_stay_listed(logged_in, monkeypatch):
-  from backend.database import db_session
-  from backend.models import Project, CiCommit
+def test_commits_whose_batches_were_deleted_stay_listed(logged_in, world, monkeypatch):
+  from backend.models import CiCommit
   set_ingest_auth(monkeypatch, 'off')
   alice = logged_in('alice')
-  assert send(alice, 'output').status_code == 200
-  # what a webhook on pushes created in older versions: a commit without runs
-  project = db_session.query(Project).filter(Project.id == PROJECT).one()
-  db_session.add(CiCommit('c' * 40, project=project, branch='master', authored_datetime=datetime.datetime(2026, 10, 2, tzinfo=datetime.timezone.utc)))
-  db_session.commit()
+  batch = world.batch(PROJECT, hexsha=RAN)
+  world.run(batch, deleted=False, files=True)
+  # as when its runs were sent (api/outputs.py)
+  batch.ci_commit.latest_output_datetime = datetime.datetime.now(datetime.timezone.utc)
+  world.commit()
+  # a commit without runs, like `qa save-artifacts` sends
+  assert send(alice, 'commit').status_code == 200
+  assert world.db.query(CiCommit).filter(CiCommit.hexsha == SHA).one().latest_output_datetime is None
 
   commits = listed(alice)
-  assert list(commits) == [SHA] and counted(alice) == 1
-  batch_id = commits[SHA]["batches"]["default"]["id"]
+  assert list(commits) == [RAN] and counted(alice) == 1
+  batch_id = commits[RAN]["batches"]["default"]["id"]
   assert alice.delete(f'/api/v1/batch/{batch_id}').status_code == 200
 
   commits = listed(alice)
-  assert list(commits) == [SHA] and counted(alice) == 1
-  assert commits[SHA]["batches"] == {} and commits[SHA]["latest_output_datetime"]
+  assert list(commits) == [RAN] and counted(alice) == 1
+  assert commits[RAN]["batches"] == {} and commits[RAN]["latest_output_datetime"]
