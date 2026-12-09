@@ -346,11 +346,11 @@ const OutputTags = ({ output, output_ref, mismatch, manifests, project, commit, 
 
     {(output_ref || hasPathMappings()) ? <PopoverNext placement="bottom" content={
       <Menu>
-        {output_ref && <MenuDivider title="New Run" />}
+        {output_ref && <MenuDivider title="New run" />}
         <MenuItem text="Copy output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url)} />
         {hasPathMappings() && <MenuItem text="Copy output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url, { windows: true })} />}
         {output_ref && <>
-          <MenuDivider title="Reference Run" />
+          <MenuDivider title="Reference run" />
           <MenuItem text="Copy the reference's output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_ref.output_dir_url)} />
           {hasPathMappings() && <MenuItem text="Copy the reference's output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_ref.output_dir_url, { windows: true })} />}
           </>

@@ -231,7 +231,7 @@ const Dashboard = () => {
           >
             <Tab
               id="table-kpi"
-              title="Metrics Table"
+              title="Metrics table"
               panel={
                 <TableKpi
                   new_batch={new_batch}
@@ -246,7 +246,7 @@ const Dashboard = () => {
             {has_reference && (
               <Tab
                 id="table-compare"
-                title="Metrics Diff"
+                title="Metrics diff"
                 panel={
                   <TableCompare
                     new_batch={new_batch}

@@ -121,7 +121,7 @@ const shortcuts = [
     [<><Kbd>e</Kbd> <Kbd>f</Kbd></>, "The sample across the steps, in the image viewer full screen"],
     [<Kbd key="?">?</Kbd>, "The section's shortcuts"],
   ]},
-  { title: "Available Tests", keys: [
+  { title: "Test lists", keys: [
     [<><Kbd>Ctrl</Kbd> <Kbd>S</Kbd></>, "Save the batches file (⌘ S on macOS)"],
   ]},
 ];
@@ -154,7 +154,7 @@ const HelpSheet = ({ isOpen, onClose }) => {
           <h3>Words</h3>
           <dl>
             <dt>Run</dt><dd>Your code from one commit, on one input, with one configuration and platform. It has output files, metrics and a log.</dd>
-            <dt>Batch</dt><dd>Runs of the same commit, with a label. <strong>CI</strong> is the batch your CI runs; tuning experiments get their own. <Doc page="batches-running-on-multiple-inputs">Batches</Doc></dd>
+            <dt>Batch</dt><dd>Runs of the same commit, with a label. <strong>default</strong> is the batch your CI runs; tuning experiments get their own. <Doc page="batches-running-on-multiple-inputs">Batches</Doc></dd>
             <dt>New, reference</dt><dd>Results are always compared: each run with the reference's run of the same input. <Doc page="references-and-milestones">References</Doc></dd>
             <dt>Milestone</dt><dd>A commit and batch you keep as a reference: a release, a benchmark.</dd>
             <dt>Target</dt><dd>A metric's goal, declared by your code or metrics file: tables and the Summary color runs that meet it. <Doc page="computing-quantitative-metrics">Metrics</Doc></dd>

@@ -198,11 +198,11 @@ const ViewOptionsPanel = ({
 
   // undefined while we don't know
   const nb_runs = new_batch.outputs ? Object.keys(new_batch.outputs).length : undefined;
-  const shows_cards = (selected_views.includes('output-list') || selected_views.includes('bit-accuracy')) && nb_runs !== 0;
+  const shows_cards = (selected_views.includes('visualizations') || selected_views.includes('output-files')) && nb_runs !== 0;
   // only the visualizations view shows visualizations, and uses their options
-  const shows_visualizations = selected_views.includes('output-list') && nb_runs !== 0;
+  const shows_visualizations = selected_views.includes('visualizations') && nb_runs !== 0;
   // the output files view lists files
-  const shows_files = selected_views.includes('bit-accuracy') && nb_runs !== 0;
+  const shows_files = selected_views.includes('output-files') && nb_runs !== 0;
   const file_options_on = file_options_summary(file_options);
   const has_images = visualizations.some(v => is_image(v));
   // `diff` is how URLs said "difference" before there were comparison modes
