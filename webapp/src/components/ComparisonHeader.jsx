@@ -274,6 +274,10 @@ const Ledger = styled(Navbar)`
     width: 220px;
     transition: width .15s;
   }
+  /* a click on the icon focuses the field: narrow, the icon is all there is */
+  .qa-row-filter .bp6-input-group > .bp6-icon {
+    pointer-events: none;
+  }
   .qa-filter-count {
     display: inline-block;
     font-size: 12px;
@@ -462,7 +466,10 @@ const Ledger = styled(Navbar)`
       width: 30px;
     }
     .qa-row-filter.is-filtering .bp6-input-group {
-      width: 120px;
+      width: 150px;
+    }
+    .qa-row-filter .bp6-input-group:not(:focus-within) .qa-filter-help {
+      display: none;
     }
     .qa-row-filter .bp6-input-group:focus-within {
       width: 200px;
@@ -481,7 +488,8 @@ const Ledger = styled(Navbar)`
     }
   }
   @container commit-header (max-width: 1000px) {
-    .qa-hide-narrow, .qa-row-sha {
+    /* the id's cell stays, empty: the next cells keep their columns */
+    .qa-hide-narrow, .qa-row-sha > * {
       display: none;
     }
   }
