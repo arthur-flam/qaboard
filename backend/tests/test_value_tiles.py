@@ -193,3 +193,19 @@ def test_tiles_refuse_what_they_cant_do(images, call):
   assert status(call('get_levels_tile', f"image_url=/s{ramp}&scale=1&x=0&y=0&channel=z")) == 400
   assert status(call('get_levels_tile', f"image_url=/s{ramp}&x=0&y=0")) == 400
   assert status(call('get_levels_tile', f"image_url=/s{ramp.parent / 'missing.png'}&scale=1&x=0&y=0")) == 404
+
+
+def test_integer_images_are_compared_as_integers_like_floats(monkeypatch):
+  rng = np.random.default_rng(1)
+  for dtype, low, high in [(np.uint16, 0, 65536), (np.int16, -32768, 32768), (np.uint8, 0, 256)]:
+    for shape_a, shape_b in [((70, 90, 3), (70, 90, 3)), ((70, 90), (70, 90, 3)), ((70, 90, 4), (70, 90))]:
+      a = rng.integers(low, high, size=shape_a).astype(dtype)
+      b = rng.integers(low, high, size=shape_b).astype(dtype)
+      scales = vt.check_pair(a, b)
+      expected = vt.block_reduce(np.ascontiguousarray(vt.differences(a, b, *scales)), 16, np.max)
+      for threads in (1, 4):
+        monkeypatch.setattr(vt, 'LEVEL_THREADS', threads)
+        # one band per row of cells: several bands, in threads
+        monkeypatch.setattr(vt, '_bands', lambda height, width, factor: ((start, min(height, start + 16)) for start in range(0, height, 16)))
+        assert np.array_equal(vt.encode_differences(expected), vt.diff_level(a, b)), (dtype, shape_a, shape_b, threads)
+        assert np.allclose(vt.mean_level(a), vt.block_reduce(a.astype(np.float32), 16, np.mean))

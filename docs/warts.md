@@ -952,9 +952,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
   size, not in the tiles of more than two images (n-way), not in the `qa mcp` app (its tokens are refused there).
   Computed in the web server's processes: zoomed in past 1/16 they read the decoded image (memmapped); further out,
-  from copies reduced by 16 kept in the image cache (the first view of a large pair decodes both and reduces them,
-  ~0.1-0.5 s). A levels PNG costs ~5-10 ms to encode: many users dragging sliders on many images would want their own
-  service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
+  from copies reduced by 16 kept in the image cache. For two 200-megapixel 16-bit RGB images (4 cores): decoding each
+  the first time, ~2 s uncompressed, ~7 s with deflate; then reducing them, ~0.3 s each, ~0.8 s for their differences
+  (in 4 threads); then 3-30 ms a tile (a levels PNG: ~10-30 ms). Many users dragging sliders on many images would
+  want their own service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
   not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1. [M, perf]
 - Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each

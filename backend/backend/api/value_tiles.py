@@ -20,7 +20,9 @@ adjustments.js' SVG filter.
 """
 import io
 import math
+import os
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -73,16 +75,19 @@ def channel_count(image):
   return 1 if image.ndim == 2 else image.shape[2]
 
 
+def _color_channels(values):
+  """The channels shown as colors, without converting them: RGB, or gray (h x w x 1, broadcast to RGB). No alpha."""
+  if values.ndim == 2:
+    return values[:, :, None]
+  return values[:, :, :1] if values.shape[2] <= 2 else values[:, :, :3]
+
+
 def rgb(values, scale):
   """Values (h x w, or h x w x 1-4 channels) as float32 RGB in the 0-255 display scale: gray in each color, no alpha"""
-  values = np.asarray(values, dtype=np.float32)
+  values = np.asarray(_color_channels(values), dtype=np.float32)
   if scale != 1:
     values = values * np.float32(scale)
-  if values.ndim == 2:
-    return np.repeat(values[:, :, None], 3, axis=2)
-  if values.shape[2] <= 2:
-    return np.repeat(values[:, :, :1], 3, axis=2)
-  return values[:, :, :3]
+  return np.broadcast_to(values, (*values.shape[:2], 3)) if values.shape[2] == 1 else values
 
 
 def check_channels(*images):
@@ -136,11 +141,24 @@ def apply_tone(values_rgb, channel='rgb', exposure=0.0, gamma=1.0, brightness=0.
   return (np.clip(c, 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
+# The whole images' reduced copies are computed by bands of rows in threads (numpy releases the GIL): ~4 times faster
+# on 4 cores, e.g. 0.5 s instead of 2 s for the differences of two 200-megapixel 16-bit images
+LEVEL_THREADS = min(4, os.cpu_count() or 1)
+
+def _by_bands(height, width, reduce):
+  """reduce(start, stop) of each band of rows of a whole image, concatenated"""
+  bands = list(_bands(height, width, CACHED_SCALE))
+  if LEVEL_THREADS < 2 or len(bands) < 2:
+    return np.concatenate([reduce(start, stop) for start, stop in bands])
+  with ThreadPoolExecutor(LEVEL_THREADS) as pool:
+    return np.concatenate(list(pool.map(lambda band: reduce(*band), bands)))
+
+
 def mean_level(image):
   """The image's values averaged down by CACHED_SCALE, as float32 (h x w, or h x w x channels)"""
   height, width = image.shape[:2]
-  bands = [block_reduce(np.asarray(image[start:stop]), CACHED_SCALE, np.mean) for start, stop in _bands(height, width, CACHED_SCALE)]
-  return np.concatenate(bands).astype(np.float32, copy=False)
+  level = _by_bands(height, width, lambda start, stop: block_reduce(np.asarray(image[start:stop]), CACHED_SCALE, np.mean))
+  return level.astype(np.float32, copy=False)
 
 
 def levels_tile(image, scale, tx, ty, tone, level=None):
@@ -210,16 +228,31 @@ def check_pair(a, b):
   return scales
 
 
+def _integer_differences(a, b):
+  """|a - b| per RGB channel of two images of the same integer type, in that type (no overflow, no conversion)"""
+  ca, cb = _color_channels(a), _color_channels(b)
+  d = np.maximum(ca, cb) - np.minimum(ca, cb)
+  if d.dtype.kind == 'i':
+    d = d.view(np.dtype(f'u{d.dtype.itemsize}'))
+  return np.broadcast_to(d, (*d.shape[:2], 3)) if d.shape[2] == 1 else d
+
+
 def _largest_differences(a, b, region, scale, scales):
   """The largest |a - b| per channel of each cell (scale x scale pixels) of a region, by bands of rows"""
   x0, y0, x1, y1 = region
   width = x1 - x0
-  bands = []
-  for start, stop in _bands(y1 - y0, width, scale):
-    rows = slice(y0 + start, y0 + stop)
-    d = differences(np.asarray(a[rows, x0:x1]), np.asarray(b[rows, x0:x1]), *scales)
-    bands.append(block_reduce(d, scale, np.max))
-  return np.concatenate(bands)
+  # same integer type: subtracted and reduced as they are, scaled once reduced (the largest scaled is the scaled largest)
+  as_integers = a.dtype == b.dtype and a.dtype.kind in 'ui' and scales[0] == scales[1]
+
+  def reduce(start, stop):
+    band_a, band_b = np.asarray(a[y0 + start:y0 + stop, x0:x1]), np.asarray(b[y0 + start:y0 + stop, x0:x1])
+    if as_integers:
+      largest = block_reduce(np.ascontiguousarray(_integer_differences(band_a, band_b)), scale, np.max)
+      return largest.astype(np.float32) * np.float32(scales[0])
+    return block_reduce(np.ascontiguousarray(differences(band_a, band_b, *scales)), scale, np.max)
+  if region == (0, 0, *a.shape[1::-1]) and scale == CACHED_SCALE:
+    return _by_bands(y1 - y0, width, reduce)
+  return np.concatenate([reduce(start, stop) for start, stop in _bands(y1 - y0, width, scale)])
 
 
 def diff_level(a, b):

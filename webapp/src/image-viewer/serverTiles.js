@@ -19,7 +19,6 @@ export const MAX_SCALE = 2 ** 12;
 // 0-255 scale of the display (half a step of 16-bit values)
 export const DIFF_MIN = 255 / 65535 / 2;
 export const STEPS_PER_OCTAVE = 14;
-const HALF_CODE = 2 ** (0.5 / STEPS_PER_OCTAVE);
 export const DIFFERENCES = Float32Array.from({ length: 256 }, (_, code) => code === 0 ? 0 : DIFF_MIN * 2 ** ((code - 1) / STEPS_PER_OCTAVE));
 
 
@@ -151,6 +150,21 @@ export class TileCache {
 
 export const sharedTiles = new TileCache();
 
+// Calls `listener` once per frame while tiles arrive. Returns how to stop.
+export const onTiles = listener => {
+  let frame = null;
+  const unsubscribe = sharedTiles.subscribe(() => {
+    if (frame === null) frame = requestAnimationFrame(() => {
+      frame = null;
+      listener();
+    });
+  });
+  return () => {
+    unsubscribe();
+    if (frame !== null) cancelAnimationFrame(frame);
+  };
+};
+
 
 // --- Drawing ---
 
@@ -182,49 +196,24 @@ export const drawTiles = (context, { transform, view, size, scale, ratio = 1, co
 
 // --- The differences ---
 
-// What a tile of differences shows with a method of the difference (metrics.js), as two canvases of its cells:
-// `fill` (colors, or null) and `hatch` (where the values differ though nothing shows: an alpha mask, or null).
+// What a tile of differences shows with a method of the difference (metrics.js), as the pixels of its cells (RGBA):
 // value: { width, height, codes } (codes: the largest difference per channel, RGB, see DIFFERENCES)
-//   exact: red where the values differ at all
-//   absolute: the largest difference per channel, amplified (opaque), hatched where it's too small to show
-//   the others (on the displayed colors): hatched where the values differ by less than a displayed step
-const RED = [230, 30, 30];
+// - absolute: `fill`, the largest difference per channel, amplified: what the method shows, from the images' values
+// - the others: `mask`, opaque where the values differ at all. The difference of the displayed colors (diffRenderer.js)
+//   shows it where it shows nothing else: in red for "Any change", else in the method's faintest color.
 export const colorizeDifferences = ({ width, height, codes }, { method, gain = 1 }) => {
-  const fill = method === 'exact' || method === 'absolute' ? new Uint8ClampedArray(width * height * 4) : null;
-  const hatch = method === 'exact' ? null : new Uint8ClampedArray(width * height * 4);
-  let hatched = false;
+  const pixels = new Uint8ClampedArray(width * height * 4);
   for (let p = 0; p < width * height; p++) {
     const i = 3 * p;
     const o = 4 * p;
-    const r = DIFFERENCES[codes[i]];
-    const g = DIFFERENCES[codes[i + 1]];
-    const b = DIFFERENCES[codes[i + 2]];
-    const largest = Math.max(r, g, b);
-    if (method === 'exact') {
-      if (largest > 0) {
-        fill[o] = RED[0];
-        fill[o + 1] = RED[1];
-        fill[o + 2] = RED[2];
-        fill[o + 3] = 255;
-      }
-      continue;
-    }
     if (method === 'absolute') {
-      fill[o] = Math.min(255, r * gain);
-      fill[o + 1] = Math.min(255, g * gain);
-      fill[o + 2] = Math.min(255, b * gain);
-      fill[o + 3] = 255;
-      if (largest > 0 && largest * gain < 0.5) {
-        hatch[o + 3] = 255;
-        hatched = true;
-      }
-      continue;
-    }
-    // codes are within half a code of the difference: one displayed step decodes as 0.996
-    if (largest > 0 && largest * HALF_CODE < 1) {
-      hatch[o + 3] = 255;
-      hatched = true;
+      pixels[o] = Math.min(255, DIFFERENCES[codes[i]] * gain);
+      pixels[o + 1] = Math.min(255, DIFFERENCES[codes[i + 1]] * gain);
+      pixels[o + 2] = Math.min(255, DIFFERENCES[codes[i + 2]] * gain);
+      pixels[o + 3] = 255;
+    } else if (codes[i] || codes[i + 1] || codes[i + 2]) {
+      pixels[o + 3] = 255;
     }
   }
-  return { fill, hatch: hatched ? hatch : null, width, height };
+  return method === 'absolute' ? { fill: pixels, mask: null, width, height } : { fill: null, mask: pixels, width, height };
 };

@@ -108,6 +108,15 @@ const saveCanvas = async (canvas, filter, filename) => {
 };
 
 
+// One state for several layers of tiles ({ status, error }: serverLayers.jsx): loading while one is, shown when one is,
+// with the first error. null without any.
+const summarizeStates = states => {
+  const known = states.filter(state => state && state.status !== 'off');
+  if (!known.length) return null;
+  const status = ['loading', 'shown', 'failed'].find(value => known.some(state => state.status === value));
+  return { status, error: known.map(state => state.error).find(Boolean) ?? null };
+};
+
 export const ImageViewer = ({
   image,
   reference = null,
@@ -319,6 +328,8 @@ export const ImageViewer = ({
   const [details_setting, setDetails] = useControllable(details_prop, defaultDetails, onDetailsChange);
   const show_details = details_setting !== false;
   const diff_canvas = useRef(null);
+  // where the images' own values differ, from the app (DiffValuesLayer): the difference draws it (DiffLayer)
+  const diff_mask = useRef(null);
 
   // Layout: as wide as we can, as high as the window allows. The header (toolbar, regions, values) is as wide as we can be.
   const root = useRef(null);
@@ -616,6 +627,9 @@ export const ImageViewer = ({
   const rest_filter = rest_primitives.length > 0 ? `url(#${filter_id}-rest)` : undefined;
   const deeper = useEightBitDisplay(getLevelsTile && tone ? tiles : null, ['a', 'b'].map(name => ({ image: images[name], size: sizes[name], name })));
   const levels = name => !n_way && !!getLevelsTile && !!tone && deeper.some(entry => entry.name === name);
+  // What users see of them, for the adjustments panel: 'loading', 'shown' or 'failed' (with an error), or null
+  const [levels_states, setLevelsStates] = useState({});
+  const levels_state = summarizeStates(['a', 'b'].filter(levels).map(name => levels_states[name]));
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement === root.current) document.exitFullscreen?.();
@@ -818,6 +832,7 @@ export const ImageViewer = ({
       height={pane_height}
       getLevelsTile={getLevelsTile}
       filter={rest_filter}
+      onState={state => setLevelsStates(previous => ({ ...previous, [name]: state }))}
     />}
     <HighlightLayer controller={controller} pane={name} highlight={highlight} active={visible && shown(name)} width={pane_width} height={pane_height} />
     <ImageHighlightLayer controller={controller} pane={name} mask={show_analysis ? image_masks?.[name] : null} active={visible && shown(name)} width={pane_width} height={pane_height} />
@@ -980,7 +995,7 @@ export const ImageViewer = ({
         {({ close }) => <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
       </Popover>
       <Popover align="end" button={props => <Button {...props} icon="flash" title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
-        <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} />
+        <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
       </Popover>
       <Popover align="end" button={props => <Button
         {...props}
@@ -1134,7 +1149,7 @@ export const ImageViewer = ({
         onPointerMove={diff_between ? event => controller.hover('diff', event.clientX, event.clientY, event.currentTarget) : undefined}
         onPointerLeave={diff_between ? () => controller.unhover() : undefined}
       >
-        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} />
+        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} maskRef={diff_values ? diff_mask : undefined} />
         {diff_values && <DiffValuesLayer
           controller={controller}
           first={images[first]}
@@ -1146,6 +1161,7 @@ export const ImageViewer = ({
           height={pane_height}
           getDiffTile={getDiffTile}
           onState={setDiffValuesState}
+          maskRef={diff_mask}
         />}
         {pixelValues('diff')}
         {regionOutlines('diff')}

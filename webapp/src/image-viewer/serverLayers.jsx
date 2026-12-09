@@ -7,12 +7,12 @@
 // - moving the image, tiles of other scales that we have stand in for those on their way.
 // - we ask for tiles only once a setting stayed a moment (users drag sliders), only for the tiles in view, and stop
 //   asking for those that left it.
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { pixelDensityRatio } from './comparison';
 import { normalizeDiff } from './metrics';
 import { sizeCanvas } from './overlays';
-import { colorizeDifferences, drawTiles, scaleFor, sharedTiles, tilesInView } from './serverTiles';
+import { colorizeDifferences, drawTiles, onTiles, scaleFor, sharedTiles, tilesInView } from './serverTiles';
 import { imageKey } from './sources';
 
 // `value`, once it stayed the same for `delay` ms (null until then)
@@ -28,8 +28,12 @@ const useSettled = (value, delay) => {
 
 // The tiles of a pane (`pane`: the geometry of 'a' or 'b'), for `tilesKey` (what they show: changes ask for others).
 // load(tile, signal): a Promise of { value, bytes }. paint(context, view): draws the tiles we have, view.get(tile) gives
-// a tile's value. onState({ ready, error }), if given, says whether the layer shows tiles, and why some failed.
-export const TileLayer = ({ controller, pane = 'a', size, active, width, height, tilesKey, load, paint, delay = 0, onState, className = 'qiv-server-tiles', style }) => {
+// a tile's value (null while missing).
+// onState({ status, error }), if given, says what users see: status 'off', 'loading' (the viewer's rendering shows),
+// 'shown' (the app's tiles), or 'failed' (none came: `error` says why; also set when only some failed).
+// handleRef, if given, a ref: { view(ratio) }, the view paint gets, for other layers that draw these tiles themselves (in
+// their own frame: the difference draws the mask of where the values differ). null until the tiles are revealed.
+export const TileLayer = ({ controller, pane = 'a', size, active, width, height, tilesKey, load, paint, delay = 0, onState, handleRef, className = 'qiv-server-tiles', style }) => {
   const canvas = useRef(null);
   const [owner] = useState(() => ({}));
   const settled = useSettled(active ? tilesKey : null, delay);
@@ -37,12 +41,37 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
   const revealed = useRef(new Set());
   const reported = useRef(null);
 
-  const report = (ready, error) => {
-    const state = `${ready}|${error}`;
+  const report = (status, error = null) => {
+    const state = `${status}|${error}`;
     if (!onState || reported.current === state) return;
     reported.current = state;
-    onState({ ready, error });
+    onState({ status, error });
   };
+  // The tiles in view, if any are wanted
+  const wanted = () => {
+    const transform = controller.imageTransform(pane);
+    if (!active || !tilesKey || settled !== tilesKey || !transform?.scale || !size?.width) return null;
+    const view = { width, height };
+    const scale = scaleFor(transform.scale);
+    const keyOf = tile => `${tilesKey}|${tile.scale}|${tile.tx}|${tile.ty}`;
+    return { transform, view, scale, keyOf, tiles: tilesInView(transform, view, size, scale) };
+  };
+  // What to draw, once every tile in view arrived (or failed) for this key: until then, the viewer's rendering shows
+  const revealedView = (current, ratio) => {
+    if (!current) return null;
+    const { keyOf, tiles } = current;
+    if (!revealed.current.has(tilesKey) && tiles.every(tile => sharedTiles.get(keyOf(tile)) !== undefined))
+      revealed.current.add(tilesKey);
+    if (!revealed.current.has(tilesKey)) return null;
+    return { ...current, size, ratio, get: tile => sharedTiles.get(keyOf(tile)) ?? null };
+  };
+  useLayoutEffect(() => {
+    if (handleRef) handleRef.current = { view: ratio => revealedView(wanted(), ratio) };
+  });
+  useEffect(() => () => {
+    if (handleRef) handleRef.current = null;
+  }, [handleRef]);
+
   const draw = () => {
     const element = canvas.current;
     if (!element) return;
@@ -52,44 +81,25 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
     if (!context) return;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, element.width, element.height);
-    const transform = controller.imageTransform(pane);
-    if (!active || !tilesKey || settled !== tilesKey || !transform?.scale || !size?.width) {
+    const current = wanted();
+    if (!current) {
       sharedTiles.keep(owner, new Set());
-      report(false, null);
+      report(active && tilesKey ? 'loading' : 'off');
       return;
     }
-    const view = { width, height };
-    const scale = scaleFor(transform.scale);
-    const keyOf = tile => `${tilesKey}|${tile.scale}|${tile.tx}|${tile.ty}`;
-    const tiles = tilesInView(transform, view, size, scale);
-    const keys = new Set(tiles.map(keyOf));
+    const { tiles, keyOf } = current;
     tiles.forEach(tile => sharedTiles.request(keyOf(tile), signal => load(tile, signal), owner));
-    sharedTiles.keep(owner, keys);
-    const values = tiles.map(tile => sharedTiles.get(keyOf(tile)));
+    sharedTiles.keep(owner, new Set(tiles.map(keyOf)));
+    const view = revealedView(current, ratio);
     const error = tiles.map(tile => sharedTiles.error(keyOf(tile))).find(Boolean) ?? null;
-    // until every tile in view arrived (or failed), the viewer's rendering shows
-    if (!values.some(value => value === undefined)) revealed.current.add(tilesKey);
-    const shown = revealed.current.has(tilesKey);
-    report(shown && values.some(Boolean), error);
-    if (!shown) return;
-    paint(context, { transform, view, size, scale, ratio, get: tile => sharedTiles.get(keyOf(tile)) ?? null });
+    if (!view) return report('loading');
+    report(tiles.some(tile => sharedTiles.get(keyOf(tile))) ? 'shown' : 'failed', error);
+    paint(context, view);
   };
   const redraw = useEffectEvent(draw);
   useEffect(() => controller.onDraw(() => redraw()), [controller]);
   // tiles arrive: once per frame
-  useEffect(() => {
-    let frame = null;
-    const unsubscribe = sharedTiles.subscribe(() => {
-      if (frame === null) frame = requestAnimationFrame(() => {
-        frame = null;
-        redraw();
-      });
-    });
-    return () => {
-      unsubscribe();
-      if (frame !== null) cancelAnimationFrame(frame);
-    };
-  }, []);
+  useEffect(() => onTiles(() => redraw()), []);
   // oxlint-disable-next-line react/exhaustive-deps
   useEffect(() => redraw(), [active, tilesKey, settled, width, height, size?.width, size?.height, paint]);
   // what's still on its way, nobody will see
@@ -103,7 +113,7 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
 // A pane's image with display adjustments applied to its own values by the app: getLevelsTile(image, { scale, x, y,
 // tone }, { signal }) resolves to what to draw (an ImageBitmap). tone: toneOf(adjustments), see adjustments.js.
 // filter: the CSS filter of the adjustments the tiles don't have (sharpening, false colors...).
-export const LevelsLayer = ({ controller, pane, image, size, tone, active, width, height, getLevelsTile, filter }) => {
+export const LevelsLayer = ({ controller, pane, image, size, tone, active, width, height, getLevelsTile, filter, onState }) => {
   const key = image && tone ? `levels|${imageKey(image)}|${JSON.stringify(tone)}` : null;
   const load = (tile, signal) => getLevelsTile(image, { scale: tile.scale, x: tile.tx, y: tile.ty, tone }, { signal })
     .then(value => ({ value, bytes: 4 * (value?.width ?? 0) * (value?.height ?? 0) }));
@@ -120,6 +130,7 @@ export const LevelsLayer = ({ controller, pane, image, size, tone, active, width
     paint={paint}
     // users drag the sliders
     delay={250}
+    onState={onState}
     style={{ filter }}
   />;
 };
@@ -127,7 +138,7 @@ export const LevelsLayer = ({ controller, pane, image, size, tone, active, width
 
 // --- Differences ---
 
-// What a tile of differences shows, as canvases, made once per tile and setting
+// What a tile of differences shows, as a canvas, made once per tile and setting
 const rendered = new WeakMap();
 const toCanvas = (pixels, width, height) => {
   if (!pixels) return null;
@@ -142,65 +153,57 @@ const toCanvas = (pixels, width, height) => {
 const renderedOf = (value, method, gain) => {
   let by_setting = rendered.get(value);
   if (!by_setting) rendered.set(value, by_setting = new Map());
-  const setting = `${method}|${gain}`;
-  let canvases = by_setting.get(setting);
-  if (!canvases) {
-    const { fill, hatch, width, height } = colorizeDifferences(value, { method, gain });
-    canvases = { fill: toCanvas(fill, width, height), hatch: toCanvas(hatch, width, height) };
-    by_setting.set(setting, canvases);
+  const setting = method === 'absolute' ? `absolute|${gain}` : 'mask';
+  let canvas = by_setting.get(setting);
+  if (canvas === undefined) {
+    const { fill, mask, width, height } = colorizeDifferences(value, { method, gain });
+    canvas = toCanvas(fill ?? mask, width, height);
+    by_setting.set(setting, canvas);
   }
-  return canvases;
+  return canvas;
 };
-
-// Red stripes, in device pixels: where the values differ though the difference shows nothing
-export const HATCH = { color: 'rgba(230, 30, 30, 0.9)', period: 6 };
-let stripes = null;
-const stripesOf = (context, ratio) => {
-  const period = Math.max(3, Math.round(HATCH.period * ratio));
-  if (stripes?.period !== period) {
-    const tile = document.createElement('canvas');
-    tile.width = tile.height = period;
-    const tile_context = tile.getContext('2d');
-    tile_context.fillStyle = HATCH.color;
-    for (let y = 0; y < period; y++)
-      for (let x = 0; x < period; x++)
-        if ((x + y) % period < period / 3) tile_context.fillRect(x, y, 1, 1);
-    stripes = { period, tile };
-  }
-  return context.createPattern(stripes.tile, 'repeat');
-};
-const scratch = typeof document !== 'undefined' ? document.createElement('canvas') : null;
 
 // The largest difference of the images' own values in each cell, from the app: getDiffTile(first, second, { scale, x,
-// y }, { signal }) resolves to { width, height, codes } (serverTiles.js). Any change shows, and zoomed out a cell keeps
-// its largest difference instead of averaging it. The images are in the geometry of pane 'a'.
-export const DiffValuesLayer = ({ controller, first, second, size, diff, active, width, height, getDiffTile, onState }) => {
+// y }, { signal }) resolves to { width, height, codes } (serverTiles.js). The images are in the geometry of pane 'a'.
+// Zoomed out, a cell keeps its largest difference instead of averaging it.
+// - "Absolute" draws the differences, amplified, over the difference of the displayed colors.
+// - the others draw nothing: maskRef.current(width, height) gives the difference of the displayed colors (DiffLayer)
+//   a canvas of that size (in device pixels) where the values differ, or null while there's none to show.
+export const DiffValuesLayer = ({ controller, first, second, size, diff, active, width, height, getDiffTile, onState, maskRef }) => {
   // |first − second| = |second − first|: swapping the images asks for nothing
   const pair = first && second ? [first, second].sort((x, y) => imageKey(x) < imageKey(y) ? -1 : 1) : null;
   const key = pair ? `diff|${imageKey(pair[0])}|${imageKey(pair[1])}` : null;
   const load = (tile, signal) => getDiffTile(pair[0], pair[1], { scale: tile.scale, x: tile.tx, y: tile.ty }, { signal })
     .then(value => ({ value, bytes: 2 * value.codes.length }));
   const { method, gain } = normalizeDiff(diff);
+  const handle = useRef(null);
+  const [mask] = useState(() => typeof document !== 'undefined' ? document.createElement('canvas') : null);
+  useLayoutEffect(() => {
+    if (!maskRef) return;
+    maskRef.current = (mask_width, mask_height) => {
+      const view = method === 'absolute' || !mask ? null : handle.current?.view(mask_width / width);
+      if (!view) return null;
+      mask.width = mask_width;
+      mask.height = mask_height;
+      const context = mask.getContext('2d');
+      if (!context) return null;
+      context.clearRect(0, 0, mask_width, mask_height);
+      drawTiles(context, { ...view, sourceOf: tile => {
+        const value = view.get(tile);
+        return value ? renderedOf(value, method, gain) : null;
+      } });
+      return mask;
+    };
+  });
+  useEffect(() => () => {
+    if (maskRef) maskRef.current = null;
+  }, [maskRef]);
   const paint = (context, view) => {
-    const of = tile => {
+    if (method !== 'absolute') return;
+    drawTiles(context, { ...view, sourceOf: tile => {
       const value = view.get(tile);
       return value ? renderedOf(value, method, gain) : null;
-    };
-    drawTiles(context, { ...view, sourceOf: tile => of(tile)?.fill });
-    if (method === 'exact' || !scratch) return;
-    sizeCanvas(scratch, view.view.width, view.view.height, view.ratio);
-    const scratch_context = scratch.getContext('2d');
-    if (!scratch_context) return;
-    scratch_context.setTransform(1, 0, 0, 1, 0, 0);
-    scratch_context.globalCompositeOperation = 'source-over';
-    scratch_context.clearRect(0, 0, scratch.width, scratch.height);
-    drawTiles(scratch_context, { ...view, sourceOf: tile => of(tile)?.hatch });
-    scratch_context.imageSmoothingEnabled = false;
-    scratch_context.globalCompositeOperation = 'source-in';
-    scratch_context.fillStyle = stripesOf(scratch_context, view.ratio);
-    scratch_context.fillRect(0, 0, scratch.width, scratch.height);
-    scratch_context.globalCompositeOperation = 'source-over';
-    context.drawImage(scratch, 0, 0);
+    } });
   };
   return <TileLayer
     controller={controller}
@@ -213,5 +216,6 @@ export const DiffValuesLayer = ({ controller, first, second, size, diff, active,
     load={load}
     paint={paint}
     onState={onState}
+    handleRef={handle}
   />;
 };

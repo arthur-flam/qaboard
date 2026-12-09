@@ -233,8 +233,9 @@ over the viewer's own rendering (`serverTiles.js`, `serverLayers.jsx`):
   tone changes the display; the rest of the adjustments (sharpen, invert, false colors) apply over it.
 - `getDiffTile(image, other, { scale, x, y })`: per cell and RGB channel, the largest |image − other| of its pixels, in
   the 0-255 display scale, coded in 8 bits (0: none, then 14 codes per doubling from 255/65535/2; `DIFFERENCES` decodes
-  them). For images of the same size. **Any change** shows every difference, **Absolute** amplifies them, the other
-  measures hatch where the values differ by less than they show.
+  them). For images of the same size. **Any change** shows every difference, **Absolute** amplifies them; the
+  other measures stay on the displayed colors, and where they show no difference but the values differ, their
+  faintest color (`renderDiff`'s mask in `diffRenderer.js`): never more than a larger difference.
 
 A tile has 256×256 cells, each `scale`×`scale` pixels of the image (`scale` a power of 2, cut at the image's edges);
 tile (x, y) starts at pixel (256·scale·x, 256·scale·y). The viewer asks for the tiles in view at the zoom, aborts those

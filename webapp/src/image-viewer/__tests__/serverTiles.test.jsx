@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 
 import { toneOf, filterPrimitives } from '../adjustments';
+import { renderDiff } from '../metrics';
 import { colorizeDifferences, DIFF_MIN, DIFFERENCES, scaleFor, STEPS_PER_OCTAVE, TileCache, tilesInView, sharedTiles } from '../serverTiles';
 import { TileLayer } from '../serverLayers';
 
@@ -87,21 +88,70 @@ describe('the differences', () => {
   const value = tile([[0, 0, 0], [0, 0, 255 / 65535], [0.5, 0, 0], [0, 1, 0], [0, 0, 20]]);
   const alpha = pixels => Array.from(pixels.filter((_, i) => i % 4 === 3));
 
-  it('shows in red where the values differ at all', () => {
-    const { fill, hatch } = colorizeDifferences(value, { method: 'exact' });
-    expect(alpha(fill)).toEqual([0, 255, 255, 255, 255]);
-    expect(Array.from(fill.slice(4, 8))).toEqual([230, 30, 30, 255]);
-    expect(hatch).toBe(null);
+  it('masks where the values differ at all, for the difference of the displayed colors', () => {
+    for (const method of ['exact', 'perceptual', 'deltaE', 'signed']) {
+      const { fill, mask } = colorizeDifferences(value, { method });
+      expect(fill).toBe(null);
+      expect(alpha(mask)).toEqual([0, 255, 255, 255, 255]);
+    }
   });
 
-  it('hatches the differences too small to show', () => {
-    expect(alpha(colorizeDifferences(value, { method: 'perceptual' }).hatch)).toEqual([0, 255, 255, 0, 0]);
-    const { fill, hatch } = colorizeDifferences(value, { method: 'absolute', gain: 4 });
+  it('amplifies the differences of the values in Absolute', () => {
+    const { fill, mask } = colorizeDifferences(value, { method: 'absolute', gain: 4 });
+    expect(mask).toBe(null);
+    expect(alpha(fill)).toEqual([255, 255, 255, 255, 255]);
     // ×4: half a step shows (2), a 16-bit step doesn't
-    expect(alpha(hatch)).toEqual([0, 255, 0, 0, 0]);
+    expect(fill[4 + 2]).toBe(0);
     expect(fill[8]).toBe(2);
     expect(Math.abs(fill[18] - 80)).toBeLessThanOrEqual(2);
-    expect(colorizeDifferences(tile([[0, 0, 0]]), { method: 'signed' }).hatch).toBe(null);
+  });
+});
+
+describe('the difference of the displayed colors, with where the values differ', () => {
+  // pixels: [a, b, values differ?]
+  const render = (diff, pixels) => {
+    const a = Uint8ClampedArray.from(pixels.flatMap(([color]) => [...color, 255]));
+    const b = Uint8ClampedArray.from(pixels.flatMap(([, color]) => [...color, 255]));
+    const mask = Uint8ClampedArray.from(pixels.flatMap(([, , differs]) => [0, 0, 0, differs ? 255 : 0]));
+    const out = renderDiff(a, b, new Uint8ClampedArray(a.length), diff, mask);
+    return pixels.map((_, i) => Array.from(out.slice(4 * i, 4 * i + 3)));
+  };
+  const gray = [128, 128, 128];
+  const plus = (color, d) => color.map(c => c + d);
+  const context = renderDiff(Uint8ClampedArray.from([...gray, 255]), Uint8ClampedArray.from([...gray, 255]), new Uint8ClampedArray(4), { method: 'perceptual' }).slice(0, 3);
+
+  it('shows the faintest difference where the colors look the same, never more than a larger difference', () => {
+    const [identical, below_a_step, too_small, small, large] = render({ method: 'perceptual', max: 0.05 }, [
+      [gray, gray, false],
+      [gray, gray, true],
+      // a step of blue: under what the measure colors
+      [gray, [128, 128, 129], true],
+      [gray, plus(gray, 4), true],
+      [gray, plus(gray, 30), true],
+    ]);
+    expect(identical).toEqual(Array.from(context));
+    expect(below_a_step).not.toEqual(identical);
+    expect(too_small).toEqual(below_a_step);
+    // the reversed inferno: lighter is smaller
+    const lightness = color => color[0] + color[1] + color[2];
+    expect(lightness(below_a_step)).toBeGreaterThanOrEqual(lightness(small));
+    expect(lightness(small)).toBeGreaterThan(lightness(large));
+    // without the mask, as before
+    expect(render({ method: 'perceptual', max: 0.05 }, [[gray, [128, 128, 129], false]])[0]).toEqual(Array.from(context));
+  });
+
+  it('shows in red in Any change, and the faintest color of the brightness change in Signed', () => {
+    expect(render({ method: 'exact' }, [[gray, gray, true]])[0]).toEqual([230, 30, 30]);
+    const [brighter, darker, neither] = render({ method: 'signed', gain: 1 }, [
+      [plus(gray, 1), gray, true],
+      [gray, plus(gray, 1), true],
+      [gray, gray, true],
+    ]);
+    expect(brighter).not.toEqual(darker);
+    // red: brighter, blue: darker
+    expect(brighter[0]).toBeGreaterThan(brighter[2]);
+    expect(darker[2]).toBeGreaterThan(darker[0]);
+    neither.forEach((c, i) => expect(Math.abs(c - (brighter[i] + darker[i]) / 2)).toBeLessThanOrEqual(1));
   });
 });
 
@@ -158,7 +208,7 @@ describe('the layer of tiles', () => {
     expect(paint).not.toHaveBeenCalled();
     await act(async () => pending['1,1']());
     await vi.waitFor(() => expect(paint).toHaveBeenCalled());
-    expect(onState).toHaveBeenLastCalledWith({ ready: true, error: null });
+    expect(onState).toHaveBeenLastCalledWith({ status: 'shown', error: null });
     const view = paint.mock.lastCall[1];
     expect(view.get({ scale: 1, tx: 1, ty: 1 })).toBe('tile 1,1');
 
@@ -166,7 +216,15 @@ describe('the layer of tiles', () => {
     paint.mockClear();
     rerender(layer({ tilesKey: 'two', load, paint, onState }));
     expect(paint).not.toHaveBeenCalled();
-    expect(onState).toHaveBeenLastCalledWith({ ready: false, error: null });
+    expect(onState).toHaveBeenLastCalledWith({ status: 'loading', error: null });
+  });
+
+  it('says why when no tile came', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+    const paint = vi.fn();
+    const onState = vi.fn();
+    render(layer({ tilesKey: 'broken', load: () => Promise.reject(new Error('Cannot find out.tiff')), paint, onState }));
+    await vi.waitFor(() => expect(onState).toHaveBeenLastCalledWith({ status: 'failed', error: 'Cannot find out.tiff' }));
   });
 
   it('asks for nothing while settings change', async () => {
