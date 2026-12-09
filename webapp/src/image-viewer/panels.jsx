@@ -630,12 +630,13 @@ const noSubscription = () => () => {};
 const noVersion = () => 0;
 
 // What the difference shows from the images' own values, by method
+const CLOSE_COLORS = "Where the colors shown are the same, or too close to show, but the values differ: the faintest color.";
 const VALUES_SHOWN = {
   exact: "In red, every pixel whose values differ, even by less than a displayed step.",
   absolute: "The differences of the images' own values, amplified: even those smaller than a displayed step.",
   signed: "Where the brightness shown is the same but the values differ: the faintest color.",
-  perceptual: "Where the colors shown are the same, or too close to show, but the values differ: the faintest color.",
-  deltaE: "Where the colors shown are the same, or too close to show, but the values differ: the faintest color.",
+  perceptual: CLOSE_COLORS,
+  deltaE: CLOSE_COLORS,
 };
 
 // names: of the images, first then second as they show, e.g. ['new', 'reference']

@@ -634,11 +634,11 @@ def get_diff_tile():
     return error
   start = time.time()
   try:
+    scales = value_tiles.check_pair(a, b)
     level = None
     if scale >= value_tiles.CACHED_SCALE:
-      value_tiles.check_pair(a, b)
       level = cached_array(['diff', VALUE_TILES_VERSION, _file_key(path_a), _file_key(path_b)], lambda: value_tiles.diff_level(a, b))
-    codes = value_tiles.diff_tile(a, b, scale, tx, ty, level)
+    codes = value_tiles.diff_tile(a, b, scale, tx, ty, level, scales)
   except ValueError as e:
     return jsonify({"error": str(e)}), 400
   return Response(value_tiles.compress(codes), mimetype='application/octet-stream', headers={

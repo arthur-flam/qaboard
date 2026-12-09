@@ -63,7 +63,7 @@ export class TileCache {
   constructor({ budget = 160 * 2 ** 20 } = {}) {
     this.budget = budget;
     this.bytes = 0;
-    // key => { status: 'loading' | 'ready' | 'error', value, bytes, abort, owner, promise }
+    // key => { status: 'loading' | 'ready' | 'error', value, bytes, abort, owners (while loading), promise }
     this.entries = new Map();
     this.listeners = new Set();
   }
@@ -96,15 +96,17 @@ export class TileCache {
   // load: signal => Promise of { value, bytes }. owner: who asks (a layer), for keep
   request(key, load, owner = null) {
     const known = this.entries.get(key);
+    if (known?.status === 'loading') known.owners.add(owner);
     if (known && !(known.status === 'error' && Date.now() - known.at > RETRY_AFTER)) return;
     const abort = new AbortController();
-    const entry = { status: 'loading', abort, owner };
+    const entry = { status: 'loading', abort, owners: new Set([owner]) };
     this.entries.set(key, entry);
     entry.promise = Promise.resolve()
       .then(() => load(abort.signal))
       .then(({ value, bytes = 0 }) => {
-        if (this.entries.get(key) !== entry) return;
-        Object.assign(entry, { status: 'ready', value, bytes, abort: null });
+        // nobody waits for it anymore
+        if (this.entries.get(key) !== entry) return value?.close?.();
+        Object.assign(entry, { status: 'ready', value, bytes, abort: null, owners: null });
         this.bytes += bytes;
         this.evict(key);
         this.notify();
@@ -114,18 +116,19 @@ export class TileCache {
           this.entries.delete(key);
           return;
         }
-        Object.assign(entry, { status: 'error', error: error?.message ?? String(error), abort: null, at: Date.now() });
+        Object.assign(entry, { status: 'error', error: error?.message ?? String(error), abort: null, owners: null, at: Date.now() });
         this.notify();
       });
   }
 
-  // Aborts the tiles `owner` asked for that are still loading and aren't in `keys` (a Set): they left the view
+  // Stops waiting, for `owner`, for the tiles it asked for that are still loading and aren't in `keys` (a Set): they
+  // left its view. Those nobody else waits for are aborted.
   keep(owner, keys) {
-    for (const [key, entry] of this.entries)
-      if (entry.status === 'loading' && entry.owner === owner && !keys.has(key)) {
-        entry.abort.abort();
-        this.entries.delete(key);
-      }
+    for (const [key, entry] of this.entries) {
+      if (entry.status !== 'loading' || keys.has(key) || !entry.owners.delete(owner) || entry.owners.size) continue;
+      entry.abort.abort();
+      this.entries.delete(key);
+    }
   }
 
   evict(keep) {
@@ -170,10 +173,17 @@ export const onTiles = listener => {
 
 // Draws the tiles we have for the view into a 2D context, in device pixels: the coarser ones first (up to `coarsest`
 // times coarser), then sharper ones over them. sourceOf(tile) is what to draw for a tile ({ scale, tx, ty, x, y, w, h }),
-// or null when we don't have it. Returns whether every tile in view at `scale` was drawn.
-export const drawTiles = (context, { transform, view, size, scale, ratio = 1, coarsest = 16, sourceOf }) => {
+// or null when we don't have it: an image of its cells (the last ones can go past the image: only the image is drawn).
+// clear: the sources are transparent where they show nothing (masks): a sharper tile replaces what coarser ones drew
+// there instead of adding to it. Returns whether every tile in view at `scale` was drawn.
+export const drawTiles = (context, { transform, view, size, scale, ratio = 1, coarsest = 16, sourceOf, clear = false }) => {
   const tiles = tilesInView(transform, view, size, scale);
   if (!tiles.length) return false;
+  const pixels = length => length * transform.scale * ratio;
+  context.save();
+  context.beginPath();
+  context.rect(transform.origin.x * ratio, transform.origin.y * ratio, pixels(size.width), pixels(size.height));
+  context.clip();
   const top = Math.min(MAX_SCALE, scale * coarsest);
   let complete = true;
   for (let s = top; s >= scale; s /= 2) {
@@ -185,11 +195,16 @@ export const drawTiles = (context, { transform, view, size, scale, ratio = 1, co
       }
       const left = (transform.origin.x + tile.x * transform.scale) * ratio;
       const top_ = (transform.origin.y + tile.y * transform.scale) * ratio;
+      // a cell is s x s pixels of the image, also the last ones, which can go past it
+      const width = pixels(source.width ? source.width * s : tile.w);
+      const height = pixels(source.height ? source.height * s : tile.h);
+      if (clear) context.clearRect(left, top_, width, height);
       // each cell a square once zoomed in
       context.imageSmoothingEnabled = transform.scale * s * ratio < 1;
-      context.drawImage(source, left, top_, tile.w * transform.scale * ratio, tile.h * transform.scale * ratio);
+      context.drawImage(source, left, top_, width, height);
     }
   }
+  context.restore();
   return complete;
 };
 

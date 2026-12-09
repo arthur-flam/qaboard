@@ -15,6 +15,9 @@ import { sizeCanvas } from './overlays';
 import { colorizeDifferences, drawTiles, onTiles, scaleFor, sharedTiles, tilesInView } from './serverTiles';
 import { imageKey } from './sources';
 
+// Moving the image, we ask for the tiles in view once it stayed that long (ms)
+const ASK_AFTER = 120;
+
 // `value`, once it stayed the same for `delay` ms (null until then)
 const useSettled = (value, delay) => {
   const [settled, setSettled] = useState(null);
@@ -40,6 +43,9 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
   // the keys whose tiles in view all arrived once: we draw them from then on
   const revealed = useRef(new Set());
   const reported = useRef(null);
+  // what we asked for last, and when we will ask for the tiles in view
+  const asked = useRef(null);
+  const timer = useRef(null);
 
   const report = (status, error = null) => {
     const state = `${status}|${error}`;
@@ -47,18 +53,18 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
     reported.current = state;
     onState({ status, error });
   };
-  // The tiles in view, if any are wanted
+  // The tiles in view, if any are wanted. A setting that didn't settle yet shows only if we have all its tiles in view.
   const wanted = () => {
     const transform = controller.imageTransform(pane);
-    if (!active || !tilesKey || settled !== tilesKey || !transform?.scale || !size?.width) return null;
+    if (!active || !tilesKey || !transform?.scale || !size?.width) return null;
     const view = { width, height };
     const scale = scaleFor(transform.scale);
     const keyOf = tile => `${tilesKey}|${tile.scale}|${tile.tx}|${tile.ty}`;
-    return { transform, view, scale, keyOf, tiles: tilesInView(transform, view, size, scale) };
+    return { transform, view, scale, keyOf, tiles: tilesInView(transform, view, size, scale), settled: settled === tilesKey };
   };
   // What to draw, once every tile in view arrived (or failed) for this key: until then, the viewer's rendering shows
   const revealedView = (current, ratio) => {
-    if (!current) return null;
+    if (!current?.tiles.length) return null;
     const { keyOf, tiles } = current;
     if (!revealed.current.has(tilesKey) && tiles.every(tile => sharedTiles.get(keyOf(tile)) !== undefined))
       revealed.current.add(tilesKey);
@@ -72,6 +78,26 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
     if (handleRef) handleRef.current = null;
   }, [handleRef]);
 
+  // Asks for the tiles in view, and stops waiting for the others. Moving the image, only once it stays a moment: the
+  // app works only for what users will see.
+  const ask = () => {
+    timer.current = null;
+    const current = wanted();
+    const tiles = current?.settled ? current.tiles : [];
+    tiles.forEach(tile => sharedTiles.request(current.keyOf(tile), signal => load(tile, signal), owner));
+    sharedTiles.keep(owner, new Set(tiles.map(tile => current.keyOf(tile))));
+  };
+  const askSoon = current => {
+    const tiles = current?.settled ? current.tiles.map(current.keyOf).join() : '';
+    if (asked.current === tiles) return;
+    // the first time at once, then once the view stays
+    const first = asked.current === null || !asked.current;
+    asked.current = tiles;
+    clearTimeout(timer.current);
+    if (first) ask();
+    else timer.current = setTimeout(ask, ASK_AFTER);
+  };
+
   const draw = () => {
     const element = canvas.current;
     if (!element) return;
@@ -82,17 +108,14 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, element.width, element.height);
     const current = wanted();
-    if (!current) {
-      sharedTiles.keep(owner, new Set());
-      report(active && tilesKey ? 'loading' : 'off');
-      return;
-    }
+    askSoon(current);
+    if (!current) return report(active && tilesKey ? 'loading' : 'off');
+    // out of view: nothing to say
+    if (!current.tiles.length) return;
     const { tiles, keyOf } = current;
-    tiles.forEach(tile => sharedTiles.request(keyOf(tile), signal => load(tile, signal), owner));
-    sharedTiles.keep(owner, new Set(tiles.map(keyOf)));
     const view = revealedView(current, ratio);
-    const error = tiles.map(tile => sharedTiles.error(keyOf(tile))).find(Boolean) ?? null;
     if (!view) return report('loading');
+    const error = tiles.map(tile => sharedTiles.error(keyOf(tile))).find(Boolean) ?? null;
     report(tiles.some(tile => sharedTiles.get(keyOf(tile))) ? 'shown' : 'failed', error);
     paint(context, view);
   };
@@ -103,7 +126,10 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
   // oxlint-disable-next-line react/exhaustive-deps
   useEffect(() => redraw(), [active, tilesKey, settled, width, height, size?.width, size?.height, paint]);
   // what's still on its way, nobody will see
-  useEffect(() => () => sharedTiles.keep(owner, new Set()), [owner]);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    sharedTiles.keep(owner, new Set());
+  }, [owner]);
   return <canvas ref={canvas} className={className} style={{ width, height, ...style }} />;
 };
 
@@ -138,7 +164,8 @@ export const LevelsLayer = ({ controller, pane, image, size, tone, active, width
 
 // --- Differences ---
 
-// What a tile of differences shows, as a canvas, made once per tile and setting
+// What a tile of differences shows, as a canvas, made once per tile for the last two settings (two viewers can show
+// the same images)
 const rendered = new WeakMap();
 const toCanvas = (pixels, width, height) => {
   if (!pixels) return null;
@@ -158,8 +185,11 @@ const renderedOf = (value, method, gain) => {
   if (canvas === undefined) {
     const { fill, mask, width, height } = colorizeDifferences(value, { method, gain });
     canvas = toCanvas(fill ?? mask, width, height);
-    by_setting.set(setting, canvas);
+    if (by_setting.size >= 2) by_setting.delete(by_setting.keys().next().value);
   }
+  // recently used
+  by_setting.delete(setting);
+  by_setting.set(setting, canvas);
   return canvas;
 };
 
@@ -174,7 +204,7 @@ export const DiffValuesLayer = ({ controller, first, second, size, diff, active,
   const pair = first && second ? [first, second].sort((x, y) => imageKey(x) < imageKey(y) ? -1 : 1) : null;
   const key = pair ? `diff|${imageKey(pair[0])}|${imageKey(pair[1])}` : null;
   const load = (tile, signal) => getDiffTile(pair[0], pair[1], { scale: tile.scale, x: tile.tx, y: tile.ty }, { signal })
-    .then(value => ({ value, bytes: 2 * value.codes.length }));
+    .then(value => ({ value, bytes: (1 + 2 * 4) * value.codes.length })); // the codes, and two canvases (renderedOf)
   const { method, gain } = normalizeDiff(diff);
   const handle = useRef(null);
   const [mask] = useState(() => typeof document !== 'undefined' ? document.createElement('canvas') : null);
@@ -188,7 +218,7 @@ export const DiffValuesLayer = ({ controller, first, second, size, diff, active,
       const context = mask.getContext('2d');
       if (!context) return null;
       context.clearRect(0, 0, mask_width, mask_height);
-      drawTiles(context, { ...view, sourceOf: tile => {
+      drawTiles(context, { ...view, clear: true, sourceOf: tile => {
         const value = view.get(tile);
         return value ? renderedOf(value, method, gain) : null;
       } });

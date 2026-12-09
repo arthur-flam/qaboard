@@ -956,7 +956,13 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   the first time, ~2 s uncompressed, ~7 s with deflate; then reducing them, ~0.3 s each, ~0.8 s for their differences
   (in 4 threads); then 3-30 ms a tile (a levels PNG: ~10-30 ms). Many users dragging sliders on many images would
   want their own service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
-  not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1. [M, perf]
+  not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1.
+  Also: 8-bit images get them too (no 8-bit steps to fix, but their difference shows changes the display rounds the
+  same; decoding a 200-megapixel JPEG fills ~600 MB of the image cache); zoomed in past 1/16 on a big image, every tile
+  of the difference reads the files' rows (a level reduced by 4, cached, would answer most zooms); the tiles are kept in
+  the browser's cache by `Cache-Control` and the files they come from are immutable only by convention; palette PNGs
+  are compared by index; the mask of where values differ is drawn again and sent to the GPU at each frame of a move,
+  like the two images (fine at screen sizes). [M, perf]
 - Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
   change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]

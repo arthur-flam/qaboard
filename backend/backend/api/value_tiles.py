@@ -64,11 +64,34 @@ def display_scale(image):
   if dtype in (np.uint32, np.int32):
     return 255.0 / (2 ** 32 - 1)
   if np.issubdtype(dtype, np.floating):
-    # floats: 0-1, or already 0-255
+    # floats: 0-1, or already 0-255. Reading every 16th row of a big image on disk takes a while: once per file
+    key = _file_of(image)
+    if key is not None and key in _float_scales:
+      return _float_scales[key]
     sample = np.asarray(image[::16, ::16], dtype=np.float32)
     top = float(np.nanmax(sample)) if sample.size and not np.isnan(sample).all() else 0.0
-    return 255.0 if top <= 1.0 else 1.0
+    factor = 255.0 if top <= 1.0 else 1.0
+    if key is not None:
+      _float_scales[key] = factor
+      while len(_float_scales) > 64:
+        del _float_scales[next(iter(_float_scales))]
+    return factor
   return None
+
+
+_float_scales = {}
+
+
+def _file_of(image):
+  """What says an image read from a file (a memory map) is the same: its file, when it changed, its shape and type"""
+  filename = getattr(image, 'filename', None)
+  if not filename:
+    return None
+  try:
+    changed = os.stat(filename).st_mtime_ns
+  except OSError:
+    return None
+  return filename, changed, image.shape, str(image.dtype)
 
 
 def channel_count(image):
@@ -262,12 +285,12 @@ def diff_level(a, b):
   return encode_differences(_largest_differences(a, b, (0, 0, width, height), CACHED_SCALE, scales))
 
 
-def diff_tile(a, b, scale, tx, ty, level=None):
+def diff_tile(a, b, scale, tx, ty, level=None, scales=None):
   """
   The largest differences a - b of each cell of the tile (tx, ty) at `scale`, per channel, coded: uint8 h x w x 3.
-  level: diff_level(a, b), for scales from CACHED_SCALE; else (or None) from the images.
+  level: diff_level(a, b), for scales from CACHED_SCALE; else (or None) from the images. scales: check_pair(a, b), if known.
   """
-  scales = check_pair(a, b)
+  scales = scales or check_pair(a, b)
   region = tile_region(a.shape, scale, tx, ty)
   if scale >= CACHED_SCALE and level is not None:
     # the codes grow with the differences: the largest code is the code of the largest difference

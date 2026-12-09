@@ -108,12 +108,13 @@ const saveCanvas = async (canvas, filter, filename) => {
 };
 
 
-// One state for several layers of tiles ({ status, error }: serverLayers.jsx): loading while one is, shown when one is,
-// with the first error. null without any.
+// One state for several layers of tiles ({ status, error }: serverLayers.jsx): loading while one is, failed when one
+// did, else shown, with the first error. null without any.
 const summarizeStates = states => {
   const known = states.filter(state => state && state.status !== 'off');
   if (!known.length) return null;
-  const status = ['loading', 'shown', 'failed'].find(value => known.some(state => state.status === value));
+  // what's on its way first, then what failed (it says the rest shows 8-bit steps)
+  const status = ['loading', 'failed', 'shown'].find(value => known.some(state => state.status === value));
   return { status, error: known.map(state => state.error).find(Boolean) ?? null };
 };
 

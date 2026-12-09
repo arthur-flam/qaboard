@@ -3,7 +3,7 @@ import { act, render } from '@testing-library/react';
 
 import { toneOf, filterPrimitives } from '../adjustments';
 import { renderDiff } from '../metrics';
-import { colorizeDifferences, DIFF_MIN, DIFFERENCES, scaleFor, STEPS_PER_OCTAVE, TileCache, tilesInView, sharedTiles } from '../serverTiles';
+import { colorizeDifferences, DIFF_MIN, DIFFERENCES, drawTiles, scaleFor, STEPS_PER_OCTAVE, TileCache, tilesInView, sharedTiles } from '../serverTiles';
 import { TileLayer } from '../serverLayers';
 
 // backend/backend/api/value_tiles.py encode_differences
@@ -50,6 +50,38 @@ describe('the cache of tiles', () => {
     expect(cache.get('a')).toBe(undefined);
   });
 
+  it('keeps loading a tile another viewer still shows', async () => {
+    const cache = new TileCache();
+    const [first, second] = [{}, {}];
+    let signal = null;
+    const load = given => {
+      signal = given;
+      return new Promise(() => {});
+    };
+    cache.request('a', load, first);
+    cache.request('a', load, second);
+    await Promise.resolve();
+    cache.keep(first, new Set());
+    expect(signal.aborted).toBe(false);
+    cache.keep(second, new Set());
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('closes what arrives once nobody waits for it', async () => {
+    const cache = new TileCache();
+    const close = vi.fn();
+    let arrive = null;
+    // a load that doesn't listen to its signal
+    cache.request('a', () => new Promise(resolve => {
+      arrive = () => resolve({ value: { close }, bytes: 1 });
+    }), 'owner');
+    await Promise.resolve();
+    cache.keep('owner', new Set());
+    arrive();
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    expect(cache.get('a')).toBe(undefined);
+  });
+
   it('keeps tiles within its budget, the least recently used out first', async () => {
     const cache = new TileCache({ budget: 250 });
     const close = vi.fn();
@@ -69,6 +101,48 @@ describe('the cache of tiles', () => {
     cache.request('a', () => Promise.reject(new Error('different sizes: 2x2 and 3x3')));
     await vi.waitFor(() => expect(cache.get('a')).toBe(null));
     expect(cache.error('a')).toBe('different sizes: 2x2 and 3x3');
+  });
+});
+
+describe('drawing the tiles', () => {
+  // what a 2D context was asked to draw: [what, x, y, width, height]
+  const recorder = () => {
+    const calls = [];
+    return {
+      calls,
+      save() {},
+      restore() {},
+      beginPath() {},
+      rect: (...args) => calls.push(['clip', ...args]),
+      clip() {},
+      clearRect: (...args) => calls.push(['clear', ...args]),
+      drawImage: (source, ...args) => calls.push([source.name, ...args]),
+    };
+  };
+  const view = { transform: { origin: { x: 0, y: 0 }, scale: 1 }, view: { width: 1000, height: 1000 }, size: { width: 300, height: 300 }, scale: 1, coarsest: 2 };
+  // a tile's cells, as they come: the last ones cover pixels past the image
+  const cells = (name, tile) => ({ name: `${name} ${tile.scale}:${tile.tx},${tile.ty}`, width: Math.ceil(tile.w / tile.scale), height: Math.ceil(tile.h / tile.scale) });
+
+  it('draws the cells square, also the last ones, only on the image', () => {
+    const context = recorder();
+    // 300 pixels: a tile of 150 cells of 2 pixels
+    drawTiles(context, { ...view, scale: 2, coarsest: 1, sourceOf: tile => cells('tile', tile) });
+    expect(context.calls).toEqual([['clip', 0, 0, 300, 300], ['tile 2:0,0', 0, 0, 300, 300]]);
+    const odd = recorder();
+    // 301 pixels: 151 cells, the last one half past the image (clipped)
+    drawTiles(odd, { ...view, size: { width: 301, height: 301 }, scale: 2, coarsest: 1, sourceOf: tile => cells('tile', tile) });
+    expect(odd.calls[1]).toEqual(['tile 2:0,0', 0, 0, 302, 302]);
+  });
+
+  it('replaces what coarser masks show with what sharper ones do', () => {
+    const context = recorder();
+    drawTiles(context, { ...view, clear: true, sourceOf: tile => tile.scale === 2 || tile.tx === 1 ? cells('mask', tile) : null });
+    expect(context.calls.slice(1)).toEqual([
+      ['clear', 0, 0, 300, 300], ['mask 2:0,0', 0, 0, 300, 300],
+      // the sharper tile we have: where the coarse one marked a difference, maybe it has none
+      ['clear', 256, 0, 44, 256], ['mask 1:1,0', 256, 0, 44, 256],
+      ['clear', 256, 256, 44, 44], ['mask 1:1,1', 256, 256, 44, 44],
+    ]);
   });
 });
 
@@ -242,5 +316,73 @@ describe('the layer of tiles', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows at once settings whose tiles we have', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+      const load = vi.fn(tile => Promise.resolve({ value: `${tile.tx},${tile.ty}`, bytes: 1 }));
+      const paint = vi.fn();
+      const { rerender } = render(layer({ tilesKey: 'one', load, paint, delay: 250 }));
+      await act(async () => vi.advanceTimersByTime(300));
+      await act(async () => vi.advanceTimersByTime(20));
+      expect(paint).toHaveBeenCalled();
+      rerender(layer({ tilesKey: 'two', load, paint, delay: 250 }));
+      paint.mockClear();
+      // back before the other settings settled: no wait
+      rerender(layer({ tilesKey: 'one', load, paint, delay: 250 }));
+      expect(paint).toHaveBeenCalled();
+      expect(load).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for the tiles of a new view once the image stays, and draws what it has meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+      let transform = { origin: { x: 0, y: 0 }, scale: 1 };
+      const draws = new Set();
+      const moving = { imageTransform: () => transform, onDraw: listener => (draws.add(listener), () => draws.delete(listener)) };
+      const move = origin => act(() => {
+        transform = { origin, scale: 1 };
+        draws.forEach(listener => listener());
+      });
+      const signals = {};
+      const load = vi.fn((tile, signal) => {
+        signals[`${tile.tx},${tile.ty}`] = signal;
+        return new Promise(() => {});
+      });
+      render(layer({ controller: moving, size: { width: 3000, height: 300 }, tilesKey: 'one', load, paint: () => {} }));
+      await act(async () => {});
+      expect(load).toHaveBeenCalledTimes(4);
+      // dragged across the image
+      for (const x of [-200, -400, -600, -800, -1000]) {
+        move({ x, y: 0 });
+        await act(async () => vi.advanceTimersByTime(20));
+      }
+      expect(load).toHaveBeenCalledTimes(4);
+      // the requests start on the next microtask
+      await act(async () => vi.advanceTimersByTime(150));
+      expect(Object.keys(signals).filter(tile => !signals[tile].aborted).sort()).toEqual(['3,0', '3,1', '4,0', '4,1', '5,0', '5,1']);
+      expect(load).toHaveBeenCalledTimes(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for nothing and shows nothing out of view', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+    const away = { imageTransform: () => ({ origin: { x: 5000, y: 0 }, scale: 1 }), onDraw: () => () => {} };
+    const load = vi.fn();
+    const paint = vi.fn();
+    const onState = vi.fn();
+    render(layer({ controller: away, tilesKey: 'one', load, paint, onState }));
+    await act(async () => {});
+    expect(load).not.toHaveBeenCalled();
+    expect(paint).not.toHaveBeenCalled();
+    expect(onState).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'shown' }));
   });
 });

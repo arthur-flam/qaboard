@@ -1,5 +1,6 @@
 """The image viewer's tiles from the images' own values: adjusted levels, and the largest differences (value_tiles.py)"""
 import io
+import os
 import zlib
 from unittest.mock import patch
 
@@ -21,6 +22,23 @@ def test_display_scale_is_the_display_s():
   assert vt.display_scale(np.full((2, 2), 0.5, np.float32)) == 255
   assert vt.display_scale(np.full((2, 2), 200, np.float32)) == 1
   assert vt.display_scale(np.zeros((2, 2), np.complex64)) is None
+
+
+def test_the_display_scale_of_floats_on_disk_is_read_once_per_file(tmp_path):
+  path = tmp_path / 'values.dat'
+  values = np.memmap(path, dtype=np.float32, mode='w+', shape=(64, 64))
+  values[:] = 0.5
+  values.flush()
+  image = np.memmap(path, dtype=np.float32, mode='r', shape=(64, 64))
+  with patch.object(vt.np, 'nanmax', wraps=np.nanmax) as nanmax:
+    assert vt.display_scale(image) == 255
+    assert vt.display_scale(np.memmap(path, dtype=np.float32, mode='r', shape=(64, 64))) == 255
+    assert nanmax.call_count == 1
+  # the file changed: read again
+  values[:] = 200
+  values.flush()
+  os.utime(path, ns=(os.stat(path).st_atime_ns, os.stat(path).st_mtime_ns + 10 ** 9))
+  assert vt.display_scale(np.memmap(path, dtype=np.float32, mode='r', shape=(64, 64))) == 1
 
 
 def test_tone_is_the_viewer_s_filter_without_its_rounding():
