@@ -8,7 +8,7 @@ Runs move latest_output_datetime to when they're sent (api/outputs.py, at least 
 starting batches from the web app to then (api/tuning.py): a commit whose value is still its authored date never
 got one. The jobs that clean old commits judge those by their authored date (coalesce): nothing changes for them.
 
-Revision ID: a7c9e1b3d5f6
+Revision ID: bc0e3a61e1fa
 Revises: f3c5e7a9b1d4
 Create Date: 2026-12-09 10:00:00.000000
 """
@@ -16,7 +16,7 @@ from alembic import op
 
 
 # revision identifiers, used by Alembic.
-revision = 'a7c9e1b3d5f6'
+revision = 'bc0e3a61e1fa'
 down_revision = 'f3c5e7a9b1d4'
 branch_labels = None
 depends_on = None
