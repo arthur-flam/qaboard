@@ -1,7 +1,6 @@
 // Linux <=> Windows paths, with the path mappings from /api/v1/config (via setPathMappings).
 // Each entry is [windows_prefix, linux_prefix], e.g. ["\\\\netapp\\algo", "/algo"]
 // Kept apart from utils.js so that small pages (e.g. the file browser) can use it without utils.js's dependencies.
-import { resetAfterEachTest } from "../testState";
 
 let _path_mappings = [];
 
@@ -11,17 +10,9 @@ const setPathMappings = (mappings) => {
 
 const hasPathMappings = () => _path_mappings.length > 0
 
-// Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths). Without it,
-// a server's path means nothing to them: offer links, never paths to copy or folders to export to.
-// Components read useSharedPaths() (hooks.js), which renders them again when the config arrives: this is for code
-// outside React.
-let _shared_paths = true;
-const setSharedPaths = shared => {
-  _shared_paths = shared !== false;
-};
-resetAfterEachTest(() => setSharedPaths(true));
-const hasSharedPaths = () => _shared_paths
-// The same, read from /api/v1/config's answer (useSharedPaths, the file browser's state)
+// Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths). Without it, a
+// server's path means nothing to them: offer links, never paths to copy or folders to export to. Components read it
+// with useSharedPaths() (hooks.js); pages that keep the config in their state (the file browser) pass it here.
 const sharesPaths = config => config?.storage?.shared_paths !== false
 
 // "/algo/a b" => "\\netapp\algo\a b"
@@ -65,4 +56,4 @@ const folder_url = url => !url || url.endsWith('/') ? url : `${url}/`
 const absolute_link = url => new URL(url, window.location.origin).href
 const folder_link = url => absolute_link(folder_url(url))
 
-export { setPathMappings, hasPathMappings, setSharedPaths, hasSharedPaths, sharesPaths, path_to_windows, linux_to_windows, windows_to_linux, folder_url, absolute_link, folder_link }
+export { setPathMappings, hasPathMappings, sharesPaths, path_to_windows, linux_to_windows, windows_to_linux, folder_url, absolute_link, folder_link }
