@@ -9,6 +9,14 @@ const setPathMappings = (mappings) => {
 
 const hasPathMappings = () => _path_mappings.length > 0
 
+// Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths). Without it,
+// a server's path means nothing to them: offer links, never paths to copy or folders to export to.
+let _shared_paths = true;
+const setSharedPaths = shared => {
+  _shared_paths = shared !== false;
+};
+const hasSharedPaths = () => _shared_paths
+
 // "/algo/a b" => "\\netapp\algo\a b"
 const path_to_windows = path => {
   for (const [windows_prefix, linux_prefix] of _path_mappings) {
@@ -45,4 +53,4 @@ const windows_to_linux = path => {
 // e.g. for runs that failed or didn't start, instead of nginx's 404 page. And nginx doesn't need to redirect.
 const folder_url = url => !url || url.endsWith('/') ? url : `${url}/`
 
-export { setPathMappings, hasPathMappings, path_to_windows, linux_to_windows, windows_to_linux, folder_url }
+export { setPathMappings, hasPathMappings, setSharedPaths, hasSharedPaths, path_to_windows, linux_to_windows, windows_to_linux, folder_url }

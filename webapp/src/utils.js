@@ -1,7 +1,7 @@
 import { interpolateRainbow } from "d3-scale-chromatic";
 import md5 from "js-md5";
 
-import { setPathMappings, linux_to_windows } from "./utils/paths";
+import { setPathMappings, setSharedPaths, linux_to_windows } from "./utils/paths";
 import { repo_url } from "./git";
 import { ref } from './publicIds';
 
@@ -528,6 +528,7 @@ export {
   plotly_palette,
   linux_to_windows,
   setPathMappings,
+  setSharedPaths,
   are_on_same_filesystem, extract_drive_and_folder,
   make_eval_templates_recursively,
   metrics_fill_defaults,
