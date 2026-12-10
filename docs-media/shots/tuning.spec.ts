@@ -271,6 +271,16 @@ clip('tuning/launch-to-analysis', {
     // the runs, cut from the clip
     const response = await launched;
     if (!response.ok()) throw new Error(`[tuning.spec] the batch failed: ${response.status()} ${(await response.text()).slice(-2000)}`);
+    // The answer comes once the runs are queued: they end a minute later (cut from the clip too), and the Analysis
+    // needs their metrics
+    const d = ui.demo;
+    await expect.poll(async () => {
+      const commit = await page.request.get(`${d.baseUrl}/api/v1/commit/${d.sha(DE, 'int8-percentile')}`, { params: { project: d.slug(DE) } });
+      const batches = commit.ok() ? (await commit.json()).batches ?? {} : {};
+      const batch = Object.entries(batches).find(([label]) => label.endsWith(EXPERIMENT))?.[1] as { outputs?: Record<string, { is_pending?: boolean }> } | undefined;
+      const runs = Object.values(batch?.outputs ?? {});
+      return runs.length >= 8 && runs.every(run => !run.is_pending);
+    }, { message: `the ${EXPERIMENT} runs end`, timeout: 900_000, intervals: [2_000] }).toBe(true);
     await ui.settle();
     // the page reloads the commit 1 s later
     await ui.hold(1500);
