@@ -42,7 +42,7 @@ from typing import Any
 from collections.abc import Callable, Mapping, Sequence
 
 from . import attempts, heartbeat, input_previews, local_changes
-from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project, Reason
+from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
 from .payloads import results_payload, serialize_path
@@ -1417,8 +1417,8 @@ class ActiveRun:
           # said once: when the run ends we ask again (access can be given meanwhile), quietly if nothing changed
           if self._refused != str(e):
             _say(f"WARNING: the server refused the run: {e}")
-            if e.reason in UPLOAD_REFUSALS:
-              _say(f"         {UPLOAD_FIX}")
+            if e.reason in STORAGE_REFUSALS:
+              _say(f"         {storage_fix(e.reason)}")
             if not final:
               _say(f"         Logging goes on in {self.output_dir}; QA-Board is asked again when the run ends.")
           self._refused = str(e)

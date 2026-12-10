@@ -757,6 +757,32 @@ class TestIngestMessages(AuthTestCase):
     self.assertEqual(stderr, 'error: QA-Board refused the results (token_expired): they were not saved.\n'
                              'hint: Set QABOARD_TOKEN to a valid token with the ingest scope for group/repo.\n')
 
+  def test_storage_refusals(self):
+    """Refusals of where runs save their files: each with its own fix, failing in CI"""
+    no_shared_storage = {"error": "This QA-Board server has no storage shared with runs: they send it their files. "
+                                  "Remove `storage` from qaboard.yaml, or set `storage: upload`.", "reason": "no_shared_storage"}
+    uploads_disabled = {"error": "This server doesn't accept uploaded files.", "reason": "uploads_disabled"}
+    cases = [
+      (no_shared_storage, {}, 'Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload): runs then send their files to the server.'),
+      (no_shared_storage, {'QA_STORAGE': '/mnt/qaboard'}, 'Unset QA_STORAGE, or set QA_STORAGE=upload: runs then send their files to the server.'),
+      (uploads_disabled, {}, 'Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too'),
+    ]
+    for body, environ, fix in cases:
+      with self.subTest(body['reason'], **environ), mock.patch.dict(os.environ, environ), mock.patch('qaboard.api.results_refused', None), mock.patch('qaboard.auth._warnings_shown', set()):
+        os.environ.pop('QA_AUTH_WARNING_SHOWN', None)
+        if not environ:
+          os.environ.pop('QA_STORAGE', None)
+        result, stderr = self.notify(response(400, body))
+        self.assertIsNone(result)
+        lines = stderr.splitlines()
+        self.assertEqual(lines[0], f"warning: QA-Board refused the results: {body['error']}")
+        self.assertTrue(lines[1].startswith(f"hint: {fix}"), lines)
+        with mock.patch('qaboard.config.is_ci', True):
+          code, stderr = self.exit_if_results_refused()
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr.splitlines()[0], f"error: QA-Board refused the results ({body['reason']}): they were not saved.")
+        self.assertTrue(stderr.splitlines()[1].startswith(f"hint: {fix}"), stderr)
+
   def test_in_ci_other_failures_stay_warnings(self):
     from qaboard.http_client import FINAL_RETRY_DELAYS
     # as many tries, without waiting between them

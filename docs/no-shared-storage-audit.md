@@ -67,8 +67,8 @@ links sent by email, exports to a bucket and exports run by an agent are not des
 | `qa batch --action-on-existing=assert-exists` | `RunContext.from_api_output` sets the server's path | Later steps and `--list-output-dirs` get a folder that doesn't exist [S] |
 | `qa check-bit-accuracy` | Manifests come over HTTP already; `QA_BITACCURACY_CMP` (comparing contents) is refused | Download the differing files with `local_path()` [S-M] |
 | `qa optimize`'s study (Optuna journal in the commit's outputs) | Resumed from the shared storage | Only agents send it to the server; standalone runs can't resume elsewhere [S] |
-| `storage: <path>` refused (`no_shared_storage`) | — | The server's message says what to do, but `qa` treats it as a generic 400: it isn't in `UPLOAD_REFUSALS` (`qaboard/conventions.py`), so CI doesn't fail and the hint isn't shown [S] |
-| `qa doctor` | — | Can't warn ahead: `/api/v1/config` doesn't say `shared_folders` [S] |
+| `storage: <path>` refused (`no_shared_storage`) | — | Done: in `STORAGE_REFUSALS` (`qaboard/conventions.py`), `qa run`, `qa batch` and `start_run()` say it with the fix (`storage_fix`), and CI fails |
+| `qa doctor` | — | Done: an error before any run when the project names a folder and `/api/v1/config` says `storage.shared_folders` is off |
 | LSF, Celery, Dask, Jenkins (Windows) runners | Workers share a filesystem with the machine that submits | The team's own infrastructure, not the server's: fine behind `qa agent` or CI |
 
 ### Server
