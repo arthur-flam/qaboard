@@ -436,6 +436,31 @@ describe('Leftovers, rules, exports and untracked files', () => {
     expect(lastBody(fetch, 'POST', '/api/v1/storage/exports/delete')).toEqual({ ids: [1] });
   });
 
+  it('lists the zips QA-Board prepares, their state, and a Download button once ready', async () => {
+    const archive = { id: 4, public_id: 'abcdefghijklmnop', path: '/algo/exports/.archives/0123/p-abc-night.zip', name: 'night', project_id: 'proj/a', created_by: 'alice', owner: 'alice', source: 'web',
+      created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: 300 * 1024 ** 2, linked_bytes: 0, files: 8, exports: 1, exported_by: ['alice'], in_chosen_folder: false, can_delete: true,
+      destination: 'archive', filename: 'p-abc-night.zip', expires_at: '2026-10-09T00:00:00Z', progress: { files: 8, done: 8, failed: 0 } };
+    mockApi({
+      'GET /api/v1/storage/overview': overview,
+      'GET /api/v1/storage/jobs': { jobs: [] },
+      'GET /api/v1/storage/exports': { exports: [
+        { ...archive, state: 'done', download_url: '/api/v1/exports/abcdefghijklmnop/download' },
+        { ...archive, id: 5, public_id: 'bbcdefghijklmnop', state: 'running', expires_at: null, progress: { files: 8, done: 3, failed: 0 } },
+      ], totals: { count: 2, bytes: 600 * 1024 ** 2, linked_bytes: 0 } },
+    });
+    renderAt('/storage/exports?export=abcdefghijklmnop');
+    const [ready, running] = await screen.findAllByTestId('export');
+    expect(ready).toHaveAttribute('aria-current', 'true');
+    expect(within(ready).getByText('p-abc-night.zip')).toBeInTheDocument();
+    expect(within(ready).getByText('Ready')).toBeInTheDocument();
+    expect(within(ready).getByRole('button', { name: 'Download' })).toHaveAttribute('href', '/api/v1/exports/abcdefghijklmnop/download');
+    // no path to copy or measure: it's a zip, not a folder
+    expect(within(ready).queryByRole('button', { name: /^(Copy|Measure)/ })).not.toBeInTheDocument();
+    expect(within(running).getByText('Preparing')).toBeInTheDocument();
+    expect(within(running).getByText('3/8 files')).toBeInTheDocument();
+    expect(within(running).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+  });
+
   it('warns that deleting an export in a folder someone chose deletes the whole folder', async () => {
     mockApi({
       'GET /api/v1/storage/overview': overview,

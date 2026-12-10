@@ -529,4 +529,51 @@ describe('ExportPlugin', () => {
     usePrefsStore.setState({ exportLast: { p: { folder_mode: 'path', folder_path: '/algo/mine' } } });
     expect(screen.getByRole('button', { name: /as a zip/ })).toBeInTheDocument();
   });
+
+  // big zips: the server writes them, the dialog follows them, then offers them to download
+  it('prepares big zips on the server, and emails a link', async () => {
+    const asked = { id: 9, public_id: 'abcdefghijklmnop', destination: 'archive', state: 'queued', filename: 'p-abc-night.zip', progress: { files: 4, done: 0, failed: 0 } };
+    let polls = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/exports/zip/preview'))
+        return json(zip_plan({ delivery: 'link', limit: { bytes: 300 * 1024 ** 2, max: 2 * 1024 ** 3, error: null }, link: { from: 200 * 1024 ** 2, days: 7, available: true, email: 'alice@example.com' } }));
+      if (url.startsWith('/api/v1/exports/archive')) return json({ ...asked, preview: {} }, 201);
+      if (url.startsWith('/api/v1/exports/abcdefghijklmnop')) {
+        polls += 1;
+        return json(polls < 2 ? { ...asked, state: 'running', progress: { files: 4, done: 2, failed: 0 } }
+          : { ...asked, state: 'done', files: 8, bytes: 300 * 1024 ** 2, expires_at: '2027-04-20T10:00:00Z', download_url: '/api/v1/exports/abcdefghijklmnop/download' });
+      }
+      return json({});
+    });
+    const submitted = forms();
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    await waitFor(() => expect(preview).toHaveTextContent("It's big: QA-Board prepares it, then emails you a link to download it, kept 7 days."));
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare, and email me a link' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    await waitFor(() => expect(result).toHaveTextContent("We'll email you a link at alice@example.com when it's ready."));
+    // no download in a frame: the server writes it
+    expect(submitted).toEqual([]);
+    const [, init] = fetch.mock.calls.find(([url]) => url.startsWith('/api/v1/exports/archive'));
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toMatchObject({ project: 'p', folder: { name: '' } });
+    // it follows the export until it's ready
+    await waitFor(() => expect(result).toHaveTextContent('Ready: 8 files in p-abc-night.zip (300 MB)'), { timeout: 8000 });
+    expect(within(result).getByRole('button', { name: 'Download' })).toHaveAttribute('href', '/api/v1/exports/abcdefghijklmnop/download');
+  }, 15_000);
+
+  it("says where to find the export when the server can't email", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/exports/zip/preview'))
+        return json(zip_plan({ delivery: 'link', link: { from: 0, days: 7, available: true, email: null } }));
+      if (url.startsWith('/api/v1/exports/archive')) return json({ id: 9, destination: 'archive', state: 'queued', filename: 'p-abc-night.zip' }, 201);
+      if (url.startsWith('/api/v1/exports/9')) return json({ id: 9, destination: 'archive', state: 'failed', message: 'The disk is full.' });
+      return json({});
+    });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare a download link' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    expect(result).toHaveTextContent("It'll be in Storage usage → Exports");
+    await waitFor(() => expect(result).toHaveTextContent('The export failedThe disk is full.'), { timeout: 8000 });
+  }, 15_000);
 });

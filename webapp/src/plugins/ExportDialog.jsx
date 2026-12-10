@@ -48,6 +48,7 @@ import { useCrops, useShownRegionSets, DEFAULT_MAX_FOUND, MAX_FOUND } from "../e
 import { runs_url, python_snippet } from "./ScriptPlugin";
 import { Callout, Heading } from "../components/headings";
 import { download_in_frame } from "../export/download";
+import { ExportLaterStatus } from "../export/ExportLater";
 
 
 // By default we export the files of the first visualization
@@ -578,6 +579,9 @@ const ExportDialog = ({
   // files runs keep in their project's bucket are downloaded, up to a limit per export. In a zip, all files count
   const downloads = is_zip ? null : bucket_downloads(p, type);
   const zip_error = is_zip ? p?.limit?.error : null;
+  // big zips: the server writes them, and sends a link (export_jobs.delivery)
+  const by_link = is_zip && p?.delivery === 'link';
+  const email = p?.link?.email;
   const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error && !zip_error;
   const done = (data, export_type) => {
     track('export_start', { export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
@@ -592,6 +596,22 @@ const ExportDialog = ({
     return at;
   };
   const doExport = () => {
+    if (by_link) {
+      setExporting(true);
+      http.post('/api/v1/exports/archive', body, { params: { project } })
+        .then(({ data }) => {
+          setResult({ later: data, email, at: new Date() });
+          setZipped({ id: folder_id, key: settings_key });
+          done(p, 'link');
+        })
+        .catch(error => {
+          const message = errorMessage(error);
+          setResult({ error: message, at: new Date() });
+          toaster.show({ message, intent: Intent.DANGER });
+        })
+        .finally(() => setExporting(false));
+      return;
+    }
     if (is_zip) {
       const at = downloadZip(body);
       setResult({ zip: true, request: body, nb_files: p.nb_files, nb_runs: p.nb_runs, filename: p.filename, bytes: p.limit?.bytes ?? 0, at });
@@ -789,7 +809,9 @@ const ExportDialog = ({
             <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} in a zip
             {p.limit && <> of about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ', plus the crops'}</>}
             {p.filename && <>, <code style={{ wordBreak: 'break-all' }}>{p.filename}</code></>}.
-            {p.limit && !zip_error && <span className={Classes.TEXT_MUTED}> QA-Board sends up to {human_size(p.limit.max)} per download.</span>}
+            {p.limit && !zip_error && (by_link
+              ? <span className={Classes.TEXT_MUTED}> It's big: QA-Board prepares it, then {email ? 'emails you a link' : 'gives you a link'} to download it{p.link?.days ? `, kept ${plural(p.link.days, 'day')}` : ''}.</span>
+              : <span className={Classes.TEXT_MUTED}> QA-Board sends up to {human_size(p.limit.max)} per download.</span>)}
           </p>
         : <p style={{ marginBottom: 6 }}>
             <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} into{' '}
@@ -869,6 +891,8 @@ const ExportDialog = ({
   const result_block = result && <section aria-label="Last export" style={{ marginBottom: 12 }}>
     {result.error
       ? <Callout intent="danger" icon="error" title="The export failed">{result.error}</Callout>
+      : result.later
+      ? <ExportLaterStatus asked={result.later} email={result.email}/>
       : result.zip
       ? <Callout intent="success" icon="download" title={`Download started: ${plural(result.nb_files, 'file')} from ${plural(result.nb_runs, 'run')}`}>
           <p style={{ margin: 0 }}>
@@ -907,6 +931,7 @@ const ExportDialog = ({
   const layouts = LAYOUTS.filter(l => !l.needs_reference || both || layout === l.key);
   const export_text = finding.length > 0
     ? `Finding regions… ${finding.reduce((n, s) => n + s.searched, 0)}/${finding.reduce((n, s) => n + s.total, 0)}`
+    : by_link && is_current ? (email ? 'Prepare, and email me a link' : 'Prepare a download link')
     : p && is_current ? (is_zip ? `Download ${plural(p.nb_files, 'file')} as a zip` : `Export ${plural(p.nb_files, 'file')}`) : (is_zip ? 'Download a zip' : 'Export');
 
   return <Dialog isOpen={isOpen} onClose={onClose} title="Export files" icon="export" style={{ width: 'min(1180px, calc(100vw - 32px))' }}
@@ -993,7 +1018,7 @@ const ExportDialog = ({
     </DialogBody>
     <DialogFooter actions={<>
       <Button text="Close" onClick={onClose}/>
-      <Button intent="primary" icon={is_zip ? 'download' : 'export'} loading={is_exporting} disabled={!can_export} text={export_text} onClick={doExport}/>
+      <Button intent="primary" icon={by_link && email ? 'envelope' : is_zip ? 'download' : 'export'} loading={is_exporting} disabled={!can_export} text={export_text} onClick={doExport}/>
     </>}>
       <span className={Classes.TEXT_SMALL}>
         <span className={Classes.TEXT_MUTED}>Running your own code on these files? You may not need an export:</span>{' '}

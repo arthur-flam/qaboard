@@ -1,11 +1,12 @@
-// Storage usage > Exports: the folders "Export" wrote, who they belong to, how much they take, and deleting them.
+// Storage usage > Exports: the folders "Export" wrote and the zips it prepared, who they belong to, how much they
+// take, and deleting them. Zips being prepared show their state, then a Download button.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { Link } from "../router";
+import { Link, useRouter } from "../router";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
@@ -14,6 +15,7 @@ import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
+import { ExportStateTag, DownloadButton, is_active } from "../export/ExportLater";
 
 
 // Exports are hard links by default: the files are the runs' files, under another name
@@ -43,6 +45,9 @@ const ChosenFolderTag = () => <Tooltip
   <Tag minimal intent={Intent.WARNING} icon="folder-shared">In a folder someone chose</Tag>
 </Tooltip>;
 
+// zips QA-Board prepared aren't folders: no path to copy or measure
+const is_folder = item => (item.destination ?? 'folder') === 'folder';
+
 export const ExportsView = ({ filters, me }) => {
   const queryClient = useQueryClient();
   const shared_paths = useSharedPaths();
@@ -50,7 +55,14 @@ export const ExportsView = ({ filters, me }) => {
   const [selected, setSelected] = useState(new Map());
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { data, isPending, error, refetch, isFetching } = useQuery(exportsQuery(filters, sort));
+  // ?export=<id>: the one the email or the export dialog links to
+  const { location } = useRouter();
+  const linked = new URLSearchParams(location.search).get('export');
+  // while zips are being prepared, their state changes
+  const { data, isPending, error, refetch, isFetching } = useQuery({
+    ...exportsQuery(filters, sort),
+    refetchInterval: query => (query.state.data?.exports ?? []).some(is_active) ? 3000 : false,
+  });
   if (isPending) return <Loading label="Loading the exports"/>;
   if (error) return <QueryError error={error} refetch={refetch} what="the exports"/>;
   const exports = data.exports;
@@ -87,7 +99,7 @@ export const ExportsView = ({ filters, me }) => {
     <Callout icon="info-sign" style={{ marginBottom: 12 }}>
       "Export" gathers runs' files in a folder to share them. By default the files are <strong>links</strong> to the runs' files:
       they take no extra space, but deleting the runs doesn't free it while the export exists. Copies take space of their own.
-      Delete the exports you don't need anymore here, no need for a terminal.
+      Big zips are prepared by QA-Board and kept here a few days, to download. Delete the exports you don't need anymore here, no need for a terminal.
     </Callout>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
       <span><strong>{plural(data.totals.count, 'export')}</strong>, {formatBytes(data.totals.bytes)}{data.totals.linked_bytes > 0 && <span className={Classes.TEXT_MUTED}> ({formatBytes(data.totals.linked_bytes)} linked to runs)</span>}</span>
@@ -95,15 +107,16 @@ export const ExportsView = ({ filters, me }) => {
       <HTMLSelect aria-label="Sort exports" options={sort_options} value={sort} onChange={e => setSort(e.target.value)}/>
     </div>
     {exports.length === 0
-      ? <NonIdealState icon="export" title="No exports" description="QA-Board tracks the exports the web app makes into folders. Zips you download aren't kept on the server, only in your browser's downloads. Older exports show up after an admin scans the storage."/>
+      ? <NonIdealState icon="export" title="No exports" description="QA-Board tracks the exports the web app makes into folders, and the big zips it prepares for you to download. Zips your browser downloads right away aren't kept on the server. Older exports show up after an admin scans the storage."/>
       : <div style={{ overflowX: 'auto', opacity: isFetching ? 0.7 : 1 }}>
         <HTMLTable compact style={{ width: '100%' }} aria-label="Exports">
-          <thead><tr><th style={{ width: 30 }}><span className={Classes.TEXT_MUTED} aria-label="Select"/></th><th>Size</th><th>Folder</th><th>From</th><th>Owner</th><th>Last export</th><th><span className={Classes.TEXT_MUTED}>Actions</span></th></tr></thead>
+          <thead><tr><th style={{ width: 30 }}><span className={Classes.TEXT_MUTED} aria-label="Select"/></th><th>Size</th><th>Export</th><th>From</th><th>Owner</th><th>Last export</th><th><span className={Classes.TEXT_MUTED}>Actions</span></th></tr></thead>
           <tbody>
-            {exports.map(item => <tr key={item.id} data-testid="export">
+            {exports.map(item => <tr key={item.id} data-testid="export" aria-current={linked && (String(item.id) === linked || item.public_id === linked) ? 'true' : undefined}
+              style={linked && (String(item.id) === linked || item.public_id === linked) ? { background: 'rgba(45, 114, 210, 0.1)' } : undefined}>
               <td>
                 {item.can_delete
-                  ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${item.path}`} style={{ margin: 0 }}/>
+                  ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${is_folder(item) ? item.path : item.filename}`} style={{ margin: 0 }}/>
                   : mine(item) && <Tooltip content="Other people have files in its folder: ask them, or an admin" hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED} role="img" aria-hidden={false} aria-label="Kept: other people have files in its folder"/></Tooltip>}
               </td>
               <td>
@@ -112,8 +125,12 @@ export const ExportsView = ({ filters, me }) => {
               </td>
               <td style={{ minWidth: 220 }}>
                 {item.name && <div style={{ fontWeight: 600 }}>{item.name}</div>}
-                <Path path={item.path}/>
+                {is_folder(item) ? <Path path={item.path}/> : <code style={{ wordBreak: 'break-all' }}>{item.filename}</code>}
+                {item.message && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{item.message}</div>}
+                {item.expires_at && item.state === 'done' && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Kept until <Time iso={item.expires_at}/></div>}
                 <div style={{ marginTop: 2, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  <ExportStateTag item={item}/>
+                  {is_active(item) && item.progress?.files > 0 && <Tag minimal>{item.progress.done ?? 0}/{plural(item.progress.files, 'file')}</Tag>}
                   <LinkedTag item={item}/>
                   {item.exports > 1 && <Tag minimal>{item.exports} exports in this folder</Tag>}
                   {item.source === 'scan' && <Tooltip content="Found on disk by a storage scan" hoverOpenDelay={200}><Tag minimal>Found by a scan</Tag></Tooltip>}
@@ -128,8 +145,9 @@ export const ExportsView = ({ filters, me }) => {
               <td style={{ fontSize: 12 }}>{item.owner ?? item.created_by ?? '—'}</td>
               <td><Time iso={item.updated_at}/></td>
               <td style={{ whiteSpace: 'nowrap' }}>
-                {shared_paths && <Tooltip content="Copy the path" hoverOpenDelay={300}><Button variant="minimal" size="small" icon="duplicate" aria-label={`Copy ${item.path}`} onClick={() => copyWithToast(item.path, { what: 'the path' })}/></Tooltip>}
-                {mine(item) && <Tooltip content={item.measured_at ? <>Measure it again (measured <Time iso={item.measured_at}/>)</> : 'Measure it'} hoverOpenDelay={300}>
+                <DownloadButton item={item} size="small" variant="minimal"/>
+                {shared_paths && is_folder(item) && <Tooltip content="Copy the path" hoverOpenDelay={300}><Button variant="minimal" size="small" icon="duplicate" aria-label={`Copy ${item.path}`} onClick={() => copyWithToast(item.path, { what: 'the path' })}/></Tooltip>}
+                {mine(item) && is_folder(item) && <Tooltip content={item.measured_at ? <>Measure it again (measured <Time iso={item.measured_at}/>)</> : 'Measure it'} hoverOpenDelay={300}>
                   <Button variant="minimal" size="small" icon="refresh" aria-label={`Measure ${item.path}`} onClick={() => measure(item)}/>
                 </Tooltip>}
               </td>
