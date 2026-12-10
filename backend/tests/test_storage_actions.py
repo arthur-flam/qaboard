@@ -15,6 +15,9 @@ import pytest
 @pytest.fixture
 def storage_actions(monkeypatch):
   """The real backend/jobs/storage_actions.py, with a mocked database session"""
+  # what it imports for the first time (jobs/scan.py, and through it backend/exports.py; export_jobs...) keeps the fake
+  # database and models below: they're forgotten after the test, so that other tests import them again
+  before = set(sys.modules)
   database = types.ModuleType('backend.database')
   database.db_session = MagicMock(name='db_session')
   database.engine, database.make_engine = MagicMock(name='engine'), MagicMock(name='make_engine')
@@ -31,7 +34,13 @@ def storage_actions(monkeypatch):
   spec = importlib.util.spec_from_file_location("backend.jobs._storage_actions_under_test", path)
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
-  return module
+  yield module
+  for name in sorted(set(sys.modules) - before, reverse=True):
+    if name.startswith('backend.'):
+      imported = sys.modules.pop(name)
+      parent, _, child = name.rpartition('.')
+      if getattr(sys.modules.get(parent), child, None) is imported:
+        delattr(sys.modules[parent], child)
 
 
 @pytest.fixture
