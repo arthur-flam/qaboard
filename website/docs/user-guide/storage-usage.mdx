@@ -81,6 +81,9 @@ their name, folder, size, the commit and batch they come from, and when you last
 and **Delete…**: no terminal needed. The runs aren't deleted. Zips your browser [downloads](/docs/user-guide/sharing#export-zip) at
 once aren't listed: the server doesn't keep them. Big zips QA-Board [prepares](/docs/user-guide/sharing#export-links)
 are: *Queued*, *Preparing* (with how many files are in), then *Ready* with a **Download** button, until they expire.
+Exports to a [team machine](/docs/user-guide/sharing#export-agent) show where they are on the agent's machine instead:
+*Waiting for its agent*, *Writing*, then *Done*. They take no space on the server; deleting one forgets it, and its
+files stay on that machine.
 
 :::caution[Exports are links]
 By default, an export's files are hard links to the runs' files: they take no extra space, but deleting the runs doesn't

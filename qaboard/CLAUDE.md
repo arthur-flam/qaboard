@@ -92,6 +92,8 @@ fingerprint. `qa restore` (`restore.py`) gets the code back. Design: `docs/rfcs/
   `qa batch` (or `qa optimize`, its search sent to the server so any agent continues it) for them from its own clone, `--jobs` at a time, as who started them with `--run-as-command`; one working copy per commit, built once (`acquire_build`), with the commit's saved artifacts added around tracked files (`fetch_artifacts`); it redoes runs the server lists (`redo_runs`), and gives back what another agent may run (`Declined`). It trusts its checkout, not the server: the repositories (`--repos`) and
   branches (`--refs`) it runs are its own lists, the command is built as arguments, the batch's environment is
   chosen (never the agent's token). Server side: `backend/backend/agents.py`. Design: `docs/design/batch-agents.md`.
+  With `--export-to NAME=FOLDER` it also writes exports (`export_agent.py`) into new folders inside FOLDER, never
+  outside, with the token of who asked that the claim gives; server side `backend/backend/export_agents.py`.
 - An image per commit (`{commit}` in `runners.kubernetes.image`, with `workdir`) is looked up in its registry before
   pods start (`runners/registry.py`).
 - Without a shared storage, `qa save-artifacts` sends a commit's artifacts to the server and `qa fetch-artifacts`

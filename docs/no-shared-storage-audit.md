@@ -98,28 +98,28 @@ report. `execute` writes it to a folder. Executors, each a destination people ch
 | **A zip, downloaded now** | **Built** (December 2026): the same plan, streamed as a zip (`backend/zip_stream.py`, `ZipWriter` in `api/export_zip.py`, next to `FolderWriter` in `api/export_files.py`) in the answer to the dialog's form POST, nothing kept on the server; the existing caps (2 GB, `MAX_RUNS`, `MAX_CROPS`), refused before streaming; folder exports refused without shared paths (`no_shared_paths`) | yes | yes | built |
 | **An archive, ready later** | **Built** (December 2026): zips over `storage.export_link_from_mb` (200 MB) are written by the `export` job (`jobs/export.py`, `backend/export_jobs.py`, `Archive` in `api/export_zip.py`) into `<exports_root or upload root>/.archives/<key>/<name>.zip`; the dialog polls `GET /api/v1/exports/<id>`; when it's ready, an email (`notifications/exports.py`) with its Download link, which signs people in first. Kept `storage.export_link_days` (7), then deleted by the worker's hourly housekeeping (a `delete_exports` job by `retention`); listed in Storage usage → Exports with its state and a Download button. Not counted in quotas, like folder exports (`storage-quotas.md` §6). Same cap as a zip downloaded at once (2 GB), no time limit. No notification in the app: the dialog and Storage usage show it | yes | yes | built |
 | **A project's bucket** | Buckets get a third purpose, `exports`, connected and tested by the project's owners like the others; the job writes `s3://.../exports/<id>/` (copies inside one storage, else downloads and uploads) and people open it with their tools | yes | yes | [M] |
-| **A folder on the team's machines** | `qa export <url> --to <folder>` asks the server for the plan with the files' URLs and downloads them, crops included, with the person's token. The same code in `qa agent`: the dialog's "My team's storage" queues an export request that the project's agent claims, like batch requests, into the folders its configuration allows | yes | yes | [M-L] |
+| **A folder on the team's machines** | **Built** (December 2026) for agents: `qa agent run --export-to NAME=FOLDER` advertises its folders in its claims (`export_roots`); the dialog's "A team machine" creates an `agent` export (`backend/export_agents.py`) that waits for that agent, which claims it in the same `/api/v1/agents/claim` (`kind: "export"`), gets a token of who asked confined to that export's plan, files and report (`api/export_agents.py`, `actor.EXPORT_TOKEN_ENDPOINTS`), and writes a new folder `FOLDER/<user>/<project>/<date>-<name>` (`qaboard/export_agent.py`). Files come from the server (crops made there) or straight from the project's bucket (signed URLs). Not counted on the server, deleting forgets it. **Not built: `qa export <url> --to <folder>`**: the same client with the person's token would need the plan and file endpoints to accept people's tokens for their own exports, or a preview endpoint with the files' URLs | yes | yes | agents built; `qa export` [S-M] |
 
 The last row is also the answer for on-prem servers that can't write where people ask (the server's container
-doesn't see the destination): the agent runs where the destination is. One code path serves the CLI and the agent.
-What it needs from the server: the preview endpoint returning each file's URL (signed for bucket files), crops as
-files the server makes on request, and a queue of export requests next to the batch requests (`models/BatchRequest.py`).
+doesn't see the destination): the agent runs where the destination is. The queue is the `exports` table itself
+(`state = queued`, `destination = agent`), not batch requests; the server plans the export again when the agent asks,
+as who asked, and serves each file (its bytes, a signed URL for bucket files, or a crop it makes).
 
 ### The record of exports made later (built with the archives)
 One table for every export, `exports` (`models/Export.py`): folders since they're tracked, and exports made later.
 What each destination keeps in its columns:
 
-| Column | Folder | Archive (built) | Bucket (to come) | Agent (to come) |
+| Column | Folder | Archive (built) | Bucket (to come) | Agent (built) |
 |---|---|---|---|---|
 | `destination` | `folder` (the default: rows from before) | `archive` | `bucket` | `agent` |
-| `path` | the folder | `<archives root>/<key>/<name>.zip` | `s3://<bucket>/<prefix>/exports/<key>/` | `agent:<key>` (unique), the folder in `data` |
+| `path` | the folder | `<archives root>/<key>/<name>.zip` | `s3://<bucket>/<prefix>/exports/<key>/` | `agent:<agent>:<root>/<folder>` (unique: the folder ends with the key) |
 | `state` | NULL (done once listed) | `queued` → `running` → `done` / `failed` | same | `queued` (waits for an agent to claim it) → `running` → `done` / `failed` |
-| `request` | NULL | the request as the dialog sent it: the job reads it again with `read_request`, as who asked | same | same, sent to the agent with the files' URLs |
+| `request` | NULL | the request as the dialog sent it: the job reads it again with `read_request`, as who asked | same | same, planned again when the agent asks for the plan and the report |
 | `job_id` | NULL | the `export` job (the jobs queue: lanes, cancel, admin pages) | same | NULL: agents claim, not the worker |
 | `expires_at` | NULL | set when done: `storage.export_link_days` | none (the bucket's lifecycle rules decide) | none |
 | `message` | NULL | why it failed, or what's missing in it | same | same |
-| `bytes`, `files` | measured | the zip's size and file count | what was written | what the agent reports |
-| `data` | name, exports, owners | + `filename`, `nb_files`, `nb_done`, `nb_failed`, `emailed`, `user_id` | + the bucket's name | + the agent, its folder |
+| `bytes`, `files` | measured | the zip's size and file count | what was written | `bytes` NULL (not on the server: `data.agent_bytes`), `files` as the agent reports |
+| `data` | name, exports, owners | + `filename`, `nb_files`, `nb_done`, `nb_failed`, `emailed`, `user_id` | + the bucket's name | + `agent`, `root`, `folder`, `location`, `claim` {id, token_id, at, reported_at}, `agent_path` |
 
 **States**: `queued` (asked; the job, or an agent, takes it), `running` (`data.nb_done` of `data.nb_files` written,
 saved every 2 s), `done`, `failed` (`message`). A cancelled job fails its export; a worker that stops (a deploy) puts it
@@ -133,8 +133,10 @@ Storage usage → Exports lists them with the others, for the same people (`expo
 
 **Extension points**: a destination is a class in `export_jobs.DESTINATIONS` that follows `export_jobs.Destination`
 (`of_request`, `refusal`, `describe`, `size`, `path`, `row_data`, `write`, `links`, `discard`; `made_by`: `server` for
-the job, anything else for rows that wait to be claimed), a route next to `/api/v1/exports/archive` in
-`api/exports.py`, and a choice in the dialog. `write(export, req, plan, tick)` gets the plan and calls `tick(nb_done)`
+the job, anything else for rows that wait to be claimed: `AgentFolder` in `export_agents.py`), which
+`/api/v1/exports/<destination>` and its `/preview` serve (`api/exports.py`), and a choice in the dialog. Agents' exports
+time out in `export_agents.expire_stale` (with the agents' requests, every 20 s, and the hourly housekeeping):
+queued 15 minutes with their agent not running, or running with the agent silent for 5 minutes. `write(export, req, plan, tick)` gets the plan and calls `tick(nb_done)`
 often: writers of `export_files.write_files` (`zip_chunks`, `FolderWriter`) do the rest.
 
 **Order**: zip download first (it covers most exports: "these 40 images, named to compare"), then the background
@@ -164,6 +166,6 @@ are shown as they are.
    of reach; `no_shared_storage` among `qa`'s refusals and checked by `qa doctor`; `Run.series` and `Run.output_dir`
    fixed; the export dialog offers nothing it can't do (until phase 1: no export, with a sentence why).
 1. **Exports as archives**: zip download, then the background job with a link (in the app and by email).
-2. **Exports by `qa`**: `qa export`, then exports run by agents (also for on-prem servers).
+2. **Exports by `qa`**: exports run by agents (built), then `qa export` (also for on-prem servers).
 3. **On demand**: exports to buckets, `log_artifact` on ended runs over HTTP, the tests of a batch from the input
    catalog or from agents, what the server reads from git sent by agents.

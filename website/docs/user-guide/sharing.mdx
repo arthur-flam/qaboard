@@ -160,6 +160,17 @@ once, and the same limit on its size.
 On a server whose storage you don't open from your computer, e.g. in the cloud, exports are only downloaded as zips:
 the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
 
+### To a team machine {/* #export-agent */}
+When your team runs an [agent](/docs/backend-admin/agents#exports) with export folders, **Where** offers **A team
+machine**: pick *A folder on &lt;agent&gt;'s machine: &lt;folder&gt;*. The agent copies the files into a new folder
+there, `<folder>/<you>/<project>/<date>-<name>`, with the same names, crops and report as a zip. The preview says
+where; the button says **Export N files to &lt;agent&gt;**. The dialog then follows the export: it waits for the
+agent to take it, then shows how far it got, and the folder's path on the agent's machine once done. You can close
+it: the export is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports), and QA-Board emails you when it's
+done, if it sends emails. An agent that isn't running can't take exports: start it, or export elsewhere. An export no
+agent takes within 15 minutes, or whose agent stops answering, fails. Deleting it in **Storage usage → Exports** stops
+it if it's being written, and forgets it: the files already written stay on the agent's machine.
+
 :::note[The previous export]
 **Export (legacy)**, next to **Export**, is the previous export, unchanged, with the same names and folders as before:
 scripts that read them keep working. It stays until the new export does what you need. After an export, **Tell us**
