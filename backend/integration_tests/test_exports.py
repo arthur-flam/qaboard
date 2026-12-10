@@ -150,3 +150,34 @@ def test_the_older_api_is_unchanged(setup, storage):
   assert response.status_code == 200 and response.get_json()["nb_files_exported"] == 2, response.get_json()
   assert response.headers["Deprecation"] == "true" and '/api/v1/exports' in response.headers["Link"]
   assert (folder / '0.common.json').exists() and not (folder / '0.export.csv').exists()
+
+
+def test_downloaded_as_a_zip(setup, storage, logged_in, admin):
+  """The same files and report in a zip, sent while it's written, for who asked; servers whose folders nobody opens only send zips"""
+  import io
+  import zipfile
+  alice, new, ref = setup
+  request = body(new, ref, destination='zip')
+  preview = alice.post('/api/v1/exports/preview?project=proj', json=request).get_json()
+  assert preview["zip_bytes"] == 40 and preview["filename"] == f"proj-{'a' * 8}-night-review.zip" and preview["folder"] is None
+  response = alice.post('/api/v1/exports?project=proj', json=request)
+  assert response.status_code == 200, response.get_json()
+  url = response.get_json()["download_url"]
+  # for who asked only
+  assert logged_in('bob').get(url).status_code == 404
+  download = alice.get(url)
+  assert download.status_code == 200 and download.mimetype == 'application/zip' and download.headers["X-Accel-Buffering"] == "no"
+  archive = zipfile.ZipFile(io.BytesIO(download.data))
+  assert sorted(archive.namelist()) == sorted([f["to"] for f in preview["files"]] + ['0.export.csv', '0.export.json', '0.qa.html', '0.qa.url'])
+  assert archive.read('scene-0__image__v1.0.png') == (ref[0].output_dir / 'image.png').read_bytes()
+  # nothing written in the storage
+  assert not (storage / 'exports').exists() or not any((storage / 'exports').rglob('*.png'))
+
+  assert admin.post('/api/v1/admin/settings', json={"storage.shared_folders": False}).status_code == 200
+  try:
+    refused = alice.post('/api/v1/exports/preview?project=proj', json=body(new, ref))
+    assert refused.status_code == 400 and refused.get_json()["reason"] == "no_shared_paths"
+    legacy = alice.post(f'/api/v1/export/?project=proj&new_commit_id={"a" * 40}&path=*.png')
+    assert legacy.status_code == 400 and legacy.get_json()["reason"] == "no_shared_paths"
+  finally:
+    assert admin.post('/api/v1/admin/settings', json={"storage.shared_folders": True}).status_code == 200

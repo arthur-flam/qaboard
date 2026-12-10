@@ -9,6 +9,7 @@ import { ExportPlugin } from '../ExportPlugin';
 import { history } from '../../router';
 import { renderWithProviders } from '../../test-utils';
 import { usePrefsStore } from '../../stores/prefs';
+import { setSharedPaths } from '../../utils/paths';
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }));
 
@@ -442,5 +443,56 @@ describe('ExportPlugin', () => {
     // the button says how many files once the preview is back, after its debounce: like above, slow CI runners need time
     fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files' }));
     await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ layout: 'by-side', template: '{side}/{input}__{settings}__{file}__{region}', files: 'debug/*/out.png', settings_keys: null, file_in_names: 'auto' }));
+  });
+
+  // a zip: the server checks it, answers a link, and the browser downloads it (in a hidden frame)
+  const zip_plan = (overrides = {}) => plan({ folder: null, type: 'copy', destination: 'zip', zip_bytes: 12 * 1024 ** 2, zip_max: 2 * 1024 ** 3, filename: 'p-abc-night.zip', ...overrides });
+  const zipped = { ...zip_plan(), download_url: '/api/v1/exports/zip/Lk2', expires_in: 600 };
+
+  it('downloads a zip, next to the folders, where people open the server\'s folders', async () => {
+    const fetch = server({ preview: body => body.destination === 'zip' ? zip_plan() : plan(), exported: zipped });
+    open();
+    // folders by default, as before
+    const where = await screen.findByRole('radiogroup', { name: 'Where' });
+    expect(within(where).getAllByRole('radio').map(r => r.textContent)).toEqual(['A new folder', 'A folder I choose', 'Download a zip']);
+    expect(within(where).getByRole('radio', { name: 'A new folder' })).toBeChecked();
+    expect(previews(fetch)[0]).toMatchObject({ destination: 'folder', type: 'link' });
+    fireEvent.click(within(where).getByRole('radio', { name: 'Download a zip' }));
+    // what it weighs, the cap, its name; no links in a zip
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    await waitFor(() => expect(preview).toHaveTextContent('4 files from 4 runs in a zip of 12 MB, p-abc-night.zip. QA-Board sends up to 2 GB per download.'));
+    await waitFor(() => expect(previews(fetch).at(-1)).toMatchObject({ destination: 'zip' }));
+    expect(previews(fetch).at(-1)).not.toHaveProperty('type');
+    await moreOptions();
+    expect(screen.queryByRole('radio', { name: 'Links' })).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Download 4 files as a zip' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    expect(result).toHaveTextContent('Downloading 4 files from 4 runs as a zip');
+    expect(result).toHaveTextContent('Your browser saves p-abc-night.zip in its downloads.');
+    expect(within(result).getByRole('link', { name: 'Download it again' })).toHaveAttribute('href', '/api/v1/exports/zip/Lk2');
+    expect(document.querySelector('iframe[src="/api/v1/exports/zip/Lk2"]')).not.toBeNull();
+    const exported = fetch.mock.calls.find(([url, init]) => url.startsWith('/api/v1/exports?') && init.method === 'POST');
+    expect(JSON.parse(exported[1].body)).toMatchObject({ destination: 'zip', folder: { name: '' } });
+    // the next export starts with a zip
+    await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ folder_mode: 'zip' }));
+  });
+
+  it("only downloads zips where people don't open the server's folders", async () => {
+    setSharedPaths(false);
+    const fetch = server({ preview: zip_plan({ zip_bytes: 3 * 1024 ** 3, zip_error: 'This zip would have 3 GB (4 files): QA-Board sends at most 2 GB per download' }) });
+    // what /api/v1/config says (applySiteConfig)
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    expect(await screen.findByText(/This zip would have 3 GB/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download 4 files as a zip' })).toBeDisabled();
+    // no folders, no links or copies, no paths
+    expect(screen.queryByRole('radiogroup', { name: 'Where' })).not.toBeInTheDocument();
+    await moreOptions();
+    expect(screen.queryByRole('radio', { name: 'Links' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Windows')).not.toBeInTheDocument();
+    expect(previews(fetch).every(body => body.destination === 'zip' && !('type' in body))).toBe(true);
+    // even when the last export went to a folder
+    usePrefsStore.setState({ exportLast: { p: { folder_mode: 'path', folder_path: '/algo/mine' } } });
+    expect(screen.getByRole('button', { name: /as a zip/ })).toBeInTheDocument();
   });
 });
