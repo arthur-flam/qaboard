@@ -8,7 +8,6 @@ import { Button, PopoverNext } from '@blueprintjs/core';
 import { RunActionsMenu, OutputActions } from '../tags';
 import { toaster } from '../../toaster';
 import { renderWithProviders } from '../../test-utils';
-import { setSharedPaths } from '../../utils/paths';
 import { copyWithToast } from '../../utils/clipboard';
 
 vi.mock('../../utils/clipboard', async original => ({ ...await original(), copyWithToast: vi.fn() }));
@@ -130,14 +129,24 @@ describe('OutputActions', () => {
   });
 
   it("offers its link instead where people don't open the server's folders, and no WebCDE", () => {
-    setSharedPaths(false);
     const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
-    renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: {} });
+    renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
     expect(screen.queryByText('WebCDE')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Copy the path/ })).not.toBeInTheDocument();
     // the folder still opens in the browser
     expect(screen.getByRole('button', { name: 'Open the output directory' })).toHaveAttribute('href', '/s/mnt/qaboard/run/');
     fireEvent.click(screen.getByRole('button', { name: 'Copy the link to the output directory' }));
     expect(copyWithToast).toHaveBeenLastCalledWith(`${window.location.origin}/s/mnt/qaboard/run/`, expect.anything());
+  });
+
+  it("offers this run's link or the reference's", async () => {
+    const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
+    const reference = { ...run, id: 8, output_dir_url: '/s/mnt/qaboard/ref' };
+    renderWithProviders(<OutputActions output={run} output_ref={reference} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the link to the output directory' }));
+    const links = await screen.findAllByRole('menuitem', { name: 'Copy link' });
+    expect(links).toHaveLength(2);
+    fireEvent.click(links[1]);
+    expect(copyWithToast).toHaveBeenLastCalledWith(`${window.location.origin}/s/mnt/qaboard/ref/`, { what: "the link to the reference's output directory" });
   });
 });

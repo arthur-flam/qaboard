@@ -13,13 +13,15 @@ const hasPathMappings = () => _path_mappings.length > 0
 
 // Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths). Without it,
 // a server's path means nothing to them: offer links, never paths to copy or folders to export to.
+// Components read useSharedPaths() (hooks.js), which renders them again when the config arrives: this is for code
+// outside React.
 let _shared_paths = true;
 const setSharedPaths = shared => {
   _shared_paths = shared !== false;
 };
 resetAfterEachTest(() => setSharedPaths(true));
 const hasSharedPaths = () => _shared_paths
-// The same, read from /api/v1/config's answer: for pages that keep it in their state (the file browser)
+// The same, read from /api/v1/config's answer (useSharedPaths, the file browser's state)
 const sharesPaths = config => config?.storage?.shared_paths !== false
 
 // "/algo/a b" => "\\netapp\algo\a b"
@@ -58,4 +60,9 @@ const windows_to_linux = path => {
 // e.g. for runs that failed or didn't start, instead of nginx's 404 page. And nginx doesn't need to redirect.
 const folder_url = url => !url || url.endsWith('/') ? url : `${url}/`
 
-export { setPathMappings, hasPathMappings, setSharedPaths, hasSharedPaths, sharesPaths, path_to_windows, linux_to_windows, windows_to_linux, folder_url }
+// "/s/algo/a%20b/" => "https://qaboard.example.com/s/algo/a%20b/": what people share instead of a path, where they don't
+// open the server's folders. folder_link: a folder's, ending with "/" (folder_url)
+const absolute_link = url => new URL(url, window.location.origin).href
+const folder_link = url => absolute_link(folder_url(url))
+
+export { setPathMappings, hasPathMappings, setSharedPaths, hasSharedPaths, sharesPaths, path_to_windows, linux_to_windows, windows_to_linux, folder_url, absolute_link, folder_link }

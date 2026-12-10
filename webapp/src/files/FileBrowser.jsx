@@ -28,7 +28,7 @@ import {
 import { ThemeButton } from "../components/ThemeButton";
 import { toaster } from "../toaster";
 import { copyText } from "../utils/clipboard";
-import { setPathMappings, setSharedPaths, sharesPaths } from "../utils/paths";
+import { absolute_link, setPathMappings, sharesPaths } from "../utils/paths";
 import { fetchAccess, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
 import {
   baseName, breadcrumbs, filterEntries, formatAbsoluteTime, formatRelativeTime, formatSize, formatSummary, iconName,
@@ -84,9 +84,6 @@ const copyToClipboard = (text, what) => copyText(text).then(copied => toaster.sh
   : { message: `Could not copy ${what}`, intent: Intent.DANGER, icon: <ErrorIcon/> },
   'copied'))
 
-// "/s/algo/a%20b/" => "https://qaboard.example.com/s/algo/a%20b/"
-const absoluteUrl = url => new URL(url, window.location.origin).href
-
 const isPlainLeftClick = event => event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
 
 
@@ -136,7 +133,6 @@ export default function FileBrowser() {
   const loadUser = useCallback(() => fetchJson('/api/v1/user/me/').then(setUser).catch(() => setUser(null)), [])
   const loadConfig = useCallback(() => fetchJson('/api/v1/config').then(config => {
     setPathMappings(config.path_mappings)
-    setSharedPaths(config.storage?.shared_paths)
     setConfig(config)
   }).catch(() => {}), [])
   useEffect(() => {
@@ -262,7 +258,7 @@ export default function FileBrowser() {
     else copyToClipboard(linuxPath(target), 'the path')
   }, [])
   // `url`: under /s/
-  const copyLink = useCallback(url => copyToClipboard(absoluteUrl(url), 'the link'), [])
+  const copyLink = useCallback(url => copyToClipboard(absolute_link(url), 'the link'), [])
 
   // Keyboard shortcuts, "?" lists them
   const state = useRef({})
@@ -588,7 +584,7 @@ function PathBar({ path, editing, setEditing, navigate, sharedPaths }) {
 
 // It takes Linux and Windows paths, and links. Where people don't open the server's folders, we only speak of links
 function PathInput({ path, close, navigate, sharedPaths }) {
-  const [value, setValue] = useState(() => sharedPaths ? linuxPath(path) : absoluteUrl(urlFromPath(path)))
+  const [value, setValue] = useState(() => sharedPaths ? linuxPath(path) : absolute_link(urlFromPath(path)))
   const [error, setError] = useState(null)
   const inputRef = useRef(null)
   useEffect(() => inputRef.current?.focus(), [])

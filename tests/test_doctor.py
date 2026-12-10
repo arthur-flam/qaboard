@@ -1098,9 +1098,13 @@ class TestCli(TempDirTestCase):
     no_shared_storage = {'ingest_auth': 'off', 'storage': {'shared_folders': False, 'shared_paths': False}}
     project = self.project(VALID_CONFIG)
     result = self.doctor(project, 'doctor', site=no_shared_storage)
-    self.assert_reports(result, "✘ Results storage: Shared results are saved in a folder", "Unset QA_STORAGE, or set QA_STORAGE=upload")
-    # its folder doesn't matter then
-    self.assertNotIn(str(self.tmp / 'storage'), result.output_text)
+    # the folder, and where it was set
+    self.assert_reports(result, f"✘ Results storage: Shared results are saved in a folder ({self.tmp / 'storage'}), set by QA_STORAGE",
+                        "Unset QA_STORAGE, or set QA_STORAGE=upload")
+    # nothing else is checked of it then
+    self.assertEqual(result.output_text.count(str(self.tmp / 'storage')), 1, result.output_text)
+    result = self.doctor(project, 'doctor', site=no_shared_storage, env={'QA_STORAGE': ''})
+    self.assert_reports(result, "Shared results are saved in a folder (/tmp), set by `storage` in qaboard.yaml", "Set `storage: upload` in qaboard.yaml")
     result = self.doctor(project, 'doctor', site=no_shared_storage, env={'QA_STORAGE': 'upload'})
     self.assertNotIn('no storage shared with runs', result.output_text)
     self.assertIn('Results sent to the server', result.output_text)

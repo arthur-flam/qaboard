@@ -19,13 +19,12 @@ import {
 
 import { Link } from "../router";
 import { useSelected, updateSelected } from "../selection";
-import { useUrlText, useSiteConfig } from "../hooks";
+import { useUrlText, useSiteConfig, useSharedPaths } from "../hooks";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
-import { hasSharedPaths } from "../utils/paths";
 import {
-  inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
+  inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
   database_label, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta,
@@ -469,13 +468,13 @@ const InputsPage = () => {
   const { project, query } = useSelected();
   const { docs_root } = useSiteConfig();
   usePageTitle(join_title('Inputs', project_name(project)));
-  const filters = inputs_filters_from_query(query);
   // where people don't open the server's folders, it reaches none of their inputs: no "not on the server" filter, and
   // no "Check files", which looks for them on the server's disk
-  const shared_paths = hasSharedPaths();
+  const shared_paths = useSharedPaths();
+  const filters = inputs_filters_from_query(query, { shared_paths });
   const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, {
     replace,
-    defaults: { ...inputs_defaults, meta: '', live: '1', input: '', unreachable: shared_paths ? inputs_defaults.unreachable : 'show' },
+    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', input: '' },
   });
   const setMissing = missing => setFilters({ missing });
   const setUnreachable = unreachable => setFilters({ unreachable });

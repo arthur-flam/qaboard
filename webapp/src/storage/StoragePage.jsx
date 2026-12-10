@@ -18,7 +18,7 @@ import { overviewQuery, itemsQuery, foldersQuery, items_page_size } from "./api"
 import { path_segment } from "../selection";
 import { formatBytes, formatNumber, plural, SizeBar, Path, Ellipsis } from "./format";
 import { pressable } from "../utils/pressable";
-import { hasSharedPaths } from "../utils/paths";
+import { useSharedPaths } from "../hooks";
 import { DeleteDialog } from "./DeleteDialog";
 import { Deletions } from "./Deletions";
 import { QuotaHelp } from "./QuotaHelp";
@@ -217,6 +217,9 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
   const sort = filters.sort || 'size';
   const offset = Math.max(0, (parseInt(filters.page || '1', 10) - 1) * items_page_size);
   const { data, isPending, error, refetch, isPlaceholderData } = useQuery(itemsQuery(group, filters, { sort, offset }));
+  // the server's folders: meaningless where people don't open them
+  const shared_paths = useSharedPaths();
+  const show_folders = group !== 'branch' && shared_paths;
   if (isPending) return <Loading label="Loading"/>;
   if (error) return <QueryError error={error} refetch={refetch} what="the storage usage"/>;
   const items = data.items;
@@ -240,8 +243,6 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
   const pages = Math.max(1, Math.ceil(data.total / items_page_size));
   const page = Math.floor(offset / items_page_size) + 1;
   const show_users = filters.scope === 'all' || filters.scope === 'user';
-  // the server's folders: meaningless where people don't open them (hasSharedPaths)
-  const show_folders = group !== 'branch' && hasSharedPaths();
 
   if (items.length === 0) {
     const narrowed = ['project', 'folder', 'branch', 'older', 'search'].some(key => filters[key]);
@@ -446,6 +447,7 @@ export const StorageUsage = ({ me, view, filters }) => {
   const [selection, setSelection] = useState({ all: false, keys: new Map() });
   const [deleting, setDeleting] = useState(null);
   const [help, setHelp] = useState(false);
+  const shared_paths = useSharedPaths();
   const selected_view = views.find(v => v.id === view) ?? views[0];
   const go = (new_view, changes = {}) => {
     setSelection({ all: false, keys: new Map() });
@@ -483,8 +485,8 @@ export const StorageUsage = ({ me, view, filters }) => {
         <span className={Classes.TEXT_MUTED}>Updated <Time iso={overview.updated_at}/></span>
       </Tooltip>}
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {/* about the storage people open, with shell commands: not where they don't (hasSharedPaths) */}
-        {hasSharedPaths() && <Button icon="help" variant="minimal" text="Why does IT's quota say something else?" onClick={() => setHelp(true)}/>}
+        {/* about the storage people open, with shell commands: not where they don't */}
+        {shared_paths && <Button icon="help" variant="minimal" text="Why does IT's quota say something else?" onClick={() => setHelp(true)}/>}
       </span>
     </div>
 
@@ -555,7 +557,7 @@ export const StorageUsage = ({ me, view, filters }) => {
 
     <ScrollingTabs>
       <Tabs id="storage-views" selectedTabId={selected_view.id} onChange={id => go(id, { page: '' })} size="large">
-        {views.filter(v => (v.id !== 'users' || can_see_others !== 'none' || view === 'users') && (v.id !== 'folders' || hasSharedPaths() || view === 'folders')).map(v => <Tab key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
+        {views.filter(v => (v.id !== 'users' || can_see_others !== 'none' || view === 'users') && (v.id !== 'folders' || shared_paths || view === 'folders')).map(v => <Tab key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
       </Tabs>
     </ScrollingTabs>
     <div style={{ marginTop: 16 }}>

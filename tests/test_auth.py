@@ -760,7 +760,7 @@ class TestIngestMessages(AuthTestCase):
   def test_storage_refusals(self):
     """Refusals of where runs save their files: each with its own fix, failing in CI"""
     no_shared_storage = {"error": "This QA-Board server has no storage shared with runs: they send it their files. "
-                                  "Remove `storage` from qaboard.yaml, or set `storage: upload`.", "reason": "no_shared_storage"}
+                                  "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload).", "reason": "no_shared_storage"}
     uploads_disabled = {"error": "This server doesn't accept uploaded files.", "reason": "uploads_disabled"}
     cases = [
       (no_shared_storage, {}, 'Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload): runs then send their files to the server.'),
@@ -775,8 +775,11 @@ class TestIngestMessages(AuthTestCase):
         result, stderr = self.notify(response(400, body))
         self.assertIsNone(result)
         lines = stderr.splitlines()
-        self.assertEqual(lines[0], f"warning: QA-Board refused the results: {body['error']}")
+        # the server's error, but the fix it says: qa's own follows, not two
+        said = "This QA-Board server has no storage shared with runs: they send it their files." if body is no_shared_storage else body['error']
+        self.assertEqual(lines[0], f"warning: QA-Board refused the results: {said}")
         self.assertTrue(lines[1].startswith(f"hint: {fix}"), lines)
+        self.assertEqual(stderr.count('storage: upload'), 1 if body is no_shared_storage and not environ else 0, stderr)
         with mock.patch('qaboard.config.is_ci', True):
           code, stderr = self.exit_if_results_refused()
         self.assertEqual(code, 1)

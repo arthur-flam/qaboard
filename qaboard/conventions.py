@@ -177,6 +177,16 @@ UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the ser
               "If your organization has a site package (qaboard-site-...), install it: it says where results are saved.")
 
 
+# What qa says of a no_shared_storage refusal: the server's error ends with a fix too (backend/storage.py
+# NO_SHARED_FOLDERS), that storage_fix says more precisely. Not two fixes one after the other
+NO_SHARED_STORAGE_WHY = "This QA-Board server has no storage shared with runs: they send it their files."
+
+
+def storage_refusal(reason: str | None, error: str | None) -> str | None:
+  """The server's `error` of a refusal in STORAGE_REFUSALS, without a fix: storage_fix says it after"""
+  return NO_SHARED_STORAGE_WHY if reason == Reason.NO_SHARED_STORAGE else error
+
+
 def storage_fix(reason: str | None, environ=None) -> str | None:
   """What to do about a refusal in STORAGE_REFUSALS: where the project saves its runs (qaboard.yaml or QA_STORAGE)"""
   if reason in UPLOAD_REFUSALS:

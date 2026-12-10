@@ -17,15 +17,15 @@ import {
 
 import { run_status } from "../runStatus";
 import { http, errorMessage, isAbort, isArtifactsError } from "../api/http";
-import { useRefreshCommit, useSiteConfig, useUser } from "../hooks";
+import { useRefreshCommit, useSharedPaths, useSiteConfig, useUser } from "../hooks";
 import { LoginMenuItem } from "./authentication/login";
 import { useBatchSituation } from "../batchSituation";
 import { BatchesUnavailableMenuItem } from "./BatchesUnavailable";
 import { linux_to_windows, run_ref } from '../utils'
-import { folder_url, hasPathMappings, hasSharedPaths } from '../utils/paths'
+import { folder_url, hasPathMappings } from '../utils/paths'
 import { toaster } from "../toaster"
 import { track } from "../analytics"
-import { copyDirectory, copyDirectoryLink } from "./logs/DirectoryActions"
+import { CopyFolderMenuItems, CopyFolderButton } from "./logs/DirectoryActions"
 import { hidden_keys } from "../configurations/tokens"
 import { ConfigurationsTags, ConfigurationDiff } from "../configurations/ConfigurationsTags"
 import { RunInfoMenuItems } from "./RunInfoMenu"
@@ -315,10 +315,10 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
   const refresh = () => refreshCommit(project, commit.id)
   const { output_dir_url, deleted, output_type } = output;
   // where people don't open the server's folders, there is no path to copy, and WebCDE can't open the run
-  const shared_paths = hasSharedPaths()
+  const shared_paths = useSharedPaths()
   const cde_shs = !deleted && shared_paths ? Object.keys(manifests?.new ?? []).filter(path => path.endsWith("cde.sh")) : []
   const open_folder = output_ref ? "Open the output directory in the browser: this run's or the reference's" : "Open the output directory in the browser"
-  const copy_path = output_ref ? "Copy the path of the output directory: this run's or the reference's" : "Copy the path of the output directory"
+  const copy_folder = `Copy the ${shared_paths ? 'path of' : 'link to'} the output directory${output_ref ? ": this run's or the reference's" : ''}`
   return <span className="output-actions" style={style}>
     {cde_shs.map(cde_sh => {
       const cde_dir = cde_sh.replace(/\/?cde.sh$/, '')
@@ -386,41 +386,21 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
       />
     </Tooltip>}
 
-    {!shared_paths ? <Tooltip content="Copy the link to the output directory" hoverOpenDelay={300} placement="top">
-      <Button
-        size="small"
-        variant="minimal"
-        icon="link"
-        className={Classes.TEXT_MUTED}
-        aria-label="Copy the link to the output directory"
-        onClick={() => copyDirectoryLink(output_dir_url, { what: 'the link to the output directory' })}
-      />
-    </Tooltip> : (output_ref || hasPathMappings()) ? <PopoverNext placement="bottom" content={
+    {/* this run's or the reference's, else one button, unless there are Windows paths to choose from */}
+    {(output_ref || (shared_paths && hasPathMappings())) ? <PopoverNext placement="bottom" content={
       <Menu>
         {output_ref && <MenuDivider title="New run" />}
-        <MenuItem text="Copy output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url)} />
-        {hasPathMappings() && <MenuItem text="Copy output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url, { windows: true })} />}
+        <CopyFolderMenuItems url={output_dir_url} what="the output directory" text="Copy output directory" className={Classes.TEXT_MUTED} minimal/>
         {output_ref && <>
           <MenuDivider title="Reference run" />
-          <MenuItem text="Copy the reference's output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_ref.output_dir_url)} />
-          {hasPathMappings() && <MenuItem text="Copy the reference's output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_ref.output_dir_url, { windows: true })} />}
-          </>
-        }
+          <CopyFolderMenuItems url={output_ref.output_dir_url} what="the reference's output directory" text="Copy the reference's output directory" className={Classes.TEXT_MUTED} minimal/>
+        </>}
       </Menu>}
     >
-      <Tooltip content={copy_path} hoverOpenDelay={300} placement="top">
-        <Button size="small" variant="minimal" icon="duplicate" className={Classes.TEXT_MUTED} aria-label="Copy the output directory"/>
+      <Tooltip content={copy_folder} hoverOpenDelay={300} placement="top">
+        <Button size="small" variant="minimal" icon={shared_paths ? 'duplicate' : 'link'} className={Classes.TEXT_MUTED} aria-label={shared_paths ? 'Copy the output directory' : 'Copy the link to the output directory'}/>
       </Tooltip>
-    </PopoverNext> : <Tooltip content={copy_path} hoverOpenDelay={300} placement="top">
-      <Button
-        size="small"
-        variant="minimal"
-        icon="duplicate"
-        className={Classes.TEXT_MUTED}
-        aria-label="Copy the path of the output directory"
-        onClick={() => copyDirectory(output_dir_url)}
-      />
-    </Tooltip>}
+    </PopoverNext> : <CopyFolderButton url={output_dir_url} what="the output directory" size="small" variant="minimal" className={Classes.TEXT_MUTED} placement="top"/>}
 
     {output_type !== "batch" && <Tooltip content="Run info and actions: who sent it, when, its input, its Trends, redo, delete…" hoverOpenDelay={300} placement="top">
       <RunMenuButton output={output} project={project} commit={commit} type={type} pick_reference title={null}/>
