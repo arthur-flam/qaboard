@@ -1358,6 +1358,24 @@ shots:
     phase: 3
     status: planned
     experimental: true
+  - id: runs/logged-media
+    kind: still
+    project: detection-eval
+    shows: 'Logged media of the efficientnet-lite0 run of detector/backbone, compared with mobilenet-v3: the timeline of both runs'' validations over the loss, then val/samples at the last one, three photos with predictions and dashed labels, each above the other run''s.'
+    pages: [user-guide/other-viewers, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py (their media)
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/media-evolution
+    kind: still
+    project: detection-eval
+    shows: 'The filmstrip of outdoor/14.jpg in that run: its predictions at each validation from the first, above mobilenet-v3''s; few and misplaced boxes early, then on the dashed labels.'
+    pages: [user-guide/other-viewers, user-guide/runs, use-cases/detection-eval]
+    needs: the trainings of docs-media/demo/training_runs.py (their media)
+    phase: 3
+    status: planned
+    experimental: true
 
   # A project's Admin pages (Access has its own area)
   - id: admin/oidc-provider

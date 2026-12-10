@@ -20,6 +20,11 @@ training the detector for real would take hours of GPU per run, and the shots on
 on the page. Their numbers are made up: pages and alt texts say what they show, never these values as results of
 the detector. The runs are real `start_run()` runs sent to the stack, like a training script would send them.
 
+The backbone and mosaic trainings also log media at their validations: predictions on three validation photos of the
+detector's slices, with their labels (examples/detection-eval/inputs/slices/*/labels.json), simulated like the
+curves; the photos come from the inputs' mirror (inputs.lock.yaml) the first time. A histogram of the scores and a
+table of AP per class too.
+
 They go on commits of the detector's story (`sha1("kitefin/detector:<commit id>")`, like seed.py), as Arjun and
 Mira, in experiments `detector/...` and `quant/...`. Their dates are T0's past, like the seeder's: the SDK's clock is
 simulated while they're created (`SimulatedClock`), then the dates the backend stamped with its own clock are moved
@@ -83,6 +88,7 @@ class Training:
   steps_per_epoch: int = 200
   diverges_at: int | None = None   # the epoch where the loss becomes NaN: the run fails there
   links: dict = field(default_factory=dict)
+  samples: bool = False  # logs predictions on validation photos, a histogram of their scores and AP per class
 
 
 def trainings() -> list[Training]:
@@ -101,12 +107,12 @@ def trainings() -> list[Training]:
   for i, backbone in enumerate(BACKBONES):
     runs.append(Training('detector/backbone', 'arjun', 'composites-doc', f"-2d {14 + i}:05",
                          {'backbone': backbone, 'lr': 1e-3, 'seed': 0, 'batch_size': 64, 'warmup_epochs': 1}, epochs=30,
-                         links={'Model card': f"https://models.kitefin.example/detector/{backbone}-lr1e-3"}))
+                         links={'Model card': f"https://models.kitefin.example/detector/{backbone}-lr1e-3"}, samples=True))
   # Mira: more small objects with mosaic augmentation (her small-objects slice)
   for mosaic in (0.0, 0.5):
     runs.append(Training('detector/small-objects/mosaic', 'mira', 'composites-doc', f"-1d {9 + int(mosaic * 4)}:30",
                          {'backbone': 'efficientnet-lite0', 'lr': 1e-3, 'seed': 0, 'batch_size': 64, 'warmup_epochs': 1, 'mosaic': mosaic},
-                         epochs=30))
+                         epochs=30, samples=True))
   # Quantization-aware training, fine-tuned from kd-1.3 on the int8 branch
   for calibration in ('minmax', 'percentile'):
     runs.append(Training('quant/qat-int8', 'arjun', 'entropy-calib', f"-9d {16 + (calibration == 'percentile')}:15",
@@ -119,6 +125,127 @@ def checkpoint(path: Path, size: int):
   """A stand-in for the weights, of their size: pages show a checkpoint's name and size. Sparse: it takes no disk"""
   with open(path, 'wb') as f:
     f.truncate(size)
+
+
+# ------------------------------------------------------------------------------------------------ logged media
+
+# Validation photos of the detector's slices (examples/detection-eval: CC0 or public domain, see its LICENSES.md), with
+# their labels. A few labels each, small ones included: the line of people in warehouse/06 is where small objects show.
+SAMPLES = ('warehouse/11.jpg', 'outdoor/14.jpg', 'warehouse/06.jpg')
+SAMPLE_WIDTH = 768
+SAMPLES_EVERY = 3   # epochs: after the first one, then every 3, and the last
+SMALL = 32 * 32     # COCO's small objects, in pixels of the original photo
+CLASSES = ('person', 'car', 'truck', 'bicycle', 'backpack', 'bottle', 'chair', 'potted plant')
+
+
+def sample_photos() -> list[dict]:
+  """
+  The photos and their labels, scaled to SAMPLE_WIDTH. The photos come from the mirror qa/fetch_inputs.py uses,
+  checked by their SHA-256, and stay where it puts them (inputs/slices/, not committed).
+  """
+  import io
+  import yaml  # qaboard's dependency
+  from PIL import Image
+  lock = yaml.safe_load((EXAMPLE / 'inputs.lock.yaml').read_text())
+  mirror = os.environ.get('DETECTOR_MIRROR') or lock['mirror']
+  photos = []
+  for name in SAMPLES:
+    path = EXAMPLE / 'inputs' / 'slices' / name
+    sha256 = lock['photos'][f"slices/{name}"]['sha256']
+    if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != sha256:
+      # the mirror refuses Python's default User-Agent: the one of qa/fetch_inputs.py
+      request = urllib.request.Request(f"{mirror.rstrip('/')}/{sha256}.jpg", headers={'User-Agent': 'QA-Board-docs-demo/1.0 (https://github.com/Samsung/qaboard)'})
+      data = urllib.request.urlopen(request, timeout=60).read()
+      if hashlib.sha256(data).hexdigest() != sha256:
+        raise SystemExit(f"ERROR: {name} from {mirror}: not the photo of inputs.lock.yaml")
+      path.write_bytes(data)
+    labels = json.loads((path.parent / 'labels.json').read_text())
+    image = next(i for i in labels['images'] if i['file_name'] == path.name)
+    categories = {c['id']: c['name'] for c in labels['categories']}
+    picture = Image.open(path).convert('RGB')
+    scale = SAMPLE_WIDTH / picture.width
+    picture = picture.resize((SAMPLE_WIDTH, round(picture.height * scale)), Image.LANCZOS)
+    jpeg = io.BytesIO()
+    picture.save(jpeg, format='JPEG', quality=85)
+    boxes = [
+      {'x': a['bbox'][0] * scale, 'y': a['bbox'][1] * scale, 'w': a['bbox'][2] * scale, 'h': a['bbox'][3] * scale,
+       'label': categories[a['category_id']], 'small': a['bbox'][2] * a['bbox'][3] < SMALL}
+      for a in labels['annotations'] if a['image_id'] == image['id']
+    ]
+    photos.append({'id': name.removesuffix('.jpg').replace('/', '-'), 'name': name, 'jpeg': jpeg.getvalue(),
+                   'width': picture.width, 'height': picture.height, 'boxes': boxes})
+  return photos
+
+
+def recall(val_map: float, val_small: float) -> tuple[float, float]:
+  """The share of labels found, large and small, at the epoch's mAP"""
+  return min(0.96, 0.12 + 1.95 * val_map), min(0.9, 0.04 + 3.9 * val_small)
+
+
+def predictions(photo: dict, index: int, val_map: float, val_small: float) -> list[dict]:
+  """
+  What the model finds on a photo at an epoch. Each label has its own luck for the whole training (seeded by the
+  training and the label), so a box found stays found, and drifts into place as the mAP rises; the false detections
+  of early epochs fade.
+  """
+  found, found_small = recall(val_map, val_small)
+  quality = min(1.0, val_map / 0.45)
+  spread = 0.22 * (1 - quality) + 0.035
+  boxes = []
+  for k, label in enumerate(photo['boxes']):
+    luck = random.Random(f"{SEED}:{index}:{photo['id']}:{k}")
+    u, dx, dy, dw, dh, noise, confusion = luck.random(), *(luck.gauss(0, 1) for _ in range(5)), luck.random()
+    if u >= (found_small if label['small'] else found):
+      continue
+    w, h = label['w'] * math.exp(dw * spread * 0.8), label['h'] * math.exp(dh * spread * 0.8)
+    x = label['x'] + label['w'] / 2 + dx * spread * label['w'] - w / 2
+    y = label['y'] + label['h'] / 2 + dy * spread * label['h'] - h / 2
+    name = label['label']
+    if confusion < 0.3 * (1 - quality) ** 2:
+      name = CLASSES[(CLASSES.index(name) + 1 + int(confusion * 1000)) % len(CLASSES)] if name in CLASSES else name
+    score = 0.3 + 0.62 * quality * (1 - 0.5 * u) + 0.05 * noise
+    boxes.append({'x': x, 'y': y, 'w': w, 'h': h, 'label': name, 'score': round(min(0.99, max(0.3, score)), 2), 'group': 'predictions'})
+  for j in range(6):
+    luck = random.Random(f"{SEED}:{index}:{photo['id']}:false:{j}")
+    v, cx, cy, size, c = luck.random(), luck.random(), luck.random(), luck.uniform(0.04, 0.2), luck.choice(CLASSES)
+    if v < 0.65 * (1 - quality) + 0.03:
+      w, h = size * photo['width'], size * photo['width'] * luck.uniform(0.6, 1.8)
+      boxes.append({'x': cx * (photo['width'] - w), 'y': cy * (photo['height'] - h), 'w': w, 'h': h, 'label': c,
+                    'score': round(0.3 + 0.3 * v, 2), 'group': 'predictions'})
+  return boxes
+
+
+def logged_media(qb, photos: list[dict], index: int, val_map: float, val_small: float, rng: random.Random) -> dict:
+  """What a validation logs besides its numbers: predictions on the photos, the scores' distribution, AP per class"""
+  samples = [
+    qb.Image(photo['jpeg'], caption=photo['name'], id=photo['id'], boxes=[
+      *({k: v for k, v in label.items() if k != 'small'} | {'group': 'ground_truth'} for label in photo['boxes']),
+      *predictions(photo, index, val_map, val_small),
+    ])
+    for photo in photos
+  ]
+  quality = min(1.0, val_map / 0.45)
+  found, _ = recall(val_map, val_small)
+  # the detector keeps boxes scored 0.3 and more: the same bins at every step, for the heatmap over steps
+  scores = [rng.gauss(0.42 + 0.48 * quality, 0.11) for _ in range(int(900 * found))]
+  scores += [rng.gauss(0.36, 0.06) for _ in range(int(500 * (1 - quality)) + 60)]
+  scores += [rng.uniform(0.3, 0.95) for _ in range(120)]   # and a tail in between
+  edges = [round(0.3 + 0.02 * i, 2) for i in range(36)]
+  counts = [0] * (len(edges) - 1)
+  for score in scores:
+    if 0.3 <= score < 1:
+      counts[min(int((score - 0.3) / 0.02), len(counts) - 1)] += 1
+  # per class: harder classes lower, the same for the whole training
+  hardness = random.Random(f"{SEED}:{index}:classes")
+  rows = []
+  for c in CLASSES:
+    factor, small_factor = hardness.uniform(0.7, 1.25), hardness.uniform(0.5, 1.3)
+    rows.append([c, round(min(0.95, val_map * factor), 3), round(min(0.9, val_small * small_factor), 3), int(hardness.uniform(80, 900))])
+  return {
+    'val/samples': samples,
+    'val/scores': qb.Histogram(np_histogram=(counts, edges)),
+    'val/per_class': qb.Table(columns=['class', 'AP', 'AP small', 'labels'], data=rows),
+  }
 
 
 def lr_at(t: Training, epoch_float: float) -> float:
@@ -334,6 +461,7 @@ def create_as(args):
   clock = SimulatedClock()
   real_time = time.time
   folder = workspace(args.storage or stack.results_root())
+  photos = sample_photos() if any(t.samples and t.user == args.user for t in trainings()) else []
   os.environ.update({'QABOARD_URL': args.server, 'QA_USER': args.user, 'QA_BATCH_RUNNER': 'local', 'QA_NO_CHECK_FOR_UPDATES': '1', 'TZ': 'UTC'})
   for name in ('CI', 'GITHUB_SHA', 'GITHUB_REF', 'GIT_COMMIT', 'QA_LABEL', 'QA_PROJECT'):
     os.environ.pop(name, None)
@@ -364,6 +492,9 @@ def create_as(args):
             for step, values in simulate(t, rng):
               clock.advance(10 * step_time + (25 if 'val/mAP' in values else 0))   # 10 steps, then the validation
               run.log(values, step=step)
+              epoch = step // t.steps_per_epoch
+              if t.samples and 'val/mAP' in values and (epoch % SAMPLES_EVERY == 1 or epoch == t.epochs):
+                run.log(logged_media(qb, photos, index, values['val/mAP'], values['val/mAP_small'], random.Random(f"{SEED}:{index}:{step}")), step=step)
               if math.isnan(values['train/loss']):
                 raise FloatingPointError(f"train/loss is NaN at step {step} (epoch {step // t.steps_per_epoch}): lower the learning rate or warm up longer")
               if 'val/mAP' in values and (best is None or values['val/mAP'] > best['val/mAP']):

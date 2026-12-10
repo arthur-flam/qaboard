@@ -159,3 +159,55 @@ shot('runs/hover-curves', {
   },
   padding: 0,
 });
+
+const media = (page: Page) => panel(page).getByRole('region', { name: 'Logged media' });
+
+// Opens the run compared with another, scrolled to what they logged
+async function openMedia(ui: Ui) {
+  await openCompared(ui, 'efficientnet-lite0', 'mobilenet-v3');
+  await media(ui.page).scrollIntoViewIfNeeded();
+  await ui.cursor.moveTo({ x: 1430, y: 10 });
+  await ui.settle();
+}
+
+// What the run logged at its validations, next to the run it's compared with: the predictions on the validation
+// photos, with their labels dashed
+shot('runs/logged-media', {
+  project: DE,
+  url: d => runsUrl(d, 'detector/backbone'),
+  alt: 'Logged media of the efficientnet-lite0 run, compared with mobilenet-v3: the timeline of the steps where each '
+    + 'logged, over the loss, then val/samples at the last validation, each photo\'s predictions above the other run\'s.',
+  caption: 'What a training logged at each validation, next to the run it\'s compared with: here its predictions on '
+    + 'three photos, the labels dashed.',
+  viewport: { width: 1440, height: 1300 },
+  actions: openMedia,
+  // the timeline, down to the samples
+  target: async page => {
+    const top = (await media(page).boundingBox())!;
+    const next = (await media(page).getByText('val/per_class', { exact: true }).boundingBox())!;
+    return { x: top.x, y: top.y, width: top.width, height: next.y - 12 - top.y };
+  },
+});
+
+// One photo at every validation of the training, this run's above the other's: the boxes found, then in place
+shot('runs/media-evolution', {
+  project: DE,
+  url: d => runsUrl(d, 'detector/backbone'),
+  alt: 'The filmstrip of one validation photo, a street with a truck: its predictions at each validation of the '
+    + 'efficientnet-lite0 training, from the first, above mobilenet-v3\'s. First few boxes, some on nothing; then '
+    + 'more boxes, closer to the dashed labels.',
+  caption: 'Follow one sample over the training: at each validation, the boxes it found, above the other run\'s.',
+  viewport: { width: 1440, height: 1300 },
+  actions: async ui => {
+    await openMedia(ui);
+    await ui.click(media(ui.page).getByRole('button', { name: 'Evolution of outdoor/14.jpg' }));
+    const strip = ui.page.getByTestId('evolution-strip');
+    await strip.waitFor();
+    // from the first validation: the strip opens on the step shown, the last
+    await strip.evaluate(e => e.querySelectorAll('div').forEach(d => { if (d.scrollWidth > d.clientWidth) d.scrollLeft = 0; }));
+    await strip.scrollIntoViewIfNeeded();
+    await ui.cursor.moveTo({ x: 1430, y: 10 });
+    await ui.settle();
+  },
+  target: page => page.getByTestId('evolution-strip'),
+});

@@ -65,8 +65,9 @@ compared with it.
 
 ### Train the next one, and pick it on the Runs page {/* #trainings */}
 Experimental. The next model starts with trainings. The training script logs each one with `qaboard.start_run()`:
-its loss and validation mAP at each step, its parameters, its checkpoints. The project's **Runs** page lists them by
-experiment, whoever ran them and whatever their commit, with their curves on the same plots.
+its loss and validation mAP at each step, its predictions on a few validation photos, its parameters, its
+checkpoints. The project's **Runs** page lists them by experiment, whoever ran them and whatever their commit, with
+their curves on the same plots.
 
 <Shot id="runs/experiments" />
 
@@ -79,6 +80,11 @@ Two backbones at that learning rate, one open against the other: the metrics' ch
 checkpoint to evaluate next, on the test set, as above ([evaluate a model](/docs/deep-learning#evaluate-a-model)).
 
 <Shot id="runs/compare" />
+
+The curves say how much better; the photos say where. Follow one photo over the training, the boxes each model found
+at each validation, its labels dashed:
+
+<Shot id="runs/media-evolution" />
 
 ## How it's set up {/* #the-configuration */}
 `:image` in a path gives a slider over the slice's images, synced across runs. The plots set their traces' colors, so
