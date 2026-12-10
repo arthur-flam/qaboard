@@ -125,6 +125,9 @@ def test_who_can_export_there(setup, agent, admin, make_client):
   refused = alice.post('/api/v1/exports/agent?project=proj', json=to_agent(new, ref, agent={"name": "nope", "root": "results"}))
   assert refused.status_code == 400 and refused.get_json()["reason"] == "no_export_agent"
   assert alice.post('/api/v1/exports/agent?project=proj', json=body(new, ref)).status_code == 400
+  # it runs no batches: people are told that no agent would run theirs
+  from backend import agents as agents_lib
+  assert agents_lib.refusal('proj') is not None
   assert alice.post('/api/v1/exports/elsewhere?project=proj', json=body(new, ref)).status_code == 404
   # an agent that doesn't run takes nothing new
   from backend import agents, clock

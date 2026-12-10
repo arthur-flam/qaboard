@@ -173,9 +173,14 @@ def wanted(project_id: str, run_on=None) -> bool:
   return asked(run_on)
 
 
+def runs_batches(token) -> bool:
+  """Whether the agent runs batches: those started with --export-to and without --repos only write exports"""
+  return ((token.data or {}).get('agent') or {}).get('batches') is not False
+
+
 def refusal(project_id: str, run_on=None) -> Optional[str]:
   """Why no agent would run a batch of the project now, for people. None if one is online (the one asked for, if any)."""
-  agents = serving(project_id)
+  agents = [a for a in serving(project_id) if a.get('batches') is not False]
   name = named(run_on)
   if name is not None:
     agent = next((a for a in agents if a['name'] == name), None)
@@ -387,7 +392,7 @@ def expire_stale(now: Optional[datetime.datetime] = None) -> int:
   for request in BatchRequest.query.filter(BatchRequest.status == WAITING, BatchRequest.created_at < now - EXPIRE_AFTER).all():
     if request.project_id not in online:
       # (an agent that is busy is online: its queue isn't a reason to expire)
-      online[request.project_id] = {t.name for t in agent_tokens(request.project_id) if is_online(t, now)}
+      online[request.project_id] = {t.name for t in agent_tokens(request.project_id) if is_online(t, now) and runs_batches(t)}
     asked_of = (request.request or {}).get('agent')
     if not (asked_of in online[request.project_id] if asked_of else online[request.project_id]):
       minutes = int(EXPIRE_AFTER.total_seconds() // 60)
@@ -526,7 +531,7 @@ def decline(request, token, message: str):
   tokens_lib.revoke_batch_tokens([request.id], reason="its agent gave the request back")
   asked_of = request.request.get('agent')
   now = utcnow()
-  others = [t for t in agent_tokens(request.project_id) if t.name not in declined and is_online(t, now) and asked_of in (None, t.name)]
+  others = [t for t in agent_tokens(request.project_id) if t.name not in declined and is_online(t, now) and runs_batches(t) and asked_of in (None, t.name)]
   if not others:
     names = ", ".join(declined)
     end(request, FAILED, message if len(declined) == 1 else f"None of the project's agents runs it ({names}). The last one said: {message}")
