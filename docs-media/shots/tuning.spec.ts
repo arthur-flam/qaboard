@@ -248,7 +248,7 @@ clip('tuning/launch-to-analysis', {
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'summary' }),
   alt: 'The Run tests / tuning form with a grid of score_threshold by nms_iou on quant-search, 8 runs: Start 8 runs launches it. '
     + 'Then its batch, int8-nms, is picked, and its Tuning analysis says which of the 4 parameter sets is best.',
-  caption: 'Start a sweep from the browser, then compare its runs in the Analysis view.',
+  caption: 'Start a sweep from the browser, then compare its runs in the Tuning analysis view.',
   dedupeTolerance: 0.01,
   actions: async ui => {
     test.setTimeout(1_200_000);
@@ -279,8 +279,9 @@ clip('tuning/launch-to-analysis', {
       .getByRole('button', { name: /^Batch:/ });
     await ui.click(picker);
     await ui.click(page.locator('.bp6-popover .bp6-menu-item', { hasText: EXPERIMENT }).first());
-    await ui.caption('Its Analysis compares the runs');
-    await ui.click(page.getByText(/^(Tuning )?Analysis$/).first());
+    await ui.caption('Its Tuning analysis compares the runs');
+    // the sidebar's item (webapp/src/views.js)
+    await ui.click(page.getByText(/^Tuning analysis$/i).first());
     // from its title: the page kept the form's scroll
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.getByTestId('tuning-report').waitFor({ timeout: 60_000 });
@@ -293,7 +294,8 @@ clip('tuning/launch-to-analysis', {
 // small-objects), the objective is -(AP small + mAP) + 0.005 per MB (examples/detection-eval/qa/tune-int8.yaml)
 // The report of an automated tuning (webapp/src/components/tuning/OptimizationReport.jsx)
 const report = (page: Page) => page.getByTestId('optimization-report');
-const reportPlot = (page: Page, heading: string) => report(page).locator('section', { has: page.locator('h3', { hasText: heading }) })
+// Its headings' levels follow the page's structure (webapp/src/components/headings.jsx): found by their role
+const reportPlot = (page: Page, heading: string) => report(page).locator('section', { has: page.getByRole('heading', { name: heading }) })
   .locator('.js-plotly-plot').first();
 
 shot('tuning/analysis', {
@@ -313,7 +315,7 @@ shot('tuning/analysis', {
   },
   // from the status down to the convergence plot
   target: page => [
-    report(page).locator('h2').first(),
+    report(page).getByRole('heading').first(),
     reportPlot(page, 'Convergence'),
   ],
   padding: 8,
@@ -375,7 +377,7 @@ shot('tuning/frontier', {
     await hoverPointWith(ui, plot, ['max_batch: 16', 'max_delay_us: 250']);
     await ui.settle();
   },
-  target: page => [tradeoffs(page).locator('h3').first(), tradeoffs(page).locator('.js-plotly-plot').first()],
+  target: page => [tradeoffs(page).getByRole('heading').first(), tradeoffs(page).locator('.js-plotly-plot').first()],
 });
 
 // Which knob makes the halos? The camera ISP's bilateral-denoise commit raised both the denoise strength (1.6) and the

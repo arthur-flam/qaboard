@@ -198,7 +198,7 @@ shots:
   - id: commits/branch-evolution
     kind: still
     project: serving-latency
-    shows: 'The Trends card above main''s commit list, opened (a preference set in the API''s answer only): the gateway''s metrics have no groups, so it shows the chart, the median p99 of each commit''s CI batch, and of the nightly batches, over six weeks; the int8 commit''s point hovered, with its commit (New) and the one before (Reference) below.'
+    shows: 'The Trends card above main''s commit list, opened (a preference set in the API''s answer only): the gateway''s metrics have no groups, so it shows the chart, the median p99 of each commit''s CI batch, and of the nightly batches, over six weeks; the int8 commit''s point hovered, with its commit and the one before ("compared with") below.'
     pages: [user-guide/finding-results, user-guide/trends]
     phase: 2
     status: captured
@@ -263,7 +263,7 @@ shots:
   - id: commit/summary
     kind: still
     project: detection-eval
-    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2, with Model size added to the metrics: model size -72% in green; AP small -21% and recall of small objects -4% in red while the median mAP barely moves (-5%); pass-rate bars, box plots.'
+    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2, with Model size added to the metrics: model size -72% in green; AP small -21% and recall of small objects -4% in red while the median mAP barely moves (-5%); a row per metric, how many runs miss its target, box plots.'
     pages: [computing-quantitative-metrics, user-guide/metrics]
     needs: int8-minmax vs kd-1-2
     phase: 2
@@ -278,7 +278,7 @@ shots:
   - id: commit/metrics-diff
     kind: still
     project: detection-eval
-    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -35% and AP small -34% orange on indoor, AP small -7% on small-objects and -15% outdoor; warehouse gets better.'
+    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -35% and AP small -34% red on indoor, AP small -5% on small-objects and -15% outdoor; warehouse gets better.'
     pages: [get-started/tutorial, user-guide/metrics, use-cases/detection-eval, use-cases/overview]
     needs: int8-minmax
     phase: 2
@@ -326,7 +326,7 @@ shots:
   - id: commit/reference-rows
     kind: still
     project: image-quality
-    shows: 'The commit page''s header for merge-bilateral with two references (from the URL: reference and compare): a row for the new results, then the isp-4.1 milestone, compared with (radio button checked), with its star and notes, then main''s head at T0 (chroma-low-light), "Latest on main" with its message, author and runs; each row with its short commit id, batch and filter.'
+    shows: 'The commit page''s header for merge-bilateral with two references (from the URL: reference and compare): a row for the new results, then the isp-4.1 milestone, the anchor (highlighted, its ⚓ filled), with its star and notes, then main''s head at T0 (chroma-low-light), shown too (its box checked), "Latest on main" with its message, author and runs; each row with its short commit id, batch and filter.'
     pages: [user-guide/comparing-results]
     features: [reference-rows]
     needs: merge-bilateral vs isp-4-1 and chroma-low-light
@@ -385,7 +385,7 @@ shots:
   - id: commit/config-tag-diff
     kind: still
     project: detection-eval
-    shows: 'The same page, the Config tag of the int8 run at 416 px hovered: its popover alone, "Settings compared to the reference run: 2 changed, 1 added, 1 removed", the diff (− fp32 in red, + int8 in green, ~ size-320 → 416 and ~ model "kd-1.2-fp32-320" → "kd-1.3-int8-416" in orange), the legend, Copy the changes and Copy the reference''s qa options.'
+    shows: 'The same page, the Config tag of the int8 run at 416 px clicked: its popover alone, "Settings compared to the reference run: 2 changed, 1 added, 1 removed", the diff (− fp32 in red, + int8 in green, ~ size-320 → 416 and ~ model "kd-1.2-fp32-320" → "kd-1.3-int8-416" in orange), the legend, Copy the changes and Copy the reference''s qa options.'
     pages: [user-guide/comparing-results]
     features: [config-diff]
     needs: kd-1-3 (release batch) vs kd-1-2
@@ -1402,7 +1402,7 @@ shots:
   - id: admin/oidc-provider
     kind: still
     project: null
-    shows: The Add an OIDC provider dialog filled in for the demo world's Keycloak (Kitefin SSO, https://sso.kitefin.example/realms/kitefin), not saved. The client secret stored encrypted (or read from an environment variable) and how existing accounts are matched.
+    shows: The Add a sign-in provider dialog, OpenID Connect chosen, filled in for the demo world's Keycloak (Kitefin SSO, https://sso.kitefin.example/realms/kitefin), not saved. The client secret stored encrypted (or read from an environment variable) and how existing accounts are matched.
     pages: [backend-admin/sign-in]
     phase: 3
     status: planned
