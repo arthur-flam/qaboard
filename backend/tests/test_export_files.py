@@ -906,3 +906,230 @@ def test_exports_dont_go_in_the_folders_of_uploaded_runs(export_api, tmp_path, m
   with pytest.raises(export_api.ExportError):
     export_api.check_folder(tmp_path / 'share' / 'link')
   assert export_api.check_folder(tmp_path / 'share' / 'new') == (True, True)
+
+
+# --- Zips: the same plan, written in an archive the browser downloads ---
+
+@pytest.fixture
+def zips(export_api, tmp_path, dummy_app, monkeypatch):
+  """
+  POST /api/v1/exports(/preview) with `destination`, and GET /api/v1/exports/zip/<link>, called like the web app does,
+  as alice. `runs`: the runs Output.query finds. The server sends the files under `tmp_path/runs` (check_sendable)
+  """
+  import io
+  import zipfile
+  from flask import g
+  state = SimpleNamespace(runs=[], user='alice', zip=None, response=None)
+  monkeypatch.setattr(export_api, 'Output', MagicMock())
+  export_api.Output.query.options.return_value.filter.return_value.all.side_effect = lambda: state.runs
+  # alice may act on the project: access rules are tested in test_security.py
+  monkeypatch.setattr(export_api, 'require_project_access', lambda *args, **kwargs: None)
+  monkeypatch.setattr(export_api, 'zip_links_dir', lambda: tmp_path / 'links')
+  storage = tmp_path / 'runs'
+  def check_sendable(path):
+    if not Path(os.path.realpath(path)).is_relative_to(storage):
+      raise export_api.RefusedFile(f"QA-Board doesn't send files outside its storage: {path}")
+  monkeypatch.setattr(export_api, 'check_sendable', check_sendable)
+
+  def call(path, handler, *args, method='GET', json=None):
+    with dummy_app.test_request_context(path, method=method, json=json):
+      g.user = {"user_name": state.user}
+      g.actor = SimpleNamespace(user=None, token=None)
+      response = handler(*args)
+      response, status = response if isinstance(response, tuple) else (response, response.status_code)
+      if response.mimetype == 'application/zip':
+        # sent while it's written: read in the request, like uWSGI does
+        state.response = response
+        state.zip = zipfile.ZipFile(io.BytesIO(b''.join(response.response)))
+        return status, state.zip
+      return status, response.get_json()
+
+  def post(body, preview=False):
+    return call('/api/v1/exports/preview' if preview else '/api/v1/exports', export_api.export_runs, method='POST', json=body)
+
+  def download(url):
+    return call(url, export_api.download_export_zip, url.rsplit('/', 1)[-1])
+
+  state.post, state.download, state.storage = post, download, storage
+  return state
+
+
+def zip_body(**changes):
+  return {
+    "project": "proj", "destination": "zip", "files": "*", "template": "{input}__{file}__{side}", "folder": {"name": "night scenes", "id": "0123abcd"},
+    "sides": {"new": {"project": "proj", "commit": "a" * 40, "batch": "default"}},
+    "runs": [{"id": 1, "side": "new", "fields": {"side": "new"}, "regions": [{"name": "roi", "x": 10, "y": 5, "w": 20, "h": 10}]},
+             {"id": 2, "side": "new", "fields": {"side": "new"}}],
+    **changes,
+  }
+
+
+def test_zips_have_the_files_the_crops_and_the_report_of_folders(export_api, zips):
+  """The same names, crops and report as an export to a folder, in a zip: copies, folders with their files"""
+  import csv
+  import json
+  from PIL import Image
+  a = with_images(stored_run(zips.storage, 1, 'scenes/a.raw', files=('log.txt', 'frames/1.bin', 'frames/2/x.bin')), 'out.png')
+  b = with_images(stored_run(zips.storage, 2, 'scenes/b.raw', files=()), 'out.png')
+  zips.runs = [a, b]
+  status, preview = zips.post(zip_body(), preview=True)
+  assert status == 200, preview
+  names = [f['to'] for f in preview['files']]
+  assert names == ['scenes_a__frames__new/1.bin', 'scenes_a__frames__new/2/x.bin', 'scenes_a__log__new.txt', 'scenes_a__out__new.png',
+                   'scenes_a__out__new__roi.png', 'scenes_b__out__new.png']
+  # what it weighs: whole files, not crops; the cap; no folder
+  whole = sum(os.path.getsize(p) for p in [a.output_dir / 'log.txt', a.output_dir / 'frames/1.bin', a.output_dir / 'frames/2/x.bin', a.output_dir / 'out.png', b.output_dir / 'out.png'])
+  assert (preview['destination'], preview['type'], preview['zip_bytes'], preview['zip_max'], preview['folder']) == ('zip', 'copy', whole, 2048 * 1024 * 1024, None)
+  assert preview['filename'] == 'proj-aaaaaaaa-night-scenes.zip' and 'zip_error' not in preview and 'download_url' not in preview
+  assert not (zips.storage.parent / 'links').exists()
+
+  status, answer = zips.post(zip_body())
+  assert status == 200, answer
+  assert answer['download_url'].startswith('/api/v1/exports/zip/') and answer['expires_in'] == 600 and [f['to'] for f in answer['files']] == names
+  status, archive = zips.download(answer['download_url'])
+  assert status == 200
+  headers = zips.response.headers
+  assert (headers['Content-Disposition'], headers['X-Accel-Buffering'], headers['Cache-Control']) == ('attachment; filename="proj-aaaaaaaa-night-scenes.zip"', 'no', 'no-store')
+  assert archive.testzip() is None
+  assert archive.namelist() == [*names, '0.qa.html', '0.qa.url', '0.export.csv', '0.export.json']
+  assert archive.read('scenes_a__frames__new/2/x.bin') == b'frames/2/x.bin' and archive.read('scenes_b__out__new.png') == (b.output_dir / 'out.png').read_bytes()
+  with Image.open(archive.open('scenes_a__out__new__roi.png')) as image:
+    assert image.size == (20, 10) and image.getpixel((0, 0)) == (10, 5, 7)
+  # media as they are, text compressed
+  import zipfile
+  assert archive.getinfo('scenes_a__out__new.png').compress_type == zipfile.ZIP_STORED and archive.getinfo('0.export.csv').compress_type == zipfile.ZIP_DEFLATED
+  rows = {r['name']: r for r in csv.DictReader(io_text(archive.read('0.export.csv')))}
+  assert sorted(rows) == sorted(names)
+  assert (rows['scenes_a__out__new.png']['exported_as'], rows['scenes_a__out__new__roi.png']['exported_as'], rows['scenes_a__out__new__roi.png']['crop']) == ('copy', 'crop', '10,5,20,10')
+  details = json.loads(archive.read('0.export.json'))
+  assert (details['destination'], details['type'], details['nb_exported'], details['nb_failed'], details['errors']) == ('zip', 'copy', 6, 0, [])
+  assert f"commit/{'a' * 40}" in archive.read('0.qa.url').decode()
+
+
+def io_text(data):
+  import io
+  return io.StringIO(data.decode())
+
+
+def test_zips_of_bucket_files(export_api, zips, bucket):
+  """Files runs keep in their project's bucket: read by the server from a URL it signs, streamed in the zip"""
+  run = in_bucket(stored_run(zips.storage, 1, 'scenes/a.raw', files=('log.txt',)), bucket, {'big.bin': b'\x01' * 3000, 'gone.bin': b'x'})
+  zips.runs = [run]
+  body = zip_body(runs=[{"id": 1, "side": "new", "fields": {"side": "new"}}], template='{file}')
+  status, answer = zips.post(body)
+  assert status == 200, answer
+  assert answer['zip_bytes'] == 3000 + 1 + len('log.txt') and answer['nb_downloads'] == 2
+  # its policy changed after the export was checked
+  bucket.status['qaboard/proj/-/aa/1/gone.bin'] = 403
+  status, archive = zips.download(answer['download_url'])
+  assert status == 200 and archive.testzip() is None
+  assert archive.read('big.bin') == b'\x01' * 3000 and 'gone.bin' not in archive.namelist()
+  import csv
+  import json
+  rows = {r['name']: (r['exported_as'], r['storage']) for r in csv.DictReader(io_text(archive.read('0.export.csv')))}
+  assert rows == {'big.bin': ('copy', 'bucket'), 'log.txt': ('copy', 'server')}
+  [problem] = json.loads(archive.read('0.export.json'))['problems']
+  assert (problem['step'], problem['actor'], problem['code'], problem['count']) == ('download', 'server', 'AccessDenied', 1)
+  errors = archive.read('0.export-errors.txt').decode()
+  assert errors.startswith('2 of the 3 files are in this zip.') and 'refused to give the files' in errors and '127.0.0.1' not in errors
+
+
+def test_zips_are_refused_above_the_cap_before_anything_is_sent(export_api, zips, monkeypatch):
+  run = stored_run(zips.storage, 1, 'scenes/a.raw', files=())
+  (run.output_dir).mkdir(parents=True)
+  (run.output_dir / 'big.bin').write_bytes(b'x' * 3 * 1024 * 1024)
+  zips.runs = [run]
+  body = zip_body(runs=[{"id": 1, "side": "new", "fields": {"side": "new"}}])
+  monkeypatch.setenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB', '2')
+  status, preview = zips.post(body, preview=True)
+  assert status == 200 and (preview['zip_bytes'], preview['zip_max']) == (3 * 1024 * 1024, 2 * 1024 * 1024)
+  assert preview['zip_error'].startswith("This zip would have 3 MB (1 files): QA-Board sends at most 2 MB per download (QABOARD_EXPORT_DOWNLOAD_MAX_MB")
+  status, error = zips.post(body)
+  assert status == 413 and 'Export fewer runs or files' in error['error'] and not (zips.storage.parent / 'links').exists()
+  # the files grew past the cap after the link was made: checked again, refused before the first byte
+  monkeypatch.setenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB', '4')
+  status, answer = zips.post(body)
+  assert status == 200
+  monkeypatch.setenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB', '2')
+  status, error = zips.download(answer['download_url'])
+  assert status == 413 and 'QABOARD_EXPORT_DOWNLOAD_MAX_MB' in error['error']
+
+
+def test_zip_links_are_for_who_asked_and_expire(export_api, zips, monkeypatch):
+  zips.runs = [with_images(stored_run(zips.storage, 1, 'scenes/a.raw', files=()), 'out.png')]
+  body = zip_body(runs=[{"id": 1, "side": "new", "fields": {"side": "new"}}])
+  status, answer = zips.post(body)
+  assert status == 200
+  zips.user = 'bob'
+  status, error = zips.download(answer['download_url'])
+  assert status == 404 and "doesn't work anymore" in error['error']
+  zips.user = 'alice'
+  for link in ('../../etc/passwd', 'x' * 32 + '.json'):
+    assert zips.download(f'/api/v1/exports/zip/{link}')[0] == 404
+  monkeypatch.setattr(export_api, 'ZIP_LINK_SECONDS', -1)
+  assert zips.download(answer['download_url'])[0] == 404
+  # access is checked again when it's downloaded
+  monkeypatch.setattr(export_api, 'ZIP_LINK_SECONDS', 600)
+  from flask import jsonify
+  monkeypatch.setattr(export_api, 'require_project_access', lambda *args, **kwargs: (jsonify({"error": "no"}), 403))
+  assert zips.download(answer['download_url'])[0] == 403
+
+
+def test_zips_send_only_what_people_could_open_and_stop_in_time(export_api, zips, monkeypatch):
+  """Not a run's link to the server's files; past the deadline, the zip ends with the report of what's missing"""
+  import json
+  run = with_images(stored_run(zips.storage, 1, 'scenes/a.raw', files=('log.txt',)), 'out.png')
+  secret = zips.storage.parent / 'secret.txt'
+  secret.write_text('the server only')
+  (run.output_dir / 'secret.txt').symlink_to(secret)
+  zips.runs = [run]
+  body = zip_body(runs=[{"id": 1, "side": "new", "fields": {"side": "new"}}], template='{file}')
+  status, answer = zips.post(body)
+  assert status == 200
+  status, archive = zips.download(answer['download_url'])
+  assert 'secret.txt' not in archive.namelist() and {'log.txt', 'out.png'} <= set(archive.namelist())
+  [problem] = json.loads(archive.read('0.export.json'))['problems']
+  assert (problem['step'], problem['actor'], problem['code']) == ('copy', 'server', 'RefusedFile') and "doesn't send" in problem['message']
+  monkeypatch.setattr(export_api, 'ZIP_DEADLINE', -1)
+  status, archive = zips.download(answer['download_url'])
+  assert archive.testzip() is None and archive.namelist() == ['0.qa.html', '0.qa.url', '0.export.csv', '0.export.json', '0.export-errors.txt']
+  assert 'took too long' in archive.read('0.export-errors.txt').decode()
+
+
+def test_folders_are_refused_where_people_dont_open_the_servers_folders(export_api, zips, monkeypatch):
+  zips.runs = [with_images(stored_run(zips.storage, 1, 'scenes/a.raw', files=()), 'out.png'), with_images(stored_run(zips.storage, 2, 'scenes/b.raw', files=()), 'out.png')]
+  monkeypatch.setattr(export_api, 'check_folder', lambda export_dir: (True, True))
+  monkeypatch.setattr(export_api, 'shared_paths', lambda: False)
+  for body in (zip_body(destination='folder'), {k: v for k, v in zip_body().items() if k != 'destination'}):
+    for preview in (True, False):
+      status, error = zips.post(body, preview=preview)
+      assert (status, error['reason']) == (400, 'no_shared_paths') and 'zip' in error['error']
+  assert zips.post(zip_body(), preview=True)[0] == 200
+  assert zips.post(zip_body(destination='usb'), preview=True)[0] == 400
+  monkeypatch.setattr(export_api, 'shared_paths', lambda: True)
+  status, preview = zips.post(zip_body(destination='folder', folder={"path": str(zips.storage.parent / 'export'), "id": "0123abcd"}), preview=True)
+  assert status == 200 and 'zip_bytes' not in preview and preview['folder'] == str(zips.storage.parent / 'export')
+
+
+def test_zips_are_sent_while_they_are_written():
+  """backend/zip_stream.py: bytes come out chunk after chunk, and an entry that fails midway leaves a valid archive"""
+  import io
+  import zipfile
+  from backend.zip_stream import ZipStream
+  archive = ZipStream()
+  sent = []
+  sent += list(archive.write_chunks('big.bin', (b'x' * 1024 * 1024 for _ in range(3)), size=3 * 1024 * 1024))
+  assert len(sent) >= 3 and sum(map(len, sent)) > 3 * 1024 * 1024
+  def failing():
+    yield b'partial'
+    raise OSError('the disk went away')
+  with pytest.raises(OSError):
+    for chunk in archive.write_chunks('failed.bin', failing(), size=100):
+      sent.append(chunk)
+  # unknown size: ZIP64
+  sent += list(archive.write_chunks('unknown.txt', [b'a,b\n' * 100]))
+  sent.append(archive.close())
+  read = zipfile.ZipFile(io.BytesIO(b''.join(sent)))
+  assert read.testzip() is None and read.namelist() == ['big.bin', 'failed.bin', 'unknown.txt'] == archive.names
+  assert read.read('failed.bin') == b'partial' and read.read('unknown.txt') == b'a,b\n' * 100
+  assert archive.bytes == sum(map(len, sent))

@@ -685,6 +685,9 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   A background export would lift it (`bring-your-own-bucket.md` §5 item 6). Runs with over 100,000 objects under the
   pattern's prefix: the rest isn't considered (a note says so). moto doesn't check signatures: the tests don't show
   that the URL given to the user's process reads only its file.
+- **Zip exports are sent in the web request too** (`send_zip` in `api/export_files.py`): files left after 240 s are
+  `TooSlow` in `0.export-errors.txt`; a file that fails midway (a bucket that stops answering) leaves a truncated
+  entry in the zip, listed in the report. Zips aren't Export records: Storage usage and the folder ids don't list them.
 - **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
   (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
