@@ -576,4 +576,36 @@ describe('ExportPlugin', () => {
     expect(result).toHaveTextContent("It'll be in Storage usage → Exports");
     await waitFor(() => expect(result).toHaveTextContent('The export failedThe disk is full.'), { timeout: 8000 });
   }, 15_000);
+
+  // the project's bucket for exports (api/export_bucket.py): the server writes the files there, people get them with their tools
+  it("exports to the project's bucket when its owners connected one for exports", async () => {
+    const url = 's3://team/qaboard/exports/alice/2027-04-01-night-abcd1234/';
+    const asked = { id: 9, public_id: 'abcdefghijklmnop', destination: 'bucket', state: 'queued', path: url, progress: { files: 4, done: 0, failed: 0 } };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(request_url => {
+      if (request_url.startsWith('/api/v1/project/storage/destination')) return json({ bucket: null, artifacts: null, exports: { url: 's3://team/qaboard/' } });
+      if (request_url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
+      if (request_url.startsWith('/api/v1/exports/bucket/preview'))
+        return json(zip_plan({ destination: 'bucket', filename: undefined, delivery: 'bucket', bucket_folder: 's3://team/qaboard/exports/alice/', link: { email: 'alice@example.com' } }));
+      if (request_url.startsWith('/api/v1/exports/bucket')) return json({ ...asked, preview: {} }, 201);
+      if (request_url.startsWith('/api/v1/exports/abcdefghijklmnop'))
+        return json({ ...asked, state: 'done', files: 10, bytes: 12 * 1024 ** 2, bucket_url: url, sync_command: `aws s3 sync ${url} 2027-04-01-night-abcd1234`, console_url: 'https://s3.console.aws.amazon.com/s3/buckets/team' });
+      return json({});
+    });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    // a zip, or the bucket
+    fireEvent.click(await screen.findByRole('radio', { name: "The project's bucket" }));
+    expect(screen.getByRole('radio', { name: 'A zip to download' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'A new folder' })).not.toBeInTheDocument();
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    await waitFor(() => expect(preview).toHaveTextContent('4 files from 4 runs into a new folder of s3://team/qaboard/exports/alice/'));
+    expect(preview).toHaveTextContent('QA-Board writes them in the background, then emails you');
+    fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files to the bucket' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    const [, init] = fetch.mock.calls.find(([request_url]) => request_url === '/api/v1/exports/bucket?project=p' || request_url.startsWith('/api/v1/exports/bucket?'));
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).not.toHaveProperty('type');
+    await waitFor(() => expect(result).toHaveTextContent("In the project's bucket: 10 files (12 MB)"), { timeout: 8000 });
+    expect(result).toHaveTextContent(`aws s3 sync ${url} 2027-04-01-night-abcd1234`);
+    expect(within(result).getByRole('button', { name: 'Open in the AWS console' })).toHaveAttribute('href', 'https://s3.console.aws.amazon.com/s3/buckets/team');
+  }, 15_000);
 });

@@ -59,9 +59,9 @@ const OwnersOnly = ({ project, error }) => <NonIdealState
   action={<Link to={project_admin_pages(project)[0].to}>See who has which role</Link>}
 />;
 
-// Where the files of the project's new runs go now, and its commits' new artifacts
+// Where the files of the project's new runs go now, its commits' new artifacts, and its exports
 export const EffectiveStorage = ({ storage }) => {
-  const { effective, effective_artifacts } = storage;
+  const { effective, effective_artifacts, effective_exports } = storage;
   const where = (bucket, what) => bucket
     ? <><strong {...mono}>{bucket.url}</strong>
       {bucket.inherited && <>: set for {scope_text(bucket.scope)} by the server's administrators. The project can connect its own bucket, which wins</>}
@@ -72,6 +72,9 @@ export const EffectiveStorage = ({ storage }) => {
     <ul className="qa-good-to-know" style={{ listStyle: 'none', paddingLeft: 0 }}>
       <li>Runs' files: {where(effective, 'runs')}.</li>
       <li>Commits' artifacts (<code>qa save-artifacts</code>): {where(effective_artifacts, 'artifacts')}.</li>
+      <li>Exports: {effective_exports
+        ? <>people can choose <strong {...mono}>{effective_exports.url}</strong>{effective_exports.inherited && <>, set for {scope_text(effective_exports.scope)} by the server's administrators</>}</>
+        : <>no bucket, people export to folders or zips</>}.</li>
     </ul>
   </section>;
 };

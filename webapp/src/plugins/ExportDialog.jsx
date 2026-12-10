@@ -48,7 +48,7 @@ import { useCrops, useShownRegionSets, DEFAULT_MAX_FOUND, MAX_FOUND } from "../e
 import { runs_url, python_snippet } from "./ScriptPlugin";
 import { Callout, Heading } from "../components/headings";
 import { download_in_frame } from "../export/download";
-import { ExportLaterStatus } from "../export/ExportLater";
+import { ExportLaterStatus, useExportsBucket } from "../export/ExportLater";
 
 
 // By default we export the files of the first visualization
@@ -435,11 +435,14 @@ const ExportDialog = ({
 
   const path = settings.files ?? default_path(config, config_path);
   const problem = pattern_problem(path);
-  // where: a new folder, a folder people choose, or a zip they download. Folders only where people open the server's
-  // folders (/api/v1/config's storage.shared_paths): elsewhere a zip is all there is
+  // where: a new folder, a folder people choose, a zip they download, or the project's bucket. Folders only where people
+  // open the server's folders (/api/v1/config's storage.shared_paths); the bucket if its owners connected one for exports
   const shared = useSharedPaths();
-  const folder_mode = shared ? (settings.folder_mode ?? 'new') : 'zip';
+  const exports_bucket = useExportsBucket(project, isOpen);
+  const modes = [...(shared ? ['new', 'path'] : []), 'zip', ...(exports_bucket ? ['bucket'] : [])];
+  const folder_mode = modes.includes(settings.folder_mode) ? settings.folder_mode : (shared ? 'new' : 'zip');
   const is_zip = folder_mode === 'zip';
+  const is_bucket = folder_mode === 'bucket';
   const folder_path = settings.folder_path ?? '';
 
   // crops: the sources users picked, else what the viewers show, else the presets
@@ -473,8 +476,8 @@ const ExportDialog = ({
   const batch_dir = (batch_dir_url ?? '').slice(2);
   const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir));
   const path_is_same_fs = !!folder_path && are_on_same_filesystem(linux_to_windows(folder_path), batch_output_fs);
-  // zips have copies: there's nothing to link to
-  const type = is_zip || (folder_mode === 'path' && !path_is_same_fs) ? 'copy' : (settings.type ?? 'link');
+  // zips and buckets have copies: there's nothing to link to
+  const type = is_zip || is_bucket || (folder_mode === 'path' && !path_is_same_fs) ? 'copy' : (settings.type ?? 'link');
 
   const body = {
     project,
@@ -486,7 +489,7 @@ const ExportDialog = ({
     file_in_names: naming.file_in_names === 'auto' ? 'auto' : true,
     ...(crops_enabled && nb_regions > 0 ? { whole_files } : {}),
     folders,
-    ...(is_zip ? {} : { type }),
+    ...(is_zip || is_bucket ? {} : { type }),
     // a zip is named like a new folder
     folder: folder_mode === 'path' ? { path: folder_path.trim(), id: folder_id } : { name: folder_name.trim(), id: folder_id },
     sides: {
@@ -505,8 +508,8 @@ const ExportDialog = ({
   const debounced_key = useDebounced(key, 400);
   const can_preview = isOpen && !problem && !template_error && plan.items.length > 0 && (folder_mode !== 'path' || !!folder_path.trim());
   const preview = useQuery({
-    queryKey: ['export-preview', project, is_zip, debounced_key],
-    queryFn: async ({ signal }) => (await http.post(is_zip ? '/api/v1/exports/zip/preview' : '/api/v1/exports/preview', body, { params: { project }, signal, background: true })).data,
+    queryKey: ['export-preview', project, is_zip ? 'zip' : is_bucket ? 'bucket' : 'folder', debounced_key],
+    queryFn: async ({ signal }) => (await http.post(is_bucket ? '/api/v1/exports/bucket/preview' : is_zip ? '/api/v1/exports/zip/preview' : '/api/v1/exports/preview', body, { params: { project }, signal, background: true })).data,
     enabled: can_preview && debounced_key === key,
     placeholderData: keepPreviousData,
     gcTime: 60 * 1000,
@@ -575,9 +578,9 @@ const ExportDialog = ({
 
   const finding = crops_enabled ? crops.finding : [];
   // copies are made as the user: the server checks what their account can do (copy_check)
-  const copy_check = type === 'copy' && !is_zip ? p?.copy_check : null;
+  const copy_check = type === 'copy' && !is_zip && !is_bucket ? p?.copy_check : null;
   // files runs keep in their project's bucket are downloaded, up to a limit per export. In a zip, all files count
-  const downloads = is_zip ? null : bucket_downloads(p, type);
+  const downloads = is_zip || is_bucket ? null : bucket_downloads(p, type);
   const zip_error = is_zip ? p?.limit?.error : null;
   // big zips: the server writes them, and sends a link (export_jobs.delivery)
   const by_link = is_zip && p?.delivery === 'link';
@@ -587,7 +590,7 @@ const ExportDialog = ({
     track('export_start', { export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
     // the next export starts with these settings. Which settings names say depends on the runs: the next export
     // picks what it needs (presets keep them, for scripts that expect them)
-    setLast(project, saved_settings({ ...settings, settings_keys: null, files: path, ...(is_zip ? {} : { type }) }));
+    setLast(project, saved_settings({ ...settings, settings_keys: null, files: path, ...(is_zip || is_bucket ? {} : { type }) }));
   };
   // the browser downloads the zip itself, with its progress; what the server refuses shows here
   const downloadZip = request => {
@@ -596,13 +599,14 @@ const ExportDialog = ({
     return at;
   };
   const doExport = () => {
-    if (by_link) {
+    // made later by the server: a zip to download from a link, or files in the project's bucket
+    if (by_link || is_bucket) {
       setExporting(true);
-      http.post('/api/v1/exports/archive', body, { params: { project } })
+      http.post(is_bucket ? '/api/v1/exports/bucket' : '/api/v1/exports/archive', body, { params: { project } })
         .then(({ data }) => {
           setResult({ later: data, email, at: new Date() });
           setZipped({ id: folder_id, key: settings_key });
-          done(p, 'link');
+          done(p, is_bucket ? 'bucket' : 'link');
         })
         .catch(error => {
           const message = errorMessage(error);
@@ -756,11 +760,11 @@ const ExportDialog = ({
   // the options most people don't need, and how many differ from the defaults
   const layout_info = LAYOUTS.find(l => l.key === layout);
   const changed = [
-    !is_zip && type !== 'link', !naming.windows, naming.file_in_names !== 'auto', !naming.pair_references,
+    !is_zip && !is_bucket && type !== 'link', !naming.windows, naming.file_in_names !== 'auto', !naming.pair_references,
     layout === 'custom', layout_info && naming.separator !== layout_info.separator,
   ].filter(Boolean).length;
   const more_options = <>
-    {!is_zip && <FormGroup label="As" helperText={type === 'link'
+    {!is_zip && !is_bucket && <FormGroup label="As" helperText={type === 'link'
       ? 'Links: nothing is copied, the exported files are the runs\' files. Don\'t edit them.'
       : folder_mode === 'path' && !path_is_same_fs && folder_path ? `Copies: links only work on the same filesystem (${batch_output_fs}).` : 'Copies: they take space of their own.'}>
       <SegmentedControl aria-label="As" small value={type} onValueChange={value => update({ type: value })}
@@ -804,7 +808,13 @@ const ExportDialog = ({
     </Heading>
     {preview.error && !preview.isFetching && <Callout intent="danger" icon="error">{errorMessage(preview.error)}</Callout>}
     {p && <div style={{ opacity: is_current ? 1 : 0.6 }}>
-      {is_zip
+      {is_bucket
+        ? <p style={{ marginBottom: 6 }}>
+            <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} into a new folder
+            of <code style={{ wordBreak: 'break-all' }}>{p.bucket_folder}</code>{p.limit && <>, about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ' plus the crops'}</>}.
+            <span className={Classes.TEXT_MUTED}> QA-Board writes them in the background, then {email ? 'emails you' : 'lists them in Storage usage → Exports'}: get them with your tools, e.g. <code>aws s3 sync</code>.</span>
+          </p>
+        : is_zip
         ? <p style={{ marginBottom: 6 }}>
             <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} in a zip
             {p.limit && <> of about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ', plus the crops'}</>}
@@ -872,7 +882,7 @@ const ExportDialog = ({
             <span style={{ flex: 1, minWidth: 0, wordBreak: 'break-all', paddingLeft: f.region ? 12 : 0 }}>{parts ? <NameParts parts={parts} side={f.side} sides={sides}/> : f.to}</span>
             {collided.has(same_name(f.to)) && <Tag minimal intent="danger">same name</Tag>}
             {too_long.has(f.to) && <Tag minimal intent="danger">too long</Tag>}
-            {f.storage === 'bucket' && <Tag minimal title={is_zip ? "In the project's bucket" : "In the project's bucket: downloaded"}>{human_size(f.size ?? 0)}</Tag>}
+            {f.storage === 'bucket' && <Tag minimal title={is_zip || is_bucket ? "In the project's bucket" : "In the project's bucket: downloaded"}>{human_size(f.size ?? 0)}</Tag>}
             {f.exists && <Tag minimal intent={p.existing_policy === 'replace' ? 'warning' : 'primary'}>{p.existing_policy === 'replace' ? 'replaced' : 'kept'}</Tag>}
           </div>;
         })}
@@ -932,6 +942,7 @@ const ExportDialog = ({
   const export_text = finding.length > 0
     ? `Finding regions… ${finding.reduce((n, s) => n + s.searched, 0)}/${finding.reduce((n, s) => n + s.total, 0)}`
     : by_link && is_current ? (email ? 'Prepare, and email me a link' : 'Prepare a download link')
+    : is_bucket ? (p && is_current ? `Export ${plural(p.nb_files, 'file')} to the bucket` : 'Export to the bucket')
     : p && is_current ? (is_zip ? `Download ${plural(p.nb_files, 'file')} as a zip` : `Export ${plural(p.nb_files, 'file')}`) : (is_zip ? 'Download a zip' : 'Export');
 
   return <Dialog isOpen={isOpen} onClose={onClose} title="Export files" icon="export" style={{ width: 'min(1180px, calc(100vw - 32px))' }}
@@ -986,16 +997,19 @@ const ExportDialog = ({
             onChange={changes => { if (changes.crop_sources) setSourcesPicked(true); update(changes); }}/>}
 
           <Step aria-label="Where">
-            {shared && <FormGroup label={<strong>Where</strong>} style={{ marginBottom: 10 }}>
+            {modes.length > 1 && <FormGroup label={<strong>Where</strong>} style={{ marginBottom: 10 }}>
               <SegmentedControl aria-label="Where" small value={folder_mode} onValueChange={mode => update({ folder_mode: mode })}
-                options={[{ label: 'A new folder', value: 'new' }, { label: 'A folder I choose', value: 'path' }, { label: 'A zip to download', value: 'zip' }]}/>
+                options={[{ label: 'A new folder', value: 'new' }, { label: 'A folder I choose', value: 'path' }, { label: 'A zip to download', value: 'zip' },
+                  { label: "The project's bucket", value: 'bucket' }].filter(option => modes.includes(option.value))}/>
             </FormGroup>}
             {folder_mode === 'path'
               ? <FormGroup label="Folder" labelFor={`${template_id}-folder`} helperText="On the shared storage. QA-Board adds files there, it doesn't replace what's there." style={{ marginBottom: 0 }}>
                   <InputGroup id={`${template_id}-folder`} value={folder_path} placeholder="/linux or \\windows path on the shared storage" onChange={e => update({ folder_path: e.target.value })}/>
                 </FormGroup>
               : <FormGroup label={<strong>Name of the export</strong>} labelInfo="(optional)" labelFor={`${template_id}-name`} style={{ marginBottom: 0 }}
-                  helperText={is_zip
+                  helperText={is_bucket
+                    ? <>In the new folder's name in <code style={{ wordBreak: 'break-all' }}>{exports_bucket}</code>, after the date: find it later in Storage usage → Exports.</>
+                    : is_zip
                     ? <>In the zip's name. Your browser downloads it as {p?.filename && is_current ? <code>{p.filename}</code> : 'a zip'}.</>
                     : "In the new folder's name, after the date: find it later in Storage usage → Exports."}>
                   <InputGroup id={`${template_id}-name`} value={folder_name} placeholder="e.g. night-scenes-for-review" onChange={e => setFolderName(e.target.value)}/>
@@ -1018,7 +1032,7 @@ const ExportDialog = ({
     </DialogBody>
     <DialogFooter actions={<>
       <Button text="Close" onClick={onClose}/>
-      <Button intent="primary" icon={by_link && email ? 'envelope' : is_zip ? 'download' : 'export'} loading={is_exporting} disabled={!can_export} text={export_text} onClick={doExport}/>
+      <Button intent="primary" icon={is_bucket ? 'cloud-upload' : by_link && email ? 'envelope' : is_zip ? 'download' : 'export'} loading={is_exporting} disabled={!can_export} text={export_text} onClick={doExport}/>
     </>}>
       <span className={Classes.TEXT_SMALL}>
         <span className={Classes.TEXT_MUTED}>Running your own code on these files? You may not need an export:</span>{' '}

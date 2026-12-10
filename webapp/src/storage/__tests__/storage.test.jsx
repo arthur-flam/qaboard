@@ -461,6 +461,25 @@ describe('Leftovers, rules, exports and untracked files', () => {
     expect(within(running).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
   });
 
+  it("lists the exports in the project's bucket, with their s3:// URL to copy", async () => {
+    const url = 's3://team/qaboard/exports/alice/2026-10-01-night-0123abcd/';
+    mockApi({
+      'GET /api/v1/storage/overview': overview,
+      'GET /api/v1/storage/jobs': { jobs: [] },
+      'GET /api/v1/storage/exports': { exports: [{ id: 6, public_id: 'cbcdefghijklmnop', path: url, name: 'night', project_id: 'proj/a', created_by: 'alice', owner: 'alice', source: 'web',
+        created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: 300 * 1024 ** 2, linked_bytes: 0, files: 12, exports: 1, exported_by: ['alice'], in_chosen_folder: false,
+        can_delete: true, destination: 'bucket', filename: null, state: 'done', expires_at: null, progress: { files: 8, done: 8, failed: 0 }, bucket_url: url,
+        sync_command: `aws s3 sync ${url} 2026-10-01-night-0123abcd`, console_url: 'https://s3.console.aws.amazon.com/s3/buckets/team' }], totals: { count: 1, bytes: 300 * 1024 ** 2, linked_bytes: 0 } },
+    });
+    renderAt('/storage/exports');
+    const [row] = await screen.findAllByTestId('export');
+    expect(within(row).getByText(url)).toBeInTheDocument();
+    expect(within(row).getByText('Ready')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: `Copy ${url}` })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Open in the AWS console' })).toHaveAttribute('href', 'https://s3.console.aws.amazon.com/s3/buckets/team');
+    expect(within(row).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+  });
+
   it('warns that deleting an export in a folder someone chose deletes the whole folder', async () => {
     mockApi({
       'GET /api/v1/storage/overview': overview,

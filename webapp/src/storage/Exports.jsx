@@ -1,5 +1,6 @@
-// Storage usage > Exports: the folders "Export" wrote and the zips it prepared, who they belong to, how much they
-// take, and deleting them. Zips being prepared show their state, then a Download button.
+// Storage usage > Exports: the folders "Export" wrote, the zips it prepared and the folders it wrote in projects'
+// buckets, who they belong to, how much they take, and deleting them. Those being made show their state, then a
+// Download button (zips) or their s3:// URL (buckets).
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
@@ -45,7 +46,7 @@ const ChosenFolderTag = () => <Tooltip
   <Tag minimal intent={Intent.WARNING} icon="folder-shared">In a folder someone chose</Tag>
 </Tooltip>;
 
-// zips QA-Board prepared aren't folders: no path to copy or measure
+// zips QA-Board prepared and folders in buckets aren't folders of the server: no path to copy or measure
 const is_folder = item => (item.destination ?? 'folder') === 'folder';
 
 export const ExportsView = ({ filters, me }) => {
@@ -99,7 +100,8 @@ export const ExportsView = ({ filters, me }) => {
     <Callout icon="info-sign" style={{ marginBottom: 12 }}>
       "Export" gathers runs' files in a folder to share them. By default the files are <strong>links</strong> to the runs' files:
       they take no extra space, but deleting the runs doesn't free it while the export exists. Copies take space of their own.
-      Big zips are prepared by QA-Board and kept here a few days, to download. Delete the exports you don't need anymore here, no need for a terminal.
+      Big zips are prepared by QA-Board and kept here a few days, to download. Exports to the project's bucket are listed here too:
+      deleting one deletes its folder in the bucket. Delete the exports you don't need anymore here, no need for a terminal.
     </Callout>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
       <span><strong>{plural(data.totals.count, 'export')}</strong>, {formatBytes(data.totals.bytes)}{data.totals.linked_bytes > 0 && <span className={Classes.TEXT_MUTED}> ({formatBytes(data.totals.linked_bytes)} linked to runs)</span>}</span>
@@ -116,7 +118,7 @@ export const ExportsView = ({ filters, me }) => {
               style={linked && (String(item.id) === linked || item.public_id === linked) ? { background: 'rgba(45, 114, 210, 0.1)' } : undefined}>
               <td>
                 {item.can_delete
-                  ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${is_folder(item) ? item.path : item.filename}`} style={{ margin: 0 }}/>
+                  ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${is_folder(item) ? item.path : item.filename ?? item.path}`} style={{ margin: 0 }}/>
                   : mine(item) && <Tooltip content="Other people have files in its folder: ask them, or an admin" hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED} role="img" aria-hidden={false} aria-label="Kept: other people have files in its folder"/></Tooltip>}
               </td>
               <td>
@@ -125,7 +127,7 @@ export const ExportsView = ({ filters, me }) => {
               </td>
               <td style={{ minWidth: 220 }}>
                 {item.name && <div style={{ fontWeight: 600 }}>{item.name}</div>}
-                {is_folder(item) ? <Path path={item.path}/> : <code style={{ wordBreak: 'break-all' }}>{item.filename}</code>}
+                {is_folder(item) ? <Path path={item.path}/> : <code style={{ wordBreak: 'break-all' }}>{item.filename ?? item.path}</code>}
                 {item.message && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{item.message}</div>}
                 {item.expires_at && item.state === 'done' && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Kept until <Time iso={item.expires_at}/></div>}
                 <div style={{ marginTop: 2, display: 'flex', gap: 4, flexWrap: 'wrap' }}>

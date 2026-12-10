@@ -479,9 +479,12 @@ describe('what a bucket is for', () => {
   it("is runs' files by default: connecting one never moves the artifacts", async () => {
     const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
     const form = await openForm();
-    const choice = form.getByRole('radiogroup', { name: 'What this bucket is for' });
-    expect(within(choice).getAllByRole('radio').map(radio => radio.closest('label').textContent)).toEqual(["Runs' files", "Commits' artifacts", 'Both']);
+    const choice = form.getByRole('group', { name: 'What this bucket is for' });
+    expect(within(choice).getAllByRole('checkbox').map(box => box.closest('label').textContent)).toEqual(["Runs' files", "Commits' artifacts", 'Exports']);
     expect(within(choice).getByLabelText("Runs' files")).toBeChecked();
+    // at least one
+    expect(within(choice).getByLabelText("Runs' files")).toBeDisabled();
+    expect(within(choice).getByLabelText("Commits' artifacts")).not.toBeChecked();
     expect(form.getByText(/Commits' artifacts stay where they are/)).toBeInTheDocument();
     fill(form);
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
@@ -489,11 +492,12 @@ describe('what a bucket is for', () => {
     expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['runs'] });
   });
 
-  it("connects a bucket for commits' artifacts, or both", async () => {
+  it("connects a bucket for commits' artifacts, exports, or several", async () => {
     const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
     const form = await openForm();
     fill(form);
     fireEvent.click(form.getByLabelText("Commits' artifacts"));
+    fireEvent.click(form.getByLabelText("Runs' files"));
     expect(form.getByText(/sends: the code and binaries batches started from QA-Board run/)).toBeInTheDocument();
     expect(form.getByText(/The manifests, qaboard.yaml and the batch files stay on the server/)).toBeInTheDocument();
     fireEvent.click(form.getByRole('button', { name: 'Advanced' }));
@@ -501,10 +505,13 @@ describe('what a bucket is for', () => {
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
     await form.findByRole('status', { name: 'Connection test' });
     expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['artifacts'] });
-    fireEvent.click(form.getByLabelText('Both'));
+    fireEvent.click(form.getByLabelText('Exports'));
+    fireEvent.click(form.getByLabelText("Runs' files"));
+    expect(form.getByText(/QA-Board writes the files in/)).toBeInTheDocument();
+    expect(form.getByLabelText('QA-Board deletes the files of deleted runs, artifacts and exports')).toBeInTheDocument();
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
     await waitFor(() => expect(calls(fetch, 'POST', api)).toHaveLength(2));
-    expect(body(calls(fetch, 'POST', api)[1])).toMatchObject({ purposes: ['runs', 'artifacts'] });
+    expect(body(calls(fetch, 'POST', api)[1])).toMatchObject({ purposes: ['runs', 'artifacts', 'exports'] });
   });
 
   it('is on the cards, and the page says where new artifacts go', async () => {
@@ -527,8 +534,21 @@ describe('what a bucket is for', () => {
     expect(within(old).getByRole('button', { name: 'Send new artifacts here' })).toBeInTheDocument();
   });
 
+  it('says where people can export, with a bucket for exports', async () => {
+    renderPage({ [`GET ${api}`]: connected({
+      buckets: [bucket({ purposes: ['runs', 'exports'] })],
+      effective_exports: { url: 's3://team-results/qaboard/', scope: project, inherited: false },
+    }) });
+    const where = await screen.findByRole('region', { name: 'Where new files go' });
+    expect(where).toHaveTextContent('Exports: people can choose s3://team-results/qaboard/.');
+    const card = within(screen.getByRole('list', { name: 'Buckets' })).getAllByRole('listitem').find(item => item.getAttribute('aria-label'));
+    expect(card).toHaveTextContent("For: runs' files and exports");
+    expect(card).toHaveTextContent('Receives new runs and exports');
+  });
+
   it('says artifacts stay on the server without a bucket for them', async () => {
     renderPage({ [`GET ${api}`]: connected() });
     expect(await screen.findByRole('region', { name: 'Where new files go' })).toHaveTextContent("Commits' artifacts (qa save-artifacts): The QA-Board server's storage: no bucket receives new artifacts.");
+    expect(screen.getByRole('region', { name: 'Where new files go' })).toHaveTextContent('Exports: no bucket, people export to folders or zips.');
   });
 });
