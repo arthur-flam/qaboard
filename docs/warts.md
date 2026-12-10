@@ -316,9 +316,18 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   entry. [S, behaviour]
 - The Summary's comparison of runs' series (`SeriesComparison.jsx`) downloads one `series.json` per run, up to 40,
   only for runs started from code; averaging the runs of a group (mean and spread over seeds) isn't done. [M, behaviour]
+- Series axes (`set_axis`, `start_run(x=)`, W&B's `step_metric`): *series.json* keeps a series' x only for its
+  declared axis. Another series picked in the web app's axis menu is matched by step (`at_steps` in
+  `webapp/src/viewers/series/series.js`): exact until that series is downsampled (~1000 points), then the mean of
+  its bucket, e.g. a fractional epoch at an epoch's boundary. Points logged before the axis was declared have no x
+  (a gap). `qa mcp`'s series comparisons (`evidence_outputs.py`) are by step only. [S, behaviour]
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
+- Two ideas of "in the CI": `config.is_ci` reads `CI` and `GIT_COMMIT`, `run_context()` also a CI provider's variable
+  (`GITHUB_ACTIONS`, `GITLAB_CI`...). Without `CI` but with `GITHUB_ACTIONS`, a run goes to the person's own batch
+  (`@user| ...`, "outside the CI") yet is sent with origin `ci`, which the Runs page hides by default. Seen with
+  `docs-media/demo/training_runs.py`, which now unsets both. [S, behaviour]
 
 ## Inputs and collections (`backend/input_catalog.py`, `qa inputs add`, November 2026)
 Design: `docs/design/inputs-and-collections.md`.
@@ -362,11 +371,12 @@ Design: `docs/design/inputs-and-collections.md`.
 - `?database=` still filters (older links), but the web app no longer offers it, nor shows databases: only full
   paths and their folders. Remove the parameter and the `databases` facet once no link uses them. [S, API]
 - The metadata facets are counted from `input_metadata` (rows kept by triggers, `backend/metadata_sync.py`) in a store
-  per scope and process (`backend/metadata_store.py`, ~6 MB for 20k inputs with 15 keys, 2M rows at most per process,
-  shared through Redis; `QABOARD_METADATA_STORE=0` counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, and every 5 minutes, one request builds it again
-  (~0.45 s for 20k inputs on PostgreSQL 12): a project whose CI adds inputs every few minutes pays it often; an update
-  of the arrays instead of a rebuild would fix it. Scopes above 1M rows (~65k inputs with 15 keys) are counted in SQL
-  from the same rows: ~0.15-0.5 s for 20k inputs. [M, perf]
+  per scope and process (`backend/metadata_store.py`, 36 MB for 2M rows, shared through Redis; `QABOARD_METADATA_STORE=0`
+  counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, one
+  request builds it again (~2 s for 2M rows, ~350 MB at its peak) while the others wait: a project whose CI adds inputs
+  every few minutes pays it often. An update of the arrays instead of a rebuild, or a rebuild in the background that
+  serves the previous store meanwhile, would fix it. Scopes above `QABOARD_METADATA_STORE_MAX_ROWS` (5M) are counted
+  in SQL from the same rows: ~1.35 s for 2M rows. [M, perf]
 - `metadata_values` and `metadata_keys` are never pruned: values no input has anymore stay (a float per input per run
   that writes metadata: ~50 bytes each). Delete those without rows when it matters. Keys longer than 1000 bytes and
   values longer than 200 characters aren't kept (the facets never listed such values; filters still compare
@@ -931,7 +941,7 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 - Found by an agent integrating a new project from the docs only (November 2026):
   - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
-    Metrics Diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
+    Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
     metrics.yaml) would cover the rest, in the gate too. [M, API]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
   after the reference tabs, November 2026): only the image viewer shows them; every other viewer (videos, plots, text,
@@ -942,6 +952,24 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
+- **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
+  `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
+  size, not in the tiles of more than two images (n-way), not in the `qa mcp` app (its tokens are refused there).
+  Computed in the web server's processes: zoomed in past 1/16 they read the decoded image (memmapped); further out,
+  from copies reduced by 16 kept in the image cache. For two 200-megapixel 16-bit RGB images (4 cores): decoding each
+  the first time, ~2 s uncompressed, ~7 s with deflate; then reducing them, ~0.3 s each, ~0.8 s for their differences
+  (in 4 threads); then 3-30 ms a tile (a levels PNG: ~10-30 ms). Many users dragging sliders on many images would
+  want their own service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
+  not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1.
+  Integers of more than 16 bits (raws read by cde in 64 bits) are scaled by the bit depth their reader's metadata
+  gives, else by the fewest usual bits that hold the largest values sampled: a dark raw without one looks brighter
+  than the site's image server may show it.
+  Also: 8-bit images get them too (no 8-bit steps to fix, but their difference shows changes the display rounds the
+  same; decoding a 200-megapixel JPEG fills ~600 MB of the image cache); zoomed in past 1/16 on a big image, every tile
+  of the difference reads the files' rows (a level reduced by 4, cached, would answer most zooms); the tiles are kept in
+  the browser's cache by `Cache-Control` and the files they come from are immutable only by convention; palette PNGs
+  are compared by index; the mask of where values differ is drawn again and sent to the GPU at each frame of a move,
+  like the two images (fine at screen sizes). [M, perf]
 - Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
   change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]

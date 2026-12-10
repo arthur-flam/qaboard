@@ -22,9 +22,8 @@ import { AddVisualization } from "./AddVisualization";
 import { SharedSettings, useSharedConfiguration, useHideSharedSettings, useShortenLongSettings } from "../configurations/ConfigurationsTags";
 import { HideSharedSwitch, ShortenLongSettingsSwitch } from "../configurations/ConfigurationOverview";
 import { FileOptionSwitches, file_options_summary } from "../viewers/bit_accuracy/utils";
-import { usePrefsStore, useOutputCardDensity, useRunNameOrigin } from "../stores/prefs";
+import { usePrefsStore, useRunNameOrigin } from "../stores/prefs";
 import { run_name_origin_options } from "./RunInfoMenu";
-import { OutputCardDensityControl } from "./DensityControl";
 import { order_labels, run_sort_keys, default_sort_order, effective_sort_order, change_key, changed_metric, sort_label as sort_key_label } from "../selectors/sorting";
 import { useSides } from "../hooks";
 import { several_shown, sorts_by_spread } from "../comparison/sides";
@@ -176,7 +175,6 @@ const ViewOptionsPanel = ({
   }
 
   // users' preferences, not the project's: not reset with the view options
-  const card_density = useOutputCardDensity();
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   const setContactSheet = usePrefsStore(state => state.setImageContactSheet);
   const sides = useSides();
@@ -198,11 +196,11 @@ const ViewOptionsPanel = ({
 
   // undefined while we don't know
   const nb_runs = new_batch.outputs ? Object.keys(new_batch.outputs).length : undefined;
-  const shows_cards = (selected_views.includes('output-list') || selected_views.includes('bit-accuracy')) && nb_runs !== 0;
+  const shows_cards = (selected_views.includes('visualizations') || selected_views.includes('output-files')) && nb_runs !== 0;
   // only the visualizations view shows visualizations, and uses their options
-  const shows_visualizations = selected_views.includes('output-list') && nb_runs !== 0;
+  const shows_visualizations = selected_views.includes('visualizations') && nb_runs !== 0;
   // the output files view lists files
-  const shows_files = selected_views.includes('bit-accuracy') && nb_runs !== 0;
+  const shows_files = selected_views.includes('output-files') && nb_runs !== 0;
   const file_options_on = file_options_summary(file_options);
   const has_images = visualizations.some(v => is_image(v));
   // `diff` is how URLs said "difference" before there were comparison modes
@@ -287,18 +285,8 @@ const ViewOptionsPanel = ({
     });
 
   const viewer_switches = [
-    ...(has_images ? [<OptionHeader key="image_mode" style={{ marginBottom: 8 }}>
-      <Explained label="Compare images" explanation="How the image viewers show the new and reference images: side by side, with a wipe, one at a time (single), or their difference. You can also pick it above any image, or with the keys 1 to 4." />
-      <div className="option-actions">
-        <HTMLSelect
-          value={image_mode}
-          onChange={event => onUpdateControls({ image_mode: event.target.value, diff: undefined })}
-          aria-label="Compare images"
-          options={MODES.map(({ value, label }) => ({ value, label }))}
-        />
-      </div>
-    </OptionHeader>,
-    <Switch
+    // how images are compared (side by side, wipe...) is picked above the images, for all of them
+    ...(has_images ? [<Switch
       key="image_contact_sheet"
       checked={contact_sheet}
       onChange={event => setContactSheet(event.currentTarget.checked)}
@@ -436,7 +424,7 @@ const ViewOptionsPanel = ({
 
   const viewers_on = controls_extra.filter(control => !!controls[control.name]).map(control => control.label || humanize(control.name));
   const viewers_summary = [
-    ...(has_images ? [`Images ${image_mode_label.toLowerCase()}`] : []),
+    ...(has_images ? [contact_sheet ? 'Images as a contact sheet' : 'Contact sheet off'] : []),
     ...(viewers_on.length > 0 ? [`${viewers_on.join(', ')} on`] : controls_extra.length > 0 ? ['others off'] : []),
   ].join(', ');
   const sections = [
@@ -528,16 +516,9 @@ const ViewOptionsPanel = ({
       short: 'Display',
       icon: 'list-detail-view',
       summary: [
-        shows_cards && `${card_density === 'compact' ? 'Compact' : 'Comfortable'} cards`,
         `batch & database in names: ${run_name_origin_options.find(o => o.value === run_name_origin)?.label.toLowerCase()}`,
       ].filter(Boolean).join(', '),
       content: <>
-        {shows_cards && <OptionGroup>
-          <OptionHeader>
-            <span className="option-label">Run cards</span>
-            <div className="option-actions"><OutputCardDensityControl/></div>
-          </OptionHeader>
-        </OptionGroup>}
         {/* with 3 results or more shown (src/comparison/sides.js) */}
         {shows_cards && compares_several && <OptionGroup>
           <OptionHeader>
@@ -618,7 +599,7 @@ const ViewOptionsPanel = ({
                 )
               )}
             </optgroup>
-            {/* how much each run changed vs its reference run, better or worse: what the Metrics Diff shows */}
+            {/* how much each run changed vs its reference run, better or worse: what the Metrics diff shows */}
             {new_batch.metrics_with_refs?.size > 0 && <optgroup label="Change vs reference">
               {[...new_batch.metrics_with_refs].filter(m => !!available_metrics[m]).map(m => available_metrics[m]).map(
                 m => <option key={m.key} value={change_key(m.key)}>Change of {m.label}</option>

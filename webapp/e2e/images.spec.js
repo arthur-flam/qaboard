@@ -12,6 +12,8 @@ const square = (x, y) => x >= 100 && x < 140 && y >= 100 && y < 140;
 const images = {
   new: { ...size, pixel: (x, y) => square(x, y) ? [20, 20, 20] : [x >> 1, y >> 1, 128] },
   ref: { ...size, pixel: (x, y) => [x >> 1, y >> 1, 128] },
+  // the runs' inputs (test_input_database)
+  input: { ...size, pixel: (x, y) => [x >> 2, y >> 2, 64] },
 };
 // the image of a file of a run: stages/denoise.png is the inverted image
 const imageOf = (hexsha, file) => file === 'stages/denoise.png'
@@ -125,8 +127,9 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
   await page.route('**/iiif/2/**', route => {
     const { pathname } = new URL(route.request().url());
     const [identifier, ...request] = pathname.replace(/^\/iiif\/2\//, '').split('/');
-    const [, , folder, , ...file] = decodeURIComponent(identifier).split('/');
-    const image = imageOf(hexshaOf(folder), file.join('/'));
+    const path = decodeURIComponent(identifier);
+    const [, , folder, , ...file] = path.split('/');
+    const image = path.startsWith('mnt/database/') ? images.input : imageOf(hexshaOf(folder), file.join('/'));
     if (request.join('/') === 'info.json') return route.fulfill({ json: info(identifier, image) });
     return route.fulfill({ body: tile(request.join('/'), image), contentType: 'image/png' });
   });
@@ -392,6 +395,51 @@ test('analyzes the view: histogram, row and column profiles, statistics, and rem
   await expect(page.getByRole('radio', { name: 'Statistics' })).toBeChecked();
 });
 
+test('fits each curve on its own, counts the pixels at a value, and makes the histogram taller', async ({ page }) => {
+  await setup(page);
+  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await page.getByRole('button', { name: /analysis of the view/ }).click();
+  await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  const plot = page.locator('.qiv-histogram-plot');
+  const drawn = () => plot.locator('canvas').evaluate(canvas => canvas.toDataURL());
+  await expect.poll(async () => (await drawn()).length).toBeGreaterThan(2000);
+
+  // each curve to its own highest bin: drawn otherwise
+  const shared = await drawn();
+  await plot.getByRole('button', { name: 'fit each' }).click();
+  await expect(plot.getByRole('button', { name: 'fit each' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(drawn).not.toBe(shared);
+
+  // hovering a value: the share of the pixels drawn at it, and how many
+  const box = await settledBox(plot);
+  await page.mouse.move(box.x + box.width * 128.5 / 256, box.y + box.height / 2);
+  await expect(page.locator('.qiv-histogram-readout')).toContainText(/^128/);
+  await expect(page.locator('.qiv-histogram-readout')).toContainText(/%\s\([\d,]+\)/);
+
+  // taller, then back
+  const height = box.height;
+  await plot.getByRole('button', { name: 'Taller histogram' }).click();
+  await expect.poll(async () => (await plot.boundingBox()).height).toBeGreaterThan(2 * height);
+  await plot.getByRole('button', { name: 'Shorter histogram' }).click();
+  await expect.poll(async () => (await plot.boundingBox()).height).toBe(height);
+
+  // the image values too: how many of the values of each channel are in a bin
+  await page.getByRole('radio', { name: 'Image values' }).click();
+  const values = page.locator('.qiv-image-histogram-plot');
+  await expect(values.getByRole('button', { name: 'fit each' })).toBeVisible();
+  // until the analysis is done: the sensor's card shows above, the histogram moves
+  let at = null;
+  let dx = 0;
+  await expect(async () => {
+    await values.scrollIntoViewIfNeeded();
+    at = await values.boundingBox();
+    await page.mouse.move(at.x + at.width / 2 + (dx++ % 3), at.y + at.height / 2);
+    await expect(page.locator('.qiv-image-histogram .qiv-histogram-readout')).toContainText(/%\s\([\d,]+\)/, { timeout: 500 });
+  }).toPass();
+  await values.getByRole('button', { name: 'Taller histogram' }).click();
+  await expect.poll(async () => (await values.boundingBox()).height).toBeGreaterThan(at.height);
+});
+
 test('analyzes raw images by channel of their CFA, from their metadata or guessed from the pixels', async ({ page }) => {
   await setup(page, { raw: true });
   await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
@@ -498,6 +546,8 @@ test('compares in full screen', async ({ page }) => {
   // a tall screen (browsers don't resize a window in full screen)
   await page.setViewportSize({ width: 1280, height: 1024 });
   const before = await page.locator('.qiv-stage').boundingBox();
+  // one full screen: the image viewer's. The run card has none of its own
+  await expect(page.getByRole('button', { name: /full screen/i })).toHaveCount(1);
   await page.getByRole('button', { name: 'Full screen (f)' }).click();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement?.classList.contains('qiv'))).toBe(true);
   // the images take the screen
@@ -739,7 +789,7 @@ test('compares with another file of the runs, in every run or one', async ({ pag
   await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
   // the run's other images, found by name
   await first.getByRole('button', { name: /vs ref/ }).click();
-  await expect(first.getByRole('option')).toHaveText([/ref/, /stages\/denoise\.png/]);
+  await expect(first.getByRole('option')).toHaveText([/ref/, /^input/, /stages\/denoise\.png/]);
   await page.keyboard.type('denoise');
   await page.keyboard.press('Enter');
   // every run compares with its own file
@@ -763,6 +813,25 @@ test('compares with another file of the runs, in every run or one', async ({ pag
   await first.getByRole('option', { name: /ref/ }).click();
   await expect.poll(() => labelsOf(first)).toEqual(['new', 'ref']);
   await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
+});
+
+test("compares with each run's input", async ({ page }) => {
+  const inputs = new Set();
+  page.on('request', request => {
+    const path = decodeURIComponent(new URL(request.url()).pathname);
+    if (path.startsWith('/iiif/2/mnt/database/') && path.endsWith('/info.json')) inputs.add(path.split('/')[6]);
+  });
+  await setup(page, { runs: ['A', 'B'] });
+  const [first, second] = [100, 101].map(id => page.locator(`.output-card[data-output-id="${id}"]`));
+  await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
+  await first.getByRole('button', { name: /vs ref/ }).click();
+  await expect(first.getByRole('option', { name: /^input/ })).toContainText("The run's input: A.png");
+  await first.getByRole('option', { name: /^input/ }).click();
+  await expect.poll(() => labelsOf(first)).toEqual(['new', 'input']);
+  await expect.poll(() => labelsOf(second)).toEqual(['new', 'input']);
+  await expect(first.locator('.qiv-toast')).toHaveText('Comparing with input in every run');
+  // each run's own input, read by the image server from the inputs' folder
+  await expect.poll(() => [...inputs].sort()).toEqual(['A.png', 'B.png']);
 });
 
 test('runs a blind test: shuffled, called A and B, then revealed', async ({ page }) => {

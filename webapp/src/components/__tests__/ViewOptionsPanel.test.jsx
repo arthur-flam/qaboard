@@ -37,7 +37,7 @@ const panel_props = (controls, props = {}) => ({
   controls: { show: {}, dynamic_options: {}, dynamic_options_sync: {}, ...controls },
   visualizations: [{ name: 'Out', path: ':frame/out.png' }],
   controls_extra: [],
-  selected_views: ['output-list'],
+  selected_views: ['visualizations'],
   new_batch: { used_metrics: [] },
   available_metrics: {},
   sort_by: "id",
@@ -106,6 +106,13 @@ test('sections tell whether they are expanded', () => {
   expect(sorting).toHaveAttribute('aria-expanded', 'true');
   fireEvent.click(sorting);
   expect(sorting).toHaveAttribute('aria-expanded', 'false');
+});
+
+test("images are compared from above them, not from the panel: it has their contact sheet, and no cards' density", () => {
+  panel({ image_mode: 'wipe' });
+  expect(screen.getByRole('checkbox', { name: /Images as a contact sheet/ })).toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: 'Compare images' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('radiogroup', { name: 'Run cards density' })).not.toBeInTheDocument();
 });
 
 test('options chosen per run are set in each run card', () => {
@@ -288,7 +295,7 @@ describe('the docked panel', () => {
 
 test("the output files' options are in the panel, and open there from the output files view", () => {
   const onToggleFileOption = vi.fn(() => () => {});
-  const props = panel_props({}, { selected_views: ['bit-accuracy'], new_batch: { used_metrics: [], outputs: { 1: {} } }, onToggleFileOption });
+  const props = panel_props({}, { selected_views: ['output-files'], new_batch: { used_metrics: [], outputs: { 1: {} } }, onToggleFileOption });
   const { rerender } = render(<Panel {...props} file_options={{ show_all_files: false, expand_all: true }} />);
   expect(screen.getByText('Output files')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: /Expand all folders/ })).toBeChecked();

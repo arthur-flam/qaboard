@@ -95,6 +95,18 @@ export const changes = (values, values_ref, metric) => {
 };
 
 
+// The metrics a view doesn't show whose runs changed vs their reference runs, counted like the Metrics diff's
+// columns (`changes`): those with runs worse, and those whose median change is over 1%, better or not.
+// Most runs worse first. [{ metric, better, worse, changed, ... }]
+// outputs: the runs, refs: their reference runs, in the same order (undefined without one), metrics: those not shown
+export const unshown_changes = (outputs, refs, metrics) => metrics
+  .map(metric => ({
+    metric,
+    ...changes(outputs.map(o => o.metrics?.[metric.key]), refs.map(o => o?.metrics?.[metric.key]), metric),
+  }))
+  .filter(c => c.worse > 0 || (c.changed > 0 && Math.abs(c.median_change ?? 0) > 0.01))
+  .sort((a, b) => (b.worse ?? 0) - (a.worse ?? 0) || Math.abs(b.median_change ?? 0) - Math.abs(a.median_change ?? 0));
+
 // Each column's summary, once per runs, reference and metric definition: switching metrics only computes the new ones.
 // outputs: the table's [id, output], ref_batch: where their reference runs are (output.reference_id)
 const caches = new WeakMap();
@@ -121,7 +133,7 @@ const column = (outputs, refs, key) => ({
   values_ref: refs.map(o => o?.metrics?.[key]),
 });
 
-// The Metrics Table's: the distributions of the new runs' values, and of their reference runs'
+// The Metrics table's: the distributions of the new runs' values, and of their reference runs'
 export const kpi_column_stats = (outputs, ref_batch, metric) => {
   const table = table_cache(outputs, ref_batch);
   return cached(table.kpi, metric, () => {
@@ -135,7 +147,7 @@ export const kpi_column_stats = (outputs, ref_batch, metric) => {
   });
 };
 
-// The Metrics Table's with several results shown: each result's distribution, in the order of `rows`' sides.
+// The Metrics table's with several results shown: each result's distribution, in the order of `rows`' sides.
 // rows: for each run of the table, its sides' runs (side_runs in src/comparison/sides.js)
 export const sides_column_stats = (rows, nb_sides, metric) => {
   const columns = Array.from({ length: nb_sides }, (_, side) => rows.map(runs => runs[side].output?.metrics?.[metric.key]));
@@ -146,7 +158,7 @@ export const sides_column_stats = (rows, nb_sides, metric) => {
   };
 };
 
-// The Metrics Diff's: how the runs changed
+// The Metrics diff's: how the runs changed
 export const diff_column_stats = (outputs, ref_batch, metric) => {
   const table = table_cache(outputs, ref_batch);
   return cached(table.diff, metric, () => {

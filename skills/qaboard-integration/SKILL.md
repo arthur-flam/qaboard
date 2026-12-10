@@ -41,7 +41,8 @@ Do the integration right rather than fast: the people reviewing results will liv
     QA-Board calls changes within the reported spread noise, it doesn't repeat runs.
     https://samsung.github.io/qaboard/docs/benchmarks
   - **Training loops and notebooks** don't fit a wrapper: create the run from the code itself with
-    `qaboard.start_run()` (experimental), `run.log({...}, step=...)` at each step, `run.log_metrics()` at the end
+    `qaboard.start_run()` (experimental), `run.log({...}, step=...)` at each step (log `epoch` too, with
+    `start_run(x={"val/*": "epoch"})` to plot validation metrics by it), `run.log_metrics()` at the end
     (https://samsung.github.io/qaboard/docs/log-from-code). Evaluate the trained model with a `run()` that takes the
     model id as a tuning parameter (https://samsung.github.io/qaboard/docs/deep-learning).
 
@@ -172,7 +173,7 @@ only means no run failed. https://samsung.github.io/qaboard/docs/quality-gate#lo
 
 ## 6. Tell the agents of the project
 Add the snippet in `templates/AGENTS.md` to the project's `AGENTS.md` or `CLAUDE.md`: how to run the batch, and that a
-change is "better" only after comparing its runs with the reference's in the Metrics Diff. Pair it with the
+change is "better" only after comparing its runs with the reference's in the Metrics diff. Pair it with the
 `qaboard-results` skill.
 
 ## Checklist before saying it's done

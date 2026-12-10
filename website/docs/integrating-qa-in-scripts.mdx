@@ -65,6 +65,13 @@ says, and `side="reference"` gives the runs of the reference compared (`?referen
 the iterations of [automated tunings](/docs/auto-optimization), are left out unless you ask
 (`include_deleted`, `include_hidden`).
 
+**Runs across commits**, like the [Runs page](/docs/user-guide/runs): give the project and an experiment, a time
+window, whose runs or their status, without a commit.
+`qb.runs(project="kitefin/detector", experiment="detector/lr-sweep", since=7)` gives the runs of that experiment and of
+those under it, on any commit, the running first, then the latest; `scope="mine"`, `status="failed"`, `user=` and
+`filter=` narrow them. Like on the page, the CI's runs are left out unless you ask (`include_ci=True`). The Runs page's address works as a URL, and `qa runs --project <p> --experiment <e> --since 7`
+does the same from a shell. `run.experiment` is the run's experiment.
+
 Save it as *sharpness.py* and run `uv run sharpness.py`: the `# /// script` header says what to install, and `uv`
 does it in a throwaway environment. Or install the packages yourself (`pip install qaboard imageio`) and run
 `python sharpness.py`. **The header must list your site's package too** when your QA-Board has one, next to
@@ -72,7 +79,7 @@ does it in a throwaway environment. Or install the packages yourself (`pip insta
 for your server, so start from it; admins set it with `QABOARD_CLI_REQUIREMENTS`
 ([server settings](/docs/deploy#optional-environment-variables)).
 
-In the web app's **Visualizations** and **Output Files** views, **Script** shows this snippet with the page's
+In the web app's **Visualizations** and **Output files** views, **Script** shows this snippet with the page's
 address, ready to copy, and the shell version. The filter is applied like in the web app
 ([filter syntax](/docs/user-guide/finding-results#filter-syntax)), so the script works on exactly the runs you looked
 at. Add `status:success` to the filter to skip failed and unfinished runs, which may have no files or metrics.
@@ -110,7 +117,7 @@ for run in qb.runs(url):
 - You need to be signed in (`qa auth login`, or `QABOARD_TOKEN` with the `ingest` scope) with the developer role on
   the project, whatever the server's policy for results sent by `qa`. The added metrics are recorded under the
   token's user, not what the script says.
-- The added metrics show in the web app like the others, and count in the Summary, the Metrics Diff and
+- The added metrics show in the web app like the others, and count in the Summary, the Metrics diff and
   [quality gates](/docs/quality-gate). The run's `data["added_metrics"]` (`qa runs --json`) says who added each one,
   when and with which script. The run's own *metrics.json* is not changed, and nothing is written in its folder.
 - Values are finite numbers, booleans, short texts or `None`. `is_failed` and `compute_time` can't be added: the run
@@ -143,7 +150,7 @@ for run in qb.runs(url):
   folder. The run's manifest is then refreshed on the server, so the file shows in the web app at once.
 - `dry_run=True` prints what would be written.
 - To show the file on run cards for every run, declare it in *qaboard.yaml*'s `outputs.visualizations`
-  ([visualizations](/docs/visualizations)); otherwise it's in **Output Files**.
+  ([visualizations](/docs/visualizations)); otherwise it's in **Output files**.
 
 ### Read a run's files anywhere {/* #local-path */}
 `run.output_dir` is only there on machines that mount the runs' storage. `run.local_path(name)` works everywhere:

@@ -460,7 +460,7 @@ const COLLABORATION: Collaborator[] = [
     text: (
       <>
         <code>qa gate</code> fails a change that regresses, whoever wrote it. Its comment on the pull request has the
-        table and links to the Metrics Diff that shows why.
+        table and links to the Metrics diff that shows why.
       </>
     ),
     to: '/docs/quality-gate-pull-requests',
@@ -492,7 +492,7 @@ function PeopleAndAgents() {
         </ul>
         {/* The evidence a reviewer reads: the gate's comment */}
         <div className={clsx(styles.evidence, styles.evidenceOne)}>
-          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics Diff. Experimental." />
+          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics diff. Experimental." />
         </div>
       </div>
     </section>
@@ -600,6 +600,22 @@ const DETAILS: Detail[] = [
     text: 'Every configuration of a sweep, one metric against another: see which ones sit on the efficient frontier.',
     media: <Shot id="tuning/frontier" caption="" />,
     fit: 'left',
+  },
+  {
+    title: 'Which parameter does it',
+    text: 'Color a sweep’s parameter sets by one metric, here the halos’ edge overshoot, and follow the worst lines to the values they share.',
+    media: <Shot id="tuning/parallel-coordinates" caption="" />,
+  },
+  {
+    title: 'Trainings next to the commits',
+    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward. Experimental.',
+    media: <Shot id="runs/hover-curves" caption="" />,
+  },
+  {
+    title: 'Seeds as one line',
+    text: 'Group a sweep’s runs by learning rate: each value’s mean, with the range its seeds span around it.',
+    media: <Shot id="runs/mean-and-range" caption="" />,
+    fit: 'top',
   },
   {
     title: 'The file’s own values',

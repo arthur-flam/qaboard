@@ -83,6 +83,9 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   `qaboard/benchmarks.py` / `webapp/src/viewers/benchmarks/parse.js` (`tests/fixtures/benchmarks/`),
   `qaboard/series.py` / `webapp/src/viewers/series/series.js` (`tests/fixtures/series/`),
   `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`).
+- **Tiles from the images' values** (the image viewer's levels and difference): `backend/backend/api/value_tiles.py`
+  computes them, `webapp/src/image-viewer/serverTiles.js` reads them (tile size, the log codes of differences) and
+  `adjustments.js` `toneOf` / `filterPrimitives` apply the same tone in the same order; the playground fakes them.
 - **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/junit.py` and
   `qaboard/benchmarks.py` read metrics from.
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
@@ -96,7 +99,7 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   different versions meet there, so the app shows answers it doesn't know as text. Its check in an MCP host
   (`tests/mcp_app/`, CI's `webapp` job) runs the tools on `tests/fake_qaboard.py`, which answers like the backend
   and the image server (tokens for images: `backend/backend/tokens.py`, `services/nginx/cors`).
-- **Links that open Run Tests / Tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
+- **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO

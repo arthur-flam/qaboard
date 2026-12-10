@@ -11,7 +11,7 @@ import {
 
 import { OutputCard } from "../../viewers/OutputCard";
 import { manifestQuery } from "../../api/queries";
-import { updateSelected, useSelected } from "../../hooks";
+import { updateSelected, useLabels, useSelected } from "../../hooks";
 import { format } from "../../utils";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { short_value } from "./analysis";
@@ -20,7 +20,7 @@ import { Callout } from "../headings";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
 const values_text = (values, parameters) => parameters.map(p => `${p.name}: ${choice_text(values[p.name], p)}`).join(', ');
-// in a control, long values (a command line...) by what tells them apart, as in Tuning Analysis: the full value is in its tooltip
+// in a control, long values (a command line...) by what tells them apart, as in Tuning analysis: the full value is in its tooltip
 const choice_label = (value, parameter) => value === undefined ? 'default' : distinct_label(value, parameter);
 // a segmented control is for a few short values: longer ones would push it out of its card
 const fits_segments = labels => labels.every(l => l.length <= 16) && labels.join('').length <= 48;
@@ -150,6 +150,14 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
   const run = found.run;
   const compared = pinned ? resolve(test, parameters, pinned) : null;
   const output_ref = compared ? compared.run.output : ref_batch?.outputs?.[run.output.reference_id];
+  // against pinned values, both images are runs of this batch: the viewers name them by their values, not by the
+  // page's new and reference
+  const page_labels = useLabels();
+  const labels = compared ? {
+    ...page_labels,
+    new: short_value(values_text(run.params, parameters), 60),
+    reference: `pinned: ${short_value(values_text(compared.run.params, parameters), 60)}`,
+  } : undefined;
 
   const change = (name, value) => {
     if (own) {
@@ -208,6 +216,7 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
       output_type={run.output.output_type}
       output_new={run.output}
       output_ref={output_ref}
+      labels={labels ?? card_props?.labels}
       keep_files
     />
   </div>;
@@ -229,7 +238,7 @@ export const ParameterCards = ({ explored, ref_batch, metrics, card_props }) => 
     return () => clearTimeout(timer);
   }, [wanted, moved]);
 
-  // opened on a test (Tuning Analysis' Test by test): its card, once
+  // opened on a test (Tuning analysis' Test by test): its card, once
   const focus = query.test;
   useEffect(() => {
     if (!focus) return;

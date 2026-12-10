@@ -51,12 +51,15 @@ const sidebars: SidebarsConfig = {
   userGuide: [
     'user-guide/overview',
     'user-guide/first-review',
+    // The picture of how projects, commits, batches, tests and runs fit together, from Get started
+    {type: 'link', label: 'Key concepts', href: '/docs/get-started/concepts'},
     {
       type: 'category',
       label: 'Find and compare',
       collapsed: false,
       items: [
         'user-guide/finding-results',
+        'user-guide/runs',
         'user-guide/commit-page',
         'user-guide/metrics',
         {
