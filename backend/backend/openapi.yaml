@@ -2302,16 +2302,20 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 
-  /exports/archive/preview:
+  /exports/{destination}/preview:
     post:
       tags: [Exports]
       operationId: previewExportArchive
-      summary: Preview an export made later, as a zip to download from a link
-      description: What the zip would have, like the preview of a zip.
+      summary: Preview an export made later, as a zip to download from a link or into a folder of an agent
+      description: >-
+        What the export would have, like the preview of a zip, with what its destination says: an archive's
+        `delivery`, an agent's folder (`agent`, and whether the agent is online).
+      parameters:
+        - {$ref: "#/components/parameters/ExportDestination"}
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "200":
-          description: What the zip would have.
+          description: What the export would have.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ExportPreview"}
@@ -2320,16 +2324,22 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
 
-  /exports/archive:
+  /exports/{destination}:
     post:
       tags: [Exports]
       operationId: exportArchive
-      summary: Export as a zip made later, to download from a link
+      summary: Export later, as a zip to download from a link or into a folder of an agent
       description: >-
-        Checks the export like the preview, then the server makes the zip in the background, without the deadline of
-        a download: the same files and reports as `/exports/zip`. Follow it with `GET /exports/{id}`; when it's
-        ready, download it from `download_url`, until `expires_at`. Who asked gets an email with the link, when the
-        server sends emails. 400 `no_archives` when the server has no folder to keep them.
+        Checks the export like the preview, then it's made in the background, without the deadline of a download:
+        the same files and reports as `/exports/zip`. Follow it with `GET /exports/{id}`. Who asked gets an email
+        when it's ready, when the server sends emails.
+        `archive`: the server makes the zip; download it from `download_url`, until `expires_at`. 400 `no_archives`
+        when the server has no folder to keep them.
+        `agent`: with `agent: {name, root}`, one of the project's agents (`qa agent run --export-to NAME=FOLDER`)
+        writes the files into `<root>/<user>/<project>/<date>-<name>-<id>` on its machine (`location`); 400
+        `no_export_agent` when it doesn't exist, has no such folder, or isn't running.
+      parameters:
+        - {$ref: "#/components/parameters/ExportDestination"}
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "201":
@@ -2798,6 +2808,12 @@ components:
       schema: {type: string, enum: ["true", "false"]}
 
   parameters:
+    ExportDestination:
+      name: destination
+      in: path
+      required: true
+      description: "Where an export made later goes: `archive`, a zip to download from a link; `agent`, a folder of an agent's machine."
+      schema: {type: string, enum: [archive, agent]}
     RunsSinceDays:
       name: since_days
       in: query
@@ -3143,6 +3159,12 @@ components:
             name: {type: string}
             id: {type: string, pattern: "^[0-9a-f]{8}$"}
             path: {type: string}
+        agent:
+          type: object
+          description: "Into a folder of an agent (`POST /exports/agent`): the agent's name, and the name of one of its folders (`--export-to NAME=FOLDER`)."
+          properties:
+            name: {type: string}
+            root: {type: string}
         sides:
           type: object
           description: The commit page the export comes from, for the link back to it.
@@ -3165,7 +3187,16 @@ components:
               region: {type: [string, "null"]}
         nb_collisions: {type: integer}
         errors: {type: array, items: {type: string}}
-        destination: {type: string, enum: [folder, zip, archive]}
+        destination: {type: string, enum: [folder, zip, archive, agent]}
+        agent:
+          type: object
+          description: "Into a folder of an agent: which, where, and whether it's running now."
+          properties:
+            name: {type: string}
+            root: {type: string}
+            folder: {type: string}
+            location: {type: string, example: "lab-agent: results/alice/acme/app/2027-04-02-night-1a2b3c4d"}
+            online: {type: boolean}
         nb_downloads: {type: integer, description: The files downloaded from the projects' buckets.}
         download_bytes: {type: integer}
         limit:
@@ -3182,7 +3213,7 @@ components:
         folder: {type: string, description: Folders.}
         delivery:
           type: string
-          enum: [download, link]
+          enum: [download, link, agent]
           description: >-
             Zips: how the web app gets it. `download` at once, or `link` for big zips (from `link.from` bytes): made
             later with `POST /exports/archive`.
@@ -3203,7 +3234,7 @@ components:
         name: {type: [string, "null"]}
         project_id: {type: [string, "null"]}
         hexsha: {type: [string, "null"]}
-        destination: {type: string, enum: [folder, archive]}
+        destination: {type: string, enum: [folder, archive, agent]}
         state: {type: string, enum: [queued, running, done, failed]}
         message: {type: [string, "null"], description: Why it failed, or what went wrong with some files.}
         progress:
@@ -3216,6 +3247,8 @@ components:
         files: {type: [integer, "null"]}
         filename: {type: [string, "null"]}
         download_url: {type: string, description: "Zips, once done: where to download them."}
+        location: {type: [string, "null"], description: "Into a folder of an agent: <agent>: <root>/<folder>."}
+        agent_path: {type: [string, "null"], description: "Into a folder of an agent, once done: the folder's path on its machine."}
         expires_at: {type: [string, "null"], format: date-time}
         created_at: {type: string, format: date-time}
     OAuthClient:

@@ -37,7 +37,13 @@ def export_email_content(export, serialized: dict, page_url: str) -> dict:
   name = data.get('name')
   ready = export.state == 'done'
   what = f"Your export {name!r}" if name else "Your export"
-  if ready:
+  # exports that aren't downloaded say where they are, e.g. "<agent>: <root>/<folder>" (backend/export_agents.py)
+  location = serialized.get('location') if not serialized.get('download_url') else None
+  if ready and location:
+    subject = f"{what} is ready"
+    where = f" ({serialized['agent_path']})" if serialized.get('agent_path') else ''
+    summary = f"{plural(export.files or 0, 'file')} in {location}{where}."
+  elif ready:
     subject = f"{what} is ready to download"
     summary = f"{plural(export.files or 0, 'file')}, {human_size(export.bytes)}, in {serialized.get('filename') or 'a zip'}."
   else:
@@ -50,6 +56,7 @@ def export_email_content(export, serialized: dict, page_url: str) -> dict:
     "summary": summary,
     "message": export.message,
     "ready": ready,
+    "location": location,
     "filename": serialized.get('filename') or 'the zip',
     "download_url": f"{public_url()}{serialized['download_url']}" if serialized.get('download_url') else page_url,
     "page_url": page_url,

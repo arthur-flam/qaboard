@@ -115,6 +115,7 @@ class Reason:
   UPLOADS_FOLDER = 'uploads_folder'                            # results saved directly in the folder of uploaded files
   INVALID_RUN = 'invalid_run'                                  # the run's names can't be folders' names
   # --- exports (backend/api/export_files.py) ---
+  NO_EXPORT_AGENT = 'no_export_agent'                          # the export's agent doesn't exist, has no such folder (--export-to), or isn't running
   NO_SHARED_PATHS = 'no_shared_paths'                          # people don't open the server's folders (storage.shared_paths): exports are zips, not folders
   NO_ARCHIVES = 'no_archives'                                  # the server keeps no exports to download later: no exports folder, nor uploads' folder
   EXPORT_NOT_READY = 'export_not_ready'                        # 409: the export is being made, or failed: nothing to download (yet)

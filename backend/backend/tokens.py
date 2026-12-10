@@ -29,7 +29,7 @@ TEMPORARY_PREFIX = 'qab_tmp_'
 # the token of a batch QA-Board starts (tokens.mint_for_batch): runners forward it to the runs' pods
 BATCH_PREFIX = BATCH_TOKEN_PREFIX
 # token kinds that the server issues for a short time
-TEMPORARY_KINDS = ('ci', 'batch', 'oauth', 'images')
+TEMPORARY_KINDS = ('ci', 'batch', 'oauth', 'images', 'export')
 BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 RANDOM_LENGTH = 40
 CHECKSUM_LENGTH = 6
@@ -313,6 +313,11 @@ def mint_for_images(actor, paths: List[str]):
 
 def is_images_token(token) -> bool:
   return getattr(token, 'kind', None) == 'images'
+
+
+def is_export_token(token) -> bool:
+  """The token an agent gets when it claims an export (backend/export_agents.py): for that export's files only"""
+  return getattr(token, 'kind', None) == 'export'
 
 
 def images_allow(token, path: Optional[str]) -> bool:

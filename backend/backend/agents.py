@@ -13,6 +13,9 @@ agents. Design, and what an agent trusts (its checkout, not us): docs/design/bat
 - What we send an agent is data: the commit, the batch names, the label, the platform, the tuning values. It reads
   the batches, the runner and the code in its own checkout.
 - The batch's token is minted when the request is claimed, for who asked, if they still may start batches.
+- Agents started with export folders (`--export-to NAME=FOLDER`, `export_roots`) also claim the exports people ask
+  for into them, with the same claim: its answer's `kind` says "export" (backend/export_agents.py). Agents without
+  any never get one; agents without repositories (`batches`: false) only get exports.
 """
 import datetime
 import logging
@@ -112,6 +115,8 @@ def describe(token, now: Optional[datetime.datetime] = None) -> dict:
     "seen_at": seen.isoformat() + 'Z' if seen else None, "online": is_online(token, now),
     "version": info.get('version'), "refs": info.get('refs'), "repositories": info.get('repositories'),
     "busy": bool(info.get('busy')), "server_batches": bool(info.get('server_batches')),
+    # the folders it writes exports into (backend/export_agents.py), and whether it runs batches
+    "export_roots": info.get('export_roots') or [], "batches": info.get('batches') is not False,
     "expires_at": token.expires_at.isoformat() + 'Z' if token.expires_at else None,
     "expired": token.expires_at is not None and token.expires_at <= (now or utcnow()),
   }
@@ -205,7 +210,7 @@ def mark_seen(token, info: dict):
   now = utcnow()
   before = (token.data or {}).get('agent') or {}
   seen = seen_at(token)
-  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy', 'server_batches')}
+  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy', 'server_batches', 'export_roots', 'batches')}
   if seen is not None and now - seen < SEEN_EVERY and all(before.get(k) == v for k, v in kept.items()):
     return
   token.data = {**(token.data or {}), "agent": {**kept, "seen_at": now.isoformat()}}
@@ -397,7 +402,9 @@ def expire_stale(now: Optional[datetime.datetime] = None) -> int:
   for request in silent:
     end(request, FAILED, f"The agent {request.agent} said nothing for {int(SILENT_AFTER.total_seconds() // 60)} minutes: its machine stopped, or lost the server.")
     ended += 1
-  return ended
+  # and the exports for agents (they commit)
+  from . import export_agents
+  return ended + export_agents.expire_stale(now)
 
 
 def requester_may_still(request) -> Optional[str]:
@@ -417,13 +424,10 @@ def requester_may_still(request) -> Optional[str]:
 def claim(token, info: dict) -> Optional[dict]:
   """
   The oldest request waiting that the agent's token covers, claimed for it, with what it needs to run it (and the
-  batch's token, the only time it is shown). None when there is nothing to do. Commits.
+  batch's token, the only time it is shown); else, for agents with export folders, an export to write
+  (export_agents.claim). None when there is nothing to do. Commits.
   """
   from backend import db_session
-  from .models import BatchRequest, CiCommit, User
-  from . import tokens as tokens_lib
-  from .actor import Actor
-  from .audit import audit
   global _expired_at
   now = utcnow()
   mark_seen(token, info)
@@ -434,6 +438,21 @@ def claim(token, info: dict) -> Optional[dict]:
   db_session.commit()
   if info.get('busy'):
     return None
+  claimed = claim_batch(token, now) if info.get('batches') is not False else None
+  if claimed is None and info.get('export_roots'):
+    # agents with export folders: the exports people asked into them (backend/export_agents.py)
+    from . import export_agents
+    claimed = export_agents.claim(token, info['export_roots'], now)
+  return claimed
+
+
+def claim_batch(token, now: datetime.datetime) -> Optional[dict]:
+  """The oldest batch request waiting that the agent's token covers, claimed for it (see claim). Commits."""
+  from backend import db_session
+  from .models import BatchRequest, CiCommit, User
+  from . import tokens as tokens_lib
+  from .actor import Actor
+  from .audit import audit
   # this agent's projects among those with something waiting: other teams' queues, however long, aren't read
   projects = [p for (p,) in db_session.query(BatchRequest.project_id).filter(BatchRequest.status == WAITING).distinct().all() if _covers(token, p)]
   if not projects:

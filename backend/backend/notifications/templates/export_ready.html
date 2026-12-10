@@ -29,7 +29,9 @@
       <p style="margin:0 0 12px 0;font-size:20px;line-height:26px;font-weight:600;">{{ headline }}</p>
       <p style="margin:0 0 16px 0;">{{ summary }}</p>
       {% if message %}<p style="margin:0 0 16px 0;color:{{ '#935610' if ready else '#AC2F33' }};">{{ message }}</p>{% endif %}
-      {% if ready %}
+      {% if ready and location %}
+      <p style="margin:0 0 8px 0;"><a href="{{ page_url }}">See it in Storage usage → Exports</a>.</p>
+      {% elif ready %}
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px 0;">
         <tr>
           <td bgcolor="#2D72D2" style="background-color:#2D72D2;border-radius:3px;">

@@ -5,7 +5,11 @@
 
 {{ message }}
 {% endif %}
-{% if ready %}
+{% if ready and location %}
+
+It's in Storage usage → Exports:
+{{ page_url }}
+{% elif ready %}
 
 Download it (sign in to QA-Board){% if expires %}, until {{ expires }}{% endif %}:
 {{ download_url }}

@@ -137,10 +137,13 @@ class DeleteExports:
         report.add(exports_failed=1)
         continue
       try:
-        check_storage_path(path)
-        with quiet():
-          rmtree(path)
-          rm_empty_parents(path)
+        # on a team's machine (backend/export_agents.py): QA-Board forgets it, its files stay there. Its agent stops
+        # writing it, if it still was, when it next reports
+        if export.destination != 'agent':
+          check_storage_path(path)
+          with quiet():
+            rmtree(path)
+            rm_empty_parents(path)
       except Exception as e:
         report.exception(e, path=path)
         report.add(exports_failed=1)
