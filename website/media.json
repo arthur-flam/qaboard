@@ -6461,52 +6461,52 @@
     },
     "tuning/launch-to-analysis": {
       "alt": "The Run tests / tuning form with a grid of score_threshold by nms_iou on quant-search, 8 runs: Start 8 runs launches it. Then its batch, int8-nms, is picked, and its Tuning analysis says which of the 4 parameter sets is best.",
-      "app_version": "1.2.0+408776f",
+      "app_version": "1.2.0+1629b20",
       "caption": "Start a sweep from the browser, then compare its runs in the Tuning analysis view.",
       "captured": "2026-12-10",
       "dark": {
         "files": {
           "mp4": {
-            "bytes": 282947,
-            "key": "shots/tuning/launch-to-analysis/4c719d2bcbeb4c3d.mp4"
+            "bytes": 214006,
+            "key": "shots/tuning/launch-to-analysis/16b3d8601c8ad18a.mp4"
           },
           "poster": {
-            "bytes": 84860,
-            "key": "shots/tuning/launch-to-analysis/2fb6e75c0ce3e335.webp"
+            "bytes": 77248,
+            "key": "shots/tuning/launch-to-analysis/64f5f0ca90c383b8.webp"
           },
           "vtt": {
             "bytes": 244,
             "key": "shots/tuning/launch-to-analysis/b318fbcda983dfeb.vtt"
           },
           "webm": {
-            "bytes": 431162,
-            "key": "shots/tuning/launch-to-analysis/1d7fb00ef87da935.webm"
+            "bytes": 360611,
+            "key": "shots/tuning/launch-to-analysis/4141373b3ffbd678.webm"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRkwAAABXRUJQVlA4IEAAAAAQAgCdASoQAAoAA4BaJZwCsAEPAhZ6v0+AAP70kZObwYyK2ndNdJdX6dnHKG2QIDpCHcrBPnlr1qtv/Ob9XtAA"
+        "lqip": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoQAAoAA4BaJZwAAudnbX/msAD+9JGTm8GKhW3dZ1wAQigLiFoKXxG4CAA="
       },
       "duration": 10.27,
       "files": {
         "mp4": {
-          "bytes": 287761,
-          "key": "shots/tuning/launch-to-analysis/5e45eaafb17cb261.mp4"
+          "bytes": 213840,
+          "key": "shots/tuning/launch-to-analysis/cee003f759f4380c.mp4"
         },
         "poster": {
-          "bytes": 78626,
-          "key": "shots/tuning/launch-to-analysis/0e3852a3b7bc2f40.webp"
+          "bytes": 79802,
+          "key": "shots/tuning/launch-to-analysis/1b68e23731d826c3.webp"
         },
         "vtt": {
           "bytes": 244,
           "key": "shots/tuning/launch-to-analysis/b318fbcda983dfeb.vtt"
         },
         "webm": {
-          "bytes": 434641,
-          "key": "shots/tuning/launch-to-analysis/dbb8dd6d366f69db.webm"
+          "bytes": 358398,
+          "key": "shots/tuning/launch-to-analysis/0fc8bc54619c8098.webm"
         }
       },
       "height": 900,
       "kind": "clip",
-      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAADQAQCdASoQAAoAA4BaJZQBTAA9DmWzAAD8P4bt+gbMNyMdwyUwZjVSRTJSqfihupxiIaAA",
+      "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACQAQCdASoQAAoAA4BaJaQAAzolpAAA/D+G7foiQiPGoWf3nuEAAA==",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/tuning.spec.ts",
       "width": 1440
