@@ -1,5 +1,5 @@
 """
-Zip archives written while they are sent, e.g. exports downloaded as a zip (backend/api/export_files.py): nothing on
+Zip archives written while they are sent, e.g. exports downloaded as a zip (backend/api/export_zip.py): nothing on
 the server's disk, and in memory only what was written since the bytes were last taken (a chunk of a file).
 
 The standard library's zipfile writes to streams it can't seek: each entry's sizes and CRC come after its data (a
@@ -40,14 +40,14 @@ class _Sink(io.RawIOBase):
 class ZipStream:
   """
   A zip archive, written entry after entry: each `write_*` is a generator of the archive's bytes, to send as they come.
-  `close()` returns the end of the archive. `names`: the entries written.
+  `close()` returns the end of the archive. An entry whose bytes fail midway (an error from `chunks`, e.g. a storage
+  that stops answering, or a deadline) isn't in the central directory: unzip tools don't list it. Its bytes sent so far
+  stay in the archive, unreferenced.
   """
   def __init__(self, date_time: Optional[tuple] = None):
     self._sink = _Sink()
     self._zip = zipfile.ZipFile(self._sink, 'w', allowZip64=True)
     self.date_time = date_time or time.localtime()[:6]
-    self.names = []
-    self.bytes = 0
 
   def _info(self, name: str, size: Optional[int]) -> zipfile.ZipInfo:
     info = zipfile.ZipInfo(name, self.date_time)
@@ -58,20 +58,24 @@ class ZipStream:
       info.file_size = size
     return info
 
-  def _take(self) -> bytes:
-    data = self._sink.take()
-    self.bytes += len(data)
-    return data
-
   def write_chunks(self, name: str, chunks: Iterable[bytes], size: Optional[int] = None) -> Iterator[bytes]:
-    """An entry with these bytes. `size`, if known, avoids ZIP64 for small files"""
-    with self._zip.open(self._info(name, size), 'w', force_zip64=size is None or size >= ZIP64_FROM) as entry:
-      self.names.append(name)
+    """An entry with these bytes. `size`, if known, avoids ZIP64 for small files. What `chunks` raises drops the entry"""
+    info = self._info(name, size)
+    entry = self._zip.open(info, 'w', force_zip64=size is None or size >= ZIP64_FROM)
+    try:
       for chunk in chunks:
         entry.write(chunk)
-        if data := self._take():
+        if data := self._sink.take():
           yield data
-    if data := self._take():
+    except BaseException:
+      # closing writes the entry's data descriptor (the stream can't seek back), then lists it: we unlist it
+      entry.close()
+      self._zip.filelist.remove(info)
+      self._zip.NameToInfo.pop(name, None)
+      # its descriptor goes with the next bytes taken: no yield here, the generator may be closing (GeneratorExit)
+      raise
+    entry.close()
+    if data := self._sink.take():
       yield data
 
   def write_bytes(self, name: str, data: bytes) -> Iterator[bytes]:
@@ -80,4 +84,4 @@ class ZipStream:
   def close(self) -> bytes:
     """The central directory: the archive's end"""
     self._zip.close()
-    return self._take()
+    return self._sink.take()

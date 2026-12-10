@@ -169,7 +169,7 @@ Storage and performance**, or `QABOARD_STORAGE_SHARED_FOLDERS=false`). The serve
 What changes for people:
 
 - The web app offers no server paths to copy, and no WebCDE button: those paths mean nothing on their machines.
-- Exports to a folder aren't offered: there is no folder people open.
+- Exports are [downloaded as zips](/docs/user-guide/sharing#export-zip): there is no folder people open.
 - The Inputs tab shows the inputs the server can't read, instead of hiding them: on such a server, that's most of them.
 - `qa doctor` reports projects whose *qaboard.yaml* (or `QA_STORAGE`) names a folder, before any run. `qa run`,
   `qa batch` and `start_run()` say how to fix it, and CI jobs fail.

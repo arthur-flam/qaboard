@@ -6,7 +6,6 @@ import { screen, fireEvent, waitFor } from '@testing-library/react';
 
 import { LegacyExportPlugin } from '../LegacyExportPlugin';
 import { renderWithProviders } from '../../test-utils';
-import { setSharedPaths } from '../../utils/paths';
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }));
 
@@ -57,8 +56,7 @@ describe('LegacyExportPlugin', () => {
   });
 
   it("isn't there where people don't open the server's folders: it exports into one", () => {
-    setSharedPaths(false);
-    renderWithProviders(<LegacyExportPlugin project="p" new_commit_id="abc" selected_batch_new="default" config={{}}/>);
+    renderWithProviders(<LegacyExportPlugin project="p" new_commit_id="abc" selected_batch_new="default" config={{}}/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
     expect(screen.queryByRole('button', { name: 'Export files (legacy)' })).not.toBeInTheDocument();
   });
 });

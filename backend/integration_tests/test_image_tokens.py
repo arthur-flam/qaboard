@@ -79,7 +79,7 @@ def test_reads_its_images_from_the_image_server_and_nothing_else(logged_in, make
   ('GET', '/api/v1/output/image/diff-tile'),
   # exports: the server reads runs' files for whoever asks (api/export_files.py)
   ('POST', '/api/v1/exports'),
-  ('GET', '/api/v1/exports/zip/some-link'),
+  ('POST', '/api/v1/exports/zip'),
   ('POST', '/api/v1/user/tokens'),
   ('POST', '/api/v1/output/image/access'),
   ('POST', '/api/v1/output/image/diff'),

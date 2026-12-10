@@ -139,16 +139,16 @@ fail, the dialog says why, once per kind of problem, with what to do. To ask you
 them to what went wrong.
 
 ### Download a zip {/* #export-zip */}
-To get the files on your own machine, or where you can't open the server's folders, pick **Download a zip** under
+To get the files on your own machine, or where you can't open the server's folders, pick **A zip to download** under
 **Where**: your browser downloads `<project>-<commit>-<name>.zip`, with the same files, names, crops, `0.export.csv`,
-`0.export.json` and link to the page as a folder. Everything in it is a copy. The preview shows the zip's size and
-the most QA-Board sends in one download (2 GB unless your QA-Board admins changed it): over it, export fewer runs or
-files, or use a narrower pattern. A zip is sent as it's made and stops after about 4 minutes: files it didn't have time
-for, or couldn't read, are listed in `0.export-errors.txt` inside it. If the download doesn't start, **Download it
-again** works for 10 minutes.
+`0.export.json` and link to the page as a folder. Everything in it is a copy. The preview shows the zip's size; a zip
+over the most QA-Board sends in one download (2 GB unless your QA-Board admins changed it) is refused: export fewer
+runs or files, or use a narrower pattern. A zip is sent as it's made and stops after about 3 minutes: files it didn't
+have time for, or couldn't read, are left out and listed in `0.export-errors.txt` inside it. If the download doesn't
+start, **Download it again** asks for the same zip. Zips aren't kept on the server: only in your browser's downloads.
 
-On servers whose folders you don't open from your machine (when runs send their files to QA-Board), exports are only
-downloaded as zips: the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
+On a server whose storage you don't open from your computer, e.g. in the cloud, exports are only downloaded as zips:
+the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
 
 :::note[The previous export]
 **Export (legacy)**, next to **Export**, is the previous export, unchanged, with the same names and folders as before:

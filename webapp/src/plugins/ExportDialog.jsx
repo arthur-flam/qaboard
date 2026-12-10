@@ -26,15 +26,14 @@ import {
   Tooltip,
 } from "@blueprintjs/core";
 
-import { http, errorMessage } from "../api/http";
+import { http, errorMessage, buildUrl } from "../api/http";
 import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from '../utils'
-import { hasSharedPaths } from '../utils/paths'
 import { toaster } from "../toaster"
 import { track } from "../analytics"
 import { Link } from "../router"
 import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore } from "../stores/prefs";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig, useSharedPaths } from "../hooks";
 import { parse_template, file_name_parts, render_parts, FIELDS } from "../export/names";
 import {
   LAYOUTS, SEPARATORS, SETTINGS_FORMATS, SETTINGS_ASSIGN, SETTINGS_JOIN, CONFIGURATIONS, PLATFORM, BATCH, DATABASE, ABSENT,
@@ -96,6 +95,9 @@ const pattern_problem = path => {
   if (invalid_globstar.test(path)) return <><code>**</code> must be a whole folder: <code>**/*.jpg</code>.</>;
   return null;
 };
+
+// zips from this size on take a while to download: the dialog says so
+const BIG_ZIP = 200 * 1024 ** 2;
 
 const new_folder_id = () => {
   const bytes = new Uint8Array(4);
@@ -330,7 +332,7 @@ const SettingsPicker = ({ plan, naming, update, onToggle }) => <div style={{ mar
 
 
 // The regions of interest to crop, from the image viewer: presets, where the images differ, annotations, quarters
-const CropsStep = ({ crops, picked, enabled, whole, shown, max_found, onChange }) => {
+const CropsStep = ({ crops, picked, enabled, whole, shown, max_found, links, onChange }) => {
   // what users type, until they leave the field: a number from 1 to MAX_FOUND applies at once
   const [max_text, setMaxText] = useState(null);
   const usable = crops.sources.filter(s => !s.disabled);
@@ -392,7 +394,7 @@ const CropsStep = ({ crops, picked, enabled, whole, shown, max_found, onChange }
       <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '4px 0 0' }}>
         Crops are named after their <span style={{ color: 'var(--qa-export-region)' }}>region</span>: its label when it has a short one, e.g. <code>face</code>,
         else <code>diff-01</code>, <code>diff-02</code>… (the largest difference first) or <code>roi-01</code>. Reference images are cropped at the same place.
-        Crops are new files, even when files are exported as links. <code>0.export.csv</code> says where each crop comes from.
+        Crops are new files{links && ', even when files are exported as links'}. <code>0.export.csv</code> says where each crop comes from.
       </p>
     </div>}
   </Step>;
@@ -434,7 +436,7 @@ const ExportDialog = ({
   const problem = pattern_problem(path);
   // where: a new folder, a folder people choose, or a zip they download. Folders only where people open the server's
   // folders (/api/v1/config's storage.shared_paths): elsewhere a zip is all there is
-  const shared = hasSharedPaths();
+  const shared = useSharedPaths();
   const folder_mode = shared ? (settings.folder_mode ?? 'new') : 'zip';
   const is_zip = folder_mode === 'zip';
   const folder_path = settings.folder_path ?? '';
@@ -483,7 +485,6 @@ const ExportDialog = ({
     file_in_names: naming.file_in_names === 'auto' ? 'auto' : true,
     ...(crops_enabled && nb_regions > 0 ? { whole_files } : {}),
     folders,
-    destination: is_zip ? 'zip' : 'folder',
     ...(is_zip ? {} : { type }),
     // a zip is named like a new folder
     folder: folder_mode === 'path' ? { path: folder_path.trim(), id: folder_id } : { name: folder_name.trim(), id: folder_id },
@@ -493,11 +494,18 @@ const ExportDialog = ({
     },
   };
   const key = signature(JSON.stringify(body));
+  // a zip is named with the export's id: the same zip keeps it (downloading it again), other settings get a new one
+  const settings_key = signature(JSON.stringify({ ...body, folder: { ...body.folder, id: null } }));
+  const [zipped, setZipped] = useState(null);
+  if (zipped && zipped.key !== settings_key) {
+    setZipped(null);
+    if (zipped.id === folder_id) setFolderId(new_folder_id());
+  }
   const debounced_key = useDebounced(key, 400);
   const can_preview = isOpen && !problem && !template_error && plan.items.length > 0 && (folder_mode !== 'path' || !!folder_path.trim());
   const preview = useQuery({
-    queryKey: ['export-preview', project, debounced_key],
-    queryFn: async ({ signal }) => (await http.post('/api/v1/exports/preview', body, { params: { project }, signal, background: true })).data,
+    queryKey: ['export-preview', project, is_zip, debounced_key],
+    queryFn: async ({ signal }) => (await http.post(is_zip ? '/api/v1/exports/zip/preview' : '/api/v1/exports/preview', body, { params: { project }, signal, background: true })).data,
     enabled: can_preview && debounced_key === key,
     placeholderData: keepPreviousData,
     gcTime: 60 * 1000,
@@ -569,33 +577,39 @@ const ExportDialog = ({
   const copy_check = type === 'copy' && !is_zip ? p?.copy_check : null;
   // files runs keep in their project's bucket are downloaded, up to a limit per export. In a zip, all files count
   const downloads = is_zip ? null : bucket_downloads(p, type);
-  const zip_error = is_zip ? p?.zip_error : null;
+  const zip_error = is_zip ? p?.limit?.error : null;
   const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error && !zip_error;
   const done = (data, export_type) => {
     track('export_start', { export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
-    // the next export starts with these settings, and goes to a new folder. Which settings names say depends on
-    // the runs: the next export picks what it needs (presets keep them, for scripts that expect them)
+    // the next export starts with these settings. Which settings names say depends on the runs: the next export
+    // picks what it needs (presets keep them, for scripts that expect them)
     setLast(project, saved_settings({ ...settings, settings_keys: null, files: path, ...(is_zip ? {} : { type }) }));
-    setFolderId(new_folder_id());
+  };
+  // the browser downloads the zip itself, with its progress; what the server refuses shows here
+  const downloadZip = request => {
+    const at = new Date();
+    download_in_frame(buildUrl('/api/v1/exports/zip', { project }), request, error => setResult(r => r?.at === at ? { ...r, error } : r));
+    return at;
   };
   const doExport = () => {
+    if (is_zip) {
+      const at = downloadZip(body);
+      setResult({ zip: true, request: body, nb_files: p.nb_files, nb_runs: p.nb_runs, filename: p.filename, bytes: p.limit?.bytes ?? 0, at });
+      setZipped({ id: folder_id, key: settings_key });
+      done(p, 'zip');
+      return;
+    }
     setExporting(true);
     http.post('/api/v1/exports', body, { params: { project } })
       .then(({ data }) => {
-        if (is_zip) {
-          // the server checked it: the browser downloads it, like the other files the server makes. What fails now
-          // (rare: the link works for minutes, for whoever asked) shows here
-          download_in_frame(data.download_url, error => setResult(r => r?.download_url === data.download_url ? { ...r, error } : r));
-          setResult({ ...data, at: new Date() });
-          done(data, 'zip');
-          return;
-        }
         if (data.nb_files_exported === 0 && data.nb_failed > 0)
           toaster.show({ message: 'Nothing was exported: the dialog says why.', intent: Intent.DANGER });
         else
           copyWithToast(linux_to_windows(data.folder), { what: 'the export folder' });
         setResult({ ...data, at: new Date() });
         done(data, type);
+        // the next export goes to a new folder
+        setFolderId(new_folder_id());
       })
       .catch(error => {
         const message = errorMessage(error);
@@ -773,9 +787,9 @@ const ExportDialog = ({
       {is_zip
         ? <p style={{ marginBottom: 6 }}>
             <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} in a zip
-            {p.zip_bytes !== undefined && <> of {human_size(p.zip_bytes)}{p.nb_crops > 0 && ' and the crops'}</>}
+            {p.limit && <> of about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ', plus the crops'}</>}
             {p.filename && <>, <code style={{ wordBreak: 'break-all' }}>{p.filename}</code></>}.
-            {p.zip_max !== undefined && !zip_error && <span className={Classes.TEXT_MUTED}> QA-Board sends up to {human_size(p.zip_max)} per download.</span>}
+            {p.limit && !zip_error && <span className={Classes.TEXT_MUTED}> QA-Board sends up to {human_size(p.limit.max)} per download.</span>}
           </p>
         : <p style={{ marginBottom: 6 }}>
             <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} into{' '}
@@ -855,10 +869,14 @@ const ExportDialog = ({
   const result_block = result && <section aria-label="Last export" style={{ marginBottom: 12 }}>
     {result.error
       ? <Callout intent="danger" icon="error" title="The export failed">{result.error}</Callout>
-      : result.download_url
-      ? <Callout intent="success" icon="download" title={`Downloading ${plural(result.nb_files, 'file')} from ${plural(result.nb_runs, 'run')} as a zip`}>
-          <p style={{ margin: 0 }}>Your browser saves <code style={{ wordBreak: 'break-all' }}>{result.filename}</code> in its downloads. Not there? <a href={result.download_url}>Download it again</a> within {Math.round((result.expires_in ?? 600) / 60)} minutes.</p>
-          <p style={{ margin: '6px 0 0' }}><code>0.export.csv</code> in the zip lists each file and where it comes from: its run, input and settings (with the runs' configurations in <code>0.export.json</code>). Files that failed are listed in <code>0.export-errors.txt</code>.</p>
+      : result.zip
+      ? <Callout intent="success" icon="download" title={`Download started: ${plural(result.nb_files, 'file')} from ${plural(result.nb_runs, 'run')}`}>
+          <p style={{ margin: 0 }}>
+            Your browser saves <code style={{ wordBreak: 'break-all' }}>{result.filename}</code> in its downloads.
+            {result.bytes >= BIG_ZIP && ' Your browser shows its progress; it can take a few minutes.'}
+            {' '}Not there? <Button variant="minimal" size="small" intent="primary" text="Download it again" onClick={() => setResult(r => ({ ...r, error: null, at: downloadZip(r.request) }))}/>
+          </p>
+          <p style={{ margin: '6px 0 0' }}><code>0.export.csv</code> in the zip lists each file and where it comes from: its run, input and settings (with the runs' configurations in <code>0.export.json</code>). If files fail, <code>0.export-errors.txt</code> lists them.</p>
           {support_url && <p style={{ margin: '8px 0 0' }}>This export is new. Something missing, confusing, or better before? <a href={feedback_url} target="_blank" rel="noopener noreferrer">Tell us</a>: it shapes what comes next.</p>}
         </Callout>
       : result.nb_files_exported === 0 && nb_failed > 0
@@ -939,13 +957,13 @@ const ExportDialog = ({
             </div>
           </Step>
 
-          {images && <CropsStep crops={crops} picked={crop_sources} enabled={crops_enabled} whole={whole_files} shown={shown_sets} max_found={max_found}
+          {images && <CropsStep crops={crops} picked={crop_sources} enabled={crops_enabled} whole={whole_files} shown={shown_sets} max_found={max_found} links={type === 'link'}
             onChange={changes => { if (changes.crop_sources) setSourcesPicked(true); update(changes); }}/>}
 
           <Step aria-label="Where">
             {shared && <FormGroup label={<strong>Where</strong>} style={{ marginBottom: 10 }}>
               <SegmentedControl aria-label="Where" small value={folder_mode} onValueChange={mode => update({ folder_mode: mode })}
-                options={[{ label: 'A new folder', value: 'new' }, { label: 'A folder I choose', value: 'path' }, { label: 'Download a zip', value: 'zip' }]}/>
+                options={[{ label: 'A new folder', value: 'new' }, { label: 'A folder I choose', value: 'path' }, { label: 'A zip to download', value: 'zip' }]}/>
             </FormGroup>}
             {folder_mode === 'path'
               ? <FormGroup label="Folder" labelFor={`${template_id}-folder`} helperText="On the shared storage. QA-Board adds files there, it doesn't replace what's there." style={{ marginBottom: 0 }}>
@@ -953,7 +971,7 @@ const ExportDialog = ({
                 </FormGroup>
               : <FormGroup label={<strong>Name of the export</strong>} labelInfo="(optional)" labelFor={`${template_id}-name`} style={{ marginBottom: 0 }}
                   helperText={is_zip
-                    ? <>In the zip's name{p?.filename && is_current ? <>: <code>{p.filename}</code></> : ''}. Your browser downloads it: everything in it is a copy.</>
+                    ? <>In the zip's name. Your browser downloads it as {p?.filename && is_current ? <code>{p.filename}</code> : 'a zip'}.</>
                     : "In the new folder's name, after the date: find it later in Storage usage → Exports."}>
                   <InputGroup id={`${template_id}-name`} value={folder_name} placeholder="e.g. night-scenes-for-review" onChange={e => setFolderName(e.target.value)}/>
                 </FormGroup>}
