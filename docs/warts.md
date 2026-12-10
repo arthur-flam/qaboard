@@ -307,8 +307,9 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - Python's and the web app's series parsers round times differently on exact halves of a millisecond. [S, no change]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- A run whose every message to the server failed isn't sent later: `qa sync` doesn't know about series or about
-  runs it didn't start. [M, behaviour]
+- `qa sync <folder>` (qaboard/unsent.py) re-creates an upload run that the server knew but didn't hear end as running
+  (`keep_previous`), which records a spurious in-place attempt in `data.previous_attempts`. It also sends the run as
+  it was when it ended, even if a newer attempt of the same run reached the server since. [S, behaviour]
 - Every logged series is a metric by default (its last value), the learning rate too: projects with hundreds of
   series get hundreds of metrics (`summary="none"`, or per series). [S, behaviour]
 - The web app shows cards in **Visualizations** for projects without visualizations only when a run of the batch
@@ -462,6 +463,15 @@ in sync. Limits of the shims themselves:
   part of the identity: *log.txt* misses what was printed before. [S, behaviour]
 - MLflow: all params logged before the first metric become configurations (`QABOARD_MLFLOW_CONFIGS` narrows them):
   autolog's dozens of params make long configurations. Params are parsed back to numbers. [S, behaviour]
+- MLflow has steps only: summaries and axes come from the environment (`QABOARD_MLFLOW_SUMMARY`, `QABOARD_MLFLOW_X`),
+  for every run of the process, not per run or from the code (a tag like `qaboard.x` would be). A step's metrics are
+  one `run.log()` only when they come in one batch (`log_metrics`, `log_batch`): an `epoch` logged by its own
+  `log_metric()` after the values at that step is the next points' epoch. Lightning's `autolog(log_every_n_step=N)`
+  logs epoch metrics at the epoch's index and step metrics at the global step: by step, their plots don't line up
+  (`QABOARD_MLFLOW_X=epoch` only helps when the module logs `epoch` itself; not checked with Lightning). `log_metric(timestamp=)` is dropped: a
+  point's time is when it's logged (`ActiveRun.log()` takes no time; `SeriesWriter.append` does). [S, behaviour]
+- MLflow datasets (`log_input`) are parameters, `datasets/<context>/<name>` = digest and source type, never
+  configurations: two runs on different data compare as the same test, with a changed parameter. [S, decide]
 - MLflow standalone: reading runs or artifacts of other processes raises; `synchronous=False` is logged synchronously.
   Mirror: `get_tracking_uri()` and artifact URIs show the `qaboard+`/`qaboard-artifacts:` forms; a hand-written
   `mlflow-artifacts:/` URI doesn't resolve; no Databricks. Checked by hand against MLflow 3.18.0 (November 2026, the
@@ -477,7 +487,14 @@ in sync. Limits of the shims themselves:
   ends the run as finished (with `python -m` or a `with` block it is failed). Tests use a fake wandb (`TestRunner` is
   skipped where wandb is installed). Checked by hand against wandb 0.31.2 (November 2026, `WANDB_MODE=offline`, the
   run made shared by the test script): `python -m` (exit codes, an exception), `mirror()`, `define_metric`, summary,
-  artifacts, `alert`, and without wandb installed. [S, behaviour]
+  artifacts, `alert`, and without wandb installed; again with wandb 0.31.3 (December 2026): `WANDB_MODE=offline`
+  mirrored, `define_metric("val/*", step_metric="epoch", summary="max")`, `hidden=True`, images with boxes,
+  histograms and tables per step. [S, behaviour]
+- wandb: `define_metric(goal=...)` and `summary="best"` are kept for older wandb versions: wandb 0.31's
+  `define_metric()` has no `goal` (a TypeError from wandb itself when mirrored). Goals are process-wide
+  (`qaboard.metrics.define_metric`), given to each metric the run logs that matches, a name over patterns: a later
+  run in the process with the same names gets them too. `hidden=True` is said, not kept: W&B hides the series from
+  its automatic charts only, and keeps it in the summary, so it stays a metric here. [S, behaviour]
 
 ## Logged media (`qaboard/media.py`, `webapp/src/viewers/media/`, November 2026)
 

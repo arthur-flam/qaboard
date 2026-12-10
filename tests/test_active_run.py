@@ -825,6 +825,21 @@ class TestSendLater(ActiveRunTestCase):
     self.assertEqual(sent.returncode, 0, sent.stderr)
     self.assertEqual(server.outputs()[-1]['metrics']['mAP'], 0.41)
 
+  def test_share_later(self):
+    # a cluster without network: the run doesn't try the server, and is kept to send
+    code = TRAINING.replace('summary={"val/loss": "min"})', 'summary={"val/loss": "min"}, share="later")')
+    server = self.server()
+    result = self.python(server=server, code=code)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(server.requests, [])
+    self.assertIn('To send it later: qa sync', result.stderr)
+    self.assertEqual(json.loads((self.shared_dir() / '.qaboard/unsent.json').read_text())['reason'], 'kept to send later')
+    sent = self.qa('sync', str(self.storage))
+    self.assertEqual(sent.returncode, 0, sent.stderr)
+    self.assertEqual(server.outputs()[-1]['metrics']['mAP'], 0.41)
+    wrong = self.python(server=server, code='import qaboard as qb\nqb.start_run(share="sometimes")')
+    self.assertIn('is True, False or "later"', wrong.stderr)
+
   def test_runs_that_send_their_files(self):
     (self.project / 'qaboard.yaml').write_text("project:\n  name: kitefin/detector\n  url: git@example.com:kitefin/detector.git\n")
     git(self.project, 'commit', '-q', '-am', 'No storage')

@@ -39,7 +39,7 @@ from importlib import import_module
 from pathlib import Path
 from types import MappingProxyType
 from fnmatch import fnmatchcase
-from typing import Any
+from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
 from . import attempts, heartbeat, input_previews, local_changes
@@ -397,7 +397,7 @@ class RunPlan:
 
 def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, batch: str | None = None,
              label: str | None = None, project: str | None = None, commit: str | None = None,
-             output_dir: str | Path | None = None, share: bool | None = None, resume: bool = False,
+             output_dir: str | Path | None = None, share: bool | Literal['later'] | None = None, resume: bool = False,
              summary: str | Mapping[str, str] = 'last', database: str | Path | None = None,
              platform: str | None = None, server: str | None = None, _upload_without_storage: bool = False) -> RunPlan:
   """
@@ -419,9 +419,16 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     if how not in SUMMARIES:
       raise ValueError(f"start_run(summary={summary!r}): expected one of {', '.join(SUMMARIES)}")
 
-  # (qa upload: send the files when the project's shared storage isn't mounted on this machine)
-  setup = _Setup(project, commit, upload_without_storage=_upload_without_storage)
-  offline = os.environ.get('QA_OFFLINE', '').lower() in OFFLINE_VALUES
+  # share="later": for the web app, but the server isn't told now: `qa sync` sends the run (qaboard/unsent.py)
+  if share is not None and not isinstance(share, bool) and share != 'later':
+    raise TypeError(f"start_run(share=...) is True, False or \"later\", not {share!r}")
+  later = share == 'later'
+  if later:
+    share = True
+  # (qa upload: send the files when the project's shared storage isn't mounted on this machine. A run sent later
+  # may be on a machine without it too: it sends its files then)
+  setup = _Setup(project, commit, upload_without_storage=_upload_without_storage or later)
+  offline = os.environ.get('QA_OFFLINE', '').lower() in OFFLINE_VALUES or later
   server_url, server_source = (server.rstrip('/'), 'server=') if server else default_server()
   can_share = setup.uploads_files or setup.outputs_commit is not None or output_dir is not None
   # why the run stays here, when nobody asked for it: said once per process (start_run)
@@ -532,7 +539,7 @@ def _explain_defaults(plan: RunPlan) -> None:
 def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None, experiment: str | None = None,
               batch: str | None = None, label: str | None = None,
               project: str | None = None, commit: str | None = None, output_dir: str | Path | None = None,
-              share: bool | None = None, resume: bool = False, summary: str | Mapping[str, str] = 'last',
+              share: bool | Literal['later'] | None = None, resume: bool = False, summary: str | Mapping[str, str] = 'last',
               database: str | Path | None = None, platform: str | None = None, capture_output: bool = True,
               server: str | None = None, token: str | None = None, x: str | Mapping[str, str] | None = None,
               _upload_without_storage: bool = False) -> 'ActiveRun':
@@ -557,7 +564,8 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     the run to another commit.
   - `share`: show the run in the web app, with its files: saved in the storage shared with the server, or sent to it
     when there is none (no `storage` in qaboard.yaml, or `storage: upload`). Default: in the CI, and when a server is
-    configured. `share=False`, or `QA_OFFLINE=1`, keeps everything in `output/`.
+    configured. `share=False`, or `QA_OFFLINE=1`, keeps everything in `output/`. `share="later"`, e.g. on a machine
+    without network: the server isn't told now, and `qa sync <run folder>` sends the run once it ended.
   - `output_dir`: your own folder for the run's files, instead of the one QA-Board's conventions give.
   - `resume=True`: continue the previous run of the same identity: its files, metrics and parameters are kept, and
     steps go on from its last. Without a previous run, it starts one.
@@ -1146,7 +1154,7 @@ class ActiveRun:
     _say(f"run files: {self.output_dir}")
     if self._offline:
       if self.share:
-        _say("QA_OFFLINE: the server isn't told about the run")
+        _say("the server isn't told about the run now (share=\"later\" or QA_OFFLINE): `qa sync` sends it once it ended")
     else:
       # now, so that the run shows as running, and problems (no token, no access) show before hours of training
       self._sync(first=True)
@@ -1525,8 +1533,8 @@ class ActiveRun:
     elif self._pid == os.getpid():
       _say(f"{'failed' if self.is_failed else 'finished'}: {self.output_dir}")
       if self.share:
-        # QA_OFFLINE=1 with share=True: a run meant for the web app, from a machine that can't reach it now
-        self._keep_for_later(why='QA_OFFLINE')
+        # share="later", or QA_OFFLINE=1 with share=True: a run meant for the web app, from a machine that can't reach it now
+        self._keep_for_later(why='kept to send later')
 
   def _keep_for_later(self, why: str | None) -> None:
     """
