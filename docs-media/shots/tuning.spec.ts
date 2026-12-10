@@ -296,6 +296,8 @@ clip('tuning/launch-to-analysis', {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.getByTestId('tuning-report').waitFor({ timeout: 60_000 });
     await ui.plots({ timeout: 60_000 });
+    // off the sidebar's item, whose tooltip would cover the best parameters: right of the page's title
+    await ui.cursor.moveTo({ x: 900, y: 110 });
     await ui.hold(3500);
   },
 });
