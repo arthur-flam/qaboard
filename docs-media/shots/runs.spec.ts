@@ -3,7 +3,7 @@
 // detector/small-objects/mosaic and quant/qat-int8.
 //
 // The snapshot has no trainings: docs-media/demo/training_runs.py creates them on the restored stack before these
-// shots, in a few seconds, and does nothing when they're there. Their curves are simulated, not computed (its
+// shots, in a few seconds, and deletes them after. Their curves are simulated, not computed (its
 // docstring): alt texts and captions say what the page shows, never a training's numbers as the detector's results.
 // SHOTS_TRAINING_RUNS=skip leaves them as they are (a stack where they were created with other options).
 import { execFileSync } from 'node:child_process';
@@ -15,12 +15,16 @@ const DE = 'detection-eval';
 const REPO = path.resolve(import.meta.dirname, '..', '..');
 const DAY = 24 * 3600 * 1000;
 
-test.beforeAll(() => {
+const trainingRuns = (command: 'create' | 'delete') => {
   if (process.env.SHOTS_TRAINING_RUNS === 'skip') return;
-  execFileSync('uv', ['run', '-q', path.join(REPO, 'docs-media', 'demo', 'training_runs.py'), 'create'], {
+  execFileSync('uv', ['run', '-q', path.join(REPO, 'docs-media', 'demo', 'training_runs.py'), command], {
     stdio: 'inherit', timeout: 600_000,
   });
-});
+};
+test.beforeAll(() => trainingRuns('create'));
+// The other shots see the snapshot's world: e.g. the search box's results for "det" would list the trainings' experiments
+// in the themes captured after these shots, not in the others
+test.afterAll(() => trainingRuns('delete'));
 
 // The server counts the time window from its own clock, the capture's date, days or weeks after T0 (the browser's
 // clock is T0): the smallest of the page's windows that still has the oldest training (9 days before T0). Most

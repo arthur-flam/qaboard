@@ -406,7 +406,7 @@ shots:
     project: image-quality
     shows: The View options open, with the visualization switches (hidden ones included), how images are compared, and Sort runs.
     pages: [user-guide/commit-page, user-guide/overview, visualizations]
-    anchors: [visualizations, image-diff, sorting]
+    anchors: [visualizations, sorting]
     phase: 1
     status: published
   - id: commit/image-sbs
