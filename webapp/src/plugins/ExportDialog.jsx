@@ -49,6 +49,8 @@ import { runs_url, python_snippet } from "./ScriptPlugin";
 import { Callout, Heading } from "../components/headings";
 import { download_in_frame } from "../export/download";
 import { ExportLaterStatus } from "../export/ExportLater";
+import { useAgents } from "../agents";
+import { export_targets } from "../export/agentTargets";
 
 
 // By default we export the files of the first visualization
@@ -438,8 +440,15 @@ const ExportDialog = ({
   // where: a new folder, a folder people choose, or a zip they download. Folders only where people open the server's
   // folders (/api/v1/config's storage.shared_paths): elsewhere a zip is all there is
   const shared = useSharedPaths();
-  const folder_mode = shared ? (settings.folder_mode ?? 'new') : 'zip';
+  // or a folder on the machine of one of the project's agents (`qa agent run --export-to`)
+  const targets = export_targets(useAgents(project, { enabled: isOpen }).agents);
+  const modes = [...(shared ? ['new', 'path'] : []), 'zip', ...(targets.length > 0 ? ['agent'] : [])];
+  const folder_mode = modes.includes(settings.folder_mode) ? settings.folder_mode : shared ? 'new' : 'zip';
   const is_zip = folder_mode === 'zip';
+  const is_agent = folder_mode === 'agent';
+  const target = is_agent ? (targets.find(t => t.key === settings.agent_target) ?? targets.find(t => t.online) ?? targets[0]) : null;
+  // the server sends the files: copies
+  const is_sent = is_zip || is_agent;
   const folder_path = settings.folder_path ?? '';
 
   // crops: the sources users picked, else what the viewers show, else the presets
@@ -474,7 +483,7 @@ const ExportDialog = ({
   const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir));
   const path_is_same_fs = !!folder_path && are_on_same_filesystem(linux_to_windows(folder_path), batch_output_fs);
   // zips have copies: there's nothing to link to
-  const type = is_zip || (folder_mode === 'path' && !path_is_same_fs) ? 'copy' : (settings.type ?? 'link');
+  const type = is_sent || (folder_mode === 'path' && !path_is_same_fs) ? 'copy' : (settings.type ?? 'link');
 
   const body = {
     project,
@@ -486,7 +495,8 @@ const ExportDialog = ({
     file_in_names: naming.file_in_names === 'auto' ? 'auto' : true,
     ...(crops_enabled && nb_regions > 0 ? { whole_files } : {}),
     folders,
-    ...(is_zip ? {} : { type }),
+    ...(is_sent ? {} : { type }),
+    ...(target ? { agent: { name: target.name, root: target.root } } : {}),
     // a zip is named like a new folder
     folder: folder_mode === 'path' ? { path: folder_path.trim(), id: folder_id } : { name: folder_name.trim(), id: folder_id },
     sides: {
@@ -505,8 +515,8 @@ const ExportDialog = ({
   const debounced_key = useDebounced(key, 400);
   const can_preview = isOpen && !problem && !template_error && plan.items.length > 0 && (folder_mode !== 'path' || !!folder_path.trim());
   const preview = useQuery({
-    queryKey: ['export-preview', project, is_zip, debounced_key],
-    queryFn: async ({ signal }) => (await http.post(is_zip ? '/api/v1/exports/zip/preview' : '/api/v1/exports/preview', body, { params: { project }, signal, background: true })).data,
+    queryKey: ['export-preview', project, folder_mode, debounced_key],
+    queryFn: async ({ signal }) => (await http.post(is_agent ? '/api/v1/exports/agent/preview' : is_zip ? '/api/v1/exports/zip/preview' : '/api/v1/exports/preview', body, { params: { project }, signal, background: true })).data,
     enabled: can_preview && debounced_key === key,
     placeholderData: keepPreviousData,
     gcTime: 60 * 1000,
@@ -575,19 +585,21 @@ const ExportDialog = ({
 
   const finding = crops_enabled ? crops.finding : [];
   // copies are made as the user: the server checks what their account can do (copy_check)
-  const copy_check = type === 'copy' && !is_zip ? p?.copy_check : null;
+  const copy_check = type === 'copy' && !is_sent ? p?.copy_check : null;
   // files runs keep in their project's bucket are downloaded, up to a limit per export. In a zip, all files count
-  const downloads = is_zip ? null : bucket_downloads(p, type);
-  const zip_error = is_zip ? p?.limit?.error : null;
+  const downloads = is_sent ? null : bucket_downloads(p, type);
+  const zip_error = is_sent ? p?.limit?.error : null;
+  // an agent that isn't running takes nothing new
+  const agent_away = is_agent && p?.agent && !p.agent.online;
   // big zips: the server writes them, and sends a link (export_jobs.delivery)
   const by_link = is_zip && p?.delivery === 'link';
   const email = p?.link?.email;
-  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error && !zip_error;
+  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error && !zip_error && !agent_away;
   const done = (data, export_type) => {
     track('export_start', { export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
     // the next export starts with these settings. Which settings names say depends on the runs: the next export
     // picks what it needs (presets keep them, for scripts that expect them)
-    setLast(project, saved_settings({ ...settings, settings_keys: null, files: path, ...(is_zip ? {} : { type }) }));
+    setLast(project, saved_settings({ ...settings, settings_keys: null, files: path, ...(is_sent ? {} : { type }), ...(target ? { agent_target: target.key } : {}) }));
   };
   // the browser downloads the zip itself, with its progress; what the server refuses shows here
   const downloadZip = request => {
@@ -596,13 +608,14 @@ const ExportDialog = ({
     return at;
   };
   const doExport = () => {
-    if (by_link) {
+    if (by_link || is_agent) {
       setExporting(true);
-      http.post('/api/v1/exports/archive', body, { params: { project } })
+      http.post(is_agent ? '/api/v1/exports/agent' : '/api/v1/exports/archive', body, { params: { project } })
         .then(({ data }) => {
           setResult({ later: data, email, at: new Date() });
-          setZipped({ id: folder_id, key: settings_key });
-          done(p, 'link');
+          if (is_agent) setFolderId(new_folder_id());
+          else setZipped({ id: folder_id, key: settings_key });
+          done(p, is_agent ? 'agent' : 'link');
         })
         .catch(error => {
           const message = errorMessage(error);
@@ -756,11 +769,11 @@ const ExportDialog = ({
   // the options most people don't need, and how many differ from the defaults
   const layout_info = LAYOUTS.find(l => l.key === layout);
   const changed = [
-    !is_zip && type !== 'link', !naming.windows, naming.file_in_names !== 'auto', !naming.pair_references,
+    !is_sent && type !== 'link', !naming.windows, naming.file_in_names !== 'auto', !naming.pair_references,
     layout === 'custom', layout_info && naming.separator !== layout_info.separator,
   ].filter(Boolean).length;
   const more_options = <>
-    {!is_zip && <FormGroup label="As" helperText={type === 'link'
+    {!is_sent && <FormGroup label="As" helperText={type === 'link'
       ? 'Links: nothing is copied, the exported files are the runs\' files. Don\'t edit them.'
       : folder_mode === 'path' && !path_is_same_fs && folder_path ? `Copies: links only work on the same filesystem (${batch_output_fs}).` : 'Copies: they take space of their own.'}>
       <SegmentedControl aria-label="As" small value={type} onValueChange={value => update({ type: value })}
@@ -804,7 +817,12 @@ const ExportDialog = ({
     </Heading>
     {preview.error && !preview.isFetching && <Callout intent="danger" icon="error">{errorMessage(preview.error)}</Callout>}
     {p && <div style={{ opacity: is_current ? 1 : 0.6 }}>
-      {is_zip
+      {is_agent && p.agent
+        ? <p style={{ marginBottom: 6 }}>
+            <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')}, copied by {p.agent.name} into a new folder of its machine:{' '}
+            <code style={{ wordBreak: 'break-all' }}>{p.agent.location}</code>.
+          </p>
+        : is_zip
         ? <p style={{ marginBottom: 6 }}>
             <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} in a zip
             {p.limit && <> of about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ', plus the crops'}</>}
@@ -818,7 +836,10 @@ const ExportDialog = ({
             {p.folder_exists ? 'the folder' : 'a new folder'} <code style={{ wordBreak: 'break-all' }}>{p.folder}</code>
             {type === 'link' ? ', as links to the runs\' files.' : ', as copies.'}
           </p>}
-      {zip_error && <Callout intent="danger" icon="compressed" title="Too big to download" style={{ marginBottom: 8 }}>{zip_error}</Callout>}
+      {zip_error && <Callout intent="danger" icon="compressed" title={is_agent ? 'Too big' : 'Too big to download'} style={{ marginBottom: 8 }}>{zip_error}</Callout>}
+      {agent_away && <Callout intent="danger" icon="offline" title={`${p.agent.name} isn't running`} style={{ marginBottom: 8 }}>
+        It writes the exports sent to its machine while <code>qa agent run</code> runs there: start it, or export elsewhere.
+      </Callout>}
       {downloads && !downloads.error && <p className={Classes.TEXT_MUTED} style={{ marginBottom: 6 }}>{downloads.text}</p>}
       {downloads?.error && <Callout intent="danger" icon="cloud-download" title="Too much to download" style={{ marginBottom: 8 }}>{downloads.error}</Callout>}
       {p.runs_without_files > 0 && <p className={Classes.TEXT_MUTED} style={{ marginBottom: 6 }}>
@@ -932,7 +953,7 @@ const ExportDialog = ({
   const export_text = finding.length > 0
     ? `Finding regions… ${finding.reduce((n, s) => n + s.searched, 0)}/${finding.reduce((n, s) => n + s.total, 0)}`
     : by_link && is_current ? (email ? 'Prepare, and email me a link' : 'Prepare a download link')
-    : p && is_current ? (is_zip ? `Download ${plural(p.nb_files, 'file')} as a zip` : `Export ${plural(p.nb_files, 'file')}`) : (is_zip ? 'Download a zip' : 'Export');
+    : p && is_current ? (is_zip ? `Download ${plural(p.nb_files, 'file')} as a zip` : `Export ${plural(p.nb_files, 'file')}${target ? ` to ${target.name}` : ''}`) : (is_zip ? 'Download a zip' : 'Export');
 
   return <Dialog isOpen={isOpen} onClose={onClose} title="Export files" icon="export" style={{ width: 'min(1180px, calc(100vw - 32px))' }}
     onOpened={() => path_input.current?.focus()}>
@@ -986,9 +1007,15 @@ const ExportDialog = ({
             onChange={changes => { if (changes.crop_sources) setSourcesPicked(true); update(changes); }}/>}
 
           <Step aria-label="Where">
-            {shared && <FormGroup label={<strong>Where</strong>} style={{ marginBottom: 10 }}>
+            {modes.length > 1 && <FormGroup label={<strong>Where</strong>} style={{ marginBottom: 10 }}>
               <SegmentedControl aria-label="Where" small value={folder_mode} onValueChange={mode => update({ folder_mode: mode })}
-                options={[{ label: 'A new folder', value: 'new' }, { label: 'A folder I choose', value: 'path' }, { label: 'A zip to download', value: 'zip' }]}/>
+                options={[{ label: 'A new folder', value: 'new' }, { label: 'A folder I choose', value: 'path' }, { label: 'A zip to download', value: 'zip' }, { label: 'A team machine', value: 'agent' }]
+                  .filter(o => modes.includes(o.value))}/>
+            </FormGroup>}
+            {is_agent && <FormGroup label="Machine" labelFor={`${template_id}-agent`} style={{ marginBottom: 10 }}
+              helperText="A folder of a machine where your team runs qa agent run --export-to. The agent copies the files into a new folder there.">
+              <HTMLSelect id={`${template_id}-agent`} value={target.key} onChange={e => update({ agent_target: e.target.value })}
+                options={targets.map(t => ({ value: t.key, label: `A folder on ${t.name}'s machine: ${t.root}${t.online ? '' : ' (not running)'}` }))}/>
             </FormGroup>}
             {folder_mode === 'path'
               ? <FormGroup label="Folder" labelFor={`${template_id}-folder`} helperText="On the shared storage. QA-Board adds files there, it doesn't replace what's there." style={{ marginBottom: 0 }}>

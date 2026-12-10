@@ -1,4 +1,5 @@
-// Exports QA-Board makes later (backend/export_jobs.py): a zip the server writes, then downloaded from a link.
+// Exports QA-Board makes later (backend/export_jobs.py): a zip the server writes, then downloaded from a link, or
+// files an agent writes in a folder of its machine (`destination: "agent"`, backend/export_agents.py).
 // The export dialog follows the one it just asked for; Storage usage → Exports lists them with the others.
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { AnchorButton, Classes, Intent, ProgressBar, Tag } from "@blueprintjs/core";
@@ -11,6 +12,7 @@ import { human_size } from "./plan";
 import { ref } from "../publicIds";
 
 export const is_active = item => item?.state === 'queued' || item?.state === 'running';
+export const is_on_agent = item => item?.destination === 'agent';
 
 const plural = (n, word, words) => `${n} ${n === 1 ? word : (words ?? `${word}s`)}`;
 
@@ -28,10 +30,13 @@ const states = {
   failed: { label: 'Failed', intent: Intent.DANGER, icon: 'error' },
 };
 
+// written by an agent on its machine, not prepared for a download
+const on_agents = { queued: { label: 'Waiting for its agent' }, running: { label: 'Writing' }, done: { label: 'Done' } };
+
 // Exports into folders have no state worth showing: they're done when they're listed
 export const ExportStateTag = ({ item }) => {
   if (!item || item.destination === 'folder' || !item.state) return null;
-  const state = states[item.state] ?? { label: item.state };
+  const state = { ...states[item.state] ?? { label: item.state }, ...(is_on_agent(item) ? on_agents[item.state] : {}) };
   return <Tag minimal intent={state.intent} icon={state.icon}>{state.label}</Tag>;
 };
 
@@ -39,9 +44,14 @@ export const DownloadButton = ({ item, ...props }) => item?.download_url
   ? <AnchorButton icon="download" intent="primary" text="Download" href={item.download_url} download={item.filename} {...props}/>
   : null;
 
+// Where an agent's export is: "<agent>: <root>/<folder>", and once written, its path on the agent's machine
+export const AgentPath = ({ item }) => <code style={{ wordBreak: 'break-all' }}>{item.agent_path ?? item.location}</code>;
+
 const Progress = ({ item }) => {
   const { files, done } = item.progress ?? {};
-  if (item.state === 'queued') return <p style={{ margin: '6px 0 0' }} className={Classes.TEXT_MUTED}>Waiting for its turn…</p>;
+  if (item.state === 'queued') return <p style={{ margin: '6px 0 0' }} className={Classes.TEXT_MUTED}>
+    {is_on_agent(item) ? `Waiting for ${(item.location ?? 'the agent').split(':')[0]} to take it…` : 'Waiting for its turn…'}
+  </p>;
   return <div style={{ marginTop: 6 }}>
     <ProgressBar intent="primary" value={files ? (done ?? 0) / files : undefined} animate stripes/>
     {files > 0 && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: 4 }}>{done ?? 0} of {plural(files, 'file')}</div>}
@@ -59,6 +69,12 @@ export const ExportLaterStatus = ({ asked, email }) => {
     : <>It'll be in <Link to={`/storage/exports?export=${id}`}>Storage usage → Exports</Link>, with its Download button. You can close this dialog.</>;
   if (item.state === 'failed')
     return <Callout intent="danger" icon="error" title="The export failed">{item.message ?? 'Try again, or tell your QA-Board admins.'}</Callout>;
+  if (item.state === 'done' && is_on_agent(item))
+    return <Callout intent={item.message ? 'warning' : 'success'} icon={item.message ? 'warning-sign' : 'tick'}
+      title={`Done: ${plural(item.files ?? item.progress?.files ?? 0, 'file')} on ${item.location?.split(':')[0] ?? 'the agent'}'s machine`}>
+      {item.message && <p style={{ margin: '0 0 6px' }}>{item.message}</p>}
+      <p style={{ margin: 0 }}>In <AgentPath item={item}/>. <code>0.export.csv</code> there lists each file and where it comes from.</p>
+    </Callout>;
   if (item.state === 'done')
     return <Callout intent={item.message ? 'warning' : 'success'} icon={item.message ? 'warning-sign' : 'tick'}
       title={`Ready: ${plural(item.files ?? item.progress?.files ?? 0, 'file')} in ${item.filename}${item.bytes ? ` (${human_size(item.bytes)})` : ''}`}>
@@ -66,8 +82,10 @@ export const ExportLaterStatus = ({ asked, email }) => {
       <DownloadButton item={item}/>
       {item.expires_at && <p style={{ margin: '6px 0 0' }} className={Classes.TEXT_MUTED}>QA-Board keeps it until <Time iso={item.expires_at}/>.</p>}
     </Callout>;
-  return <Callout intent="primary" icon="time" title={`Preparing ${item.filename ?? 'the export'}`}>
-    <p style={{ margin: 0 }}>{where}</p>
+  return <Callout intent="primary" icon="time" title={is_on_agent(item) ? `Exporting to ${item.location}` : `Preparing ${item.filename ?? 'the export'}`}>
+    <p style={{ margin: 0 }}>{is_on_agent(item)
+      ? <>The agent writes the files in a new folder of its machine. Follow it in <Link to={`/storage/exports?export=${id}`}>Storage usage → Exports</Link>{email ? <>, and we'll email you at <strong>{email}</strong></> : ''}. You can close this dialog.</>
+      : where}</p>
     <Progress item={item}/>
   </Callout>;
 };

@@ -562,6 +562,53 @@ describe('ExportPlugin', () => {
     expect(within(result).getByRole('button', { name: 'Download' })).toHaveAttribute('href', '/api/v1/exports/abcdefghijklmnop/download');
   }, 15_000);
 
+  // exports to a folder of a team's machine: its agent (`qa agent run --export-to`) writes them
+  it("exports to a folder on an agent's machine, and follows it", async () => {
+    const location = 'lab: results/alice/p/2026-11-05-night-abcd1234';
+    const asked = { id: 9, public_id: 'abcdefghijklmnop', destination: 'agent', state: 'queued', location, progress: { files: 4, done: 0, failed: 0 } };
+    const agents = [{ name: 'gpu', online: true, export_roots: [] }, { name: 'old', online: false, export_roots: ['archive'] }, { name: 'lab', online: true, export_roots: ['results'] }];
+    let polls = 0, online = true;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/agents')) return json({ enabled: true, agents });
+      if (url.startsWith('/api/v1/exports/agent/preview'))
+        return json(zip_plan({ destination: 'agent', delivery: 'agent', agent: { name: 'lab', root: 'results', folder: 'alice/p/2026-11-05-night-abcd1234', online, location } }));
+      if (url.startsWith('/api/v1/exports/agent')) return json({ ...asked, preview: {} }, 201);
+      if (url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
+      if (url.startsWith('/api/v1/exports/abcdefghijklmnop')) {
+        polls += 1;
+        return json(polls < 2 ? { ...asked, state: 'running', progress: { files: 4, done: 2, failed: 0 } }
+          : { ...asked, state: 'done', files: 8, agent_path: '/data/results/alice/p/2026-11-05-night-abcd1234' });
+      }
+      return json({});
+    });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    fireEvent.click(await screen.findByRole('radio', { name: 'A team machine' }));
+    // the agents with export folders, those that run first
+    const machine = await screen.findByLabelText('Machine');
+    expect([...machine.options].map(o => o.textContent)).toEqual(["A folder on lab's machine: results", "A folder on old's machine: archive (not running)"]);
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    await waitFor(() => expect(preview).toHaveTextContent(`4 files from 4 runs, copied by lab into a new folder of its machine: ${location}.`));
+    const [, previewed] = fetch.mock.calls.find(([url]) => url.startsWith('/api/v1/exports/agent/preview'));
+    expect(JSON.parse(previewed.body)).toMatchObject({ agent: { name: 'lab', root: 'results' } });
+    expect(JSON.parse(previewed.body)).not.toHaveProperty('type');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files to lab' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    await waitFor(() => expect(result).toHaveTextContent(`Exporting to ${location}`));
+    const [, init] = fetch.mock.calls.find(([url, init]) => url.startsWith('/api/v1/exports/agent?') && init.method === 'POST');
+    expect(JSON.parse(init.body)).toMatchObject({ project: 'p', agent: { name: 'lab', root: 'results' } });
+    await waitFor(() => expect(result).toHaveTextContent("Done: 8 files on lab's machine"), { timeout: 8000 });
+    expect(result).toHaveTextContent('In /data/results/alice/p/2026-11-05-night-abcd1234.');
+    expect(within(result).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+    await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ folder_mode: 'agent', agent_target: 'lab/results' }));
+
+    // an agent that doesn't run takes nothing
+    online = false;
+    fireEvent.change(machine, { target: { value: 'old/archive' } });
+    expect(await screen.findByText("lab isn't running")).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Export 4 files/ })).toBeDisabled();
+  }, 15_000);
+
   it("says where to find the export when the server can't email", async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
       if (url.startsWith('/api/v1/exports/zip/preview'))
