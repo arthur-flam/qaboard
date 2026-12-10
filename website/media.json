@@ -433,44 +433,44 @@
       "width": 680
     },
     "admin/oidc-provider": {
-      "alt": "The Add an OIDC provider dialog filled in: Kitefin SSO, id keycloak, issuer https://sso.kitefin.example/realms/kitefin, client qaboard, its secret stored encrypted, scopes openid profile email groups, accounts matched by verified email, Recommended on.",
-      "app_version": "1.2.0+25396ff",
+      "alt": "The Add a sign-in provider dialog, OpenID Connect chosen, filled in: Kitefin SSO, id keycloak, issuer https://sso.kitefin.example/realms/kitefin, client qaboard, its secret stored encrypted, scopes openid profile email groups, accounts matched by verified email, Recommended on.",
+      "app_version": "1.2.0+9fb1a55",
       "caption": "Add a provider from the admin panel: its secret is stored encrypted, or read from an environment variable of the server.",
-      "captured": "2026-11-24",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 50827,
-            "key": "shots/admin/oidc-provider/74c807ae81963a65.avif"
+            "bytes": 55067,
+            "key": "shots/admin/oidc-provider/ce297cd95968be33.avif"
           },
           "png": {
-            "bytes": 156867,
-            "key": "shots/admin/oidc-provider/53409cf998afb776.png"
+            "bytes": 168220,
+            "key": "shots/admin/oidc-provider/3d67a92f94f0cd37.png"
           },
           "webp": {
-            "bytes": 103228,
-            "key": "shots/admin/oidc-provider/97a3d3c56d363666.webp"
+            "bytes": 104720,
+            "key": "shots/admin/oidc-provider/49e247afec7b5a81.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRmIAAABXRUJQVlA4IFYAAABwAwCdASoQABoAPu1iqU2ppaOiMAgBMB2JZUwATsyxCW6IZkAA/vfQSLnAtiT/wJqZ8YSnOyrFBkXXSiarsU+D+RTOby3Ncu67TSB+AeIb8gjwPcAAAA=="
+        "lqip": "data:image/webp;base64,UklGRlIAAABXRUJQVlA4IEYAAADQAwCdASoQABsAPu1krU2ppaSiMAgBMB2JZQCw7GlfVV+RoXoB4LAA/vki/OnseNDRQWxr8SddnTE6dzwujBB1KDI+PAAA"
       },
       "files": {
         "avif": {
-          "bytes": 52601,
-          "key": "shots/admin/oidc-provider/a51ef12d3cf8c385.avif"
+          "bytes": 59078,
+          "key": "shots/admin/oidc-provider/d08be41b260862e6.avif"
         },
         "png": {
-          "bytes": 155488,
-          "key": "shots/admin/oidc-provider/b9e801f412e26124.png"
+          "bytes": 167887,
+          "key": "shots/admin/oidc-provider/bcda8075762566ae.png"
         },
         "webp": {
-          "bytes": 101812,
-          "key": "shots/admin/oidc-provider/6770ad94c2d0b45e.webp"
+          "bytes": 109658,
+          "key": "shots/admin/oidc-provider/1e8b34ac866053ae.webp"
         }
       },
-      "height": 944,
+      "height": 996,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRlIAAABXRUJQVlA4IEYAAABQAwCdASoQABoAPu1orU6ppiSiMAgBMB2JZ2DrWx4w+udTAAD++dAoUc44tVpBlPj7s6XmgygbbnLCjY34bcj76IrHbgAA",
+      "lqip": "data:image/webp;base64,UklGRlIAAABXRUJQVlA4IEYAAABQAwCdASoQABsAPu1orU6ppiSiMAgBMB2JZVefWx4w+ub6QAD++dAL+mkcWOpK6Ii+FYmWHI7Xtc5DCPqBuwFf6YjPgAAA",
       "project": null,
       "source_spec": "docs-media/shots/admin.spec.ts",
       "width": 600
@@ -1472,47 +1472,47 @@
       "width": 951
     },
     "commit/config-tag-diff": {
-      "alt": "The Config tag of the int8 run at 416 px, hovered: \"2 changed, 1 added, 1 removed\", then a diff, line by line: minus fp32, plus int8, size 320 to 416, and the model from kd-1.2-fp32-320 to kd-1.3-int8-416; buttons to copy the changes or the reference's qa options.",
-      "app_version": "1.2.0+25396ff",
-      "caption": "Hover the Config tag of a run for how its settings differ from its reference run's, line by line, like a git diff.",
-      "captured": "2026-11-24",
+      "alt": "The Config tag of the int8 run at 416 px, clicked: \"2 changed, 1 added, 1 removed\", then a diff, line by line: minus fp32, plus int8, size 320 to 416, and the model from kd-1.2-fp32-320 to kd-1.3-int8-416; buttons to copy the changes or the reference's qa options.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "Click the Config tag of a run for how its settings differ from its reference run's, line by line, like a git diff.",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 13265,
-            "key": "shots/commit/config-tag-diff/deb8a6840248ea63.avif"
+            "bytes": 13218,
+            "key": "shots/commit/config-tag-diff/6c6745be02584322.avif"
           },
           "png": {
-            "bytes": 34470,
-            "key": "shots/commit/config-tag-diff/996fa4882ba4ec07.png"
+            "bytes": 34630,
+            "key": "shots/commit/config-tag-diff/e2f6ce90ba34fa99.png"
           },
           "webp": {
-            "bytes": 23428,
-            "key": "shots/commit/config-tag-diff/d2f57acdcae95d69.webp"
+            "bytes": 22942,
+            "key": "shots/commit/config-tag-diff/c7a49d8b76a35e81.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRi4AAABXRUJQVlA4ICIAAABQAQCdASoQAAYAA4BaJZwABAAAAP7ut6SxNnPh7zT3hAAA"
+        "lqip": "data:image/webp;base64,UklGRi4AAABXRUJQVlA4ICIAAABQAQCdASoQAAYAA4BaJZwABAAAAP7utwwIgZ8Peae8IAAA"
       },
       "files": {
         "avif": {
-          "bytes": 16130,
-          "key": "shots/commit/config-tag-diff/74c9db773a340c98.avif"
+          "bytes": 15867,
+          "key": "shots/commit/config-tag-diff/3d67d207b0380005.avif"
         },
         "png": {
-          "bytes": 36301,
-          "key": "shots/commit/config-tag-diff/23168b7a0c03bea0.png"
+          "bytes": 35184,
+          "key": "shots/commit/config-tag-diff/5c6e50667ea71e5e.png"
         },
         "webp": {
-          "bytes": 26656,
-          "key": "shots/commit/config-tag-diff/19b71fd3aadf8a55.webp"
+          "bytes": 25354,
+          "key": "shots/commit/config-tag-diff/3c91bf52ea3c4851.webp"
         }
       },
       "height": 191,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAADQAQCdASoQAAYAA4BaJaQAAueDQujuAAD+83kkzWiKuzdAAAA=",
+      "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAAAwAQCdASoQAAYAA4BaJaQAA3AA/vKgWY3vBHnAAAA=",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 549
+      "width": 548
     },
     "commit/controls-panel": {
       "alt": "The View options docked on the right of the run cards: a switch per visualization, including the hidden Color errors and Noise vs signal, how image viewers compare images, and how the runs are sorted.",
@@ -1717,46 +1717,29 @@
     },
     "commit/detections": {
       "alt": "A hall with people and cars pasted in, new and reference side by side: the int8 model (left) finds one of the people, the fp32 release (right) three. What each missed is outlined in red: two more people on the left; the faded person and the three cars on both.",
-      "app_version": "1.2.0+25396ff",
+      "app_version": "1.2.0+9fb1a55",
       "caption": "Each run draws its detections, ground truth in red where it missed: the int8 model misses two people fp32 finds.",
-      "captured": "2026-11-24",
-      "dark": {
-        "files": {
-          "avif": {
-            "bytes": 224405,
-            "key": "shots/commit/detections/2f6e30472c11ecf5.avif"
-          },
-          "png": {
-            "bytes": 1099200,
-            "key": "shots/commit/detections/603971a283fe775d.png"
-          },
-          "webp": {
-            "bytes": 345474,
-            "key": "shots/commit/detections/ad24f06fcbc0ab50.webp"
-          }
-        },
-        "lqip": "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAACwAQCdASoQAAYAA4BaJYwC7ACCbeoAAP7ddXBQHeUxNs72kvYr1dmPvb+IrOMK9V+pAi4AAAA="
-      },
+      "captured": "2026-12-10",
       "files": {
         "avif": {
-          "bytes": 223680,
-          "key": "shots/commit/detections/841b03f23479921f.avif"
+          "bytes": 225728,
+          "key": "shots/commit/detections/9183a4fe952adb65.avif"
         },
         "png": {
-          "bytes": 1098930,
-          "key": "shots/commit/detections/e7c4b7e720047edf.png"
+          "bytes": 1104184,
+          "key": "shots/commit/detections/1c58ad2043f972fb.png"
         },
         "webp": {
-          "bytes": 345230,
-          "key": "shots/commit/detections/03b8246bd16bc4a3.webp"
+          "bytes": 348530,
+          "key": "shots/commit/detections/cf694581dedb516c.webp"
         }
       },
-      "height": 269,
+      "height": 270,
       "kind": "still",
       "lqip": "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAACwAQCdASoQAAYAA4BaJYwC7ACCbeoAAP7ddXBQHeUxNs72kvYr1dmPvb+IrOMK9V+pAi4AAAA=",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 808
+      "width": 816
     },
     "commit/dynamic-options": {
       "alt": "The View options' Files to show: the stage option, synced, its slider on 3. Next to it, the night street's card shows stages/3.jpg, the denoised image, new and reference.",
@@ -2715,47 +2698,47 @@
       "width": 856
     },
     "commit/metrics-diff": {
-      "alt": "The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in orange, AP small -7% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on every slice.",
-      "app_version": "1.2.0+25396ff",
+      "alt": "The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in red, AP small -5% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on every slice.",
+      "app_version": "1.2.0+9fb1a55",
       "caption": "The Metrics diff shows each test's change: the int8 model is smaller everywhere, and much worse indoors.",
-      "captured": "2026-11-24",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 39636,
-            "key": "shots/commit/metrics-diff/36983bc120a21b74.avif"
+            "bytes": 41743,
+            "key": "shots/commit/metrics-diff/8a5857a151fb3133.avif"
           },
           "png": {
-            "bytes": 150729,
-            "key": "shots/commit/metrics-diff/1a173f7bff160779.png"
+            "bytes": 158653,
+            "key": "shots/commit/metrics-diff/6f74295e89db2530.png"
           },
           "webp": {
-            "bytes": 87532,
-            "key": "shots/commit/metrics-diff/d0f73440c8ed6bd2.webp"
+            "bytes": 91564,
+            "key": "shots/commit/metrics-diff/dd63feb99814d94c.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjgAAABXRUJQVlA4ICwAAADwAQCdASoQAAgAA4BaJZwC7AEfbhjCroAA/u6iSoel83JKFDMqZuDQAKM0AA=="
+        "lqip": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAACQAQCdASoQAAgAA4BaJZwAApkJMZgA/vED93+Ujx0ess2lHsoNPx7bACfQAkRwAAA="
       },
       "files": {
         "avif": {
-          "bytes": 39261,
-          "key": "shots/commit/metrics-diff/fd2dd433408a3846.avif"
+          "bytes": 44015,
+          "key": "shots/commit/metrics-diff/fc57bc58cc59b48d.avif"
         },
         "png": {
-          "bytes": 147442,
-          "key": "shots/commit/metrics-diff/131a348f02816fef.png"
+          "bytes": 157690,
+          "key": "shots/commit/metrics-diff/1481dfb1d1b567f6.png"
         },
         "webp": {
-          "bytes": 89646,
-          "key": "shots/commit/metrics-diff/a726dd4c12d3b000.webp"
+          "bytes": 97818,
+          "key": "shots/commit/metrics-diff/3d1f4782aa40ca71.webp"
         }
       },
-      "height": 492,
+      "height": 510,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRlQAAABXRUJQVlA4IEgAAADQAQCdASoQAAgAA4BaJQBOgB6Pkq8iQAD+9OTwLm0axFhA8FwV+Xu1/dpT71972hx4kYabmMIgpUIhhbz8FT2m0r+kkTzDAAA=",
+      "lqip": "data:image/webp;base64,UklGRlgAAABXRUJQVlA4IEwAAADwAQCdASoQAAgAA4BaJQBOj+ACuGE53jAA/vYvcON/Uh1R1844N+raYPE8fBZ5OyxKavPPMGOnPHSXxKnSzuV8JHaWHZ1jXcFQ3AAA",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 1104
+      "width": 1090
     },
     "commit/metrics-table": {
       "alt": "The Metrics table of the first int8 commit: a row per slice and model, mAP, AP50, AP small and latency, new and reference. mAP cells go from green on small-objects to orange on indoor and warehouse, by their distance to the 0.15 target in the header; latency cells are green.",
@@ -3187,6 +3170,49 @@
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 608
     },
+    "commit/reference-rows": {
+      "alt": "The bilateral denoiser's merge with two references: the header has a row for the new results, then the isp-4.1 milestone, the anchor (highlighted, its ⚓ filled), with its notes, and the latest commit of main, shown too, with its message, author and runs.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "Each reference has its row, which says why it's there. The anchor is highlighted: click another row's ⚓, or press r.",
+      "captured": "2026-12-10",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 19730,
+            "key": "shots/commit/reference-rows/f7e151bb9c162236.avif"
+          },
+          "png": {
+            "bytes": 77870,
+            "key": "shots/commit/reference-rows/51edd98e4ce54f5e.png"
+          },
+          "webp": {
+            "bytes": 35946,
+            "key": "shots/commit/reference-rows/37c502309bd1d3fc.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAAAwAQCdASoQAAIAA4BaJZwAA3AA/vDqCZiILEvAAAA="
+      },
+      "files": {
+        "avif": {
+          "bytes": 19760,
+          "key": "shots/commit/reference-rows/ad643c8f11cb9f6a.avif"
+        },
+        "png": {
+          "bytes": 76253,
+          "key": "shots/commit/reference-rows/948408c45a65a913.png"
+        },
+        "webp": {
+          "bytes": 38208,
+          "key": "shots/commit/reference-rows/04b5b88f6e5dc26e.webp"
+        }
+      },
+      "height": 132,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRi4AAABXRUJQVlA4ICIAAACwAQCdASoQAAIAA4BaJaQAAudR7YIAAPa//FBzE/hAAAAA",
+      "project": "image-quality",
+      "source_spec": "docs-media/shots/commit.spec.ts",
+      "width": 1440
+    },
     "commit/reference-tabs": {
       "alt": "The bilateral denoiser's merge with two references stacked: under the bars, the tabs show the top results, then, after vs, the isp-4.1 milestone, shown, and ref 2, hovered: its tooltip gives its commit on main, its author, message and batch, still running.",
       "app_version": "1.2.0+25396ff",
@@ -3497,47 +3523,47 @@
       "width": 551
     },
     "commit/summary": {
-      "alt": "The Summary of the int8 runs against the fp32 release: median mAP -5%, AP small -21% and recall of small objects -4% in red, model size 3.86 MB against 13.8 MB (-72%) in green; pass-rate bars under the metrics with a target, box plots on the right.",
-      "app_version": "1.2.0+25396ff",
+      "alt": "The Summary of the int8 runs against the fp32 release, a row per metric: median mAP -5%, AP small -21% and recall of small objects -4% in red, model size 3.86 MB against 13.8 MB (-72%) in green; how many runs miss each target, box plots of the runs on the right.",
+      "app_version": "1.2.0+9fb1a55",
       "caption": "The Summary compares the medians over the runs: the int8 model is much smaller, and finds fewer small objects.",
-      "captured": "2026-11-24",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 26668,
-            "key": "shots/commit/summary/a602a98c7f0ddb14.avif"
+            "bytes": 31878,
+            "key": "shots/commit/summary/38eff5529fda77dc.avif"
           },
           "png": {
-            "bytes": 104613,
-            "key": "shots/commit/summary/7791a7731a50f7ed.png"
+            "bytes": 105401,
+            "key": "shots/commit/summary/cb1d1f59c258fd3e.png"
           },
           "webp": {
-            "bytes": 54700,
-            "key": "shots/commit/summary/13b9f9bef8bf7a5c.webp"
+            "bytes": 56774,
+            "key": "shots/commit/summary/82337a9e0cc3c4e3.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjYAAABXRUJQVlA4ICoAAABQAQCdASoQAAkAA4BaJZwABAAAAP7wWVCGJxA3IrkhV0enDamjiNwEAAA="
+        "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAABQAQCdASoQAAcAA4BaJZwABAAAAP7whiQxjJpSbahAAA=="
       },
       "files": {
         "avif": {
-          "bytes": 28244,
-          "key": "shots/commit/summary/9a373edb96c04100.avif"
+          "bytes": 34847,
+          "key": "shots/commit/summary/0e0df9dbb14209fb.avif"
         },
         "png": {
-          "bytes": 103972,
-          "key": "shots/commit/summary/9066b300dae1256b.png"
+          "bytes": 103663,
+          "key": "shots/commit/summary/ad3a0e1eda5553f5.png"
         },
         "webp": {
-          "bytes": 56574,
-          "key": "shots/commit/summary/0c5aeaa85159dd6e.webp"
+          "bytes": 60006,
+          "key": "shots/commit/summary/23944c7a4ccd21c6.webp"
         }
       },
-      "height": 562,
+      "height": 437,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjgAAABXRUJQVlA4ICwAAAAwAQCdASoQAAkAA4BaJaQAA3AA/vRGixVJ0RJJkXLK5W6ztzLo5xhYEaqAAA==",
+      "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAADQAQCdASoQAAcAA4BaJaQAAxal6W5oAAD+9i9wD1mQojt+TINAAA==",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 1104
+      "width": 1090
     },
     "commit/tests-diff": {
       "alt": "The codec suite's list of tests diffed with the commit before: lines that were PASS are now FAIL, for varint round trips and frames with sequence numbers over 2^32; the run's metrics above say 17 failed.",
@@ -3988,44 +4014,44 @@
       "width": 1440
     },
     "commits/branch-evolution": {
-      "alt": "The Trends card above main's commits, open: a chart of the median p99 of each commit's CI batch over six weeks, falling from over 10 ms to a few. The point of the int8 commit is hovered: below the chart, it shows as New, the commit before it as Reference.",
-      "app_version": "1.2.0+b90e001",
+      "alt": "The Trends card above main's commits, open: a chart of the median p99 of each commit's CI batch over six weeks, falling from over 10 ms to a few. The point of the int8 commit is hovered: below the chart, its commit, compared with the one before it.",
+      "app_version": "1.2.0+9fb1a55",
       "caption": "Open the Trends card of a branch to chart a metric over its commits. Hover a point: its commit and the one before show below the chart; click one to keep it as the reference while you hover others.",
-      "captured": "2026-11-24",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 34882,
-            "key": "shots/commits/branch-evolution/d84b3d13371c87cb.avif"
+            "bytes": 25488,
+            "key": "shots/commits/branch-evolution/a9b64e872e6cb550.avif"
           },
           "png": {
-            "bytes": 128285,
-            "key": "shots/commits/branch-evolution/4b99c0fbaa4cdee6.png"
+            "bytes": 81278,
+            "key": "shots/commits/branch-evolution/c727c320a8e91536.png"
           },
           "webp": {
-            "bytes": 72086,
-            "key": "shots/commits/branch-evolution/e766a4b1ed136773.webp"
+            "bytes": 49636,
+            "key": "shots/commits/branch-evolution/aade9e1706176de3.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAADwAQCdASoQAAcAA4BaJZwC7AEPDSZZ5AAA/vDM2g/vEqmNOWraAAAA"
+        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABwAQCdASoQAAYAA4BaJZwCdAFAAAD+8FyRwnaiMLtvNHM4kAA="
       },
       "files": {
         "avif": {
-          "bytes": 36479,
-          "key": "shots/commits/branch-evolution/d3170839e0092f16.avif"
+          "bytes": 26662,
+          "key": "shots/commits/branch-evolution/09baab40647fb787.avif"
         },
         "png": {
-          "bytes": 126390,
-          "key": "shots/commits/branch-evolution/12b5fcf49ef37697.png"
+          "bytes": 79657,
+          "key": "shots/commits/branch-evolution/19cf5d851f1b8b4e.png"
         },
         "webp": {
-          "bytes": 78884,
-          "key": "shots/commits/branch-evolution/59b3b4f60190340d.webp"
+          "bytes": 54032,
+          "key": "shots/commits/branch-evolution/72b1472fc7ee5526.webp"
         }
       },
-      "height": 491,
+      "height": 360,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAACwAQCdASoQAAcAA4BaJZwAAtyYKngAAP73PprDh0F70Ks9oRBAAAAA",
+      "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAAAwAQCdASoQAAYAA4BaJaQAA3AA/vOdLaZYankbMfAfM9G1yv0A8AAA",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/commits.spec.ts",
       "width": 1142
@@ -4738,43 +4764,43 @@
     },
     "history/test-volume": {
       "alt": "Performance over time on main for six weeks: the sum of Tests over the five suites, default mode. It climbs from 131 as frame, A*, range, registry and reserve tests are written, flat at 249, then jumps to 609 when the codec runs 200 fuzz cases per round trip.",
-      "app_version": "1.2.0+25396ff",
+      "app_version": "1.2.0+9fb1a55",
       "caption": "The number of tests of every suite added up, commit by commit: written tests make steps, fuzz cases a jump.",
-      "captured": "2026-11-24",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 12968,
-            "key": "shots/history/test-volume/2c6f0bc7a96883af.avif"
+            "bytes": 15606,
+            "key": "shots/history/test-volume/a74cd89f1c80e8f8.avif"
           },
           "png": {
-            "bytes": 47661,
-            "key": "shots/history/test-volume/d6278351f215926f.png"
+            "bytes": 48446,
+            "key": "shots/history/test-volume/cb71536672ebba05.png"
           },
           "webp": {
-            "bytes": 25014,
-            "key": "shots/history/test-volume/04a8495d04c1e81f.webp"
+            "bytes": 29386,
+            "key": "shots/history/test-volume/ded0b22823f361b9.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRigAAABXRUJQVlA4IBwAAABwAQCdASoQAAUAA4BaJZwCdAFAAAD+8Ik2cSAA"
+        "lqip": "data:image/webp;base64,UklGRiwAAABXRUJQVlA4ICAAAABwAQCdASoQAAUAA4BaJZwCdAFAAAD+8LUb3riL25X0AA=="
       },
       "files": {
         "avif": {
-          "bytes": 14154,
-          "key": "shots/history/test-volume/71c6f572d0a657f4.avif"
+          "bytes": 17572,
+          "key": "shots/history/test-volume/42cb0676873488f0.avif"
         },
         "png": {
-          "bytes": 46350,
-          "key": "shots/history/test-volume/45c9a255ec64eca9.png"
+          "bytes": 48826,
+          "key": "shots/history/test-volume/f4c5632dc68deec1.png"
         },
         "webp": {
-          "bytes": 27762,
-          "key": "shots/history/test-volume/57fe16a72f6d4734.webp"
+          "bytes": 32628,
+          "key": "shots/history/test-volume/bcfd8fb2e55e0e9e.webp"
         }
       },
-      "height": 321,
+      "height": 354,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRiYAAABXRUJQVlA4IBoAAAAwAQCdASoQAAUAA4BaJaQAA3AA/vR7nRFAAA==",
+      "lqip": "data:image/webp;base64,UklGRigAAABXRUJQVlA4IBwAAAAwAQCdASoQAAUAA4BaJaQAA3AA/vR75LgogAAA",
       "project": "software-quality",
       "source_spec": "docs-media/shots/history.spec.ts",
       "width": 1138
@@ -5722,6 +5748,321 @@
       "source_spec": "docs-media/tapes/quickstart-kind.tape",
       "width": 1280
     },
+    "runs/checkpoints": {
+      "alt": "The Files tab of a run: under Checkpoints and models, checkpoints/best.pt and last.pt, each with its size, Download, and buttons that copy its path and the Python code that loads it. Then the run's other files.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "A run's checkpoints first in its files: download one, copy its path, or the code that loads it.",
+      "captured": "2026-12-10",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 23647,
+            "key": "shots/runs/checkpoints/97e090180371e4bb.avif"
+          },
+          "png": {
+            "bytes": 185197,
+            "key": "shots/runs/checkpoints/af985a7f0f50299c.png"
+          },
+          "webp": {
+            "bytes": 115324,
+            "key": "shots/runs/checkpoints/8013d9efbb4788cf.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAABwAQCdASoQAAkABIBaJZwCdAFAAAD+76X8e6bSMAA="
+      },
+      "files": {
+        "avif": {
+          "bytes": 25435,
+          "key": "shots/runs/checkpoints/f43354704142acc3.avif"
+        },
+        "png": {
+          "bytes": 187274,
+          "key": "shots/runs/checkpoints/08ea07ae0a9d3e28.png"
+        },
+        "webp": {
+          "bytes": 125938,
+          "key": "shots/runs/checkpoints/b860c797da225dab.webp"
+        }
+      },
+      "height": 651,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRioAAABXRUJQVlA4IB4AAACQAQCdASoQAAkABIBaJaQAAudGFIAA/vdHKzpAAAA=",
+      "project": "detection-eval",
+      "source_spec": "docs-media/shots/runs.spec.ts",
+      "width": 1180
+    },
+    "runs/compare": {
+      "alt": "The efficientnet-lite0 run of detector/backbone open on the right, compared with the mobilenet-v3 run: its experiment, commit, who ran it and how long, its checkpoints, its metrics, and its curves with the other run's dashed on the same plots.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "Open a run, then compare it with any other: its curves next to the other run's, dashed, whatever their commits.",
+      "captured": "2026-12-10",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 75836,
+            "key": "shots/runs/compare/9129b2e179d6c887.avif"
+          },
+          "png": {
+            "bytes": 305843,
+            "key": "shots/runs/compare/e4f9236fb9fc2c87.png"
+          },
+          "webp": {
+            "bytes": 138846,
+            "key": "shots/runs/compare/fec966079227775b.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACwAQCdASoQAAwAA4BaJZwAAudR6yQAAP7zJ5U9NyXLiTgcRuAgAA=="
+      },
+      "files": {
+        "avif": {
+          "bytes": 79597,
+          "key": "shots/runs/compare/dbe1858e00b2e37c.avif"
+        },
+        "png": {
+          "bytes": 307853,
+          "key": "shots/runs/compare/dad5bb57d6fe0199.png"
+        },
+        "webp": {
+          "bytes": 147586,
+          "key": "shots/runs/compare/72d88feba5428a12.webp"
+        }
+      },
+      "height": 1000,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAACQAQCdASoQAAwAA4BaJaQAAudZeQAA9r/8UHM3tBQF2C+IAAA=",
+      "project": "detection-eval",
+      "source_spec": "docs-media/shots/runs.spec.ts",
+      "width": 1440
+    },
+    "runs/experiments": {
+      "alt": "The detector's Runs page at \"detector\": the experiments as a tree on the left (lr-sweep, backbone, warmup, small-objects/mosaic, then quant/qat-int8), with their run counts. On the right, the curves of its 16 runs, one color per run, above the table of runs.",
+      "anchors": {
+        "plots": {
+          "h": 82.2,
+          "w": 61.83,
+          "x": 36.44,
+          "y": 17.8
+        },
+        "tree": {
+          "h": 30.9,
+          "w": 17.22,
+          "x": 16.72,
+          "y": 19.4
+        }
+      },
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "A project's trainings, whatever their commit: the experiments as a tree, the runs' curves together, and the table that picks the best.",
+      "captured": "2026-12-10",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 114685,
+            "key": "shots/runs/experiments/23cb078551c12c95.avif"
+          },
+          "png": {
+            "bytes": 461900,
+            "key": "shots/runs/experiments/232a524cfd83ac8a.png"
+          },
+          "webp": {
+            "bytes": 182516,
+            "key": "shots/runs/experiments/e352bc22085de93d.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRjYAAABXRUJQVlA4ICoAAACwAQCdASoQAAwAA4BaJZwAAueFD/2AAP70N01QcMD5hwGA07NzsRuAgAA="
+      },
+      "files": {
+        "avif": {
+          "bytes": 119150,
+          "key": "shots/runs/experiments/5fe0ccd56d180c57.avif"
+        },
+        "png": {
+          "bytes": 471214,
+          "key": "shots/runs/experiments/59e90fba1cd418e5.png"
+        },
+        "webp": {
+          "bytes": 195488,
+          "key": "shots/runs/experiments/34645f75b49e314d.webp"
+        }
+      },
+      "height": 1000,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRjgAAABXRUJQVlA4ICwAAACwAQCdASoQAAwAA4BaJaQAAujb2nvQAPa//FBzN65T9D44qUewR5+DJAAAAA==",
+      "project": "detection-eval",
+      "source_spec": "docs-media/shots/runs.spec.ts",
+      "width": 1440
+    },
+    "runs/hover-curves": {
+      "alt": "The learning rate sweep's validation mAP curves, with the best run of the table hovered: its curves are drawn bold, the 8 others faded. The table below lists the runs by mAP, best first.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "Hover a run in the table: its curves come forward in every plot.",
+      "captured": "2026-12-10",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 31056,
+            "key": "shots/runs/hover-curves/afab5c12daa00408.avif"
+          },
+          "png": {
+            "bytes": 179801,
+            "key": "shots/runs/hover-curves/e856cf5c5b6b29ab.png"
+          },
+          "webp": {
+            "bytes": 78998,
+            "key": "shots/runs/hover-curves/2fd652e270922572.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAADQAQCdASoQAAsAA4BaJZwCdAEO/uK2AAD+8prp7zkL1EG5uqAAAA=="
+      },
+      "files": {
+        "avif": {
+          "bytes": 33978,
+          "key": "shots/runs/hover-curves/98f2934b6e0c06d0.avif"
+        },
+        "png": {
+          "bytes": 184961,
+          "key": "shots/runs/hover-curves/904382ea1de9a2bd.png"
+        },
+        "webp": {
+          "bytes": 84204,
+          "key": "shots/runs/hover-curves/a0c9b48a5cf20a2c.webp"
+        }
+      },
+      "height": 557,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAACwAQCdASoQAAsAA4BaJaQAAudc5vzAAP735eyPsMuaagCCAAA=",
+      "project": "detection-eval",
+      "source_spec": "docs-media/shots/runs.spec.ts",
+      "width": 890
+    },
+    "runs/logged-media": {
+      "alt": "Logged media of the efficientnet-lite0 run, compared with mobilenet-v3: the timeline of the steps where each logged, over the loss, then val/samples at the last validation, each photo's predictions above the other run's.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "What a training logged at each validation, next to the run it's compared with: here its predictions on three photos, the labels dashed.",
+      "captured": "2026-12-10",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 58247,
+            "key": "shots/runs/logged-media/62748f25c1c1842a.avif"
+          },
+          "png": {
+            "bytes": 503153,
+            "key": "shots/runs/logged-media/e7630e55cde92e8d.png"
+          },
+          "webp": {
+            "bytes": 114398,
+            "key": "shots/runs/logged-media/36f663506c55b240.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRkQAAABXRUJQVlA4IDgAAADQAQCdASoQAAcAA4BaJZwAAudfw2uqAAD+71N1rrIk67mjNpD3P20oMNFaoUmKxQrjPp4aYeQAAA=="
+      },
+      "files": {
+        "avif": {
+          "bytes": 59360,
+          "key": "shots/runs/logged-media/35d3521ad928fe9e.avif"
+        },
+        "png": {
+          "bytes": 500754,
+          "key": "shots/runs/logged-media/e15c7115eca45c4d.png"
+        },
+        "webp": {
+          "bytes": 116004,
+          "key": "shots/runs/logged-media/938316cdca894459.webp"
+        }
+      },
+      "height": 442,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAACwAQCdASoQAAcAA4BaJaQAAtqeirMAAP73O6yvT1QbOvcIS7GdERa2K6dWHxIu5NrNAAAA",
+      "project": "detection-eval",
+      "source_spec": "docs-media/shots/runs.spec.ts",
+      "width": 1138
+    },
+    "runs/mean-and-range": {
+      "alt": "The learning rate sweep grouped by lr as Mean and range: a line per learning rate, the mean of 3 seeds in a band. 0.001 ends highest; 0.003 climbs faster, ends lower, and its loss spikes where a seed diverged. The table below splits the 9 runs in 3 groups.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "Group by a parameter, then draw each group as its mean and range: what a learning rate gives over several seeds, not what one seed gave.",
+      "captured": "2026-12-10",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 69532,
+            "key": "shots/runs/mean-and-range/10ee68d81f4d1781.avif"
+          },
+          "png": {
+            "bytes": 376299,
+            "key": "shots/runs/mean-and-range/ad6c2f2037ec9c2c.png"
+          },
+          "webp": {
+            "bytes": 177982,
+            "key": "shots/runs/mean-and-range/b535fe86d0b05905.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRkYAAABXRUJQVlA4IDoAAABQAwCdASoQABkAPu1iqk2ppaQiMAgBMB2JZwDImDBhYTLMAAD+7wE5xEZjPbg7vc+ILRS68iZ6BGAA"
+      },
+      "files": {
+        "avif": {
+          "bytes": 75132,
+          "key": "shots/runs/mean-and-range/bfabf456a56ea955.avif"
+        },
+        "png": {
+          "bytes": 382940,
+          "key": "shots/runs/mean-and-range/8811a2235f2ee61a.png"
+        },
+        "webp": {
+          "bytes": 188304,
+          "key": "shots/runs/mean-and-range/f09ac7175084d0ae.webp"
+        }
+      },
+      "height": 1433,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRkQAAABXRUJQVlA4IDgAAABQAwCdASoQABkAPu1iqU2ppaQiMAgBMB2JaQAAetkr2dTsAAD+8KamRd/w/ZY+onkeykmvOEAAAA==",
+      "project": "detection-eval",
+      "source_spec": "docs-media/shots/runs.spec.ts",
+      "width": 932
+    },
+    "runs/media-evolution": {
+      "alt": "The filmstrip of one validation photo, a street with a truck: its predictions at each validation of the efficientnet-lite0 training, from the first, above mobilenet-v3's. First few boxes, some on nothing; then more boxes, closer to the dashed labels.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "Follow one sample over the training: at each validation, the boxes it found, above the other run's.",
+      "captured": "2026-12-10",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 103800,
+            "key": "shots/runs/media-evolution/e1e3d360449909dc.avif"
+          },
+          "png": {
+            "bytes": 221197,
+            "key": "shots/runs/media-evolution/cd5ddb7690036629.png"
+          },
+          "webp": {
+            "bytes": 157354,
+            "key": "shots/runs/media-evolution/595b13a7d2a3b033.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRkIAAABXRUJQVlA4IDYAAAAwAQCdASoQAAUAA4BaJZwAA3AA/vAgv6/9PN/Sv+5zHWxrDc68627n3puKT4FM6b9sPJ8vAAA="
+      },
+      "files": {
+        "avif": {
+          "bytes": 102807,
+          "key": "shots/runs/media-evolution/64d575f566571c1f.avif"
+        },
+        "png": {
+          "bytes": 219975,
+          "key": "shots/runs/media-evolution/4ff8eb59967bd828.png"
+        },
+        "webp": {
+          "bytes": 155834,
+          "key": "shots/runs/media-evolution/a83f2ef33dd25a29.webp"
+        }
+      },
+      "height": 271,
+      "kind": "still",
+      "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAACwAQCdASoQAAUAA4BaJaQAAubl4G0AAP5hbbfEP/CWUpvkSf0iAAAA",
+      "project": "detection-eval",
+      "source_spec": "docs-media/shots/runs.spec.ts",
+      "width": 934
+    },
     "storage/batches": {
       "alt": "Storage usage of everyone's runs in kitefin/camera-isp: 2.2 GB in 42 batches, mostly the CI's. The Batches tab lists them biggest first, each with its commit, branch, folder and who ran it; the two milestones have a lock.",
       "app_version": "1.2.0+25396ff",
@@ -5895,47 +6236,47 @@
       "width": 1136
     },
     "tuning/analysis": {
-      "alt": "The Tuning Analysis of tune-int8: done, 20 of 20 evaluations, the best objective and its metrics against the first evaluation, what this tells you, the best parameters with the ranges searched and their impact, and the convergence of the objective.",
-      "app_version": "1.2.0+25396ff",
-      "caption": "The Tuning Analysis of an automated tuning: how it went and what to do next, the best parameters within the ranges searched, and the convergence.",
-      "captured": "2026-11-24",
+      "alt": "The Tuning analysis of tune-int8: done, 20 of 20 evaluations, the best objective and its metrics against the first evaluation, what this tells you, the best parameters with the ranges searched and their impact, and the convergence of the objective.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "The Tuning analysis of an automated tuning: how it went and what to do next, the best parameters within the ranges searched, and the convergence.",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 98201,
-            "key": "shots/tuning/analysis/0fd4fcce2cbd2753.avif"
+            "bytes": 93798,
+            "key": "shots/tuning/analysis/6f7362e83496007e.avif"
           },
           "png": {
-            "bytes": 309581,
-            "key": "shots/tuning/analysis/d12fbdfbabda88b3.png"
+            "bytes": 310745,
+            "key": "shots/tuning/analysis/913d11f30b2ca87e.png"
           },
           "webp": {
-            "bytes": 195106,
-            "key": "shots/tuning/analysis/8fb8d4c9d07a49ab.webp"
+            "bytes": 190456,
+            "key": "shots/tuning/analysis/77ef2030099f5c87.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAADwAgCdASoQABMAPu1iqU2ppaOiMAgBMB2JZwDA3DBsAAD+7hzpJUWDUVXmKOvhTdYAAA=="
+        "lqip": "data:image/webp;base64,UklGRj4AAABXRUJQVlA4IDIAAADwAgCdASoQABMAPu1iqU2ppaQiMAgBMB2JaQDImDBsAAD+7oBQI0XFsfei2NOf4SpgAA=="
       },
       "files": {
         "avif": {
-          "bytes": 109064,
-          "key": "shots/tuning/analysis/43336880e6201bfa.avif"
+          "bytes": 104257,
+          "key": "shots/tuning/analysis/ba6cfebc31430cc7.avif"
         },
         "png": {
-          "bytes": 300154,
-          "key": "shots/tuning/analysis/ec1973b73d5d2d54.png"
+          "bytes": 302868,
+          "key": "shots/tuning/analysis/bf9c96b9774b385e.png"
         },
         "webp": {
-          "bytes": 209000,
-          "key": "shots/tuning/analysis/6e9cebb8074d8658.webp"
+          "bytes": 206802,
+          "key": "shots/tuning/analysis/08aa3c969c55c60b.webp"
         }
       },
       "height": 1228,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjoAAABXRUJQVlA4IC4AAADwAgCdASoQABMAPu1iqU2ppaOiMAgBMB2JaQAAesm4sAD+8JgMkI4aUSiQAAAA",
+      "lqip": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAAAQAwCdASoQABMAPu1iqU2ppaOiMAgBMB2JaQAAetarpAAA/vCYDKjkPhpdn/YgAAA=",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/tuning.spec.ts",
-      "width": 1080
+      "width": 1066
     },
     "tuning/auto-form": {
       "alt": "Run Tests / Tuning with Search automatically chosen, filled with the int8 model's tuning: four parameters with their ranges or values, AP on small objects and mAP to improve, the model size to keep small, 20 evaluations, and a summary that says it's ready to start and counts the runs.",
@@ -6025,95 +6366,95 @@
     },
     "tuning/frontier": {
       "alt": "The trade-offs of the tune-batching sweep: one point per configuration of max batch and max delay, CPU per request against p99, the best trade-offs highlighted and joined by a dotted line. The hovered point, max batch 16 and max delay 250 µs, is one of them.",
-      "app_version": "1.2.0+25396ff",
+      "app_version": "1.2.0+9fb1a55",
       "caption": "Each configuration's CPU per request against its p99: the defaults picked, max batch 16 and 250 µs of delay, are on the frontier.",
-      "captured": "2026-11-24",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
-            "bytes": 27265,
-            "key": "shots/tuning/frontier/b26afa56b1fa4b2a.avif"
+            "bytes": 27644,
+            "key": "shots/tuning/frontier/ba2d1d79e4a4da8e.avif"
           },
           "png": {
-            "bytes": 91871,
-            "key": "shots/tuning/frontier/ebacea88311dad99.png"
+            "bytes": 94057,
+            "key": "shots/tuning/frontier/812be13efa061c97.png"
           },
           "webp": {
-            "bytes": 50148,
-            "key": "shots/tuning/frontier/c62275fcbe3ba35b.webp"
+            "bytes": 50822,
+            "key": "shots/tuning/frontier/5a958eb29774d741.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAACQAQCdASoQAAcAA4BaJZ2M+RgAiwAA/vBtpTvvSO+CEAFgAAA="
+        "lqip": "data:image/webp;base64,UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoQAAcAA4BaJZwC7AF1AAD+8IYD8E3gLoKGeIAA"
       },
       "files": {
         "avif": {
-          "bytes": 28020,
-          "key": "shots/tuning/frontier/7c88a93861c3bf71.avif"
+          "bytes": 28431,
+          "key": "shots/tuning/frontier/8407922cb5384ae1.avif"
         },
         "png": {
-          "bytes": 92562,
-          "key": "shots/tuning/frontier/98e58bc60310e0ef.png"
+          "bytes": 93376,
+          "key": "shots/tuning/frontier/6a2acbdaa7b02bd3.png"
         },
         "webp": {
-          "bytes": 52396,
-          "key": "shots/tuning/frontier/7924eac4cd7a08e1.webp"
+          "bytes": 53130,
+          "key": "shots/tuning/frontier/4ed85b94cdaee3b9.webp"
         }
       },
       "height": 467,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAABwAQCdASoQAAcAA4BaJaWM+AGIAAD+9HDx3AavsGF3BOCRJgAAAA==",
+      "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAADwAQCdASoQAAcAA4BaJaQAAxf8ZZVe7YAA/vgHyQJcGsOd+89yAAAA",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/tuning.spec.ts",
-      "width": 1096
+      "width": 1082
     },
     "tuning/launch-to-analysis": {
-      "alt": "The Run Tests / Tuning form with a grid of score_threshold by nms_iou on quant-search, 8 runs: Start 8 runs launches it. Then its batch, int8-nms, is picked, and its Tuning Analysis says which of the 4 parameter sets is best.",
-      "app_version": "1.2.0+25396ff",
-      "caption": "Start a sweep from the browser, then compare its runs in the Analysis view.",
-      "captured": "2026-11-24",
+      "alt": "The Run tests / tuning form with a grid of score_threshold by nms_iou on quant-search, 8 runs: Start 8 runs launches it. Then its batch, int8-nms, is picked, and its Tuning analysis says which of the 4 parameter sets is best.",
+      "app_version": "1.2.0+9fb1a55",
+      "caption": "Start a sweep from the browser, then compare its runs in the Tuning analysis view.",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "mp4": {
-            "bytes": 253550,
-            "key": "shots/tuning/launch-to-analysis/1d0e9263b7068a21.mp4"
+            "bytes": 281525,
+            "key": "shots/tuning/launch-to-analysis/b3c367a5c03fdac2.mp4"
           },
           "poster": {
-            "bytes": 81680,
-            "key": "shots/tuning/launch-to-analysis/a61f76387ca681ca.webp"
+            "bytes": 75598,
+            "key": "shots/tuning/launch-to-analysis/95fa210069df151c.webp"
           },
           "vtt": {
-            "bytes": 237,
-            "key": "shots/tuning/launch-to-analysis/327b2d420c0fdeaa.vtt"
+            "bytes": 244,
+            "key": "shots/tuning/launch-to-analysis/b318fbcda983dfeb.vtt"
           },
           "webm": {
-            "bytes": 401775,
-            "key": "shots/tuning/launch-to-analysis/6fe3feaec89a343b.webm"
+            "bytes": 425651,
+            "key": "shots/tuning/launch-to-analysis/0b8ce05b8b144a23.webm"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRkwAAABXRUJQVlA4IEAAAAAQAgCdASoQAAoAA4BaJYwCdAEPAvRQbjkAAP7zJrzgYO8ttsLv+1t5bhEBa40AtlVhfRgeZ4vzaBHHoL5AgAAA"
+        "lqip": "data:image/webp;base64,UklGRkoAAABXRUJQVlA4ID4AAADwAQCdASoQAAoAA4BaJZwC7AEPAhTuCQAA/vSRlGMW1KKxzVV6HI9qF352PJhYyRFut6W3D9LTNPjkL/2AAA=="
       },
       "duration": 10.27,
       "files": {
         "mp4": {
-          "bytes": 259293,
-          "key": "shots/tuning/launch-to-analysis/ba8b2286dfcba258.mp4"
+          "bytes": 262892,
+          "key": "shots/tuning/launch-to-analysis/877fa9cd948f00cd.mp4"
         },
         "poster": {
-          "bytes": 85210,
-          "key": "shots/tuning/launch-to-analysis/1ec9fd3be2fb208e.webp"
+          "bytes": 82266,
+          "key": "shots/tuning/launch-to-analysis/43fd52d4dc86472a.webp"
         },
         "vtt": {
-          "bytes": 237,
-          "key": "shots/tuning/launch-to-analysis/327b2d420c0fdeaa.vtt"
+          "bytes": 244,
+          "key": "shots/tuning/launch-to-analysis/b318fbcda983dfeb.vtt"
         },
         "webm": {
-          "bytes": 413252,
-          "key": "shots/tuning/launch-to-analysis/b9d1deff0e8fc352.webm"
+          "bytes": 411147,
+          "key": "shots/tuning/launch-to-analysis/c018c52850c89109.webm"
         }
       },
       "height": 900,
       "kind": "clip",
-      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAAAQAgCdASoQAAoAA4BaJZQC7AEPAwk8KfQAAPw/hu36BhwJGuWzQzWMJur1B+A8K6bZ0AAA",
+      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAADwAQCdASoQAAoAA4BaJZQC7AEO/HoCVrgA/D+G7foHHKdQFV4BU2QvbGauqouVvAJe40AA",
       "project": "detection-eval",
       "source_spec": "docs-media/shots/tuning.spec.ts",
       "width": 1440
