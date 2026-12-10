@@ -724,7 +724,18 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   fails midway (a bucket that stops answering, the deadline) is dropped from the zip's directory, its bytes stay in
   the file. Each zip holds a uWSGI thread for up to ~4-5 minutes (a slow client too): the chart's default, 1 process
   × 4 threads, serves everyone else with what's left; a few people downloading big zips at once slow the whole
-  server. Zips aren't Export records: Storage usage and the folder ids don't list them.
+  server. Zips aren't Export records: Storage usage and the folder ids don't list them. Zips over
+  `storage.export_link_from_mb` (200 MB) are prepared by the `export` job instead (`backend/export_jobs.py`), which
+  has no deadline: below it, the request's limits stay.
+- **Zips prepared by the `export` job are downloaded through Flask** (`send_file` in `api/exports.py`): uWSGI's
+  offload threads (`offload-threads` in `backend/uwsgi.ini`) send them, so harakiri (300 s) doesn't cut slow
+  downloads (checked with uWSGI alone: a 20 MB file at 2 MB/s with harakiri at 3 s). Not checked behind nginx with a
+  slow client and a zip over nginx's 1 GB of temporary file, where nginx stops reading from uWSGI for a while. Range
+  requests (resuming a download) aren't offloaded. nginx's `X-Accel-Redirect` to an internal location on the
+  archives folder would take uWSGI out of it; not done, since that folder can be anywhere in the storage. Archives
+  aren't counted in storage quotas (like folder exports, `storage-quotas.md` §6), and the storage scan sees
+  `.archives/` as files QA-Board doesn't track, owned by the server. A job interrupted by a deploy starts its zip
+  again from the beginning. There's no notification in the app: the email, the dialog and Storage usage say it.
 - **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
   (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel

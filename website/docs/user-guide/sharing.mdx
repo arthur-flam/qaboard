@@ -145,7 +145,17 @@ To get the files on your own machine, or where you can't open the server's folde
 over the most QA-Board sends in one download (2 GB unless your QA-Board admins changed it) is refused: export fewer
 runs or files, or use a narrower pattern. A zip is sent as it's made and stops after about 3 minutes: files it didn't
 have time for, or couldn't read, are left out and listed in `0.export-errors.txt` inside it. If the download doesn't
-start, **Download it again** asks for the same zip. Zips aren't kept on the server: only in your browser's downloads.
+start, **Download it again** asks for the same zip. These zips aren't kept on the server: only in your browser's downloads.
+
+### Big zips, by link {/* #export-links */}
+A zip over 200 MB (your QA-Board admins can change it) isn't downloaded while you wait: the preview says QA-Board
+prepares it, and the button says **Prepare, and email me a link**. Click it: QA-Board writes the zip on the server, with
+no time limit, and the dialog shows how far it got. You can close it: QA-Board emails you a link when the zip is ready,
+or if it failed. Without emails, the button says **Prepare a download link**, and the zip is in
+[Storage usage → Exports](/docs/user-guide/storage-usage#exports) with a **Download** button. Only you, and your QA-Board
+admins, can download it: the link asks you to sign in. QA-Board keeps it 7 days (unless your admins changed it), then
+deletes it; delete it sooner in **Storage usage → Exports**. It has the same files and report as a zip downloaded at
+once, and the same limit on its size.
 
 On a server whose storage you don't open from your computer, e.g. in the cloud, exports are only downloaded as zips:
 the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
