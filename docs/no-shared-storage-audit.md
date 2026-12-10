@@ -46,7 +46,7 @@ links sent by email, exports to a bucket and exports run by an agent are not des
 | Copy output directory, the reference's, the artifacts' and commit's directory, "Copy directory" on commit rows, "Copy path" on Parameters | `components/tags.jsx`, `CommitNavbar.jsx`, `CommitRow.jsx`, `Parameters.jsx`, `components/logs/DirectoryActions.jsx` | Without shared paths: hide them; offer "Copy link" and a snippet that works anywhere (`qa restore <url>`, `qaboard.runs(url)[0].local_path()`) [S] |
 | File browser: "Copy path", `c`/`w` shortcuts, the "Win" column, a path editor that takes `/mnt/...` or `\\server\share` | `files/FileBrowser.jsx` | Hide the path parts; the editor takes URLs only [S] |
 | "Open in WebCDE" (a desktop app at localhost, Windows working folder) | `components/tags.jsx` | Hide [S] |
-| Inputs: "Copy path(s)", database and input path in the run menu, the batches editor's database path | `inputs/CopyPaths.jsx`, `RunInfoMenu.jsx`, `tuning/BatchesEditor.jsx` | These are the team's own paths, not the server's: keep them, with the team's mappings (§4) |
+| Inputs: "Copy path(s)", database and input path in the run menu, the batches editor's database path | `inputs/CopyPaths.jsx`, `RunInfoMenu.jsx`, `tuning/BatchesEditor.jsx` | These are the team's own paths, not the server's: keep them |
 | Storage usage: the folder column, "Paste a folder from a quota alert", the quota help's `du` commands | `storage/StoragePage.jsx`, `storage/QuotaHelp.jsx` | Speak in projects, commits and runs; no shell commands [S-M] |
 | Admin: data folders, storage locations, `scan_storage` roots | `admin/DataFolders.jsx`, `StorageLocations.jsx`, `JobForm.jsx` | Operators' tools, not tenants': fine on a cloud instance we operate |
 
@@ -69,7 +69,7 @@ links sent by email, exports to a bucket and exports run by an agent are not des
 | `qa optimize`'s study (Optuna journal in the commit's outputs) | Resumed from the shared storage | Only agents send it to the server; standalone runs can't resume elsewhere [S] |
 | `storage: <path>` refused (`no_shared_storage`) | — | The server's message says what to do, but `qa` treats it as a generic 400: it isn't in `UPLOAD_REFUSALS` (`qaboard/conventions.py`), so CI doesn't fail and the hint isn't shown [S] |
 | `qa doctor` | — | Can't warn ahead: `/api/v1/config` doesn't say `shared_folders` [S] |
-| LSF, Celery, Dask, Jenkins (Windows) runners | Workers share a filesystem with the machine that submits | The team's own infrastructure, not the server's: fine behind `qa agent` or CI. The Windows runner needs the team's mappings (§4) |
+| LSF, Celery, Dask, Jenkins (Windows) runners | Workers share a filesystem with the machine that submits | The team's own infrastructure, not the server's: fine behind `qa agent` or CI |
 
 ### Server
 | Feature | What it assumes | On a cloud server |
@@ -120,11 +120,10 @@ Rather than a feature flag per button, clients need two facts about the server, 
 The web app reads them the way it reads `batches` (`batchSituation.js`), and `qa doctor` warns when a project's
 qaboard.yaml names a `storage` the server won't read.
 
-**Path mappings per project.** Today's mappings are per site (`QABOARD_PATH_MAPPINGS`, `QABOARD_PATH_REWRITES`,
-sent as `path_mappings`). On a cloud server, the server's paths mean nothing whatever the OS: mappings don't help
-outputs. They still help **the teams' own paths**: inputs and their database, the Jenkins Windows runner, the
-folders an agent exports to. So: mappings per project (or per group), set by its owners, used only for those, after
-phase 0 [M].
+**Path mappings per project: decided not needed** (December 2026). Today's mappings are per site
+(`QABOARD_PATH_MAPPINGS`, `QABOARD_PATH_REWRITES`, sent as `path_mappings`). On a cloud server the server's paths mean
+nothing whatever the OS, so mappings can't help outputs; the teams' own paths (inputs, the Jenkins Windows runner)
+are shown as they are.
 
 ## 5. Phases
 0. **Before a cloud server opens** [~2-3 days]: the capabilities in `/api/v1/config` (§4); the web app hides path
@@ -134,4 +133,4 @@ phase 0 [M].
 1. **Exports as archives**: zip download, then the background job with a link (in the app and by email).
 2. **Exports by `qa`**: `qa export`, then exports run by agents (also for on-prem servers).
 3. **On demand**: exports to buckets, `log_artifact` on ended runs over HTTP, the tests of a batch from the input
-   catalog or from agents, mappings per project, what the server reads from git sent by agents.
+   catalog or from agents, what the server reads from git sent by agents.
