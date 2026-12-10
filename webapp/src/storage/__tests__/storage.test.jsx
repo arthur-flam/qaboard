@@ -10,7 +10,6 @@ import { matchAppRoute } from '../../routes';
 import { StoragePage, readFilters, storageUrl, views } from '../StoragePage';
 import { formatBytes } from '../format';
 import { renderWithProviders, code } from '../../test-utils';
-import { setSharedPaths } from '../../utils/paths';
 
 const json = (data, status = 200) => Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } }));
 const alice = { is_logged: true, user_id: 2, user_name: 'alice', full_name: 'Alice' };
@@ -28,9 +27,9 @@ const lastBody = (fetch, method, path) => JSON.parse(calls(fetch, method, path).
 
 // like the app's routes (App.jsx): the view follows the URL
 const Routed = () => <RouteMatch match={matchAppRoute(useLocation().pathname).match}><StoragePage/></RouteMatch>;
-const renderAt = (pathname, user = alice) => {
+const renderAt = (pathname, user = alice, { siteConfig } = {}) => {
   act(() => history.replace(pathname));
-  return renderWithProviders(<HistoryRouter history={history}><Routed/></HistoryRouter>, { user });
+  return renderWithProviders(<HistoryRouter history={history}><Routed/></HistoryRouter>, { user, siteConfig });
 };
 
 const overview = {
@@ -342,12 +341,8 @@ describe('Storage usage', () => {
   });
 
   it("speaks of projects, commits and runs, not of the server's folders, where people don't open them", async () => {
-    setSharedPaths(false);
-    mockApi({
-      'GET /api/v1/config': { storage: { shared_folders: false, shared_paths: false } },
-      'GET /api/v1/storage/overview': overview, 'GET /api/v1/storage/items': items, 'GET /api/v1/storage/jobs': { jobs: [] },
-    });
-    renderAt('/storage/batches');
+    mockApi({ 'GET /api/v1/storage/overview': overview, 'GET /api/v1/storage/items': items, 'GET /api/v1/storage/jobs': { jobs: [] } });
+    renderAt('/storage/batches', alice, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
     const table = await screen.findByRole('table', { name: 'Batches' });
     expect(within(table).queryByRole('columnheader', { name: 'Folder' })).not.toBeInTheDocument();
     expect(table).not.toHaveTextContent('/algo/proj/outputs');

@@ -7,7 +7,6 @@ import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/
 import { http } from "../api/http";
 import { path_segment, stringify_query } from "../selection";
 import { ref, is_ref } from '../publicIds';
-import { hasSharedPaths } from "../utils/paths";
 
 
 // -- Inputs
@@ -22,8 +21,6 @@ export const missing_filters = ['hide', 'show', 'only'];
 // ...and with those "not on the server": in a folder it doesn't see (not mounted in its container, not a data folder).
 // Hidden too, but the viewer's own home folder. The server shows them by default (for scripts): we always say.
 export const unreachable_filters = missing_filters;
-// Where people don't open the server's folders (hasSharedPaths), inputs are on the team's storage, out of the server's
-// reach, and that's normal: all are shown, and the page doesn't offer the filter.
 export const inputs_sorts = [
   { value: 'last_run', label: 'Last used', title: 'The inputs runs used most recently first' },
   { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
@@ -112,14 +109,18 @@ export const describe_meta = (key, filter) => {
   return min !== null ? `${key} ≥ ${format_number(min)}` : `${key} ≤ ${format_number(max)}`;
 };
 
-export const inputs_filters_from_query = query => ({
+// Where people don't open the server's folders (`shared_paths`, useSharedPaths), inputs are on the team's storage, out of
+// the server's reach, and that's normal: all are shown, and the page doesn't offer the filter
+export const inputs_defaults_of = ({ shared_paths = true } = {}) => shared_paths ? inputs_defaults : { ...inputs_defaults, unreachable: 'show' };
+
+export const inputs_filters_from_query = (query, { shared_paths = true } = {}) => ({
   q: text(query.q),
   folder: normalize_folder(text(query.folder)),
   database: text(query.database),
   meta: parse_meta(query.meta),
   live: query.live !== '0' && query.live !== 'false',
   missing: missing_filters.includes(query.missing) ? query.missing : inputs_defaults.missing,
-  unreachable: !hasSharedPaths() ? 'show' : unreachable_filters.includes(query.unreachable) ? query.unreachable : inputs_defaults.unreachable,
+  unreachable: shared_paths && unreachable_filters.includes(query.unreachable) ? query.unreachable : inputs_defaults_of({ shared_paths }).unreachable,
   sort: is_sort(query.sort) ? query.sort : inputs_defaults.sort,
 });
 

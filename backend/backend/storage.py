@@ -42,9 +42,10 @@ def shared_paths() -> bool:
   return shared_folders()
 
 
+# `qa` says the first sentence, then its own fix (qaboard/conventions.py storage_fix: it knows QA_STORAGE)
 NO_SHARED_FOLDERS = (
   "This QA-Board server has no storage shared with runs: they send it their files. "
-  "Remove `storage` from qaboard.yaml, or set `storage: upload`."
+  "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload)."
 )
 
 

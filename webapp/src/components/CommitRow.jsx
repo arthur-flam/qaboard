@@ -28,9 +28,8 @@ import { format, shortId, pretty_label, metric_info, is_placeholder_commit } fro
 import { commit_url as git_commit_url } from "../git"
 import { milestones_of, milestone_name } from '../milestones/api'
 import { useMilestones } from '../milestones/hooks'
-import { copyDirectory, copyDirectoryLink } from './logs/DirectoryActions'
+import { CopyFolderMenuItems } from './logs/DirectoryActions'
 import { copyWithToast } from '../utils/clipboard'
-import { hasPathMappings, hasSharedPaths } from '../utils/paths'
 import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
 
@@ -366,11 +365,8 @@ const CommitMenu = ({ commit, project, project_data = {}, style }) => {
     <LazyPopover
       placement="bottom"
       content={<Menu>
-        {/* where people don't open the server's folders, the folder's link instead of its path */}
-        {hasSharedPaths() && hasPathMappings() && <MenuItem text="Copy directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url, { windows: true })} />}
-        {hasSharedPaths() && <MenuItem text="Copy directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url)} />}
+        <CopyFolderMenuItems url={commit.artifacts_url} what="the commit's artifacts" text="Copy directory" className={Classes.TEXT_MUTED} minimal/>
         <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={commit.artifacts_url} className={Classes.TEXT_MUTED} minimal icon="folder-shared-open"/>
-        {!hasSharedPaths() && <MenuItem text="Copy the link" className={Classes.TEXT_MUTED} minimal icon="link" onClick={() => copyDirectoryLink(commit.artifacts_url, { what: "the link to the commit's artifacts" })} />}
         <MenuDivider title="Manage"/>
         {!is_logged && <LoginMenuItem text="Sign in to delete runs"/>}
         <MenuItem

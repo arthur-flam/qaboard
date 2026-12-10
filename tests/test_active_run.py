@@ -132,7 +132,7 @@ class FakeServer:
             return self.answer(400, {'error': "This server doesn't accept uploaded files.", 'reason': 'uploads_disabled'})
           if body.get('storage') != 'upload' and body.get('output_directory') and not shared_folders:
             return self.answer(400, {'error': "This QA-Board server has no storage shared with runs: they send it their files. "
-                                              "Remove `storage` from qaboard.yaml, or set `storage: upload`.", 'reason': 'no_shared_storage'})
+                                              "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload).", 'reason': 'no_shared_storage'})
           sent_public_id = body.get('public_id') if client_ids and server.public_id else None
           if sent_public_id is not None and refuse_public_id and sent_public_id != server.run_public_id:
             return self.answer(400, {'error': "public_id must be 16 characters of a-z and 2-7, not only digits, and not another run's.", 'reason': 'invalid_public_id'})
