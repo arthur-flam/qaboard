@@ -119,6 +119,7 @@ class Reason:
   NO_ARCHIVES = 'no_archives'                                  # the server keeps no exports to download later: no exports folder, nor uploads' folder
   EXPORT_NOT_READY = 'export_not_ready'                        # 409: the export is being made, or failed: nothing to download (yet)
   NO_EXPORTS_BUCKET = 'no_exports_bucket'                      # the project connected no bucket for exports (Admin → Storage)
+  NO_EXPORT_AGENT = 'no_export_agent'                          # the export's agent doesn't exist, has no such folder (--export-to), or isn't running
   # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
   # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
   INVALID_PUBLIC_ID = 'invalid_public_id'

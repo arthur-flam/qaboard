@@ -168,8 +168,20 @@ downloads it (`aws s3 sync s3://... <folder>`) and, for Amazon S3, a link to the
 bucket's own credentials, from your team. QA-Board keeps it until you delete it in **Storage usage → Exports**, which
 deletes the folder in the bucket, or until the bucket's lifecycle rules do.
 
+### To a team machine {/* #export-agent */}
+When your team runs an [agent](/docs/backend-admin/agents#exports) with export folders, **Where** offers **A team
+machine**: pick *A folder on &lt;agent&gt;'s machine: &lt;folder&gt;*. The agent copies the files into a new folder
+there, `<folder>/<you>/<project>/<date>-<name>`, with the same names, crops and report as a zip. The preview says
+where; the button says **Export N files to &lt;agent&gt;**. The dialog then follows the export: it waits for the
+agent to take it, then shows how far it got, and the folder's path on the agent's machine once done. You can close
+it: the export is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports), and QA-Board emails you when it's
+done, if it sends emails. An agent that isn't running can't take exports: start it, or export elsewhere. An export no
+agent takes within 15 minutes, or whose agent stops answering, fails. Deleting it in **Storage usage → Exports** stops
+it if it's being written, and forgets it: the files already written stay on the agent's machine.
+
 On a server whose storage you don't open from your computer, e.g. in the cloud, exports are downloaded as zips, or go
-to the project's bucket: the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
+to the project's bucket or a team machine: the dialog doesn't offer folders, links or paths, and **Export (legacy)**
+isn't shown.
 
 :::note[The previous export]
 **Export (legacy)**, next to **Export**, is the previous export, unchanged, with the same names and folders as before:

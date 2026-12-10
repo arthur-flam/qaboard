@@ -97,3 +97,19 @@ def test_the_email_of_an_export_to_the_projects_bucket(export_jobs, monkeypatch)
   assert subject == "Your export 'night' is in the project's bucket"
   assert f"8 files, 3.0 MB, in {url}" in text and f"aws s3 sync {url}" in text and f"aws s3 sync {url}" in html
   assert 'Download' not in html and '/download' not in text and 'https://s3.console.aws.amazon.com' in html
+
+
+def test_the_email_of_an_export_to_a_team_machine(export_jobs, monkeypatch):
+  from backend import quotas, settings
+  from backend.notifications.exports import render_export_email
+  monkeypatch.setattr(quotas, 'public_url', lambda: 'https://qa.example.com')
+  monkeypatch.setattr(settings, 'setting', lambda key: None)
+  location = 'lab-pc: results/alice/proj/2027-04-01-night-0123abcd'
+  export = archive(destination='agent', expires_at=None, bytes=None,
+                   data={"name": 'night', "nb_files": 8, "nb_done": 8, "nb_failed": 0, "location": location})
+  serialized = {**export_jobs.serialize(export), "agent_path": '/data/results/alice/proj/2027-04-01-night-0123abcd'}
+  assert serialized['location'] == location
+  subject, html, text = render_export_email(export, serialized, 'https://qa.example.com/storage/exports?export=abcdefghijklmnop')
+  assert subject == "Your export 'night' is ready"
+  assert f"8 files in {location} (/data/results/alice/proj/2027-04-01-night-0123abcd)." in text
+  assert 'Download' not in html and '/download' not in text and 'aws s3' not in text and 'Storage usage' in html

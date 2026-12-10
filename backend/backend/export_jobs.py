@@ -1,6 +1,7 @@
 """
-Exports people get later, rather than in the answer to their request: an archive (a zip ready to download), and next
-a project's bucket or a folder on a team's machine. One record, one job, several destinations:
+Exports people get later, rather than in the answer to their request: an archive (a zip ready to download), a folder
+in the project's bucket (api/export_bucket.py) or a folder on a team's machine (export_agents.py). One record, one
+job, several destinations:
 
 - The record: a row of `exports` (models/Export.py, what `path` holds per destination) with its `destination`, its
   `state` (queued, running, done, failed), the `request` it plans again, and `message`, `expires_at`, `job_id`.
@@ -14,11 +15,15 @@ a project's bucket or a folder on a team's machine. One record, one job, several
   row, which the dialog and Storage usage show).
 - Retention (expire, from the jobs worker's housekeeping): archives are deleted `storage.export_link_days` after
   they're ready, by a delete_exports job; exports whose job ended without them (an admin cancelled it, its worker
-  died too often) are failed.
+  died too often), and exports for agents that nobody took or that went silent, are failed.
+- Deleting (the delete_exports job, jobs/storage_actions.py delete_files): with the destination's `delete` if it has
+  one (a bucket's folder; an agent's export is only forgotten, its files stay on the team's machine), else its folder
+  or archive in the server's storage.
 
 Destinations (DESTINATIONS): a class with `kind` (Export.destination), `made_by` ("server": the export job writes it;
 else who claims it, e.g. an agent), and the methods of Destination below. Adding one is adding a class there, its
-route in api/exports.py, and its choice in the web app's dialog: the record, the job, the list, the emails are shared.
+name in openapi.yaml's `{destination}` (api/exports.py routes DESTINATIONS' keys), and its choice in the web app's
+dialog: the record, the job, the list, the emails are shared.
 
 Who sees, downloads, deletes: who asked (Export.created_by) and admins, like other exports (api/storage.py is_theirs).
 """
@@ -50,7 +55,10 @@ TICK_EVERY = 2.0
 # kind: (module, class), imported when needed: the classes live next to their writers, in api/
 DESTINATIONS = {
   'archive': ('backend.api.export_zip', 'Archive'),
+  # a folder in the project's bucket for exports (buckets' purpose `exports`)
   'bucket': ('backend.api.export_bucket', 'ProjectBucket'),
+  # a folder on a team's machine, written by its agent (qa agent run --export-to)
+  'agent': ('backend.export_agents', 'AgentFolder'),
 }
 
 
@@ -122,6 +130,10 @@ class Destination(Protocol):
   def discard(cls, export) -> None:
     """Removes what it wrote of an export that failed"""
     ...
+
+  # Optional, `delete(export) -> Optional[str]`: what the delete_exports job does instead of deleting Export.path in
+  # the server's storage (jobs/storage_actions.py delete_files). Returns why files stay, if some do: the export is
+  # forgotten anyway. Raises if it can't delete them now: the export is kept
 
 
 def destination_class(kind: str):
@@ -215,7 +227,8 @@ def start(req, body, destination, user) -> Export:
 
 
 def describe(export: Export) -> str:
-  what = {"archive": "a zip to download", "bucket": "files in the project's bucket"}.get(export.destination, export.destination)
+  what = {"archive": "a zip to download", "bucket": "files in the project's bucket",
+          "agent": f"files on {(export.data or {}).get('location')}"}.get(export.destination, export.destination)
   name = (export.data or {}).get('name')
   return f"Export {f'{name!r} ' if name else ''}of {export.project_id} as {what}, for {export.created_by}"
 
@@ -428,6 +441,8 @@ def serialize(export: Export) -> dict:
     "expires_at": f"{export.expires_at.isoformat()}Z" if export.expires_at else None,
     "progress": {"files": data.get('nb_files'), "done": data.get('nb_done'), "failed": data.get('nb_failed')},
     "filename": data.get('filename'),
+    # where it goes, for exports that aren't downloaded, e.g. "<agent>: <root>/<folder>"
+    **({"location": data['location']} if data.get('location') else {}),
   }
   if export.state == 'done' and export.deleted_at is None:
     try:
@@ -454,11 +469,14 @@ def expire(now=None) -> dict:
            .filter(Export.state.in_(ACTIVE), Export.deleted_at.is_(None), Job.status.in_(queue.FINISHED)).all())
   for export in stuck:
     fail(export, "The export's job ended without it (cancelled, or its worker stopped too often): try again.")
+  # exports for agents that nobody took, or whose agent went silent (also checked when agents ask for work)
+  from .export_agents import expire_stale
+  stuck_agents = expire_stale(now)
   expired = (Export.query.filter(Export.expires_at < now, Export.deleted_at.is_(None)).order_by(Export.id).limit(1000).all())
   busy = Job.query.filter(Job.kind == 'delete_exports', Job.status.in_(queue.ACTIVE), Job.created_by_label == 'retention').first()
   if not expired or busy is not None:
     db_session.commit()
-    return {"failed": len(stuck), "expired": 0}
+    return {"failed": len(stuck) + stuck_agents, "expired": 0}
   job = queue.create('delete_exports', {
     "export_ids": [e.id for e in expired], "requested_by": 'retention',
     "description": f"{len(expired)} expired export{'s' if len(expired) > 1 else ''}",
@@ -466,4 +484,4 @@ def expire(now=None) -> dict:
   system_audit('storage.delete_exports', label='retention', target_type='job', target_id=job.id, target_label=job.params['description'],
                meta={"paths": [e.path for e in expired][:50], "bytes": sum(e.bytes or 0 for e in expired), "expired": True})
   db_session.commit()
-  return {"failed": len(stuck), "expired": len(expired)}
+  return {"failed": len(stuck) + stuck_agents, "expired": len(expired)}

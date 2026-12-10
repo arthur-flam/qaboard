@@ -2,7 +2,8 @@
 What admins (and users, for what they own) do with what scans found, and with exports:
 - delete_paths: deletes folders or files a scan found, that QA-Board doesn't use (untracked runs and exports, what
   deleted runs and artifacts left, other folders without tracked runs inside).
-- delete_exports: deletes tracked exports: their folder or archive, or their folder in a bucket.
+- delete_exports: deletes tracked exports: their folder or archive, or their folder in a bucket; exports on a team's
+  machine are only forgotten (their destination's `delete`).
 - import_runs: adds to QA-Board the untracked runs a scan found in a batch's folder: from their run.json, manifest
   and metrics, like `qa` would have.
 They run in the worker's interactive lane: people wait for them.
@@ -150,8 +151,9 @@ class DeleteExports:
 
 def delete_files(export: Export):
   """
-  Deletes an export's files: its folder or archive in the server's storage, else what its destination deletes (a
-  folder in a bucket: export_jobs.DESTINATIONS' `delete`). Returns why files stay, if some do
+  Deletes an export's files: what its destination deletes, if it says (export_jobs.DESTINATIONS' `delete`: a folder
+  in a bucket; nothing on a team's machine), else its folder or archive in the server's storage. Returns why files
+  stay, if some do
   """
   from .. import export_jobs
   if export.destination in export_jobs.DESTINATIONS:

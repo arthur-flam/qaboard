@@ -1,6 +1,6 @@
-// Storage usage > Exports: the folders "Export" wrote, the zips it prepared and the folders it wrote in projects'
-// buckets, who they belong to, how much they take, and deleting them. Those being made show their state, then a
-// Download button (zips) or their s3:// URL (buckets).
+// Storage usage > Exports: the folders "Export" wrote, the zips it prepared, the folders it wrote in projects' buckets
+// and those agents wrote on team machines, who they belong to, how much they take, and deleting them. Those being made
+// show their state, then a Download button (zips), their s3:// URL (buckets) or their folder (agents).
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
@@ -16,7 +16,7 @@ import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
-import { ExportStateTag, DownloadButton, is_active } from "../export/ExportLater";
+import { ExportStateTag, DownloadButton, is_active, is_on_agent, AgentPath } from "../export/ExportLater";
 
 
 // Exports are hard links by default: the files are the runs' files, under another name
@@ -46,7 +46,7 @@ const ChosenFolderTag = () => <Tooltip
   <Tag minimal intent={Intent.WARNING} icon="folder-shared">In a folder someone chose</Tag>
 </Tooltip>;
 
-// zips QA-Board prepared and folders in buckets aren't folders of the server: no path to copy or measure
+// zips QA-Board prepared, folders in buckets and on agents' machines aren't folders of the server: no path to copy or measure
 const is_folder = item => (item.destination ?? 'folder') === 'folder';
 
 export const ExportsView = ({ filters, me }) => {
@@ -79,6 +79,8 @@ export const ExportsView = ({ filters, me }) => {
   const picked_bytes = picked.reduce((sum, e) => sum + (e.bytes ?? 0), 0);
   const picked_linked = picked.reduce((sum, e) => sum + (e.linked_bytes ?? 0), 0);
   const picked_chosen = picked.filter(e => e.in_chosen_folder);
+  // agents' exports: QA-Board forgets them (and stops those being written), their files stay on the agent's machine
+  const picked_on_agents = picked.filter(is_on_agent);
   // others exported into these folders too: deleting them deletes their exports
   const picked_others = [...new Set(picked.flatMap(e => e.exported_by ?? []))].filter(user => user !== me.user_name).sort();
   const remove = () => {
@@ -100,8 +102,9 @@ export const ExportsView = ({ filters, me }) => {
     <Callout icon="info-sign" style={{ marginBottom: 12 }}>
       "Export" gathers runs' files in a folder to share them. By default the files are <strong>links</strong> to the runs' files:
       they take no extra space, but deleting the runs doesn't free it while the export exists. Copies take space of their own.
-      Big zips are prepared by QA-Board and kept here a few days, to download. Exports to the project's bucket are listed here too:
-      deleting one deletes its folder in the bucket. Delete the exports you don't need anymore here, no need for a terminal.
+      Big zips are prepared by QA-Board and kept here a few days, to download. Exports to the project's bucket and to team machines
+      are listed here too: deleting one deletes its folder in the bucket, but only forgets one on a team machine (its files stay there).
+      Delete the exports you don't need anymore here, no need for a terminal.
     </Callout>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
       <span><strong>{plural(data.totals.count, 'export')}</strong>, {formatBytes(data.totals.bytes)}{data.totals.linked_bytes > 0 && <span className={Classes.TEXT_MUTED}> ({formatBytes(data.totals.linked_bytes)} linked to runs)</span>}</span>
@@ -118,16 +121,16 @@ export const ExportsView = ({ filters, me }) => {
               style={linked && (String(item.id) === linked || item.public_id === linked) ? { background: 'rgba(45, 114, 210, 0.1)' } : undefined}>
               <td>
                 {item.can_delete
-                  ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${is_folder(item) ? item.path : item.filename ?? item.path}`} style={{ margin: 0 }}/>
+                  ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${is_folder(item) ? item.path : item.filename ?? item.location ?? item.path}`} style={{ margin: 0 }}/>
                   : mine(item) && <Tooltip content="Other people have files in its folder: ask them, or an admin" hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED} role="img" aria-hidden={false} aria-label="Kept: other people have files in its folder"/></Tooltip>}
               </td>
               <td>
-                <SizeBar bytes={item.bytes ?? 0} max={max}/>
+                {is_on_agent(item) ? <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>On {item.location?.split(':')[0]}'s machine</span> : <SizeBar bytes={item.bytes ?? 0} max={max}/>}
                 <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{plural(item.files ?? 0, 'file')}</div>
               </td>
               <td style={{ minWidth: 220 }}>
                 {item.name && <div style={{ fontWeight: 600 }}>{item.name}</div>}
-                {is_folder(item) ? <Path path={item.path}/> : <code style={{ wordBreak: 'break-all' }}>{item.filename ?? item.path}</code>}
+                {is_folder(item) ? <Path path={item.path}/> : is_on_agent(item) ? <AgentPath item={item}/> : <code style={{ wordBreak: 'break-all' }}>{item.filename ?? item.path}</code>}
                 {item.message && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{item.message}</div>}
                 {item.expires_at && item.state === 'done' && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Kept until <Time iso={item.expires_at}/></div>}
                 <div style={{ marginTop: 2, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -178,6 +181,7 @@ export const ExportsView = ({ filters, me }) => {
       <p>Delete {plural(picked.length, 'export')} ({formatBytes(picked_bytes)})? People you shared them with lose them. The runs are not deleted.</p>
       {picked_linked > 0 && <p className={Classes.TEXT_MUTED}>{formatBytes(picked_linked)} are links to runs' files: that space is freed only once the runs are deleted too.</p>}
       {picked_others.length > 0 && <p data-testid="others-exported"><strong>Others exported into {picked.length > 1 ? 'these folders' : 'this folder'} too: {picked_others.join(', ')}.</strong> Their exports are deleted as well: check with them first.</p>}
+      {picked_on_agents.length > 0 && <p data-testid="on-agents">{plural(picked_on_agents.length, 'export')} {picked_on_agents.length > 1 ? 'are' : 'is'} on agents' machines: QA-Board forgets {picked_on_agents.length > 1 ? 'them' : 'it'} and stops those still being written, but the files written stay there.</p>}
       {picked_chosen.length > 0 && <p><strong>{plural(picked_chosen.length, 'export')} {picked_chosen.length > 1 ? 'are' : 'is'} in a folder someone chose:</strong> everything in {picked_chosen.length > 1 ? 'these folders' : 'it'} is deleted, not only what was exported.</p>}
     </Alert>
   </>;

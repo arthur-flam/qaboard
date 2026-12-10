@@ -82,7 +82,9 @@ and **Delete…**: no terminal needed. The runs aren't deleted. Zips your browse
 once aren't listed: the server doesn't keep them. Big zips QA-Board [prepares](/docs/user-guide/sharing#export-links)
 are: *Queued*, *Preparing* (with how many files are in), then *Ready* with a **Download** button, until they expire.
 Exports to the [project's bucket](/docs/user-guide/sharing#export-bucket) are listed with their `s3://` URL, to copy:
-deleting one deletes its folder in the bucket.
+deleting one deletes its folder in the bucket. Exports to a [team machine](/docs/user-guide/sharing#export-agent) show
+where they are on the agent's machine: *Waiting for its agent*, *Writing*, then *Done*. They take no space on the
+server; deleting one forgets it, and its files stay on that machine.
 
 :::caution[Exports are links]
 By default, an export's files are hard links to the runs' files: they take no extra space, but deleting the runs doesn't

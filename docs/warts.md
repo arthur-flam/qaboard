@@ -744,6 +744,16 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   Deleting an export while its job writes it can leave the files written after the deletion (the job stops at its next
   tick). Not counted in storage quotas, nor in the bucket's usage QA-Board shows. A refused upload of the report
   fails the export when its files were written (`0.export.csv` is missing).
+- **Exports agents write** (`backend/export_agents.py`, `qaboard/export_agent.py`, December 2026): one file at a time,
+  each through the server (bucket files straight from the bucket; crops are made on the server, which downloads
+  bucket images for them). Not resumed: an agent killed mid-export leaves its partial folder (Ctrl+C removes it) and
+  the export fails 5 minutes later. Deleting one only forgets it: its files stay on the agent's machine, and nothing
+  cleans them up. The file endpoint serves any file of the export's runs, as who asked, not only planned ones (it
+  plans nothing, to stay cheap per file); the report's files are planned again, and say when the names changed
+  meanwhile. Windows' path length is checked against the folder's name only: the agent's FOLDER isn't known to the
+  server. Files are written as the agent's account, with its umask: people read them if its folder lets them.
+  Agents only offer the folders they advertise in the projects their token covers; a folder name (`NAME`) is shown
+  to people as it is.
 - **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
   (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel

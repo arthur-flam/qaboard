@@ -76,3 +76,16 @@ def test_imports_go_on_if_the_input_cannot_be_recorded(storage_actions, untracke
   session.begin_nested.assert_called_once()
   session.commit.assert_called_once()
   session.rollback.assert_not_called()
+
+
+def test_deleting_exports_deletes_what_their_destination_says(storage_actions, monkeypatch):
+  deleted = []
+  monkeypatch.setattr(storage_actions, 'check_storage_path', lambda path: None)
+  monkeypatch.setattr(storage_actions, 'rmtree', lambda path: deleted.append(str(path)))
+  monkeypatch.setattr(storage_actions, 'rm_empty_parents', lambda path: None)
+  # folders and archives: in the server's storage
+  assert storage_actions.delete_files(SimpleNamespace(destination='folder', path='/exports/alice/night', project_id='p')) is None
+  assert deleted == ['/exports/alice/night']
+  # on a team's machine (export_agents.AgentFolder.delete): forgotten, its files stay there
+  assert storage_actions.delete_files(SimpleNamespace(destination='agent', path='agent:lab:results/alice/p/night', project_id='p')) is None
+  assert deleted == ['/exports/alice/night']

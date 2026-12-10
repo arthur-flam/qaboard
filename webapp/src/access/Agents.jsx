@@ -16,7 +16,7 @@ import { Loading, QueryError } from "../components/states";
 import { Callout, Heading } from "../components/headings";
 
 
-// {enabled, exclusive, agents: [{name, account, online, seen_at, version, refs, repositories, busy}], requests, dispatch}
+// {enabled, exclusive, agents: [{name, account, online, seen_at, version, refs, repositories, busy, batches, export_roots}], requests, dispatch}
 const agentsQuery = project => ({
   queryKey: ['agents', project],
   queryFn: async ({ signal }) => (await http.get('/api/v1/agents', { params: { project }, signal })).data,
@@ -218,8 +218,9 @@ export const Agents = ({ project }) => {
                 </td>
                 <td><Time iso={agent.seen_at} never="Never"/></td>
                 <td style={{ fontSize: 12 }}>
-                  {list(agent.repositories) ?? <span className={Classes.TEXT_MUTED}>Not said yet</span>}
+                  {list(agent.repositories) ?? <span className={Classes.TEXT_MUTED}>{agent.batches === false ? 'Runs no batches' : 'Not said yet'}</span>}
                   {list(agent.refs) && <div className={Classes.TEXT_MUTED}>{agent.refs.includes('*') ? 'any branch' : `branches: ${list(agent.refs)}`}</div>}
+                  {list(agent.export_roots) && <div className={Classes.TEXT_MUTED}>exports to: {list(agent.export_roots)}</div>}
                 </td>
                 <td>{agent.version ?? <span className={Classes.TEXT_MUTED}>-</span>}</td>
               </tr>)}

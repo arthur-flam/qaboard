@@ -2308,10 +2308,12 @@ paths:
       operationId: previewExportLater
       summary: Preview an export made later
       description: >-
-        What the export would have, like the preview of a zip. `archive`: a zip to download from a link, with
-        `delivery` and `link`. `bucket`: files in the project's bucket for exports, with `bucket_folder`.
+        What the export would have, like the preview of a zip, with what its destination says. `archive`: a zip to
+        download from a link, with `delivery` and `link`. `bucket`: files in the project's bucket for exports, with
+        `bucket_folder`. `agent`: files in a folder of an agent's machine, with `agent` (its folder, and whether the
+        agent is online).
       parameters:
-        - {name: destination, in: path, required: true, schema: {type: string, enum: [archive, bucket]}, description: Where the export goes.}
+        - {$ref: "#/components/parameters/ExportDestination"}
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "200":
@@ -2328,16 +2330,20 @@ paths:
     post:
       tags: [Exports]
       operationId: exportLater
-      summary: Export in the background, as a zip to download from a link or into the project's bucket
+      summary: Export in the background, as a zip to download from a link, into the project's bucket or a folder of an agent
       description: >-
-        Checks the export like the preview, then the server makes it in the background, without the deadline of a
-        download: the same files and reports as `/exports/zip`. Follow it with `GET /exports/{id}`. `archive`: when
-        it's ready, download it from `download_url`, until `expires_at`; 400 `no_archives` when the server has no
-        folder to keep them. `bucket`: the files are in a new folder of the project's bucket for exports,
-        `bucket_url`, kept until deleted; 400 `no_exports_bucket` when the project's owners connected none. Who asked
-        gets an email when it's ready, when the server sends emails.
+        Checks the export like the preview, then it's made in the background, without the deadline of a download:
+        the same files and reports as `/exports/zip`. Follow it with `GET /exports/{id}`. Who asked gets an email
+        when it's ready, when the server sends emails.
+        `archive`: the server makes the zip; download it from `download_url`, until `expires_at`. 400 `no_archives`
+        when the server has no folder to keep them.
+        `bucket`: the server writes the files in a new folder of the project's bucket for exports, `bucket_url`, kept
+        until deleted; 400 `no_exports_bucket` when the project's owners connected none.
+        `agent`: with `agent: {name, root}`, one of the project's agents (`qa agent run --export-to NAME=FOLDER`)
+        writes the files into `<root>/<user>/<project>/<date>-<name>-<id>` on its machine (`location`); 400
+        `no_export_agent` when it doesn't exist, has no such folder, or isn't running.
       parameters:
-        - {name: destination, in: path, required: true, schema: {type: string, enum: [archive, bucket]}, description: Where the export goes.}
+        - {$ref: "#/components/parameters/ExportDestination"}
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "201":
@@ -2806,6 +2812,12 @@ components:
       schema: {type: string, enum: ["true", "false"]}
 
   parameters:
+    ExportDestination:
+      name: destination
+      in: path
+      required: true
+      description: "Where an export made later goes: `archive`, a zip to download from a link; `bucket`, a folder in the project's bucket for exports; `agent`, a folder of an agent's machine."
+      schema: {type: string, enum: [archive, bucket, agent]}
     RunsSinceDays:
       name: since_days
       in: query
@@ -3151,6 +3163,12 @@ components:
             name: {type: string}
             id: {type: string, pattern: "^[0-9a-f]{8}$"}
             path: {type: string}
+        agent:
+          type: object
+          description: "Into a folder of an agent (`POST /exports/agent`): the agent's name, and the name of one of its folders (`--export-to NAME=FOLDER`)."
+          properties:
+            name: {type: string}
+            root: {type: string}
         sides:
           type: object
           description: The commit page the export comes from, for the link back to it.
@@ -3173,7 +3191,16 @@ components:
               region: {type: [string, "null"]}
         nb_collisions: {type: integer}
         errors: {type: array, items: {type: string}}
-        destination: {type: string, enum: [folder, zip, archive]}
+        destination: {type: string, enum: [folder, zip, archive, agent]}
+        agent:
+          type: object
+          description: "Into a folder of an agent: which, where, and whether it's running now."
+          properties:
+            name: {type: string}
+            root: {type: string}
+            folder: {type: string}
+            location: {type: string, example: "lab-agent: results/alice/acme/app/2027-04-02-night-1a2b3c4d"}
+            online: {type: boolean}
         nb_downloads: {type: integer, description: The files downloaded from the projects' buckets.}
         download_bytes: {type: integer}
         limit:
@@ -3191,10 +3218,11 @@ components:
         bucket_folder: {type: [string, "null"], description: "The project's bucket: where the export's new folder goes, e.g. s3://team-results/qaboard/exports/alice/."}
         delivery:
           type: string
-          enum: [download, link, bucket]
+          enum: [download, link, bucket, agent]
           description: >-
             Zips: how the web app gets it. `download` at once, or `link` for big zips (from `link.from` bytes): made
-            later with `POST /exports/archive`.
+            later with `POST /exports/archive`. Exports made later elsewhere: `bucket` (`POST /exports/bucket`),
+            `agent` (`POST /exports/agent`).
         link:
           type: object
           description: "Exports made later: from what size zips are (`from`), for how many `days` they're kept, whom we email."
@@ -3212,7 +3240,7 @@ components:
         name: {type: [string, "null"]}
         project_id: {type: [string, "null"]}
         hexsha: {type: [string, "null"]}
-        destination: {type: string, enum: [folder, archive, bucket]}
+        destination: {type: string, enum: [folder, archive, bucket, agent]}
         state: {type: string, enum: [queued, running, done, failed]}
         message: {type: [string, "null"], description: Why it failed, or what went wrong with some files.}
         progress:
@@ -3228,6 +3256,8 @@ components:
         bucket_url: {type: string, description: "Exports to the project's bucket: their folder there, an s3:// URL."}
         sync_command: {type: string, description: "Exports to the project's bucket, once done: the AWS CLI command that downloads them."}
         console_url: {type: [string, "null"], description: "Exports to the project's bucket, once done: their folder in the AWS console, for Amazon S3."}
+        location: {type: [string, "null"], description: "Into a folder of an agent: <agent>: <root>/<folder>."}
+        agent_path: {type: [string, "null"], description: "Into a folder of an agent, once done: the folder's path on its machine."}
         expires_at: {type: [string, "null"], format: date-time}
         created_at: {type: string, format: date-time}
     OAuthClient:

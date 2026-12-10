@@ -13,6 +13,9 @@ agents. Design, and what an agent trusts (its checkout, not us): docs/design/bat
 - What we send an agent is data: the commit, the batch names, the label, the platform, the tuning values. It reads
   the batches, the runner and the code in its own checkout.
 - The batch's token is minted when the request is claimed, for who asked, if they still may start batches.
+- Agents started with export folders (`--export-to NAME=FOLDER`, `export_roots`) also claim the exports people ask
+  for into them, with the same claim: its answer's `kind` says "export" (backend/export_agents.py). Agents without
+  any never get one; agents without repositories (`batches`: false) only get exports.
 """
 import datetime
 import logging
@@ -112,6 +115,8 @@ def describe(token, now: Optional[datetime.datetime] = None) -> dict:
     "seen_at": seen.isoformat() + 'Z' if seen else None, "online": is_online(token, now),
     "version": info.get('version'), "refs": info.get('refs'), "repositories": info.get('repositories'),
     "busy": bool(info.get('busy')), "server_batches": bool(info.get('server_batches')),
+    # the folders it writes exports into (backend/export_agents.py), and whether it runs batches
+    "export_roots": info.get('export_roots') or [], "batches": info.get('batches') is not False,
     "expires_at": token.expires_at.isoformat() + 'Z' if token.expires_at else None,
     "expired": token.expires_at is not None and token.expires_at <= (now or utcnow()),
   }
@@ -168,9 +173,14 @@ def wanted(project_id: str, run_on=None) -> bool:
   return asked(run_on)
 
 
+def runs_batches(token) -> bool:
+  """Whether the agent runs batches: those started with --export-to and without --repos only write exports"""
+  return ((token.data or {}).get('agent') or {}).get('batches') is not False
+
+
 def refusal(project_id: str, run_on=None) -> Optional[str]:
   """Why no agent would run a batch of the project now, for people. None if one is online (the one asked for, if any)."""
-  agents = serving(project_id)
+  agents = [a for a in serving(project_id) if a.get('batches') is not False]
   name = named(run_on)
   if name is not None:
     agent = next((a for a in agents if a['name'] == name), None)
@@ -205,7 +215,7 @@ def mark_seen(token, info: dict):
   now = utcnow()
   before = (token.data or {}).get('agent') or {}
   seen = seen_at(token)
-  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy', 'server_batches')}
+  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy', 'server_batches', 'export_roots', 'batches')}
   if seen is not None and now - seen < SEEN_EVERY and all(before.get(k) == v for k, v in kept.items()):
     return
   token.data = {**(token.data or {}), "agent": {**kept, "seen_at": now.isoformat()}}
@@ -382,7 +392,7 @@ def expire_stale(now: Optional[datetime.datetime] = None) -> int:
   for request in BatchRequest.query.filter(BatchRequest.status == WAITING, BatchRequest.created_at < now - EXPIRE_AFTER).all():
     if request.project_id not in online:
       # (an agent that is busy is online: its queue isn't a reason to expire)
-      online[request.project_id] = {t.name for t in agent_tokens(request.project_id) if is_online(t, now)}
+      online[request.project_id] = {t.name for t in agent_tokens(request.project_id) if is_online(t, now) and runs_batches(t)}
     asked_of = (request.request or {}).get('agent')
     if not (asked_of in online[request.project_id] if asked_of else online[request.project_id]):
       minutes = int(EXPIRE_AFTER.total_seconds() // 60)
@@ -397,7 +407,9 @@ def expire_stale(now: Optional[datetime.datetime] = None) -> int:
   for request in silent:
     end(request, FAILED, f"The agent {request.agent} said nothing for {int(SILENT_AFTER.total_seconds() // 60)} minutes: its machine stopped, or lost the server.")
     ended += 1
-  return ended
+  # and the exports for agents (they commit)
+  from . import export_agents
+  return ended + export_agents.expire_stale(now)
 
 
 def requester_may_still(request) -> Optional[str]:
@@ -417,13 +429,10 @@ def requester_may_still(request) -> Optional[str]:
 def claim(token, info: dict) -> Optional[dict]:
   """
   The oldest request waiting that the agent's token covers, claimed for it, with what it needs to run it (and the
-  batch's token, the only time it is shown). None when there is nothing to do. Commits.
+  batch's token, the only time it is shown); else, for agents with export folders, an export to write
+  (export_agents.claim). None when there is nothing to do. Commits.
   """
   from backend import db_session
-  from .models import BatchRequest, CiCommit, User
-  from . import tokens as tokens_lib
-  from .actor import Actor
-  from .audit import audit
   global _expired_at
   now = utcnow()
   mark_seen(token, info)
@@ -434,6 +443,21 @@ def claim(token, info: dict) -> Optional[dict]:
   db_session.commit()
   if info.get('busy'):
     return None
+  claimed = claim_batch(token, now) if info.get('batches') is not False else None
+  if claimed is None and info.get('export_roots'):
+    # agents with export folders: the exports people asked into them (backend/export_agents.py)
+    from . import export_agents
+    claimed = export_agents.claim(token, info['export_roots'], now)
+  return claimed
+
+
+def claim_batch(token, now: datetime.datetime) -> Optional[dict]:
+  """The oldest batch request waiting that the agent's token covers, claimed for it (see claim). Commits."""
+  from backend import db_session
+  from .models import BatchRequest, CiCommit, User
+  from . import tokens as tokens_lib
+  from .actor import Actor
+  from .audit import audit
   # this agent's projects among those with something waiting: other teams' queues, however long, aren't read
   projects = [p for (p,) in db_session.query(BatchRequest.project_id).filter(BatchRequest.status == WAITING).distinct().all() if _covers(token, p)]
   if not projects:
@@ -507,7 +531,7 @@ def decline(request, token, message: str):
   tokens_lib.revoke_batch_tokens([request.id], reason="its agent gave the request back")
   asked_of = request.request.get('agent')
   now = utcnow()
-  others = [t for t in agent_tokens(request.project_id) if t.name not in declined and is_online(t, now) and asked_of in (None, t.name)]
+  others = [t for t in agent_tokens(request.project_id) if t.name not in declined and is_online(t, now) and runs_batches(t) and asked_of in (None, t.name)]
   if not others:
     names = ", ".join(declined)
     end(request, FAILED, message if len(declined) == 1 else f"None of the project's agents runs it ({names}). The last one said: {message}")

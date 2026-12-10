@@ -5,7 +5,8 @@
 
 {{ message }}
 {% endif %}
-{% if ready and bucket_url %}
+{% if ready and location %}
+{% if sync_command %}
 
 Get the files with your tools, e.g. the AWS CLI:
 {{ sync_command }}
@@ -15,6 +16,10 @@ Or in the console: {{ console_url }}
 {% endif %}
 
 It's also in Storage usage → Exports, where you can delete it:
+{% else %}
+
+It's in Storage usage → Exports:
+{% endif %}
 {{ page_url }}
 {% elif ready %}
 
