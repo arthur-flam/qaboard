@@ -46,8 +46,8 @@ export const useSiteConfig = () => {
 };
 
 // Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths): without it,
-// offer links, never server paths to copy or folders to export to. Components read it here, so they render again when
-// the config arrives; code outside React reads hasSharedPaths() (utils/paths.js)
+// offer links, never server paths to copy or folders to export to. Read through the config, so components render again
+// when it arrives
 export const useSharedPaths = () => sharesPaths(useSiteConfig());
 
 // What users see this server called: QA-Board, or e.g. a managed service's name (web.app_name)

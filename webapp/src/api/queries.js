@@ -8,7 +8,7 @@ import { is_running } from "../runStatus";
 
 import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
-import { setPathMappings, setSharedPaths, setDefaultGitHostname, run_ref } from "../utils";
+import { setPathMappings, setDefaultGitHostname, run_ref } from "../utils";
 import { isStarting } from "../components/logs/submissions";
 
 
@@ -65,7 +65,6 @@ export const default_site_config = {
 // Some helpers read the site's configuration outside of React
 export const applySiteConfig = config => {
   setPathMappings(config?.path_mappings ?? default_site_config.path_mappings);
-  setSharedPaths(config?.storage?.shared_paths ?? default_site_config.storage.shared_paths);
   setDefaultGitHostname(config?.git_web_url ?? default_site_config.git_web_url);
 };
 
