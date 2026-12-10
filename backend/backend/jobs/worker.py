@@ -6,7 +6,8 @@ Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container n
 - Housekeeping runs in a thread of its own, so long jobs don't hold it back: it queues again the jobs of dead workers,
   fails silent runs, starts the jobs of schedules when they're due, keeps the storage usage up to date
   (backend/storage_usage.py)...
-- Hourly, deletes old jobs' errors and what connected apps no longer need (oauth.clean_up).
+- Hourly, deletes old jobs' errors and what connected apps no longer need (oauth.clean_up), and queues the deletion
+  of the exports that expired (export_jobs.expire).
 - Several workers can run (e.g. one per replica): the database decides who runs what.
 - On SIGTERM (deploys), running jobs stop at their next check and are queued again: they resume later.
 - A heartbeat says it's alive: if it's killed, its jobs are queued again after a few minutes (queue.STALE_AFTER).
@@ -194,6 +195,15 @@ class Worker:
       except Exception as e:
         db_session.rollback()
         logger.warning("worker %s: could not clean up the connected apps' tokens: %s", self.id, e)
+      try:
+        # exports made later (backend/export_jobs.py): deleted once expired, failed if their job ended without them
+        from .. import export_jobs
+        expired = export_jobs.expire(now)
+        if any(expired.values()):
+          logger.info("worker %s: exports: %s", self.id, expired, extra={"exports": expired})
+      except Exception as e:
+        db_session.rollback()
+        logger.warning("worker %s: could not expire the exports: %s", self.id, e)
     if not self.swept_at or (now - self.swept_at).total_seconds() > SWEEP_EVERY:
       self.swept_at = now
       try:

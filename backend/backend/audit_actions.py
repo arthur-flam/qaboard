@@ -156,6 +156,8 @@ ACTIONS = {
   # Storage
   'storage.delete': Action("Deleted runs' files", 'storage'),
   'storage.delete_exports': Action("Deleted exports", 'storage'),
+  # exports made later (backend/export_jobs.py): a zip to download from a link... meta.destination says which
+  'storage.start_export': Action("Started an export", 'storage', project=True),
   'storage.delete_paths': Action("Deleted untracked files", 'storage'),
   'storage.delete_scan': Action("Deleted a storage scan", 'storage'),
   'storage.import_runs': Action("Imported runs from a scan", 'storage'),

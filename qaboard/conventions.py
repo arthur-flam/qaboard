@@ -116,6 +116,8 @@ class Reason:
   INVALID_RUN = 'invalid_run'                                  # the run's names can't be folders' names
   # --- exports (backend/api/export_files.py) ---
   NO_SHARED_PATHS = 'no_shared_paths'                          # people don't open the server's folders (storage.shared_paths): exports are zips, not folders
+  NO_ARCHIVES = 'no_archives'                                  # the server keeps no exports to download later: no exports folder, nor uploads' folder
+  EXPORT_NOT_READY = 'export_not_ready'                        # 409: the export is being made, or failed: nothing to download (yet)
   # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
   # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
   INVALID_PUBLIC_ID = 'invalid_public_id'

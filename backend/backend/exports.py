@@ -1,5 +1,6 @@
 """
-Exports ("Export to a shared folder"): folders of links or copies of runs' files, that users share. QA-Board's runs
+Exports ("Export to a shared folder"): folders of links or copies of runs' files, that users share. Also, in the same
+table and list, the exports people get later, e.g. zips to download from a link: backend/export_jobs.py. QA-Board's runs
 don't account for them, and they can be big, so we track them (models/Export.py): users see and delete theirs in
 "Storage usage", and storage scans find the ones we didn't track.
 
@@ -24,7 +25,7 @@ from .database import db_session
 from .models import Export
 from .fs_utils import measure
 from .settings import setting
-from . import accounts
+from . import accounts, export_jobs
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,9 @@ def owner_name(uid: int) -> str:
 
 
 def measure_export(export: Export) -> Export:
+  if export.destination not in (None, 'folder'):
+    # made later: the export job measured what it wrote, on the server or elsewhere (a bucket...)
+    return export
   totals = measure(Path(export.path))
   export.bytes = totals['bytes']
   export.linked_bytes = totals['linked_bytes']
@@ -197,4 +201,6 @@ def serialize(export: Export) -> dict:
     "exports": len((export.data or {}).get('exports') or []),
     "exported_by": sorted(exporters(export)),
     "in_chosen_folder": in_chosen_folder(export),
+    # folder, or made later (archive...): its state, progress, links (export_jobs.serialize)
+    **export_jobs.serialize(export),
   }

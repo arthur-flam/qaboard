@@ -1,0 +1,23 @@
+{{ headline }}
+
+{{ summary }}
+{% if message %}
+
+{{ message }}
+{% endif %}
+{% if ready %}
+
+Download it (sign in to QA-Board){% if expires %}, until {{ expires }}{% endif %}:
+{{ download_url }}
+
+It's also in Storage usage → Exports, where you can delete it sooner:
+{{ page_url }}
+{% else %}
+
+See it in Storage usage → Exports, and export again from the commit's page:
+{{ page_url }}
+{% endif %}
+{% if commit_url %}
+
+You asked {{ app_name }} for this export from {{ commit_url }}
+{% endif %}

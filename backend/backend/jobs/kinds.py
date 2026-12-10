@@ -2,7 +2,7 @@
 What jobs can do. Each kind validates its parameters, describes them, and runs, reporting to a Reporter.
 To add a kind: a module with validate(params) -> params, describe(params) -> str, run(params, report), listed here.
 """
-from . import hard_delete, garbage_collect, artifacts, usage, delete_runs, groups, measure_deleted, scan, storage_actions, fail_stuck_runs, public_ids
+from . import hard_delete, garbage_collect, artifacts, usage, delete_runs, groups, measure_deleted, scan, storage_actions, fail_stuck_runs, public_ids, export
 
 
 KINDS = {
@@ -19,6 +19,7 @@ KINDS = {
   'import_runs': storage_actions.ImportRuns,
   'fail_stuck_runs': fail_stuck_runs,
   'public_ids': public_ids,
+  'export': export,
 }
 
 LABELS = {
@@ -35,6 +36,7 @@ LABELS = {
   'import_runs': 'Add untracked runs',
   'fail_stuck_runs': 'Fail stuck runs',
   'public_ids': 'Give old runs, batches, users... public ids',
+  'export': 'Export files',
 }
 
 # Kinds run in the worker's interactive lane, next to the long maintenance jobs: users wait for them

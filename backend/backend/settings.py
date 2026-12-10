@@ -883,6 +883,16 @@ DEFINITIONS = {
     label="Exports folder", group='storage', placeholder="/algo/qaboard/exports", check=_check_exports_root,
     default_text="A share/ folder next to each commit's runs.",
   ),
+  'storage.export_link_from_mb': Definition(
+    "Exports whose zip is bigger than this aren't downloaded at once: QA-Board prepares the zip in the background, emails a link to who asked (when emails are set up), and lists it in Storage usage → Exports. A download at once must end within the request's few minutes: keep it to what an ordinary connection downloads in 3 minutes. 0: always a link. The zips are kept in the exports folder (else the uploads' folder), in .archives/.",
+    200, int, env='QABOARD_EXPORT_LINK_FROM_MB', minimum=0,
+    label="Exports by link from", group='storage', unit='MB', docs="/docs/backend-admin/storage#export-links",
+  ),
+  'storage.export_link_days': Definition(
+    "How long the zips QA-Board prepares for exports by link are kept once ready: then they're deleted, as if their owners deleted them in Storage usage → Exports.",
+    7, int, env='QABOARD_EXPORT_LINK_DAYS', minimum=1,
+    label="Keep exports by link", group='storage', unit='days', docs="/docs/backend-admin/storage#export-links",
+  ),
   'storage.quota_mode': Definition(
     "What happens when a run's files would go over a storage quota: \"report\" only shows who is over, to try limits before they bite; \"enforce\" refuses the files (the run continues, without them). Quotas are set in Admin → Storage and in projects' Admin → Storage.",
     'report', str, env='QABOARD_STORAGE_QUOTA_MODE', choices=('report', 'enforce'),

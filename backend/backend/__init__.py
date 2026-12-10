@@ -104,6 +104,7 @@ import backend.api.tuning
 import backend.api.export_to_folder
 import backend.api.export_files
 import backend.api.export_zip
+import backend.api.exports
 import backend.api.image
 import backend.api.annotations
 import backend.api.video

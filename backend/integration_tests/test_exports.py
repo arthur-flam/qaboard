@@ -198,3 +198,91 @@ def test_zips_dont_send_links_to_the_servers_files(setup, storage, tmp_path):
   [problem] = json.loads(archive.read('0.export.json'))["problems"]
   assert problem["code"] == "RefusedFile" and problem["examples"][0]["to"] == 'scene-0__secret__new.png'
   assert 'scene-0__secret__new.png' in archive.read('0.export-errors.txt').decode()
+
+
+def test_exports_by_link(setup, storage, admin, make_client, logged_in):
+  """Big exports: a job writes the zip on the server, the download link goes by email and in Storage usage → Exports"""
+  import io
+  import zipfile
+  from backend import export_jobs
+  from backend.database import db_session
+  from backend.models import Export
+  from .test_jobs import run_jobs
+  alice, new, ref = setup
+  request = body(new, ref)
+  # below the threshold, a zip is downloaded right away
+  preview = alice.post('/api/v1/exports/zip/preview?project=proj', json=request).get_json()
+  assert preview["delivery"] == "download" and preview["link"]["from"] == 200 * 1024 * 1024 and preview["link"]["available"]
+  assert admin.post('/api/v1/admin/settings', json={"storage.export_link_from_mb": 0}).status_code == 200
+  try:
+    preview = alice.post('/api/v1/exports/zip/preview?project=proj', json=request).get_json()
+    assert preview["delivery"] == "link"
+    later = alice.post('/api/v1/exports/archive/preview?project=proj', json=request).get_json()
+    assert later["delivery"] == "link" and later["destination"] == "archive" and later["nb_files"] == 4
+
+    response = alice.post('/api/v1/exports/archive?project=proj', json=request)
+    assert response.status_code == 201, response.get_json()
+    export = response.get_json()
+    assert export["destination"] == "archive" and export["state"] == "queued" and export["filename"] == preview["filename"]
+    assert "download_url" not in export
+    from backend.models import AuditEvent
+    [event] = AuditEvent.query.filter(AuditEvent.action == 'storage.start_export').all()
+    assert event.actor_label == 'alice' and event.project_id == 'proj' and event.meta["destination"] == "archive" and event.meta["nb_files"] == 4
+    # not yet, and not for others
+    assert alice.get(f"/api/v1/exports/{export['id']}/download").status_code == 409
+    bob = logged_in('bob')
+    assert bob.get(f"/api/v1/exports/{export['id']}").status_code == 404
+    assert bob.get(f"/api/v1/exports/{export['id']}/download").status_code == 404
+
+    run_jobs()
+    done = alice.get(f"/api/v1/exports/{export['id']}").get_json()
+    assert done["state"] == "done", done
+    assert done["progress"]["files"] == 4 and done["download_url"] == f"/api/v1/exports/{export['public_id'] or export['id']}/download" and done["expires_at"]
+    download = alice.get(done["download_url"])
+    assert download.status_code == 200 and download.mimetype == 'application/zip'
+    assert preview["filename"] in download.headers["Content-Disposition"]
+    archive = zipfile.ZipFile(io.BytesIO(download.data))
+    assert sorted(archive.namelist()) == sorted([f["to"] for f in preview["files"]] + ['0.export.csv', '0.export.json', '0.qa.html', '0.qa.url'])
+    assert archive.read('scene-0__image__v1.0.png') == (ref[0].output_dir / 'image.png').read_bytes()
+    # admins can download it too; listed with the others
+    assert admin.get(done["download_url"]).status_code == 200
+    [listed] = [e for e in alice.get('/api/v1/storage/exports').get_json()["exports"] if e["id"] == export["id"]]
+    assert listed["state"] == "done" and listed["destination"] == "archive" and listed["download_url"]
+    # links from an email: browsers sign in first
+    signed_out = make_client().get(done["download_url"], headers={"Accept": "text/html"})
+    assert signed_out.status_code == 302 and signed_out.headers["Location"].startswith('/login?next=%2Fapi%2Fv1%2Fexports%2F')
+    assert make_client().get(done["download_url"]).status_code == 401
+
+    # once expired, the archive is deleted
+    path = db_session.get(Export, export["id"]).path
+    assert os.path.isfile(path)
+    db_session.expire_all()
+    row = db_session.get(Export, export["id"])
+    row.expires_at = export_jobs.utcnow() - __import__('datetime').timedelta(days=1)
+    db_session.commit()
+    assert export_jobs.expire()["expired"] == 1
+    run_jobs()
+    db_session.expire_all()
+    assert not os.path.exists(path) and db_session.get(Export, export["id"]).deleted_at is not None
+    assert AuditEvent.query.filter(AuditEvent.action == 'storage.delete_exports', AuditEvent.actor_label == 'retention').count() == 1
+    assert alice.get(f"/api/v1/exports/{export['id']}").status_code == 404
+  finally:
+    assert admin.post('/api/v1/admin/settings', json={"storage.export_link_from_mb": 200}).status_code == 200
+
+
+def test_exports_by_link_refused(setup, storage, admin, monkeypatch):
+  """Above what the server moves at most: refused like a zip, with `limit`. Without a folder for archives: refused"""
+  alice, new, ref = setup
+  request = body(new, ref)
+  monkeypatch.setenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB', '0.00001')
+  refused = alice.post('/api/v1/exports/archive?project=proj', json=request)
+  assert refused.status_code == 413 and 'export' not in refused.get_json().get('state', '')
+  preview = alice.post('/api/v1/exports/archive/preview?project=proj', json=request).get_json()
+  assert preview["limit"]["error"] and preview["limit"]["bytes"] == 40
+  monkeypatch.delenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB')
+  # no archives without a folder the server writes them in
+  from backend import export_jobs
+  monkeypatch.setattr(export_jobs, 'archives_root', lambda: None)
+  assert alice.post('/api/v1/exports/zip/preview?project=proj', json=request).get_json()["link"]["available"] is False
+  refused = alice.post('/api/v1/exports/archive?project=proj', json=request)
+  assert refused.status_code == 400 and refused.get_json()["reason"] == "no_archives"

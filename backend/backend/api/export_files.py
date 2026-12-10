@@ -58,8 +58,8 @@ in a bucket too (list_bucket, fetch).
 In folders that were there before, we only add files: they're someone's, maybe not the user's.
 We replace files only in the folders of our exports, and never delete folders.
 
-Destinations: exports go into a folder here, or are downloaded as a zip (backend/api/export_zip.py,
-POST /api/v1/exports/zip). Both read the request the same way (read_request), make the same plan (make_plan: names,
+Destinations: exports go into a folder here, are downloaded as a zip (backend/api/export_zip.py,
+POST /api/v1/exports/zip), or are made later, e.g. a zip to download from a link (backend/export_jobs.py). Both read the request the same way (read_request), make the same plan (make_plan: names,
 sources, crops), write it with write_files and the same report (report_files: the links back to the page,
 0.export.csv, 0.export.json, and 0.export-errors.txt when files failed): a Writer says where files go, FolderWriter
 (links or copies, as above) or export_zip.ZipWriter. describe() says what an export would do, with its destination's
@@ -1354,6 +1354,14 @@ def check_plan(plan):
   if plan['nb_in_folders'] > MAX_FOLDER_FILES:
     raise ExportError(f"Too many files in the folders matched: {plan['nb_in_folders']}, at most {MAX_FOLDER_FILES}. "
                       "Export fewer runs, or only some of the folders' files, e.g. dma_out/*.bin.")
+
+
+def plan_request(req):
+  """The plan of an export that names its files itself (a zip, an archive...: not a folder, whose files may be there), checked"""
+  plan = make_plan(req.items, req.pattern, req.template, req.separator, windows=req.windows, file_in_names=req.file_in_names,
+                   whole_files=req.whole_files, folders=req.folders)
+  check_plan(plan)
+  return plan
 
 
 def check_names(plan):

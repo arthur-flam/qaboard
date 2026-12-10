@@ -2302,6 +2302,95 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 
+  /exports/archive/preview:
+    post:
+      tags: [Exports]
+      operationId: previewExportArchive
+      summary: Preview an export made later, as a zip to download from a link
+      description: What the zip would have, like the preview of a zip.
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "200":
+          description: What the zip would have.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /exports/archive:
+    post:
+      tags: [Exports]
+      operationId: exportArchive
+      summary: Export as a zip made later, to download from a link
+      description: >-
+        Checks the export like the preview, then the server makes the zip in the background, without the deadline of
+        a download: the same files and reports as `/exports/zip`. Follow it with `GET /exports/{id}`; when it's
+        ready, download it from `download_url`, until `expires_at`. Who asked gets an email with the link, when the
+        server sends emails. 400 `no_archives` when the server has no folder to keep them.
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "201":
+          description: The export, queued.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportRecord"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Several files would have the same name.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: More than the server exports at once (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB by default).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /exports/{export_id}:
+    get:
+      tags: [Exports]
+      operationId: getExport
+      summary: An export, and its state
+      description: "Your exports (admins: everyone's), as Storage usage → Exports lists them. Others get 404."
+      parameters:
+        - {name: export_id, in: path, required: true, schema: {type: string}, description: Its public id.}
+      responses:
+        "200":
+          description: The export.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportRecord"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /exports/{export_id}/download:
+    get:
+      tags: [Exports]
+      operationId: downloadExport
+      summary: Download an export made as a zip
+      description: The zip, once its `state` is `done`, to who asked and admins. Ranges are supported.
+      parameters:
+        - {name: export_id, in: path, required: true, schema: {type: string}, description: Its public id.}
+      responses:
+        "200":
+          description: The zip.
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Not ready yet, or failed (`export_not_ready`).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
   /user/me/:
     get:
       tags: [Account]
@@ -3076,7 +3165,7 @@ components:
               region: {type: [string, "null"]}
         nb_collisions: {type: integer}
         errors: {type: array, items: {type: string}}
-        destination: {type: string, enum: [folder, zip]}
+        destination: {type: string, enum: [folder, zip, archive]}
         nb_downloads: {type: integer, description: The files downloaded from the projects' buckets.}
         download_bytes: {type: integer}
         limit:
@@ -3091,6 +3180,44 @@ components:
             error: {type: [string, "null"]}
         filename: {type: string, description: "Zips: the file's name, e.g. group-project-1a2b3c4d-night-scenes.zip."}
         folder: {type: string, description: Folders.}
+        delivery:
+          type: string
+          enum: [download, link]
+          description: >-
+            Zips: how the web app gets it. `download` at once, or `link` for big zips (from `link.from` bytes): made
+            later with `POST /exports/archive`.
+        link:
+          type: object
+          description: "Exports made later: from what size zips are (`from`), for how many `days` they're kept, whom we email."
+          properties:
+            from: {type: integer}
+            days: {type: integer}
+            available: {type: boolean, description: Whether the server keeps zips to download later.}
+            email: {type: [string, "null"]}
+    ExportRecord:
+      type: object
+      description: An export the server keeps track of, as listed in Storage usage → Exports.
+      properties:
+        id: {type: integer}
+        public_id: {type: string}
+        name: {type: [string, "null"]}
+        project_id: {type: [string, "null"]}
+        hexsha: {type: [string, "null"]}
+        destination: {type: string, enum: [folder, archive]}
+        state: {type: string, enum: [queued, running, done, failed]}
+        message: {type: [string, "null"], description: Why it failed, or what went wrong with some files.}
+        progress:
+          type: object
+          properties:
+            files: {type: [integer, "null"]}
+            done: {type: [integer, "null"]}
+            failed: {type: [integer, "null"]}
+        bytes: {type: [integer, "null"]}
+        files: {type: [integer, "null"]}
+        filename: {type: [string, "null"]}
+        download_url: {type: string, description: "Zips, once done: where to download them."}
+        expires_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
     OAuthClient:
       type: object
       properties:

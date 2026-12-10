@@ -17,6 +17,11 @@ and sends at the browser's speed: past ZIP_DEADLINE, the file being sent is drop
 others are left out ('TooSlow'), and the zip ends with its report, valid; 0.export-errors.txt lists what's missing.
 Each zip holds one of uWSGI's threads while it's sent (docs/warts.md, Uploads). Nothing is written on the server,
 nothing is recorded in Storage usage.
+
+So big zips aren't downloaded at once: the preview says how the web app gets it (`delivery`): "download" up to
+storage.export_link_from_mb, else "link": an archive, the same zip written to a file on the server by the `export`
+job, without deadline (ArchiveWriter, the destination Archive of backend/export_jobs.py), that people download from
+a link (api/exports.py), emailed to them when it's ready. Both stop at download_max() (`limit`).
 """
 import json
 import logging
@@ -25,6 +30,7 @@ import re
 import stat
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from time import monotonic
 from typing import ClassVar
 
@@ -38,7 +44,7 @@ from backend.storage import UnsafePathError, shared_paths
 from backend.zip_stream import ZipStream
 from .auth import login_required, reads_only
 from .export_files import (
-  ExportError, Writer, check_names, check_plan, describe, download_max, downloads, gone_from_bucket, make_plan, primed,
+  ExportError, Writer, check_names, describe, download_max, downloads, gone_from_bucket, plan_request, primed,
   read_request, report_files, signed_url, stream_download, too_much_to_download, write_files,
 )
 
@@ -212,22 +218,33 @@ def zip_name(req):
 
 
 def zip_plan(req):
-  """The plan of a zip, checked, and what the preview says: the same for the preview and the download"""
-  plan = make_plan(req.items, req.pattern, req.template, req.separator, windows=req.windows, file_in_names=req.file_in_names,
-                   whole_files=req.whole_files, folders=req.folders)
-  check_plan(plan)
-  return plan, {**describe(plan, req.items, Zip(zip_name(req))), "type": "copy", "windows": req.windows}
+  """
+  The plan of a zip, checked, and what the preview says: the same for the preview and the download. With how the web
+  app gets it (`delivery`): "download" at once, or "link" for big zips (an archive, export_jobs.delivery), and `link`:
+  from what size, for how long, the email we'd send it to
+  """
+  from backend import export_jobs
+  plan = plan_request(req)
+  result = {**describe(plan, req.items, Zip(zip_name(req))), "type": "copy", "windows": req.windows}
+  return plan, {**result, "delivery": export_jobs.delivery(result["limit"]["bytes"]), "link": export_jobs.link_info(g.user.get('user_name'))}
+
+
+def zip_chunks(req, plan, writer, destination='zip'):
+  """
+  The zip's bytes, as they're written: the files (write_files with a ZipWriter), then the report (report_files), then
+  its end. Returns (exported, problems)
+  """
+  exported, _, problems = yield from write_files(plan, writer, items=req.items)
+  reference = problems.report({"destination": destination, "user": g.user.get('user_name'), "project_id": req.project_id, "template": req.template,
+                               "nb_files": len(plan['files']), "nb_exported": len(exported), "not_attempted": problems.not_attempted}) if problems.count else None
+  yield from writer.write_report(report_files(plan, exported, problems, req, reference=reference, where='the zip'))
+  yield writer.archive.close()
+  return exported, problems
 
 
 def send_zip(req, plan, started):
-  """The zip's bytes, as they're written: the files (write_files with a ZipWriter), then the report (report_files)"""
-  archive = ZipStream()
-  writer = ZipWriter(archive, started)
-  exported, _, problems = yield from write_files(plan, writer, items=req.items)
-  reference = problems.report({"destination": "zip", "user": g.user.get('user_name'), "project_id": req.project_id, "template": req.template,
-                               "nb_files": len(plan['files']), "nb_exported": len(exported), "not_attempted": problems.not_attempted}) if problems.count else None
-  yield from writer.write_report(report_files(plan, exported, problems, req, reference=reference, where='the zip'))
-  yield archive.close()
+  """The zip's bytes, as they're sent"""
+  yield from zip_chunks(req, plan, ZipWriter(ZipStream(), started))
 
 
 def request_body():
@@ -277,6 +294,108 @@ def export_zip():
     "X-Accel-Buffering": "no",
     "Cache-Control": "no-store",
   })
+
+
+class ArchiveWriter(ZipWriter):
+  """
+  Writes an export in a zip on the server, for its owner to download later (Archive): like ZipWriter, without
+  deadline, in a job. Counts the files it started (`nb_written`), for the export's progress.
+  """
+  def __init__(self, archive: ZipStream):
+    super().__init__(archive, time.monotonic())
+    self.nb_written = 0
+
+  def deadline(self, f):
+    return None
+
+  def _entry(self, f, chunks, size):
+    self.nb_written += 1
+    return self.archive.write_chunks(f['to'], chunks, size)
+
+  def write_crop(self, f, data):
+    self.nb_written += 1
+    return super().write_crop(f, data)
+
+
+def pump(chunks, sink, tick):
+  """Writes a generator's bytes with `sink`, calls `tick()` after each chunk, returns what the generator returns"""
+  try:
+    while True:
+      try:
+        chunk = next(chunks)
+      except StopIteration as done:
+        return done.value
+      if chunk:
+        sink(chunk)
+      tick()
+  finally:
+    # stopped midway (tick raised): the zip's entry being written is dropped
+    chunks.close()
+
+
+@dataclass
+class Archive(Zip):
+  """
+  An export made later as a zip on the server, downloaded from a link (backend/export_jobs.py: a destination). The
+  zip is <export_jobs.archives_root()>/<16 hex>/<filename>, written as <filename>.part then renamed: Export.path
+  """
+  kind: ClassVar[str] = 'archive'
+  made_by: ClassVar[str] = 'server'
+  expires: ClassVar[bool] = True
+
+  @classmethod
+  def of_request(cls, req, body):
+    return cls(zip_name(req))
+
+  def refusal(self):
+    from qaboard.conventions import Reason
+    from backend.export_jobs import archives_root
+    if archives_root() is None:
+      return ("This QA-Board server keeps no exports to download later: ask its admins to set its exports folder (storage.exports_root). "
+              "Meanwhile, export fewer files, to download them at once.", Reason.NO_ARCHIVES)
+    return None
+
+  def describe(self, plan) -> dict:
+    from backend.export_jobs import link_days
+    return {"filename": self.filename, "delivery": "link", "days": link_days()}
+
+  def path(self, key):
+    from backend.export_jobs import archives_root
+    return str(archives_root() / key / self.filename)
+
+  def row_data(self):
+    return {"filename": self.filename}
+
+  def write(self, export, req, plan, tick):
+    from backend.export_jobs import Written
+    from backend.storage import check_storage_path
+    path = check_storage_path(Path(export.path))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f"{path.name}.part")
+    writer = ArchiveWriter(ZipStream())
+    try:
+      # 'w': a run that was interrupted (the worker stopped) starts again
+      with open(partial, 'wb') as f:
+        exported, problems = pump(zip_chunks(req, plan, writer, 'archive'), f.write, lambda: tick(writer.nb_written))
+      os.replace(partial, path)
+    except BaseException:
+      partial.unlink(missing_ok=True)
+      raise
+    return Written(exported=exported, problems=problems, bytes=path.stat().st_size, files=len(exported))
+
+  @staticmethod
+  def links(export):
+    return {"download_url": f"/api/v1/exports/{export.public_id or export.id}/download"}
+
+  @staticmethod
+  def discard(export):
+    path = Path(export.path)
+    for leftover in (path, path.with_name(f"{path.name}.part")):
+      leftover.unlink(missing_ok=True)
+    try:
+      path.parent.rmdir()
+    except OSError:
+      pass
 
 
 def logged(chunks):
