@@ -1310,6 +1310,55 @@ shots:
     phase: 3
     status: published
 
+  # The Runs page: the detector's trainings, logged with qaboard.start_run(). The snapshot has none:
+  # docs-media/demo/training_runs.py creates them before the shots, with simulated curves (see its docstring)
+  - id: runs/experiments
+    kind: still
+    project: detection-eval
+    shows: 'The detector''s Runs page at the level "detector", as Arjun: the experiments as a tree (detector unfolded: small-objects/mosaic, backbone, warmup, lr-sweep with one failed run; quant/qat-int8), the validation and training curves of its 16 runs one color per run, and the top of the table.'
+    pages: [user-guide/runs, use-cases/detection-eval, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py
+    anchors: [tree, plots]
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/mean-and-range
+    kind: still
+    project: detection-eval
+    shows: 'detector/lr-sweep grouped by lr, as Mean and range: a line per learning rate with a band over its 3 seeds; 0.001 ends highest, 0.003 rises faster then lower, its loss spikes where one seed diverged. The table below in 3 groups, the diverged run failed.'
+    pages: [user-guide/runs, use-cases/detection-eval, deep-learning, landing]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/hover-curves
+    kind: still
+    project: detection-eval
+    shows: 'A 16:10 crop of detector/lr-sweep sorted by mAP: the val/mAP and val/mAP_small plots, the best run hovered in the table below, its curves bold and the others faded.'
+    pages: [user-guide/runs, landing]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/compare
+    kind: still
+    project: detection-eval
+    shows: 'The efficientnet-lite0 run of detector/backbone open in the panel, compared with the mobilenet-v3 run: its experiment, commit, who ran it, its checkpoints, its metrics with their change, and its curves with the other run''s dashed.'
+    pages: [user-guide/runs, use-cases/detection-eval]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/checkpoints
+    kind: still
+    project: detection-eval
+    shows: 'The Files tab of that run: checkpoints/best.pt and last.pt first, with their size, Download, and buttons that copy their path and the Python code that loads them; then the other files.'
+    pages: [user-guide/runs, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+
   # A project's Admin pages (Access has its own area)
   - id: admin/oidc-provider
     kind: still
