@@ -47,8 +47,8 @@ import { toaster } from "../toaster"
 import { history } from "../router"
 import { target_audit_location } from "../projectAdmin/api"
 import { track } from "../analytics"
-import { copyDirectory } from "./logs/DirectoryActions"
-import { hasPathMappings } from "../utils/paths"
+import { copyDirectory, copyDirectoryLink } from "./logs/DirectoryActions"
+import { hasPathMappings, hasSharedPaths } from "../utils/paths"
 import { changeWithUndo } from "../selectionUndo"
 import { usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { ref } from '../publicIds';
@@ -492,14 +492,17 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
     {!!committer_location && <MenuItem icon="person" text={`Commits by ${commit.committer_name}`} href={committer_location} onClick={go(committer_location)}/>}
     <MenuItem icon="folder-open" text="Files">
       <MenuDivider title="The commit's artifacts"/>
-      {hasPathMappings() && <MenuItem text="Copy the directory" label={<Tag minimal>windows</Tag>} icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url, { windows: true })} />}
-      <MenuItem text="Copy the directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url)} />
+      {/* where people don't open the server's folders, the folders' links instead of their paths */}
+      {hasSharedPaths() && hasPathMappings() && <MenuItem text="Copy the directory" label={<Tag minimal>windows</Tag>} icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url, { windows: true })} />}
+      {hasSharedPaths() && <MenuItem text="Copy the directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url)} />}
       <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={commit.artifacts_url} icon="folder-shared-open"/>
+      {!hasSharedPaths() && <MenuItem text="Copy the link" icon="link" onClick={() => copyDirectoryLink(commit.artifacts_url, { what: "the link to the commit's artifacts" })} />}
       {has_selected_batch && <>
         <MenuDivider title={`The outputs of ${pretty_label(batch)}`}/>
-        {hasPathMappings() && <MenuItem text="Copy the directory" label={<Tag minimal>windows</Tag>} icon="duplicate" onClick={() => copyDirectory(batch.batch_dir_url, { windows: true })} />}
-        <MenuItem text="Copy the directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} icon="duplicate" onClick={() => copyDirectory(batch.batch_dir_url)} />
+        {hasSharedPaths() && hasPathMappings() && <MenuItem text="Copy the directory" label={<Tag minimal>windows</Tag>} icon="duplicate" onClick={() => copyDirectory(batch.batch_dir_url, { windows: true })} />}
+        {hasSharedPaths() && <MenuItem text="Copy the directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} icon="duplicate" onClick={() => copyDirectory(batch.batch_dir_url)} />}
         <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={batch.batch_dir_url} icon="folder-shared-open"/>
+        {!hasSharedPaths() && <MenuItem text="Copy the link" icon="link" onClick={() => copyDirectoryLink(batch.batch_dir_url, { what: "the link to the batch's outputs" })} />}
       </>}
     </MenuItem>
     {has_selected_batch && <>

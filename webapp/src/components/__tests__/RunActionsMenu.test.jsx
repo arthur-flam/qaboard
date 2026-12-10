@@ -8,6 +8,10 @@ import { Button, PopoverNext } from '@blueprintjs/core';
 import { RunActionsMenu, OutputActions } from '../tags';
 import { toaster } from '../../toaster';
 import { renderWithProviders } from '../../test-utils';
+import { setSharedPaths } from '../../utils/paths';
+import { copyWithToast } from '../../utils/clipboard';
+
+vi.mock('../../utils/clipboard', async original => ({ ...await original(), copyWithToast: vi.fn() }));
 
 
 const output = { id: 7, test_input_path: 'scenes/indoor.mp4', test_input_metadata: {}, is_pending: false, deleted: false };
@@ -115,5 +119,25 @@ describe('OutputActions', () => {
     await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({
       message: 'Could not connect to WebCDE (CDEWebService) on your computer. Please start WebCDE.exe (install it from \\\\server\\share\\WebCDE_Setup.exe).',
     })));
+  });
+
+  it("offers the output directory's path to copy, and WebCDE", () => {
+    const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
+    renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: {} });
+    expect(screen.getByText('WebCDE')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the path of the output directory' }));
+    expect(copyWithToast).toHaveBeenLastCalledWith('/mnt/qaboard/run', expect.anything());
+  });
+
+  it("offers its link instead where people don't open the server's folders, and no WebCDE", () => {
+    setSharedPaths(false);
+    const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
+    renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: {} });
+    expect(screen.queryByText('WebCDE')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Copy the path/ })).not.toBeInTheDocument();
+    // the folder still opens in the browser
+    expect(screen.getByRole('button', { name: 'Open the output directory' })).toHaveAttribute('href', '/s/mnt/qaboard/run/');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the link to the output directory' }));
+    expect(copyWithToast).toHaveBeenLastCalledWith(`${window.location.origin}/s/mnt/qaboard/run/`, expect.anything());
   });
 });

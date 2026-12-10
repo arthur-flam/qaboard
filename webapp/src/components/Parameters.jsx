@@ -19,8 +19,8 @@ import { bit_accuracy_help, humanFileSize } from "../viewers/bit_accuracy/utils"
 import { event_value } from "../utils";
 import { OutputViewer } from "../viewers/OutputViewer";
 import { useSelected, useSiteConfig, useUrlText, updateSelected } from "../hooks";
-import { hasPathMappings } from "../utils/paths";
-import { copyDirectory } from "./logs/DirectoryActions";
+import { hasPathMappings, hasSharedPaths } from "../utils/paths";
+import { copyDirectory, copyDirectoryLink } from "./logs/DirectoryActions";
 import { Callout } from "./headings";
 import { Details, NonIdealState } from "./states";
 
@@ -87,17 +87,21 @@ const CommitParameters = ({ new_commit, ref_commit, config }) => {
     />
   </div>;
 
+  // where people don't open the server's folders, the folder's link instead of its path
   const path_buttons = <>
     {/* without path mappings, Windows paths would only have flipped slashes */}
-    {hasPathMappings() && <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url, { windows: true })}>
+    {hasSharedPaths() && hasPathMappings() && <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url, { windows: true })}>
       Copy path <Tag minimal>windows</Tag>
     </Button>}
-    <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url)}>
+    {hasSharedPaths() && <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url)}>
       Copy path {hasPathMappings() && <Tag minimal>linux</Tag>}
-    </Button>
+    </Button>}
     <AnchorButton rel="noopener noreferrer" target="_blank" href={new_commit.artifacts_url} style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="folder-shared-open">
       View in browser
     </AnchorButton>
+    {!hasSharedPaths() && <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="link" onClick={() => copyDirectoryLink(new_commit.artifacts_url, { what: "the link to the commit's artifacts" })}>
+      Copy link
+    </Button>}
   </>;
 
   // The commit's list of artifacts can't be read: only that, and what to do. There is nothing to filter or compare.

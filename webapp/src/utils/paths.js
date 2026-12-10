@@ -1,6 +1,8 @@
 // Linux <=> Windows paths, with the path mappings from /api/v1/config (via setPathMappings).
 // Each entry is [windows_prefix, linux_prefix], e.g. ["\\\\netapp\\algo", "/algo"]
 // Kept apart from utils.js so that small pages (e.g. the file browser) can use it without utils.js's dependencies.
+import { resetAfterEachTest } from "../testState";
+
 let _path_mappings = [];
 
 const setPathMappings = (mappings) => {
@@ -15,7 +17,10 @@ let _shared_paths = true;
 const setSharedPaths = shared => {
   _shared_paths = shared !== false;
 };
+resetAfterEachTest(() => setSharedPaths(true));
 const hasSharedPaths = () => _shared_paths
+// The same, read from /api/v1/config's answer: for pages that keep it in their state (the file browser)
+const sharesPaths = config => config?.storage?.shared_paths !== false
 
 // "/algo/a b" => "\\netapp\algo\a b"
 const path_to_windows = path => {
@@ -53,4 +58,4 @@ const windows_to_linux = path => {
 // e.g. for runs that failed or didn't start, instead of nginx's 404 page. And nginx doesn't need to redirect.
 const folder_url = url => !url || url.endsWith('/') ? url : `${url}/`
 
-export { setPathMappings, hasPathMappings, setSharedPaths, hasSharedPaths, path_to_windows, linux_to_windows, windows_to_linux, folder_url }
+export { setPathMappings, hasPathMappings, setSharedPaths, hasSharedPaths, sharesPaths, path_to_windows, linux_to_windows, windows_to_linux, folder_url }

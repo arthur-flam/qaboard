@@ -22,10 +22,10 @@ import { LoginMenuItem } from "./authentication/login";
 import { useBatchSituation } from "../batchSituation";
 import { BatchesUnavailableMenuItem } from "./BatchesUnavailable";
 import { linux_to_windows, run_ref } from '../utils'
-import { folder_url, hasPathMappings } from '../utils/paths'
+import { folder_url, hasPathMappings, hasSharedPaths } from '../utils/paths'
 import { toaster } from "../toaster"
 import { track } from "../analytics"
-import { copyDirectory } from "./logs/DirectoryActions"
+import { copyDirectory, copyDirectoryLink } from "./logs/DirectoryActions"
 import { hidden_keys } from "../configurations/tokens"
 import { ConfigurationsTags, ConfigurationDiff } from "../configurations/ConfigurationsTags"
 import { RunInfoMenuItems } from "./RunInfoMenu"
@@ -303,8 +303,9 @@ const OutputTags = ({ output, mismatch, output_ref, style }) => {
   </span>
 }
 
-// What people do with a run card's run, grouped at the right of its header: open its output directory, copy its path,
-// (WebCDE), then its menu: what we know about it and its actions. Each says what it does on hover.
+// What people do with a run card's run, grouped at the right of its header: open its output directory, copy its path
+// (its link where people don't open the server's folders), (WebCDE), then its menu: what we know about it and its
+// actions. Each says what it does on hover.
 // The menus open on click: their buttons only act directly when there is nothing to choose from.
 const OutputActions = ({ output, output_ref, manifests, project, commit, type, style }) => {
   const [waiting, setWaiting] = useState(false)
@@ -313,7 +314,9 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
   const { webcde_installer } = useSiteConfig()
   const refresh = () => refreshCommit(project, commit.id)
   const { output_dir_url, deleted, output_type } = output;
-  const cde_shs = !deleted ? Object.keys(manifests?.new ?? []).filter(path => path.endsWith("cde.sh")) : []
+  // where people don't open the server's folders, there is no path to copy, and WebCDE can't open the run
+  const shared_paths = hasSharedPaths()
+  const cde_shs = !deleted && shared_paths ? Object.keys(manifests?.new ?? []).filter(path => path.endsWith("cde.sh")) : []
   const open_folder = output_ref ? "Open the output directory in the browser: this run's or the reference's" : "Open the output directory in the browser"
   const copy_path = output_ref ? "Copy the path of the output directory: this run's or the reference's" : "Copy the path of the output directory"
   return <span className="output-actions" style={style}>
@@ -383,7 +386,16 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
       />
     </Tooltip>}
 
-    {(output_ref || hasPathMappings()) ? <PopoverNext placement="bottom" content={
+    {!shared_paths ? <Tooltip content="Copy the link to the output directory" hoverOpenDelay={300} placement="top">
+      <Button
+        size="small"
+        variant="minimal"
+        icon="link"
+        className={Classes.TEXT_MUTED}
+        aria-label="Copy the link to the output directory"
+        onClick={() => copyDirectoryLink(output_dir_url, { what: 'the link to the output directory' })}
+      />
+    </Tooltip> : (output_ref || hasPathMappings()) ? <PopoverNext placement="bottom" content={
       <Menu>
         {output_ref && <MenuDivider title="New run" />}
         <MenuItem text="Copy output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url)} />

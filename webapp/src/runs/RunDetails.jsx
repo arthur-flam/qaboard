@@ -7,8 +7,8 @@ import { AnchorButton, Button, Classes, HTMLTable, Icon, InputGroup, Spinner, Ta
 import { manifestQuery } from "../api/queries";
 import { errorMessage } from "../api/http";
 import { copyWithToast } from "../utils/clipboard";
-import { folder_url } from "../utils/paths";
-import { copyDirectory } from "../components/logs/DirectoryActions";
+import { folder_url, hasSharedPaths } from "../utils/paths";
+import { copyDirectory, copyDirectoryLink } from "../components/logs/DirectoryActions";
 import { formatBytes } from "../storage/format";
 import { useSiteConfig } from "../hooks";
 import {
@@ -40,9 +40,9 @@ const Checkpoint = ({ run, file, page_url }) => {
     <code style={path_style} title={file.path}>{file.path}</code>
     <span className={Classes.TEXT_MUTED} style={size_style}>{formatBytes(file.size)}</span>
     <AnchorButton size="small" icon="download" text="Download" href={url} download={file.path.split('/').pop()}/>
-    <Tooltip content="Copy its path on the shared storage" hoverOpenDelay={300}>
+    {hasSharedPaths() && <Tooltip content="Copy its path on the shared storage" hoverOpenDelay={300}>
       <Button size="small" variant="minimal" icon="duplicate" aria-label={`Copy the path of ${file.path}`} onClick={() => copyDirectory(url)}/>
-    </Tooltip>
+    </Tooltip>}
     <Tooltip content="Copy the Python code that loads it" hoverOpenDelay={300}>
       <Button size="small" variant="minimal" icon="code" aria-label={`Copy the Python code that loads ${file.path}`}
         onClick={() => copyWithToast(load_snippet(page_url, file.path), { what: 'the code' })}/>
@@ -67,7 +67,9 @@ export const RunFiles = ({ run, page_url }) => {
       {run.is_running && <Tag minimal intent="primary" icon="refresh">follows the run</Tag>}
       <span style={{ flex: 1 }}/>
       <AnchorButton size="small" icon="folder-shared-open" text="Open the run's folder" href={folder_url(run.output_dir_url)} target="_blank" rel="noopener noreferrer"/>
-      <Button size="small" icon="duplicate" text="Copy its path" onClick={() => copyDirectory(run.output_dir_url)}/>
+      {hasSharedPaths()
+        ? <Button size="small" icon="duplicate" text="Copy its path" onClick={() => copyDirectory(run.output_dir_url)}/>
+        : <Button size="small" icon="link" text="Copy its link" onClick={() => copyDirectoryLink(run.output_dir_url, { what: "the link to the run's folder" })}/>}
     </div>
 
     <Heading look={6} style={{ margin: '0 0 4px' }}>Checkpoints and models</Heading>
@@ -149,9 +151,9 @@ export const RunLinks = ({ run, commit, links }) => {
         <Tooltip content="What the commit's CI saved with qa save-artifacts: its build, models, configurations. Empty when nothing was saved." hoverOpenDelay={300}>
           <AnchorButton icon="folder-shared-open" text="The commit's artifacts" href={folder_url(commit.artifacts_url)} target="_blank" rel="noopener noreferrer"/>
         </Tooltip>
-        <Tooltip content="Copy the path of the commit's artifacts" hoverOpenDelay={300}>
+        {hasSharedPaths() && <Tooltip content="Copy the path of the commit's artifacts" hoverOpenDelay={300}>
           <Button variant="minimal" icon="duplicate" aria-label="Copy the path of the commit's artifacts" onClick={() => copyDirectory(commit.artifacts_url)}/>
-        </Tooltip>
+        </Tooltip>}
       </>}
       {!commit && <Spinner size={16}/>}
     </p>

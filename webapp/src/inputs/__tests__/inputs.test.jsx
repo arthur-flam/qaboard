@@ -30,6 +30,7 @@ import { InputViewer, run_location, runs_count } from '../InputViewer';
 import { SaveCollectionDialog, AddToCollectionDialog } from '../CollectionDialogs';
 import { copyWithToast } from '../../utils/clipboard';
 import { usePrefsStore } from '../../stores/prefs';
+import { setSharedPaths } from '../../utils/paths';
 
 vi.mock('../../utils/clipboard', async original => ({ ...await original(), copyWithToast: vi.fn() }));
 
@@ -463,6 +464,19 @@ describe('the Inputs page', () => {
     expect(await screen.findByText('with 3 whose file is missing')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show only the missing ones' }));
     await waitFor(() => expect(query_of().missing).toBe('only'));
+  });
+
+  test("where people don't open the server's folders, all inputs are shown, without Check files", async () => {
+    setSharedPaths(false);
+    // the team's inputs are out of the server's reach: that's normal, and the page doesn't say it
+    expect(inputs_filters_from_query({}).unreachable).toBe('show');
+    expect(inputs_filters_from_query({ unreachable: 'only' }).unreachable).toBe('show');
+    const calls = stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs, { offline: 6 }), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    expect(calls.filter(c => c.url.startsWith('/api/v1/inputs?')).every(c => !c.url.includes('unreachable='))).toBe(true);
+    expect(screen.queryByText(/not on the server/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check files' })).not.toBeInTheDocument();
   });
 
   test('select all matching, beyond those loaded, then save them with where they came from', async () => {
