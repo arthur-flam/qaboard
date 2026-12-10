@@ -47,6 +47,9 @@ Do the integration right rather than fast: the people reviewing results will liv
     (`experiment="backbone/lr-sweep"`), seeds in `configs`, and save checkpoints under
     `run.output_dir / "checkpoints"`: the web app's Runs page lists them. Evaluate the trained model with a `run()`
     that takes the model id as a tuning parameter (https://samsung.github.io/qaboard/docs/deep-learning).
+    Trainings on machines without network: `start_run(share="later")`, then `qa sync <run folder>` from a machine
+    that reaches the server; runs whose server was away are kept to send the same way
+    (https://samsung.github.io/qaboard/docs/log-from-code#send-later).
     Code that already logs with Weights & Biases or MLflow needs no rewrite: `python -m qaboard.integrations.wandb
     train.py` (its `define_metric(step_metric="epoch")` plots by epoch;
     https://samsung.github.io/qaboard/docs/from-wandb), or `MLFLOW_TRACKING_URI=qaboard: python train.py`
