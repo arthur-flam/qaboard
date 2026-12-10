@@ -383,6 +383,12 @@ def test_failures_list_what_to_capture_again(tmp_path):
     assert gallery.startswith("### Docs media\n\nNo shot changed") and "#### Not published" in gallery
 
 
+def test_failures_when_nothing_was_captured(tmp_path):
+    # the demo data failed to restore: no out/ at all, everything selected is to capture again
+    failed, summary = run_failures(tmp_path, "commit/*,cli/doctor", capture_outcome="skipped")
+    assert failed == "commit/*,cli/doctor" and "Nothing was published" in summary
+
+
 def test_failures_when_nothing_was_published(tmp_path):
     # strict runs publish nothing when something failed, and a spec that doesn't load captures nothing: all again
     out = tmp_path / "out"

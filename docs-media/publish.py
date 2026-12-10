@@ -1042,6 +1042,7 @@ def failures(args: argparse.Namespace) -> int:
         retry = args.only or "*"
     else:
         retry = ",".join(dict.fromkeys(label.removesuffix(" (dark)") for label in labels))
+    out.mkdir(parents=True, exist_ok=True)   # none when the demo data didn't restore
     (out / "failed.txt").write_text(retry + "\n" if retry else "")
     if not retry:
         log("Everything selected was captured and published")
