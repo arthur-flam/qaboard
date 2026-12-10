@@ -82,3 +82,18 @@ def test_the_email(export_jobs, monkeypatch):
   failed = archive(state='failed', message='The disk is full.', expires_at=None)
   subject, html, text = render_export_email(failed, export_jobs.serialize(failed), 'https://qa.example.com/storage/exports?export=abcdefghijklmnop')
   assert subject == "Your export 'night' failed" and 'The disk is full.' in text and '/download' not in text
+
+
+def test_the_email_of_an_export_to_the_projects_bucket(export_jobs, monkeypatch):
+  from backend import quotas, settings
+  from backend.notifications.exports import render_export_email
+  monkeypatch.setattr(quotas, 'public_url', lambda: 'https://qa.example.com')
+  monkeypatch.setattr(settings, 'setting', lambda key: None)
+  url = 's3://team-results/qaboard/exports/alice/2027-04-01-night-0123abcd/'
+  export = archive(destination='bucket', expires_at=None, data={"name": 'night', "nb_files": 8, "nb_done": 8, "nb_failed": 0})
+  serialized = {**export_jobs.serialize(export), "bucket_url": url, "sync_command": f"aws s3 sync {url} 2027-04-01-night-0123abcd",
+                "console_url": "https://s3.console.aws.amazon.com/s3/buckets/team-results?region=eu-west-1"}
+  subject, html, text = render_export_email(export, serialized, 'https://qa.example.com/storage/exports?export=abcdefghijklmnop')
+  assert subject == "Your export 'night' is in the project's bucket"
+  assert f"8 files, 3.0 MB, in {url}" in text and f"aws s3 sync {url}" in text and f"aws s3 sync {url}" in html
+  assert 'Download' not in html and '/download' not in text and 'https://s3.console.aws.amazon.com' in html

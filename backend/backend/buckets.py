@@ -14,8 +14,9 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
   no CORS to set up on the bucket.
 - **Who**: a project's owners connect a bucket for their project (and its sub-projects), admins for a group or for
   everyone ("*"). The most specific one takes a project's new runs; the others stay to read the runs already there.
-- **What for** (`purposes`): runs' files, commits' artifacts (`qa save-artifacts`, api/commit_artifacts.py), or both.
-  Rows from before purposes are for runs: a project's artifacts move to a bucket only when its owners say so.
+- **What for** (`purposes`): runs' files, commits' artifacts (`qa save-artifacts`, api/commit_artifacts.py), the
+  exports people ask for (api/export_bucket.py), or several. Rows from before purposes are for runs: a project's
+  artifacts move to a bucket only when its owners say so.
 - **Credentials**: an access key (encrypted, backend/encryption.py, never sent back), or an IAM role the server
   assumes with an external id it chose (AWS), or the server's own identity (admins only: owners could otherwise make
   the server read buckets they can't).
@@ -89,8 +90,8 @@ MAX_PLANNED_FILES = 1000
 INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json',
                          'manifest.outputs.json', 'manifest.inputs.json'})
 PROVIDERS = ('aws', 'r2', 's3')
-# What a bucket takes: runs' files, commits' artifacts. One enabled bucket per scope and purpose
-PURPOSES = ('runs', 'artifacts')
+# What a bucket takes: runs' files, commits' artifacts, exports (api/export_bucket.py). One enabled bucket per scope and purpose
+PURPOSES = ('runs', 'artifacts', 'exports')
 CREDENTIALS = ('keys', 'role', 'server')
 BUCKET_NAME = re.compile(r'[a-z0-9][a-z0-9.\-_]{1,61}[a-z0-9]')
 REGION = re.compile(r'[a-z0-9][a-z0-9\-]{0,30}')
@@ -262,7 +263,8 @@ def clean_purposes(value, existing=None) -> List[str]:
   if isinstance(value, str):
     value = [value]
   if not isinstance(value, (list, tuple)) or not value or any(p not in PURPOSES for p in value):
-    raise BucketError("What is the bucket for? `purposes` is a list of \"runs\" (runs' files) and \"artifacts\" (commits' artifacts, `qa save-artifacts`).")
+    raise BucketError("What is the bucket for? `purposes` is a list of \"runs\" (runs' files), \"artifacts\" (commits' artifacts, `qa save-artifacts`) "
+                      "and \"exports\" (the exports people ask for).")
   return [p for p in PURPOSES if p in value]
 
 
@@ -292,8 +294,8 @@ def covers(scope: str, project_id: str) -> int:
 
 def for_project(project_id: str, purpose: str = 'runs') -> Optional[Bucket]:
   """
-  Where the big files of the project's new runs go (or with `purpose="artifacts"`, its commits' new artifacts): the
-  most specific enabled bucket for that purpose, None for the server's storage
+  Where the big files of the project's new runs go (or with `purpose="artifacts"`, its commits' new artifacts; with
+  "exports", the exports people ask for): the most specific enabled bucket for that purpose, None for the server's storage
   """
   if policy() == 'off' or not project_id:
     return None

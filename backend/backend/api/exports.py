@@ -2,9 +2,10 @@
 Exports made later (backend/export_jobs.py): asked for here, made by the `export` job, followed by the web app's
 dialog, listed in Storage usage → Exports (api/storage.py) with the others.
 
-- POST /api/v1/exports/archive/preview: what the export would be, like the preview of a zip, with `delivery`: "link".
-- POST /api/v1/exports/archive: checks the export like its preview (access, the plan, the names, the limit), then
-  creates its row and its job. 201 with the export (serialize). The body is the same as a zip's.
+- POST /api/v1/exports/<destination>/preview: what the export would be, like the preview of a zip. archive: with
+  `delivery`: "link"; bucket (the project's bucket for exports, api/export_bucket.py): with `bucket_folder`.
+- POST /api/v1/exports/<destination>: checks the export like its preview (access, the plan, the names, the limit),
+  then creates its row and its job. 201 with the export (serialize). The body is the same as a zip's.
 - GET /api/v1/exports/<id>: an export, its state and progress, for who asked and admins (others: 404).
 - GET /api/v1/exports/<id>/download: an archive, once ready, to who asked and admins. Signed in: that's what lets the
   link go by email. Browsers that aren't signed in sign in first, and come back.
@@ -32,14 +33,15 @@ logger = logging.getLogger(__name__)
 NOT_FOUND = ({"error": "This export doesn't exist, or isn't yours.", "reason": "not_found"}, 404)
 
 
-@app.route("/api/v1/exports/archive/preview", methods=['POST'])
-@app.route("/api/v1/exports/archive", methods=['POST'])
+@app.route("/api/v1/exports/<kind>/preview", methods=['POST'])
+@app.route("/api/v1/exports/<kind>", methods=['POST'])
 @login_required
-def export_later():
-  """The preview of an export made later, or the export: its row and its job. One destination today: archive"""
+def export_later(kind):
+  """The preview of an export made later, or the export: its row and its job. `kind`: a destination (export_jobs.DESTINATIONS)"""
   from .. import export_jobs
+  if kind not in export_jobs.DESTINATIONS:
+    return jsonify({"error": f"Exports go to: {', '.join(export_jobs.DESTINATIONS)}, not {kind!r}.", "reason": "not_found"}), 404
   dry_run = request.path.rstrip('/').endswith('/preview')
-  kind = 'archive'
   cls = export_jobs.destination_class(kind)
   body = request.get_json(silent=True) or {}
   try:

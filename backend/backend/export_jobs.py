@@ -50,6 +50,7 @@ TICK_EVERY = 2.0
 # kind: (module, class), imported when needed: the classes live next to their writers, in api/
 DESTINATIONS = {
   'archive': ('backend.api.export_zip', 'Archive'),
+  'bucket': ('backend.api.export_bucket', 'ProjectBucket'),
 }
 
 
@@ -214,7 +215,7 @@ def start(req, body, destination, user) -> Export:
 
 
 def describe(export: Export) -> str:
-  what = {"archive": "a zip to download"}.get(export.destination, export.destination)
+  what = {"archive": "a zip to download", "bucket": "files in the project's bucket"}.get(export.destination, export.destination)
   name = (export.data or {}).get('name')
   return f"Export {f'{name!r} ' if name else ''}of {export.project_id} as {what}, for {export.created_by}"
 

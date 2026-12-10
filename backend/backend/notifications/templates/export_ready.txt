@@ -5,7 +5,18 @@
 
 {{ message }}
 {% endif %}
-{% if ready %}
+{% if ready and bucket_url %}
+
+Get the files with your tools, e.g. the AWS CLI:
+{{ sync_command }}
+{% if console_url %}
+
+Or in the console: {{ console_url }}
+{% endif %}
+
+It's also in Storage usage → Exports, where you can delete it:
+{{ page_url }}
+{% elif ready %}
 
 Download it (sign in to QA-Board){% if expires %}, until {{ expires }}{% endif %}:
 {{ download_url }}

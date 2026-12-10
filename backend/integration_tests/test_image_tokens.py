@@ -81,6 +81,7 @@ def test_reads_its_images_from_the_image_server_and_nothing_else(logged_in, make
   ('POST', '/api/v1/exports'),
   ('POST', '/api/v1/exports/zip'),
   ('POST', '/api/v1/exports/archive'),
+  ('POST', '/api/v1/exports/bucket'),
   ('GET', '/api/v1/exports/1/download'),
   ('POST', '/api/v1/user/tokens'),
   ('POST', '/api/v1/output/image/access'),

@@ -10,8 +10,11 @@ Per destination (`destination`), what `path` holds, and how the export is made:
   `state` (done), no `request`. Several exports can go to the same folder: one row per folder.
 - archive: the zip file, on the server, under export_jobs.archives_root(); downloaded by its owner (and admins) from
   GET /api/v1/exports/<id>/download, until `expires_at`. Its folder and name are chosen when the row is created.
-- bucket, agent: for what comes next (a project's bucket: its s3:// prefix; a team's machine: the agent's folder).
-  Their `path` is chosen when the row is created, like an archive's: unique.
+- bucket: the folder in the project's bucket for exports, an s3:// URL ending with "/"
+  (<bucket's URL>exports/<user>/<date>-<name>-<id>/, api/export_bucket.py), chosen when the row is created. Kept until
+  deleted (no `expires_at`): delete_exports deletes the folder in the bucket.
+- agent: for what comes next (a team's machine: the agent's folder). Its `path` is chosen when the row is created,
+  like an archive's: unique.
 """
 from backend import clock
 

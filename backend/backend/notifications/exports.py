@@ -37,7 +37,12 @@ def export_email_content(export, serialized: dict, page_url: str) -> dict:
   name = data.get('name')
   ready = export.state == 'done'
   what = f"Your export {name!r}" if name else "Your export"
-  if ready:
+  # exports to the project's bucket (api/export_bucket.py): people get them with their tools
+  bucket_url = serialized.get('bucket_url')
+  if ready and bucket_url:
+    subject = f"{what} is in the project's bucket"
+    summary = f"{plural(export.files or 0, 'file')}, {human_size(export.bytes)}, in {bucket_url}"
+  elif ready:
     subject = f"{what} is ready to download"
     summary = f"{plural(export.files or 0, 'file')}, {human_size(export.bytes)}, in {serialized.get('filename') or 'a zip'}."
   else:
@@ -52,6 +57,9 @@ def export_email_content(export, serialized: dict, page_url: str) -> dict:
     "ready": ready,
     "filename": serialized.get('filename') or 'the zip',
     "download_url": f"{public_url()}{serialized['download_url']}" if serialized.get('download_url') else page_url,
+    "bucket_url": bucket_url,
+    "sync_command": serialized.get('sync_command'),
+    "console_url": serialized.get('console_url'),
     "page_url": page_url,
     "expires": f"{export.expires_at:%A %B %-d, %H:%M} UTC" if export.expires_at else None,
     "project": export.project_id or '',
