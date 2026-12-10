@@ -1,12 +1,14 @@
 // Running tests and tuning from the web app (docs-media/shots.yaml: tuning/*), on the object detector
 // (examples/detection-eval): its int8 model is tuned with `qa optimize` (the tune-int8 batch of int8-percentile).
 // Only tuning/launch-to-analysis sends something: its batch runs in the backend's container, and is deleted afterwards.
-// The others fill forms and editors, and the server gets no write.
+// The others fill forms and editors, and the server gets no write. The last ones read the sweeps of other projects:
+// the inference gateway's batching (tuning/frontier), the camera ISP's denoiser (tuning/by-parameters, parallel-coordinates).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { clip, shot, type Locator, type Page, type Ui } from './lib';
+import { imagePoint, imageRow, newImage, preset, stableBox } from './imageViewer';
 
 const DE = 'detection-eval';
 const REPO = path.resolve(import.meta.dirname, '..', '..');
@@ -374,4 +376,128 @@ shot('tuning/frontier', {
     await ui.settle();
   },
   target: page => [tradeoffs(page).locator('h3').first(), tradeoffs(page).locator('.js-plotly-plot').first()],
+});
+
+// Which knob makes the halos? The camera ISP's bilateral-denoise commit raised both the denoise strength (1.6) and the
+// detail boost (1.5); its tune-denoise batch is a grid of both, denoise_strength 1.0, 1.3, 1.6, 2.0 by detail_boost
+// 1.0, 1.25, 1.5, on sweep-denoise: 4 photos and the slanted edge, at ISO 3200 (examples/image-quality/story.yaml).
+// The boost scales what the sharpening adds (qa/isp.py sharpen()): at every denoise strength, more boost gives more edge
+// overshoot on the slanted edge, and a stronger denoise gives less (the code run on the story's seed: 7.0% at strength
+// 1.0 and boost 1.5, 0.1% at 2.0 and 1.0). On the facade, the boost changes the window frame's edges only, the denoise
+// strength the noise everywhere.
+const IQ = 'image-quality';
+const ISP_STAGE = 'ISP stage (1 raw, 2 demosaic, 3 denoise, 4 sharpen, 5 tone map)';
+
+// Visualizations "By parameters" (webapp/src/components/tuning/ParameterCards.jsx): one card per test, a slider per
+// parameter (data-testid="parameter-<name>"), and the card of the run they choose
+const parameterCard = (page: Page) => page.getByTestId('parameter-card').first();
+const parameterSlider = (page: Page, name: string) => parameterCard(page).getByTestId(`parameter-${name}`).getByRole('slider');
+// the card's first visualization, Output (the ISP stage is hidden)
+const outputViewer = (page: Page) => parameterCard(page).locator('[id="0-0"]').first();
+
+clip('tuning/by-parameters', {
+  project: IQ,
+  // the facade's card, detail_boost 1.25, compared with the run of detail_boost 1.0 (pinned): their difference.
+  // Pinned and chosen values differ from the start: a run compared with itself shows one image, without the toolbar
+  url: d => d.commitUrl(IQ, 'bilateral-denoise', {
+    batch: 'tune-denoise', view: 'output-list', filter: 'photos/facade',
+    controls: { image_mode: 'difference', show: { [ISP_STAGE]: false } },
+    query: {
+      by_parameters: '1',
+      parameters: JSON.stringify({ denoise_strength: 1.6, detail_boost: 1.25 }),
+      pinned: JSON.stringify({ denoise_strength: 1.6, detail_boost: 1.0 }),
+    },
+  }),
+  viewport: { width: 1440, height: 1000 },
+  alt: 'The facade\'s card of the tune-denoise sweep, By parameters, zoomed on the window frame: its difference with the '
+    + 'run of detail_boost 1.0, pinned. Sliding detail_boost from 1.25 to 1.5 brightens the difference along the frame\'s '
+    + 'edges; sliding denoise_strength to 2.0 speckles it everywhere.',
+  caption: 'Slide one parameter, the card swaps its run at the same zoom: the detail boost makes the halos, the denoise '
+    + 'strength changes the noise.',
+  // detail_boost 1.5: the halos
+  poster: 4300,
+  actions: async ui => {
+    const { page } = ui;
+    const card = parameterCard(page);
+    await card.waitFor();
+    await expect(page.getByTestId('compare-with').getByRole('radio', { name: /^pinned:/ })).toBeChecked();
+    await card.evaluate(c => window.scrollBy(0, c.getBoundingClientRect().top - 150));
+    await ui.settle();
+    await preset(ui, outputViewer(page), 'Window frame (halos)');
+    // the pixel values show above the images from the first hover on: not while recording, they'd push them down
+    await newImage(outputViewer(page)).hover({ position: await imagePoint(outputViewer(page), { x: 50, y: 50 }) });
+    await ui.settle();
+    // the cursor starts in the card's controls, right of the sliders, where nothing has a tooltip
+    const sliders = (await parameterCard(page).getByTestId('parameter-detail_boost').boundingBox())!;
+    await ui.cursor.moveTo({ x: sliders.x + sliders.width + 120, y: sliders.y + 16 });
+    await ui.settle();
+  },
+  // the card's sliders, down to its images
+  region: async page => {
+    await stableBox(imageRow(outputViewer(page)));
+    return [parameterCard(page).locator('.qa-test-name'), imageRow(outputViewer(page))];
+  },
+  script: async ui => {
+    const { page } = ui;
+    const boost = parameterSlider(page, 'detail_boost');
+    const strength = parameterSlider(page, 'denoise_strength');
+    await ui.caption('detail_boost 1.25 against 1.0, pinned');
+    await ui.cursor.moveTo(boost);
+    await ui.hold(1300);
+    await ui.caption('1.5: halos along the window frame');
+    await ui.click(boost);
+    await ui.press('ArrowRight');
+    await expect(boost).toHaveAttribute('aria-valuenow', '2');
+    await ui.tiles();
+    await ui.hold(2300);
+    await ui.caption('denoise_strength 2.0: the noise changes everywhere');
+    await ui.click(strength);
+    await ui.press('ArrowRight');
+    await expect(strength).toHaveAttribute('aria-valuenow', '3');
+    await ui.tiles();
+    await ui.hold(2500);
+  },
+});
+
+// Tuning analysis of the same sweep, compared by edge overshoot: its parallel coordinates, colored by it. SSIM and the
+// runtimes hidden (runtimes are measured: they'd change with each reseed), Overshoot moved next to the parameters.
+// 980 px wide: the plot is about 16:10, and its titles still fit.
+const parallel = (page: Page) => page.getByTestId('tuning-parallel');
+
+shot('tuning/parallel-coordinates', {
+  project: IQ,
+  url: d => d.commitUrl(IQ, 'bilateral-denoise', {
+    batch: 'tune-denoise', view: 'optimization', query: { selected_metric: 'overshoot' },
+  }),
+  viewport: { width: 980, height: 900 },
+  alt: 'Every parameter set at a glance for the tune-denoise sweep, colored by edge overshoot: 12 lines across PSNR, '
+    + 'MTF50, Overshoot, denoise_strength and detail_boost. The line highest on Overshoot ends at denoise_strength 1.0 '
+    + 'and detail_boost 1.5; the lowest, marked Best, at 2.0 and 1.0.',
+  caption: 'Colored by edge overshoot: the most overshoot comes with the highest detail boost and the weakest denoise.',
+  actions: async ui => {
+    const { page } = ui;
+    await page.getByTestId('tuning-report').waitFor();
+    const section = parallel(page);
+    await section.getByRole('figure', { name: /colored by Overshoot$/ }).waitFor();
+    for (const name of ['SSIM', 'Runtime', 'Run time']) {
+      const title = section.getByRole('button', { name: `${name}: options`, exact: true });
+      if (!(await title.count())) continue;
+      await ui.click(title);
+      await ui.click(page.getByRole('menuitem', { name: 'Hide', exact: true }));
+      await ui.settle();
+    }
+    // its menu stays open while it moves
+    await ui.click(section.getByRole('button', { name: 'Overshoot: options', exact: true }));
+    await ui.click(page.getByRole('menuitem', { name: 'Move right', exact: true }));
+    await ui.press('Escape');
+    await expect(page.getByRole('menuitem', { name: 'Move right', exact: true })).toHaveCount(0);
+    await expect(section.getByRole('figure')).toHaveAttribute('aria-label',
+      /\(PSNR, MTF50, Overshoot, denoise_strength, detail_boost\), colored by Overshoot$/);
+    // no focus ring on the title, the mouse off the lines
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await ui.cursor.moveTo({ x: 960, y: 890 });
+    await ui.settle();
+  },
+  target: page => parallel(page),
+  padding: 8,
 });

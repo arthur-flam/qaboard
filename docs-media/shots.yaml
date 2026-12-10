@@ -46,6 +46,7 @@ features:
   file-browser: Keyboard-driven file browser
   batch-editor: Monaco batch editor with problems and test listing
   tuning-analysis: Tuning analysis, efficient frontier, convergence
+  by-parameters: A tuning batch's runs with a slider per parameter, each card swapping its run in place at the same zoom
   milestones: Milestones, personal and shared, with groups, favorites and links
   blind-test: Blind tests, the images called A and B in a random order until revealed
   image-modes: Images compared side by side, with a wipe, one at a time in place (Single) or as their difference
@@ -1069,6 +1070,26 @@ shots:
     needs: cache-sharded (tune-batching)
     phase: 2
     status: captured
+  # Which knob makes the halos: bilateral-denoise raised the denoise strength and the detail boost at once; its
+  # tune-denoise grid sweeps both in low light (examples/image-quality/story.yaml)
+  - id: tuning/by-parameters
+    kind: clip
+    project: image-quality
+    shows: "The tune-denoise sweep By parameters: the facade's card zoomed on the window frame, as its difference with the pinned run of detail_boost 1.0. Sliding detail_boost from 1.25 to 1.5 lights up the frame's edges (the halos); then denoise_strength 2.0 speckles the whole image (the noise)."
+    pages: [user-guide/running-from-the-webapp, use-cases/image-quality]
+    features: [by-parameters, image-diff]
+    needs: bilateral-denoise (tune-denoise)
+    phase: 3
+    status: planned
+  - id: tuning/parallel-coordinates
+    kind: still
+    project: image-quality
+    shows: "Tuning analysis of tune-denoise compared by edge overshoot, its Every parameter set at a glance (about 16:10): 12 lines colored by overshoot across PSNR, MTF50, Overshoot (moved next to the parameters; SSIM and the runtimes hidden), denoise_strength and detail_boost. The most overshoot at denoise_strength 1.0 and detail_boost 1.5, the least (Best) at 2.0 and 1.0."
+    pages: [user-guide/running-from-the-webapp, use-cases/image-quality, landing]
+    features: [tuning-analysis]
+    needs: bilateral-denoise (tune-denoise)
+    phase: 3
+    status: planned
 
   # Files and global
   - id: files/browser

@@ -602,6 +602,11 @@ const DETAILS: Detail[] = [
     fit: 'left',
   },
   {
+    title: 'Which parameter does it',
+    text: 'Color a sweep’s parameter sets by one metric, here the halos’ edge overshoot, and follow the worst lines to the values they share.',
+    media: <Shot id="tuning/parallel-coordinates" caption="" />,
+  },
+  {
     title: 'Trainings next to the commits',
     text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward. Experimental.',
     media: <Shot id="runs/hover-curves" caption="" />,
