@@ -451,7 +451,17 @@ def create(args):
     command = [sys.executable, __file__, 'create-as', user, '--server', args.server, '--t0', t0.isoformat()]
     command += [*(['--storage', str(args.storage)] if args.storage else []), *(['--database-url', args.database_url] if args.database_url else [])]
     subprocess.run(command, check=True, env={**os.environ, 'QA_USER': user})
-  log(f"{PROJECT}: created {existing(db)} runs", 'green')
+  # the Runs page hides the CI's runs by default: the shots would show none
+  not_local = db.sql(f"""
+    SELECT string_agg(DISTINCT b.label || ': ' || coalesce(b.origin, 'none'), ', ') FROM batches b JOIN ci_commits c ON b.ci_commit_id = c.id
+    WHERE c.project_id = {sql_str(PROJECT)} AND ({EXPERIMENT_FILTER}) AND (b.data ? 'sdk') AND b.origin IS DISTINCT FROM 'local'
+  """)
+  if not_local:
+    raise SystemExit(f"ERROR: trainings that aren't local runs (origin), hidden on the Runs page: {not_local}")
+  created = existing(db)
+  if created < len(trainings()):
+    raise SystemExit(f"ERROR: {PROJECT}: {created} runs for {len(trainings())} trainings (refused by the server?)")
+  log(f"{PROJECT}: created {created} runs", 'green')
 
 
 def create_as(args):
@@ -463,7 +473,11 @@ def create_as(args):
   folder = workspace(args.storage or stack.results_root())
   photos = sample_photos() if any(t.samples and t.user == args.user for t in trainings()) else []
   os.environ.update({'QABOARD_URL': args.server, 'QA_USER': args.user, 'QA_BATCH_RUNNER': 'local', 'QA_NO_CHECK_FOR_UPDATES': '1', 'TZ': 'UTC'})
-  for name in ('CI', 'GITHUB_SHA', 'GITHUB_REF', 'GIT_COMMIT', 'QA_LABEL', 'QA_PROJECT'):
+  # people's trainings, not the CI's: qa would send them with origin "ci" (`run_context()` in qaboard/config.py: CI,
+  # GIT_COMMIT or a CI provider's variable), which the Runs page hides by default. GitHub Actions sets CI and GITHUB_*
+  ci = ('CI', 'GIT_COMMIT', 'GITLAB_CI', 'JENKINS_URL', 'TF_BUILD', 'BUILDKITE', 'CIRCLECI', 'TEAMCITY_VERSION',
+        'BITBUCKET_BUILD_NUMBER', 'DRONE', 'TRAVIS')
+  for name in [*ci, 'QA_LABEL', 'QA_PROJECT', 'QABOARD_TUNING', *(n for n in os.environ if n.startswith('GITHUB_'))]:
     os.environ.pop(name, None)
   os.chdir(folder)
   # runs record their script's name: the trainings' is train.py, not this file
