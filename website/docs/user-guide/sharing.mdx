@@ -157,8 +157,19 @@ admins, can download it: the link asks you to sign in. QA-Board keeps it 7 days 
 deletes it; delete it sooner in **Storage usage → Exports**. It has the same files and report as a zip downloaded at
 once, and the same limit on its size.
 
-On a server whose storage you don't open from your computer, e.g. in the cloud, exports are only downloaded as zips:
-the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
+### To the project's bucket {/* #export-bucket */}
+When the project's owners connected a [bucket for exports](/docs/storage/buckets#what-goes-where), **Where** also
+offers **The project's bucket**: the preview shows the folder, e.g. `s3://team-results/qaboard/exports/<you>/`, and
+the button says **Export N files to the bucket**. QA-Board writes the export there in the background, in a new folder
+`<date>-<name>-<id>/`, with the same files, names, crops and `0.export.csv` as a folder, and no size limit. The dialog
+shows how far it got; you can close it. When it's done, QA-Board emails you (if it sends emails), and the dialog and
+[Storage usage → Exports](/docs/user-guide/storage-usage#exports) show its `s3://` URL to copy, the command that
+downloads it (`aws s3 sync s3://... <folder>`) and, for Amazon S3, a link to the folder in the AWS console. Use the
+bucket's own credentials, from your team. QA-Board keeps it until you delete it in **Storage usage → Exports**, which
+deletes the folder in the bucket, or until the bucket's lifecycle rules do.
+
+On a server whose storage you don't open from your computer, e.g. in the cloud, exports are downloaded as zips, or go
+to the project's bucket: the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
 
 :::note[The previous export]
 **Export (legacy)**, next to **Export**, is the previous export, unchanged, with the same names and folders as before:

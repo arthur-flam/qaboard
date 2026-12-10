@@ -736,6 +736,14 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   aren't counted in storage quotas (like folder exports, `storage-quotas.md` §6), and the storage scan sees
   `.archives/` as files QA-Board doesn't track, owned by the server. A job interrupted by a deploy starts its zip
   again from the beginning. There's no notification in the app: the email, the dialog and Storage usage say it.
+- **Exports to a project's bucket** (`api/export_bucket.py`): archives (zips by link) stay on the server even when the
+  project has a bucket for exports; writing them there with a signed download URL isn't done. Files of other buckets
+  stream through the server (download, then upload in parts, 2 parts of 64 MiB in memory at a time) when the
+  credentials for exports aren't the runs' (`same_storage` compares the endpoint and the access key or role, then
+  tries CopyObject and falls back); no size cap, no deadline. Progress is saved per file, not within a big file.
+  Deleting an export while its job writes it can leave the files written after the deletion (the job stops at its next
+  tick). Not counted in storage quotas, nor in the bucket's usage QA-Board shows. A refused upload of the report
+  fails the export when its files were written (`0.export.csv` is missing).
 - **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
   (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel

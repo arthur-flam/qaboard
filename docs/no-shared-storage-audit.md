@@ -97,7 +97,7 @@ report. `execute` writes it to a folder. Executors, each a destination people ch
 | A folder on the shared storage | Today's `execute` | — | yes | built |
 | **A zip, downloaded now** | **Built** (December 2026): the same plan, streamed as a zip (`backend/zip_stream.py`, `ZipWriter` in `api/export_zip.py`, next to `FolderWriter` in `api/export_files.py`) in the answer to the dialog's form POST, nothing kept on the server; the existing caps (2 GB, `MAX_RUNS`, `MAX_CROPS`), refused before streaming; folder exports refused without shared paths (`no_shared_paths`) | yes | yes | built |
 | **An archive, ready later** | **Built** (December 2026): zips over `storage.export_link_from_mb` (200 MB) are written by the `export` job (`jobs/export.py`, `backend/export_jobs.py`, `Archive` in `api/export_zip.py`) into `<exports_root or upload root>/.archives/<key>/<name>.zip`; the dialog polls `GET /api/v1/exports/<id>`; when it's ready, an email (`notifications/exports.py`) with its Download link, which signs people in first. Kept `storage.export_link_days` (7), then deleted by the worker's hourly housekeeping (a `delete_exports` job by `retention`); listed in Storage usage → Exports with its state and a Download button. Not counted in quotas, like folder exports (`storage-quotas.md` §6). Same cap as a zip downloaded at once (2 GB), no time limit. No notification in the app: the dialog and Storage usage show it | yes | yes | built |
-| **A project's bucket** | Buckets get a third purpose, `exports`, connected and tested by the project's owners like the others; the job writes `s3://.../exports/<id>/` (copies inside one storage, else downloads and uploads) and people open it with their tools | yes | yes | [M] |
+| **A project's bucket** | **Built** (December 2026): buckets have a third purpose, `exports` (`buckets.PURPOSES`), connected and tested by the project's owners like the others (Admin → Storage); the dialog offers "The project's bucket" when `/api/v1/project/storage/destination` says `exports`. The `export` job writes the same plan (`BucketWriter`, `ProjectBucket` in `api/export_bucket.py`) under `<bucket's URL>exports/<user>/<date>-<name>-<id>/`: files of buckets copied inside the storage when the credentials for exports are the runs' (`same_storage`, CopyObject in parts), else downloaded from a signed URL and sent as they come (in parts); the server's files and crops sent from the server. No size cap (no deadline, no disk). The email, the dialog and Storage usage show the `s3://` URL, `aws s3 sync ...` and the AWS console's link. Not expired by QA-Board (the bucket's lifecycle rules); deleting it deletes the prefix (`delete_exports` → `ProjectBucket.delete`), unless the bucket's owners turned deletes off | yes | yes | built |
 | **A folder on the team's machines** | `qa export <url> --to <folder>` asks the server for the plan with the files' URLs and downloads them, crops included, with the person's token. The same code in `qa agent`: the dialog's "My team's storage" queues an export request that the project's agent claims, like batch requests, into the folders its configuration allows | yes | yes | [M-L] |
 
 The last row is also the answer for on-prem servers that can't write where people ask (the server's container
@@ -109,17 +109,17 @@ files the server makes on request, and a queue of export requests next to the ba
 One table for every export, `exports` (`models/Export.py`): folders since they're tracked, and exports made later.
 What each destination keeps in its columns:
 
-| Column | Folder | Archive (built) | Bucket (to come) | Agent (to come) |
+| Column | Folder | Archive (built) | Bucket (built) | Agent (to come) |
 |---|---|---|---|---|
 | `destination` | `folder` (the default: rows from before) | `archive` | `bucket` | `agent` |
-| `path` | the folder | `<archives root>/<key>/<name>.zip` | `s3://<bucket>/<prefix>/exports/<key>/` | `agent:<key>` (unique), the folder in `data` |
+| `path` | the folder | `<archives root>/<key>/<name>.zip` | `s3://<bucket>/<prefix>/exports/<user>/<date>-<name>-<key[:8]>/`: which bucket (`buckets.of_url`) | `agent:<key>` (unique), the folder in `data` |
 | `state` | NULL (done once listed) | `queued` → `running` → `done` / `failed` | same | `queued` (waits for an agent to claim it) → `running` → `done` / `failed` |
 | `request` | NULL | the request as the dialog sent it: the job reads it again with `read_request`, as who asked | same | same, sent to the agent with the files' URLs |
 | `job_id` | NULL | the `export` job (the jobs queue: lanes, cancel, admin pages) | same | NULL: agents claim, not the worker |
 | `expires_at` | NULL | set when done: `storage.export_link_days` | none (the bucket's lifecycle rules decide) | none |
 | `message` | NULL | why it failed, or what's missing in it | same | same |
 | `bytes`, `files` | measured | the zip's size and file count | what was written | what the agent reports |
-| `data` | name, exports, owners | + `filename`, `nb_files`, `nb_done`, `nb_failed`, `emailed`, `user_id` | + the bucket's name | + the agent, its folder |
+| `data` | name, exports, owners | + `filename`, `nb_files`, `nb_done`, `nb_failed`, `emailed`, `user_id` | + `bucket` (its URL) | + the agent, its folder |
 
 **States**: `queued` (asked; the job, or an agent, takes it), `running` (`data.nb_done` of `data.nb_files` written,
 saved every 2 s), `done`, `failed` (`message`). A cancelled job fails its export; a worker that stops (a deploy) puts it
@@ -129,7 +129,8 @@ hourly housekeeping. Who asked gets one email when it's done or failed, if the s
 **Who sees, downloads, deletes**: who asked (`created_by`) and admins, in projects they can still read. Others get a
 404. The job plans the export again as who asked (`as_requester`): access is checked when they ask and when it's made.
 Storage usage → Exports lists them with the others, for the same people (`exports_query`); deleting one is the same
-`delete_exports` job as for folders (it deletes `path`).
+`delete_exports` job as for folders (it deletes `path`, or what the destination's optional `delete(export)` deletes: a
+bucket's prefix).
 
 **Extension points**: a destination is a class in `export_jobs.DESTINATIONS` that follows `export_jobs.Destination`
 (`of_request`, `refusal`, `describe`, `size`, `path`, `row_data`, `write`, `links`, `discard`; `made_by`: `server` for

@@ -241,13 +241,23 @@ email. Emails need an SMTP server (`email.smtp_host` in [settings](/docs/backend
 **Storage usage → Exports**. The jobs worker must run: zips wait in the queue until it does.
 Like other exports, they don't count in [storage quotas](/docs/backend-admin/storage-quotas).
 
+### Exports to a project's bucket {/* #export-bucket */}
+When a project's owners connect a [bucket for exports](/docs/storage/buckets#what-goes-where) (or you do, for a group
+or every project, in **Admin → Storage**), people can export there: the same `export` job writes the files under
+`<the bucket's folder>/exports/<user>/<date>-<name>-<id>/`, without size limit, copying files inside the storage when
+the bucket's credentials can read the runs' files, else downloading and sending them through the server. It needs no
+disk on the server. QA-Board doesn't expire them: deleting one in **Storage usage → Exports** deletes its folder in the
+bucket (unless the bucket's owners turned off deletes), and the bucket's lifecycle rules apply.
+
 <details>
 <summary>The export APIs</summary>
 
 The web app previews and exports with `POST /api/v1/exports/preview` and `POST /api/v1/exports`: it sends the runs, and
 how to name their files (a template, and fields per run); the server lists the files and checks the names. Zips are
 `POST /api/v1/exports/zip` (downloaded at once) or `POST /api/v1/exports/archive` (prepared, with the same request):
-`GET /api/v1/exports/<id>` says where they're at, `GET /api/v1/exports/<id>/download` downloads them. The older
+`GET /api/v1/exports/<id>` says where they're at, `GET /api/v1/exports/<id>/download` downloads them.
+`POST /api/v1/exports/bucket` exports to the project's bucket, with the same request: `GET /api/v1/exports/<id>` gives
+its `bucket_url` and `sync_command` once done. The older
 `/api/v1/export` (query parameters), which scripts call, is deprecated but works as before, with its own names and
 `0.common.json`/`0.mappings.json`. Its answers carry a `Deprecation: true` header, so you can find its callers in your
 proxy's logs before it's removed.
