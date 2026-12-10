@@ -16,7 +16,8 @@ manifest.outputs.json), plus its series (qaboard/series.py). Design: docs/rfcs/p
 How it talks to the server: logging only changes memory and files. A background thread tells the server what the
 run looks like *now* (its metrics and parameters so far) every few seconds, and `finish()` what it looks like in the
 end. There is no queue of events to replay: when the server is away, the next message that gets through says
-everything, and the last one alone creates the run. So logging never waits for the network, and never fails
+everything, and the last one alone creates the run. When none gets through, the run's folder keeps that last one,
+sent later by `qa sync <folder>` (qaboard/unsent.py). So logging never waits for the network, and never fails
 because of it. Series never go through the server: the web app reads them from the run's folder.
 """
 import atexit
@@ -1520,8 +1521,35 @@ class ActiveRun:
         _say(f"not sent, the server refused it: {self.output_dir}")
       else:
         _say(f"WARNING: the server doesn't know how the run ended. Its files are in {self.output_dir}")
+      self._keep_for_later(why=None if self.sent else self._refused or ('not all its files were sent' if known else 'the server was away'))
     elif self._pid == os.getpid():
       _say(f"{'failed' if self.is_failed else 'finished'}: {self.output_dir}")
+      if self.share:
+        # QA_OFFLINE=1 with share=True: a run meant for the web app, from a machine that can't reach it now
+        self._keep_for_later(why='QA_OFFLINE')
+
+  def _keep_for_later(self, why: str | None) -> None:
+    """
+    The server doesn't have the run, or how it ended (`why`): what to tell it is saved in the run's folder, and
+    `qa sync <folder>` sends it later (qaboard/unsent.py). None: it has everything, nothing is left to send.
+    """
+    from . import unsent
+    if why is None:
+      unsent.discard(self.output_dir)
+      return
+    if self._pid != os.getpid():
+      return
+    try:
+      payload = self._payload(final=True)
+      unsent.save(self.output_dir, server=self.server, payload=payload, uploads_files=self._uploads_files, run_id=self.id, reason=why)
+    except Exception as e:  # the run's files are what matters, and they are there
+      _say(f"WARNING: could not save the run to send it later: {e!r}")
+      return
+    from shlex import quote as shell_quote
+    url = unsent.url_of(self.server, payload, run_id=self.id, public_id=self.public_id or self._chosen_public_id)
+    _say(f"         To send it later: qa sync {shell_quote(str(self.output_dir))}")
+    if url:
+      _say(f"         It will be at {url}")
 
 
 def _finish_at_exit() -> None:
