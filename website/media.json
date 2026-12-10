@@ -1515,30 +1515,24 @@
       "width": 548
     },
     "commit/controls-panel": {
-      "alt": "The View options docked on the right of the run cards: a switch per visualization, including the hidden Color errors and Noise vs signal, how image viewers compare images, and how the runs are sorted.",
+      "alt": "The View options docked on the right of the run cards: a switch per visualization, including the hidden Color errors and Noise vs signal, images as a contact sheet, and how the runs are sorted.",
       "anchors": {
-        "image-diff": {
-          "h": 1.89,
-          "w": 7.37,
-          "x": 80.35,
-          "y": 57.89
-        },
         "sorting": {
           "h": 4,
           "w": 19.38,
           "x": 79.79,
-          "y": 84.67
+          "y": 82.63
         },
         "visualizations": {
           "h": 4,
           "w": 14.32,
           "x": 79.79,
-          "y": 21.11
+          "y": 13.33
         }
       },
-      "app_version": "1.2.0+25396ff",
-      "caption": "The View options show or hide visualizations, pick how images are compared, and sort the runs.",
-      "captured": "2026-11-24",
+      "app_version": "1.2.0+beed5f9",
+      "caption": "The View options show or hide visualizations, and sort the runs.",
+      "captured": "2026-12-10",
       "dark": {
         "files": {
           "avif": {
@@ -1558,21 +1552,21 @@
       },
       "files": {
         "avif": {
-          "bytes": 90186,
-          "key": "shots/commit/controls-panel/4bb4ab95285c6844.avif"
+          "bytes": 89716,
+          "key": "shots/commit/controls-panel/655562e5240b9705.avif"
         },
         "png": {
-          "bytes": 457216,
-          "key": "shots/commit/controls-panel/025a30f60a5523bb.png"
+          "bytes": 463586,
+          "key": "shots/commit/controls-panel/19b1dfc3739cd1a3.png"
         },
         "webp": {
-          "bytes": 162712,
-          "key": "shots/commit/controls-panel/3c5b9aa1c8e0dad1.webp"
+          "bytes": 159434,
+          "key": "shots/commit/controls-panel/7ea990125aaf7544.webp"
         }
       },
       "height": 900,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRmAAAABXRUJQVlA4IFQAAACQAQCdASoQAAoAA4BaJaQAAh29pbAA/D+Ln4mFUrkjpuIvm31rI5pZ+ak0VUBOHsVHzGl34TmF54VgLQ20H/vF+4hszLCVFc3+AztlgvszcY4AAAA=",
+      "lqip": "data:image/webp;base64,UklGRmAAAABXRUJQVlA4IFQAAADQAQCdASoQAAoAA4BaJaQAAxblcoaVCAD8P4ufiYVCUgbUuzM2biWBUxmh/GWmufYYKmHjQlLojdy1JNfPKmTZ0fT/euS+ajIM5jH0np2qs3BQAAA=",
       "project": "image-quality",
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1440
@@ -5573,19 +5567,19 @@
       "dark": {
         "files": {
           "avif": {
-            "bytes": 16808,
-            "key": "shots/projects/command-palette/e4967a8dc050c6e8.avif"
+            "bytes": 15673,
+            "key": "shots/projects/command-palette/831775a6696d1856.avif"
           },
           "png": {
-            "bytes": 69452,
-            "key": "shots/projects/command-palette/eae3a408e68962f1.png"
+            "bytes": 67674,
+            "key": "shots/projects/command-palette/008e494a78625937.png"
           },
           "webp": {
-            "bytes": 27298,
-            "key": "shots/projects/command-palette/b86ba55df625bae7.webp"
+            "bytes": 25150,
+            "key": "shots/projects/command-palette/ea5574959ce90d25.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoQAAkAA4BaJZwC7AF1AAD+8O0fm194fuR3eH8sgS+8FIAA"
+        "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoQAAkAA4BaJZwC7AF1AAD+8Q5Xm1HZ+0NpK/y/0eVogAAA"
       },
       "files": {
         "avif": {
