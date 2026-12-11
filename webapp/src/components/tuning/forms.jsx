@@ -5,13 +5,14 @@ import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
 import { useUser, useRefreshCommit, updateSelected, useSiteConfig } from "../../hooks";
 import { useAgents } from "../../agents";
+import { useBatchSituation, blocked_summary } from "../../batchSituation";
+import { BatchesUnavailable } from "../BatchesUnavailable";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
 
 import MonacoEditor from "../MonacoEditor";
 
 import {
   Classes,
-  Callout,
   Intent,
   Button,
   FormGroup,
@@ -47,6 +48,7 @@ import { LinkPrefillNotice } from './LinkPrefill'
 import { BatchesForThisRunDialog, BatchesForThisRunCallout, changed_batches, expand_selection, snapshot_for_this_run } from './BatchesForThisRun'
 import { LegacyTuningForm } from './LegacyTuningForm'
 import { useTuningFormVersion, NewFormActions, PreviousFormBanner } from './FormVersion'
+import { Callout } from "../headings";
 
 
 const MAX_RUNS = 5000;
@@ -219,7 +221,8 @@ const useTuningCheck = ({ project, commit_id, request, is_logged }) => {
   });
   // we don't block users if the check itself fails: the server checks again when they start
   if (query.error) return { errors: [], warnings: [`Could not check the batch settings: ${errorMessage(query.error)}`] };
-  return query.data ? { errors: query.data.errors ?? [], warnings: query.data.warnings ?? [] } : no_check;
+  // runner_problems: those of the errors that say nothing runs it from here, which the form says itself (batchSituation.js)
+  return query.data ? { errors: query.data.errors ?? [], warnings: query.data.warnings ?? [], runner_problems: query.data.runner_problems ?? [] } : no_check;
 };
 
 
@@ -232,6 +235,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   // where the server runs batches and the project has agents too, people choose who runs this one
   const chooses_runner = has_agents && exclusive === false;
   const run_on = chooses_runner && (form.run_on === 'agent' || agents.some(agent => form.run_on === `agent:${agent.name}`)) ? form.run_on : undefined;
+  // whether anything can run it from here: if not, the form says why and what to do, before people fill it
+  const situation = useBatchSituation(project, { run_on, commit });
   const updateTuning = usePrefsStore(state => state.updateTuning);
   const refresh = useRefreshCommit();
   const [submitted, setSubmitted] = useState(false);
@@ -240,7 +245,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const touch = name => () => setTouched(touched => touched[name] ? touched : { ...touched, [name]: true });
   const is_missing = (name, value) => !!touched[name] && !value;
 
-  const default_parameter_search_auto = useMemo(() => optimize_template(metrics), [metrics]);
+  const default_parameter_search_auto = useMemo(() => optimize_template(metrics, docs_root), [metrics, docs_root]);
   const default_user = (config.runners || config).lsf?.user;
   const {
     experiment_name = "",
@@ -311,19 +316,26 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, selection, available_tests_files, batches_files, user, overwrite, email_notifications, run_on]);
   const check = useTuningCheck({ project, commit_id: commit?.id, request, is_logged });
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
-  const optimize_errors = useMemo(() => {
-    if (search_type !== 'optimize') return [];
+  // Also the evaluations it will run (null if unknown), for the bar's count.
+  const { errors: optimize_errors, evaluations: optimize_evaluations } = useMemo(() => {
+    if (search_type !== 'optimize') return { errors: [], evaluations: null };
     const { config: optimize_config, errors } = parse_optimize(parameter_search_auto);
-    if (errors.length) return errors;
+    if (errors.length) return { errors, evaluations: null };
     const continuing = continuation(commit, experiment_name, optimize_config);
-    return [...check_optimize(optimize_config, metrics).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
-  }, [search_type, parameter_search_auto, metrics, commit, experiment_name]);
+    const evaluations = Number.isInteger(optimize_config?.evaluations) ? Math.max(0, optimize_config.evaluations - (continuing?.done ?? 0)) : null;
+    return {
+      errors: [...check_optimize(optimize_config, metrics, docs_root).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])],
+      evaluations,
+    };
+  }, [search_type, parameter_search_auto, metrics, commit, experiment_name, docs_root]);
   // the answer to the last start, until users change something
   const [submit_check, setSubmitCheck] = useState(null);
   const current_check = submit_check?.request === request ? submit_check : check;
   // the inputs already say when the name or the batch are missing
   // the setup already shows the configuration's errors
-  const check_errors = (experiment_name && selection.length > 0) ? current_check.errors.filter(e => !optimize_errors.includes(e)) : [];
+  // the callout at the top already says when nothing runs it from here
+  const explained = situation.blocked ? (current_check.runner_problems ?? []) : [];
+  const check_errors = (experiment_name && selection.length > 0) ? current_check.errors.filter(e => !optimize_errors.includes(e) && !explained.includes(e)) : [];
   const check_warnings = current_check.warnings;
 
   const update = name => e => updateTuning(project, { [name]: e?.target ? e.target.value : e });
@@ -558,10 +570,11 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
 
   // the one reason Start is disabled, said next to it
   const blocker = !user ? "Sign in first"
+    : situation.blocked ? blocked_summary(situation)
     : selection.length === 0 ? "Choose the tests to run, in step 1"
     : counting ? "Counting the tests…"
     : (tests.length === 0 && !unlisted) ? "The batch has no tests: step 1 says why"
-    : search_type === "optimize" ? (optimize_errors.length > 0 ? "Fix the automated tuning's configuration first: step 2 says what's missing" : undefined)
+    : search_type === "optimize" ? (optimize_errors.length > 0 ? "Finish step 2 first: its parts without a green tick say what's missing" : undefined)
     : model.pending ? "Running the code of the values to try…"
     : invalid ? `Fix the values to try first: ${model.error ?? 'they are not valid'}`
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
@@ -570,6 +583,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const hint = blocker ?? label_blocker ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
   const hint_intent = !counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize" ? Intent.DANGER : undefined;
   const disabled = submitted ||
+    situation.blocked ||
     counting ||
     !is_logged ||
     check_errors.length > 0 ||
@@ -578,6 +592,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     (!total_runs && search_type !== "optimize" && !unlisted) ||
     (invalid && search_type !== "optimize") ||
     (search_type === "optimize" && optimize_errors.length > 0) ||
+    // the grid's count says when there's nothing to run; an automated tuning needs tests too
+    (search_type === "optimize" && (selection.length === 0 || (tests.length === 0 && !unlisted))) ||
     total_runs > MAX_RUNS;
   // the steps' ticks
   const tests_done = selection.length > 0 && (tests.length > 0 || unlisted);
@@ -586,7 +602,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   // what to know before starting: where runs execute, and what the server's check found
   const before_start = [
     // (with agents, runs start where the agent is: the server's check says which agent)
-    ...(!any_runner_configured && !has_agents ? [<>Runs start on the QA-Board server: this project has no runner for a cluster or task queue, so runs share the server's CPUs and stop if it restarts. <a href={`${docs_root}docs/runners`}>Choose where runs execute</a>, and see <a href={`${docs_root}docs/backend-admin/runners`}>what the server needs</a>.</>] : []),
+    ...(!any_runner_configured && !has_agents && !situation.blocked ? [<>Runs start on the QA-Board server: this project has no runner for a cluster or task queue, so runs share the server's CPUs and stop if it restarts. <a href={`${docs_root}docs/runners`}>Choose where runs execute</a>, and see <a href={`${docs_root}docs/backend-admin/runners`}>what the server needs</a>.</>] : []),
     ...check_warnings,
   ];
   const selected_mode = modes.find(mode => (search_type === 'optimize') === (mode.id === 'optimize'));
@@ -607,6 +623,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       <p>Runs started from QA-Board run as you. Once you are signed in, QA-Board also lists the batches and their tests, and checks your settings.</p>
       <Button icon="log-in" intent={Intent.PRIMARY} text="Sign in" onClick={requestLogin}/>
     </Callout>}
+    <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 18, maxWidth: 900 }}/>
     {cannot_tune_on_branch && <Callout intent={Intent.WARNING} title="Tuning may not work" icon="warning-sign" style={{ marginBottom: 18 }}>
       <p>Tuning needs the commit's artifacts, and the CI only saves them on some branches: {tuning_branches.map((pattern, idx) => <span key={idx}>{idx > 0 && ', '}<code>{expand_subproject(pattern, subproject)}</code></span>)}. Your branch, <code>{commit.branch}</code>, doesn't match.</p>
       <p>A workaround is saving them yourself, from your clone of the repository:</p>
@@ -755,7 +772,13 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     <div className="qa-tuning-bar" data-testid="tuning-bar">
       <div className="qa-tuning-total" data-testid="tuning-total" aria-live="polite">
         {search_type === 'optimize'
-          ? <><strong>Automated tuning</strong>{tests.length > 0 && <span className={Classes.TEXT_MUTED}> on {tests.length} test{tests.length === 1 ? '' : 's'}</span>}</>
+          ? (tests.length > 0 && optimize_evaluations
+            // like the grid's count: the runs, then where they come from
+            ? <>
+              <strong>Up to {optimize_evaluations * tests.length} run{optimize_evaluations * tests.length === 1 ? '' : 's'}</strong>{' '}
+              <span className={Classes.TEXT_MUTED}>= {optimize_evaluations} evaluation{optimize_evaluations === 1 ? '' : 's'} × {tests.length} test{tests.length === 1 ? '' : 's'}, chosen as the search learns</span>
+            </>
+            : <><strong>Automated tuning</strong>{tests.length > 0 && <span className={Classes.TEXT_MUTED}> on {tests.length} test{tests.length === 1 ? '' : 's'}</span>}</>)
           : invalid
             ? <strong className="qa-text-danger">The values to try are not valid</strong>
             : counting

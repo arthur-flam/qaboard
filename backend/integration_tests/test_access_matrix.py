@@ -155,6 +155,9 @@ UNCHECKED_CONTROL = {
   'storage_job': "needs a deletion job", 'storage_job_errors': "needs a deletion job",
   'user_picture': "needs a picture",
   'object_location': "needs a project's bucket",
+  'get_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
+  'download_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
+  'agent_export_file': "needs an agent's claim and its token (integration_tests/test_export_agents.py)",
 }
 # They're sent a project's name and say what they know about it (only what outsiders may know: compared in the shared-server setup)
 ECHOES_THE_NAME = {
@@ -264,7 +267,8 @@ def request_for(rule, kind: str, values: dict, project: str, folder: str, commit
   file = f"{folder}/secret-image.png"
   query = {
     "project": project, "commit": commit, "branch": 'master', "batch": 'default', "name": 'extra-batches', "q": 'secret',
-    "path": file, "image_url": f"/s{file}", "video_url": f"/s{file}", "url": f"/s{file}", "x": 0, "y": 0, "w": 1, "h": 1,
+    "path": file, "image_url": f"/s{file}", "image_url_ref": f"/s{file}", "video_url": f"/s{file}", "url": f"/s{file}",
+    "x": 0, "y": 0, "w": 1, "h": 1, "scale": 1,
     "frame": 0, "lo": 0, "hi": 1, "new_commit_id": commit, "database": str(STORAGE / "database"),
     "scope": "all", "shared": 1, "group": 'batch', "ref": 'secret-collection',
   }

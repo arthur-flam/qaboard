@@ -16,7 +16,8 @@ manifest.outputs.json), plus its series (qaboard/series.py). Design: docs/rfcs/p
 How it talks to the server: logging only changes memory and files. A background thread tells the server what the
 run looks like *now* (its metrics and parameters so far) every few seconds, and `finish()` what it looks like in the
 end. There is no queue of events to replay: when the server is away, the next message that gets through says
-everything, and the last one alone creates the run. So logging never waits for the network, and never fails
+everything, and the last one alone creates the run. When none gets through, the run's folder keeps that last one,
+sent later by `qa sync <folder>` (qaboard/unsent.py). So logging never waits for the network, and never fails
 because of it. Series never go through the server: the web app reads them from the run's folder.
 """
 import atexit
@@ -38,18 +39,18 @@ from importlib import import_module
 from pathlib import Path
 from types import MappingProxyType
 from fnmatch import fnmatchcase
-from typing import Any
+from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
 from . import attempts, heartbeat, input_previews, local_changes
-from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project, Reason
+from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
 from .payloads import results_payload, serialize_path
 from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .results import ResultsError, Run, _request, _script_source
-from .series import Point, SeriesWriter, as_number, flatten, read_series
+from .series import NOT_AXES, Point, SeriesWriter, as_number, flatten, read_series
 from . import media as media_module
 from .reporting import RunReporter
 
@@ -396,7 +397,7 @@ class RunPlan:
 
 def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, batch: str | None = None,
              label: str | None = None, project: str | None = None, commit: str | None = None,
-             output_dir: str | Path | None = None, share: bool | None = None, resume: bool = False,
+             output_dir: str | Path | None = None, share: bool | Literal['later'] | None = None, resume: bool = False,
              summary: str | Mapping[str, str] = 'last', database: str | Path | None = None,
              platform: str | None = None, server: str | None = None, _upload_without_storage: bool = False) -> RunPlan:
   """
@@ -418,9 +419,16 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     if how not in SUMMARIES:
       raise ValueError(f"start_run(summary={summary!r}): expected one of {', '.join(SUMMARIES)}")
 
-  # (qa upload: send the files when the project's shared storage isn't mounted on this machine)
-  setup = _Setup(project, commit, upload_without_storage=_upload_without_storage)
-  offline = os.environ.get('QA_OFFLINE', '').lower() in OFFLINE_VALUES
+  # share="later": for the web app, but the server isn't told now: `qa sync` sends the run (qaboard/unsent.py)
+  if share is not None and not isinstance(share, bool) and share != 'later':
+    raise TypeError(f"start_run(share=...) is True, False or \"later\", not {share!r}")
+  later = share == 'later'
+  if later:
+    share = True
+  # (qa upload: send the files when the project's shared storage isn't mounted on this machine. A run sent later
+  # may be on a machine without it too: it sends its files then)
+  setup = _Setup(project, commit, upload_without_storage=_upload_without_storage or later)
+  offline = os.environ.get('QA_OFFLINE', '').lower() in OFFLINE_VALUES or later
   server_url, server_source = (server.rstrip('/'), 'server=') if server else default_server()
   can_share = setup.uploads_files or setup.outputs_commit is not None or output_dir is not None
   # why the run stays here, when nobody asked for it: said once per process (start_run)
@@ -528,12 +536,13 @@ def _explain_defaults(plan: RunPlan) -> None:
     print(f"  - {line}", file=sys.stderr)
 
 
-def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None, batch: str | None = None,
-              label: str | None = None,
+def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None, experiment: str | None = None,
+              batch: str | None = None, label: str | None = None,
               project: str | None = None, commit: str | None = None, output_dir: str | Path | None = None,
-              share: bool | None = None, resume: bool = False, summary: str | Mapping[str, str] = 'last',
+              share: bool | Literal['later'] | None = None, resume: bool = False, summary: str | Mapping[str, str] = 'last',
               database: str | Path | None = None, platform: str | None = None, capture_output: bool = True,
-              server: str | None = None, token: str | None = None, _upload_without_storage: bool = False) -> 'ActiveRun':
+              server: str | None = None, token: str | None = None, x: str | Mapping[str, str] | None = None,
+              _upload_without_storage: bool = False) -> 'ActiveRun':
   """
   Starts a run from your code, and returns it: log to it, then `finish()` it, or use it as a context manager.
 
@@ -542,26 +551,41 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     the same input and configurations are compared from a commit to the next. Default: the script's name.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
     run: other configurations are another run. `run.params` merges the mappings.
-  - `batch`: the experiment the run belongs to, a batch in the web app. Default: "default". Like with `qa --share`,
-    runs you start outside the CI go to your own batch, "@you| <batch>".
-  - `label`: the same, under the name `qa --label` gives it: give either. With both, like `qa --label nightly batch
-    unit-tests`, `label` is the batch in the web app, and `batch` names the group of tests the run belongs to, shown
-    on its card: it tells apart runs whose inputs say little.
+  - `experiment`: what the run belongs to, e.g. "backbone/lr-sweep": the batch in the web app. Slashes make a
+    hierarchy: the web app's Runs page shows experiments as a tree, and a level has the runs of everything under it.
+    Name them `<area>/<question>`, and put seeds and trials in `configs`, not in the name. Default: "default". Like
+    with `qa --share`, the runs you start outside the CI go to your own batch, "@you| <experiment>", in the same
+    experiment as everyone's.
+  - `batch`, `label`: the same as `experiment`, by the names `qa batch` and `qa --label` give it: give one. With
+    `batch` and `label` (or `experiment`), like `qa --label nightly batch unit-tests`, `batch` names the group of
+    tests the run belongs to, shown on its card: it tells apart runs whose inputs say little.
   - `project`, `commit`: by default the project of the qaboard.yaml above the current directory, and the git HEAD.
     Without a qaboard.yaml, give `project="group/repo"`; the CI's repository is the default there. `commit` attaches
     the run to another commit.
   - `share`: show the run in the web app, with its files: saved in the storage shared with the server, or sent to it
     when there is none (no `storage` in qaboard.yaml, or `storage: upload`). Default: in the CI, and when a server is
-    configured. `share=False`, or `QA_OFFLINE=1`, keeps everything in `output/`.
+    configured. `share=False`, or `QA_OFFLINE=1`, keeps everything in `output/`. `share="later"`, e.g. on a machine
+    without network: the server isn't told now, and `qa sync <run folder>` sends the run once it ended.
   - `output_dir`: your own folder for the run's files, instead of the one QA-Board's conventions give.
   - `resume=True`: continue the previous run of the same identity: its files, metrics and parameters are kept, and
     steps go on from its last. Without a previous run, it starts one.
     Otherwise, starting a run again is a new attempt: the web app shows the latest, and remembers the earlier ones.
   - `summary`: which value of each logged series is the run's metric: "last" (default), "min", "max", "mean", or
     "none"; or a mapping by series, with `*` patterns: `{"val/loss": "min", "system/*": "none", "*": "last"}`.
+  - `x`: the horizontal axis of the series' plots, by default their steps: another series the run logs, e.g.
+    `x="epoch"`, or a mapping by series, with `*` patterns: `{"val/*": "epoch"}`. See `run.set_axis()`.
   - `capture_output`: also save what the process prints in the run's log.txt, shown in the web app's Logs.
   - `server`, `token`: by default those `qa` uses (QABOARD_URL..., `qa auth login`).
   """
+  axes = _axes_argument(x)
+  if experiment is not None:
+    if not isinstance(experiment, str):
+      raise TypeError(f"start_run(experiment=...) is a name like 'backbone/lr-sweep', not {experiment!r}")
+    if label is not None and label != experiment:
+      raise TypeError(f"start_run(experiment={experiment!r}, label={label!r}): they are the same argument, give one of them")
+    if batch == experiment:
+      batch = None
+    label = experiment
   # which run, and where: no side effects, `qa upload --dryrun` prints the same
   plan = plan_run(input, configs=configs, batch=batch, label=label, project=project, commit=commit, output_dir=output_dir,
                   share=share, resume=resume, summary=summary, database=database, platform=platform, server=server,
@@ -590,27 +614,43 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     setup=plan.setup, input=plan.input, database=plan.database, configurations=list(plan.configurations), batch=plan.batch,
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
-    capture_output=capture_output, uploads_files=plan.uploads_files,
+    capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
   )
   run._start()
   return run
 
 
+def _axes_argument(x: Any) -> dict[str, str]:
+  """start_run(x=...) as {pattern: series}. Checked before anything is written"""
+  if x is None:
+    return {}
+  axes = {'*': x} if isinstance(x, str) else dict(x) if isinstance(x, Mapping) else None
+  if axes is None or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in axes.items()):
+    raise TypeError(f"start_run(x=...) is the name of a series, like 'epoch', or a mapping like {{'val/*': 'epoch'}}, not {x!r}")
+  for axis in axes.values():
+    if axis.startswith('_') or axis in NOT_AXES:
+      raise ValueError(f"start_run(x={x!r}): {axis!r} can't be an axis: plots are by step by default; an axis is a series the run logs, like 'epoch'")
+  return axes
+
+
 class ActiveRun:
   """
   A run your code is doing: what `start_run()` returns. `log()` its series, `log_metrics()`, `log_params()`,
-  `log_artifact()`, write files in `output_dir`, then `finish()`, or leave the `with` block.
+  `log_artifact()`, `log_link()`, write files in `output_dir`, then `finish()`, or leave the `with` block.
 
   It has the attributes of the `Run` objects `qaboard.runs(url)` gives (`input`, `configs`, `params`, `metrics`,
   `output_dir`, `id`, `url`...), and `run.run` is such a `Run`, as it is now.
   """
   def __init__(self, *, setup: _Setup, input: str, database: Path, configurations: list[Any], batch: str, raw_batch: str,
                platform: str, output_dir: Path, share: bool, offline: bool, resume: bool, summaries: dict[str, str],
-               server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False):
+               server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False,
+               axes: Mapping[str, str] | None = None):
     self._setup = setup
     self.project = setup.project
     self.commit = setup.commit
     self.batch = batch
+    # the experiment, as named: the batch without "@you| ", the Runs page's tree
+    self.experiment = raw_batch
     self.input = input
     self.database = database
     self.platform = platform
@@ -636,6 +676,7 @@ class ActiveRun:
     self._offline = offline
     self._resume = resume
     self._summaries = summaries
+    self._axes = dict(axes or {})
     self._token = token
     # how often the server is told about the run: not an argument, the default suits servers with thousands of runs
     try:
@@ -773,6 +814,24 @@ class ActiveRun:
     for key, value in media.items():
       self._add_media(key, logged_step, functools.partial(_same, value))
     return logged_step
+
+  def set_axis(self, series: str, axis: str) -> None:
+    """
+    Plots `series` by another series instead of by step: `run.set_axis("val/*", "epoch")`, then
+    `run.log({"val/loss": loss, "epoch": epoch})`. `series` is a name or a pattern ("val/*", "*" for all); a name wins
+    over patterns. Each point keeps the value of `axis` logged with it, else the last one logged before. The web app
+    plots by it by default, and can still plot by step, time, or any series. Like `start_run(x=...)`, at any time:
+    points logged before keep no value of the axis.
+    """
+    if not isinstance(series, str) or not series or not isinstance(axis, str) or not axis:
+      raise TypeError(f"run.set_axis() takes the names of two series, like run.set_axis('val/*', 'epoch'), not {series!r}, {axis!r}")
+    if axis.startswith('_') or axis in NOT_AXES:
+      raise ValueError(f"run.set_axis({series!r}, {axis!r}): {axis!r} can't be an axis: plots are by step by default; an axis is a series the run logs, like 'epoch'")
+    with self._lock:
+      self._axes[series] = axis
+      if self._series is not None:
+        self._series.set_axis(series, axis)
+        self._changed = True
 
   def log_media(self, key: str, value: Any, step: int | None = None) -> int:
     """
@@ -916,6 +975,22 @@ class ActiveRun:
       self._params = merge(cleaned, self._params)
       self._changed = True
 
+  def log_link(self, text: str, url: str, *, icon: str | None = None) -> None:
+    """
+    Links the run to a page: its model card, its dataset, a dashboard. `run.log_link("Model card", url)`. The web app
+    shows it in the run's Links and as a badge on its card. The same text again replaces the link. `icon`: a
+    Blueprint icon name, like "cube".
+    """
+    if not isinstance(text, str) or not text or not isinstance(url, str) or not url:
+      raise TypeError("run.log_link() takes a text and a URL, e.g. run.log_link('Model card', 'https://...')")
+    if not self._can_log('log_link'):
+      return
+    link = {'text': text, 'href': url, **({'icon': icon} if icon else {})}
+    with self._lock:
+      badges = [b for b in self._params.get('badges', []) if not (isinstance(b, dict) and b.get('text') == text)]
+      self._params = {**self._params, 'badges': [*badges, link]}
+      self._changed = True
+
   def log_artifact(self, name: str | Path, source: str | Path | bytes | None = None) -> Path | None:
     """
     Saves a file of the run: `run.log_artifact("checkpoints/last.pt", path)`. `name` is its path in the run's folder,
@@ -1046,7 +1121,7 @@ class ActiveRun:
     global _hooks_installed
     setup = self._setup
     with self._lock:
-      self._series = SeriesWriter(self.output_dir, resume=self._resume)
+      self._series = SeriesWriter(self.output_dir, resume=self._resume, axes=self._axes)
       self._media = media_module.MediaLog(self.output_dir, resume=self._resume, save=self._save_file)
     from . import system_metrics
     if system_metrics.enabled(setup.config):
@@ -1079,7 +1154,7 @@ class ActiveRun:
     _say(f"run files: {self.output_dir}")
     if self._offline:
       if self.share:
-        _say("QA_OFFLINE: the server isn't told about the run")
+        _say("the server isn't told about the run now (share=\"later\" or QA_OFFLINE): `qa sync` sends it once it ended")
     else:
       # now, so that the run shows as running, and problems (no token, no access) show before hours of training
       self._sync(first=True)
@@ -1350,9 +1425,12 @@ class ActiveRun:
         if (e.reason and not waits) or (e.status is not None and 400 <= e.status < 500 and e.status not in (408, 429)):
           # said once: when the run ends we ask again (access can be given meanwhile), quietly if nothing changed
           if self._refused != str(e):
-            _say(f"WARNING: the server refused the run: {e}")
-            if e.reason in UPLOAD_REFUSALS:
-              _say(f"         {UPLOAD_FIX}")
+            if e.reason in STORAGE_REFUSALS:
+              # its error without the fix it says, then ours
+              _say(f"WARNING: the server refused the run: {storage_refusal(e.reason, e.body.get('error')) or e}")
+              _say(f"         {storage_fix(e.reason)}")
+            else:
+              _say(f"WARNING: the server refused the run: {e}")
             if not final:
               _say(f"         Logging goes on in {self.output_dir}; QA-Board is asked again when the run ends.")
           self._refused = str(e)
@@ -1454,8 +1532,35 @@ class ActiveRun:
         _say(f"not sent, the server refused it: {self.output_dir}")
       else:
         _say(f"WARNING: the server doesn't know how the run ended. Its files are in {self.output_dir}")
+      self._keep_for_later(why=None if self.sent else self._refused or ('not all its files were sent' if known else 'the server was away'))
     elif self._pid == os.getpid():
       _say(f"{'failed' if self.is_failed else 'finished'}: {self.output_dir}")
+      if self.share:
+        # share="later", or QA_OFFLINE=1 with share=True: a run meant for the web app, from a machine that can't reach it now
+        self._keep_for_later(why='kept to send later')
+
+  def _keep_for_later(self, why: str | None) -> None:
+    """
+    The server doesn't have the run, or how it ended (`why`): what to tell it is saved in the run's folder, and
+    `qa sync <folder>` sends it later (qaboard/unsent.py). None: it has everything, nothing is left to send.
+    """
+    from . import unsent
+    if why is None:
+      unsent.discard(self.output_dir)
+      return
+    if self._pid != os.getpid():
+      return
+    try:
+      payload = self._payload(final=True)
+      unsent.save(self.output_dir, server=self.server, payload=payload, uploads_files=self._uploads_files, run_id=self.id, reason=why)
+    except Exception as e:  # the run's files are what matters, and they are there
+      _say(f"WARNING: could not save the run to send it later: {e!r}")
+      return
+    from shlex import quote as shell_quote
+    url = unsent.url_of(self.server, payload, run_id=self.id, public_id=self.public_id or self._chosen_public_id)
+    _say(f"         To send it later: qa sync {shell_quote(str(self.output_dir))}")
+    if url:
+      _say(f"         It will be at {url}")
 
 
 def _finish_at_exit() -> None:
