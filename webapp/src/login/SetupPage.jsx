@@ -2,7 +2,7 @@
 // runs the server: it's in the backend's logs (backend/first_admin.py). The app comes here while the server needs it.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
+import { Button, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
@@ -11,7 +11,8 @@ import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
 import { QueryError } from "../components/states";
 import { setupQuery, setUp } from "./api";
-import { useAppName } from "../hooks";
+import { useAppName, useSiteConfig } from "../hooks";
+import { Callout, Heading } from "../components/headings";
 
 
 const Column = styled.div`
@@ -110,6 +111,7 @@ const SetupForm = ({ status }) => {
 
 export const SetupPage = () => {
   const app_name = useAppName();
+  const { docs_root } = useSiteConfig();
   const { data: status, isPending, error, refetch } = useQuery(setupQuery);
   let content;
   if (isPending) content = <Card><Spinner size={24} aria-label={`Checking whether ${app_name} is set up`}/></Card>;
@@ -125,12 +127,12 @@ export const SetupPage = () => {
     <Card><SetupForm status={status}/></Card>
     <p className={Classes.TEXT_MUTED} style={{ margin: 0, fontSize: 12 }}>
       Automated installs can skip this page: set <code>QABOARD_ADMIN_PASSWORD</code> on the backend.
-      {' '}<a href="https://samsung.github.io/qaboard/docs/backend-admin/user-management#the-first-admin" target="_blank" rel="noopener noreferrer">How it works</a>
+      {' '}<a href={`${docs_root}docs/backend-admin/user-management#the-first-admin`} target="_blank" rel="noopener noreferrer">How it works</a>
     </p>
   </>;
   return <PageShell account={false} tab_title={`Set up ${app_name}`}>
     <Column>
-      <h2 className={Classes.HEADING} style={{ margin: 0 }}>Set up {app_name}</h2>
+      <Heading look={2} level={1} style={{ margin: 0 }}>Set up {app_name}</Heading>
       {content}
     </Column>
   </PageShell>;

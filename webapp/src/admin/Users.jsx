@@ -1,13 +1,13 @@
 // Admin → Users: search, filters and pages. Filters are in the URL (?search=&status=&admin=true&offset=)
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, NonIdealState, Switch, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { history, Link } from "../router";
 import { UserAvatar } from "../components/avatars";
 import { Time, AdminTag, loginTypeLabel } from "../settings/format";
-import { Loading } from "../components/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { usersQuery, users_page_size, deletePendingUsers } from "./api";
 import { errorMessage } from "../api/http";

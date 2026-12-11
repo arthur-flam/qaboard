@@ -72,7 +72,8 @@ Click a run to open it. Above its log, its input path and full configuration: ho
 Open a run's logs to see what it used of its machine: *6.8 GiB peak memory · 1.0 core · GPU 0: 87% · 21 GiB / 40 GiB*.
 Hover it for the details, and click **Plot** to see them over time ([memory, CPU and GPUs](/docs/system-metrics)).
 
-Each run's line says how long it ran, and has buttons to copy the path of its output directory, open it in the
+Each run's line says how long it ran, and has buttons to copy the path of its output directory (its link, on a server
+whose storage you don't open from your computer, e.g. in the cloud), open it in the
 [file browser](/docs/user-guide/files), and a **⋯** menu: its input's **Trends**, its batch, input path and database
 (click to copy), who ran it, its compute time, date, storage, peak memory and GPUs, and the actions to redo, mark as failed or delete
 the run. Hover the run's name to see the same, without the actions, like on the
@@ -165,7 +166,8 @@ the latest first, wherever they ran (**Show N older** for more than four). Each 
 *from QA-Board* (with its status: **Queued**, **Running**, **Failed**, **Done**, **Stopped**), **Terminal**
 (`qa batch`) or **CI**, who started it and when, on which host or where it runs (e.g. an LSF job, a
 Kubernetes job, or the QA-Board server itself), and the batch files its batches come from. The buttons next to
-**Commands** copy the path of the batch's directory, or open it.
+**Commands** copy the path of the batch's directory (its link, on a server whose storage you don't open from your
+computer, e.g. in the cloud), or open it.
 
 <Shot
   id="logs/batch-commands"
@@ -175,7 +177,7 @@ Kubernetes job, or the QA-Board server itself), and the batch files its batches 
 Commands from a terminal or the CI show what was typed, to copy. Click a command to open it: the batches it ran, the
 aliases that reached them and the files they come from, and its log when QA-Board has it. Commands started from
 QA-Board also show where their batches are defined, linked to your git server at the commit or to
-**Available Tests**, the command QA-Board ran and its log, live while it runs; their folder buttons open the folder
+**Test lists**, the command QA-Board ran and its log, live while it runs; their folder buttons open the folder
 with the script QA-Board ran and its logs. On the right, where the logs of a command are:
 
 - **Logs in the CI job**: a link to the CI job that ran it.
@@ -206,7 +208,7 @@ batches, chosen by name, pattern or alias (aliases of aliases too), and the alia
 
 Click **Run again…** next to a command:
 
-- **Open in Run Tests / Tuning** fills in the [form](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning)
+- **Open in Run tests / tuning** fills in the [form](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning)
   for this commit: the batch, the same tuning parameters and platform, and a new name (*label-again*). A message
   above the batch says it runs the batches as they ran; **Use the batches as defined now** goes back to the current
   definitions. Change what you want, then start.
