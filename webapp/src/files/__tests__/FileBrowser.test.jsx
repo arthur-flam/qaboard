@@ -263,7 +263,7 @@ describe('FileBrowser', () => {
   it('explains missing folders to signed-in users', async () => {
     server.user = { is_authenticated: true, user_name: 'alice' }
     renderAt('/s/algo/missing/')
-    expect(await screen.findByText('Not found')).toBeInTheDocument()
+    expect(await screen.findByText('Could not find this folder')).toBeInTheDocument()
     expect(screen.queryByText("If it is a private project's, sign in to see it.")).not.toBeInTheDocument()
   })
 
