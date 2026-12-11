@@ -39,6 +39,7 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
 - `qa` always shares results (`config.default_share`: not with `--offline`, without a server, or without the storage
   here). `--share` is a hidden no-op.
 - Reference branch: `reference_branch()` in `config.py`, in sync with the backend and web app (root `CLAUDE.md`).
+- `qa agent run --export-to`: `export_agent.py` talks to the backend's `api/export_agents.py` (root `CLAUDE.md`).
 - **No shared storage needed**: without `storage` in qaboard.yaml (or `storage: upload`), `qa run` and `start_run()`
   save runs in the project's `output/` and send their files (`upload.py`) to the server's `QABOARD_UPLOAD_ROOT`.
 - When the project connected a bucket (`docs/design/bring-your-own-bucket.md`), the uploader asks the server where

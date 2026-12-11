@@ -30,7 +30,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import click
 
@@ -578,9 +578,9 @@ class Api:
   def __init__(self, settings: Settings):
     self.settings = settings
 
-  def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+  def _post(self, path: str, body: dict[str, Any], retries: Sequence[float] = ()) -> dict[str, Any]:
     from . import http_client
-    return http_client.request_json(self.settings.server, path, method='POST', json=body, token=self.settings.token, timeout=(10, 60))
+    return http_client.request_json(self.settings.server, path, method='POST', json=body, token=self.settings.token, timeout=(10, 60), retries=retries)
 
   def claim(self, busy: bool = False) -> dict[str, Any] | None:
     from . import __version__
@@ -594,8 +594,13 @@ class Api:
     return request if isinstance(request, dict) else None
 
   def report(self, request: dict[str, Any], status: str, **more: Any) -> dict[str, Any]:
-    kind = 'exports' if request.get('kind') == 'export' else 'requests'
-    return self._post(f"agents/{kind}/{request['id']}/report", {"claim_id": request['claim_id'], "status": status, **more})
+    return self._post(f"agents/{work_of(request).reports_to}/{request['id']}/report", {"claim_id": request['claim_id'], "status": status, **more})
+
+  def report_end(self, request: dict[str, Any], status: str, **more: Any) -> dict[str, Any]:
+    """A report that must arrive (e.g. an export is written): tried again like a run's end (http_client.FINAL_RETRY_DELAYS)"""
+    from .http_client import FINAL_RETRY_DELAYS
+    return self._post(f"agents/{work_of(request).reports_to}/{request['id']}/report", {"claim_id": request['claim_id'], "status": status, **more},
+                      retries=FINAL_RETRY_DELAYS)
 
 
 def stop_process(process: subprocess.Popen) -> None:
@@ -771,6 +776,37 @@ def clean_up(settings: Settings, now: float | None = None) -> int:
   return removed
 
 
+def describe_batch(request: dict[str, Any], settings: Settings) -> str:
+  return f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}"
+
+
+def handle_export(request: dict[str, Any], settings: Settings, api: Api) -> str:
+  from .export_agent import handle_export
+  return handle_export(request, settings, api, _shutdown.is_set)
+
+
+def describe_export(request: dict[str, Any], settings: Settings) -> str:
+  from .export_agent import describe
+  return describe(request, settings)
+
+
+@dataclass(frozen=True)
+class Work:
+  """A kind of request the agent claims: what does it, where it reports (agents/<reports_to>/<id>/report), how the output names it"""
+  run: Callable[[dict[str, Any], Settings, Api], str]
+  reports_to: str
+  describe: Callable[[dict[str, Any], Settings], str]
+
+
+# batches (their `kind` says what they do, e.g. 'redo'), and exports (backend/backend/export_agents.py)
+BATCH = Work(run=handle, reports_to='requests', describe=describe_batch)
+WORK = {'export': Work(run=handle_export, reports_to='exports', describe=describe_export)}
+
+
+def work_of(request: dict[str, Any]) -> Work:
+  return WORK.get(str(request.get('kind')), BATCH)
+
+
 def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout: float | None = None) -> int:
   """
   Asks for work and does it, `settings.jobs` requests at a time, until interrupted (or once: after one request, or
@@ -786,18 +822,13 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
   _shutdown.clear()
   cleaned = 0.0
 
-  def name(request: dict[str, Any]) -> str:
-    if request.get('kind') == 'export':
-      return f"{request.get('project')} export {request.get('name')!r} to {request.get('root')}/{request.get('folder')}"
-    return f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}"
-
   with ThreadPoolExecutor(max_workers=jobs, thread_name_prefix='qa-agent') as pool:
     try:
       while result is None:
         for future in [f for f in running if f.done()]:
           request = running.pop(future)
           status = future.result()
-          click.echo(f"{name(request)}: {status}")
+          click.echo(f"{work_of(request).describe(request, settings)}: {status}")
           if once:
             result = 0 if status == 'done' else 1
         if result is not None:
@@ -823,11 +854,7 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
             said_away = True
           request = None
         if request is not None:
-          if request.get('kind') == 'export':
-            from .export_agent import handle_export
-            running[pool.submit(handle_export, request, settings, api, _shutdown.is_set)] = request
-          else:
-            running[pool.submit(handle, request, settings, api)] = request
+          running[pool.submit(work_of(request).run, request, settings, api)] = request
           # more may wait: ask again at once, unless we are full
           if len(running) < jobs:
             continue
@@ -837,7 +864,7 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
             click.secho("QA-Board never answered: no batch was run.", fg='red', err=True)
             result = 1
           else:
-            click.echo("No batch to run.", err=True)
+            click.echo("No batch to run." if settings.repos else "Nothing to do.", err=True)
             result = 0
           break
         # (a request that ends is seen within a second)

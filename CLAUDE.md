@@ -90,6 +90,9 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   `qaboard/benchmarks.py` read metrics from.
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
+- **Exports agents write** (`qa agent run --export-to`): `qaboard/export_agent.py` (the agent: claim, plan, files,
+  report) and `backend/backend/api/export_agents.py`, `backend/backend/export_agents.py` (the server). Their shared
+  names (root names, file failure codes) are in `qaboard/conventions.py` (`EXPORT_ROOT_NAME`, `ExportFailure`).
 - **Local changes** (`data.local_changes`): written by `qaboard/local_changes.py`, capped to known fields by
   `backend/backend/local_changes.py`, shown by `webapp/src/components/LocalChanges/`.
 - **What `qa` and the SDK send with results** is built in one place: `qaboard/payloads.py`.

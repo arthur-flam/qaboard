@@ -5,6 +5,8 @@ was given, never outside, whatever the server says. The tests' "server" answers 
 import errno
 import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,7 +17,7 @@ from click.testing import CliRunner
 from qaboard import export_agent
 from qaboard.agent import Api, Settings, loop
 from qaboard.export_agent import handle_export, inside, ExportRefused, parse_export_roots
-from qaboard.http_client import ResultsError
+from qaboard.http_client import FINAL_RETRY_DELAYS, ResultsError
 
 
 class Response:
@@ -56,13 +58,44 @@ class FakeServer:
     raise AssertionError(path)
 
 
+class Slow(Response):
+  """A file that takes long to download: its chunks come until `until()` (at most 5s), then it ends, or fails with `error`"""
+  def __init__(self, until, error=None):
+    super().__init__()
+    self.until, self.error = until, error
+
+  def iter_content(self, size):
+    deadline = time.monotonic() + 5
+    while not self.until() and time.monotonic() < deadline:
+      yield b"x"
+      time.sleep(0.005)
+    if self.error is not None:
+      raise self.error
+
+
 class FakeApi:
-  def __init__(self, stop=False):
-    self.reports, self.stop = [], stop
+  """The agent's reports. `stop`: the server answers that the export was deleted. `down`: reports with these statuses fail"""
+  def __init__(self, stop=False, down=(), state=None):
+    self.reports, self.stop, self.down, self.state, self.ended = [], stop, down, state, []
+    self.lock = threading.Lock()
+
+  def report_end(self, request, status, **more):
+    with self.lock:
+      self.ended.append(status)
+    return self.report(request, status, **more)
 
   def report(self, request, status, **more):
-    self.reports.append({"id": request["id"], "status": status, **more})
-    return {"state": "deleted" if self.stop else "running", "stop": self.stop}
+    with self.lock:
+      self.reports.append({"id": request["id"], "status": status, **more})
+    if status in self.down:
+      raise ResultsError("QA-Board is restarting", status=503)
+    if self.stop:
+      return {"state": "deleted", "stop": True}
+    return {"state": self.state or ("done" if status == 'done' else "running"), "stop": False}
+
+  def statuses(self):
+    with self.lock:
+      return [r["status"] for r in self.reports]
 
 
 class ExportAgentTestCase(unittest.TestCase):
@@ -154,17 +187,65 @@ class ExportAgentTestCase(unittest.TestCase):
     self.assertEqual(sorted(p.name for p in folder.iterdir()), ['mine.txt'])
 
   def test_stops_when_the_export_is_deleted_or_the_agent_stops(self):
-    with mock.patch.object(export_agent, 'REPORT_EVERY', 0):
-      status, reports = self.export(FakeServer({"a.png": b"x", "b.png": b"y"}), api=FakeApi(stop=True))
+    # deleted on QA-Board while it downloads: cancelled, what was written is removed
+    api = FakeApi(stop=True)
+    with mock.patch.object(export_agent, 'REPORT_EVERY', 0.01):
+      status, reports = self.export(FakeServer({"a.png": b"x", "b.png": Slow(until=lambda: False)}), api=api)
     self.assertEqual(status, 'stopped')
-    self.assertEqual([r["status"] for r in reports], ['running'])
+    self.assertEqual(set(r["status"] for r in reports), {'running'})
     self.assertEqual(list(self.root.iterdir()), [self.root / 'alice'])
-    self.assertEqual(list(self.root.rglob('*.png')), [])
+    self.assertEqual(list(self.root.rglob('*.png*')), [])
     # Ctrl+C: said failed, the folder removed
     status, reports = self.export(FakeServer({"a.png": b"x"}), should_stop=lambda: True)
     self.assertEqual(status, 'stopped')
     self.assertEqual(reports[-1]["status"], 'failed')
     self.assertEqual(list(self.root.rglob('*.png')), [])
+    # deleted just as it ended: the same
+    status, reports = self.export(FakeServer({"a.png": b"x"}), api=FakeApi(state='deleted'))
+    self.assertEqual(status, 'stopped')
+    self.assertEqual(list(self.root.rglob('*.png')), [])
+
+  def test_says_how_far_it_is_while_a_big_file_downloads(self):
+    # the server fails exports whose agent says nothing for minutes: a long download must not look like silence
+    api = FakeApi()
+    with mock.patch.object(export_agent, 'REPORT_EVERY', 0.01):
+      status, reports = self.export(FakeServer({"big.png": Slow(until=lambda: api.statuses().count('running') >= 3)}), api=api)
+    self.assertEqual(status, 'done')
+    self.assertGreaterEqual(api.statuses().count('running'), 3)
+    self.assertEqual(api.statuses()[-1], 'done')
+    self.assertEqual((reports[-1]["done"], reports[-1]["failed"]), (1, 0))
+
+  def test_a_failed_download_leaves_nothing_behind(self):
+    import requests
+    server = FakeServer({"a.png": b"x", "cut.png": Slow(until=lambda: True, error=requests.ConnectionError("reset by peer"))})
+    status, reports = self.export(server)
+    self.assertEqual(status, 'done')
+    self.assertEqual([f["to"] for f in server.report_body["failed"]], ["cut.png"])
+    self.assertEqual(list(self.root.rglob('*.part')), [])
+    self.assertEqual(list(self.root.rglob('cut.png')), [])
+
+  def test_a_written_export_stays_when_the_server_doesnt_hear_it_ended(self):
+    api = FakeApi(down=('done',))
+    status, reports = self.export(FakeServer({"a.png": b"x"}), api=api)
+    self.assertEqual(status, 'done')
+    # tried again for a while (Api.report_end), and said once
+    self.assertEqual(api.ended, ['done'])
+    self.assertEqual(api.statuses(), ['done'])
+    self.assertEqual([p.name for p in self.root.rglob('a.png')], ['a.png'])
+    # a server that failed it meanwhile (e.g. for silence) doesn't remove it either
+    status, _ = self.export(FakeServer({"a.png": b"x"}), self.request(folder="alice/acme/app/other"), api=FakeApi(state='failed'))
+    self.assertEqual(status, 'failed')
+    self.assertTrue((self.root / 'alice' / 'acme' / 'app' / 'other' / 'a.png').exists())
+
+  def test_failures_are_said_in_words_people_understand(self):
+    def broken(writer, path, **kwargs):
+      raise RuntimeError("Traceback-ish detail\nsecond line")
+    status, reports = self.export(broken)
+    self.assertEqual(status, 'failed')
+    self.assertEqual(reports[-1]["message"], "The agent couldn't write the export: Traceback-ish detail. The full error is in its output.")
+    request = self.request(name=None)
+    self.assertEqual(export_agent.describe(request, self.settings), f"acme/app: export for alice → {self.root}/{request['folder']}")
+    self.assertEqual(export_agent.describe(self.request(), self.settings), f"acme/app: export 'night review' for alice → {self.root}/{request['folder']}")
 
   def test_gives_up_when_the_first_files_all_fail(self):
     files = {f"{i}.png": ResultsError("down", status=503) for i in range(export_agent.GIVE_UP_AFTER + 10)}
@@ -185,15 +266,21 @@ class ExportAgentTestCase(unittest.TestCase):
     with mock.patch.object(export_agent, 'handle_export', return_value='done') as handled, mock.patch('qaboard.agent.time.sleep'):
       self.assertEqual(loop(self.settings, api, once=True, timeout=0), 0)
     self.assertEqual(handled.call_args.args[0]["kind"], "export")
+    # an agent that only writes exports has no batch to run
+    with mock.patch('qaboard.agent.time.sleep'), mock.patch('qaboard.agent.click.echo') as said:
+      self.assertEqual(loop(self.settings, api, once=True, timeout=0), 0)
+    self.assertEqual(said.call_args.args[0], "Nothing to do.")
 
   def test_what_the_agent_tells_the_server(self):
     api = Api(self.settings)
     with mock.patch.object(api, '_post', return_value={"request": None}) as post:
       api.claim()
       api.report(self.request(), 'running', done=1)
-    claim, report = post.call_args_list
+      api.report_end(self.request(), 'done', done=1)
+    claim, report, end = post.call_args_list
     self.assertEqual((claim.args[1]["export_roots"], claim.args[1]["batches"]), (["results"], False))
     self.assertEqual(report.args, ("agents/exports/7/report", {"claim_id": "claim", "status": "running", "done": 1}))
+    self.assertEqual((end.args[0], end.kwargs["retries"]), ("agents/exports/7/report", FINAL_RETRY_DELAYS))
 
   def test_export_folders_are_checked_when_the_agent_starts(self):
     self.assertEqual(parse_export_roots([f"results={self.root}"]), {"results": self.root})
