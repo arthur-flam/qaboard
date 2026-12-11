@@ -127,6 +127,20 @@ older servers keep off so that upgrades change nothing. Whatever access defaults
   with you, and others by their exact user name or email. A team whose members should find each other by name
   chooses `everyone`.
 
+The setup page also asks **who uses this server** (`QABOARD_SETUP_PROFILE` answers it for automated installs, and
+chooses the answer the page shows first):
+
+- **One organization** (`one-organization`, the default): nothing more.
+- **Several organizations, or anyone on the internet** (`several-organizations`): nothing is shared unless someone
+  grants it.
+  - `storage.shared_folders: false`: runs send their files ([no shared storage](/docs/backend-admin/uploads#no-shared-storage)).
+  - `inputs.shared_by: namespace`: each namespace's inputs are its own, and results need a token
+    ([who shares inputs](/docs/backend-admin/project-access#who-shares-inputs)). It can't change once the server has inputs.
+  - `projects.default_visibility: private`: only the people owners give a role see a project.
+
+A value of `QABOARD_SETUP_PROFILE` that isn't one of these stops `QABOARD_ADMIN_PASSWORD` from creating the admin,
+and says why in the logs. The answer is saved once: changing your mind later is changing these settings.
+
 Change them in **Admin → Settings**, except `storage.data_roots_required`. **Admin → Security** compares a server's
 settings with what we recommend for one open to sign-up or the internet ([security review](/docs/backend-admin/security)).
 

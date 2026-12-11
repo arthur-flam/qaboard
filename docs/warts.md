@@ -88,11 +88,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   `artifacts_commit` in api/outputs.py, only checked by `check_storage_path` and `uploads.overlaps_uploads`), and a
   project's *qaboard.yaml* which folders are its own. Its sender then reads that folder through the run's endpoints
   (manifest, thumbnails, exports), and deleting the run deletes its files, whoever's they are. The admin docs say to
-  turn it off when users don't trust each other (uploads.mdx "Keep it safe"). New servers keep it on too: the
-  documented install shares a storage with its runners, and `qa init`'s qaboard.yaml sets `storage: /mnt/qaboard`,
-  which a server without shared folders refuses (`no_shared_storage`, `qa` doesn't fall back to uploads). Next: check
-  those folders against the project's own storage settings, or save it off on new servers (first_admin.py
-  `NEW_SERVER_SETTINGS`) with a `qa init` that uploads and setup docs that turn it on for shared storages. [M, behaviour]
+  turn it off when users don't trust each other (uploads.mdx "Keep it safe"), and new servers set up for several
+  organizations save it off (first_admin.py `PROFILES`). Servers of one organization keep it on: the documented install
+  shares a storage with its runners, and `qa init`'s qaboard.yaml sets `storage: /mnt/qaboard`, which a server
+  without shared folders refuses (`qa` then says to set `storage: upload`; it doesn't fall back to uploads). Next:
+  check those folders against the project's own storage settings. [M, behaviour]
 - **Servers set up before December 2026 let any signed-in user list their users** (`users.directory: everyone`,
   `GET /api/v1/directory?q=`: names, pictures, matched on emails too) and **tell outsiders which projects exist**
   (`projects.hide_from_outsiders` off: 403 vs 404, refusals list owners). New servers save both (first_admin.py
@@ -127,9 +127,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     Only admins see them, and they see counts anyway. [S, API]
   - **Totals where no project is private**: storage and activity totals cover the projects a user can see, which is
     every project of a server without private ones: any signed-in user then reads the server's size and growth.
-    `projects.hide_from_outsiders` doesn't change it: only private projects do. New servers' setup saves
-    `projects.default_visibility: internal` (or keeps `public`); servers shared by several organizations should
-    choose `private` (Admin → Security says so). [S, behaviour]
+    `projects.hide_from_outsiders` doesn't change it: only private projects do. New servers set up for several
+    organizations save `projects.default_visibility: private` (first_admin.py `PROFILES`); those of one organization
+    `internal` (or keep `public`), and older servers shared by several organizations should choose `private`
+    (Admin → Security says so). [S, behaviour]
   - **Files under `/s/`** are checked by nginx's `auth_request` per project folder: the answer for a folder of a
     private project and of no project may differ (401/403 vs 404), and run folders name the project and commit. [S]
   - **Response times** differ between existing projects (access checks, queries) and missing ones. [S, no change]
@@ -357,7 +358,8 @@ Design: `docs/design/inputs-and-collections.md`.
   server unless `inputs.shared_by: namespace`, `backend/input_scopes.py`): `POST /inputs` (`qa inputs add`,
   `qaboard.inputs.add(metadata=)`) merges what it's sent, so a developer of one project can change the metadata other
   projects see for an input they share, until their next run sends its own (runs replace it, `api/outputs.py`). It is
-  audited (`input.add`, `with_metadata`). New servers share them by server too: `namespace` can't be undone once a
+  audited (`input.add`, `with_metadata`). New servers set up for several organizations save `namespace`
+  (first_admin.py `PROFILES`); those of one organization share them by server: `namespace` can't be undone once a
   server has inputs, and makes results need a token even where admins chose `ingest.auth: warn`. Per-project
   metadata, or only adding keys, when metadata becomes filters. [M, behaviour]
 - Inputs' metadata has two filter forms, both SQL in one query (`input_catalog.InputFilters`): `only`/`exclude`,

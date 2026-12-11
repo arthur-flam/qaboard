@@ -22,7 +22,9 @@ The defaults keep how QA-Board worked before roles:
 - New projects get an owner: whoever created them, signed in. Whoever claims a new namespace owns it.
 
 New servers ask on their setup page: **Recommended access defaults** saves `projects.create: namespace-members`,
-`projects.default_visibility: internal` and `projects.signed_in_role: viewer`.
+`projects.default_visibility: internal` and `projects.signed_in_role: viewer`. Servers set up for **several
+organizations, or anyone on the internet** make projects `private` by default, and share inputs by namespace
+([new servers](/docs/backend-admin/settings#new-servers)).
 
 ## Give projects owners, then tighten
 1. **Make owners.** Open a project's **Access** tab, add its owners (you're an owner of every project as an admin).
@@ -267,7 +269,8 @@ Inputs are shared by** to `namespace` (`inputs.shared_by`, `QABOARD_INPUTS_SHARE
   the project at its root and its sub-projects;
 - results always need a token, whatever `ingest.auth` says: without one, anyone could send results as any project.
 
-Choose it when you set up the server: it can't change once the server has inputs. Nothing changes in the web app
+Choose it when you set up the server: it can't change once the server has inputs. The setup page's answer
+**several organizations, or anyone on the internet** chooses it ([new servers](/docs/backend-admin/settings#new-servers)). Nothing changes in the web app
 or in `qa`.
 
 ## The YAML file
