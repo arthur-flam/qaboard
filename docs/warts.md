@@ -27,15 +27,14 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   project; the image server's URLs (`/iiif/`) of a private project's images are refused (403, nginx's
   `/__qaboard/iiif-auth`) while missing images get the image server's 404 (files under `/s/` answer like missing
   ones since December 2026: `X-QABoard-Hidden`, `@qaboard_files_refused`). [S]
-- **Viewers write caches and records**: `POST /output/<id>/manifest` (lists the run's files again, saved as its
-  manifest, also with a token that only reads) and `POST /inputs/check-files` (marks inputs whose file is missing,
-  like thumbnails do) need `project.read` only. They save what is on the disk, not users' data, but a viewer can make
-  the server list folders and hide inputs of the project and the namespaces that share them. [S]
-- **Any signed-in user starts SSH session tasks**: `POST /api/v1/task/celery/<id>` (`api/tasks.py`, for WebCDE) needs a
-  login, not a project role, and `actions.ssh_sessions` is on by default. Admins who don't use WebCDE turn the action
-  off (Admin → Settings → Server actions); next, require a role or an admin. [S, behaviour]
-- **Existence of exports and storage jobs by id**: `POST /storage/exports/delete` answers differently for exports that
-  exist (not yours) and those that don't, and ids are sequential. [S]
+- **Thumbnails record what they find for anyone who reads the project**: `GET /inputs/<id>/thumbnail`
+  (`remember_file_state` in `api/inputs.py`) marks an input missing, or its folder unreachable, which hides it here
+  and in the projects that share it. It is what is on the disk, one input per request, but a viewer of a public
+  project can make the server look at its inputs' folders. ("Check files", the same for every input at once, needs
+  the developer role since December 2026.) [S]
+- **SSH session tasks on servers set up before December 2026**: `POST /api/v1/task/celery/<id>` (`api/tasks.py`, for
+  WebCDE) starts a task that holds a Celery worker for any signed-in user: the task has no project to check a role
+  against. New servers save `actions.ssh_sessions` off; older ones keep it on until admins turn it off. [S]
 - **Anonymous results**: where `ingest.auth` is `off` or `warn` (the default is `token` since November 2026), anyone can send results to any project, and through
   the `qaboard_config` they send, add hosts to the integrations' allow-list or Jenkins jobs that anonymous `qa` may start.
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
@@ -63,8 +62,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   account can read there. Admin → Settings warns. Newer servers require the roots (`storage.data_roots_required`, saved
   at setup). Files in a data folder follow `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's
   visibility. [S, behaviour]
-- The GitLab "play job" endpoint doesn't check that the job is listed in qaboard.yaml (GitHub workflows do): left out so
-  that integrations defined only on branches keep working. [S, behaviour]
+- The GitLab "play job" endpoint plays the jobs listed in the qaboard.yaml of the project, of the commit, or of its
+  batches (`gitlab_job_declared`, like the web app shows them): batches' configurations come with results, so where
+  `ingest.auth` lets anonymous results in, anyone can add a job name that a developer then plays by clicking it. The
+  webhook proxy trusts the same configurations. [S, behaviour]
 - `deployments/sirc/metabase.yml` has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on 5434 of docker-prod-srv-1. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]
@@ -82,10 +83,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   rolling deploy or after a rollback. It doesn't shadow the built-in (other argument type), but on PostgreSQL < 15
   every role can create functions in `public`: databases shared with other roles (e.g. a BI tool's) should
   `REVOKE CREATE ON SCHEMA public FROM PUBLIC`. Drop the shim in a later migration once no older version runs. [S]
-- **Connected apps (OAuth, `backend/oauth.py`)**: the `resource` apps ask for is recorded, not enforced: an app's
-  token works on the whole API (with the `read` scope), not only on the MCP server. Two refreshes with the same
-  refresh token at once (an app without a lock) revoke the grant: RFC 9700 asks for it, a short grace period would be
-  kinder. No dynamic client registration (RFC 7591) yet: MCP clients that require it can't connect. [M, API]
+- **Connected apps (OAuth, `backend/oauth.py`)**: no dynamic client registration (RFC 7591) yet: MCP clients that
+  require it can't connect. The audience of a token is decided by its resource's path (`/mcp` or not), not its host:
+  an app that asks for another server's URL gets a token for our API, which it could ask for anyway (no other server
+  trusts QA-Board's tokens). The MCP server accepts the apps' tokens for the API too (they read more than it does).
+  Two refreshes with the same refresh token at once (an app without a lock) revoke the grant, as RFC 9700 asks: a
+  grace period would be kinder; left out on purpose, as it weakens reuse detection. [M, API]
 
 - **Servers with `storage.shared_folders` on (the default) trust whoever sends results with the storage**: a run
   says which folder of the storage roots is its own, a commit where its artifacts are (`output_directory`,
@@ -145,15 +148,16 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   made developers the agents set up as viewers, from their own grants only. One that was a viewer through a group, the
   project's visibility, or a token pattern like `acme/cam*` gets no batches and leaves the project's agents: the agent
   isn't told why, and people see "no agent". [S, behaviour]
-- **Personal namespaces are named after user names**, which public sign-in providers (GitHub, Google...) let people
-  choose: the first to sign in as `acme` owns the namespace `acme` if no admin created it first. Servers with
-  `namespaces.create: admins` should create their organizations' namespaces before opening sign-in. [S, behaviour]
-- **Sign-ups over `auth.signups_per_day` still create accounts** (`backend/sign_in/signup_limits.py`): they wait for
-  an admin, each with an access request that notifies the admins. A flood from many addresses (which
-  `auth.signups_per_address_per_day` and the captcha don't stop) fills Admin → Users and the admins' inboxes. Next: a
-  hard cap past the limit (e.g. twice it), one digest of held sign-ups instead of a notification each, and a way to
-  delete pending accounts in bulk. The limit by address applies to local sign-up only, not to first sign-ins with
-  GitHub or Google. [S, behaviour]
+- **Personal namespaces are named after user names**, first come, first served (like GitHub): reserved names
+  (`projects.RESERVED_NAMES`, `namespaces.reserved`) and names that differ only in case from an existing namespace
+  are admins' only, but any other name goes to the first to sign in with it. User names aren't de-duplicated across
+  sign-in methods: whoever takes `acme` first (local sign-up, GitHub) stops another provider's `acme` from signing in
+  (`account_exists`) until an admin links or renames. A scheme apart for personal namespaces (e.g. `~alice`) would end
+  the collisions, at the cost of existing ids and links. [S, behaviour]
+- **Sign-up floods**, past `auth.signups_per_day` (`backend/sign_in/signup_limits.py`): the cap (twice the limit) counts
+  in Redis, per process without it; the admins' "digest" is the day's first held request, not a list sent later; and
+  accounts that wait because of the access policy (`approval`, `domains`) are neither capped nor quiet: one
+  notification each. [S, behaviour]
 
 ## Backend
 - Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:
