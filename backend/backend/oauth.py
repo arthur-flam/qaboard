@@ -13,8 +13,7 @@ website/docs/backend-admin/mcp-clients.mdx.
   URL read the whole API. Each refresh mints a new one: the previous one works until it expires, so that an app's
   call isn't cut when it refreshes for another. Expired ones are deleted at the next refresh, or by clean_up: a grant
   has one or two.
-- Refresh tokens rotate. One that comes twice was stolen, like a code that comes twice: the grant is revoked. Unless
-  it comes again within seconds (REFRESH_REUSE_GRACE): an app that refreshed twice at once gets tokens both times.
+- Refresh tokens rotate. One that comes twice was stolen, like a code that comes twice: the grant is revoked.
 - One grant per user and app: allowing the app again replaces the earlier grant (replace_earlier_grants).
 - Revoking the grant (Settings → Connected apps), one of its tokens (Admin → Tokens) or the app's registration (Admin →
   Connected apps) stops all its access tokens and its refresh tokens.
@@ -22,7 +21,6 @@ website/docs/backend-admin/mcp-clients.mdx.
 """
 import re
 import hmac
-import logging
 import base64
 import hashlib
 import secrets
@@ -33,7 +31,6 @@ from urllib.parse import urlsplit, urlencode, unquote_plus
 
 from . import tokens as tokens_lib
 
-logger = logging.getLogger(__name__)
 
 CLIENT_ID_PREFIX = 'qab_app_'
 CLIENT_SECRET_PREFIX = 'qab_sec_'
@@ -45,9 +42,6 @@ CODE_LIFETIME = datetime.timedelta(minutes=2)
 # Used codes are kept that long after they expire: one that comes back still revokes what it gave (exchange_code)
 EXPIRED_CODES_KEPT = datetime.timedelta(days=1)
 ACCESS_TOKEN_LIFETIME = datetime.timedelta(hours=1)
-# A refresh token used again that soon after its first use gets new tokens instead of revoking the grant: apps without a
-# lock refresh twice at once. Short, so that a stolen one is still detected
-REFRESH_REUSE_GRACE = datetime.timedelta(seconds=10)
 # The path of QA-Board's MCP server, under its URL (qaboard/mcp_http.py MCP_PATH): the resource MCP clients ask for
 MCP_PATH = '/mcp'
 # Revoked grants are deleted that long after, with their access tokens: until then Admin → Tokens shows those
@@ -439,10 +433,8 @@ def refresh(client, form) -> dict:
   if row is None or row.grant.oauth_client_id != client.id:
     raise OAuthError('invalid_grant', "This refresh token is unknown.")
   grant = row.grant
-  now = utcnow()
-  # RFC 9700 §4.14.2: refresh tokens are used once. Someone else has it: the grant is revoked. Except right after its
-  # first use: the app refreshed twice at once (the lock above made this one wait for the other), it gets tokens again
-  if row.used_at is not None and now - row.used_at > REFRESH_REUSE_GRACE:
+  if row.used_at is not None:
+    # RFC 9700 §4.14.2: refresh tokens are used once. Someone else has it: the grant is revoked
     revoke_grant(grant, reason='refresh_token_reused')
     db_session.commit()
     raise OAuthError('invalid_grant', "This refresh token was already used: the user must allow the app again.")
@@ -453,10 +445,8 @@ def refresh(client, form) -> dict:
   if not set(parse_scope(form.get('scope') or ' '.join(grant.scopes))) <= set(grant.scopes):
     raise OAuthError('invalid_scope', f"This grant only has the scopes: {' '.join(grant.scopes)}.")
   check_resource(form, grant.resource)
-  if row.used_at is None:
-    row.used_at = now
-  else:
-    logger.info("A refresh token of grant %s was used again %.1f s after its first use: new tokens", grant.id, (now - row.used_at).total_seconds())
+  now = utcnow()
+  row.used_at = now
   # used refresh tokens are kept to recognize them, as long as the grant would have stayed valid without them
   idle_since = now - idle_expiry()
   OAuthRefreshToken.query.filter(OAuthRefreshToken.grant_id == grant.id, OAuthRefreshToken.used_at < idle_since).delete(synchronize_session=False)

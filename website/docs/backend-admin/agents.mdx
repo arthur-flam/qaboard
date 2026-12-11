@@ -5,7 +5,7 @@ sidebar_label: Agents
 description: Let people ask QA-Board for batches when the server doesn't reach your compute - a qa agent on your machine asks for the work and runs it.
 ---
 
-People ask QA-Board to run batches on a commit: the web app's **Run Tests / Tuning**, and `qa batch --commit`.
+People ask QA-Board to run batches on a commit: the web app's **Run tests / tuning**, and `qa batch --commit`.
 Something must run them. When the server sits next to your compute, it starts them itself
 ([runners](/docs/backend-admin/runners)). When it doesn't (your machines are behind a firewall, or the server is
 shared by teams that each have their own), start an **agent**:
@@ -22,7 +22,7 @@ machine, and holds no credentials to it. It works like the self-hosted runners o
 A first version. Agents run
 batches with or without tuning values, and [automated tunings](/docs/auto-optimization), several at a time (`--jobs`, 4 by default).
 
-- People start batches from the web app's **Run Tests / Tuning** form, or with
+- People start batches from the web app's **Run tests / tuning** form, or with
   `qa batch --commit <commit> --label <name> <batches>`. In the form they type the batches' names: the server doesn't
   have the commit's batch files, so it lists neither the batches nor their tests.
 - **Stop** on the batch's page reaches the agent within seconds: it interrupts `qa batch` like Ctrl+C would. The
@@ -93,8 +93,13 @@ qa agent run --repos 'github.com/acme/*'
 The project's **Access** page lists its agents under **Agents**: whether each is running, which repositories and
 branches it runs, and the latest batches asked of them.
 
+Until an agent runs, people see why before they click: on a server that starts no batches itself, **Start** in
+**Run tests / tuning** and the **Redo** items are grayed out, with the command that starts an agent for the project
+and links to this page. Once an agent asks for work, they work within a minute. When the commit's branch isn't one
+the agents run, the form says so too.
+
 Anyone who may start batches in the project can now run one on a pushed commit: from the commit's
-**Run Tests / Tuning** page, which says that an agent runs it, or from their own terminal:
+**Run tests / tuning** page, which says that an agent runs it, or from their own terminal:
 
 ```bash
 qa --label night-tuning batch --commit 3f2a9c1 --tuning-search '{"threshold": [1, 2, 4]}' images
@@ -188,7 +193,7 @@ QA-Board checks with GitHub that the workflow is there before saving. The token 
 again, and is only sent to GitHub's API. The branch (default: the repository's default branch) is the one whose
 workflow file is used.
 
-Then **Run Tests / Tuning** and `qa batch --commit` say that a CI job runs the batch, and start it:
+Then **Run tests / tuning** and `qa batch --commit` say that a CI job runs the batch, and start it:
 
 - An agent that is online takes the batches first: the workflow is only started when none is.
 - QA-Board sends the workflow no input. The job asks for the batch with its agent's token, like any agent, and the
@@ -238,7 +243,7 @@ them. An agent then runs the batches that ask for it, which is how a team sends 
 from the usual pages: an agent runs there, next to that site's scheduler and data, and submits runs to it with the
 runner of the commit's *qaboard.yaml*.
 
-- In **Run Tests / Tuning**, a **Run on** field appears for projects that have agents: *QA-Board's runner*, any
+- In **Run tests / tuning**, a **Run on** field appears for projects that have agents: *QA-Board's runner*, any
   agent, or one by name. Agents are named after their token (`korea`, `india`).
 - From a terminal: `qa --label night batch --commit 3f2a9c1 --run-on agent:korea images` (`--run-on agent` for any).
 - A batch sent to an agent by name waits for that agent only.
@@ -279,7 +284,8 @@ qa agent run --repos 'github.com/acme/*' --run-as-command 'sudo -n -E -u {user}'
 - **A repository the agent can clone.** It finds it in the project's *qaboard.yaml* (`project.url`). Without one,
   start the agent with `--clone-url 'git@github.com:{path}.git'`.
 - **Batches defined in the commit's batch files** (`inputs.batches`). The agent reads them in its own copy of the
-  commit: batches kept in QA-Board, or sent with `qa batch --commit --batches-file`, aren't used.
+  commit, then those kept in QA-Board or sent with `qa batch --commit --batches-file`, unless it runs with
+  `--commit-batches-only`.
 - **Or a build step**, for projects that would rather build on the agent's machine than save artifacts: the agent
   runs `agent.setup` once per commit, before its first batch (after the artifacts, if any).
 
@@ -358,10 +364,44 @@ to who started it.
   repositories and branches) and its latest requests.
 </details>
 
+## Write exports on your machines {/* #exports */}
+Where the server's storage isn't where people work (e.g. a server in the cloud), an agent can also write the
+[exports](/docs/user-guide/sharing#export-agent) people make in the web app, in a folder of its machine that they open:
+
+```bash
+qa agent run --repos 'github.com/acme/*' --export-to results=/data/qaboard-exports
+# or only exports: an agent without --repos runs no batches
+qa agent run --export-to results=/data/qaboard-exports
+```
+
+:::note[Turn them on first]
+Exports to team machines aren't offered by default: add `agent` to `storage.export_destinations` (*Export
+destinations* in **Admin → Settings → Storage**, e.g. `zip,agent`, see [where people
+export](/docs/backend-admin/storage#export-destinations)). Until then, the agent says so when it starts, and the
+export dialog doesn't show it.
+:::
+
+`--export-to NAME=FOLDER` (repeatable) names a folder that exists. People see **A team machine** under **Where** in
+the export dialog, and pick *&lt;NAME&gt; on &lt;agent&gt;*, for the projects the agent's token covers (*not running*
+when it stops). The project's **Access** page lists it with what it does, e.g. *Exports into results*. Each export goes
+into a new folder, `FOLDER/<user>/<project>/<date>-<name>-<id>`, never elsewhere: names the server sends are checked to stay
+in it. The agent fetches each file from QA-Board with a token it gets with the export: of who asked, it only reads
+that export's files, and ends with it. Files kept in a project's bucket come straight from the bucket. What fails is
+listed in `0.export-errors.txt`, like for other exports. Files are written as the agent's account: give it a folder
+people can read, e.g. with the group's permissions. Exports run next to batches, within `--jobs`: an agent busy with
+batches takes exports when one ends. Exports nobody can take fail after 15 minutes: the agent isn't running, or was
+restarted without that `--export-to` folder. The agent tells QA-Board how far it is every 10 seconds, also while one big
+file downloads; an export deleted while it's written is cancelled, and the agent removes its folder.
+
+Each export an agent takes is in the [audit log](/docs/backend-admin/audit-log) (*An agent took an export to write*).
+QA-Board doesn't count these exports in its storage, and deleting one doesn't delete its files: clean the folder up
+yourself, e.g. with `find /data/qaboard-exports -mtime +30 -delete`.
+
 ## Options
 | | |
 |---|---|
-| `--repos PATTERN` | Repositories it runs code of: `github.com/acme/*`. Required, repeatable. |
+| `--repos PATTERN` | Repositories it runs code of: `github.com/acme/*`. Repeatable. Needed to run batches. |
+| `--export-to NAME=FOLDER` | Also write the exports people send to this machine, in a new folder inside FOLDER. Repeatable. See [above](#exports). |
 | `--refs PATTERN` | Branches whose commits it runs: `main`, `release/*`. Repeatable. Default: the default branch. |
 | `--all-branches` | Any branch. See [above](#security). |
 | `--clone-url TEMPLATE` | How to clone a project's repository when *qaboard.yaml* has no `project.url`: `git@github.com:{path}.git`. Still checked against `--repos`. |

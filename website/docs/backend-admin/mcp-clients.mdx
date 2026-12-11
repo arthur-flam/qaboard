@@ -70,8 +70,7 @@ QA-Board doesn't support dynamic client registration yet: clients that require i
   `https://<your-qaboard>` instead; elsewhere, its tokens are refused with `mcp_token`.
 - **Short-lived tokens**: an access token lasts an hour, then the app refreshes it. The previous access token works
   until it expires, so that a long call isn't cut. Refresh tokens are used once: one that comes back a second time,
-  like a code used twice, revokes what the user allowed. Except within 10 seconds: an app that refreshed twice at
-  once gets tokens both times.
+  like a code used twice, revokes what the user allowed.
 - **Unused apps expire**: after `oauth.refresh_idle_expiry_days` (90 days by default, **Admin → Settings → API tokens
   and results**) without a refresh, users allow the app again.
 - **Users see and revoke them** in **Settings → Connected apps**, one row per app: allowing an app again replaces

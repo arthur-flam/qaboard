@@ -21,6 +21,7 @@ import { shared_rules } from "./matching/rules";
 import { default_project, reference_branch_of } from "./defaults";
 import { milestonesQuery, milestones_of, milestone_name, no_milestones } from "./milestones/api";
 import { side_color } from "./sideColors";
+import { sharesPaths, exportDestinations } from "./utils/paths";
 import { with_undeclared_metrics } from "./utils";
 import { listMetricKeys } from "./metricGroups";
 import { automatic_default_view, batch_facts, default_views_of } from "./defaultViews";
@@ -43,6 +44,15 @@ export const useSiteConfig = () => {
   const { data } = useQuery(siteConfigQuery);
   return useMemo(() => ({ ...default_site_config, ...data }), [data]);
 };
+
+// Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths): without it,
+// offer links, never server paths to copy or folders to export to. Read through the config, so components render again
+// when it arrives
+export const useSharedPaths = () => sharesPaths(useSiteConfig());
+
+// Where people can export runs' files: ["folder"] where they open the server's folders, else ["zip"], or what its admins
+// chose among folder, zip, bucket, agent (/api/v1/config's exports.destinations)
+export const useExportDestinations = () => exportDestinations(useSiteConfig());
 
 // What users see this server called: QA-Board, or e.g. a managed service's name (web.app_name)
 export const useAppName = () => useSiteConfig().app_name || 'QA-Board';
@@ -263,14 +273,16 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   // Thanks to TanStack Query's structural sharing, refetches that bring nothing new keep the same arrays
   const derived = useMemo(() => {
     const all = data ?? [];
-    // Hide commits without results, except recent ones: their CI may still be running
-    const commits = all.some(has_batches) ? all.filter(c => c.is_recent || has_batches(c)) : all;
+    // Lists show what the server sends: commits that have or had results, e.g. those whose batches were all
+    // deleted, to run tests on them again. Trends asks for the CI's batch only and draws results: it hides commits
+    // without them, except recent ones (their CI may still be running).
+    const commits = dashboard && all.some(has_batches) ? all.filter(c => c.is_recent || has_batches(c)) : all;
     // lists of my commits, or without the CI's, may not have the default branch's latest commit: we ask for it.
     // Branch and committer pages keep their latest listed commit.
     const filtered = scope === 'mine' || (hide_ci && !branch && !committer);
     const latest_commit = filtered ? undefined : branch ? all[0] : all.find(c => c.branch === default_branch);
     return { commits, ids: all.map(c => c.id), latest_commit };
-  }, [data, branch, committer, default_branch, scope, hide_ci]);
+  }, [data, dashboard, branch, committer, default_branch, scope, hide_ci]);
 
   // The project's latest commit on its default branch may not be in the pages we loaded:
   // other branches can have many more recent commits. We then ask for it.

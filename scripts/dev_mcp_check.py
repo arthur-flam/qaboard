@@ -6,7 +6,7 @@
 """
 Checks QA-Board's remote MCP server end to end, the way Open WebUI connects to it: discovery from /mcp alone, a
 client an admin registers, a user's consent, the authorization code with PKCE, MCP tool calls with the user's token,
-refresh (twice at once too), revocation, and a replayed code. Against the development server:
+refresh, revocation, and a replayed code. Against the development server:
 
   uv run scripts/dev.py up --mcp && uv run scripts/dev.py seed
   uv run scripts/dev_mcp_check.py
@@ -21,7 +21,6 @@ import json
 import re
 import secrets
 import sys
-import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -140,11 +139,8 @@ def main():
     me = requests.get(f"{web}/api/v1/user/me/", headers={'Authorization': f"Bearer {tokens['access_token']}"}).json()
     check(me.get('user_name') == args.user, "the previous access token works until it expires (calls in progress)")
 
-    again = token_endpoint({'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']})
-    check(again.status_code == 200, "the old refresh token, again at once: tokens (an app that refreshed twice at once)")
-    time.sleep(11)
     check(token_endpoint({'grant_type': 'refresh_token', 'refresh_token': tokens['refresh_token']}).status_code == 400,
-          "the old refresh token, seconds later: refused")
+          "the old refresh token is refused")
     me = requests.get(f"{web}/api/v1/user/me/", headers={'Authorization': f"Bearer {refreshed['access_token']}"}).json()
     check(not me.get('is_authenticated'), "and its reuse revoked what the grant gave")
 

@@ -275,44 +275,14 @@ def test_codes_expire(app_client, logged_in, make_client):
   assert exchange(make_client(), app_client, query(back)["code"], verifier).get_json()["error"] == "invalid_grant"
 
 
-def used_seconds_ago(seconds: int):
-  from backend.database import db_session
-  from backend.models import OAuthRefreshToken
-  OAuthRefreshToken.query.filter(OAuthRefreshToken.used_at.isnot(None)).update({"used_at": clock.utcnow() - datetime.timedelta(seconds=seconds)})
-  db_session.commit()
-
-
 def test_a_refresh_token_used_twice_revokes_the_grant(app_client, logged_in, make_client):
   app = make_client()
   tokens = tokens_of(app, app_client, logged_in('alice'))
   refreshed = refresh(app, app_client, tokens["refresh_token"]).get_json()
-  # past the few seconds an app that refreshes twice at once gets
-  used_seconds_ago(11)
   assert refresh(app, app_client, tokens["refresh_token"]).get_json()["error"] == "invalid_grant"
   # who stole it, or the app, lost everything
   assert app.get('/api/v1/user/me/', headers=bearer(refreshed["access_token"])).status_code == 401
   assert refresh(app, app_client, refreshed["refresh_token"]).get_json()["error"] == "invalid_grant"
-
-
-def test_refreshing_twice_at_once(app_client, logged_in, make_client):
-  """Apps without a lock refresh twice with the same refresh token: right after its first use, it gets tokens again"""
-  from backend.models import OAuthGrant
-  app = make_client()
-  tokens = tokens_of(app, app_client, logged_in('alice'))
-  first = refresh(app, app_client, tokens["refresh_token"]).get_json()
-  second = refresh(app, app_client, tokens["refresh_token"])
-  assert second.status_code == 200, second.get_json()
-  second = second.get_json()
-  assert second["refresh_token"] not in (first["refresh_token"], tokens["refresh_token"])
-  # whichever the app kept works
-  for kept in (first, second):
-    assert app.get('/api/v1/user/me/', headers=bearer(kept["access_token"])).status_code == 200
-  assert refresh(app, app_client, second["refresh_token"]).status_code == 200
-  assert [g.revoked_at for g in OAuthGrant.query.all()] == [None]
-  # the grace doesn't start again with each use: later, the first refresh token is a stolen one
-  used_seconds_ago(11)
-  assert refresh(app, app_client, tokens["refresh_token"]).get_json()["error"] == "invalid_grant"
-  assert refresh(app, app_client, first["refresh_token"]).get_json()["error"] == "invalid_grant"
 
 
 @pytest.mark.parametrize("resource", [None, "http://localhost/mcp"])

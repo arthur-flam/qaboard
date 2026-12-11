@@ -6,7 +6,8 @@ const commit = {
   id: 'abc123', hexsha: 'abc123', project_id: project, branch: 'master',
   committer_name: 'Alice', message: 'Hello world',
   authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
-  latest_output_datetime: '2026-09-01T10:00:00Z',
+  // no runs yet (with runs, then without batches, it's a commit whose batches were deleted)
+  latest_output_datetime: null,
   batches: {}, data: {}, parents: [],
 };
 
@@ -28,6 +29,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   testInfo.errors_seen = [];
   page.on('console', msg => msg.type() === 'error' && testInfo.errors_seen.push(msg.text()));
   page.on('pageerror', error => testInfo.errors_seen.push(error.message));
+  // The icons the code names come with it (webapp/blueprintIcons.js): an icon that needs the loader shows late
+  page.on('request', request => /blueprint-icons-loader/.test(request.url()) && testInfo.errors_seen.push(`an icon loaded after the page showed: ${request.url()}`));
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => pathname.startsWith(k));
@@ -59,10 +62,10 @@ for (const { name, path, text } of pages) {
   });
 }
 
-// A page that crashes, here on a commit whose batches aren't an object, shows an error page instead of a blank app,
+// A page that crashes, here on a commit whose batch's label isn't a string, shows an error page instead of a blank app,
 // and the app works again on the next page
 test('crashes are caught, and users get back', async ({ page }, testInfo) => {
-  await page.route(url => /^\/api\/v1\/commit\/?$/.test(url.pathname), route => route.fulfill({ json: { ...commit, batches: 'not an object' } }));
+  await page.route(url => /^\/api\/v1\/commit\/?$/.test(url.pathname), route => route.fulfill({ json: { ...commit, batches: { default: { id: 1, label: 42, outputs: {}, data: {} } } } }));
   await page.goto(`/${project}/commit/abc123?token=secret`);
   await expect(page.getByRole('heading', { name: 'This page crashed' })).toBeVisible();
   // without Sentry, users report it themselves, without the URL's secrets
@@ -74,7 +77,7 @@ test('crashes are caught, and users get back', async ({ page }, testInfo) => {
   await expect(page.getByPlaceholder('Filter projects...')).toBeVisible();
   // React logs the errors that boundaries catch
   // (#520: React rendered again synchronously before the boundary caught it)
-  testInfo.errors_seen = testInfo.errors_seen.filter(message => !/reading 'match'|React error #520|able to recover/.test(message));
+  testInfo.errors_seen = testInfo.errors_seen.filter(message => !/reading 'match'|\.match is not a function|React error #520|able to recover/.test(message));
 });
 
 // Explore: groups, subprojects, quiet ones, and the sparklines, at phone width too
@@ -138,7 +141,10 @@ test('home', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Running now' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'denoise' })).toBeVisible();
+    // rows lead with the commit's message, the batch's name next to it
+    const recent_batches = page.getByRole('list', { name: 'Your recent batches' });
+    await expect(recent_batches.getByRole('link', { name: 'Hello world' })).toHaveAttribute('href', /batch=denoise/);
+    await expect(recent_batches.getByText('denoise', { exact: true })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Your projects' }).getByRole('link', { name: project })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `width ${width}`).toBeLessThanOrEqual(0);
@@ -239,8 +245,8 @@ test('trends page navigation', async ({ page }) => {
 test('sidebar panels open in view', async ({ page }) => {
   // the "What's new" dialog would cover the page
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
-  // a small laptop's window: the sidebar scrolls
-  await page.setViewportSize({ width: 1024, height: 640 });
+  // a small laptop's window: the sidebar scrolls (narrower, it starts collapsed: see below)
+  await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto(`/${project}/commit/abc123`);
   const nav = page.getByRole('navigation', { name: 'Navigation' });
   const viewport = page.viewportSize();
@@ -292,7 +298,7 @@ test('sidebar panels open in view', async ({ page }) => {
   // collapsed to icons, the items keep their names
   await nav.getByRole('button', { name: 'Collapse the sidebar' }).click();
   await expect(nav.getByRole('button', { name: 'Expand the sidebar' })).toBeVisible();
-  for (const name of ['Visualizations', 'Artifacts & Configs', 'Tuning Analysis'])
+  for (const name of ['Visualizations', 'Artifacts & configs', 'Tuning analysis'])
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   // the entries with pages: their icon shows them
   for (const name of ['Metrics', 'Integrations', 'Code'])
@@ -300,6 +306,18 @@ test('sidebar panels open in view', async ({ page }) => {
   expect(await nav.ariaSnapshot()).not.toMatch(/- (link|button):?\s*$/m);
   await expect_submenu_in_view(nav.getByRole('button', { name: 'Code', exact: true }), 'Repository');
   await page.waitForLoadState('networkidle');
+});
+
+// On narrow windows the sidebar is collapsed from the first paint, before the app runs (index.html): pages don't jump
+test('the sidebar starts collapsed on narrow windows, before the app runs', async ({ page }) => {
+  // the app's code doesn't run: only index.html's
+  await page.route(/\.js(\?|$)/, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  for (const [width, page_leaves] of [[1000, '48px'], [1280, '']]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${project}/commits`);
+    const sider_width = await page.evaluate(() => document.documentElement.style.getPropertyValue('--qa-sider-width'));
+    expect(sider_width, `${width}px`).toBe(page_leaves);
+  }
 });
 
 // Committers' avatars often can't be found or loaded
@@ -342,6 +360,8 @@ test('compact commit rows with many results tags', async ({ page }) => {
     nightly: batch('nightly', { valid_outputs: 4 }),
     tuning: batch('tuning', { valid_outputs: 2 }),
   } };
+  // the "What's new" dialog would cover the page
+  await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/v1/commits**', route => route.fulfill({ json: [busy] }));
   for (const width of [1400, 1250, 1150, 1100, 1050, 950, 800, 700]) {
     await page.setViewportSize({ width, height: 800 });
@@ -464,6 +484,8 @@ test.describe('user management pages', () => {
     await page.goto('/admin/groups');
     await expect(page.getByRole('link', { name: 'camera-team' })).toBeVisible();
     await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Overview' }).click();
+    await page.getByRole('tab', { name: /Roles on all projects/ }).click();
+    await expect(page).toHaveURL(/\/admin\/overview\/roles$/);
     await expect(page.getByRole('table', { name: 'Roles on all projects' }).getByText('qa')).toBeVisible();
     await page.waitForLoadState('networkidle');
   });
