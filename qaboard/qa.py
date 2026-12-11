@@ -57,7 +57,7 @@ from .config import project, project_root, subproject, config
 from .config import default_batches_files, get_default_database, default_batch_label, default_platform
 from .config import get_default_configuration, default_input_type
 from .config import commit_id, outputs_commit, artifacts_commit, root_qatools, artifacts_commit_root
-from .config import user, is_ci, on_windows, available_metrics, uploads_files, repo_root, COMMANDS_WITHOUT_PROJECT
+from .config import user, is_ci, on_windows, available_metrics, uploads_files, repo_root, COMMANDS_WITHOUT_PROJECT, sends_unsent_runs
 from .metrics import split_metrics, resolve_definitions, write_definitions_file, with_default_direction
 from . import analytics
 from . import __version__
@@ -94,7 +94,7 @@ def log_config(command: str | None) -> None:
 @click.option('--dryrun', is_flag=True, help="Only show what would be done.")
 # results are always shared (config.default_share): --share is accepted, for scripts that still give it
 @click.option('--share', 'share_flag', is_flag=True, hidden=True)
-@click.option('--database', type=PathType(), help="Where the inputs are. Default: inputs.database in qaboard.yaml.")
+@click.option('--database', type=PathType(), help="The folder your inputs live in: input paths are relative to it. Default: inputs.database in qaboard.yaml.")
 @click.option('--type', 'input_type', default=default_input_type, shell_complete=complete_input_types, help="The type of the inputs (inputs.types in qaboard.yaml).")
 @click.option('--offline', is_flag=True, help="Never contact QA-Board: results stay in output/.")
 # Not read from $QA_VERBOSE by Click (auto_envvar_prefix): older scripts set it to anything; qa reads it itself
@@ -142,7 +142,7 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
     return
   # `qa upload` works outside a project too: it reads --label, --configuration and --platform itself
   # `qa fetch-artifacts` and `qa send-batch-log` only talk to the server, e.g. in a pod before it has the commit's qaboard.yaml
-  if ctx.invoked_subcommand in COMMANDS_WITHOUT_PROJECT:
+  if ctx.invoked_subcommand in COMMANDS_WITHOUT_PROJECT or (ctx.invoked_subcommand == 'sync' and sends_unsent_runs(sys.argv)):
     return
   # Local runs save their results in output/: only some commands need the storage
   needed_by = storage_needed_by(ctx.invoked_subcommand, share, is_ci)
@@ -1024,10 +1024,63 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
     ignore_unknown_options=True,
 ))
 @click.pass_context
-@click.option('-i', '--input', 'input_path', required=True, type=PathType(), shell_complete=complete_inputs, help='Path of the input/recording/test we should work on, relative to the database directory.')
-@click.option('-o', '--output', 'output_path', type=PathType(), default=None, help='Custom output directory path.')
-def sync(ctx, input_path, output_path):
-  """Send a run's metrics.json to QA-Board again, e.g. after editing it."""
+@click.option('-i', '--input', 'input_path', type=PathType(), shell_complete=complete_inputs, help="Instead: send again the metrics.json of the run of this input (its path relative to the database), e.g. after editing it.")
+@click.option('-o', '--output', 'output_path', type=PathType(), default=None, help='With --input: custom output directory path.')
+@click.option('--server', help="The server to send the runs to. Default: the one they were meant for, else QABOARD_URL or the one you signed in to.")
+@click.argument('folders', nargs=-1, type=click.UNPROCESSED)
+def sync(ctx, input_path, output_path, server, folders):
+  """
+  Send the runs QA-Board didn't get: runs from code whose server was away, or refused them.
+
+  \b
+  Examples:
+    qa sync                         # the runs in output/ the server doesn't have
+    qa sync output/ /scratch/runs   # those under these folders, or these run folders
+    qa --dryrun sync                # list them, with why they weren't sent
+    qa sync --input images/a.jpg    # send a run's metrics.json again, e.g. after editing it
+
+  A run started with qaboard.start_run() keeps everything in its folder when the server is away for the whole run,
+  and says how to send it: from any machine that has the folder and can reach the server, signed in as you.
+  Docs: https://samsung.github.io/qaboard/docs/log-from-code#send-later
+  """
+  if input_path is None:
+    from .unsent import find, send, url_of, read, SendError
+    from .results import ResultsError
+    dryrun = bool(ctx.find_root().params.get('dryrun'))
+    if not folders:
+      from .config import project_dir
+      folders = tuple(path for path in (Path(project_dir or Path.cwd()) / 'output', Path.cwd() / 'output') if path.is_dir())[:1]
+      if not folders:
+        ui.fail("No output/ folder here: give the folders of the runs to send, e.g. `qa sync output/`.")
+    found = list(find(folders))
+    if not found:
+      click.echo(f"Nothing to send: QA-Board has the runs under {', '.join(str(f) for f in folders)}.", err=True)
+      return
+    failed = 0
+    for run_dir in found:
+      if dryrun:
+        try:
+          record = read(run_dir)
+        except (OSError, ValueError) as e:
+          ui.warning(f"{run_dir}: {e}")
+          failed += 1
+          continue
+        destination = server or record.get('server') or 'the default server'
+        click.echo(f"{run_dir}\n  would be sent to {destination} ({record.get('reason') or 'not sent'}, {record.get('saved_at')})")
+        url = url_of(server or record.get('server'), record['payload'])
+        if url:
+          click.echo(f"  at {url}")
+        continue
+      try:
+        url = send(run_dir, server=server)
+      except (SendError, ResultsError, OSError, ValueError) as e:
+        failed += 1
+        ui.warning(f"not sent: {run_dir}\n  {e}")
+        continue
+      click.secho(f"sent: {url or run_dir}", fg='green')
+    if failed:
+      ui.fail(f"{failed} of {len(found)} runs were not sent: they are kept to send again with `qa sync`.")
+    return
   run_context = RunContext.from_click_run_context(ctx, config)
   if (run_context.output_dir / 'metrics.json').exists():
     with (run_context.output_dir / 'metrics.json').open('r') as f:
@@ -2074,21 +2127,27 @@ qa.add_command(mcp_command)
 @click.option('--json', 'as_json', is_flag=True, help="Print the runs as JSON: input, configs, params, metrics, output_dir...")
 @click.option('--include-deleted', is_flag=True, help="Also list runs whose files were deleted.")
 @click.option('--include-hidden', is_flag=True, help="Also list runs the web app doesn't show with the batch, like qa optimize's iterations.")
-def runs_command(url, project, commit, batch, filter_, side, server, as_json, include_deleted, include_hidden):
+@click.option('--experiment', help="Runs across commits, like the Runs page: this experiment's and those under it, e.g. backbone/lr-sweep.")
+@click.option('--since', type=click.IntRange(min=1), help="Runs across commits, from the last days (default: 30).")
+@click.option('--mine', is_flag=True, help="Runs across commits: only yours.")
+def runs_command(url, project, commit, batch, filter_, side, server, as_json, include_deleted, include_hidden, experiment, since, mine):
   """
   List the runs a web app page shows, from its URL: their folders, one per line, or everything with --json.
 
       qa runs "https://qaboard/my/project/commit/abc123?batch=ci&filter=night"
+      qa runs "https://qaboard/my/project/runs/backbone/lr-sweep"
+      qa runs --project my/project --experiment backbone/lr-sweep --since 7 --json
 
   It doesn't run anything, and works outside a project (give `runs` first: `qa runs ...`).
   From Python: `qaboard.runs(url)`.
   """
   from .results import runs, ResultsError
   if not url and not project:
-    raise click.UsageError("Give the address of a commit's page in the web app, or --project (and --commit, --batch).")
+    raise click.UsageError("Give the address of a page of the web app, or --project (and --commit, --batch, or --experiment).")
   try:
     found = runs(url, project=project, commit=commit, batch=batch, filter=filter_, side=side, server=server,
-                 include_deleted=include_deleted, include_hidden=include_hidden)
+                 include_deleted=include_deleted, include_hidden=include_hidden,
+                 experiment=experiment, since=since, scope='mine' if mine else None)
   except (ResultsError, ValueError) as e:
     from .credentials import fix_for
     body = getattr(e, 'body', None)
@@ -2098,8 +2157,12 @@ def runs_command(url, project, commit, batch, filter_, side, server, as_json, in
   if as_json:
     print(json.dumps([r.to_dict() for r in found], indent=2))
   else:
-    if not found and found.side:  # runs() always sets it
-      ui.warning(f"No run matches ({found.side.project}, commit {found.commit or found.side.commit or found.side.branch}, batch {found.side.batch!r}, filter {found.side.filter!r}).")
+    if not found:
+      # runs across commits (--experiment, a Runs page's address) have no side
+      if found.side:
+        ui.warning(f"No run matches ({found.side.project}, commit {found.commit or found.side.commit or found.side.branch}, batch {found.side.batch!r}, filter {found.side.filter!r}).")
+      else:
+        ui.warning("No run matches.")
     if found and ui.rich_output(sys.stdout):
       # on terminals, a table. Piped, the folders, one per line, for scripts
       ui.print_table(['input', 'configurations', 'status', 'folder'], [

@@ -3,11 +3,9 @@ import { Fragment, useState } from "react";
 import {
   Classes,
   Intent,
-  Callout,
   Button,
   Tooltip,
-  NonIdealState,
-} from "@blueprintjs/core";
+  } from "@blueprintjs/core";
 import { ConfigurationsTags } from './tags'
 import { RunName } from './runNames'
 import { http, errorMessage, isArtifactsError } from "../api/http";
@@ -18,9 +16,13 @@ import { track } from "../analytics"
 import { SubmissionCallout } from "./logs/SubmissionCallout"
 import { ArtifactsCallout } from "./ArtifactsCallout"
 import { LoginHint } from "./authentication/login"
+import { BatchesUnavailableHint } from "./BatchesUnavailable"
+import { useBatchSituation } from "../batchSituation"
 import { LocalChangesCallout } from "./LocalChanges/LocalChangesCallout"
 import { group_local_changes } from "./LocalChanges/localChanges"
 import { ref } from '../publicIds';
+import { Callout } from "./headings";
+import { NonIdealState } from "./states";
 
 
 const CommitWarningMessages = ({ project, commit }) => {
@@ -135,6 +137,8 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
   const [waiting_redo, setWaitingRedo] = useState(false);
   const refreshCommit = useRefreshCommit();
   const is_logged = useUser().is_logged;
+  // whether anything can redo runs from here: if not, the button says why
+  const redo_situation = useBatchSituation(project, { redo: true, commit });
 
   const refresh = (refresh_again = true) => {
     if (!commit?.id) return
@@ -230,7 +234,7 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
       {some_pending && !is_logged && <LoginHint text="Sign in to stop runs"/>}
     </Callout>
   )
-  // A failed evaluation of an automated tuning isn't one of the batch's runs: Tuning Analysis explains it
+  // A failed evaluation of an automated tuning isn't one of the batch's runs: Tuning analysis explains it
   const failed_runs = outputs.filter(o => o.is_failed && o.output_type !== 'optim_iteration')
   let failed_message = <FailedRunsCallout runs={failed_runs} filter={filter} onShowLogs={show_logs}/>
 
@@ -243,10 +247,11 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
         icon="redo"
         text={`Redo deleted runs${(commit?.artifacts_deleted ?? commit?.deleted) ? ' (restores the artifacts first)' : ''}`}
         minimal
-        disabled={waiting_redo || !is_logged}
+        disabled={waiting_redo || !is_logged || redo_situation.blocked}
         onClick={redo_batch}
       />
       {!is_logged && <LoginHint text="Sign in to redo runs"/>}
+      {is_logged && <BatchesUnavailableHint situation={redo_situation} project={project} style={{ marginLeft: 8 }}/>}
     </Callout>
   )
 
