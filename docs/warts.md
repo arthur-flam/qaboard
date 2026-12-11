@@ -50,8 +50,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   (`ingest.auth`) have nobody to tell apart; a CI that sends with a developer's personal token silently stops
   updating the project's configuration (the server logs it, `qa` isn't told); when the CI replaces a developer's
   artifacts, their objects in a bucket stay (unlisted). [M]
-- **Batch tokens read their whole project** (`actor.py`: any GET), not only their commit: who reads the environment
-  of a batch's runs reads what the requester reads in the project and its sub-projects, while the token lives. [S]
+- **Batch tokens read the project's results, not only their commit's** (`actor.BATCH_TOKEN_READS`: commits, runs,
+  files, inputs, collections): who reads the environment of a batch's runs reads what the requester reads there in the
+  project and its sub-projects, while the token lives. Runs compare with other commits (bit accuracy, `qaboard.runs()`)
+  and a monorepo's batch runs its sub-projects'; whoever wrote the commit's code usually reads them too (grants on a
+  project cover its sub-projects), except a sub-project made private under an internal project. [S]
 - The image and webhook proxies only check certificates with `web.proxy_verify_tls`, saved on when a new server's first
   admin is created (first_admin.py `NEW_SERVER_SETTINGS`). Older servers keep it off until admins turn it on. [S, behaviour]
 - **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers set up before
@@ -133,10 +136,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   - **Response times** differ between existing projects (access checks, queries) and missing ones. [S, no change]
   - **Paths in answers**: runs' `output_dir_url` and the upload folder (`QABOARD_UPLOAD_ROOT`) are shown to whoever
     reads the run, which also tells the server's storage layout. [S, no change]
-- **Agents' tokens get the batches of every project their service account covers, whatever its role there**
-  (agents.py `_covers`: the token's projects and the account's own project, not `authorize`). An owner who makes a
-  *viewer* service account and gives it an agent token still lets it receive batch tokens that send results as the
-  people who start batches. Owners already decide, and instance accounts are admins': check `runs.ingest` there too. [S, behaviour]
+- **Agents that aren't developers just stop** (agents.py `AGENT_PERMISSION`, `runs.ingest`): migration 9d1e4c7a2b35
+  made developers the agents set up as viewers, from their own grants only. One that was a viewer through a group, the
+  project's visibility, or a token pattern like `acme/cam*` gets no batches and leaves the project's agents: the agent
+  isn't told why, and people see "no agent". [S, behaviour]
 - **Personal namespaces are named after user names**, which public sign-in providers (GitHub, Google...) let people
   choose: the first to sign in as `acme` owns the namespace `acme` if no admin created it first. Servers with
   `namespaces.create: admins` should create their organizations' namespaces before opening sign-in. [S, behaviour]
@@ -606,11 +609,9 @@ object storage mount.
     environment is scrubbed) [M, behaviour];
   - no limit on the number of files or a project's bytes (inodes, quotas), and the free-space check isn't atomic
     with concurrent uploads [M];
-  - a redo's token can write any running run of the batch it redoes (same commit and label, e.g. CI's runs in it),
-    not only the redone ones, and point its runs' `output_directory` anywhere under the storage roots (shared
-    storage); reads of batch tokens stay project-wide; with a batch token, `POST /api/v1/commit/` answers OK and saves
-    nothing, and the windows runner's status checks (`/jenkins/build/`) don't name the project, so they're not limited
-    to its jobs (only the status comes back) [S, API];
+  - the tokens of batches started before their limits (`tokens.run_allowed`, `output_dir_allowed`, December 2026)
+    still change any run of their batch, saved anywhere under the storage roots, until they expire (a day unused, 30
+    days at most) [S];
   - in the chart, the backend's NetworkPolicy (`backend.networkPolicy`) keeps other pods from its uwsgi port only
     where the network plugin enforces NetworkPolicies (CI renders it; nothing checks it is enforced); ingress
     controllers other than ingress-nginx (whose request buffering the chart turns off) may buffer bodies before nginx
@@ -691,9 +692,9 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   delegate. Tiles are then cached 5 days by path, like local ones: a run that starts again shows its previous
   tiles until they expire (as for the server's files; nothing purges Cantaloupe's cache).
 - **Cantaloupe follows any redirect the bucket's endpoint sends** after the backend's 302 (5.0.8 builds HttpSource's
-  OkHttp client with `followRedirects(true)`, with no setting to turn it off): a blind GET from the image server's
-  network to wherever an endpoint redirects. Mitigation: buckets are only on Amazon S3 or endpoints admins listed in
-  `QABOARD_BUCKET_ENDPOINTS` (with `*`, public hosts only); keep the image server's own network closed.
+  OkHttp client with `followRedirects(true)`, with no setting to turn it off), and resolves hosts itself. It is only
+  sent to Amazon S3 and endpoints admins listed in `QABOARD_BUCKET_ENDPOINTS`, which they trust; buckets on endpoints
+  `*` allows are read by the backend for it (`api/files.py` `relay_object`), so their tiles' bytes cross the backend.
 - **Missing bucket files** under a run's folder: the backend redirects anyway (it doesn't ask the bucket first),
   the bucket answers 404 (or 403 for credentials without `s3:ListBucket`), and Cantaloupe says the same.
 - **The server still stores** the logs and series of runs in progress, every run's manifests, `metrics.json` and
@@ -760,8 +761,12 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
   values and differences: slow the first time for huge images. Files above `QABOARD_BUCKET_CACHE_MAX_FILE_MB` (1 GB)
   are refused (413); one download per file at a time.
-- **`*` in `QABOARD_BUCKET_ENDPOINTS`** checks that a host resolves to public addresses when the bucket is saved or
-  previewed, not at each request: DNS that changes later isn't caught.
+- **`*` in `QABOARD_BUCKET_ENDPOINTS`**: the server checks the address of each connection (`buckets.address_checks`),
+  and gives nginx the address it checked. Left: through an HTTP proxy (`HTTPS_PROXY`), the proxy resolves the host,
+  and only the connection to the proxy is checked (the proxy's own rules apply, as for webhooks); nginx gets the
+  host's first address only, with no fallback when it doesn't answer; each file read through nginx costs the backend
+  a DNS lookup. Batches the server starts (`QABOARD_TUNING_RUNNER`) fetch commits' artifacts with signed URLs and no
+  check, like any code of the project they run.
 - **Every 404 under `/s/` now asks the backend** (it answers without a query when no bucket exists), and bucket
   files ask it for every read: nothing is cached in nginx. nginx no longer logs missing files (`log_not_found off`).
 - **A run that starts again while its previous attempt still sends** can leave that attempt's objects in the
@@ -1070,9 +1075,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - **The image viewer streams only where the frame reaches QA-Board**: not from servers on plain HTTP under an HTTPS
   host, nor in hosts that ignore the domains the app declares (`_meta.ui.csp`). There: the images sent to the chat,
   at most 2048 px. The values written on pixels are the display's, 8-bit, never the image's own. [M, MCP]
-- **A token for images per image opened** (`tokens.mint_for_images`): a row each in `tokens`, like every temporary
-  token, never deleted once expired. It is in a tool's answer, that hosts may keep with the conversation: two images
-  for an hour. Not tried on a real image server from a chat client, only on the tests' fake one. [S, Backend]
+- **A token for images per image opened** (`tokens.mint_for_images`): a row each in `tokens`, deleted by the jobs
+  worker a day after it expires (`tokens.clean_up`; batch tokens stay, CI jobs' go after 90 days). It is in a tool's
+  answer, that hosts may keep with the conversation: two images for an hour. Not tried on a real image server from a
+  chat client, only on the tests' fake one. [S, Backend]
 
 ## Deployments, services, charts
 
