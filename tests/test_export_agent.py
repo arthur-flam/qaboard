@@ -293,12 +293,27 @@ class ExportAgentTestCase(unittest.TestCase):
     result = CliRunner().invoke(run, [])
     self.assertNotEqual(result.exit_code, 0)
     self.assertIn("--export-to", result.output)
-    with mock.patch.dict(os.environ, {"QABOARD_AGENT_TOKEN": "t", "QABOARD_URL": "https://qaboard.example.com"}), \
-         mock.patch('qaboard.agent.loop', return_value=0) as looped:
-      result = CliRunner().invoke(run, ['--export-to', f"results={self.root}", '--workdir', str(self.tmp / 'work')])
-    self.assertEqual(result.exit_code, 0, result.output)
-    self.assertEqual(looped.call_args.args[0].export_roots, {"results": self.root})
-    self.assertIn("exports to results=", result.output)
+    for offered in (True, None, False):
+      with mock.patch.dict(os.environ, {"QABOARD_AGENT_TOKEN": "t", "QABOARD_URL": "https://qaboard.example.com"}), \
+           mock.patch('qaboard.agent.loop', return_value=0) as looped, \
+           mock.patch('qaboard.export_agent.offered_by', return_value=offered) as offered_by:
+        result = CliRunner().invoke(run, ['--export-to', f"results={self.root}", '--workdir', str(self.tmp / 'work')])
+      self.assertEqual(result.exit_code, 0, result.output)
+      self.assertEqual(looped.call_args.args[0].export_roots, {"results": self.root})
+      self.assertIn("exports to results=", result.output)
+      self.assertEqual(offered_by.call_args.args, ("https://qaboard.example.com", "t"))
+      # the server's admins didn't turn exports to team machines on: it says so, and runs all the same
+      self.assertEqual("doesn't offer exports to team machines" in result.output, offered is False, result.output)
+
+  def test_whether_the_server_offers_team_machines(self):
+    """/api/v1/config's exports.destinations: storage.export_destinations, that the server's admins choose"""
+    for answer, offered in (({"exports": {"destinations": ["folder", "agent"]}}, True), ({"exports": {"destinations": ["zip"]}}, False),
+                            ({"storage": {}}, None), ([], None)):
+      with mock.patch('qaboard.http_client.request_json', return_value=answer) as asked:
+        self.assertEqual(export_agent.offered_by("https://qaboard.example.com", "t"), offered, answer)
+      self.assertEqual(asked.call_args.args, ("https://qaboard.example.com", "config"))
+    with mock.patch('qaboard.http_client.request_json', side_effect=ResultsError("unreachable")):
+      self.assertIsNone(export_agent.offered_by("https://qaboard.example.com", "t"))
 
 
 if __name__ == '__main__':

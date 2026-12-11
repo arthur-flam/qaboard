@@ -904,7 +904,7 @@ def agent():
 @click.option('--databases', multiple=True, metavar='PATTERN', help="Folders that runs to redo may read their inputs from, besides where the commit's qaboard.yaml says the project's inputs are: '/data/shared/*'. Repeat it.")
 @click.option('--run-as-command', metavar='COMMAND', help="Run each batch as who started it, with this command put before `qa batch`: 'sudo -n -E -u {user}'. {user} is their QA-Board user name, which must be an account here. The batch keeps its environment only if your command keeps it (sudo -E). Needs --run-as-users.")
 @click.option('--run-as-users', multiple=True, metavar='PATTERN', help="With --run-as-command: the users batches may run as, with wildcards ('*' for any but root). Repeat it. Batches of others are refused.")
-@click.option('--export-to', 'export_to', multiple=True, metavar='NAME=FOLDER', help="Also write the exports people send to this machine, from the web app's export dialog, in a new folder inside FOLDER: 'results=/data/qaboard-exports'. People see NAME. Repeat it for several. Without --repos, the agent only writes exports.")
+@click.option('--export-to', 'export_to', multiple=True, metavar='NAME=FOLDER', help="Also write the exports people send to this machine, from the web app's export dialog, in a new folder inside FOLDER: 'results=/data/qaboard-exports'. People see NAME. Repeat it for several. Without --repos, the agent only writes exports. The server's admins must offer team machines: 'agent' in Export destinations (Admin → Settings → Storage).")
 def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs, keep_builds, keep_days, databases, run_as_command, run_as_users, export_to):
   """
   Ask QA-Board for the batches people start in your projects, and run them here with `qa batch`.
@@ -914,10 +914,11 @@ def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_ur
   that only reaches what batches need. Docs: /docs/backend-admin/agents
 
   With --export-to, it also writes the exports people send to this machine from the web app: copies of runs'
-  files, in a new folder inside the folder you give.
+  files, in a new folder inside the folder you give. The web app offers it once the server's admins add "agent" to
+  its Export destinations (storage.export_destinations).
   """
   from .credentials import default_server
-  from .export_agent import parse_export_roots
+  from .export_agent import offered_by, parse_export_roots
   export_roots = parse_export_roots(export_to)
   if not repos and not export_roots:
     raise click.ClickException("Give the repositories it runs batches of (--repos), or folders it writes exports into (--export-to), or both.")
@@ -950,6 +951,9 @@ def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_ur
   does = [f"runs {branches} of {', '.join(repos)}"] if repos else []
   does += [f"exports to {name}={folder}" for name, folder in export_roots.items()]
   click.echo(f"Agent of {settings.server}: {', '.join(does)}. Ctrl+C stops it.", err=True)
+  if export_roots and offered_by(settings.server, token) is False:
+    click.secho("This QA-Board server doesn't offer exports to team machines: people can't choose this one until its admins "
+                "add \"agent\" to Export destinations (Admin → Settings → Storage, storage.export_destinations).", fg='yellow', err=True)
   try:
     sys.exit(loop(settings, once=once, timeout=timeout))
   except KeyboardInterrupt:

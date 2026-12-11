@@ -45,6 +45,20 @@ class Stopped(Exception):
     self.by_agent = by_agent
 
 
+def offered_by(server: str, token: str) -> bool | None:
+  """
+  Whether the server offers exports to team machines: its admins turn them on (storage.export_destinations), and
+  /api/v1/config's exports.destinations says so. None when it doesn't say (an older server, or it can't be reached)
+  """
+  from . import http_client
+  try:
+    config = http_client.request_json(server, 'config', token=token, timeout=(5, 10))
+  except Exception:
+    return None
+  destinations = (config.get('exports') or {}).get('destinations') if isinstance(config, dict) else None
+  return 'agent' in destinations if isinstance(destinations, list) else None
+
+
 def parse_export_roots(values: tuple[str, ...] | list[str]) -> dict[str, Path]:
   """--export-to NAME=FOLDER options: {name: the existing folder}"""
   roots: dict[str, Path] = {}
