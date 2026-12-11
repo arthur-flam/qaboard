@@ -16,6 +16,12 @@ from .test_access import team, STORAGE, PROJECT, SHA  # noqa: F401 (fixtures)
 from .test_buckets import s3, uploaded_run, keys, BUCKET, BIG  # noqa: F401 (fixtures)
 
 
+@pytest.fixture(autouse=True)
+def every_destination(monkeypatch):
+  """These tests export everywhere: zips, buckets and team machines too, not only what the server offers by default (storage.export_destinations)"""
+  monkeypatch.setenv('QABOARD_EXPORT_DESTINATIONS', 'folder,zip,bucket,agent')
+
+
 def png(width=64, height=48):
   """A real PNG, big enough to go to the bucket: pixel (x, y) is (x, y, noise)"""
   from PIL import Image

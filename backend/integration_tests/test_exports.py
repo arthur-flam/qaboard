@@ -13,6 +13,12 @@ def world(storage):
   return World(storage)
 
 
+@pytest.fixture(autouse=True)
+def every_destination(monkeypatch):
+  """These tests export everywhere: zips, buckets and team machines too, not only what the server offers by default (storage.export_destinations)"""
+  monkeypatch.setenv('QABOARD_EXPORT_DESTINATIONS', 'folder,zip,bucket,agent')
+
+
 @pytest.fixture
 def setup(world, admin, logged_in, storage):
   """Two new runs, and their reference runs on another commit. Exports go to storage.exports_root"""
@@ -181,6 +187,55 @@ def test_downloaded_as_a_zip(setup, storage, logged_in, admin):
     assert alice.post('/api/v1/exports/zip?project=proj', json=request).status_code == 200
   finally:
     assert admin.post('/api/v1/admin/settings', json={"storage.shared_folders": True}).status_code == 200
+
+
+def test_what_the_server_offers(setup, admin, monkeypatch):
+  """
+  storage.export_destinations: by default folders where people open the server's storage, zips elsewhere; the
+  project's bucket and team machines only when admins list them. /api/v1/config says which, the others are refused
+  """
+  monkeypatch.delenv('QABOARD_EXPORT_DESTINATIONS')
+  alice, new, ref = setup
+  request = body(new, ref)
+  def refused(url):
+    response = alice.post(url, json=request)
+    return response.status_code, response.get_json().get('reason'), response.get_json().get('destinations')
+  assert alice.get('/api/v1/config').get_json()['exports'] == {'destinations': ['folder']}
+  assert alice.post('/api/v1/exports/preview?project=proj', json=request).status_code == 200
+  for url in ('/api/v1/exports/zip/preview', '/api/v1/exports/zip', '/api/v1/exports/archive', '/api/v1/exports/bucket/preview', '/api/v1/exports/agent'):
+    assert refused(f'{url}?project=proj') == (400, 'export_destination_off', ['folder']), url
+  assert admin.post('/api/v1/admin/settings', json={"storage.shared_folders": False}).status_code == 200
+  try:
+    assert alice.get('/api/v1/config').get_json()['exports'] == {'destinations': ['zip']}
+    assert alice.post('/api/v1/exports/zip/preview?project=proj', json=request).status_code == 200
+    assert refused('/api/v1/exports/preview?project=proj') == (400, 'no_shared_paths', None)
+    assert refused('/api/v1/exports/bucket/preview?project=proj') == (400, 'export_destination_off', ['zip'])
+  finally:
+    assert admin.post('/api/v1/admin/settings', json={"storage.shared_folders": True}).status_code == 200
+  # admins choose
+  assert admin.post('/api/v1/admin/settings', json={"storage.export_destinations": ["nope"]}).status_code == 400
+  assert admin.post('/api/v1/admin/settings', json={"storage.export_destinations": ["zip", "bucket"]}).status_code == 200
+  assert alice.get('/api/v1/config').get_json()['exports'] == {'destinations': ['zip', 'bucket']}
+  assert alice.post('/api/v1/exports/zip/preview?project=proj', json=request).status_code == 200
+  assert refused('/api/v1/exports/preview?project=proj') == (400, 'export_destination_off', ['zip', 'bucket'])
+  # the project has no bucket for exports: the bucket refuses it, not the server
+  assert refused('/api/v1/exports/bucket?project=proj') == (400, 'no_exports_bucket', None)
+  assert refused(f'/api/v1/export/?project=proj&new_commit_id={"a" * 40}&path=*.png')[:2] == (400, 'export_destination_off')
+
+
+def test_folders_people_choose_on_windows(setup, storage, monkeypatch):
+  """"A folder I choose": Windows paths on the shares the server maps, as people paste them; others say which shares it knows"""
+  import qaboard.compat
+  alice, new, ref = setup
+  monkeypatch.setattr(qaboard.compat, 'mappings', (('\\\\NAS\\Algo', str(storage)),))
+  pasted = ' "\\\\nas\\algo\\exports/mine" '
+  response = alice.post('/api/v1/exports?project=proj', json=body(new, ref, folder={"path": pasted, "id": "0123abcd"}))
+  assert response.status_code == 200, response.get_json()
+  assert response.get_json()["folder"] == str(storage / 'exports' / 'mine') and response.get_json()["nb_files_exported"] == 4
+  refused = alice.post('/api/v1/exports/preview?project=proj', json=body(new, ref, folder={"path": 'X:\\mine', "id": "0123abcd"}))
+  assert refused.status_code == 400 and refused.get_json()["reason"] == "unknown_windows_share" and refused.get_json()["shares"] == ['\\\\NAS\\Algo']
+  assert refused.get_json()["error"] == ("QA-Board doesn't know where X:\\mine is: it isn't on a share of its storage. "
+                                          "The shares it knows are \\\\NAS\\Algo: choose a folder there, or give its Linux path.")
 
 
 def test_zips_dont_send_links_to_the_servers_files(setup, storage, tmp_path):

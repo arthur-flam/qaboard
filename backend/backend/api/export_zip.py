@@ -1,7 +1,8 @@
 """
 Exports downloaded as a zip: the same export as into a folder (api/export_files.py: the request, the plan, its
 execution with write_files, its report), written in an archive while it's sent (backend/zip_stream.py). The one
-destination on servers whose storage people don't open from their computers (storage.shared_paths).
+destination on servers whose storage people don't open from their computers (storage.shared_paths), and where admins
+offer it (storage.export_destinations: export_destinations.offered()). Elsewhere it's refused.
 
 - POST /api/v1/exports/zip/preview: what the zip would have, like the preview of a folder (export_files.describe),
   with its `filename`, and `limit`: what its files weigh (crops not counted) against download_max().
@@ -38,6 +39,7 @@ from flask import request, jsonify, g, Response, stream_with_context
 from qaboard.export_names import ExportNameError
 from backend import app
 from backend.buckets import human_size
+from backend.export_destinations import refused_offer
 from backend.export_problems import DownloadError, RefusedFile
 from backend.storage import shared_paths
 from backend.zip_stream import ZipStream
@@ -143,22 +145,24 @@ class ZipWriter(Writer):
 
 
 def unlimited_destinations(project_id) -> list:
-  """The destinations without a size limit that people could export to instead of a zip, for people"""
+  """The destinations without a size limit, that the server offers (storage.export_destinations), that people could export to instead of a zip, for people"""
   from backend import agents, buckets
+  from backend.export_destinations import offered as offers
   offered = []
-  if project_id and buckets.for_project(project_id, 'exports') is not None:
+  if project_id and 'bucket' in offers() and buckets.for_project(project_id, 'exports') is not None:
     offered.append("the project's bucket")
-  if project_id and any(a['online'] and a.get('export_roots') for a in agents.serving(project_id)):
+  if project_id and 'agent' in offers() and any(a['online'] and a.get('export_roots') for a in agents.serving(project_id)):
     offered.append("a team machine")
   return offered
 
 
 def too_big_for_a_zip(plan, size, limit, project_id=None):
+  from backend.export_destinations import offered
   text = (f"This zip would be {human_size(size)}: QA-Board makes zips of {human_size(limit)} at most. "
           "Export fewer runs or files (a narrower pattern), in several zips, or ask your QA-Board admins to raise the limit.")
   others = unlimited_destinations(project_id)
   # links and copies on the server move nothing in the request: only downloads from buckets count
-  if shared_paths() and downloads(plan)[1] <= limit:
+  if shared_paths() and 'folder' in offered() and downloads(plan)[1] <= limit:
     others.insert(0, "a new folder")
   if others:
     text += f" Or export to {' or '.join(others)}: {'it has' if len(others) == 1 else 'they have'} no size limit."
@@ -243,6 +247,9 @@ def export_zip():
   """
   started = time.monotonic()
   dry_run = request.path.rstrip('/').endswith('/preview')
+  # where people open the server's storage, exports go to folders, unless admins offer zips (storage.export_destinations)
+  if refused := refused_offer('zip'):
+    return refused
   body = request_body()
   if body is None:
     return jsonify({"error": "The export's request is JSON: the body, or a form's `request` field"}), 400
@@ -259,7 +266,7 @@ def export_zip():
   except ExportNameError as e:
     return jsonify({"error": str(e)}), 400
   except ExportError as e:
-    return jsonify({"error": str(e)}), e.status
+    return jsonify(e.body()), e.status
   logger.info("Sending an export as a zip", extra={"project": req.project_id, "nb_files": len(plan['files']), "zip_bytes": result['limit']['bytes']})
   return Response(stream_with_context(logged(send_zip(req, plan, started))), mimetype='application/zip', headers={
     "Content-Disposition": f'attachment; filename="{result["filename"]}"',

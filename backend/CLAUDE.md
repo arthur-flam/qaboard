@@ -44,6 +44,10 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   `QABOARD_UPLOAD_ROOT` (`backend/uploads.py`). Client side: `qaboard/CLAUDE.md`.
 - **Shared storage or not**: `storage.shared_paths()` (`backend/storage.py`) is sent in /api/v1/config's `storage`:
   anything that gives people a server path, or writes a folder for them, checks it (root `CLAUDE.md`, "Change together").
+  Where people export follows from it (`export_destinations.offered()`, /api/v1/config's `exports`): folders where
+  shared, zips elsewhere, buckets and team machines only when admins list them (`storage.export_destinations`). An
+  endpoint that makes exports refuses the others (`refused_offer`). People's Windows paths go through
+  `api/export_files.py` `chosen_folder` (quotes, shares in any case, a clear refusal for shares the server doesn't map).
 - **Buckets**: a project's owners connect an S3 bucket (Admin → Storage); the server keeps each run's index, the
   big files go to the bucket with URLs the server signs, and are read back through nginx (`backend/buckets.py`,
   `bucket_files.py`, `outputs.storage_url`). Code that reads a run's files by path must go through `readable_file`

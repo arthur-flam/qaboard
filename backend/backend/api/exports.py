@@ -44,11 +44,14 @@ NOT_FOUND = ({"error": "This export doesn't exist, or isn't yours.", "reason": "
 def export_later(kind):
   """The preview of an export made later, or the export: its row and its job. `kind`: one of export_destinations.made_later()"""
   from .. import export_jobs
-  from ..export_destinations import destination_class, made_later
+  from ..export_destinations import destination_class, made_later, refused_offer
   if kind not in made_later():
     return jsonify({"error": f"Exports go to: {', '.join(made_later())}, not {kind!r}.", "reason": "not_found"}), 404
   dry_run = request.path.rstrip('/').endswith('/preview')
   cls = destination_class(kind)
+  # the project's bucket and team machines only when admins offer them (storage.export_destinations)
+  if refused := refused_offer(cls.offer):
+    return refused
   body = request.get_json(silent=True) or {}
   try:
     req, refused = read_request(body, kind)
@@ -69,7 +72,7 @@ def export_later(kind):
   except ExportNameError as e:
     return jsonify({"error": str(e)}), 400
   except ExportError as e:
-    return jsonify({"error": str(e)}), e.status
+    return jsonify(e.body()), e.status
   export = export_jobs.start(req, body, destination, g.actor.user)
   audit('storage.start_export', 'export', export.public_id or export.id, (export.data or {}).get('name') or Path(export.path).name, project_id=req.project_id,
         meta={"destination": kind, "nb_files": result["nb_files"], "nb_runs": result["nb_runs"], "bytes": result["limit"]["bytes"], "job_id": export.job_id})

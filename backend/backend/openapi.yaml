@@ -2200,7 +2200,9 @@ paths:
         What the export into a folder would do, without writing anything: the files' names (the first 500), those used
         by several files, the files already there, and `limit`: what it downloads from buckets against what the server
         downloads per export. Servers whose storage people don't open from their computers refuse it (400
-        `no_shared_paths`): export a zip.
+        `no_shared_paths`): export a zip. So do servers whose admins don't offer folders (400 `export_destination_off`,
+        with the `destinations` it offers, like `/config`'s `exports.destinations`). A `folder.path` on Windows is on
+        one of the shares the server maps, else 400 `unknown_windows_share`, with the `shares` it knows.
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "200":
@@ -2221,7 +2223,7 @@ paths:
       description: >-
         Writes the files in a folder of the server's storage, with `0.export.csv` and `0.export.json` (where each file
         comes from), and answers where. Only on servers whose storage people open from their computers, else 400
-        `no_shared_paths`: export a zip.
+        `no_shared_paths`: export a zip. Refused like the preview (`export_destination_off`, `unknown_windows_share`).
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "200":
@@ -2257,7 +2259,9 @@ paths:
       summary: Preview an export as a zip
       description: >-
         What the zip would have: the files' names (the first 500), those used by several files, its `filename`, and
-        `limit`: what its files weigh (crops not counted) against what the server sends per download.
+        `limit`: what its files weigh (crops not counted) against what the server sends per download. Servers that
+        don't offer zips refuse it (400 `export_destination_off`, with the `destinations` they offer): by default,
+        servers whose storage people open from their computers offer folders instead.
       requestBody: {$ref: "#/components/requestBodies/ExportZip"}
       responses:
         "200":
@@ -2335,7 +2339,9 @@ paths:
       description: >-
         Checks the export like the preview, then it's made in the background, without the deadline of a download:
         the same files and reports as `/exports/zip`. Follow it with `GET /exports/{id}`. Who asked gets an email
-        when it's ready, when the server sends emails.
+        when it's ready, when the server sends emails. A destination the server doesn't offer is refused, here and
+        in the preview (400 `export_destination_off`): `archive` is offered with zips, `bucket` and `agent` only when
+        the server's admins turn them on (`storage.export_destinations`).
         `archive`: the server makes the zip; download it from `download_url`, until `expires_at`. 400 `no_archives`
         when the server has no folder to keep them.
         `bucket`: the server writes the files in a new folder of the project's bucket for exports, `bucket_url`, kept
@@ -3173,7 +3179,7 @@ components:
         type: {type: string, enum: [link, copy], default: link, description: "Folders only: zips have copies."}
         folder:
           type: object
-          description: "Folders: {name, id} for a new folder, or {path}. Zips: `name` and `id` name the zip."
+          description: "Folders: {name, id} for a new folder, or {path}: a Linux path, or a Windows one on a share the server maps (drive letters, `\\\\server\\share`, either slash, in quotes or not). Zips: `name` and `id` name the zip."
           properties:
             name: {type: string}
             id: {type: string, pattern: "^[0-9a-f]{8}$"}

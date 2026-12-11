@@ -49,6 +49,7 @@ class ProjectBucket(Destination):
   project_id: str
   name: str
   kind: ClassVar[str] = 'bucket'
+  offer: ClassVar[str] = 'bucket'
   made_by: ClassVar[str] = 'server'
   label: ClassVar[str] = "The project's bucket"
 

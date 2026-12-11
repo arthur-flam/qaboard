@@ -157,7 +157,7 @@ def agent_export_file(export_id):
   except DownloadError as e:
     return jsonify({"error": str(e), "code": e.code}), 502
   except ExportError as e:
-    return jsonify({"error": str(e)}), e.status
+    return jsonify(e.body()), e.status
   except (OSError, ValueError) as e:
     # e.g. a crop outside the image, an image the server can't read
     return jsonify({"error": str(e) or type(e).__name__, "code": type(e).__name__}), 422

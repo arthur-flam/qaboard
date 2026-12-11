@@ -20,6 +20,12 @@ def world(storage):
   return World(storage)
 
 
+@pytest.fixture(autouse=True)
+def every_destination(monkeypatch):
+  """These tests export everywhere: zips, buckets and team machines too, not only what the server offers by default (storage.export_destinations)"""
+  monkeypatch.setenv('QABOARD_EXPORT_DESTINATIONS', 'folder,zip,bucket,agent')
+
+
 @pytest.fixture
 def agent(admin, make_client):
   """The project's agent, online, with an export folder named "results": (a client, its headers)"""

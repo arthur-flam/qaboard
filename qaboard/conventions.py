@@ -134,6 +134,8 @@ class Reason:
   # --- exports (backend/api/export_files.py) ---
   NO_SHARED_PATHS = 'no_shared_paths'                          # people don't open the server's folders (storage.shared_paths): exports are zips, not folders
   NO_ARCHIVES = 'no_archives'                                  # the server keeps no zips to prepare: no exports folder, nor uploads' folder
+  EXPORT_DESTINATION_OFF = 'export_destination_off'            # the server doesn't offer this destination (storage.export_destinations): /api/v1/config's `exports.destinations` says which it does
+  UNKNOWN_WINDOWS_SHARE = 'unknown_windows_share'              # a Windows path on no share the server maps (QABOARD_PATH_MAPPINGS): `shares` lists those it knows
   # an export made later (backend/backend/api/exports.py), and its zip's download
   EXPORT_NOT_READY = 'export_not_ready'                        # 409: the export is still being made: nothing to download yet
   EXPORT_FAILED = 'export_failed'                              # 409: the export failed (`error` says why): nothing to download

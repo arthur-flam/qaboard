@@ -9,6 +9,11 @@ measures exports asks its class (destination_class), never `if export.destinatio
 - agent (agent.py): a new folder on a team's machine, written by its agent (backend/export_agents.py).
 The last three are made later (backend/export_jobs.py: one record, one job, the same list and emails).
 
+Which the server offers (offered(), sent in /api/v1/config's `exports.destinations`, read by the web app's dialog) is
+what admins list in `storage.export_destinations`, by the names in CHOICES (each class's `offer`: a prepared zip is a
+"zip"), else automatic: folders where people open the server's storage (storage.shared_paths), zips elsewhere. The
+project's bucket and team machines only when admins list them. The endpoints refuse the others (not_offered).
+
 Adding one: a module here with a subclass of Destination, its kind in DESTINATIONS, in openapi.yaml's
 `{destination}` (api/exports.py routes the kinds made later), and its entries in the web app's
 webapp/src/export/destinations.jsx (WHERE: the dialog's option; KINDS: what its records show). Its
@@ -32,6 +37,50 @@ DESTINATIONS = {
   'bucket': ('bucket', 'ProjectBucket'),
   'agent': ('agent', 'AgentFolder'),
 }
+
+
+# what admins list in storage.export_destinations, in the order the web app offers them. "zip": downloaded at once
+# (api/export_zip.py) or prepared (archive.py)
+CHOICES = ('folder', 'zip', 'bucket', 'agent')
+# what refusals call them
+OFFER_LABELS = {
+  'folder': "folders of its shared storage",
+  'zip': "zips to download",
+  'bucket': "projects' buckets",
+  'agent': "team machines",
+}
+
+
+def offered() -> list:
+  """
+  The destinations this server offers, among CHOICES: storage.export_destinations, else folders where people open the
+  server's storage (storage.shared_paths), zips elsewhere. Never folders without shared paths: if nothing's left, zips
+  """
+  from ..settings import setting
+  from ..storage import shared_paths
+  shared = shared_paths()
+  chosen = [choice for choice in CHOICES if choice in (setting('storage.export_destinations') or [])]
+  if not chosen:
+    return ['folder'] if shared else ['zip']
+  return [choice for choice in chosen if choice != 'folder' or shared] or ['zip']
+
+
+def not_offered(choice: str) -> Optional[tuple]:
+  """(message, Reason) when the server doesn't offer `choice` (one of CHOICES), for people, else None"""
+  from qaboard.conventions import Reason
+  offers = offered()
+  if choice in offers:
+    return None
+  return (f"This QA-Board server doesn't export to {OFFER_LABELS[choice]}: it exports to {' and '.join(OFFER_LABELS[o] for o in offers)}. "
+          "Its admins choose where people export (Admin → Settings → Storage: Export destinations).", Reason.EXPORT_DESTINATION_OFF)
+
+
+def refused_offer(choice: str):
+  """The JSON refusal of an export to a destination the server doesn't offer (not_offered), else None"""
+  from flask import jsonify
+  if why := not_offered(choice):
+    return jsonify({"error": why[0], "reason": why[1], "destinations": offered()}), 400
+  return None
 
 
 def destination_class(kind: Optional[str]) -> type['Destination']:
@@ -63,6 +112,8 @@ class Destination:
   downloaded: ClassVar[bool] = False
   # what people call it, e.g. in the list: "A zip to download"
   label: ClassVar[str] = 'An export'
+  # what admins call it in storage.export_destinations (CHOICES): exports to it are refused when it isn't offered()
+  offer: ClassVar[str]
 
   # --- per request ---
 

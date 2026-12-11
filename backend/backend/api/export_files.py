@@ -68,7 +68,10 @@ export_zip.ZipWriter and ArchiveWriter, export_bucket.BucketWriter; an agent wri
 (api/export_agents.py, with report_of). describe() says what an export would do, with its destination's
 own keys (Folder, export_zip.Zip) and `limit`: what it moves in the request against download_max().
 Folders only make sense where people open the server's storage (storage.shared_paths): elsewhere they're refused
-(no_shared_paths_refusal), and the web app offers only zips.
+(no_shared_paths_refusal), and the web app offers only zips. Which destinations a server offers is
+export_destinations.offered() (storage.export_destinations): by default folders where shared, zips elsewhere; the
+endpoints refuse the others (refused_offer). The folder people choose (`folder.path`) may be a Windows path on a share
+of the path mappings: chosen_folder.
 """
 import logging
 import os
@@ -93,7 +96,7 @@ from flask import request, jsonify, g
 from sqlalchemy.orm import joinedload
 
 
-from qaboard.compat import windows_to_linux_path, linux_to_windows
+from qaboard.compat import linux_to_windows, mapped_to_linux, is_windows_path, pasted_path, windows_roots
 from qaboard.conventions import Reason
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
 from backend import app, db_session
@@ -103,6 +106,7 @@ from backend.storage import check_storage_path, check_inside, UnsafePathError, s
 from backend.export_problems import Problems, DownloadError, RefusedFile, MISSING, REFUSED, what_about, user_error
 from backend import buckets
 from backend.accounts import groups_known
+from backend.export_destinations import refused_offer
 from ..models import Batch, Output
 from ..public_ids import parse_ref, id_of, ref_of
 from .. import integer_ids
@@ -161,10 +165,16 @@ def download_max(environ=os.environ) -> int:
 
 
 class ExportError(Exception):
-  """The request can't be done: a 4xx with this message"""
-  def __init__(self, message, status=400):
+  """The request can't be done: a 4xx with this message, and a `reason` (qaboard.conventions.Reason) and more for programs"""
+  def __init__(self, message, status=400, reason=None, **details):
     super().__init__(message)
     self.status = status
+    self.reason = reason
+    self.details = details
+
+  def body(self) -> dict:
+    """The JSON of its response"""
+    return {"error": str(self), **({"reason": self.reason} if self.reason else {}), **self.details}
 
 
 @dataclass
@@ -1571,10 +1581,34 @@ def export_key(body):
   return key
 
 
+def chosen_folder(text) -> Path:
+  """
+  The folder people chose (`folder.path`), as the server mounts it: a Linux path, or a Windows one on a share or drive
+  of the path mappings (QABOARD_PATH_MAPPINGS: qaboard.compat.mapped_to_linux), with slashes or backslashes, in quotes
+  and spaces as people paste them (Explorer's "Copy as path" adds quotes). Raises ExportError for a Windows path on no
+  share the server knows (`shares`: the ones it knows), and for relative paths
+  """
+  path = pasted_path(str(text))
+  linux = mapped_to_linux(path)
+  if linux is None and is_windows_path(path):
+    shares = windows_roots()
+    if shares:
+      raise ExportError(f"QA-Board doesn't know where {path} is: it isn't on a share of its storage. The shares it knows are "
+                        f"{', '.join(shares)}: choose a folder there, or give its Linux path.", reason=Reason.UNKNOWN_WINDOWS_SHARE, shares=shares)
+    raise ExportError(f"QA-Board doesn't know where {path} is: this server knows no Windows shares (its admins map them to its "
+                      "folders with QABOARD_PATH_MAPPINGS). Give the folder's Linux path, e.g. /mnt/storage/exports.",
+                      reason=Reason.UNKNOWN_WINDOWS_SHARE, shares=[])
+  linux = linux if linux is not None else path
+  if not linux.startswith('/'):
+    shares = windows_roots()
+    raise ExportError(f"Give the folder's full path, not {path}: e.g. /mnt/storage/exports{f', or a folder of {shares[0]}' if shares else ''}.")
+  return Path(linux).resolve()
+
+
 def export_folder(body, user_name, project_id, commit, key):
   folder = body.get('folder') or {}
-  if folder.get('path'):
-    return windows_to_linux_path(Path(str(folder['path']))).resolve()
+  if folder.get('path') and str(folder['path']).strip():
+    return chosen_folder(folder['path'])
   name = str(folder.get('name') or '')
   return new_folder(user_name, project_id, commit, name, key)
 
@@ -1678,6 +1712,9 @@ def export_runs():
   # a folder of the server is no use to people who don't open its storage: they download zips (api/export_zip.py)
   if not shared_paths():
     return no_shared_paths_refusal()
+  # admins may offer zips, buckets or team machines instead (storage.export_destinations)
+  if refused := refused_offer('folder'):
+    return refused
   body = request.get_json(silent=True) or {}
   try:
     req, refused = read_request(body)
@@ -1688,4 +1725,4 @@ def export_runs():
   except ExportNameError as e:
     return jsonify({"error": str(e)}), 400
   except ExportError as e:
-    return jsonify({"error": str(e)}), e.status
+    return jsonify(e.body()), e.status

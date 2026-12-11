@@ -55,6 +55,7 @@ class AgentFolder(Destination):
   root: str
   folder: str
   kind: ClassVar[str] = KIND
+  offer: ClassVar[str] = 'agent'
   made_by: ClassVar[str] = 'agent'
   label: ClassVar[str] = 'A team machine'
 

@@ -24,6 +24,7 @@ class Archive(Destination):
   filename: str
   project_id: Optional[str] = None
   kind: ClassVar[str] = 'archive'
+  offer: ClassVar[str] = 'zip'
   made_by: ClassVar[str] = 'server'
   expires: ClassVar[bool] = True
   downloaded: ClassVar[bool] = True

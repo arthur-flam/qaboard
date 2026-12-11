@@ -13,6 +13,7 @@ from . import Destination
 
 class FolderExport(Destination):
   kind: ClassVar[str] = 'folder'
+  offer: ClassVar[str] = 'folder'
   made_by: ClassVar[str] = 'request'
   reused: ClassVar[bool] = True
   label: ClassVar[str] = 'A folder'
