@@ -59,10 +59,13 @@ In folders that were there before, we only add files: they're someone's, maybe n
 We replace files only in the folders of our exports, and never delete folders.
 
 Destinations: exports go into a folder here, are downloaded as a zip (backend/api/export_zip.py,
-POST /api/v1/exports/zip), or are made later, e.g. a zip to download from a link (backend/export_jobs.py). Both read the request the same way (read_request), make the same plan (make_plan: names,
-sources, crops), write it with write_files and the same report (report_files: the links back to the page,
-0.export.csv, 0.export.json, and 0.export-errors.txt when files failed): a Writer says where files go, FolderWriter
-(links or copies, as above) or export_zip.ZipWriter. describe() says what an export would do, with its destination's
+POST /api/v1/exports/zip), or are made later: a zip the server prepares, a folder in the project's bucket, a folder on
+a team's machine (backend/export_jobs.py, backend/export_destinations/). All read the request the same way
+(read_request), make the same plan (make_plan: names, sources, crops), write it with write_with_report: its files
+(write_files), then the same report (report_files: the links back to the page, 0.export.csv, 0.export.json, and
+0.export-errors.txt when files failed). A Writer says where files go: FolderWriter (links or copies, as above),
+export_zip.ZipWriter and ArchiveWriter, export_bucket.BucketWriter; an agent writes them itself
+(api/export_agents.py, with report_of). describe() says what an export would do, with its destination's
 own keys (Folder, export_zip.Zip) and `limit`: what it moves in the request against download_max().
 Folders only make sense where people open the server's storage (storage.shared_paths): elsewhere they're refused
 (no_shared_paths_refusal), and the web app offers only zips.
@@ -97,7 +100,7 @@ from backend import app, db_session
 
 from backend.fs_utils import as_user, can_write, mkdir_shared, unix_identity, UnknownAccountError
 from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths
-from backend.export_problems import Problems, DownloadError, MISSING, REFUSED, what_about, user_error
+from backend.export_problems import Problems, DownloadError, RefusedFile, MISSING, REFUSED, what_about, user_error
 from backend import buckets
 from backend.accounts import groups_known
 from ..models import Batch, Output
@@ -560,6 +563,44 @@ def name_files(items, listing, template, separator, export_dir, folder, windows,
     "file_in_names": with_file,
     "name_errors": name_errors,
   }
+
+
+def plan_bytes(plan):
+  """About what the plan's files weigh: its whole files, on the server or as their bucket listed them. Not crops"""
+  total = 0
+  for f in plan['files']:
+    if f['region']:
+      continue
+    if f.get('bucket'):
+      total += f['bucket'].size
+      continue
+    try:
+      total += os.stat(f['source']).st_size
+    except OSError:
+      pass
+  return total
+
+
+def check_sendable(path):
+  """
+  Files the server reads for the user and sends (zips, exports made later, an agent's files): only the files they
+  could open from QA-Board, as the file server checks them (backend/files.py is_readable: in its storage, never the
+  server's own files, links resolved; api/files.py check_read_access: the rules admins set). Not other files, e.g. a
+  run's link to the server's secrets. Raises RefusedFile, without the path: the report names the file
+  """
+  from backend.files import is_readable
+  from .files import check_read_access
+  if not is_readable(str(path)):
+    raise RefusedFile("QA-Board doesn't send files outside its storage, e.g. a link to another file")
+  if check_read_access(str(path)) is not None:
+    raise RefusedFile("Your account can't open this file from QA-Board")
+
+
+def check_entry(name):
+  """Names of files the server writes elsewhere than in a folder of its own (zips, buckets): relative, without "..", which tools would extract elsewhere"""
+  parts = name.split('/')
+  if not name or name.startswith('/') or '\\' in name or any(part in ('', '.', '..') for part in parts):
+    raise UnsafePathError(f"{name} can't be a name in an export")
 
 
 def downloads(plan):
@@ -1091,19 +1132,22 @@ class FolderWriter(Writer):
     return ()
 
 
-def write_files(plan, writer: Writer, items=None):
+def write_files(plan, writer: Writer, items=None, tick=None):
   """
-  Writes the plan's files with a writer (FolderWriter, export_zip.ZipWriter): a generator of the bytes the writer
-  sends (a zip's), that returns (exported, skipped, problems): what failed, grouped (backend/export_problems.py).
-  Exported files that are symbolic links have `symlink`: Windows shares often can't open them. Skipped files have
-  `skipped`. When the first GIVE_UP_AFTER files all fail, the others would too: we stop (`problems.not_attempted`).
-  Files of buckets are downloaded (`downloaded`), until the writer's deadline. Their crops read the server's cached
-  copy (bucket_copy).
+  Writes the plan's files with a writer (FolderWriter, export_zip.ZipWriter, ArchiveWriter, export_bucket.BucketWriter):
+  a generator of the bytes the writer sends (a zip's), that returns (exported, skipped, problems): what failed,
+  grouped (backend/export_problems.py). Exported files that are symbolic links have `symlink`: Windows shares often
+  can't open them. Skipped files have `skipped`. When the first GIVE_UP_AFTER files all fail, the others would too: we
+  stop (`problems.not_attempted`). Files of buckets are downloaded (`downloaded`), until the writer's deadline. Their
+  crops read the server's cached copy (bucket_copy). `tick(nb files done)`, before each file: what an export made later
+  saves of its progress (export_jobs.Ticker; what it raises stops the export)
   """
   exported, skipped = [], []
   problems = Problems()
   images = OpenImages()
   for index, f in enumerate(plan['files']):
+    if tick is not None:
+      tick(index)
     if not exported and problems.count >= GIVE_UP_AFTER:
       problems.not_attempted = len(plan['files']) - index
       break
@@ -1151,6 +1195,47 @@ def write_files(plan, writer: Writer, items=None):
       problems.add(e, step=doing.step, actor=doing.actor, source=f['source'], f=f, side=side)
   images.close()
   return exported, skipped, problems
+
+
+def report_of(req, plan, exported, problems, *, destination, where, folder=None, context=None):
+  """
+  (the report's files, {name: text}: report_files, the reference of the problems for admins or None): what every
+  export writes after its files. `destination`, `context` (a dict, or what returns one): what the logs say of the
+  problems, for admins
+  """
+  reference = problems.report({
+    "destination": destination, "user": g.user.get('user_name'), "project_id": req.project_id, "template": req.template,
+    "nb_files": len(plan['files']), "nb_exported": len(exported), "not_attempted": problems.not_attempted,
+    **((context() if callable(context) else context) or {}),
+  }) if problems.count else None
+  return report_files(plan, exported, problems, req, reference=reference, where=where, folder=folder), reference
+
+
+def write_with_report(req, plan, writer: Writer, *, destination, where, folder=None, context=None, tick=None):
+  """
+  Writes the plan's files (write_files), then the report's (report_of): what every destination the server writes
+  does. A generator of the bytes the writer sends, that returns (exported, skipped, problems, reference)
+  """
+  exported, skipped, problems = yield from write_files(plan, writer, items=req.items, tick=tick)
+  files, reference = report_of(req, plan, exported, problems, destination=destination, where=where, folder=folder, context=context)
+  yield from writer.write_report(files) or ()
+  return exported, skipped, problems, reference
+
+
+def pump(chunks, sink, tick):
+  """Writes a generator's bytes with `sink`, calls `tick()` after each chunk, returns what the generator returns"""
+  try:
+    while True:
+      try:
+        chunk = next(chunks)
+      except StopIteration as done:
+        return done.value
+      if chunk:
+        sink(chunk)
+      tick()
+  finally:
+    # stopped midway (tick raised): e.g. the zip's entry being written is dropped
+    chunks.close()
 
 
 def drain(steps):
@@ -1397,11 +1482,9 @@ def run_export(req, export_dir, dry_run):
   if created:
     create_folder(export_dir)
   writer = FolderWriter(export_dir, req.export_type, g.actor.user, replace=ours, key=req.key)
-  exported, skipped, problems = drain(write_files(plan, writer, items=req.items))
   # admins get the tracebacks, in the logs and Sentry, users a reference
-  reference = problems.report(debug_context(export_dir, req.export_type, g.actor.user, project_id=req.project_id, template=req.template,
-                                            nb_files=len(plan['files']), nb_exported=len(exported), not_attempted=problems.not_attempted)) if problems.count else None
-  writer.write_report(report_files(plan, exported, problems, req, reference=reference, where=export_dir, folder=export_dir))
+  exported, skipped, problems, reference = drain(write_with_report(req, plan, writer, destination='folder', where=export_dir, folder=export_dir,
+                                                                   context=lambda: debug_context(export_dir, req.export_type, g.actor.user)))
   # users see their exports, and their size, in "Storage usage" (backend/exports.py), and can delete them:
   # not folders that were there before
   export_id = None

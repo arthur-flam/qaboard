@@ -1103,7 +1103,7 @@ def test_zips_are_refused_above_the_cap_before_anything_is_sent(export_api, zip_
   status, preview = zips.post(body, preview=True)
   assert status == 200 and (preview['limit']['bytes'], preview['limit']['max']) == (3 * 1024 * 1024, 2 * 1024 * 1024)
   # for people: no setting's name, what to do; a folder where there are
-  assert preview['limit']['error'] == ("This zip would be 3 MB: QA-Board sends at most 2 MB per download. Export fewer runs or files (a narrower pattern), "
+  assert preview['limit']['error'] == ("This zip would be 3 MB: QA-Board makes zips of 2 MB at most. Export fewer runs or files (a narrower pattern), "
                                        "in several zips, or ask your QA-Board admins to raise the limit. Or export to a new folder: it has no size limit.")
   status, error = zips.post(body)
   assert status == 413 and error['error'] == preview['limit']['error']

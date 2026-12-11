@@ -2,8 +2,8 @@
 What admins (and users, for what they own) do with what scans found, and with exports:
 - delete_paths: deletes folders or files a scan found, that QA-Board doesn't use (untracked runs and exports, what
   deleted runs and artifacts left, other folders without tracked runs inside).
-- delete_exports: deletes tracked exports: their folder or archive, or their folder in a bucket; exports on a team's
-  machine are only forgotten (their destination's `delete`).
+- delete_exports: deletes tracked exports, as their destination says (export_destinations): their folder or zip, or
+  their folder in a bucket; exports on a team's machine are only forgotten. Those still being made stop.
 - import_runs: adds to QA-Board the untracked runs a scan found in a batch's folder: from their run.json, manifest
   and metrics, like `qa` would have.
 They run in the worker's interactive lane: people wait for them.
@@ -151,21 +151,12 @@ class DeleteExports:
 
 def delete_files(export: Export):
   """
-  Deletes an export's files: what its destination deletes, if it says (export_jobs.DESTINATIONS' `delete`: a folder
-  in a bucket; nothing on a team's machine), else its folder or archive in the server's storage. Returns why files
-  stay, if some do
+  Deletes an export's files as its destination says (export_destinations: its folder, its zip, its folder in a
+  bucket; nothing on a team's machine). Returns why files stay, if some do. An export still being made stops: its
+  job or its agent notices it was deleted, and removes what it wrote since
   """
-  from .. import export_jobs
-  if export.destination in export_jobs.DESTINATIONS:
-    delete = getattr(export_jobs.destination_class(export.destination), 'delete', None)
-    if delete is not None:
-      return delete(export)
-  path = Path(export.path)
-  check_storage_path(path)
-  with quiet():
-    rmtree(path)
-    rm_empty_parents(path)
-  return None
+  from ..export_destinations import destination_class
+  return destination_class(export.destination).delete(export)
 
 
 def read_json(path: Path):

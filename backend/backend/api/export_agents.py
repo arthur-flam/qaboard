@@ -22,19 +22,19 @@ import os
 from flask import request, jsonify, g, send_file
 
 from backend import app, db_session
-from qaboard.export_names import ExportNameError
-from .. import export_agents
+from qaboard.conventions import ExportFailure, Reason
+from .. import export_agents, export_jobs
 from ..models import Export, Output
 from ..public_ids import resolves, MISSING, id_of
 from ..storage import check_inside, UnsafePathError
 from ..export_problems import Problems, DownloadError, RefusedFile
 from .agents import agent_token
 from .auth import get_current_user, require_project_access
-from .export_files import ExportError, check_regions, read_request, plan_request, check_names, report_files, crop_image, bucket_copy
+from .export_files import ExportError, check_regions, check_sendable, crop_image, bucket_copy, plan_bytes, report_of
 
 logger = logging.getLogger(__name__)
 
-NOT_YOURS = ({"error": "This token isn't for this export, or the export ended.", "reason": "export_token"}, 403)
+NOT_YOURS = ({"error": "This token isn't for this export, or the export ended.", "reason": Reason.EXPORT_TOKEN}, 403)
 
 
 def claimed(export_id):
@@ -42,7 +42,7 @@ def claimed(export_id):
   from .. import tokens as tokens_lib
   token = g.actor.token if g.get('actor') is not None else None
   if not tokens_lib.is_export_token(token):
-    return None, (jsonify({"error": "Only the token an agent got with the export it claimed does this.", "reason": "export_token"}), 403)
+    return None, (jsonify({"error": "Only the token an agent got with the export it claimed does this.", "reason": Reason.EXPORT_TOKEN}), 403)
   export = None if export_id is MISSING else db_session.get(Export, export_id)
   data = (token.data or {})
   if export is None or data.get('export_id') != export.id or export_agents.claim_of(export).get('id') != data.get('claim_id') or export_agents.stopped(export):
@@ -57,18 +57,6 @@ def digest_of(plan) -> str:
   return hashlib.sha256('\0'.join(f['to'] for f in plan['files']).encode()).hexdigest()[:32]
 
 
-def planned(export):
-  """(the request, the plan) of the export, made again as who asked. Raises ExportError, ExportNameError"""
-  body = export.request or {}
-  req, refused = read_request(body, export_agents.KIND)
-  if refused:
-    from ..export_jobs import error_of
-    raise ExportError(error_of(refused), refused[1] if isinstance(refused, tuple) else 400)
-  plan = plan_request(req)
-  check_names(plan)
-  return req, plan
-
-
 def entry(index, f, items):
   item = items[f['item']]
   return {"i": index, "to": f['to'], "item": f['item'], "file": f['file'],
@@ -81,22 +69,16 @@ def entry(index, f, items):
 @resolves(Export, 'export_id')
 def agent_export_plan(export_id):
   """The export's files, planned again as who asked (the same names, crops and checks as every export)"""
-  from sqlalchemy.orm.attributes import flag_modified
-  from ..export_jobs import describe as describe_export
   export, refused = claimed(export_id)
   if refused:
     return refused
   try:
-    req, plan = planned(export)
-  except (ExportError, ExportNameError) as e:
-    return jsonify({"error": str(e)}), getattr(e, 'status', 400)
-  from .export_zip import zip_bytes
-  export.data = {**(export.data or {}), "nb_files": len(plan['files']), "nb_done": 0, "planned_bytes": zip_bytes(plan)}
-  flag_modified(export, "data")
-  db_session.commit()
+    req, _, plan = export_jobs.plan_again(export)
+  except export_jobs.ExportFailed as e:
+    return jsonify({"error": str(e)}), e.status
   logger.info("An agent plans an export", extra={"project": export.project_id, "export": export.id, "nb_files": len(plan['files'])})
   return jsonify({
-    "id": str(export.public_id or export.id), "description": describe_export(export), "digest": digest_of(plan),
+    "id": str(export.public_id or export.id), "description": export_jobs.describe(export), "digest": digest_of(plan), "bytes": plan_bytes(plan),
     "nb_files": len(plan['files']), "files": [entry(index, f, req.items) for index, f in enumerate(plan['files'])],
   })
 
@@ -118,9 +100,8 @@ def run_of(export, item):
 def agent_export_file(export_id):
   """
   One of the export's files, for its agent: a run's file, or a crop of one of its images. Only runs of the export,
-  that who asked can read, and files the file server would give them (export_zip.check_sendable).
+  that who asked can read, and files the file server would give them (export_files.check_sendable).
   """
-  from .export_zip import check_sendable
   export, refused = claimed(export_id)
   if refused:
     return refused
@@ -170,7 +151,7 @@ def agent_export_file(export_id):
     response.headers['X-QABoard-Bucket'] = '1'
     return response
   except RefusedFile as e:
-    return jsonify({"error": str(e), "reason": "refused_file"}), 403
+    return jsonify({"error": str(e), "reason": ExportFailure.REFUSED_FILE}), 403
   except UnsafePathError:
     return jsonify({"error": "This file isn't in its run's folder."}), 400
   except DownloadError as e:
@@ -192,13 +173,19 @@ def error_of(failure: dict, f: dict):
   if code in errno.errorcode.values():
     # on its disk: about the exported file
     return OSError(getattr(errno, code), text, f['to'])
-  if code == 'refused_file':
+  if code == ExportFailure.REFUSED_FILE:
     return RefusedFile(text)
-  if code == 'gone':
+  if code == ExportFailure.GONE:
     return OSError(errno.ENOENT, text, str(f['source']))
   if failure.get('step') == 'download' and code:
     return DownloadError(text, code)
   return AgentFileError(text)
+
+
+def add_problem(problems: Problems, failure: dict, f: dict, agent: str, side=None):
+  """A file the agent says failed: the step it says (the server's files it downloads are the server's), by the agent"""
+  step = failure.get('step') if failure.get('step') in ExportFailure.STEPS else 'copy'
+  problems.add(error_of(failure, f), step=step, actor='server' if step == 'download' else agent, source=f['source'], f=f, side=side)
 
 
 @app.route('/api/v1/agents/exports/<ref:export_id>/report-files', methods=['POST'])
@@ -215,11 +202,11 @@ def agent_export_report_files(export_id):
     return jsonify({"error": f"`failed`: at most {export_agents.MAX_FAILED} files, [{{to, step, code, error}}]"}), 400
   crops = body.get('crops') if isinstance(body.get('crops'), dict) else {}
   try:
-    req, plan = planned(export)
-  except (ExportError, ExportNameError) as e:
-    return jsonify({"error": str(e)}), getattr(e, 'status', 400)
-  agent = (export.data or {}).get('agent') or 'agent'
-  location = (export.data or {}).get('location') or agent
+    req, _, plan = export_jobs.plan_again(export, record=False)
+  except export_jobs.ExportFailed as e:
+    return jsonify({"error": str(e)}), e.status
+  details = export_jobs.serialize(export)
+  agent = (details.get('agent') or {}).get('name') or 'agent'
   by_name = {str(failure.get('to')): failure for failure in failed}
   exported, problems = [], Problems()
   for f in plan['files']:
@@ -229,20 +216,15 @@ def agent_export_report_files(export_id):
         f['crop'] = crops[f['to']][:100]
       exported.append(f)
       continue
-    step = failure.get('step') if failure.get('step') in ('download', 'copy', 'crop', 'folder') else 'copy'
-    problems.add(error_of(failure, f), step=step, actor=agent if step != 'download' else 'server', source=f['source'], f=f,
-                 side=req.items[f['item']].side)
+    add_problem(problems, failure, f, agent, side=req.items[f['item']].side)
   # files that failed and aren't planned anymore, e.g. deleted while the agent wrote the export
   planned_names = {f['to'] for f in plan['files']}
   for to, failure in by_name.items():
     if to not in planned_names:
-      step = failure.get('step') if failure.get('step') in ('download', 'copy', 'crop', 'folder') else 'copy'
       f = {"to": to[:1000], "file": str(failure.get('file') or to)[:1000]}
       f['source'] = f['file']
-      problems.add(error_of(failure, f), step=step, actor=agent if step != 'download' else 'server', source=f['source'], f=f)
-  reference = problems.report({"destination": export_agents.KIND, "agent": agent, "user": export.created_by, "project_id": req.project_id,
-                               "nb_files": len(plan['files']), "nb_exported": len(exported)}) if problems.count else None
-  files = report_files(plan, exported, problems, req, reference=reference, where=location)
+      add_problem(problems, failure, f, agent)
+  files, _ = report_of(req, plan, exported, problems, destination=export_agents.KIND, where=details.get('where') or agent, context={"agent": agent})
   if body.get('digest') and body['digest'] != digest_of(plan):
     # the runs' files changed while the agent wrote them: what it wrote is what it was told then
     note = "The runs' files changed while the export was written: 0.export.csv lists them as they are now, which may not be what's here.\n"

@@ -50,14 +50,18 @@ def test_an_agent_writes_an_export_into_its_folder(setup, agent, make_client, lo
   assert preview.status_code == 200, preview.get_json()
   where = preview.get_json()["agent"]
   assert where["online"] and where["root"] == "results" and where["folder"].startswith("alice/proj/") and where["folder"].endswith("-night-review-0123abcd")
-  assert preview.get_json()["nb_files"] == 4 and preview.get_json()["delivery"] == "agent"
+  assert where["state"] == "ready" and where["busy"] is False and preview.get_json()["refusal"] is None
+  assert preview.get_json()["nb_files"] == 4 and preview.get_json()["delivery"] == "agent" and preview.get_json()["where"] == f"results/{where['folder']} on lab"
   # the project's agents say which folders they export to
   assert alice.get('/api/v1/agents?project=proj').get_json()["agents"][0]["export_roots"] == ["results"]
 
   response = alice.post('/api/v1/exports/agent?project=proj', json=to_agent(new, ref))
   assert response.status_code == 201, response.get_json()
   export = response.get_json()
-  assert export["destination"] == "agent" and export["state"] == "queued" and export["location"] == f"lab: results/{where['folder']}"
+  assert export["destination"] == "agent" and export["state"] == "queued" and export["where"] == f"results/{where['folder']} on lab"
+  # what it waits for: its agent, by name, and whether it can take it
+  assert export["agent"] == {"name": "lab", "root": "results", "folder": where["folder"], "online": True, "busy": False, "state": "ready"}
+  assert export["destination_label"] == "A team machine"
 
   # agents without export folders never get it
   assert client.post('/api/v1/agents/claim', json={"version": "1.0"}, headers=headers).get_json()["request"] is None
@@ -105,8 +109,10 @@ def test_an_agent_writes_an_export_into_its_folder(setup, agent, make_client, lo
   assert done.get_json() == {"state": "done", "stop": False}
   record = alice.get(f"/api/v1/exports/{export['id']}").get_json()
   assert record["state"] == "done" and record["files"] == 8 and record["agent_path"].startswith("/data/results/alice/") and "1 of the 4 files" in record["message"]
+  assert record["agent"] == {"name": "lab", "root": "results", "folder": where["folder"]}
   # it isn't on the server: no download, not counted in the server's storage
-  assert "download_url" not in record and alice.get(f"/api/v1/exports/{export['id']}/download").status_code == 409
+  not_a_zip = alice.get(f"/api/v1/exports/{export['id']}/download")
+  assert "download_url" not in record and not_a_zip.status_code == 409 and not_a_zip.get_json()["reason"] == "not_a_zip"
   assert alice.get('/api/v1/storage/exports').get_json()["totals"]["bytes"] == 0
   # the claim's token ended with it
   assert client.post(f"/api/v1/agents/exports/{claim['id']}/plan", headers=token).status_code in (401, 403)
@@ -138,11 +144,15 @@ def test_who_can_export_there(setup, agent, admin, make_client):
   db_session.commit()
   refused = alice.post('/api/v1/exports/agent?project=proj', json=to_agent(new, ref))
   assert refused.status_code == 400 and "isn't running" in refused.get_json()["error"]
+  # the preview says so, in words for who can't start it
+  preview = alice.post('/api/v1/exports/agent/preview?project=proj', json=to_agent(new, ref)).get_json()
+  assert preview["agent"]["state"] == "offline" and preview["refusal"]["reason"] == "no_export_agent"
+  assert "Ask whoever runs it to start it again" in preview["refusal"]["message"]
 
 
 def test_deleted_or_silent_exports_stop(setup, agent, admin):
   import datetime
-  from backend import export_agents
+  from backend import export_jobs
   from backend.database import db_session
   from backend.models import Export
   from .test_jobs import run_jobs
@@ -156,14 +166,14 @@ def test_deleted_or_silent_exports_stop(setup, agent, admin):
   run_jobs()
   report = client.post(f"/api/v1/agents/exports/{claim['id']}/report", json={"claim_id": claim["claim_id"], "status": "running"}, headers=headers)
   assert report.get_json() == {"state": "deleted", "stop": True}
-  assert client.post(f"/api/v1/agents/exports/{claim['id']}/plan", headers=bearer(claim["token"])).status_code == 403
+  assert client.post(f"/api/v1/agents/exports/{claim['id']}/plan", headers=bearer(claim["token"])).status_code in (401, 403)
 
   # an agent that goes silent: failed
   other = alice.post('/api/v1/exports/agent?project=proj', json=to_agent(new, ref, folder={"name": "again", "id": "4444dddd"})).get_json()
   assert ask(client, headers)["id"] == str(other["public_id"] or other["id"])
-  assert export_agents.expire_stale() == 0
-  later = export_agents.utcnow() + datetime.timedelta(minutes=6)
-  assert export_agents.expire_stale(later) == 1
+  assert export_jobs.expire_stale() == 0
+  later = export_jobs.utcnow() + datetime.timedelta(minutes=6)
+  assert export_jobs.expire_stale(later) == 1
   db_session.expire_all()
   row = db_session.get(Export, other["id"])
   assert row.state == 'failed' and "said nothing" in row.message
@@ -173,9 +183,58 @@ def test_deleted_or_silent_exports_stop(setup, agent, admin):
 
   # nobody took it: failed when its agent isn't seen anymore
   queued = alice.post('/api/v1/exports/agent?project=proj', json=to_agent(new, ref, folder={"name": "third", "id": "5555eeee"})).get_json()
-  assert export_agents.expire_stale(export_agents.utcnow() + datetime.timedelta(minutes=16)) == 1
+  assert export_jobs.expire_stale(export_jobs.utcnow() + datetime.timedelta(minutes=16)) == 0
+  # (it's still there, and runs)
+  ask(client, headers, busy=True)
+  assert export_jobs.expire_stale(export_jobs.utcnow() + datetime.timedelta(minutes=16)) == 0
+  from backend import agents, clock
+  from backend.models import Token
+  lab = Token.query.filter(Token.name == 'lab').one()
+  lab.data = {**lab.data, "agent": {**lab.data["agent"], "seen_at": (clock.utcnow() - agents.ONLINE * 2).isoformat()}}
+  db_session.commit()
+  assert export_jobs.expire_stale(export_jobs.utcnow() + datetime.timedelta(minutes=16)) == 1
   db_session.expire_all()
-  assert db_session.get(Export, queued["id"]).state == 'failed'
+  row = db_session.get(Export, queued["id"])
+  assert row.state == 'failed' and "it isn't running" in row.message
+  # failed exports expire too
+  assert row.expires_at is not None
+
+
+def test_exports_wait_for_a_busy_agent_not_for_one_without_their_folder(setup, agent, admin):
+  """Its agent runs batches: the export waits. Its agent no longer has the folder: failed after agents.EXPIRE_AFTER"""
+  import datetime
+  from backend import export_jobs
+  from backend.database import db_session
+  from backend.models import Export
+  alice, new, ref = setup
+  client, headers = agent
+  export = alice.post('/api/v1/exports/agent?project=proj', json=to_agent(new, ref)).get_json()
+  # busy: it takes it once its batches end
+  assert ask(client, headers, busy=True) is None
+  waiting = alice.get(f"/api/v1/exports/{export['id']}").get_json()
+  assert waiting["state"] == "queued" and waiting["agent"]["state"] == "busy"
+  later = export_jobs.utcnow() + datetime.timedelta(minutes=16)
+  assert export_jobs.expire_stale(later) == 0
+  # restarted without that folder: it never takes it
+  assert ask(client, headers, export_roots=["elsewhere"]) is None
+  assert alice.get(f"/api/v1/exports/{export['id']}").get_json()["agent"]["state"] == "missing_folder"
+  assert export_jobs.expire_stale(later) == 1
+  db_session.expire_all()
+  row = db_session.get(Export, export["id"])
+  assert row.state == 'failed' and "doesn't export to results anymore" in row.message and "elsewhere" in row.message
+
+
+def test_exports_asked_with_the_project_in_the_query_only(setup, agent):
+  """The API's usual ?project=, without `project` in the body: the agent plans it like the others"""
+  alice, new, ref = setup
+  client, headers = agent
+  request = to_agent(new, ref)
+  request.pop("project", None)
+  response = alice.post('/api/v1/exports/agent?project=proj', json=request)
+  assert response.status_code == 201, response.get_json()
+  claim = ask(client, headers)
+  plan = client.post(f"/api/v1/agents/exports/{claim['id']}/plan", headers=bearer(claim["token"]))
+  assert plan.status_code == 200 and plan.get_json()["nb_files"] == 4, plan.get_json()
 
 
 def test_with_qa_agent(setup, agent, tmp_path, monkeypatch):

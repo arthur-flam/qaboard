@@ -121,11 +121,11 @@ export const ExportsView = ({ filters, me }) => {
               style={linked && (String(item.id) === linked || item.public_id === linked) ? { background: 'rgba(45, 114, 210, 0.1)' } : undefined}>
               <td>
                 {item.can_delete
-                  ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${is_folder(item) ? item.path : item.filename ?? item.location ?? item.path}`} style={{ margin: 0 }}/>
+                  ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${is_folder(item) ? item.path : item.filename ?? item.where ?? item.path}`} style={{ margin: 0 }}/>
                   : mine(item) && <Tooltip content="Other people have files in its folder: ask them, or an admin" hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED} role="img" aria-hidden={false} aria-label="Kept: other people have files in its folder"/></Tooltip>}
               </td>
               <td>
-                {is_on_agent(item) ? <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>On {item.location?.split(':')[0]}'s machine</span> : <SizeBar bytes={item.bytes ?? 0} max={max}/>}
+                {is_on_agent(item) ? <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>On {item.agent?.name}'s machine</span> : <SizeBar bytes={item.bytes ?? 0} max={max}/>}
                 <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{plural(item.files ?? 0, 'file')}</div>
               </td>
               <td style={{ minWidth: 220 }}>
@@ -181,7 +181,7 @@ export const ExportsView = ({ filters, me }) => {
       <p>Delete {plural(picked.length, 'export')} ({formatBytes(picked_bytes)})? People you shared them with lose them. The runs are not deleted.</p>
       {picked_linked > 0 && <p className={Classes.TEXT_MUTED}>{formatBytes(picked_linked)} are links to runs' files: that space is freed only once the runs are deleted too.</p>}
       {picked_others.length > 0 && <p data-testid="others-exported"><strong>Others exported into {picked.length > 1 ? 'these folders' : 'this folder'} too: {picked_others.join(', ')}.</strong> Their exports are deleted as well: check with them first.</p>}
-      {picked_on_agents.length > 0 && <p data-testid="on-agents">{plural(picked_on_agents.length, 'export')} {picked_on_agents.length > 1 ? 'are' : 'is'} on agents' machines: QA-Board forgets {picked_on_agents.length > 1 ? 'them' : 'it'} and stops those still being written, but the files written stay there.</p>}
+      {picked_on_agents.length > 0 && <p data-testid="on-agents">{plural(picked_on_agents.length, 'export')} {picked_on_agents.length > 1 ? 'are' : 'is'} on agents' machines: QA-Board forgets {picked_on_agents.length > 1 ? 'them' : 'it'}, and {picked_on_agents.length > 1 ? 'their' : 'its'} files stay there. Those still being written are cancelled: their agent removes what it wrote.</p>}
       {picked_chosen.length > 0 && <p><strong>{plural(picked_chosen.length, 'export')} {picked_chosen.length > 1 ? 'are' : 'is'} in a folder someone chose:</strong> everything in {picked_chosen.length > 1 ? 'these folders' : 'it'} is deleted, not only what was exported.</p>}
     </Alert>
   </>;

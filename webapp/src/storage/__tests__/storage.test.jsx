@@ -483,7 +483,7 @@ describe('Leftovers, rules, exports and untracked files', () => {
   it("lists the exports agents write on their machines, where they are, and that deleting them leaves the files there", async () => {
     const written = { id: 6, public_id: 'cbcdefghijklmnop', path: 'agent:lab:results/alice/proj/a/2026-10-01-night-0123abcd', name: 'night', project_id: 'proj/a', created_by: 'alice', owner: 'alice', source: 'web',
       created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: null, linked_bytes: 0, files: 8, exports: 1, exported_by: ['alice'], in_chosen_folder: false, can_delete: true,
-      destination: 'agent', location: 'lab: results/alice/proj/a/2026-10-01-night-0123abcd', state: 'done', agent_path: '/data/results/alice/proj/a/2026-10-01-night-0123abcd', progress: { files: 8, done: 8, failed: 0 } };
+      destination: 'agent', where: 'results/alice/proj/a/2026-10-01-night-0123abcd on lab', agent: { name: 'lab', root: 'results', folder: 'alice/proj/a/2026-10-01-night-0123abcd' }, state: 'done', agent_path: '/data/results/alice/proj/a/2026-10-01-night-0123abcd', progress: { files: 8, done: 8, failed: 0 } };
     mockApi({
       'GET /api/v1/storage/overview': overview,
       'GET /api/v1/storage/jobs': { jobs: [] },
@@ -495,11 +495,11 @@ describe('Leftovers, rules, exports and untracked files', () => {
     expect(within(done).getByText("On lab's machine")).toBeInTheDocument();
     expect(within(done).getByText('Done')).toBeInTheDocument();
     expect(within(done).queryByRole('button', { name: /^(Download|Copy|Measure)/ })).not.toBeInTheDocument();
-    expect(within(queued).getByText('lab: results/alice/proj/a/2026-10-01-night-0123abcd')).toBeInTheDocument();
+    expect(within(queued).getByText('results/alice/proj/a/2026-10-01-night-0123abcd on lab')).toBeInTheDocument();
     expect(within(queued).getByText('Waiting for its agent')).toBeInTheDocument();
     fireEvent.click(within(done).getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete…' }));
-    expect(await screen.findByTestId('on-agents')).toHaveTextContent("1 export is on agents' machines: QA-Board forgets it and stops those still being written, but the files written stay there.");
+    expect(await screen.findByTestId('on-agents')).toHaveTextContent("1 export is on agents' machines: QA-Board forgets it, and its files stay there. Those still being written are cancelled: their agent removes what it wrote.");
   });
 
   it('warns that deleting an export in a folder someone chose deletes the whole folder', async () => {

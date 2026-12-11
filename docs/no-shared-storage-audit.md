@@ -112,14 +112,14 @@ What each destination keeps in its columns:
 | Column | Folder | Archive (built) | Bucket (built) | Agent (built) |
 |---|---|---|---|---|
 | `destination` | `folder` (the default: rows from before) | `archive` | `bucket` | `agent` |
-| `path` | the folder | `<archives root>/<key>/<name>.zip` | `s3://<bucket>/<prefix>/exports/<user>/<date>-<name>-<key[:8]>/`: which bucket (`buckets.of_url`) | `agent:<agent>:<root>/<folder>` (unique: the folder ends with the key) |
+| `path` | the folder | `<archives root>/<key>/<name>.zip` | `s3://<bucket>/<prefix>/exports/<user>/<project>/<date>-<name>-<key[:8]>/`: which bucket (`buckets.of_url`) | `agent:<agent>:<root>/<folder>` (unique: the folder ends with the key) |
 | `state` | NULL (done once listed) | `queued` → `running` → `done` / `failed` | same | `queued` (waits for an agent to claim it) → `running` → `done` / `failed` |
 | `request` | NULL | the request as the dialog sent it: the job reads it again with `read_request`, as who asked | same | same, planned again when the agent asks for the plan and the report |
 | `job_id` | NULL | the `export` job (the jobs queue: lanes, cancel, admin pages) | same | NULL: agents claim, not the worker |
-| `expires_at` | NULL | set when done: `storage.export_link_days` | none (the bucket's lifecycle rules decide) | none |
+| `expires_at` | NULL | set when done: `storage.export_link_days`; failed exports of every destination too | none (the bucket's lifecycle rules decide) | none |
 | `message` | NULL | why it failed, or what's missing in it | same | same |
 | `bytes`, `files` | measured | the zip's size and file count | what was written | `bytes` NULL (not on the server: `data.agent_bytes`), `files` as the agent reports |
-| `data` | name, exports, owners | + `filename`, `nb_files`, `nb_done`, `nb_failed`, `emailed`, `user_id` | + `bucket` (its URL) | + `agent`, `root`, `folder`, `location`, `claim` {id, token_id, at, reported_at}, `agent_path` |
+| `data` | name, exports, owners | + `filename`, `nb_files`, `nb_done`, `nb_failed`, `emailed`, `user_id` | + `bucket` (its URL) | + `agent`, `root`, `folder`, `claim` {id, token_id, at, reported_at}, `agent_path`, `agent_bytes` |
 
 **States**: `queued` (asked; the job, or an agent, takes it), `running` (`data.nb_done` of `data.nb_files` written,
 saved every 2 s), `done`, `failed` (`message`). A cancelled job fails its export; a worker that stops (a deploy) puts it
@@ -129,16 +129,26 @@ hourly housekeeping. Who asked gets one email when it's done or failed, if the s
 **Who sees, downloads, deletes**: who asked (`created_by`) and admins, in projects they can still read. Others get a
 404. The job plans the export again as who asked (`as_requester`): access is checked when they ask and when it's made.
 Storage usage → Exports lists them with the others, for the same people (`exports_query`); deleting one is the same
-`delete_exports` job as for folders (it deletes `path`, or what the destination's optional `delete(export)` deletes: a
-bucket's prefix; nothing for an agent's export, which is only forgotten: its files stay on the team's machine).
+`delete_exports` job as for folders (what the destination's `delete(export)` deletes: the folder, the zip's folder, a
+bucket's prefix when its owners let QA-Board delete there; nothing for an agent's export, which is only forgotten: its
+files stay on the team's machine). Deleting an export still being made cancels it: the job, or the agent at its next
+report, stops and removes what it wrote; once a deleted export ends, `finish` removes what it wrote.
 
-**Extension points**: a destination is a class in `export_jobs.DESTINATIONS` that follows `export_jobs.Destination`
-(`of_request`, `refusal`, `describe`, `size`, `path`, `row_data`, `write`, `links`, `discard`, optionally `delete`; `made_by`: `server` for
-the job, anything else for rows that wait to be claimed: `AgentFolder` in `export_agents.py`), which
-`/api/v1/exports/<destination>` and its `/preview` serve (`api/exports.py`), and a choice in the dialog. Agents' exports
-time out in `export_agents.expire_stale` (with the agents' requests, every 20 s, and the hourly housekeeping):
-queued 15 minutes with their agent not running, or running with the agent silent for 5 minutes. `write(export, req, plan, tick)` gets the plan and calls `tick(nb_done)`
-often: writers of `export_files.write_files` (`zip_chunks`, `FolderWriter`) do the rest.
+**Extension points**: a destination is a module of `backend/backend/export_destinations/`, listed in its
+`DESTINATIONS`: a subclass of `Destination` with its per-request methods (`of_request`, `refusal`, `describe`, `size`,
+`path`, `row_data`, `write`) and its per-row hooks (`what`, `details`, `links`, `email`, `discard`, `delete`,
+`measure`, `expire_stale`), and `made_by`: `request` (folders, written in the request), `server` (the `export` job) or
+`agent` (rows that wait to be claimed, `export_agents.py`). Nothing outside the package branches on a destination's
+name: `/api/v1/exports/<destination>` and its `/preview` (`api/exports.py`), the record (`export_jobs.serialize`), the
+email, deletions and retention ask the class. `export_jobs` keeps the record's lifecycle for every destination
+(`plan_again`, `finish`, `fail`, `discard`), the agents' endpoints too. `write(export, req, plan, tick)` gets the
+plan and calls `tick(nb_done)` often; `export_files.write_with_report` writes the files then the report's files with a
+writer of `write_files` (`ArchiveWriter` for zips, `BucketWriter` for the bucket). Exports made later run in the jobs
+worker's `exports` lane, `EXPORT_SLOTS` at once. Agents' exports time out in `AgentFolder.expire_stale` (with the
+agents' requests, every 20 s, and the hourly housekeeping): queued 15 minutes while their agent can't take them (not
+running, or without that folder; a busy agent isn't a reason), or running with the agent silent for 5 minutes (it
+reports every 10 s, also during a long download). Adding a destination: its module, its entry in `DESTINATIONS`, its
+choice in the dialog.
 
 **Order**: zip download first (it covers most exports: "these 40 images, named to compare"), then the background
 archive (big exports, and the email link), then the project's bucket and agents (built), then `qa export`. Arbitrary

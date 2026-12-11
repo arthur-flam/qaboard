@@ -72,6 +72,8 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   (`mark_runs_from_code`, called when such runs arrive).
 - **Local changes**: the server caps `runs.local_changes` and keeps only known fields (`backend/local_changes.py`).
 - **Reference branch**: `backend/reference_branch.py`, kept in sync with the web app and `qa` (root `CLAUDE.md`).
+- **Exports agents write**: `api/export_agents.py` and `export_agents.py` answer `qaboard/export_agent.py` (root `CLAUDE.md`).
+  A new export destination is a module of `export_destinations/`: nothing else branches on its name.
 - Refusal codes are `qaboard/conventions.py` `Reason`, shared with `qa`. `tests/test_active_run.py` (repo root) fakes
   these endpoints: change it with them.
 - Design and decisions: `docs/design/ingest-upload-sdk.md`; limits: `docs/warts.md` (Backend, Uploads).

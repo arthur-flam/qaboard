@@ -18,11 +18,11 @@ export const is_on_agent = item => item?.destination === 'agent';
 
 const plural = (n, word, words) => `${n} ${n === 1 ? word : (words ?? `${word}s`)}`;
 
-// An export, its state and progress, asked again every 2 s until it's done or failed
+// An export, its state and progress, asked again every 2 s until it's done or failed, or is gone (deleted: 410)
 export const exportQuery = id => queryOptions({
   queryKey: ['export', id],
   queryFn: async ({ signal }) => (await http.get(`/api/v1/exports/${id}`, { signal, background: true })).data,
-  refetchInterval: query => is_active(query.state.data) ? 2000 : false,
+  refetchInterval: query => query.state.status !== 'error' && is_active(query.state.data) ? 2000 : false,
 });
 
 // The project's bucket for exports, if its owners connected one: its s3:// URL, else null
@@ -78,12 +78,12 @@ export const BucketFolder = ({ item }) => <>
 </>;
 
 // Where an agent's export is: "<agent>: <root>/<folder>", and once written, its path on the agent's machine
-export const AgentPath = ({ item }) => <code style={{ wordBreak: 'break-all' }}>{item.agent_path ?? item.location}</code>;
+export const AgentPath = ({ item }) => <code style={{ wordBreak: 'break-all' }}>{item.agent_path ?? item.where}</code>;
 
 const Progress = ({ item }) => {
   const { files, done } = item.progress ?? {};
   if (item.state === 'queued') return <p style={{ margin: '6px 0 0' }} className={Classes.TEXT_MUTED}>
-    {is_on_agent(item) ? `Waiting for ${(item.location ?? 'the agent').split(':')[0]} to take it…` : 'Waiting for its turn…'}
+    {is_on_agent(item) ? `Waiting for ${item.agent?.name ?? 'the agent'} to take it…` : 'Waiting for its turn…'}
   </p>;
   return <div style={{ marginTop: 6 }}>
     <ProgressBar intent="primary" value={files ? (done ?? 0) / files : undefined} animate stripes/>
@@ -112,7 +112,7 @@ export const ExportLaterStatus = ({ asked, email }) => {
     </Callout>;
   if (item.state === 'done' && on_agent)
     return <Callout intent={item.message ? 'warning' : 'success'} icon={item.message ? 'warning-sign' : 'tick'}
-      title={`Done: ${plural(item.files ?? item.progress?.files ?? 0, 'file')} on ${item.location?.split(':')[0] ?? 'the agent'}'s machine`}>
+      title={`Done: ${plural(item.files ?? item.progress?.files ?? 0, 'file')} on ${item.agent?.name ?? 'the agent'}'s machine`}>
       {item.message && <p style={{ margin: '0 0 6px' }}>{item.message}</p>}
       <p style={{ margin: 0 }}>In <AgentPath item={item}/>. <code>0.export.csv</code> there lists each file and where it comes from.</p>
     </Callout>;
@@ -124,7 +124,7 @@ export const ExportLaterStatus = ({ asked, email }) => {
       {item.expires_at && <p style={{ margin: '6px 0 0' }} className={Classes.TEXT_MUTED}>QA-Board keeps it until <Time iso={item.expires_at}/>.</p>}
     </Callout>;
   return <Callout intent="primary" icon="time"
-    title={in_bucket ? "Exporting to the project's bucket" : on_agent ? `Exporting to ${item.location}` : `Preparing ${item.filename ?? 'the export'}`}>
+    title={in_bucket ? "Exporting to the project's bucket" : on_agent ? `Exporting to ${item.where}` : `Preparing ${item.filename ?? 'the export'}`}>
     <p style={{ margin: 0 }}>{on_agent
       ? <>The agent writes the files in a new folder of its machine. Follow it in <Link to={`/storage/exports?export=${id}`}>Storage usage → Exports</Link>{email ? <>, and we'll email you at <strong>{email}</strong></> : ''}. You can close this dialog.</>
       : where}</p>

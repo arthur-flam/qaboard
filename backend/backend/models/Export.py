@@ -5,16 +5,15 @@ ask for and get later (backend/export_jobs.py): one row each, with a destination
 (backend/jobs/export.py) or, for destinations the server doesn't write itself, claimed by who does.
 They can be big, and QA-Board's runs don't account for them.
 
-Per destination (`destination`), what `path` holds, and how the export is made:
+Per destination (`destination`: backend/export_destinations/, one module each), what `path` holds:
 - folder: the folder, on the shared storage. Written in the request (api/export_files.py), or found by a scan. No
   `state` (done), no `request`. Several exports can go to the same folder: one row per folder.
-- archive: the zip file, on the server, under export_jobs.archives_root(); downloaded by its owner (and admins) from
-  GET /api/v1/exports/<id>/download, until `expires_at`. Its folder and name are chosen when the row is created.
+- archive: the zip file, on the server, <export_jobs.archives_root()>/<key>/<filename>; downloaded by its owner (and
+  admins) from GET /api/v1/exports/<id>/download, until `expires_at`.
 - bucket: the folder in the project's bucket for exports, an s3:// URL ending with "/"
-  (<bucket's URL>exports/<user>/<date>-<name>-<id>/, api/export_bucket.py), chosen when the row is created. Kept until
-  deleted (no `expires_at`): delete_exports deletes the folder in the bucket.
-- agent: for what comes next (a team's machine: the agent's folder). Its `path` is chosen when the row is created,
-  like an archive's: unique.
+  (<bucket's URL>exports/<user>/<project>/<date>-<name>-<id>/). Kept until deleted (no `expires_at` once done).
+- agent: "agent:<agent>:<root>/<user>/<project>/<date>-<name>-<id>", the folder an agent writes on its machine.
+Made later (archive, bucket, agent), their path is chosen when the row is created: unique. Failed, they expire too.
 """
 from backend import clock
 
@@ -33,7 +32,7 @@ class Export(Base):
   public_id = public_id_column()
   # where it is, per destination (see above). Folders: several exports can go to the same folder, one row per folder
   path = Column(Text(), nullable=False, unique=True)
-  # folder (today's rows, and scans'), archive, bucket, agent: see above, and export_jobs.DESTINATIONS
+  # folder (today's rows, and scans'), archive, bucket, agent: see above, and export_destinations.DESTINATIONS
   destination = Column(String(), nullable=False, default='folder', server_default='folder')
   # exports made later: queued, running, done, failed. Null: done when the request answered (folders)
   state = Column(String(), nullable=True)
@@ -42,7 +41,7 @@ class Export(Base):
   request = Column(JSONB(), nullable=True)
   # why it failed, or what went wrong with some files, for people
   message = Column(Text(), nullable=True)
-  # when its files are deleted (archives: storage.export_link_days after they're ready). Null: kept until deleted
+  # when its files are deleted (archives once ready, and failed exports: storage.export_link_days later). Null: kept until deleted
   expires_at = Column(DateTime, nullable=True)
   # the job that makes it (jobs.id), if the server makes it
   job_id = Column(BigInteger, nullable=True)
@@ -64,8 +63,10 @@ class Export(Base):
   measured_at = Column(DateTime, nullable=True)
   deleted_at = Column(DateTime, nullable=True)
   deleted_by = Column(String(), nullable=True)
-  # e.g. {"exports": [{"at", "by", "filter", "type"}]}, the latest ones. Exports made later: {"name", "user_id",
-  # "nb_files", "nb_done", "nb_failed", "filename", "emailed"}
+  # e.g. {"exports": [{"at", "by", "filter", "type"}]}, the latest ones. Exports made later: {"name", "user_id", "key",
+  # "exports": [{"at", "by", "filter", "destination"}], "nb_files", "nb_done", "nb_failed", "planned_bytes", "emailed"},
+  # and their destination's (row_data, and what it saved when done): archive {"filename"}; bucket {"bucket"};
+  # agent {"agent", "root", "folder", "claim": {id, token_id, agent, at, reported_at}, "agent_path", "agent_bytes"}
   data = Column(JSONB(), nullable=False, default=dict, server_default='{}')
 
   __table_args__ = (

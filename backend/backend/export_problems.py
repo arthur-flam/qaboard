@@ -158,7 +158,7 @@ def explain_download(code: str) -> dict:
 
 
 def explain_upload(code: str) -> dict:
-  """Files the project's bucket for exports didn't take (api/export_bucket.py), by what the storage said"""
+  """Files the project's bucket for exports didn't take (api/export_bucket.py BucketWriter), by what the storage said"""
   owners = "ask the project's owners to test its bucket for exports in Admin → Storage"
   if code in REFUSED:
     return {"message": "The project's bucket for exports refused the files.", "hint": f"Its credentials or policy changed: {owners}."}

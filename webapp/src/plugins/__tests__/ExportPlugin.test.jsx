@@ -536,7 +536,7 @@ describe('ExportPlugin', () => {
     let polls = 0;
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
       if (url.startsWith('/api/v1/exports/zip/preview'))
-        return json(zip_plan({ delivery: 'link', limit: { bytes: 300 * 1024 ** 2, max: 2 * 1024 ** 3, error: null }, link: { from: 200 * 1024 ** 2, days: 7, available: true, email: 'alice@example.com' } }));
+        return json(zip_plan({ delivery: 'archive', limit: { bytes: 300 * 1024 ** 2, max: 2 * 1024 ** 3, error: null }, archive: { from: 200 * 1024 ** 2, days: 7, available: true }, email: 'alice@example.com' }));
       if (url.startsWith('/api/v1/exports/archive')) return json({ ...asked, preview: {} }, 201);
       if (url.startsWith('/api/v1/exports/abcdefghijklmnop')) {
         polls += 1;
@@ -564,14 +564,21 @@ describe('ExportPlugin', () => {
 
   // exports to a folder of a team's machine: its agent (`qa agent run --export-to`) writes them
   it("exports to a folder on an agent's machine, and follows it", async () => {
-    const location = 'lab: results/alice/p/2026-11-05-night-abcd1234';
-    const asked = { id: 9, public_id: 'abcdefghijklmnop', destination: 'agent', state: 'queued', location, progress: { files: 4, done: 0, failed: 0 } };
+    const location = 'results/alice/p/2026-11-05-night-abcd1234 on lab';
+    const agent = { name: 'lab', root: 'results', folder: 'alice/p/2026-11-05-night-abcd1234' };
+    const asked = { id: 9, public_id: 'abcdefghijklmnop', destination: 'agent', state: 'queued', where: location, agent, progress: { files: 4, done: 0, failed: 0 } };
     const agents = [{ name: 'gpu', online: true, export_roots: [] }, { name: 'old', online: false, export_roots: ['archive'] }, { name: 'lab', online: true, export_roots: ['results'] }];
-    let polls = 0, online = true;
-    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+    let polls = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
       if (url.startsWith('/api/v1/agents')) return json({ enabled: true, agents });
-      if (url.startsWith('/api/v1/exports/agent/preview'))
-        return json(zip_plan({ destination: 'agent', delivery: 'agent', agent: { name: 'lab', root: 'results', folder: 'alice/p/2026-11-05-night-abcd1234', online, location } }));
+      if (url.startsWith('/api/v1/exports/agent/preview')) {
+        // like the server: the agent the request names, and whether it can take it
+        const { name, root } = JSON.parse(init.body).agent;
+        const online = agents.find(a => a.name === name).online;
+        return json(zip_plan({ destination: 'agent', delivery: 'agent', agent: { ...agent, name, root, online, busy: false, state: online ? 'ready' : 'offline' },
+          where: name === 'lab' ? location : `${root}/${agent.folder} on ${name}`,
+          refusal: online ? null : { message: `${name} isn't running, so it can't take exports. Ask whoever runs it to start it again, or export elsewhere.`, reason: 'no_export_agent' } }));
+      }
       if (url.startsWith('/api/v1/exports/agent')) return json({ ...asked, preview: {} }, 201);
       if (url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
       if (url.startsWith('/api/v1/exports/abcdefghijklmnop')) {
@@ -603,16 +610,16 @@ describe('ExportPlugin', () => {
     await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ folder_mode: 'agent', agent_target: 'lab/results' }));
 
     // an agent that doesn't run takes nothing
-    online = false;
     fireEvent.change(machine, { target: { value: 'old/archive' } });
-    expect(await screen.findByText("lab isn't running")).toBeInTheDocument();
+    expect(await screen.findByText("old isn't running")).toBeInTheDocument();
+    expect(screen.getByText(/Ask whoever runs it to start it again/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Export 4 files/ })).toBeDisabled();
   }, 15_000);
 
   it("says where to find the export when the server can't email", async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
       if (url.startsWith('/api/v1/exports/zip/preview'))
-        return json(zip_plan({ delivery: 'link', link: { from: 0, days: 7, available: true, email: null } }));
+        return json(zip_plan({ delivery: 'archive', archive: { from: 0, days: 7, available: true }, email: null }));
       if (url.startsWith('/api/v1/exports/archive')) return json({ id: 9, destination: 'archive', state: 'queued', filename: 'p-abc-night.zip' }, 201);
       if (url.startsWith('/api/v1/exports/9')) return json({ id: 9, destination: 'archive', state: 'failed', message: 'The disk is full.' });
       return json({});
@@ -632,7 +639,7 @@ describe('ExportPlugin', () => {
       if (request_url.startsWith('/api/v1/project/storage/destination')) return json({ bucket: null, artifacts: null, exports: { url: 's3://team/qaboard/' } });
       if (request_url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
       if (request_url.startsWith('/api/v1/exports/bucket/preview'))
-        return json(zip_plan({ destination: 'bucket', filename: undefined, delivery: 'bucket', bucket_folder: 's3://team/qaboard/exports/alice/', link: { email: 'alice@example.com' } }));
+        return json(zip_plan({ destination: 'bucket', filename: undefined, delivery: 'bucket', where: 's3://team/qaboard/exports/alice/p/', email: 'alice@example.com' }));
       if (request_url.startsWith('/api/v1/exports/bucket')) return json({ ...asked, preview: {} }, 201);
       if (request_url.startsWith('/api/v1/exports/abcdefghijklmnop'))
         return json({ ...asked, state: 'done', files: 10, bytes: 12 * 1024 ** 2, bucket_url: url, sync_command: `aws s3 sync ${url} 2027-04-01-night-abcd1234`, console_url: 'https://s3.console.aws.amazon.com/s3/buckets/team' });
@@ -644,7 +651,7 @@ describe('ExportPlugin', () => {
     expect(screen.getByRole('radio', { name: 'A zip to download' })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'A new folder' })).not.toBeInTheDocument();
     const preview = await screen.findByRole('region', { name: 'Preview' });
-    await waitFor(() => expect(preview).toHaveTextContent('4 files from 4 runs into a new folder of s3://team/qaboard/exports/alice/'));
+    await waitFor(() => expect(preview).toHaveTextContent('4 files from 4 runs into a new folder of s3://team/qaboard/exports/alice/p/'));
     expect(preview).toHaveTextContent('QA-Board writes them in the background, then emails you');
     fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files to the bucket' }));
     const result = await screen.findByRole('region', { name: 'Last export' });
@@ -661,9 +668,9 @@ describe('ExportPlugin', () => {
       if (url.startsWith('/api/v1/project/storage/destination')) return json({ bucket: null, artifacts: null, exports: { url: 's3://team/qaboard/' } });
       if (url.startsWith('/api/v1/agents')) return json({ enabled: true, agents: [{ name: 'lab', online: true, export_roots: ['results'] }] });
       if (url.startsWith('/api/v1/exports/agent/preview'))
-        return json(zip_plan({ destination: 'agent', delivery: 'agent', agent: { name: 'lab', root: 'results', folder: 'alice/p/x', online: true, location: 'lab: results/alice/p/x' } }));
+        return json(zip_plan({ destination: 'agent', delivery: 'agent', agent: { name: 'lab', root: 'results', folder: 'alice/p/x', online: true, busy: false, state: 'ready' }, where: 'results/alice/p/x on lab', refusal: null }));
       if (url.startsWith('/api/v1/exports/bucket/preview'))
-        return json(zip_plan({ destination: 'bucket', filename: undefined, delivery: 'bucket', bucket_folder: 's3://team/qaboard/exports/alice/' }));
+        return json(zip_plan({ destination: 'bucket', filename: undefined, delivery: 'bucket', where: 's3://team/qaboard/exports/alice/p/' }));
       if (url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
       return json({});
     });

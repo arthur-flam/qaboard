@@ -212,13 +212,13 @@ def test_exports_by_link(setup, storage, admin, make_client, logged_in):
   request = body(new, ref)
   # below the threshold, a zip is downloaded right away
   preview = alice.post('/api/v1/exports/zip/preview?project=proj', json=request).get_json()
-  assert preview["delivery"] == "download" and preview["link"]["from"] == 200 * 1024 * 1024 and preview["link"]["available"]
+  assert preview["delivery"] == "download" and preview["archive"]["from"] == 200 * 1024 * 1024 and preview["archive"]["available"]
   assert admin.post('/api/v1/admin/settings', json={"storage.export_link_from_mb": 0}).status_code == 200
   try:
     preview = alice.post('/api/v1/exports/zip/preview?project=proj', json=request).get_json()
-    assert preview["delivery"] == "link"
+    assert preview["delivery"] == "archive"
     later = alice.post('/api/v1/exports/archive/preview?project=proj', json=request).get_json()
-    assert later["delivery"] == "link" and later["destination"] == "archive" and later["nb_files"] == 4
+    assert later["delivery"] == "archive" and later["destination"] == "archive" and later["nb_files"] == 4 and later["refusal"] is None
 
     response = alice.post('/api/v1/exports/archive?project=proj', json=request)
     assert response.status_code == 201, response.get_json()
@@ -229,7 +229,11 @@ def test_exports_by_link(setup, storage, admin, make_client, logged_in):
     [event] = AuditEvent.query.filter(AuditEvent.action == 'storage.start_export').all()
     assert event.actor_label == 'alice' and event.project_id == 'proj' and event.meta["destination"] == "archive" and event.meta["nb_files"] == 4
     # not yet, and not for others
-    assert alice.get(f"/api/v1/exports/{export['id']}/download").status_code == 409
+    not_yet = alice.get(f"/api/v1/exports/{export['id']}/download")
+    assert not_yet.status_code == 409 and not_yet.get_json()["reason"] == "export_not_ready"
+    # a browser opening the link goes to the export in the web app, that says why
+    browser = alice.get(f"/api/v1/exports/{export['id']}/download", headers={"Accept": "text/html"})
+    assert browser.status_code == 302 and browser.headers["Location"] == f"/storage/exports?export={export['id']}&problem=export_not_ready"
     bob = logged_in('bob')
     assert bob.get(f"/api/v1/exports/{export['id']}").status_code == 404
     assert bob.get(f"/api/v1/exports/{export['id']}/download").status_code == 404
@@ -248,6 +252,7 @@ def test_exports_by_link(setup, storage, admin, make_client, logged_in):
     assert admin.get(done["download_url"]).status_code == 200
     [listed] = [e for e in alice.get('/api/v1/storage/exports').get_json()["exports"] if e["id"] == export["id"]]
     assert listed["state"] == "done" and listed["destination"] == "archive" and listed["download_url"]
+    assert listed["destination_label"] == "A zip to download" and listed["where"] == preview["filename"]
     # links from an email: browsers sign in first
     signed_out = make_client().get(done["download_url"], headers={"Accept": "text/html"})
     assert signed_out.status_code == 302 and signed_out.headers["Location"].startswith('/login?next=%2Fapi%2Fv1%2Fexports%2F')
@@ -265,7 +270,14 @@ def test_exports_by_link(setup, storage, admin, make_client, logged_in):
     db_session.expire_all()
     assert not os.path.exists(path) and db_session.get(Export, export["id"]).deleted_at is not None
     assert AuditEvent.query.filter(AuditEvent.action == 'storage.delete_exports', AuditEvent.actor_label == 'retention').count() == 1
-    assert alice.get(f"/api/v1/exports/{export['id']}").status_code == 404
+    # gone: when, and why
+    expired = alice.get(f"/api/v1/exports/{export['id']}")
+    assert expired.status_code == 410 and expired.get_json()["reason"] == "export_gone" and expired.get_json()["expired"] is True
+    assert "keeps prepared zips and failed exports 7 days" in expired.get_json()["error"] and expired.get_json()["project_id"] == "proj"
+    assert alice.get(done["download_url"]).status_code == 410
+    browser = alice.get(done["download_url"], headers={"Accept": "text/html"})
+    assert browser.status_code == 302 and browser.headers["Location"].endswith("&problem=export_gone")
+    assert bob.get(f"/api/v1/exports/{export['id']}").status_code == 404
   finally:
     assert admin.post('/api/v1/admin/settings', json={"storage.export_link_from_mb": 200}).status_code == 200
 
@@ -283,6 +295,125 @@ def test_exports_by_link_refused(setup, storage, admin, monkeypatch):
   # no archives without a folder the server writes them in
   from backend import export_jobs
   monkeypatch.setattr(export_jobs, 'archives_root', lambda: None)
-  assert alice.post('/api/v1/exports/zip/preview?project=proj', json=request).get_json()["link"]["available"] is False
+  assert alice.post('/api/v1/exports/zip/preview?project=proj', json=request).get_json()["archive"]["available"] is False
+  # the preview says why it can't be made, like the export would
+  refusal = alice.post('/api/v1/exports/archive/preview?project=proj', json=request).get_json()["refusal"]
+  assert refusal["reason"] == "no_archives" and refusal["message"]
   refused = alice.post('/api/v1/exports/archive?project=proj', json=request)
   assert refused.status_code == 400 and refused.get_json()["reason"] == "no_archives"
+
+
+class Report:
+  """What the `export` job's DatabaseReporter says to export_jobs.run: whether to stop, and why"""
+  def __init__(self, stop=False, interrupted=False, taken_over=False, cancelled=False):
+    self.stop, self.interrupted, self.taken_over, self.cancelled = stop, interrupted, taken_over, cancelled
+    self.logs, self.values = [], {}
+
+  def should_stop(self):
+    return self.stop
+
+  def log(self, message):
+    self.logs.append(message)
+
+  def set(self, **values):
+    self.values.update(values)
+
+
+@pytest.fixture
+def archives(setup, storage, admin, monkeypatch):
+  """Every zip is prepared (an archive). Returns (alice, a function that asks for one: its record)"""
+  from backend import export_jobs
+  alice, new, ref = setup
+  assert admin.post('/api/v1/admin/settings', json={"storage.export_link_from_mb": 0}).status_code == 200
+  monkeypatch.setattr(export_jobs, 'TICK_EVERY', 0)
+
+  def ask(**changes):
+    response = alice.post('/api/v1/exports/archive?project=proj', json=body(new, ref, **changes))
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()
+  yield alice, ask
+  assert admin.post('/api/v1/admin/settings', json={"storage.export_link_from_mb": 200}).status_code == 200
+
+
+def row_of(export):
+  from backend.database import db_session
+  from backend.models import Export
+  db_session.expire_all()
+  return db_session.get(Export, export["id"])
+
+
+def test_deleting_exports_still_made(archives):
+  """Deleted while queued: the job that makes it and the deletion both run, whatever their order, and it's deleted"""
+  from .test_jobs import run_jobs
+  alice, ask = archives
+  export = ask()
+  response = alice.post('/api/v1/storage/exports/delete', json={"ids": [export["id"]]})
+  assert response.status_code == 201, response.get_json()
+  # the export ends first (it changed since the deletion was asked)
+  from backend.jobs.worker import Worker
+  assert Worker(poll_seconds=0, echo=False).run_next('exports:0')
+  assert row_of(export).state == 'done'
+  run_jobs()
+  row = row_of(export)
+  assert row.deleted_at is not None and not os.path.exists(row.path) and not os.path.exists(os.path.dirname(row.path))
+
+
+def test_a_stopping_worker_leaves_the_export_queued(archives):
+  """A deploy stops the worker while it writes: the export is queued again, saved, and nothing is left"""
+  from backend import export_jobs
+  _, ask = archives
+  export = ask()
+  assert export_jobs.run(export["id"], Report(stop=True, interrupted=True)) == 'queued'
+  row = row_of(export)
+  assert row.state == 'queued' and row.message is None and not os.path.exists(row.path)
+  # cancelled by admins: failed, in words
+  assert export_jobs.run(export["id"], Report(stop=True, cancelled=True)) == 'failed'
+  row = row_of(export)
+  assert row.state == 'failed' and "it was cancelled" in row.message and row.expires_at is not None
+
+
+def test_a_worker_that_lost_the_job_leaves_the_export(archives):
+  """Another worker took the job over: it writes the export, this one stops without failing it nor removing its files"""
+  from backend import export_jobs
+  _, ask = archives
+  export = ask()
+  assert export_jobs.run(export["id"], Report(stop=True, taken_over=True)) == 'running'
+  row = row_of(export)
+  assert row.state == 'running' and row.message is None
+
+
+def test_exports_deleted_as_they_end_leave_nothing(archives, monkeypatch):
+  """Deleted between its last file and `done`: its zip is removed, not kept for nobody"""
+  from backend import export_jobs
+  from backend.database import db_session
+  from backend.models import Export
+  _, ask = archives
+  export = ask()
+  finish = export_jobs.finish
+
+  def deleted_first(row, **kwargs):
+    db_session.query(Export).filter(Export.id == row.id).update({"deleted_at": export_jobs.utcnow(), "deleted_by": 'alice'})
+    db_session.commit()
+    return finish(row, **kwargs)
+  monkeypatch.setattr(export_jobs, 'finish', deleted_first)
+  monkeypatch.setattr(export_jobs, 'notify', lambda row: pytest.fail("nobody to tell"))
+  assert export_jobs.run(export["id"], Report()) == 'deleted'
+  row = row_of(export)
+  assert row.state != 'done' and not os.path.exists(row.path) and not os.path.exists(os.path.dirname(row.path))
+
+
+def test_the_list_finds_the_export_a_link_names(archives):
+  """Storage usage → Exports?export=<id>: its record, wherever it is in the list, and still when it's deleted"""
+  from .test_jobs import run_jobs
+  alice, ask = archives
+  export = ask()
+  ref = export["public_id"] or export["id"]
+  listed = alice.get('/api/v1/storage/exports', query_string={"export": ref}).get_json()
+  assert listed["linked"]["id"] == export["id"] and listed["linked"]["state"] == "queued"
+  # being made: first
+  assert listed["exports"][0]["id"] == export["id"]
+  alice.post('/api/v1/storage/exports/delete', json={"ids": [export["id"]]})
+  run_jobs()
+  linked = alice.get('/api/v1/storage/exports', query_string={"export": ref}).get_json()["linked"]
+  assert linked["deleted_at"] and linked["can_delete"] is False
+  assert alice.get('/api/v1/storage/exports', query_string={"export": "nope"}).get_json()["linked"] is None

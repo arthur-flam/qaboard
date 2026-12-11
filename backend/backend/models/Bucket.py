@@ -33,7 +33,7 @@ class Bucket(Base):
   # the secret access key, encrypted (backend/encryption.py). Never sent back by the API
   secret_encrypted = Column(String(), nullable=True)
   # what it takes: "runs" (runs' files), "artifacts" (commits' artifacts, `qa save-artifacts`), "exports" (exports
-  # people ask for, api/export_bucket.py), one or several. Rows from before purposes are for runs: connecting a bucket
+  # people ask for, export_destinations/bucket.py), one or several. Rows from before purposes are for runs: connecting a bucket
   # for runs never moves a project's artifacts
   purposes = Column(JSONB(), nullable=False, default=lambda: ['runs'], server_default=text("'[\"runs\"]'::jsonb"))
   # whether the scope's new files of its purposes go there: one per scope and purpose. The others stay, to read the

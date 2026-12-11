@@ -5,10 +5,16 @@
 
 {{ message }}
 {% endif %}
-{% if ready and location %}
-{% if sync_command %}
+{% if ready and download_url %}
 
-Get the files with your tools, e.g. the AWS CLI:
+Download it (sign in to QA-Board){% if expires %}, until {{ expires }}{% endif %}:
+{{ download_url }}
+
+It's also in Storage usage → Exports, where you can delete it sooner:
+{{ page_url }}
+{% elif ready and sync_command %}
+
+Get the files with your own access to the bucket (ask the project's owners if you don't have it), e.g. with the AWS CLI:
 {{ sync_command }}
 {% if console_url %}
 
@@ -16,21 +22,17 @@ Or in the console: {{ console_url }}
 {% endif %}
 
 It's also in Storage usage → Exports, where you can delete it:
-{% else %}
-
-It's in Storage usage → Exports:
-{% endif %}
 {{ page_url }}
 {% elif ready %}
 
-Download it (sign in to QA-Board){% if expires %}, until {{ expires }}{% endif %}:
-{{ download_url }}
-
-It's also in Storage usage → Exports, where you can delete it sooner:
+It's in Storage usage → Exports:
 {{ page_url }}
 {% else %}
 
-See it in Storage usage → Exports, and export again from the commit's page:
+{% if commit_url %}Export again from the commit's page:
+{{ commit_url }}
+
+{% endif %}See it in Storage usage → Exports:
 {{ page_url }}
 {% endif %}
 {% if commit_url %}

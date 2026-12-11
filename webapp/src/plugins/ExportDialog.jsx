@@ -594,11 +594,11 @@ const ExportDialog = ({
   // files runs keep in their project's bucket are downloaded, up to a limit per export. In a zip, all files count
   const downloads = is_sent ? null : bucket_downloads(p, type);
   const zip_error = is_sent ? p?.limit?.error : null;
-  // an agent that isn't running takes nothing new
-  const agent_away = is_agent && p?.agent && !p.agent.online;
-  // big zips: the server writes them, and sends a link (export_jobs.delivery)
-  const by_link = is_zip && p?.delivery === 'link';
-  const email = p?.link?.email;
+  // the destination can't take it now (e.g. the agent isn't running, or no longer has that folder): it says why
+  const agent_away = is_agent && !!p?.refusal;
+  // big zips: the server prepares them, and gives a link (export_jobs.delivery)
+  const by_link = is_zip && p?.delivery === 'archive';
+  const email = p?.email;
   const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error && !zip_error && !agent_away;
   const done = (data, export_type) => {
     track('export_start', { export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
@@ -621,7 +621,7 @@ const ExportDialog = ({
           setResult({ later: data, email, at: new Date() });
           if (is_agent) setFolderId(new_folder_id());
           else setZipped({ id: folder_id, key: settings_key });
-          done(p, later ?? 'link');
+          done(p, later ?? 'archive');
         })
         .catch(error => {
           const message = errorMessage(error);
@@ -826,13 +826,13 @@ const ExportDialog = ({
       {is_bucket
         ? <p style={{ marginBottom: 6 }}>
             <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} into a new folder
-            of <code style={{ wordBreak: 'break-all' }}>{p.bucket_folder}</code>{p.limit && <>, about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ' plus the crops'}</>}.
+            of <code style={{ wordBreak: 'break-all' }}>{p.where}</code>{p.limit && <>, about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ' plus the crops'}</>}.
             <span className={Classes.TEXT_MUTED}> QA-Board writes them in the background, then {email ? 'emails you' : 'lists them in Storage usage → Exports'}: get them with your tools, e.g. <code>aws s3 sync</code>.</span>
           </p>
         : is_agent && p.agent
         ? <p style={{ marginBottom: 6 }}>
             <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')}, copied by {p.agent.name} into a new folder of its machine:{' '}
-            <code style={{ wordBreak: 'break-all' }}>{p.agent.location}</code>.
+            <code style={{ wordBreak: 'break-all' }}>{p.where}</code>.
           </p>
         : is_zip
         ? <p style={{ marginBottom: 6 }}>
@@ -840,7 +840,7 @@ const ExportDialog = ({
             {p.limit && <> of about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ', plus the crops'}</>}
             {p.filename && <>, <code style={{ wordBreak: 'break-all' }}>{p.filename}</code></>}.
             {p.limit && !zip_error && (by_link
-              ? <span className={Classes.TEXT_MUTED}> It's big: QA-Board prepares it, then {email ? 'emails you a link' : 'gives you a link'} to download it{p.link?.days ? `, kept ${plural(p.link.days, 'day')}` : ''}.</span>
+              ? <span className={Classes.TEXT_MUTED}> It's big: QA-Board prepares it, then {email ? 'emails you a link' : 'gives you a link'} to download it{p.archive?.days ? `, kept ${plural(p.archive.days, 'day')}` : ''}.</span>
               : <span className={Classes.TEXT_MUTED}> QA-Board sends up to {human_size(p.limit.max)} per download.</span>)}
           </p>
         : <p style={{ marginBottom: 6 }}>
@@ -849,8 +849,8 @@ const ExportDialog = ({
             {type === 'link' ? ', as links to the runs\' files.' : ', as copies.'}
           </p>}
       {zip_error && <Callout intent="danger" icon="compressed" title={is_agent ? 'Too big' : 'Too big to download'} style={{ marginBottom: 8 }}>{zip_error}</Callout>}
-      {agent_away && <Callout intent="danger" icon="offline" title={`${p.agent.name} isn't running`} style={{ marginBottom: 8 }}>
-        It writes the exports sent to its machine while <code>qa agent run</code> runs there: start it, or export elsewhere.
+      {agent_away && <Callout intent="danger" icon="offline" title={p.agent?.state === 'offline' ? `${p.agent.name} isn't running` : `${p.agent?.name ?? 'The machine'} can't take it`} style={{ marginBottom: 8 }}>
+        {p.refusal.message}
       </Callout>}
       {downloads && !downloads.error && <p className={Classes.TEXT_MUTED} style={{ marginBottom: 6 }}>{downloads.text}</p>}
       {downloads?.error && <Callout intent="danger" icon="cloud-download" title="Too much to download" style={{ marginBottom: 8 }}>{downloads.error}</Callout>}

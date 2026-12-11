@@ -52,7 +52,8 @@ def agent_claim():
   if refused:
     return refused
   body = request.get_json(silent=True)
-  claimed = agents.claim(token, info_of(body if isinstance(body, dict) else {}))
+  # batches, then the exports to write in its folders
+  claimed = agents.claim(token, info_of(body if isinstance(body, dict) else {}), others=(export_agents.claim,))
   return jsonify({"request": claimed, "interval": 5})
 
 

@@ -1,16 +1,19 @@
 """
-Exports made later (backend/export_jobs.py): asked for here, made by the `export` job, followed by the web app's
-dialog, listed in Storage usage → Exports (api/storage.py) with the others.
+Exports made later (backend/export_jobs.py, backend/export_destinations/): asked for here, made by the `export` job
+or an agent, followed by the web app's dialog, listed in Storage usage → Exports (api/storage.py) with the others.
 
 - POST /api/v1/exports/<destination>/preview: what the export would be, like the preview of a zip, with what its
-  destination says (export_jobs.DESTINATIONS): an archive's `delivery`: "link", the project's bucket's `bucket_folder`
-  (api/export_bucket.py), an agent's folder (`agent`: backend/export_agents.py).
+  destination says (`delivery`: the destination; its `describe`: an archive's `filename`, the bucket's `where`, an agent's
+  `agent` and `where`), `refusal`: {message, reason} when it can't be made now (e.g. its agent isn't running), else
+  null, and `archive`, `email` (export_jobs.later_info).
 - POST /api/v1/exports/<destination>: checks the export like its preview (access, the plan, the names, the limit,
   what the destination refuses), then creates its row and its job (or leaves it for its agent to claim). 201 with
   the export (serialize). The body is the same as a zip's, with the destination's options, e.g. `agent`: {name, root}.
-- GET /api/v1/exports/<id>: an export, its state and progress, for who asked and admins (others: 404).
+- GET /api/v1/exports/<id>: an export, its state and progress, for who asked and admins (others: 404). Deleted or
+  expired: 410 export_gone, with `deleted_at` and `expired`.
 - GET /api/v1/exports/<id>/download: an archive, once ready, to who asked and admins. Signed in: that's what lets the
-  link go by email. Browsers that aren't signed in sign in first, and come back.
+  link go by email. Browsers that aren't signed in sign in first, and come back; browsers it refuses go to the export
+  in the web app, which says why (/storage/exports?export=<id>&problem=<reason>), others get the JSON refusal.
 """
 import os
 import logging
@@ -39,12 +42,13 @@ NOT_FOUND = ({"error": "This export doesn't exist, or isn't yours.", "reason": "
 @app.route("/api/v1/exports/<kind>", methods=['POST'])
 @login_required
 def export_later(kind):
-  """The preview of an export made later, or the export: its row and its job. `kind`: one of export_jobs.DESTINATIONS"""
+  """The preview of an export made later, or the export: its row and its job. `kind`: one of export_destinations.made_later()"""
   from .. import export_jobs
-  if kind not in export_jobs.DESTINATIONS:
-    return jsonify({"error": f"Exports go to: {', '.join(export_jobs.DESTINATIONS)}, not {kind!r}.", "reason": "not_found"}), 404
+  from ..export_destinations import destination_class, made_later
+  if kind not in made_later():
+    return jsonify({"error": f"Exports go to: {', '.join(made_later())}, not {kind!r}.", "reason": "not_found"}), 404
   dry_run = request.path.rstrip('/').endswith('/preview')
-  cls = export_jobs.destination_class(kind)
+  cls = destination_class(kind)
   body = request.get_json(silent=True) or {}
   try:
     req, refused = read_request(body, kind)
@@ -52,11 +56,12 @@ def export_later(kind):
       return refused
     destination = cls.of_request(req, body)
     plan = plan_request(req)
-    result = {**describe(plan, req.items, destination), "type": "copy", "windows": req.windows,
-              "link": export_jobs.link_info(g.user.get('user_name'))}
+    why = destination.refusal()
+    result = {**describe(plan, req.items, destination), "type": "copy", "windows": req.windows, "delivery": kind,
+              "refusal": {"message": why[0], "reason": why[1]} if why else None, **export_jobs.later_info(g.user.get('user_name'))}
     if dry_run:
       return jsonify(result)
-    if why := destination.refusal():
+    if why:
       return jsonify({"error": why[0], "reason": why[1]}), 400
     if result["limit"]["error"]:
       raise ExportError(result["limit"]["error"], 413)
@@ -73,18 +78,30 @@ def export_later(kind):
   return jsonify({**serialized(export), "preview": result}), 201
 
 
-def is_theirs(export) -> bool:
-  actor = g.get('actor')
-  return bool(actor is not None and actor.is_admin) or export.created_by == g.user.get('user_name')
+def gone(export) -> dict:
+  """What a deleted export's refusal says: when, and whether it expired"""
+  from ..exports import iso
+  from ..export_jobs import link_days
+  expired = export.deleted_by == 'retention'
+  error = (f"This export was deleted on {export.deleted_at:%B %-d}: QA-Board keeps prepared zips and failed exports "
+           f"{link_days()} days." if expired else f"This export was deleted on {export.deleted_at:%B %-d}.")
+  return {"error": f"{error} Export again from its commit's page.", "reason": Reason.EXPORT_GONE, "deleted_at": iso(export.deleted_at),
+          "expired": expired, "project_id": export.project_id, "hexsha": export.hexsha}
 
 
 def found(export_id):
-  """(the export, None), or (None, the 404): only who asked and admins see an export, in a project they can read"""
+  """
+  (the export, None), or (None, the refusal): only who asked and admins see an export, in a project they can read:
+  404 for others. Deleted: 410 (gone)
+  """
+  from ..exports import is_theirs
   export = None if export_id is MISSING else db_session.get(Export, export_id)
-  if export is None or export.deleted_at is not None or not is_theirs(export):
+  if export is None or not is_theirs(export, g.get('actor')):
     return None, (jsonify(NOT_FOUND[0]), NOT_FOUND[1])
   if export.project_id and (refused := hidden_refusal(export.project_id, (jsonify(NOT_FOUND[0]), NOT_FOUND[1]))):
     return None, refused
+  if export.deleted_at is not None:
+    return None, (jsonify(gone(export)), 410)
   return export, None
 
 
@@ -103,33 +120,51 @@ def get_export(export_id):
   return jsonify(serialized(export))
 
 
-def signs_in_browsers(view):
-  """Links people open from an email: a browser that isn't signed in signs in first (the web app's /login), then comes back"""
+def is_browser() -> bool:
+  return 'text/html' in request.headers.get('Accept', '')
+
+
+def for_browsers(view):
+  """
+  Links people open from an email. A browser that isn't signed in signs in first (the web app's /login), then comes
+  back. A browser refused (it expired, failed, isn't ready...) goes to the export in the web app, which says why in
+  words: /storage/exports?export=<id>&problem=<reason>. Programs get the JSON refusal
+  """
   @wraps(view)
   def wrapper(*args, **kwargs):
     actor = g.get('actor')
-    if (actor is None or actor.user is None) and 'text/html' in request.headers.get('Accept', ''):
+    if not is_browser():
+      return view(*args, **kwargs)
+    if actor is None or actor.user is None:
       return redirect(f"/login?next={quote(request.full_path.rstrip('?'), safe='')}")
-    return view(*args, **kwargs)
+    answer = view(*args, **kwargs)
+    response, status = answer if isinstance(answer, tuple) else (answer, getattr(answer, 'status_code', 200))
+    if status < 400:
+      return answer
+    reason = (response.get_json(silent=True) or {}).get('reason') if hasattr(response, 'get_json') else None
+    ref = request.path.rstrip('/').split('/')[-2]
+    return redirect(f"/storage/exports?export={quote(ref, safe='')}&problem={quote(str(reason or 'not_found'), safe='')}")
   return wrapper
 
 
 @app.route("/api/v1/exports/<ref:export_id>/download", methods=['GET'])
-@signs_in_browsers
+@for_browsers
 @login_required
 @resolves(Export, 'export_id')
 def download_export(export_id):
   """An archive, once ready: a zip QA-Board wrote, in its archives' folder (Export.path)"""
   from .. import export_jobs
+  from ..export_destinations import destination_class
   from ..storage import check_inside, UnsafePathError
   export, refused = found(export_id)
   if refused:
     return refused
-  if export.destination != 'archive':
-    return jsonify({"error": "This export isn't a zip to download: see where it went in Storage usage → Exports.", "reason": Reason.EXPORT_NOT_READY}), 409
+  if not destination_class(export.destination).downloaded:
+    return jsonify({"error": "This export isn't a zip to download: see where it went in Storage usage → Exports.", "reason": Reason.NOT_A_ZIP}), 409
+  if export.state == 'failed':
+    return jsonify({"error": f"This export failed: {export.message or 'see Storage usage → Exports'}", "reason": Reason.EXPORT_FAILED}), 409
   if export.state != 'done':
-    message = {"failed": f"This export failed: {export.message or 'see Storage usage → Exports'}"}.get(export.state, "This export isn't ready yet: you'll get a link when it is.")
-    return jsonify({"error": message, "reason": Reason.EXPORT_NOT_READY}), 409
+    return jsonify({"error": "This export isn't ready yet: you'll get a link when it is.", "reason": Reason.EXPORT_NOT_READY}), 409
   root = export_jobs.archives_root()
   path = Path(export.path)
   try:
@@ -138,8 +173,8 @@ def download_export(export_id):
       raise UnsafePathError("no archives' folder")
     check_inside(path, root)
   except UnsafePathError:
-    return jsonify({"error": "This export's zip isn't where QA-Board keeps them anymore: ask your QA-Board admins.", "reason": "not_found"}), 404
+    return jsonify({"error": "This export's zip isn't where QA-Board keeps them anymore: ask your QA-Board admins.", "reason": Reason.EXPORT_GONE}), 410
   if not os.path.isfile(path):
-    return jsonify({"error": "This export's zip is gone: export again.", "reason": "not_found"}), 404
+    return jsonify({"error": "This export's zip is gone: export again.", "reason": Reason.EXPORT_GONE}), 410
   return send_file(path, mimetype='application/zip', as_attachment=True, download_name=(export.data or {}).get('filename') or path.name,
                    conditional=True, max_age=0)

@@ -72,7 +72,7 @@ def server_info() -> dict:
 def describe(row) -> dict:
   options = dict(row.options or {})
   return {
-    **buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row)),
+    **buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row), exports=buckets.exports_in(row)),
     "policy": buckets.iam_policy(options),
     **({"trust_policy": buckets.trust_policy(options, buckets.server_identity())} if options.get('credentials') == 'role' else {}),
   }
@@ -91,7 +91,7 @@ def answer(scope: str) -> dict:
     "effective": {"url": effective.url, "scope": effective.scope, "inherited": effective.scope != scope, "inline_max": effective.inline_max, "max_file_size": effective.max_file_size} if effective else None,
     # where its commits' new artifacts go (`qa save-artifacts`): a bucket for artifacts, or the server (None)
     "effective_artifacts": {"url": artifacts.url, "scope": artifacts.scope, "inherited": artifacts.scope != scope, "max_file_size": artifacts.max_file_size} if artifacts else None,
-    # where the exports people ask for go, when they choose the project's bucket (api/export_bucket.py): None, they can't
+    # where the exports people ask for go, when they choose the project's bucket (export_destinations/bucket.py): None, they can't
     "effective_exports": {"url": exports.url, "scope": exports.scope, "inherited": exports.scope != scope} if exports else None,
     # the server keeps every run's index, whatever the bucket: without uploads, nothing is sent anywhere
     "uploads": {"enabled": uploads.enabled(scope) if is_project else uploads.enabled(), "off_reason": None if (uploads.enabled(scope) if is_project else uploads.enabled()) else uploads.off_reason()},
@@ -260,4 +260,4 @@ def admin_buckets():
   """Every bucket connected on the server, for Admin → Storage"""
   if not is_admin():
     return jsonify({"error": "Only QA-Board admins can do this.", "reason": "not_admin"}), 403
-  return jsonify({"buckets": [buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row)) for row in buckets.rows()], "server": server_info()})
+  return jsonify({"buckets": [buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row), exports=buckets.exports_in(row)) for row in buckets.rows()], "server": server_info()})

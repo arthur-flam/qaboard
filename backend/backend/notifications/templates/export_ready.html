@@ -29,14 +29,7 @@
       <p style="margin:0 0 12px 0;font-size:20px;line-height:26px;font-weight:600;">{{ headline }}</p>
       <p style="margin:0 0 16px 0;">{{ summary }}</p>
       {% if message %}<p style="margin:0 0 16px 0;color:{{ '#935610' if ready else '#AC2F33' }};">{{ message }}</p>{% endif %}
-      {% if ready and location and sync_command %}
-      <p style="margin:0 0 8px 0;">Get the files with your tools, e.g. the AWS CLI:</p>
-      <p style="margin:0 0 16px 0;padding:8px 12px;background-color:#F6F7F9;font-family:Menlo,Consolas,monospace;font-size:13px;word-break:break-all;">{{ sync_command }}</p>
-      {% if console_url %}<p style="margin:0 0 16px 0;"><a href="{{ console_url }}">Open the folder in the AWS console</a></p>{% endif %}
-      <p style="margin:0 0 8px 0;color:#5F6B7C;font-size:13px;">It's also in <a href="{{ page_url }}">Storage usage → Exports</a>, where you can delete it.</p>
-      {% elif ready and location %}
-      <p style="margin:0 0 8px 0;"><a href="{{ page_url }}">See it in Storage usage → Exports</a>.</p>
-      {% elif ready %}
+      {% if ready and download_url %}
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px 0;">
         <tr>
           <td bgcolor="#2D72D2" style="background-color:#2D72D2;border-radius:3px;">
@@ -45,8 +38,24 @@
         </tr>
       </table>
       <p style="margin:0 0 8px 0;color:#5F6B7C;font-size:13px;">Sign in to QA-Board to download it{% if expires %}, until {{ expires }}{% endif %}. It's also in <a href="{{ page_url }}">Storage usage → Exports</a>, where you can delete it sooner.</p>
+      {% elif ready and sync_command %}
+      <p style="margin:0 0 8px 0;">Get the files with your own access to the bucket (ask the project's owners if you don't have it), e.g. with the AWS CLI:</p>
+      <p style="margin:0 0 16px 0;padding:8px 12px;background-color:#F6F7F9;font-family:Menlo,Consolas,monospace;font-size:13px;word-break:break-all;">{{ sync_command }}</p>
+      {% if console_url %}<p style="margin:0 0 16px 0;"><a href="{{ console_url }}">Open the folder in the AWS console</a></p>{% endif %}
+      <p style="margin:0 0 8px 0;color:#5F6B7C;font-size:13px;">It's also in <a href="{{ page_url }}">Storage usage → Exports</a>, where you can delete it.</p>
+      {% elif ready %}
+      <p style="margin:0 0 8px 0;"><a href="{{ page_url }}">See it in Storage usage → Exports</a>.</p>
       {% else %}
-      <p style="margin:0 0 8px 0;"><a href="{{ page_url }}">See it in Storage usage → Exports</a>, and export again from the commit's page.</p>
+      {% if commit_url %}
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px 0;">
+        <tr>
+          <td bgcolor="#2D72D2" style="background-color:#2D72D2;border-radius:3px;">
+            <a href="{{ commit_url }}" style="display:inline-block;padding:10px 20px;font-family:{{ font }};font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none;">Export again</a>
+          </td>
+        </tr>
+      </table>
+      {% endif %}
+      <p style="margin:0 0 8px 0;color:#5F6B7C;font-size:13px;">It's also in <a href="{{ page_url }}">Storage usage → Exports</a>.</p>
       {% endif %}
     </td>
   </tr>
