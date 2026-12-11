@@ -228,23 +228,25 @@ Zips over 200 MB aren't sent while people wait: QA-Board writes them on the serv
 the person who asked a link to download them (and lists them in their **Storage usage → Exports**, with a **Download**
 button). Smaller zips are downloaded at once, as before. The settings, in **Admin → Settings**:
 
-- `storage.export_link_from_mb` (`QABOARD_EXPORT_LINK_FROM_MB`, 200): zips over this size are prepared and sent by
-  link. `0`: every zip is.
-- `storage.export_link_days` (`QABOARD_EXPORT_LINK_DAYS`, 7): how long QA-Board keeps them. The jobs worker deletes the
-  ones that expired every hour, with a **Delete exports** job by `retention`, in the audit log like people's.
+- `storage.export_link_from_mb` (*Prepare zips bigger than*, `QABOARD_EXPORT_LINK_FROM_MB`, 200): zips over this size
+  are prepared and sent by link. `0`: every zip is.
+- `storage.export_link_days` (*Keep prepared zips*, `QABOARD_EXPORT_LINK_DAYS`, 7): how long QA-Board keeps them, and
+  lists failed exports. The jobs worker deletes the ones that expired every hour, with a **Delete exports** job by
+  `retention`, in the audit log like people's.
 
 They go to `.archives/` in `storage.exports_root`, else in the folder of [uploads](/docs/backend-admin/uploads)
 (`QABOARD_UPLOAD_ROOT`). Without either, there's nowhere to keep them, and every zip is downloaded at once. A zip
 QA-Board prepares has at most what a download has (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB), but no time limit: it
 isn't made in a web request. Only who asked, and admins, see and download it; people sign in to download it from the
 email. Emails need an SMTP server (`email.smtp_host` in [settings](/docs/backend-admin/settings)): without one, people find their zips in
-**Storage usage → Exports**. The jobs worker must run: zips wait in the queue until it does.
+**Storage usage → Exports**. The jobs worker must run: zips wait in the queue until it does. Each worker makes 3 exports
+at once, in a lane of their own: a long export doesn't hold back people's deletions, nor the maintenance jobs.
 Like other exports, they don't count in [storage quotas](/docs/backend-admin/storage-quotas).
 
 ### Exports to a project's bucket {/* #export-bucket */}
 When a project's owners connect a [bucket for exports](/docs/storage/buckets#what-goes-where) (or you do, for a group
 or every project, in **Admin → Storage**), people can export there: the same `export` job writes the files under
-`<the bucket's folder>/exports/<user>/<date>-<name>-<id>/`, without size limit, copying files inside the storage when
+`<the bucket's folder>/exports/<user>/<project>/<date>-<name>-<id>/`, without size limit, copying files inside the storage when
 the bucket's credentials can read the runs' files, else downloading and sending them through the server. It needs no
 disk on the server. QA-Board doesn't expire them: deleting one in **Storage usage → Exports** deletes its folder in the
 bucket (unless the bucket's owners turned off deletes), and the bucket's lifecycle rules apply.

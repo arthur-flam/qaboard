@@ -375,12 +375,15 @@ qa agent run --export-to results=/data/qaboard-exports
 ```
 
 `--export-to NAME=FOLDER` (repeatable) names a folder that exists. People see *A folder on &lt;agent&gt;'s machine:
-&lt;NAME&gt;* in the export dialog, for the projects the agent's token covers, while the agent runs. Each export goes
-into a new folder, `FOLDER/<user>/<project>/<date>-<name>`, never elsewhere: names the server sends are checked to stay
+&lt;NAME&gt;* in the export dialog, for the projects the agent's token covers (*not running* when it stops). Each export goes
+into a new folder, `FOLDER/<user>/<project>/<date>-<name>-<id>`, never elsewhere: names the server sends are checked to stay
 in it. The agent fetches each file from QA-Board with a token it gets with the export: of who asked, it only reads
 that export's files, and ends with it. Files kept in a project's bucket come straight from the bucket. What fails is
 listed in `0.export-errors.txt`, like for other exports. Files are written as the agent's account: give it a folder
-people can read, e.g. with the group's permissions. Exports run next to batches, within `--jobs`.
+people can read, e.g. with the group's permissions. Exports run next to batches, within `--jobs`: an agent busy with
+batches takes exports when one ends. Exports nobody can take fail after 15 minutes: the agent isn't running, or was
+restarted without that `--export-to` folder. The agent tells QA-Board how far it is every 10 seconds, also while one big
+file downloads; an export deleted while it's written is cancelled, and the agent removes its folder.
 
 Each export an agent takes is in the [audit log](/docs/backend-admin/audit-log) (*An agent took an export to write*).
 QA-Board doesn't count these exports in its storage, and deleting one doesn't delete its files: clean the folder up

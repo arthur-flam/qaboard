@@ -159,25 +159,29 @@ once, and the same limit on its size.
 
 ### To the project's bucket {/* #export-bucket */}
 When the project's owners connected a [bucket for exports](/docs/storage/buckets#what-goes-where), **Where** also
-offers **The project's bucket**: the preview shows the folder, e.g. `s3://team-results/qaboard/exports/<you>/`, and
-the button says **Export N files to the bucket**. QA-Board writes the export there in the background, in a new folder
-`<date>-<name>-<id>/`, with the same files, names, crops and `0.export.csv` as a folder, and no size limit. The dialog
-shows how far it got; you can close it. When it's done, QA-Board emails you (if it sends emails), and the dialog and
-[Storage usage → Exports](/docs/user-guide/storage-usage#exports) show its `s3://` URL to copy, the command that
-downloads it (`aws s3 sync s3://... <folder>`) and, for Amazon S3, a link to the folder in the AWS console. Use the
-bucket's own credentials, from your team. QA-Board keeps it until you delete it in **Storage usage → Exports**, which
-deletes the folder in the bucket, or until the bucket's lifecycle rules do.
+offers **The project's bucket**. You need read access to the bucket to get the files: QA-Board writes them there, you
+download them with your own credentials (ask the project's owners). The preview shows the folder, e.g.
+`s3://team-results/qaboard/exports/<you>/<project>/`, and the button says **Export N files to the bucket**. QA-Board
+writes the export there in the background, in a new folder `<date>-<name>-<id>/`, with the same files, names, crops
+and `0.export.csv` as a folder, and no size limit. The dialog shows how far it got; you can close it. When it's done,
+QA-Board emails you (if it sends emails), and the dialog and [Storage usage → Exports](/docs/user-guide/storage-usage#exports)
+show its `s3://` URL to copy, the command that downloads it (`aws s3 sync s3://... <folder>`) and, for Amazon S3, a
+link to the folder in the AWS console. QA-Board keeps it until you delete it in **Storage usage → Exports**, which
+deletes the folder in the bucket (unless the bucket's owners don't let QA-Board delete there), or until the bucket's
+lifecycle rules do.
 
 ### To a team machine {/* #export-agent */}
 When your team runs an [agent](/docs/backend-admin/agents#exports) with export folders, **Where** offers **A team
 machine**: pick *A folder on &lt;agent&gt;'s machine: &lt;folder&gt;*. The agent copies the files into a new folder
-there, `<folder>/<you>/<project>/<date>-<name>`, with the same names, crops and report as a zip. The preview says
+there, `<folder>/<you>/<project>/<date>-<name>-<id>`, with the same names, crops and report as a zip. The preview says
 where; the button says **Export N files to &lt;agent&gt;**. The dialog then follows the export: it waits for the
 agent to take it, then shows how far it got, and the folder's path on the agent's machine once done. You can close
 it: the export is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports), and QA-Board emails you when it's
-done, if it sends emails. An agent that isn't running can't take exports: start it, or export elsewhere. An export no
-agent takes within 15 minutes, or whose agent stops answering, fails. Deleting it in **Storage usage → Exports** stops
-it if it's being written, and forgets it: the files already written stay on the agent's machine.
+done, if it sends emails. An agent that isn't running can't take exports: ask whoever runs it to start it again, or
+export elsewhere. An agent that runs batches takes the export once one ends: the dialog says it's busy. An export the
+agent can't take within 15 minutes (it isn't running, or no longer has that folder), or whose agent stops answering,
+fails. Deleting it in **Storage usage → Exports** forgets it, and its files stay on the agent's machine; deleting one
+that's still being written cancels it: the agent removes what it wrote.
 
 On a server whose storage you don't open from your computer, e.g. in the cloud, exports are downloaded as zips, or go
 to the project's bucket or a team machine: the dialog doesn't offer folders, links or paths, and **Export (legacy)**
