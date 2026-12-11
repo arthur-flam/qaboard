@@ -19,7 +19,7 @@ import { usePrefsStore } from '../../stores/prefs';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
-import { COMPARE_SCOPES, comparedFor, compareCandidates, pickCompared } from './compareWith';
+import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, pickCompared, runInput } from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
@@ -79,15 +79,22 @@ const reference_path = (path, manifest) => {
   return [path.replace(/\.png$/i, '.tiff'), path.replace(/\.png$/, '.bmp')].find(candidate => manifest?.[candidate] !== undefined) ?? null;
 };
 
-// ...or another image of the run, e.g. its ground truth, picked in the viewer's "vs" menu.
-const otherImages = ({ output_new, path, manifests, image_servers }) => {
-  if (output_new.deleted || !output_new.output_dir_url) return [];
-  return compareCandidates(path, manifests?.new, image_servers).map(({ path: other, suggested, reason }) => ({
+// ...or another image of the run, e.g. its ground truth, picked in the viewer's "vs" menu. Its input comes first.
+const otherImages = ({ output_new, path, manifests, image_servers, input }) => {
+  const own_input = input ? [{
+    id: INPUT,
+    image: runImage({ output_dir_url: input.dir_url }, input.name, null, image_servers, 'input'),
+    group: 'Suggested',
+    detail: `The run's input: ${input.name}`,
+    title: input.file,
+  }] : [];
+  if (output_new.deleted || !output_new.output_dir_url) return own_input;
+  return [...own_input, ...compareCandidates(path, manifests?.new, image_servers).map(({ path: other, suggested, reason }) => ({
     id: other,
     image: runImage(output_new, other, manifests.new, image_servers, other),
     group: suggested ? 'Suggested' : 'This run',
     detail: reason,
-  }));
+  }))];
 };
 
 // The image picked to compare with is the same for the viewers of a visualization: each run's viewer compares with its
@@ -118,6 +125,38 @@ const getPixels = async (image, { x, y, w, h }, { signal }) => {
   const [height, width, channels = 1] = headers.get('X-Pixels-Shape').split(',').map(Number);
   const TypedArray = TYPED_ARRAYS[headers.get('X-Pixels-Dtype')] ?? Float64Array;
   return { data: new TypedArray(data), width, height, channels, mode: headers.get('X-Pixels-Mode') ?? undefined, sensor: sensorOf(headers.get('X-Pixels-Sensor')) };
+};
+
+// Binary answers: an error's body is JSON ({ error }) all the same, for users to read why
+const binaryGet = async (url, params, responseType, signal) => {
+  try {
+    return await http.get(url, { params, responseType, signal });
+  } catch (error) {
+    const body = error?.response?.data;
+    if (body instanceof ArrayBuffer || body instanceof Blob) {
+      const text = body instanceof Blob ? await body.text() : new TextDecoder().decode(body);
+      let message = null;
+      try {
+        message = JSON.parse(text)?.error;
+      } catch {
+        // not JSON: the status says it
+      }
+      if (typeof message === 'string' && message) throw new Error(message, { cause: error });
+    }
+    throw error;
+  }
+};
+// Tiles the server computes from the images' own values (backend/backend/api/value_tiles.py): the display
+// adjustments' tone, as a PNG, and the largest difference of two images, as log codes (image-viewer/serverTiles.js)
+const getLevelsTile = async (image, { scale, x, y, tone }, { signal }) => {
+  const { data } = await binaryGet('/api/v1/output/image/levels-tile', { image_url: image.file, scale, x, y, ...tone }, 'blob', signal);
+  return createImageBitmap(data);
+};
+const inflate = async data => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+const getDiffTile = async (image, other, { scale, x, y }, { signal }) => {
+  const { data, headers } = await binaryGet('/api/v1/output/image/diff-tile', { image_url: image.file, image_url_ref: other.file, scale, x, y }, 'arraybuffer', signal);
+  const [height, width] = headers.get('X-Tile-Shape').split(',').map(Number);
+  return { width, height, codes: await inflate(data) };
 };
 
 // The analysis of an image's own values over a region, computed by the server over all its pixels
@@ -411,7 +450,8 @@ const ImageViewerForRuns = ({
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
-  const compare_with = otherImages({ output_new, path, manifests, image_servers });
+  const input = runInput(output_new, image_servers);
+  const compare_with = otherImages({ output_new, path, manifests, image_servers, input });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();
   const { compared, alone } = comparedFor(compared_entry, output_new.id, compared_page);
@@ -425,7 +465,10 @@ const ImageViewerForRuns = ({
   // the regions where the images differ: of the image and the other image of the run, or its reference
   const [diff_size, setDiffSize] = useDiffSize();
   const names = { new: labels?.new ?? 'new', reference: labels?.reference ?? 'reference' };
-  const region_context = other
+  // the input is in its own folder: the server compares the files of two folders
+  const region_context = other === INPUT
+    ? { output_new, output_ref: { id: INPUT, output_dir_url: input.dir_url }, path, path_ref: input.name, diff_size, boxes, names }
+    : other
     ? { output_new, output_ref: output_new, path, path_ref: other, diff_size, boxes, names }
     : { output_new, output_ref: has_reference ? output_ref : null, path, path_ref, diff_size, boxes, boxes_ref: has_reference ? boxes_ref : undefined, names };
   const region_sets = useRegionSets(region_context, signed_in, setDiffSize);
@@ -530,6 +573,8 @@ const ImageViewerForRuns = ({
     getPixels={signed_in ? getPixels : undefined}
     getImageAnalysis={signed_in ? getImageAnalysis : undefined}
     getImageHighlight={signed_in ? getImageHighlight : undefined}
+    getLevelsTile={signed_in ? getLevelsTile : undefined}
+    getDiffTile={signed_in ? getDiffTile : undefined}
     imageValuesUnavailable={signed_in ? undefined : SIGN_IN_VALUES}
     onUse={use}
     maxHeight={height => height - (fullscreen ? 120 : 260)}

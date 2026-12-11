@@ -26,9 +26,9 @@ def accepts_uploads(storage, monkeypatch):
   return root
 
 
-def agent_for(owner, project, make_client, name='runner'):
+def agent_for(owner, project, make_client, name='runner', role='developer'):
   """A service account of the project (or folder) with an agent's token: (headers, the account)"""
-  account = owner.post('/api/v1/service-accounts', json={"name": name, "project": project, "role": "viewer"})
+  account = owner.post('/api/v1/service-accounts', json={"name": name, "project": project, "role": role})
   assert account.status_code == 201, account.get_json()
   token = owner.post(f"/api/v1/service-accounts/{account.get_json()['id']}/tokens", json={"name": name, "scopes": ["agent"]})
   assert token.status_code == 201, token.get_json()
@@ -78,11 +78,13 @@ def test_a_batch_waits_for_an_agent_that_runs_it(team, client, make_client):
   # the agent never asked: people are told before they start anything
   checked = check(team['bob'])
   assert "No agent of group/secret is running (runner)" in checked["errors"][0] and "qa agent run" in checked["errors"][0]
+  # (the web app says it in its own words, before people fill the form)
+  assert checked["runner_problems"] == checked["errors"][:1]
   assert start(team['bob']).status_code == 400
   assert claim(client, headers) is None
 
   checked = check(team['bob'])
-  assert checked["errors"] == [] and checked["agents"] == ["runner"] and checked["batches"] == ["images"]
+  assert checked["errors"] == [] and checked["runner_problems"] == [] and checked["agents"] == ["runner"] and checked["batches"] == ["images"]
   started = start(team['bob'], tuning_search={"search_type": "grid", "parameter_search": {"threshold": [1, 2]}}, platform="linux")
   assert started.status_code == 200, started.get_json()
   submission = started.get_json()["submission"]
@@ -288,7 +290,7 @@ def test_agents_serve_their_projects_only(team, client, make_client, logged_in):
 
 
 def test_an_agents_account_needs_a_role_in_the_project(team, client, make_client):
-  """Its token's patterns aren't enough: the agent of an account that lost its role gets nothing (agents._covers)"""
+  """Its token's patterns aren't enough: the agent of an account that lost its role gets nothing (agents.covers)"""
   from backend.database import db_session
   from backend.models import Token
   from backend.service_accounts import grant_of
@@ -298,6 +300,20 @@ def test_an_agents_account_needs_a_role_in_the_project(team, client, make_client
   db_session.delete(grant_of(Token.query.filter(Token.kind == 'service').one().user))
   db_session.commit()
   assert claim(client, headers) is None
+
+
+def test_an_agents_account_must_be_a_developer(team, client, make_client):
+  """It sends results as the people who start batches: a viewer's agent gets nothing, until owners make it a developer"""
+  headers, account = agent_for(team['alice'], PROJECT, make_client, role='viewer')
+  assert claim(client, headers) is None
+  # not one of the project's agents: nobody runs its batches
+  refused = start(team['bob'])
+  assert refused.status_code == 400 and refused.get_json()["reason"] == 'no_server_runner'
+  changed = team['alice'].post(f"/api/v1/service-accounts/{account['id']}", json={"role": "developer"})
+  assert changed.status_code == 200, changed.get_json()
+  claim(client, headers)
+  assert start(team['bob']).status_code == 200
+  assert claim(client, headers)["project"] == PROJECT
 
 
 def test_who_asked_must_still_be_allowed_when_it_is_claimed(team, client, make_client):

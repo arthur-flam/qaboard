@@ -7,6 +7,8 @@ import babel from '@rolldown/plugin-babel'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import { releaseNotes } from './releaseNotes.js'
+import { with_narrow_window_query } from './src/narrowWindow.js'
+import { blueprintIcons } from './blueprintIcons.js'
 
 // The JSON schemas of qaboard.yaml and the batch files, shared with the `qa` package and the docs website
 const schemas = fileURLToPath(new URL('../qaboard/schemas', import.meta.url))
@@ -53,6 +55,10 @@ const sentry = () => sentry_upload && sentryVitePlugin({
   errorHandler: err => console.warn(`WARNING: could not upload the source maps to Sentry: ${err}`),
 })
 
+// The icons that the app's modules name come with them (blueprintIcons.js)
+const src = fileURLToPath(new URL('./src/', import.meta.url))
+const has_icons = id => id.startsWith(src) && /\.[jt]sx?$/.test(id)
+
 const compiler_logger = {
   logEvent(filename, event) {
     if (event.kind === 'CompileError' || event.kind === 'CompileSkip')
@@ -96,9 +102,16 @@ const mcpApp = () => ({
   },
 })
 
+// index.html collapses the sidebar on narrow windows before the first paint, with the app's own query
+const narrowWindow = () => ({
+  name: 'qaboard-narrow-window',
+  transformIndexHtml: { order: 'pre', handler: with_narrow_window_query },
+})
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
+    narrowWindow(),
     // Automatic memoization of components and hooks https://react.dev/learn/react-compiler
     // Components that break the Rules of React are skipped: `REACT_COMPILER_LOG=1 npm run build` lists them.
     babel({ presets: [reactCompilerPreset({ logger: process.env.REACT_COMPILER_LOG ? compiler_logger : undefined })] }),
@@ -106,6 +119,7 @@ export default defineConfig(({ mode }) => ({
     mcpApp(),
     // the release notes, from website/release-notes/
     releaseNotes(),
+    blueprintIcons({ include: has_icons }),
     // npm run analyze => build/stats.html
     mode === 'analyze' && visualizer({ filename: 'build/stats.html', gzipSize: true }),
     // Last, to upload the final source maps
@@ -147,6 +161,18 @@ export default defineConfig(({ mode }) => ({
         main: 'index.html',
         // the file browser, see src/files/
         files: 'files.html',
+      },
+      // The icons the app's code names, with their paths (blueprintIcons.js): those of the modules the pages load first
+      // in a chunk, the others in another. Else each icon shared by lazy chunks would be a chunk, hundreds of requests
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'blueprint-icons', test: /^\0virtual:blueprint-icon\//, tags: ['$initial'] },
+            { name: 'blueprint-icons-lazy', test: /^\0virtual:blueprint-icon\// },
+            // The others, for names that come from data: by size and first letter, not thousands of files
+            { name: id => `blueprint-icons-${/(\d+)px[\\/]paths[\\/](.)/.exec(id)?.slice(1).join('-')}`, test: /@blueprintjs[\\/]icons[\\/]lib[\\/]esm[\\/]generated[\\/]\d+px[\\/]paths[\\/](?!index\.js)/ },
+          ],
+        },
       },
     },
   },

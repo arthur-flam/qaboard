@@ -5,7 +5,7 @@ description: Read QA-Board results from scripts and agents, and add metrics and 
 
 # Read QA-Board results, add metrics and files to runs
 
-QA-Board is an experiment tracker: **runs** (one input, some configurations) in **batches**, on **commits**, compared
+QA-Board tracks quality: **runs** (one input, some configurations) in **batches**, on **commits**, compared
 with the same runs on a **reference** commit. People pick runs in the web app; its URL names them exactly. Docs:
 https://samsung.github.io/qaboard/docs/apis
 
@@ -29,6 +29,11 @@ for run in qb.runs(url):
   `status:success` to the filter to skip failed and unfinished runs (they may have no files).
 - Without a URL: `qb.runs(project="group/repo", commit="main", batch="ci", filter="night")`. `commit` can be a branch
   or tag; `branch=` gives the latest commit with results on it. `side="reference"` gives the reference bar's runs.
+- Runs across commits, like the web app's **Runs** page (trainings, `start_run(experiment=...)`):
+  `qb.runs(project="group/repo", experiment="backbone/lr-sweep", since=7)` (that experiment and those under it,
+  any commit, running first; `scope="mine"`, `status="failed"`, `include_ci=True`), or the Runs page's address.
+  `run.experiment` names it, `run.series("val/loss")` reads what it logged: `(step, value, time)` rows.
+  https://samsung.github.io/qaboard/docs/user-guide/runs
 - Deleted runs and `qa optimize` iterations are left out unless `include_deleted=True` / `include_hidden=True`.
 - Shell: `qa runs "<url>"` prints one output folder per line; `--json` prints everything above. Works outside a project.
 - Auth: `qa auth login --server <url>` once, or `QABOARD_TOKEN` (only sent to the configured server). A server behind a
@@ -98,7 +103,7 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    `reference_mismatch` when the pairing isn't exact.
    `status` must be `complete`; `running`/`missing` say why.
 4. Report per test: which inputs improved, which regressed, which failed; the metric's direction
-   (`smaller_is_better`); and the link to the Metrics Diff
+   (`smaller_is_better`); and the link to the Metrics diff
    (`<server>/<project>/commit/<sha>?batch=<label>&selected_views=table-compare`). Say when a reference run is
    missing or the comparison is partial.
 

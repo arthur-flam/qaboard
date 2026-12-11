@@ -16,7 +16,7 @@ import {
 
 import { Suspense, lazy, useRef, useState } from "react";
 import { useRouter } from "./router";
-import { parse_local_date, path_segment } from "./selection";
+import { format_local_date, parse_local_date, path_segment } from "./selection";
 import { ComparisonHeader } from "./components/ComparisonHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
 import { useBranches, useCommitsList, useComparison, useUrlText, updateSelected } from "./hooks";
@@ -31,6 +31,14 @@ const DateRangeInput = lazy(() => import("./components/DateRangeInput"));
 
 
 const renderBranch = (item, { handleClick, modifiers }) => {
+  if (typeof item === 'object' && item.committer)
+    return <MenuItem
+      active={modifiers.active}
+      icon="person"
+      key={`committer:${item.committer}`}
+      onClick={handleClick}
+      text={<span>Commits by <strong>{item.committer}</strong></span>}
+    />;
   return (
     <MenuItem
       active={modifiers.active}
@@ -63,13 +71,55 @@ export const branch_query = search => {
   return words.length === 1 ? words[0].replace(/"/g, '') : '';
 }
 
+// Who the search is about: "committer:alice", or a word that starts the name of someone who committed in the list
+export const committer_query = search => {
+  const qualified = search.match(/(?:^|\s)(?:committer|author):(?:"([^"]*)"?|(\S+))/i);
+  if (qualified) return { text: (qualified[1] ?? qualified[2]).trim(), qualified: true };
+  const words = search.trim().split(/\s+/).filter(word => word && !word.startsWith('-') && !word.includes(':'));
+  return { text: words.length === 1 ? words[0].replace(/"/g, '') : '', qualified: false };
+};
+
+// The committers of the commits listed whose name matches the search, those whose name it is first
+export const matching_committers = (search, commits, limit = 5) => {
+  const { text, qualified } = committer_query(search ?? '');
+  if (!text) return [];
+  const lower = text.toLowerCase();
+  const names = [...new Set((commits ?? []).map(commit => commit.committer_name).filter(Boolean))];
+  // "committer:alice" says who: offered even when none of their commits is listed
+  if (qualified && !names.some(name => name.toLowerCase() === lower)) names.push(text);
+  const starts = name => name.toLowerCase().split(/[\s._-]+/).some(part => part.startsWith(lower));
+  return names
+    .filter(name => name.toLowerCase().includes(lower) && (starts(name) || lower.length >= 3))
+    .sort((a, b) => (b.toLowerCase() === lower) - (a.toLowerCase() === lower) || a.localeCompare(b))
+    .slice(0, limit);
+};
+
+// What Enter goes to without arrow keys: the committer the search names ("committer:alice", or a committer's full
+// name). Not branches: "master" filters the commits for that word, their arrow keys go to the branch.
+export const exact_pick = (search, items) => {
+  const { text: who, qualified } = committer_query(search ?? '');
+  if (!who) return null;
+  return items.find(item => typeof item === 'object' && item.committer
+    && (item.committer.toLowerCase() === who.toLowerCase() || qualified)) ?? null;
+};
+
 export function filterBranch(query, branch) {
+  // committers are matched already
+  if (typeof branch === 'object') return true;
   const text = branch_query(query ?? '');
   // e.g. "fix crash" or "committer:alice" are not about branches
   if (!text) return !(query ?? '').trim();
   return branch.toLowerCase().indexOf(text.toLowerCase()) >= 0;
 }
 
+
+// "From" and "to" in the date inputs, before the dates
+const DateLabel = styled.span.attrs({ className: Classes.TEXT_MUTED, 'aria-hidden': true })`
+  display: inline-block;
+  padding: 0 4px 0 8px;
+  line-height: 30px;
+  font-size: 13px;
+`;
 
 // One row that never wraps: the search boxes get narrower with the content area (cqi: % of the navbar's width)
 const StyledNavbar = styled(Navbar)`
@@ -109,17 +159,25 @@ const CommitsListNavbar = () => {
   const [filter, onFilterChange] = useUrlText(selected.filter_batch_new, value => updateSelected({ filter_batch_new: value }, { replace: true }));
   const branch_search = branch_query(selected.search);
   const { data: branches = [] } = useBranches(project, branch_search, { enabled: wants_branches && (!!branch_search || !selected.search.trim()) });
-  // Enter keeps filtering: it only goes to a branch or a commit after users picked one with the arrow keys
+  // Searches like "alice" also offer the commits of the people who committed in the list
+  const committers = matching_committers(search, list.commits).map(committer => ({ committer }));
+  // the exact match first: it's the item Enter picks
+  const pick = exact_pick(search, [...committers, ...branches]);
+  const items = pick ? [pick, ...[...committers, ...branches].filter(item => item !== pick)] : [...committers, ...branches];
+  // Enter keeps filtering: it only goes to a branch, a committer or a commit after users picked one with the arrow
+  // keys, or when a committer is named (e.g. "committer:alice")
   const picked = useRef(false);
   const onSearchKeyDownCapture = event => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp')
       picked.current = true;
-    else if (event.key === 'Enter' && !picked.current)
+    else if (event.key === 'Enter' && !picked.current && !pick)
       event.stopPropagation();
   };
 
   const handleBranchChange = branch => {
-    if (branch.commit !== undefined && branch.commit !== null)
+    if (typeof branch === 'object' && branch.committer)
+      updateSelected({ committer: branch.committer, search: undefined });
+    else if (branch.commit !== undefined && branch.commit !== null)
       history.push(`/${path_segment(project)}/commit/${path_segment(branch.commit)}`);
     else
       updateSelected({ branch });
@@ -131,7 +189,11 @@ const CommitsListNavbar = () => {
   }
 
   const { route } = selected;
-  const date_input_props = {style: {width:'100px'}}
+  // the range's ends say what they are: "From Dec 5, 2026" "to Dec 8, 2026"
+  const date_inputs_props = [
+    { style: { width: '150px' }, 'aria-label': 'From (the first day)', leftElement: <DateLabel>From</DateLabel> },
+    { style: { width: '130px' }, 'aria-label': 'To (the last day)', leftElement: <DateLabel>to</DateLabel> },
+  ]
   // searches look at all the commits (see useCommitsList)
   const is_searching = route.is_commits && !!selected.search?.trim()
   return (
@@ -139,17 +201,17 @@ const CommitsListNavbar = () => {
       <NavbarGroup style={{marginLeft: '20px'}}>
         {/* Until the picker loads, the same inputs, so that the navbar doesn't move */}
         <Suspense fallback={<ControlGroup>
-          {date_range.map((date, index) => <InputGroup key={index} {...date_input_props} value={date?.toLocaleDateString() ?? ""} disabled readOnly/>)}
+          {date_range.map((date, index) => <InputGroup key={index} {...date_inputs_props[index]} value={format_local_date(date)} disabled readOnly/>)}
         </ControlGroup>}>
         <Tooltip content="Searches look at all the commits, whatever the dates." disabled={!is_searching}>
         <DateRangeInput
-          endInputProps={{...date_input_props, 'aria-label': 'End date'}}
-          startInputProps={{...date_input_props, 'aria-label': 'Start date'}}
+          startInputProps={date_inputs_props[0]}
+          endInputProps={date_inputs_props[1]}
           disabled={is_searching}
           value={date_range}
           maxDate={today}
           allowSingleDayRange
-          formatDate={date => date == null ? "" : date.toLocaleDateString()}
+          formatDate={date => format_local_date(date)}
           parseDate={str => parse_local_date(str)}
           onChange={changeDates}
           shortcuts
@@ -177,16 +239,17 @@ const CommitsListNavbar = () => {
               itemPredicate={filterBranch}
               createNewItemFromQuery={query => ({commit: query.trim()})}
               createNewItemRenderer={renderNewItem}
-              items={branches}
+              items={items}
+              itemsEqual={(a, b) => (typeof a === 'object' ? (a.committer ? `committer:${a.committer}` : `commit:${a.commit}`) : a) === (typeof b === 'object' ? (b.committer ? `committer:${b.committer}` : `commit:${b.commit}`) : b)}
               itemRenderer={renderBranch}
-              inputValueRenderer={item => typeof item === 'string' ? item : item.commit}
+              inputValueRenderer={item => typeof item === 'string' ? item : item.committer ?? item.commit}
               noResults={<MenuItem disabled={true} text="No results." />}
               onItemSelect={handleBranchChange}
               inputProps={{
                 leftIcon: 'filter',
                 intent: !!search ? Intent.PRIMARY : null,
                 // Suggest only reads the placeholder from inputProps
-                placeholder: "Search commits, or go to a branch or commit…",
+                placeholder: "Search commits, or go to a branch, committer or commit…",
                 style: {width: 'clamp(180px, 40cqi, 350px)'},
               }}
               onQueryChange={query => {
@@ -217,8 +280,9 @@ const CommitsListNavbar = () => {
 
 const AppNavbar = () => {
   const { selected } = useComparison();
-  // the Access page, the project's other Admin pages and the Inputs pages have nothing to search or filter here
-  if (selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs) return <StyledNavbar aria-hidden="true"/>;
+  // the Access page, the project's other Admin pages and the Inputs pages have nothing to search or filter here. The
+  // Runs page has its own filters.
+  if (selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs || selected.route.is_runs) return <StyledNavbar aria-hidden="true"/>;
   return selected.route.is_commit ? <CommitsNavbars/> : <CommitsListNavbar/>;
 }
 

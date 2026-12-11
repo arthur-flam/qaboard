@@ -3,7 +3,7 @@
 // Titles read "[status] subject · section · project": the most distinctive part first, since tabs truncate from the
 // right and the browser's tab search matches their start. Only what users chose names a tab: the names they gave the
 // results, their milestone, the batch, the commit. Switching views or filters doesn't rename it, except for the views
-// people keep open on purpose (Logs, Tuning Analysis), named after the subject.
+// people keep open on purpose (Logs, Tuning analysis), named after the subject.
 // The status comes first, only while there is something to say:
 //   12/40 ISP v2 vs baseline · isp     runs still pending or running: how many are done
 //   3✕ ISP v2 vs baseline · isp        finished, 3 runs failed
@@ -15,6 +15,7 @@ import { useAppName, useComparison } from './hooks'
 import { commitSummaryQuery } from './api/queries'
 import { batchSubmissions, isStarting } from './components/logs/submissions'
 import { pretty_label } from './utils'
+import { VIEWS } from './views'
 import { useFavicon } from './favicon'
 
 
@@ -33,8 +34,13 @@ export const list_title = ({ project, branch, committer }) => join_title(branch 
 
 export const history_title = ({ project, branch }) => join_title(branch ? `Trends of ${branch}` : 'Trends', project_name(project))
 
+// The h1 of pages without a visible title, for screen readers: what the tab says, as a sentence with the whole project
+export const list_heading = ({ project, branch, committer }) => branch ? `Commits on ${branch} in ${project}`
+  : committer ? `${committer}'s commits in ${project}` : `Commits of ${project}`
+export const history_heading = ({ project, branch }) => branch ? `Trends of ${branch} in ${project}` : `Trends of ${project}`
+
 // The views that are destinations: people open them in their own tab, so the tab says so (after the subject)
-const sections = [['logs', 'Logs'], ['optimization', 'Tuning Analysis'], ['tuning', 'Run Tests / Tuning'], ['groups', 'Available Tests'], ['local-changes', 'Local changes']]
+const sections = Object.entries(VIEWS).filter(([, view]) => view.destination).map(([id, view]) => [id, view.label])
 
 export const short_id = commit_id => (commit_id ?? '').slice(0, 8)
 
@@ -193,4 +199,6 @@ export const useCommitTab = () => {
   const { prefix, state } = status_badge(status, { unseen })
   usePageTitle(commit_id ? commit_title({ ...parts, prefix }) : null)
   useFavicon(state)
+  // the page's h1: the tab's title, without the runs' status
+  return commit_title(parts)
 }

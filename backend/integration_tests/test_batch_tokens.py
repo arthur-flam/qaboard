@@ -183,6 +183,10 @@ def test_a_batch_token_is_refused_outside_of_its_batch(logged_in, make_client, u
   assert client.get(f"/api/v1/output/{mine}", headers=bearer(secret)).status_code == 200
   assert client.get(f"/api/v1/collections?project={PROJECT}", headers=bearer(secret)).status_code == 200
   assert client.get('/api/v1/user/me/', headers=bearer(secret)).status_code == 200
+  # qaboard.runs(project=, experiment=)
+  for url in (f"/api/v1/runs?project={PROJECT}", f"/api/v1/experiments?project={PROJECT}"):
+    answer = client.get(url, headers=bearer(secret))
+    assert answer.status_code == 200, (url, answer.get_json())
   # not what its user reads elsewhere: their tokens, sessions, apps, the projects they see, the project's settings...
   for url in ('/api/v1/user/tokens', '/api/v1/user/sessions', '/api/v1/user/apps', '/api/v1/user/audit', '/api/v1/projects',
               f'/api/v1/project/settings?project={PROJECT}', f'/api/v1/project/audit?project={PROJECT}', '/api/v1/directory'):
@@ -440,7 +444,7 @@ def test_a_batch_tokens_runs_stay_in_its_folder(logged_in, make_client, monkeypa
 
 
 def test_expired_temporary_tokens_are_deleted(logged_in):
-  """One per image opened outside the web app, one per CI job: deleted a while after they stop working"""
+  """One per image opened outside the web app, per CI job, per export an agent claims: deleted a while after they stop working"""
   from backend import tokens
   from backend.database import db_session
   from backend.models import User, Token
@@ -456,12 +460,13 @@ def test_expired_temporary_tokens_are_deleted(logged_in):
   day = datetime.timedelta(days=1)
   old_images, new_images = token('images', 2 * day), token('images', datetime.timedelta(hours=1))
   old_ci, new_ci, revoked_ci = token('ci', 91 * day), token('ci', 2 * day), token('ci', revoked_ago=91 * day)
+  old_export, new_export = token('export', revoked_ago=8 * day), token('export', revoked_ago=day)
   # batch tokens stay: runs say which sent them, and they say which agent ran their batch (agents.ran_by_agent)
   old_batch, personal = token('batch', 400 * day), token('personal', 400 * day)
   db_session.commit()
-  assert tokens.clean_up(now) == {"images": 1, "ci": 2}
+  assert tokens.clean_up(now) == {"images": 1, "ci": 2, "export": 1}
   db_session.commit()
   db_session.expire_all()
   left = {t.id for t in Token.query.all()}
-  assert {new_images, new_ci, old_batch, personal} <= left
-  assert not {old_images, old_ci, revoked_ci} & left
+  assert {new_images, new_ci, new_export, old_batch, personal} <= left
+  assert not {old_images, old_ci, revoked_ci, old_export} & left
