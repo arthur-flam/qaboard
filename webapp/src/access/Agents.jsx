@@ -185,7 +185,8 @@ export const Agents = ({ project }) => {
     <Heading look={4} style={{ margin: '0 0 8px' }}>Agents</Heading>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>
       An agent runs the batches people start from QA-Board on a machine of yours: <code>qa agent run</code> there asks
-      for them. {data?.exclusive === false
+      for them. With <code>--export-to NAME=FOLDER</code>, it also writes the exports people send to it: the export
+      dialog offers its folders as <strong>A team machine</strong>. {data?.exclusive === false
         ? <>This server runs batches itself: an agent runs those sent to it (<strong>Run on</strong> in Run tests / tuning). </>
         : null}
       To add one, create a token with the <strong>Agent</strong> scope for a service account above. {docs}
@@ -198,7 +199,7 @@ export const Agents = ({ project }) => {
         : <div style={{ overflowX: 'auto' }}>
           <HTMLTable compact style={{ width: '100%', minWidth: 640 }} aria-label="Agents">
             <thead>
-              <tr><th>Agent</th><th>State</th><th>Last asked for work</th><th>Runs</th><th>Version</th></tr>
+              <tr><th>Agent</th><th>State</th><th>Last asked for work</th><th>Does</th><th>Version</th></tr>
             </thead>
             <tbody>
               {agents.map(agent => <tr key={agent.id} data-testid={`agent-${agent.name}`}>
@@ -218,9 +219,11 @@ export const Agents = ({ project }) => {
                 </td>
                 <td><Time iso={agent.seen_at} never="Never"/></td>
                 <td style={{ fontSize: 12 }}>
-                  {list(agent.repositories) ?? <span className={Classes.TEXT_MUTED}>{agent.batches === false ? 'Runs no batches' : 'Not said yet'}</span>}
+                  {list(agent.repositories)
+                    ? <>Batches of {list(agent.repositories)}</>
+                    : <span className={Classes.TEXT_MUTED}>{agent.batches === false ? 'No batches' : 'Batches: not said yet'}</span>}
                   {list(agent.refs) && <div className={Classes.TEXT_MUTED}>{agent.refs.includes('*') ? 'any branch' : `branches: ${list(agent.refs)}`}</div>}
-                  {list(agent.export_roots) && <div className={Classes.TEXT_MUTED}>exports to: {list(agent.export_roots)}</div>}
+                  {list(agent.export_roots) && <div>Exports into {list(agent.export_roots)}</div>}
                 </td>
                 <td>{agent.version ?? <span className={Classes.TEXT_MUTED}>-</span>}</td>
               </tr>)}

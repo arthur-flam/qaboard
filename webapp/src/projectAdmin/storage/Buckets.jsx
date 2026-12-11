@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert, Button, Checkbox, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon, InputGroup,
-  Intent, Radio, RadioGroup, Switch, Tag,
+  Intent, Radio, RadioGroup, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
@@ -178,7 +178,7 @@ const form_of = (bucket, server) => {
 const purposes = [
   { value: 'runs', label: "Runs' files", noun: 'runs', long: "runs' files", help: <>What <code>qa run</code> and the SDK send.</> },
   { value: 'artifacts', label: "Commits' artifacts", noun: 'artifacts', long: "commits' artifacts", help: <>What <code>qa save-artifacts</code> sends: the code and binaries batches started from QA-Board run. They usually need to stay longer than runs' files.</> },
-  { value: 'exports', label: "Exports", noun: 'exports', long: 'exports', help: <>What people export from QA-Board when they choose "The project's bucket": QA-Board writes the files in <code>exports/</code>, people get them with their tools. Its lifecycle rules decide how long they stay.</> },
+  { value: 'exports', label: "Exports", noun: 'exports', long: 'exports', help: <>Everyone who can open the project can export here ("The project's bucket"): QA-Board writes in <code>exports/</code>. People download with their own access to the bucket: give them read access to <code>exports/</code>. Its lifecycle rules decide how long files stay.</> },
 ];
 // a bucket's purposes, in purposes' order: buckets from before purposes are for runs
 const purposes_of = bucket_purposes => purposes.filter(purpose => (bucket_purposes?.length ? bucket_purposes : ['runs']).includes(purpose.value));
@@ -334,14 +334,17 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
         <InputGroup id="bucket-scope" value={scope} onChange={e => { setScope(e.target.value); setTest(null); setError(null); }} placeholder="team-a/" className={Classes.MONOSPACE_TEXT} spellCheck={false} autoFocus/>
       </FormGroup>}
 
-      <FormGroup label="What this bucket is for" helperText={!form.purposes.includes('artifacts')
-        ? <>Commits' artifacts stay where they are: on the QA-Board server, unless another bucket takes them.</>
-        : <>The manifests, qaboard.yaml and the batch files stay on the server, which reads them. Artifacts already saved stay where they are.</>}>
+      <FormGroup label="What this bucket is for" helperText={form.purposes.includes('artifacts')
+        ? <>The manifests, qaboard.yaml and the batch files stay on the server, which reads them. Artifacts already saved stay where they are.</>
+        : form.purposes.includes('runs') ? <>Commits' artifacts stay where they are: on the QA-Board server, unless another bucket takes them.</> : null}>
         <div role="group" aria-label="What this bucket is for">
-          {purposes.map(purpose => <Checkbox key={purpose.value} inline label={purpose.label} checked={form.purposes.includes(purpose.value)}
+          {purposes.map(purpose => {
             // at least one
-            disabled={form.purposes.length === 1 && form.purposes.includes(purpose.value)}
-            onChange={e => update({ purposes: purposes.map(p => p.value).filter(value => value === purpose.value ? e.target.checked : form.purposes.includes(value)) })}/>)}
+            const last = form.purposes.length === 1 && form.purposes.includes(purpose.value);
+            return <Checkbox key={purpose.value} inline checked={form.purposes.includes(purpose.value)} disabled={last}
+              labelElement={<Tooltip content="A bucket is for at least one thing" disabled={!last} placement="top"><span>{purpose.label}</span></Tooltip>}
+              onChange={e => update({ purposes: purposes.map(p => p.value).filter(value => value === purpose.value ? e.target.checked : form.purposes.includes(value)) })}/>;
+          })}
         </div>
         {purposes_of(form.purposes).map(purpose => <p key={purpose.value} className={`${Classes.TEXT_MUTED} qa-note`} style={{ margin: 0 }}>{purpose.help}</p>)}
       </FormGroup>

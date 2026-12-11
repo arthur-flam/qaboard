@@ -507,7 +507,9 @@ describe('what a bucket is for', () => {
     expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['artifacts'] });
     fireEvent.click(form.getByLabelText('Exports'));
     fireEvent.click(form.getByLabelText("Runs' files"));
-    expect(form.getByText(/QA-Board writes the files in/)).toBeInTheDocument();
+    expect(form.getByText(/QA-Board writes in/)).toHaveTextContent('give them read access to exports/');
+    // artifacts only, or with exports: nothing to say of runs
+    expect(form.queryByText(/Commits' artifacts stay where they are/)).not.toBeInTheDocument();
     expect(form.getByLabelText('QA-Board deletes the files of deleted runs, artifacts and exports')).toBeInTheDocument();
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
     await waitFor(() => expect(calls(fetch, 'POST', api)).toHaveLength(2));
@@ -549,6 +551,6 @@ describe('what a bucket is for', () => {
   it('says artifacts stay on the server without a bucket for them', async () => {
     renderPage({ [`GET ${api}`]: connected() });
     expect(await screen.findByRole('region', { name: 'Where new files go' })).toHaveTextContent("Commits' artifacts (qa save-artifacts): The QA-Board server's storage: no bucket receives new artifacts.");
-    expect(screen.getByRole('region', { name: 'Where new files go' })).toHaveTextContent('Exports: no bucket, people export to folders or zips.');
+    expect(screen.getByRole('region', { name: 'Where new files go' })).toHaveTextContent('Exports: no bucket for exports. People download zips or export to folders.');
   });
 });

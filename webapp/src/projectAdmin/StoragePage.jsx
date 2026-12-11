@@ -8,7 +8,8 @@ import styled from "styled-components";
 import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { useSelected } from "../selection";
-import { useSiteConfig, useUser } from "../hooks";
+import { useSiteConfig, useUser, useSharedPaths } from "../hooks";
+import { useAgents } from "../agents";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { docsUrl } from "../admin/settings/SettingRow";
@@ -59,9 +60,13 @@ const OwnersOnly = ({ project, error }) => <NonIdealState
   action={<Link to={project_admin_pages(project)[0].to}>See who has which role</Link>}
 />;
 
-// Where the files of the project's new runs go now, its commits' new artifacts, and its exports
-export const EffectiveStorage = ({ storage }) => {
+// Where the files of the project's new runs go now, its commits' new artifacts, and its exports (without a bucket for
+// them: zips, folders where people open the server's, and the team machines of its agents, `qa agent run --export-to`)
+export const EffectiveStorage = ({ storage, project }) => {
   const { effective, effective_artifacts, effective_exports } = storage;
+  const shared = useSharedPaths();
+  const machines = useAgents(project, { enabled: !effective_exports }).agents.some(agent => agent.export_roots?.length > 0);
+  const elsewhere = ['download zips', ...(shared ? ['export to folders'] : []), ...(machines ? ['export to team machines'] : [])];
   const where = (bucket, what) => bucket
     ? <><strong {...mono}>{bucket.url}</strong>
       {bucket.inherited && <>: set for {scope_text(bucket.scope)} by the server's administrators. The project can connect its own bucket, which wins</>}
@@ -74,7 +79,7 @@ export const EffectiveStorage = ({ storage }) => {
       <li>Commits' artifacts (<code>qa save-artifacts</code>): {where(effective_artifacts, 'artifacts')}.</li>
       <li>Exports: {effective_exports
         ? <>people can choose <strong {...mono}>{effective_exports.url}</strong>{effective_exports.inherited && <>, set for {scope_text(effective_exports.scope)} by the server's administrators</>}</>
-        : <>no bucket, people export to folders or zips</>}.</li>
+        : <>no bucket for exports. People {elsewhere.length > 1 ? `${elsewhere.slice(0, -1).join(', ')} or ${elsewhere.at(-1)}` : elsewhere[0]}</>}.</li>
     </ul>
   </section>;
 };
@@ -120,7 +125,7 @@ const ProjectStorage = ({ project }) => {
     ? <OwnersOnly project={project} error={error}/>
     : <QueryError error={error} refetch={refetch} what="the project's storage"/>;
   return <>
-    <EffectiveStorage storage={data}/>
+    <EffectiveStorage storage={data} project={project}/>
     <Notes storage={data}/>
     <section aria-label="The project's buckets">
       <Heading look={4}>The project's buckets</Heading>
