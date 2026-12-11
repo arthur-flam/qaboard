@@ -11,7 +11,8 @@ files straight to that bucket, and QA-Board shows them as before: same pages, sa
 Use it when your team should pay for and control its results' storage: its own cloud account, its own retention
 rules, its own region. A bucket can also take the project's [commits' artifacts](/docs/storage/artifacts), or a
 second bucket can, with rules of its own: artifacts usually need to stay longer than runs' files. And it can take the
-[exports](/docs/user-guide/sharing#export-bucket) people make from the project's pages.
+[exports](/docs/user-guide/sharing#export-bucket) people make from the project's pages, once the server's
+administrators offer them.
 
 :::caution[Experimental]
 Buckets are new, and build on [runs that send their files over HTTP](/docs/storage/uploads). Tell us how it goes.
@@ -129,7 +130,9 @@ project's new runs, one its new artifacts and one its exports: the same, or buck
 credentials and largest file. A commit's artifacts stay where they were first sent: connecting another bucket later
 moves nothing.
 
-**Exports**: with a bucket for exports, the export dialog offers **The project's bucket**. QA-Board writes the export
+**Exports**: with a bucket for exports, the export dialog offers **The project's bucket**, when the server's
+administrators offer exports to buckets: `bucket` in `storage.export_destinations` (*Export destinations*, see [where
+people export](/docs/backend-admin/storage#export-destinations)). Until then, Admin → Storage says so. QA-Board writes the export
 (the same files, crops and `0.export.csv` as a folder or a zip) under `exports/` in the background, copying files
 inside the storage when the bucket's credentials can read the runs' files, else downloading and sending them; people
 get them with their tools, e.g. `aws s3 sync`. QA-Board doesn't expire them: they stay until people delete them in

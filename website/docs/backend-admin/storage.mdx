@@ -206,6 +206,22 @@ results, and the worker reads it as root. Files of uids the backend can't name s
 </details>
 
 ## Exports
+### Where people export {/* #export-destinations */}
+The export dialog offers what suits your server, with nothing to set up:
+- **With a storage people open from their computers** (on premises): folders on it, ready at once, with no size limit.
+  *A new folder* is the default; *A folder I choose* takes a Linux path, or a Windows one on the shares of
+  `QABOARD_PATH_MAPPINGS` (drive letters, `\\server\share`, either slash, in any case, in quotes as Explorer copies
+  them). A Windows path on a share the server doesn't map is refused with the shares it knows.
+- **Without one** (*Runs save files in a storage shared with the server* off, e.g. in the cloud): zips, downloaded at
+  once, or [prepared and emailed as a link](#export-links) when they're big.
+
+To choose, list the destinations in `storage.export_destinations` (*Export destinations* in **Admin → Settings →
+Storage**, or `QABOARD_EXPORT_DESTINATIONS=folder,zip`): `folder`, `zip`, `bucket` ([the project's
+bucket](#export-bucket)), `agent` ([team machines](/docs/backend-admin/agents#exports)). The last two are only offered
+when you list them. Folders are never offered without a storage people open. The web app reads them in
+`/api/v1/config` (`exports.destinations`), and the API refuses the others (`400 export_destination_off`), scripts too.
+
+### Folders
 Exports from the web app are recorded with their folder, name, project, commit, batch, who made them and their size.
 Each export gets a new folder, `<date>-<name>-<id>` (the name is optional). By default they go to a `share/` folder next
 to the commit's results, which is hard to find among the results. Put them all
@@ -244,8 +260,9 @@ at once, in a lane of their own: a long export doesn't hold back people's deleti
 Like other exports, they don't count in [storage quotas](/docs/backend-admin/storage-quotas).
 
 ### Exports to a project's bucket {/* #export-bucket */}
-When a project's owners connect a [bucket for exports](/docs/storage/buckets#what-goes-where) (or you do, for a group
-or every project, in **Admin → Storage**), people can export there: the same `export` job writes the files under
+When `storage.export_destinations` lists `bucket` and a project's owners connect a [bucket for
+exports](/docs/storage/buckets#what-goes-where) (or you do, for a group or every project, in **Admin → Storage**),
+people can export there: the same `export` job writes the files under
 `<the bucket's folder>/exports/<user>/<project>/<date>-<name>-<id>/`, without size limit, copying files inside the storage when
 the bucket's credentials can read the runs' files, else downloading and sending them through the server. It needs no
 disk on the server. QA-Board doesn't expire them: deleting one in **Storage usage → Exports** deletes its folder in the

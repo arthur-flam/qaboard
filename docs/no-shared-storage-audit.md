@@ -100,6 +100,19 @@ report. `execute` writes it to a folder. Executors, each a destination people ch
 | **A project's bucket** | **Built** (December 2026): buckets have a third purpose, `exports` (`buckets.PURPOSES`), connected and tested by the project's owners like the others (Admin → Storage); the dialog offers "The project's bucket" when `/api/v1/project/storage/destination` says `exports`. The `export` job writes the same plan (`BucketWriter`, `ProjectBucket` in `api/export_bucket.py`) under `<bucket's URL>exports/<user>/<date>-<name>-<id>/`: files of buckets copied inside the storage when the credentials for exports are the runs' (`same_storage`, CopyObject in parts), else downloaded from a signed URL and sent as they come (in parts); the server's files and crops sent from the server. No size cap (no deadline, no disk). The email, the dialog and Storage usage show the `s3://` URL, `aws s3 sync ...` and the AWS console's link. Not expired by QA-Board (the bucket's lifecycle rules); deleting it deletes the prefix (`delete_exports` → `ProjectBucket.delete`), unless the bucket's owners turned deletes off | yes | yes | built |
 | **A folder on the team's machines** | **Built** (December 2026) for agents: `qa agent run --export-to NAME=FOLDER` advertises its folders in its claims (`export_roots`); the dialog's "A team machine" creates an `agent` export (`backend/export_agents.py`) that waits for that agent, which claims it in the same `/api/v1/agents/claim` (`kind: "export"`), gets a token of who asked confined to that export's plan, files and report (`api/export_agents.py`, `actor.EXPORT_TOKEN_ENDPOINTS`), and writes a new folder `FOLDER/<user>/<project>/<date>-<name>` (`qaboard/export_agent.py`). Files come from the server (crops made there) or straight from the project's bucket (signed URLs). Not counted on the server, deleting forgets it. **Not built: `qa export <url> --to <folder>`**: the same client with the person's token would need the plan and file endpoints to accept people's tokens for their own exports, or a preview endpoint with the files' URLs | yes | yes | agents built; `qa export` [S-M] |
 
+**Which a server offers: decided** (December 2026, the product's owner): *on prem with a shared storage, only folders,
+since they're the best (Windows paths allowed, good by default); in the cloud without a storage, email/download.*
+So a server offers, with nothing set: folders where people open its storage (`storage.shared_paths`): "A new
+folder" by default, Windows-compatible names on, and "A folder I choose" taking Windows paths (drive letters,
+`\\server\share`, either slash, any case, the quotes of Explorer's "Copy as path", `api/export_files.py`
+`chosen_folder` with `qaboard/compat.py` `mapped_to_linux`; a share the server doesn't map is refused with the
+shares it knows, `unknown_windows_share`). Elsewhere zips: downloaded at once, or prepared and emailed as a link above
+`storage.export_link_from_mb`. **The project's bucket and team machines are opt-in**: their code stays, offered only
+when admins list them in `storage.export_destinations` (empty: automatic; else among `folder`, `zip`, `bucket`,
+`agent`; never folders without shared paths). `export_destinations.offered()` decides, `/api/v1/config` sends it
+(`exports.destinations`, see §4), the dialog shows only that (one kind: nothing to choose, or new folder vs folder I
+choose), and every endpoint that makes an export refuses the rest (`export_destination_off`).
+
 The last row is also the answer for on-prem servers that can't write where people ask (the server's container
 doesn't see the destination): the agent runs where the destination is. The queue is the `exports` table itself
 (`state = queued`, `destination = agent`), not batch requests; the server plans the export again when the agent asks,
@@ -167,6 +180,11 @@ Rather than a feature flag per button, clients need two facts about the server, 
 
 The web app reads them the way it reads `batches` (`batchSituation.js`), and `qa doctor` warns when a project's
 qaboard.yaml names a `storage` the server won't read.
+
+**Where people export** is a third capability, derived from the second (§3): `exports.destinations` in
+`/api/v1/config`, folders where people open the server's folders, else zips, unless admins list them
+(`storage.export_destinations`, the one setting that turns on the bucket and team machines). The web app reads it
+with `useExportDestinations()`, `qa agent run --export-to` warns when `agent` isn't in it.
 
 **Path mappings per project: decided not needed** (December 2026). Today's mappings are per site
 (`QABOARD_PATH_MAPPINGS`, `QABOARD_PATH_REWRITES`, sent as `path_mappings`). On a cloud server the server's paths mean

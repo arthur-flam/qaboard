@@ -374,6 +374,13 @@ qa agent run --repos 'github.com/acme/*' --export-to results=/data/qaboard-expor
 qa agent run --export-to results=/data/qaboard-exports
 ```
 
+:::note[Turn them on first]
+Exports to team machines aren't offered by default: add `agent` to `storage.export_destinations` (*Export
+destinations* in **Admin → Settings → Storage**, e.g. `zip,agent`, see [where people
+export](/docs/backend-admin/storage#export-destinations)). Until then, the agent says so when it starts, and the
+export dialog doesn't show it.
+:::
+
 `--export-to NAME=FOLDER` (repeatable) names a folder that exists. People see **A team machine** under **Where** in
 the export dialog, and pick *&lt;NAME&gt; on &lt;agent&gt;*, for the projects the agent's token covers (*not running*
 when it stops). The project's **Access** page lists it with what it does, e.g. *Exports into results*. Each export goes
