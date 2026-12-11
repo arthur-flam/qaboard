@@ -332,8 +332,8 @@ CHECKS = [
         why="Projects' qaboard.yaml choose where their webhooks go: on, whoever sends results makes the server call hosts "
             "on its own network.",
         docs="/docs/backend-admin/server-actions#private-networks"),
-  Check('ssh_sessions', 'low', setting='actions.ssh_sessions', recommended=False,
-        why="Admins start tasks on the Celery workers that wait for an SSH connection, each holding a worker of the batches' pool.",
+  Check('ssh_sessions', 'medium', setting='actions.ssh_sessions', recommended=False,
+        why="Any signed-in user starts tasks on the Celery workers that wait for an SSH connection.",
         docs="/docs/backend-admin/server-actions"),
   Check('ci_jobs', 'low', setting='actions.ci_jobs', recommended=False,
         why="The server starts GitLab jobs, GitHub workflows and Jenkins builds with its own credentials, for what "

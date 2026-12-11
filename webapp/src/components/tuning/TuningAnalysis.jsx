@@ -1,10 +1,10 @@
-// The Tuning Analysis view: what a batch that tried several parameters found.
+// The Tuning analysis view: what a batch that tried several parameters found.
 // - an automated tuning (`qa optimize`): OptimizationReport.jsx
 // - runs that differ by their parameters (a grid, a sampling, values tried by hand): TuningReport.jsx
 // - anything else: how to get there, in three steps, and the commit's batches that have something to show
 import { useMemo, useState } from "react";
 import styled from "styled-components";
-import { Button, Callout, Card, Classes, Collapse, Icon, Intent, Tag } from "@blueprintjs/core";
+import { Button, Card, Classes, Collapse, Icon, Intent, Tag } from "@blueprintjs/core";
 
 import { updateSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
@@ -16,6 +16,7 @@ import Learn from "./learn";
 import OptimizationReport from "./OptimizationReport";
 import TuningReport from "./TuningReport";
 import { ViewLoading } from "../states";
+import { Callout } from "../headings";
 
 const Steps = styled.div`
   display: grid;
@@ -74,12 +75,12 @@ const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filt
               : 'named like a region of the input (a crop, an ROI).'}
           </p>}
           <p style={{ marginBottom: 0 }}>
-            Tuning Analysis compares runs that tried different parameters: which values are best, which parameters matter, and what to try next.
+            Tuning analysis compares runs that tried different parameters: which values are best, which parameters matter, and what to try next.
           </p>
         </Callout>}
 
     {tunings.length > 0 && <Card compact style={{ marginTop: 12 }} data-testid="other-tunings">
-      <h4 style={{ margin: '0 0 8px' }}>This commit has {plural(tunings.length, 'batch', 'batches')} to analyze</h4>
+      <h3 className="qa-h4" style={{ margin: '0 0 8px' }}>This commit has {plural(tunings.length, 'batch', 'batches')} to analyze</h3>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
         {tunings.slice(0, 8).map(({ batch: other, kind }) => <Button
           key={other.label}

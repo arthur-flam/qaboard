@@ -98,6 +98,7 @@ SELF = {
   'my_storage_quotas': "the caller's", 'storage_untracked': "admins' (answers the caller's own: none)",
   'activity_overview': "the runs the caller can see", 'activity_items': "the runs the caller can see", 'activity_runs': "the runs the caller can see",
   'activity_fail': "marks the caller's own runs as failed, and refuses projects they can't change",
+  'task_celery': "an SSH session on a Celery worker (WebCDE), for any signed-in user: no project. Off here, as on new servers",
   'audit_actions': "the labels of audit events: no data", 'storage_delete_exports': "the caller's own", 'storage_delete': "deletes the caller's own runs",
   'storage_delete_untracked': "deletes files only their owners may, from the latest scan",
   'authorize_upload': "nginx's check before a file's body: a token that can send results. The file's endpoint checks the project",
@@ -121,8 +122,7 @@ OWNED = {
   'project_audit', 'decide_project_access', 'decide_storage_quota', 'set_agent_dispatch', 'delete_agent_dispatch',
   'project_storage', 'save_project_bucket', 'change_project_bucket', 'preview_project_bucket',
 }
-# SSH sessions on the Celery workers (WebCDE): they belong to no project
-ADMIN_ENDPOINTS = {'admin_buckets', 'task_celery'}
+ADMIN_ENDPOINTS = {'admin_buckets'}
 # Routes that can't be called with a generic request: the reason, and where they're checked
 SKIPPED: dict = {}
 
@@ -153,6 +153,9 @@ UNCHECKED_CONTROL = {
   'storage_job': "needs a deletion job", 'storage_job_errors': "needs a deletion job",
   'user_picture': "needs a picture",
   'object_location': "needs a project's bucket",
+  'get_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
+  'download_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
+  'agent_export_file': "needs an agent's claim and its token (integration_tests/test_export_agents.py)",
 }
 # They're sent a project's name and say what they know about it (only what outsiders may know: compared in the shared-server setup)
 ECHOES_THE_NAME = {
@@ -222,6 +225,8 @@ def world(team, setting, make_client):
   db_session.remove()
   # the way `qa` sends results: with a token (ingest.auth's default), not anonymously
   setting('QABOARD_INGEST_AUTH', 'token')
+  # as on new servers: the signed-in users of the walk don't start SSH sessions on Celery workers (task_celery)
+  setting('QABOARD_ACTIONS_SSH_SESSIONS', 'false')
   return {"values": values, "folder": str(STORAGE / PROJECT / 'output'), "team": team, "tokens": {
     # alice owns the project: tokens that can't use it
     "other_projects": new_token(alice, projects=['other/*'])["token"],
@@ -262,7 +267,8 @@ def request_for(rule, kind: str, values: dict, project: str, folder: str, commit
   file = f"{folder}/secret-image.png"
   query = {
     "project": project, "commit": commit, "branch": 'master', "batch": 'default', "name": 'extra-batches', "q": 'secret',
-    "path": file, "image_url": f"/s{file}", "video_url": f"/s{file}", "url": f"/s{file}", "x": 0, "y": 0, "w": 1, "h": 1,
+    "path": file, "image_url": f"/s{file}", "image_url_ref": f"/s{file}", "video_url": f"/s{file}", "url": f"/s{file}",
+    "x": 0, "y": 0, "w": 1, "h": 1, "scale": 1,
     "frame": 0, "lo": 0, "hi": 1, "new_commit_id": commit, "database": str(STORAGE / "database"),
     "scope": "all", "shared": 1, "group": 'batch', "ref": 'secret-collection',
   }

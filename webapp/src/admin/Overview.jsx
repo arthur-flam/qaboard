@@ -8,6 +8,8 @@ import { AdminError } from "./states";
 import { InstanceRoles } from "./InstanceRoles";
 import { Maintainers } from "./Maintainers";
 import { overviewQuery, overviewUsageQuery } from "./api";
+import { AdminTabs, useAdminTab } from "./AdminTabs";
+import { Heading } from "../components/headings";
 
 
 const Counts = styled.div`
@@ -69,9 +71,9 @@ const item_links = {
   git_hosts: '/admin/settings?group=git',
   single_sign_on: '/admin/sign-in',
   garbage_collect: '/admin/storage',
-  ci_only_projects: '/admin/usage?period=90d',
-  web_only_users: '/admin/usage?period=90d',
-  tuning_products: '/admin/usage?period=90d',
+  ci_only_projects: '/admin/usage/projects?period=90d',
+  web_only_users: '/admin/usage/people?period=90d',
+  tuning_products: '/admin/usage/projects?period=90d',
 };
 // invalid_env:<key>, undecryptable:<key>: the setting
 const item_link = item => item.link ?? item_links[item.id] ?? (/^(invalid_env|undecryptable):/.test(item.id) ? `/admin/settings?setting=${encodeURIComponent(item.id.split(':')[1])}` : undefined);
@@ -88,9 +90,9 @@ export const Checklist = ({ checklist, title = 'Security checklist', todo_label 
   const sorted = [...checklist].sort((a, b) => (a.ok - b.ok) || (severity_order[a.severity] ?? 3) - (severity_order[b.severity] ?? 3));
   const todo = checklist.filter(item => !item.ok).length;
   return <section aria-label={title}>
-    <h4 className={Classes.HEADING}>
+    <Heading look={4}>
       {title} {todo > 0 ? <Tag minimal intent={Intent.WARNING} round>{todo} {todo_label}</Tag> : !pending && <Tag minimal intent={Intent.SUCCESS} round>All good</Tag>}
-    </h4>
+    </Heading>
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxWidth: 820 }}>
       {sorted.map(item => <Check key={item.id} data-testid={`check-${item.id}`}>
         <Icon
@@ -112,11 +114,22 @@ export const Checklist = ({ checklist, title = 'Security checklist', todo_label 
 };
 
 
-// The page shows up at once: the counts fill in when they arrive, and the usage-based items, slower, after them
+export const overview_tabs = [
+  { id: 'security', title: 'Security checklist', icon: 'shield' },
+  { id: 'more', title: 'Get more from QA-Board', icon: 'lightbulb' },
+  { id: 'roles', title: 'Roles on all projects', icon: 'people' },
+];
+const todo = list => list ? list.filter(item => !item.ok).length : undefined;
+
+// The page shows up at once: the counts fill in when they arrive, and the usage-based items, slower, after them.
+// The tabs count what's left to do.
 export const Overview = () => {
   const { data, error, refetch } = useQuery(overviewQuery);
   const usage = useQuery(overviewUsageQuery);
+  const tab = useAdminTab(overview_tabs);
   const value_checklist = [...(data?.value_checklist ?? []), ...(usage.data ?? [])];
+  const counts_of = { security: todo(data?.checklist), more: data && !usage.isPending ? todo(value_checklist) : undefined };
+  const tabs = overview_tabs.map(t => ({ ...t, count: counts_of[t.id] || undefined, intent: counts_of[t.id] ? Intent.WARNING : undefined }));
   return <>
     {error && <AdminError error={error} refetch={refetch} what="the overview"/>}
     <Counts aria-busy={!data && !error}>
@@ -129,8 +142,9 @@ export const Overview = () => {
         return <Card key={key} compact>{to ? <Link to={to} style={{ color: 'inherit', textDecoration: 'none' }}>{content}</Link> : content}</Card>;
       })}
     </Counts>
-    {(data?.checklist?.length ?? 0) > 0 && <Checklist checklist={data.checklist}/>}
-    {data && <div style={{ marginTop: 28 }}>
+    <AdminTabs section="overview" tabs={tabs} selected={tab} label="Overview"/>
+    {tab.id === 'security' && data && <Checklist checklist={data.checklist ?? []}/>}
+    {tab.id === 'more' && data && <>
       <Checklist
         checklist={value_checklist}
         title="Get more from QA-Board"
@@ -139,8 +153,8 @@ export const Overview = () => {
       />
       {usage.error && <AdminError error={usage.error} refetch={usage.refetch} what="what the usage says"/>}
       <Maintainers maintainers={data.maintainers}/>
-    </div>}
-    <div style={{ marginTop: 28 }}><InstanceRoles/></div>
+    </>}
+    {tab.id === 'roles' && <InstanceRoles/>}
   </>;
 };
 
