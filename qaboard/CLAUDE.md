@@ -28,6 +28,9 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
   `active_run.py`. `plan_run()` says which run it would start (`qa --dryrun upload`). Without a qaboard.yaml it says
   once what it chose (`active_run.defaults_chosen`).
 - Series it logs: `series.py`; media per step: `media.py` (*media.jsonl* and *media/*).
+- `qaboard.runs(project=, experiment=, since=...)` and `qaboard.runs(<Runs page URL>)` read runs across commits
+  (`results.py` `_project_runs`, `_runs_page`: the web app's `src/runs/state.js` writes the same URL keys).
+  `experiment=` is the batch, slashes nest it; `run.log_link()` adds badges (`data.params.badges`).
 - Design and what's left out: `docs/rfcs/python-sdk-runs.md`, next steps `docs/rfcs/python-sdk-runs-follow-ups.md`;
   user docs: `website/docs/logging-from-code.mdx`.
 
@@ -36,6 +39,7 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
 - `qa` always shares results (`config.default_share`: not with `--offline`, without a server, or without the storage
   here). `--share` is a hidden no-op.
 - Reference branch: `reference_branch()` in `config.py`, in sync with the backend and web app (root `CLAUDE.md`).
+- `qa agent run --export-to`: `export_agent.py` talks to the backend's `api/export_agents.py` (root `CLAUDE.md`).
 - **No shared storage needed**: without `storage` in qaboard.yaml (or `storage: upload`), `qa run` and `start_run()`
   save runs in the project's `output/` and send their files (`upload.py`) to the server's `QABOARD_UPLOAD_ROOT`.
 - When the project connected a bucket (`docs/design/bring-your-own-bucket.md`), the uploader asks the server where
@@ -89,6 +93,8 @@ fingerprint. `qa restore` (`restore.py`) gets the code back. Design: `docs/rfcs/
   `qa batch` (or `qa optimize`, its search sent to the server so any agent continues it) for them from its own clone, `--jobs` at a time, as who started them with `--run-as-command`; one working copy per commit, built once (`acquire_build`), with the commit's saved artifacts added around tracked files (`fetch_artifacts`); it redoes runs the server lists (`redo_runs`), and gives back what another agent may run (`Declined`). It trusts its checkout, not the server: the repositories (`--repos`) and
   branches (`--refs`) it runs are its own lists, the command is built as arguments, the batch's environment is
   chosen (never the agent's token). Server side: `backend/backend/agents.py`. Design: `docs/design/batch-agents.md`.
+  With `--export-to NAME=FOLDER` it also writes exports (`export_agent.py`) into new folders inside FOLDER, never
+  outside, with the token of who asked that the claim gives; server side `backend/backend/export_agents.py`.
 - An image per commit (`{commit}` in `runners.kubernetes.image`, with `workdir`) is looked up in its registry before
   pods start (`runners/registry.py`).
 - Without a shared storage, `qa save-artifacts` sends a commit's artifacts to the server and `qa fetch-artifacts`

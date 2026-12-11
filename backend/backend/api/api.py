@@ -29,7 +29,7 @@ from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import app_name, setting, sandbox_html, source as settings_source
-from .. import uploads, server_actions, maintenance
+from .. import uploads, server_actions, server_runner, maintenance, storage, export_destinations
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
@@ -124,6 +124,8 @@ def _site_config() -> dict:
         "image_servers": _image_servers,
         # what the server does for projects, e.g. {"batches": false, "ci_jobs": true}: the admins' choices (server_actions.py)
         "server_actions": server_actions.summary(),
+        # why the server can't start batches or redo runs itself: {"start": null, "redo": "no_lsf_bridge"} (server_runner.py)
+        "batches": server_runner.summary(),
         "login_type": os.environ.get('QABOARD_LOGIN_TYPE', 'LOCAL'),
         # login_required: the name before settings were also stored in the database
         "login_required": setting('auth.require_sign_in'),
@@ -151,6 +153,13 @@ def _site_config() -> dict:
         "posthog_api_key": setting('analytics.posthog_api_key'),
         "posthog_host": setting('analytics.posthog_host'),
         "path_mappings": _path_mappings,
+        # what people and runs share with the server (backend/storage.py): `shared_folders`, runs may name folders of a
+        # storage the server reads (else they send their files); `shared_paths`, people open the server's folders from
+        # their machines (else the web app offers no paths to copy and no exports to a folder)
+        "storage": {"shared_folders": storage.shared_folders(), "shared_paths": storage.shared_paths()},
+        # where people can export runs' files (backend/export_destinations): ["folder"] where they open the server's storage,
+        # else ["zip"], or what admins chose (storage.export_destinations) among folder, zip, bucket, agent
+        "exports": {"destinations": export_destinations.offered()},
         # The docs served by this server at /docs/ match its version. Can be e.g. https://samsung.github.io/qaboard/
         "docs_root": setting('web.docs_root') or '/',
         # What scripts install to use qa and the SDK here: pip requirements, e.g. a site package next to qaboard
@@ -235,12 +244,21 @@ def int_arg(name, default=None, min_value=0, max_value=None):
   return min(value, max_value) if max_value is not None else value
 
 
+def commit_is_listed():
+  """
+  The commits the lists show: those with batches, or that had runs, e.g. a commit whose batches people deleted to
+  run tests on it again. Not those that never had any: what older servers created for each push, or what only
+  `qa save-artifacts` sent (latest_output_datetime is set when runs are sent, and never cleared).
+  """
+  return or_(CiCommit.latest_output_datetime.isnot(None), CiCommit.batches.any())
+
+
 @app.route("/api/v1/commits")
 @app.route("/api/v1/commits/")
 @app.route("/api/v1/commits/<path:branch>")
 def get_commits(branch=None):
   """
-  The commits with results of a project, newest first, as a list.
+  The commits of a project that have or had results (commit_is_listed), newest first, as a list.
   - By default, those in the date range ?from=&to=, or the last days with commits.
   - Only a branch's: /api/v1/commits/<branch>, or a committer's: ?committer=
   - ?q=: search the whole history, see backend/search.py. The date range applies only if from/to are given.
@@ -332,8 +350,7 @@ def get_commits(branch=None):
   # outputs are serialized from rows, below
   ci_commits = ci_commits.options(selectinload(batches))
   ci_commits = (in_scope(ci_commits)
-    # only commits with results
-    .filter(CiCommit.batches.any())
+    .filter(commit_is_listed())
     # the id makes pages stable when commits have the same date
     .order_by(CiCommit.authored_datetime.desc(), CiCommit.id.desc())
   )
@@ -397,7 +414,7 @@ def scope_and_origins(scopes=SCOPES):
 @app.route("/api/v1/commit-counts/")
 def get_commits_counts():
   """
-  How many commits with results the lists would show, for each scope: {"all", "mine", "without_ci"}.
+  How many commits the lists would show, for each scope: {"all", "mine", "without_ci"}.
   `mine` is null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
   (by default the last 30 days: counts are never over the whole history).
   """
@@ -410,7 +427,7 @@ def get_commits_counts():
     from_date = (to_datetime(request.args['from']) if request.args.get('from') else now - datetime.timedelta(days=30)) - datetime.timedelta(hours=3)
   except ValueError as e:
     return jsonify({"error": f"Invalid dates: {e}"}), 400
-  query = db_session.query(CiCommit.id).filter(CiCommit.project_id == project_id, CiCommit.batches.any())
+  query = db_session.query(CiCommit.id).filter(CiCommit.project_id == project_id, commit_is_listed())
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
     query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
@@ -802,6 +819,7 @@ def get_project():
     return no_such_project(project_id)
 
   # Milestones from older versions, kept for rollbacks: they are in their own table, see /api/v1/milestones
+  # (data.has_runs_from_code: the project's code creates runs, the sidebar shows the Runs page, see backend/runs_list.py)
   return jsonify({k: v for k, v in project.data.items() if k != 'milestones'})
 
 

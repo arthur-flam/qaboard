@@ -5,9 +5,10 @@
 // Servers that hide projects from outsiders (projects.hide_from_outsiders) answer the same for projects that don't
 // exist, without owners, and say so with `may_not_exist`.
 import { useQuery } from "@tanstack/react-query";
-import { AnchorButton, Classes, Intent, NonIdealState } from "@blueprintjs/core";
+import { Classes, Intent } from "@blueprintjs/core";
 
-import { Link, useLinkClickHandler } from "../router";
+import { Link } from "../router";
+import { LinkButton, NonIdealState } from "../components/states";
 import { path_segment, useSelected } from "../selection";
 import { projectQuery, userQuery, logged_out_user } from "../api/queries";
 import { loginUrl } from "../login/api";
@@ -20,11 +21,6 @@ const no_access_reasons = ['missing_role', 'forbidden_project'];
 export const isNoAccessError = error =>
   (error?.response?.status === 403 && no_access_reasons.includes(error.response.data?.reason))
   || (error?.response?.status === 401 && error.response.data?.reason === 'sign_in_required');
-
-export const LinkButton = ({ to, ...props }) => {
-  const onClick = useLinkClickHandler(to);
-  return <AnchorButton href={to} onClick={onClick} {...props}/>;
-};
 
 export const NoProjectAccess = ({ project, error }) => {
   const { data: user = logged_out_user } = useQuery(userQuery);

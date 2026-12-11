@@ -306,27 +306,52 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two
   `log_metrics` that look alike. [S, behaviour]
-- The card's implicit "Logged series" can't be hidden: a batch of 200 such runs polls 200 files. In the Summary's
-  comparison, a highlight is lost when the plots are drawn again while the pointer is on a run (a live refresh). [S, behaviour]
+- In the Summary's comparison of series, a highlight is lost when the plots are drawn again while the pointer is on a
+  run (a live refresh). [S, behaviour]
+- Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
+  media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - Python's and the web app's series parsers round times differently on exact halves of a millisecond. [S, no change]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- A run whose every message to the server failed isn't sent later: `qa sync` doesn't know about series or about
-  runs it didn't start. [M, behaviour]
+- `qa sync <folder>` (qaboard/unsent.py) re-creates an upload run that the server knew but didn't hear end as running
+  (`keep_previous`), which records a spurious in-place attempt in `data.previous_attempts`. It also sends the run as
+  it was when it ended, even if a newer attempt of the same run reached the server since. [S, behaviour]
+- `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
+  server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
+  the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing
+  tells the web app or the person that runs are waiting, beyond what the run printed. [S, behaviour]
+- The **Runs** page is in the sidebar and the command palette only for projects with runs from code
+  (`data.has_runs_from_code`, set when such runs arrive; the migration back-filled runs since October 2026) or with
+  `project.home: runs` (`has_runs_page` in `webapp/src/runs/state.js`). Projects whose runs all come from `qa run` reach
+  it only by its address or the Summary's "All the runs of ..., across commits" link, though it lists their runs too.
+  By design; the docs say it (`user-guide/runs.mdx`). [S, behaviour]
+- No screenshot shows plotting by epoch (`start_run(x=)`): the demo trainings (`docs-media/demo/training_runs.py`)
+  don't log with an axis. `runs/by-epoch` is planned in `docs-media/shots.yaml` once they do. [S, docs]
 - Every logged series is a metric by default (its last value), the learning rate too: projects with hundreds of
   series get hundreds of metrics (`summary="none"`, or per series). [S, behaviour]
 - The web app shows cards in **Visualizations** for projects without visualizations only when a run of the batch
   was started from code (`data.sdk`): a `series.jsonl` written by another program needs an `outputs.visualizations`
-  entry. The implicit "Logged series" view isn't in the View options. [S, behaviour]
+  entry. [S, behaviour]
 - The Summary's comparison of runs' series (`SeriesComparison.jsx`) downloads one `series.json` per run, up to 40,
-  only for runs started from code; which runs are hidden and the color-by parameter aren't in the URL; averaging
-  the runs of a group (mean and spread over seeds) isn't done. [M, behaviour]
+  only for runs started from code; averaging the runs of a group (mean and spread over seeds) isn't done. [M, behaviour]
+- Series axes (`set_axis`, `start_run(x=)`, W&B's `step_metric`): *series.json* keeps a series' x only for its
+  declared axis. Another series picked in the web app's axis menu is matched by step (`at_steps` in
+  `webapp/src/viewers/series/series.js`): exact until that series is downsampled (~1000 points), then the mean of
+  its bucket, e.g. a fractional epoch at an epoch's boundary. Points logged before the axis was declared have no x
+  (a gap). `qa mcp`'s series comparisons (`evidence_outputs.py`) are by step only. [S, behaviour]
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
+- Two ideas of "in the CI": `config.is_ci` reads `CI` and `GIT_COMMIT`, `run_context()` also a CI provider's variable
+  (`GITHUB_ACTIONS`, `GITLAB_CI`...). Without `CI` but with `GITHUB_ACTIONS`, a run goes to the person's own batch
+  (`@user| ...`, "outside the CI") yet is sent with origin `ci`, which the Runs page hides by default. Seen with
+  `docs-media/demo/training_runs.py`, which now unsets both. [S, behaviour]
 
 ## Inputs and collections (`backend/input_catalog.py`, `qa inputs add`, November 2026)
 Design: `docs/design/inputs-and-collections.md`.
+
+- The roadmap calls inputs and collections experimental, but `user-guide/inputs-and-collections.mdx` and `inputs.mdx`
+  have no `:::caution[Experimental]` (STYLE.md). Decide which is right. [S, docs]
 
 - Input metadata is shared by the projects of the input's scope (`test_inputs.data.metadata`; every project of the
   server unless `inputs.shared_by: namespace`, `backend/input_scopes.py`): `POST /inputs` (`qa inputs add`,
@@ -368,11 +393,12 @@ Design: `docs/design/inputs-and-collections.md`.
 - `?database=` still filters (older links), but the web app no longer offers it, nor shows databases: only full
   paths and their folders. Remove the parameter and the `databases` facet once no link uses them. [S, API]
 - The metadata facets are counted from `input_metadata` (rows kept by triggers, `backend/metadata_sync.py`) in a store
-  per scope and process (`backend/metadata_store.py`, ~6 MB for 20k inputs with 15 keys, 2M rows at most per process,
-  shared through Redis; `QABOARD_METADATA_STORE=0` counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, and every 5 minutes, one request builds it again
-  (~0.45 s for 20k inputs on PostgreSQL 12): a project whose CI adds inputs every few minutes pays it often; an update
-  of the arrays instead of a rebuild would fix it. Scopes above 1M rows (~65k inputs with 15 keys) are counted in SQL
-  from the same rows: ~0.15-0.5 s for 20k inputs. [M, perf]
+  per scope and process (`backend/metadata_store.py`, 36 MB for 2M rows, shared through Redis; `QABOARD_METADATA_STORE=0`
+  counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, one
+  request builds it again (~2 s for 2M rows, ~350 MB at its peak) while the others wait: a project whose CI adds inputs
+  every few minutes pays it often. An update of the arrays instead of a rebuild, or a rebuild in the background that
+  serves the previous store meanwhile, would fix it. Scopes above `QABOARD_METADATA_STORE_MAX_ROWS` (5M) are counted
+  in SQL from the same rows: ~1.35 s for 2M rows. [M, perf]
 - `metadata_values` and `metadata_keys` are never pruned: values no input has anymore stay (a float per input per run
   that writes metadata: ~50 bytes each). Delete those without rows when it matters. Keys longer than 1000 bytes and
   values longer than 200 characters aren't kept (the facets never listed such values; filters still compare
@@ -451,6 +477,9 @@ plugin, `qaboard:` and `qaboard+<uri>`). What QA-Board lacks as a product is in 
 `website/docs/from-wandb.mdx` and `from-mlflow.mdx`, and said at runtime through `_common.Unsupported`: keep the three
 in sync. Limits of the shims themselves:
 
+- Reading runs back through the trackers' APIs doesn't reach QA-Board: `wandb.Api()` is a no-op in the drop-in
+  module, and MLflow's `search_runs` sees only the current process's runs (or the real store's, mirrored). Scripts read
+  QA-Board's runs with `qaboard.runs(project=, experiment=)`. [M, behaviour]
 - Both use private parts of `active_run.py`: `_summaries` (wandb's `define_metric` after the start), `_series.last_step`,
   `_default_input`, `_metric_value`, `_jsonable`, and install `start_run()`'s exit hooks early (a run first started at
   exit can't register atexit hooks). Make them public, or a small `ActiveRun.set_summary()`, before a third shim. [S, behaviour]
@@ -458,6 +487,15 @@ in sync. Limits of the shims themselves:
   part of the identity: *log.txt* misses what was printed before. [S, behaviour]
 - MLflow: all params logged before the first metric become configurations (`QABOARD_MLFLOW_CONFIGS` narrows them):
   autolog's dozens of params make long configurations. Params are parsed back to numbers. [S, behaviour]
+- MLflow has steps only: summaries and axes come from the environment (`QABOARD_MLFLOW_SUMMARY`, `QABOARD_MLFLOW_X`),
+  for every run of the process, not per run or from the code (a tag like `qaboard.x` would be). A step's metrics are
+  one `run.log()` only when they come in one batch (`log_metrics`, `log_batch`): an `epoch` logged by its own
+  `log_metric()` after the values at that step is the next points' epoch. Lightning's `autolog(log_every_n_step=N)`
+  logs epoch metrics at the epoch's index and step metrics at the global step: by step, their plots don't line up
+  (`QABOARD_MLFLOW_X=epoch` only helps when the module logs `epoch` itself; not checked with Lightning). `log_metric(timestamp=)` is dropped: a
+  point's time is when it's logged (`ActiveRun.log()` takes no time; `SeriesWriter.append` does). [S, behaviour]
+- MLflow datasets (`log_input`) are parameters, `datasets/<context>/<name>` = digest and source type, never
+  configurations: two runs on different data compare as the same test, with a changed parameter. [S, decide]
 - MLflow standalone: reading runs or artifacts of other processes raises; `synchronous=False` is logged synchronously.
   Mirror: `get_tracking_uri()` and artifact URIs show the `qaboard+`/`qaboard-artifacts:` forms; a hand-written
   `mlflow-artifacts:/` URI doesn't resolve; no Databricks. Checked by hand against MLflow 3.18.0 (November 2026, the
@@ -473,7 +511,14 @@ in sync. Limits of the shims themselves:
   ends the run as finished (with `python -m` or a `with` block it is failed). Tests use a fake wandb (`TestRunner` is
   skipped where wandb is installed). Checked by hand against wandb 0.31.2 (November 2026, `WANDB_MODE=offline`, the
   run made shared by the test script): `python -m` (exit codes, an exception), `mirror()`, `define_metric`, summary,
-  artifacts, `alert`, and without wandb installed. [S, behaviour]
+  artifacts, `alert`, and without wandb installed; again with wandb 0.31.3 (December 2026): `WANDB_MODE=offline`
+  mirrored, `define_metric("val/*", step_metric="epoch", summary="max")`, `hidden=True`, images with boxes,
+  histograms and tables per step. [S, behaviour]
+- wandb: `define_metric(goal=...)` and `summary="best"` are kept for older wandb versions: wandb 0.31's
+  `define_metric()` has no `goal` (a TypeError from wandb itself when mirrored). Goals are process-wide
+  (`qaboard.metrics.define_metric`), given to each metric the run logs that matches, a name over patterns: a later
+  run in the process with the same names gets them too. `hidden=True` is said, not kept: W&B hides the series from
+  its automatic charts only, and keeps it in the summary, so it stays a metric here. [S, behaviour]
 
 ## Logged media (`qaboard/media.py`, `webapp/src/viewers/media/`, November 2026)
 
@@ -529,8 +574,9 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - The local stack (`docs-media/demo/local-stack/`) assumes Debian or Ubuntu as root (bind mount, `runuser`,
   `/usr/lib/postgresql`, `/mnt/qaboard`), and its ports and defaults are repeated in its scripts: a non-root path
   (`pg_ctl` on `PATH`, results under the stack folder) and one `stack.json` that `stack.py up` writes. [S, no change]
-- Web app: the evolution strip and the contents' thumbnails are for images only; `space` swaps which of new and
-  reference comes first, it isn't an in-place flip; `f` opens the sample inline, not full screen. [S, behaviour]
+- Web app: the evolution strip and the contents' thumbnails are for images only. `f` takes the image viewer full
+  screen only within the few seconds browsers allow after a key press: when the viewer takes longer to load, it stays
+  where it opened. [S, behaviour]
 - Web app: clicking a series plot to pick the media's step is checked in a browser only (Plotly doesn't run in
   jsdom): a Playwright check on the demo stack would keep it. The series' cursor uses the reference's media steps
   only when the series view gets the reference run (it has the series file too). [S, behaviour]
@@ -541,9 +587,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
   of stereo 48 kHz): a worker. [S, behaviour]
 - The step and the opened sample are in `?controls=` (`media_step`, `media_focus` with the run's id), not in
   `src/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
-- Web app, narrow windows (~700 px): the app's sidebar doesn't collapse by itself, so a run card gets ~460 px; the
-  section fits in it (it wraps and scrolls its tables) but shows little. Collapsing the sidebar under a width is the
-  app's. Hovering the timeline previews the new run's first image only, small: new and reference, wider. [S, behaviour]
 - Web app: without an image server, or when it can't read a file, the image viewer shows the file as the browser
   decodes it (PNG, JPEG, WebP, GIF, AVIF, BMP): no tiles (a big image loads whole), and region thumbnails, which are
   IIIF, stay empty. TIFFs and raw formats still need the server. [S, behaviour]
@@ -683,6 +726,41 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   A background export would lift it (`bring-your-own-bucket.md` §5 item 6). Runs with over 100,000 objects under the
   pattern's prefix: the rest isn't considered (a note says so). moto doesn't check signatures: the tests don't show
   that the URL given to the user's process reads only its file.
+- **Zip exports are sent in the web request too** (`send_zip` in `api/export_zip.py`): files left after 210 s
+  (`ZIP_DEADLINE`, checked before each file and each 256 KB) are `TooSlow` in `0.export-errors.txt`; an entry that
+  fails midway (a bucket that stops answering, the deadline) is dropped from the zip's directory, its bytes stay in
+  the file. Each zip holds a uWSGI thread for up to ~4-5 minutes (a slow client too): the chart's default, 1 process
+  × 4 threads, serves everyone else with what's left; a few people downloading big zips at once slow the whole
+  server. Zips aren't Export records: Storage usage and the folder ids don't list them. Zips over
+  `storage.export_link_from_mb` (200 MB) are prepared by the `export` job instead (`backend/export_jobs.py`), which
+  has no deadline: below it, the request's limits stay.
+- **Zips prepared by the `export` job are downloaded through Flask** (`send_file` in `api/exports.py`): uWSGI's
+  offload threads (`offload-threads` in `backend/uwsgi.ini`) send them, so harakiri (300 s) doesn't cut slow
+  downloads (checked with uWSGI alone: a 20 MB file at 2 MB/s with harakiri at 3 s). Not checked behind nginx with a
+  slow client and a zip over nginx's 1 GB of temporary file, where nginx stops reading from uWSGI for a while. Range
+  requests (resuming a download) aren't offloaded. nginx's `X-Accel-Redirect` to an internal location on the
+  archives folder would take uWSGI out of it; not done, since that folder can be anywhere in the storage. Archives
+  aren't counted in storage quotas (like folder exports, `storage-quotas.md` §6), and the storage scan sees
+  `.archives/` as files QA-Board doesn't track, owned by the server. A job interrupted by a deploy starts its zip
+  again from the beginning. There's no notification in the app: the email, the dialog and Storage usage say it.
+- **Exports to a project's bucket** (`api/export_bucket.py`): archives (zips by link) stay on the server even when the
+  project has a bucket for exports; writing them there with a signed download URL isn't done. Files of other buckets
+  stream through the server (download, then upload in parts, 2 parts of 64 MiB in memory at a time) when the
+  credentials for exports aren't the runs' (`same_storage` compares the endpoint and the access key or role, then
+  tries CopyObject and falls back); no size cap, no deadline. Progress is saved per file, not within a big file.
+  Deleting an export while its job writes it can leave the files written after the deletion (the job stops at its next
+  tick). Not counted in storage quotas, nor in the bucket's usage QA-Board shows. A refused upload of the report
+  fails the export when its files were written (`0.export.csv` is missing).
+- **Exports agents write** (`backend/export_agents.py`, `qaboard/export_agent.py`, December 2026): one file at a time,
+  each through the server (bucket files straight from the bucket; crops are made on the server, which downloads
+  bucket images for them). Not resumed: an agent killed mid-export leaves its partial folder (Ctrl+C removes it) and
+  the export fails 5 minutes later. Deleting one only forgets it: its files stay on the agent's machine, and nothing
+  cleans them up. The file endpoint serves any file of the export's runs, as who asked, not only planned ones (it
+  plans nothing, to stay cheap per file); the report's files are planned again, and say when the names changed
+  meanwhile. Windows' path length is checked against the folder's name only: the agent's FOLDER isn't known to the
+  server. Files are written as the agent's account, with its umask: people read them if its folder lets them.
+  Agents only offer the folders they advertise in the projects their token covers; a folder name (`NAME`) is shown
+  to people as it is.
 - **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
   (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
@@ -741,6 +819,8 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
 
 ## Storage quotas (`backend/quotas.py`, December 2026)
 Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it shipped:
+- The roadmap calls storage quotas experimental, but their docs pages and release notes don't. Decide which is
+  right. [S, docs]
 - **Only tested on moto and the dev server**: never with several uWSGI processes under load. Processes share what
   they admit every 2 s and cache usage 60 s: the overshoot under many parallel runs wasn't measured. [M]
 - **Shared-storage runs are never refused**: they don't ask the server. Sites that only use a shared storage get
@@ -875,8 +955,13 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   unless workers use `--statedb`. Terminating running tasks needs Celery 5.3+ and the prefork pool. [S, behaviour]
 - `qa batch` started by the server with `QABOARD_TUNING_RUNNER=local`/`celery` (opt-in since November 2026) runs as a
   detached process of the backend container: another replica can't stop it, and redeploying the backend kills it.
-  Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app doesn't know that a
-  server starts no batches: its buttons stay enabled until the refusal comes back. [M, behaviour]
+  Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app says before people
+  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: the file browser's
+  **Redo** (`files/`, its own page) still learns it from the refusal; on servers that run batches with LSF and no
+  bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web app doesn't know who ran
+  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts:
+  `agents.expire_stale` only runs when an agent claims, after it marked itself online, so such a request would never
+  expire and would run whenever an agent starts, days later. [M, behaviour]
 - Listing a batch's tests in the form (`POST /api/v1/tests/group`) runs `qa batch --list` with the project's code
   when its entrypoint defines `iter_inputs`: only with `local`/`celery`, in the scrubbed environment, synchronously in
   the request (240 s at most). With other runners the form can't count the runs (`unlisted`): it could ask the runner
@@ -934,7 +1019,7 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 - Found by an agent integrating a new project from the docs only (November 2026):
   - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
-    Metrics Diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
+    Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
     metrics.yaml) would cover the rest, in the gate too. [M, API]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
   after the reference tabs, November 2026): only the image viewer shows them; every other viewer (videos, plots, text,
@@ -945,6 +1030,24 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
+- **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
+  `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
+  size, not in the tiles of more than two images (n-way), not in the `qa mcp` app (its tokens are refused there).
+  Computed in the web server's processes: zoomed in past 1/16 they read the decoded image (memmapped); further out,
+  from copies reduced by 16 kept in the image cache. For two 200-megapixel 16-bit RGB images (4 cores): decoding each
+  the first time, ~2 s uncompressed, ~7 s with deflate; then reducing them, ~0.3 s each, ~0.8 s for their differences
+  (in 4 threads); then 3-30 ms a tile (a levels PNG: ~10-30 ms). Many users dragging sliders on many images would
+  want their own service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
+  not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1.
+  Integers of more than 16 bits (raws read by cde in 64 bits) are scaled by the bit depth their reader's metadata
+  gives, else by the fewest usual bits that hold the largest values sampled: a dark raw without one looks brighter
+  than the site's image server may show it.
+  Also: 8-bit images get them too (no 8-bit steps to fix, but their difference shows changes the display rounds the
+  same; decoding a 200-megapixel JPEG fills ~600 MB of the image cache); zoomed in past 1/16 on a big image, every tile
+  of the difference reads the files' rows (a level reduced by 4, cached, would answer most zooms); the tiles are kept in
+  the browser's cache by `Cache-Control` and the files they come from are immutable only by convention; palette PNGs
+  are compared by index; the mask of where values differ is drawn again and sent to the GPU at each frame of a move,
+  like the two images (fine at screen sizes). [M, perf]
 - Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
   change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
@@ -953,8 +1056,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
   single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a
   batch on one image with many command lines still shows as a tuning.
-  Long categorical values are shortened in By parameters' pickers and the Parameters table
-  (`distinct_texts`), not yet on the Plotly axes ("How each parameter affects") nor the parallel coordinates.
 
 ### The app of `qa mcp` (`webapp/src/mcp-app/`, December 2026)
 - **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't
@@ -978,6 +1079,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Deployments, services, charts
 
+- **The docs site's build hangs silently** (`yarn build`, idle after the media plugin's "remote mode" line, no child
+  process, no socket) with a `.docusaurus` cache from an earlier build of other docs; `rm -rf website/.docusaurus`
+  fixed it (December 2026). Not reproduced on purpose; CI builds from a clean checkout. [S, behaviour]
 - **PostgreSQL 12 is EOL** (compose, production.yml): upgrade with dump/restore (known-issues.md). [M, behaviour]
 - **RabbitMQ 3 is EOL**: move to 4.x after `rabbitmqctl enable_feature_flag all` (known-issues.md). [S, behaviour]
 - **Cantaloupe**: drop `services/cantaloupe/logback.xml` with 5.0.9. 5.0.6 fixed TurboJpegProcessor's 415 on

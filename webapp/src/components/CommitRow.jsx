@@ -28,9 +28,8 @@ import { format, shortId, pretty_label, metric_info, is_placeholder_commit } fro
 import { commit_url as git_commit_url } from "../git"
 import { milestones_of, milestone_name } from '../milestones/api'
 import { useMilestones } from '../milestones/hooks'
-import { copyDirectory } from './logs/DirectoryActions'
+import { CopyFolderMenuItems } from './logs/DirectoryActions'
 import { copyWithToast } from '../utils/clipboard'
-import { hasPathMappings } from '../utils/paths'
 import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
 
@@ -44,6 +43,16 @@ const CommitDetails = styled.div`
 
 const Message = styled.span`
   font-weight: 600;
+`;
+
+// The commit's message opens its page: it reads as text, a link when pointed at
+const MessageLink = styled(Link)`
+  && {
+    color: inherit;
+  }
+  &&:hover {
+    color: var(--qa-link);
+  }
 `;
 
 // The commit message's body, after its first line
@@ -138,6 +147,11 @@ export const commit_page = (project, commit, label) => {
   return `/${project}/commit/${commit.id}${search}`
 }
 
+// Its batches were all deleted, e.g. to run tests on it again: it had runs (latest_output_datetime is never cleared)
+export const batches_deleted = commit => Object.keys(commit.batches ?? {}).length === 0 && !!commit.latest_output_datetime;
+const run_tests_page = (project, commit) => `/${project}/commit/${commit.id}?selected_views=tuning`;
+const batches_deleted_tooltip = "Its batches were deleted. Run tests on it again from Run tests / tuning.";
+
 
 const CommitResults = ({ project, project_data = {}, commit, className, default_batch = "default" }) => {
     let incomplete_data = (commit.message === undefined || commit.message === null) && !is_placeholder_commit(commit.id);
@@ -159,6 +173,10 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         {commit.is_recent
           ? <LazyTooltip content={<span>The CI may still be running: results appear once <code>qa batch</code> uploads them.</span>}>
               <Tag minimal icon="time" style={{ marginLeft: "10px" }}>Waiting for results</Tag>
+            </LazyTooltip>
+          : batches_deleted(commit)
+          ? <LazyTooltip content={batches_deleted_tooltip}>
+              <LinkButton style={{ marginLeft: "10px" }} to={run_tests_page(project, commit)} variant="minimal" icon="play" text="Batches deleted: run tests"/>
             </LazyTooltip>
           : <LazyTooltip content="No run was uploaded for this commit. Check its CI pipeline.">
               <LinkButton
@@ -347,8 +365,7 @@ const CommitMenu = ({ commit, project, project_data = {}, style }) => {
     <LazyPopover
       placement="bottom"
       content={<Menu>
-        {hasPathMappings() && <MenuItem text="Copy directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url, { windows: true })} />}
-        <MenuItem text="Copy directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url)} />
+        <CopyFolderMenuItems url={commit.artifacts_url} what="the commit's artifacts" text="Copy directory" className={Classes.TEXT_MUTED} minimal/>
         <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={commit.artifacts_url} className={Classes.TEXT_MUTED} minimal icon="folder-shared-open"/>
         <MenuDivider title="Manage"/>
         {!is_logged && <LoginMenuItem text="Sign in to delete runs"/>}
@@ -418,7 +435,8 @@ const MilestoneStar = ({ milestones }) => <LazyTooltip content={<span>Milestone{
 </LazyTooltip>
 
 
-// A few lines per commit: its message, its body's first line, hash, branch, date and committer, then its CI batch's results
+// A few lines per commit: its message (the link to its page), its body's first line, hash, branch, date and committer,
+// then the results of its batch: the CI's `default`
 const ComfortableCommitRow = ({ commit, project, project_data = {}, className, tag, default_batch }) => {
   const commit_url = git_commit_url(project_data, commit.id)
   const has_data = !!commit?.authored_datetime
@@ -440,7 +458,9 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
         <CommitContent style={{ maxWidth: "600px" }}>
           {tag}
           {commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}
-          <Message className={maybe_skeletton}>{has_data ? message_title : 'xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx'}</Message>
+          <Message className={maybe_skeletton}>{has_data
+            ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)}>{message_title || short_id}</MessageLink>
+            : 'xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx'}</Message>
           {has_data && !!message_body && <MessageBody className={Classes.TEXT_MUTED} title={message_body}>{message_body}</MessageBody>}
           <div>
             <LazyTooltip content="View the commit's diff">
@@ -615,7 +635,7 @@ const RowActions = styled.span`
 `;
 
 
-// The status of the commit's CI batch, as an icon: finished, failed, running, waiting...
+// The status of the commit's batch (the CI's `default`), as an icon: finished, failed, running, waiting...
 export const commit_status = (commit, default_batch) => {
   const { batch } = ci_batch_of(commit, default_batch);
   const { valid_outputs = 0, pending_outputs = 0, running_outputs = 0, failed_outputs = 0 } = batch ?? {};
@@ -628,6 +648,8 @@ export const commit_status = (commit, default_batch) => {
     return { icon: 'tick-circle', intent: Intent.SUCCESS, label: `${runs(valid_outputs)} finished` };
   if (commit.is_recent)
     return { icon: 'time', label: 'Waiting for results' };
+  if (batches_deleted(commit))
+    return { icon: 'circle', label: 'Its batches were deleted' };
   return { icon: 'circle', label: 'No results' };
 }
 
@@ -640,7 +662,7 @@ const CommitStatusIcon = ({ commit, default_batch }) => {
   </LazyTooltip>;
 }
 
-// The CI batch's results, on one line: what's still running or failed, the main metric, and a link to the runs.
+// The results of the commit's batch (the CI's `default`), on one line: what's still running or failed, the main metric, and a link to the runs.
 // What doesn't fit (the median, all the aggregated metrics, other batches) is in tooltips.
 const CompactCommitResults = ({ project, project_data = {}, commit, default_batch = "default" }) => {
   if (commit.message === undefined || commit.message === null)
@@ -651,6 +673,10 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
     return commit.is_recent
       ? <LazyTooltip content={<span>The CI may still be running: results appear once <code>qa batch</code> uploads them.</span>}>
           <Tag minimal icon="time">Waiting for results</Tag>
+        </LazyTooltip>
+      : batches_deleted(commit)
+      ? <LazyTooltip content={batches_deleted_tooltip}>
+          <LinkButton to={run_tests_page(project, commit)} variant="minimal" size="small" icon="play" text="Batches deleted: run tests"/>
         </LazyTooltip>
       : <LazyTooltip content="No run was uploaded for this commit. Check its CI pipeline.">
           <LinkButton to={page} className={Classes.TEXT_MUTED} variant="minimal" size="small" text="No results"/>
@@ -734,10 +760,12 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
           {short_id}
         </CommitShortId>
       </LazyTooltip>
-      <CompactMessage title={has_data ? message.trim() : undefined}>
+      <CompactMessage>
         {tag}
         {commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}
-        {has_data ? message_title : skeleton_text('xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx')}
+        {has_data
+          ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)} title={message.trim()}>{message_title || short_id}</MessageLink>
+          : skeleton_text('xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx')}
       </CompactMessage>
       {has_data
         ? <CompactLink to={`/${project}/commits/${commit.branch || ''}`} title={commit.branch}>
