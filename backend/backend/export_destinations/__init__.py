@@ -10,7 +10,8 @@ measures exports asks its class (destination_class), never `if export.destinatio
 The last three are made later (backend/export_jobs.py: one record, one job, the same list and emails).
 
 Adding one: a module here with a subclass of Destination, its kind in DESTINATIONS, in openapi.yaml's
-`{destination}` (api/exports.py routes the kinds made later), and its entry in the web app's export dialog. Its
+`{destination}` (api/exports.py routes the kinds made later), and its entries in the web app's
+webapp/src/export/destinations.jsx (WHERE: the dialog's option; KINDS: what its records show). Its
 writer, if the server writes it, is a export_files.Writer (api/): write_files and write_with_report do the rest.
 This module and the destinations' classes import nothing of Flask until they write: tests use the real ones.
 """

@@ -122,8 +122,9 @@ else, only for this export (the page and its milestones keep their names), and t
 comes from (run, input, settings, region), and `0.export.json` adds the runs' configurations, for scripts.
 
 By default, the exported files are **links** to the original files: nothing is copied, so it's fast. Don't edit them:
-you'd edit the runs' files. To copy them, open **More options**; to export into a folder you choose, pick it under
-**Where**. Links are hard links, that open on Windows too. When the runs' files are on another filesystem, they can only be symbolic links, which
+you'd edit the runs' files. To copy them, open **More options**. **Where** lists where the export can go, each with a
+line that says what it is: **A new folder**, **A folder I choose**, **A zip to download**, and, when the project has
+them, **The project's bucket** and **A team machine** (see below). Links are hard links, that open on Windows too. When the runs' files are on another filesystem, they can only be symbolic links, which
 Windows often can't open ("Disk read error"): the export says so, export copies then.
 
 Runs of projects that keep their files in [their own bucket](/docs/storage/buckets) are exported too: their files
@@ -147,41 +148,45 @@ runs or files, or use a narrower pattern. A zip is sent as it's made and stops a
 have time for, or couldn't read, are left out and listed in `0.export-errors.txt` inside it. If the download doesn't
 start, **Download it again** asks for the same zip. These zips aren't kept on the server: only in your browser's downloads.
 
-### Big zips, by link {/* #export-links */}
+### Big zips, prepared {/* #export-links */}
 A zip over 200 MB (your QA-Board admins can change it) isn't downloaded while you wait: the preview says QA-Board
-prepares it, and the button says **Prepare, and email me a link**. Click it: QA-Board writes the zip on the server, with
-no time limit, and the dialog shows how far it got. You can close it: QA-Board emails you a link when the zip is ready,
-or if it failed. Without emails, the button says **Prepare a download link**, and the zip is in
-[Storage usage → Exports](/docs/user-guide/storage-usage#exports) with a **Download** button. Only you, and your QA-Board
-admins, can download it: the link asks you to sign in. QA-Board keeps it 7 days (unless your admins changed it), then
-deletes it; delete it sooner in **Storage usage → Exports**. It has the same files and report as a zip downloaded at
-once, and the same limit on its size.
+prepares it, and the button says **Prepare the zip and email me a link**. Click it: QA-Board writes the zip on the
+server, with no time limit, and the dialog shows how far it got. You can close it: QA-Board emails you a download link
+when the zip is ready, or if it failed. Without emails, the button says **Prepare the zip**. Either way, while
+QA-Board is open in your browser, a message pops up when the zip is ready, with its **Download** button, and the zip
+is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports). Only you, and your QA-Board admins, can
+download it: the link asks you to sign in. QA-Board keeps it 7 days (unless your admins changed it), then deletes it;
+delete it sooner in **Storage usage → Exports**. A download link opened once the zip expired, failed or isn't ready
+yet leads there too, and says why. It has the same files and report as a zip downloaded at once, and the same limit on
+its size: when a zip is too big, the preview offers the project's bucket or a team machine, which have no limit. If
+an export fails, **Export again** in the dialog asks for the same export again.
 
 ### To the project's bucket {/* #export-bucket */}
 When the project's owners connected a [bucket for exports](/docs/storage/buckets#what-goes-where), **Where** also
 offers **The project's bucket**. You need read access to the bucket to get the files: QA-Board writes them there, you
-download them with your own credentials (ask the project's owners). The preview shows the folder, e.g.
+download them with your own credentials (ask the project's owners), and the preview says so. It shows the folder, e.g.
 `s3://team-results/qaboard/exports/<you>/<project>/`, and the button says **Export N files to the bucket**. QA-Board
 writes the export there in the background, in a new folder `<date>-<name>-<id>/`, with the same files, names, crops
 and `0.export.csv` as a folder, and no size limit. The dialog shows how far it got; you can close it. When it's done,
-QA-Board emails you (if it sends emails), and the dialog and [Storage usage → Exports](/docs/user-guide/storage-usage#exports)
+QA-Board emails you (if it sends emails), a message pops up while QA-Board is open, and the dialog and [Storage usage → Exports](/docs/user-guide/storage-usage#exports)
 show its `s3://` URL to copy, the command that downloads it (`aws s3 sync s3://... <folder>`) and, for Amazon S3, a
 link to the folder in the AWS console. QA-Board keeps it until you delete it in **Storage usage → Exports**, which
 deletes the folder in the bucket (unless the bucket's owners don't let QA-Board delete there), or until the bucket's
 lifecycle rules do.
 
 ### To a team machine {/* #export-agent */}
-When your team runs an [agent](/docs/backend-admin/agents#exports) with export folders, **Where** offers **A team
-machine**: pick *A folder on &lt;agent&gt;'s machine: &lt;folder&gt;*. The agent copies the files into a new folder
-there, `<folder>/<you>/<project>/<date>-<name>-<id>`, with the same names, crops and report as a zip. The preview says
-where; the button says **Export N files to &lt;agent&gt;**. The dialog then follows the export: it waits for the
-agent to take it, then shows how far it got, and the folder's path on the agent's machine once done. You can close
-it: the export is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports), and QA-Board emails you when it's
-done, if it sends emails. An agent that isn't running can't take exports: ask whoever runs it to start it again, or
-export elsewhere. An agent that runs batches takes the export once one ends: the dialog says it's busy. An export the
-agent can't take within 15 minutes (it isn't running, or no longer has that folder), or whose agent stops answering,
-fails. Deleting it in **Storage usage → Exports** forgets it, and its files stay on the agent's machine; deleting one
-that's still being written cancels it: the agent removes what it wrote.
+When your team set up a machine to write exports (an [agent](/docs/backend-admin/agents#exports) with export
+folders), **Where** offers **A team machine**: pick its **Folder**, e.g. *results on lab*. The machine copies the files
+into a new folder there, `<folder>/<you>/<project>/<date>-<name>-<id>`, with the same names, crops and report as a zip,
+and no size limit. The preview says where, e.g. *copied by lab into a new folder in results: alice/proj/2026-12-10-night-ab12cd34*;
+the button says **Export N files to lab**. The dialog then follows the export: *Waiting for lab* (and why: *lab is
+running batches: it takes the export when one ends*), then how far it got, and the folder's path on the machine once
+done. You can close it: the export is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports), a message
+pops up when it's done while QA-Board is open, and QA-Board emails you, if it sends emails. A machine that isn't
+running can't take exports: the dialog says so, with a link to the project's agents, to see who runs it. An export the
+machine can't take within 15 minutes (it isn't running, or no longer has that folder), or that it stops writing,
+fails. Deleting it in **Storage usage → Exports** forgets it, and its files stay on the machine; deleting one that's
+still being written stops it: the machine removes what it wrote.
 
 On a server whose storage you don't open from your computer, e.g. in the cloud, exports are downloaded as zips, or go
 to the project's bucket or a team machine: the dialog doesn't offer folders, links or paths, and **Export (legacy)**

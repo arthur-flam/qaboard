@@ -229,7 +229,7 @@ the person who asked a link to download them (and lists them in their **Storage 
 button). Smaller zips are downloaded at once, as before. The settings, in **Admin → Settings**:
 
 - `storage.export_link_from_mb` (*Prepare zips bigger than*, `QABOARD_EXPORT_LINK_FROM_MB`, 200): zips over this size
-  are prepared and sent by link. `0`: every zip is.
+  are prepared, and their owner gets a download link. `0`: every zip is.
 - `storage.export_link_days` (*Keep prepared zips*, `QABOARD_EXPORT_LINK_DAYS`, 7): how long QA-Board keeps them, and
   lists failed exports. The jobs worker deletes the ones that expired every hour, with a **Delete exports** job by
   `retention`, in the audit log like people's.

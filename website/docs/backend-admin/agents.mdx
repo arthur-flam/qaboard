@@ -374,8 +374,9 @@ qa agent run --repos 'github.com/acme/*' --export-to results=/data/qaboard-expor
 qa agent run --export-to results=/data/qaboard-exports
 ```
 
-`--export-to NAME=FOLDER` (repeatable) names a folder that exists. People see *A folder on &lt;agent&gt;'s machine:
-&lt;NAME&gt;* in the export dialog, for the projects the agent's token covers (*not running* when it stops). Each export goes
+`--export-to NAME=FOLDER` (repeatable) names a folder that exists. People see **A team machine** under **Where** in
+the export dialog, and pick *&lt;NAME&gt; on &lt;agent&gt;*, for the projects the agent's token covers (*not running*
+when it stops). The project's **Access** page lists it with what it does, e.g. *Exports into results*. Each export goes
 into a new folder, `FOLDER/<user>/<project>/<date>-<name>-<id>`, never elsewhere: names the server sends are checked to stay
 in it. The agent fetches each file from QA-Board with a token it gets with the export: of who asked, it only reads
 that export's files, and ends with it. Files kept in a project's bucket come straight from the bucket. What fails is
