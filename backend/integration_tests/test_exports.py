@@ -358,6 +358,22 @@ def test_deleting_exports_still_made(archives):
   assert row.deleted_at is not None and not os.path.exists(row.path) and not os.path.exists(os.path.dirname(row.path))
 
 
+def test_exports_have_a_lane_of_their_own(archives):
+  """A long export doesn't hold back people's deletions (the interactive lane), nor the maintenance jobs"""
+  from backend.jobs import queue
+  from backend.models import Job
+  alice, ask = archives
+  export = ask()
+  first = ask(folder={"name": "second", "id": "2222bbbb"})
+  delete = alice.post('/api/v1/storage/exports/delete', json={"ids": [export["id"]]}).get_json()["job"]
+  assert queue.claim('test', lane='maintenance') is None
+  assert queue.claim('test', lane='interactive') == delete["id"]
+  # the oldest export first
+  claimed = queue.claim('test', lane='exports')
+  assert claimed == row_of(export).job_id and queue.claim('test', lane='exports') == row_of(first).job_id
+  assert {j.kind for j in Job.query.filter(Job.status == 'running')} == {'delete_exports', 'export'}
+
+
 def test_a_stopping_worker_leaves_the_export_queued(archives):
   """A deploy stops the worker while it writes: the export is queued again, saved, and nothing is left"""
   from backend import export_jobs

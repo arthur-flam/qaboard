@@ -39,8 +39,20 @@ LABELS = {
   'export': 'Export files',
 }
 
-# Kinds run in the worker's interactive lane, next to the long maintenance jobs: users wait for them
-INTERACTIVE = [kind for kind, module in KINDS.items() if getattr(module, 'INTERACTIVE', False)]
+# Kinds run in a lane of their own (jobs/worker.py LANES), not the maintenance lane: `LANE` in their module.
+# "interactive" (INTERACTIVE = True): people wait for them, e.g. deleting their runs from "Storage usage". "exports":
+# exports made later, which can take hours: several run at once, without holding back the interactive lane
+EXPORTS = [kind for kind, module in KINDS.items() if getattr(module, 'LANE', None) == 'exports']
+INTERACTIVE = [kind for kind, module in KINDS.items() if getattr(module, 'INTERACTIVE', False) and kind not in EXPORTS]
+
+
+def lane_kinds(lane: str):
+  """(kinds of the lane, or kinds NOT of the lane for "maintenance": every kind the others don't run)"""
+  if lane == 'interactive':
+    return INTERACTIVE, True
+  if lane == 'exports':
+    return EXPORTS, True
+  return INTERACTIVE + EXPORTS, False
 
 
 def get(kind: str):

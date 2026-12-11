@@ -1,14 +1,15 @@
 """
-Makes an export people asked to get later (backend/export_jobs.py): an archive to download from a link, written by
-the server. Each export is a job, queued when people ask (POST /api/v1/exports/archive), in the worker's interactive
-lane: people wait for them. Several run at once. Interrupted (the worker stops), it starts again from the beginning.
+Makes an export people asked to get later, that the server writes (backend/export_jobs.py run): a zip it prepares, a
+folder in the project's bucket. Each export is a job, queued when people ask (POST /api/v1/exports/<destination>),
+in the worker's lane for exports (`LANE`, jobs/worker.py): several run at once, and none waits behind the other
+lanes' jobs, nor holds back people's deletions. Interrupted (the worker stops), it starts again from the beginning.
 """
 from . import params as p
 from .report import Reporter
 
 
 PARAMS = ('export_id', 'description')
-INTERACTIVE = True
+LANE = 'exports'
 CONCURRENT = True
 
 
