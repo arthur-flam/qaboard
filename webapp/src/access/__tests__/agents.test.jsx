@@ -45,6 +45,8 @@ describe('Agents', () => {
     // the exports people send it (qa agent run --export-to), and the page says how
     expect(screen.getByTestId('agent-lab')).toHaveTextContent('No batchesExports into results, scratch');
     expect(screen.getByRole('region', { name: 'Agents' })).toHaveTextContent('With --export-to NAME=FOLDER, it also writes the exports people send to it');
+    // the server's admins turn exports to team machines on (storage.export_destinations): not by default
+    expect(screen.getByRole('region', { name: 'Agents' })).toHaveTextContent("the export dialog offers its folders as A team machine, once the server's administrators add agent to Export destinations (Admin → Settings → Storage).");
     expect(within(screen.getByTestId('agent-india')).getByText('Never started')).toBeInTheDocument();
     expect(screen.getByText("The commit isn't on main.")).toBeInTheDocument();
     expect(within(screen.getByTestId('agent-old')).getByText('Token expired')).toBeInTheDocument();

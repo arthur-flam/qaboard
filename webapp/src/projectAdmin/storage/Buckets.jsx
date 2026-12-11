@@ -17,6 +17,7 @@ import { Time } from "../../settings/format";
 import { Loading, QueryError } from "../../components/states";
 import { projectStorageQuery, previewBucket, saveBucket, changeBucket, disconnectBucket, binary_size, scope_text, is_project_scope } from "./api";
 import { Callout } from "../../components/headings";
+import { useExportDestinations } from "../../hooks";
 
 
 export const providers = [
@@ -246,6 +247,8 @@ const usePreview = body => {
 // `bucket`: the one to change, else connects one. `scope`: who it is for; `scopeEditable`: admins type it.
 // `admin`: the server's administrators can also use the server's own credentials.
 export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, bucket = null, admin = false, onClose, onSaved }) => {
+  // the export dialog offers buckets only when the server's admins turn them on (storage.export_destinations)
+  const buckets_offered = useExportDestinations().includes('bucket');
   const queryClient = useQueryClient();
   const editing = bucket?.id != null;
   const [scope, setScope] = useState(given_scope ?? '');
@@ -347,6 +350,9 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
           })}
         </div>
         {purposes_of(form.purposes).map(purpose => <p key={purpose.value} className={`${Classes.TEXT_MUTED} qa-note`} style={{ margin: 0 }}>{purpose.help}</p>)}
+        {form.purposes.includes('exports') && !buckets_offered && <p className="qa-note" style={{ margin: '4px 0 0' }}>
+          This server doesn't offer exports to buckets: the export dialog shows this bucket once its administrators add <code>bucket</code> to <strong>Export destinations</strong> (Admin → Settings → Storage).
+        </p>}
       </FormGroup>
 
       <Step>

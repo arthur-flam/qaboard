@@ -31,14 +31,17 @@ export const agent_waits = agent => !agent?.name ? null
   : agent.state === 'missing_folder' ? `${agent.name} doesn't export to ${agent.root} anymore: unless it's restarted with it within 15 minutes, the export fails.`
   : null;
 
-// The options of "Where". `ctx`: {shared, exports_bucket, targets, target, p (the preview, maybe of the previous
-// settings), current (the preview is of these settings), email, type ("link" or "copy", for folders)}
+// The options of "Where". `offer`: what the server calls it in /api/v1/config's exports.destinations (folder, zip, bucket,
+// agent): the dialog offers it only then. `ctx`: {shared, destinations (exports.destinations), exports_bucket, targets,
+// target, p (the preview, maybe of the previous settings), current (the preview is of these settings), email, type
+// ("link" or "copy", for folders)}
 export const WHERE = [
   {
     value: 'new',
+    offer: 'folder',
     label: 'A new folder',
     help: () => "On the shared storage, ready at once.",
-    available: ctx => ctx.shared,
+    available: ctx => ctx.shared && ctx.destinations.includes('folder'),
     preview_url: '/api/v1/exports/preview',
     // made in the request ("request"), downloaded by the browser at once ("download"), or made later ("later")
     flow: () => 'request',
@@ -51,9 +54,10 @@ export const WHERE = [
   },
   {
     value: 'path',
+    offer: 'folder',
     label: 'A folder I choose',
-    help: () => 'A folder of yours on the shared storage: QA-Board adds the files to it.',
-    available: ctx => ctx.shared,
+    help: () => 'A folder of yours on the shared storage, its Linux or Windows path: QA-Board adds the files to it.',
+    available: ctx => ctx.shared && ctx.destinations.includes('folder'),
     preview_url: '/api/v1/exports/preview',
     flow: () => 'request',
     endpoint: () => '/api/v1/exports',
@@ -65,11 +69,12 @@ export const WHERE = [
   },
   {
     value: 'zip',
+    offer: 'zip',
     label: 'A zip to download',
     help: ({ p }) => p?.archive?.available === false || !p?.archive
       ? `Your browser downloads it${p?.limit?.max ? `, up to ${human_size(p.limit.max)}` : ''}.`
       : `Your browser downloads it. ${p.archive.from > 0 ? `Over ${human_size(p.archive.from)}, QA-Board` : 'QA-Board'} prepares the zip first, then ${p.email ? 'emails you' : 'gives you'} a download link.`,
-    available: () => true,
+    available: ctx => ctx.destinations.includes('zip'),
     preview_url: '/api/v1/exports/zip/preview',
     // big zips are prepared (backend export_jobs.delivery): the preview says so
     flow: p => p?.delivery === 'archive' ? 'later' : 'download',
@@ -93,9 +98,10 @@ export const WHERE = [
   },
   {
     value: 'bucket',
+    offer: 'bucket',
     label: "The project's bucket",
     help: ({ exports_bucket }) => <>QA-Board writes the files in <Mono>{exports_bucket}</Mono>, with no size limit. You download them with your own access to the bucket.</>,
-    available: ctx => !!ctx.exports_bucket,
+    available: ctx => ctx.destinations.includes('bucket') && !!ctx.exports_bucket,
     preview_url: '/api/v1/exports/bucket/preview',
     flow: () => 'later',
     endpoint: () => '/api/v1/exports/bucket',
@@ -111,12 +117,13 @@ export const WHERE = [
   },
   {
     value: 'agent',
+    offer: 'agent',
     label: 'A team machine',
     help: ({ targets }) => {
       const names = [...new Set((targets ?? []).map(t => t.name))];
       return `${names.length === 1 ? names[0] : 'A machine of your team'} copies the files into a new folder there, with no size limit.`;
     },
-    available: ctx => ctx.targets?.length > 0,
+    available: ctx => ctx.destinations.includes('agent') && ctx.targets?.length > 0,
     preview_url: '/api/v1/exports/agent/preview',
     flow: () => 'later',
     endpoint: () => '/api/v1/exports/agent',

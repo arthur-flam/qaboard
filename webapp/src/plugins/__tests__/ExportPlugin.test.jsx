@@ -9,6 +9,8 @@ import { ExportPlugin } from '../ExportPlugin';
 import { history } from '../../router';
 import { renderWithProviders } from '../../test-utils';
 import { usePrefsStore } from '../../stores/prefs';
+import { setPathMappings } from '../../utils/paths';
+import copy from 'copy-to-clipboard';
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }));
 
@@ -462,8 +464,9 @@ describe('ExportPlugin', () => {
   it('downloads a zip, next to the folders, where people open the server\'s folders', async () => {
     const fetch = server({ zip_preview: zip_plan() });
     const submitted = forms();
-    open();
-    // folders by default, as before
+    // the server's admins offer zips too (storage.export_destinations)
+    open(undefined, { siteConfig: { exports: { destinations: ['folder', 'zip'] } } });
+    // folders by default
     const where = await screen.findByRole('radiogroup', { name: 'Where' });
     expect(within(where).getAllByRole('radio').map(r => r.closest('label').textContent)).toEqual(['A new folder', 'A folder I choose', 'A zip to download']);
     expect(within(where).getByRole('radio', { name: 'A new folder' })).toBeChecked();
@@ -592,7 +595,7 @@ describe('ExportPlugin', () => {
       }
       return json({});
     });
-    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['zip', 'bucket', 'agent'] } } });
     fireEvent.click(await screen.findByRole('radio', { name: 'A team machine' }));
     // the agents with export folders, those that run first
     const machine = await screen.findByLabelText('Folder');
@@ -664,7 +667,7 @@ describe('ExportPlugin', () => {
         return json({ ...asked, state: 'done', files: 10, bytes: 12 * 1024 ** 2, bucket_url: url, sync_command: `aws s3 sync ${url} 2027-04-01-night-abcd1234`, console_url: 'https://s3.console.aws.amazon.com/s3/buckets/team' });
       return json({});
     });
-    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['zip', 'bucket', 'agent'] } } });
     // a zip, or the bucket
     fireEvent.click(await screen.findByRole('radio', { name: "The project's bucket" }));
     expect(screen.getByRole('radio', { name: 'A zip to download' })).toBeInTheDocument();
@@ -692,7 +695,7 @@ describe('ExportPlugin', () => {
         return json(zip_plan({ limit: { bytes: 3 * 1024 ** 3, max: 2 * 1024 ** 3, error: 'This zip would be 3 GB: QA-Board makes zips of 2 GB at most.' } }));
       return json({});
     });
-    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['zip', 'bucket', 'agent'] } } });
     expect(await screen.findByText(/This zip would be 3 GB/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: "Export to the project's bucket" }));
     expect(screen.getByRole('radio', { name: "The project's bucket" })).toBeChecked();
@@ -710,7 +713,7 @@ describe('ExportPlugin', () => {
       if (url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
       return json({});
     });
-    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['zip', 'bucket', 'agent'] } } });
     await screen.findByRole('radio', { name: 'A team machine' });
     const where = screen.getByRole('radiogroup', { name: 'Where' });
     expect(within(where).getAllByRole('radio').map(r => r.closest('label').textContent)).toEqual(['A zip to download', "The project's bucket", 'A team machine']);
@@ -721,4 +724,83 @@ describe('ExportPlugin', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'A team machine' }));
     expect(await screen.findByRole('button', { name: 'Export 4 files to lab' })).toBeInTheDocument();
   }, 15_000);
+
+  // what servers offer by default (/api/v1/config's exports.destinations): folders where people open the server's folders
+  it("offers only folders where people open the server's folders: a new folder by default, or one they choose", async () => {
+    const fetch = server();
+    open();
+    // no list of one destination: the choice between a new folder and one people choose
+    const where = await screen.findByRole('radiogroup', { name: 'Where' });
+    expect(within(where).getAllByRole('radio').map(r => r.textContent)).toEqual(['A new folder', 'A folder I choose']);
+    expect(within(where).getByRole('radio', { name: 'A new folder' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('On the shared storage, ready at once.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'A zip to download' })).not.toBeInTheDocument();
+    // with names Windows opens
+    await waitFor(() => expect(previews(fetch)[0]).toMatchObject({ windows: true, type: 'link', folder: { name: '' } }));
+    // nothing asked about destinations the server doesn't offer
+    expect(fetch.mock.calls.filter(([url]) => /^\/api\/v1\/(exports\/zip|agents|project\/storage)/.test(url))).toEqual([]);
+    fireEvent.click(within(where).getByRole('radio', { name: 'A folder I choose' }));
+    expect(screen.getByText(/A folder of yours on the shared storage, its Linux or Windows path/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Folder' })).toBeInTheDocument();
+  });
+
+  it("offers nothing to choose for zips where people don't open the server's folders, and says when nothing is offered", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/project/storage/destination')
+      ? json({ bucket: null, artifacts: null, exports: null }) : json({}));
+    // the server's admins offer only the projects' buckets, and this project has none
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['bucket'] } } });
+    expect(await screen.findByText('Nowhere to export')).toBeInTheDocument();
+    expect(screen.getByText(/This QA-Board server exports to projects' buckets, and this project has none/)).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Where' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download a zip' })).toBeDisabled();
+  });
+
+  it("takes a folder's Windows path, as Explorer copies it, and says which shares the server knows", async () => {
+    setPathMappings([['\\\\netapp\\algo', '/algo']]);
+    try {
+      const fetch = server({ preview: plan({ folder: '/algo/mine', folder_exists: true }) });
+      open(undefined, { siteConfig: { path_mappings: [['\\\\netapp\\algo', '/algo']] } });
+      fireEvent.click(await screen.findByRole('radio', { name: 'A folder I choose' }));
+      const folder = screen.getByRole('textbox', { name: 'Folder' });
+      expect(folder).toHaveAttribute('placeholder', '/linux/path or \\\\netapp\\algo\\folder');
+      // in quotes, the share in another case
+      fireEvent.change(folder, { target: { value: ' "\\\\NetApp\\Algo\\mine" ' } });
+      expect(await screen.findByText(/On the server:/)).toHaveTextContent("On the server: /algo/mine. QA-Board adds files there, it doesn't replace what's there.");
+      await waitFor(() => expect(previews(fetch).at(-1).folder).toMatchObject({ path: '\\\\NetApp\\Algo\\mine' }));
+      // a share the server doesn't map: said here, not previewed
+      const asked = previews(fetch).length;
+      fireEvent.change(folder, { target: { value: '\\\\other\\share\\x' } });
+      expect(await screen.findByText(/QA-Board doesn't know this share/)).toHaveTextContent("QA-Board doesn't know this share. The shares it knows: \\\\netapp\\algo. Or give the folder's Linux path.");
+      expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+      // and Linux paths
+      fireEvent.change(folder, { target: { value: '/algo/mine' } });
+      await waitFor(() => expect(previews(fetch).at(-1).folder).toMatchObject({ path: '/algo/mine' }));
+      expect(previews(fetch).slice(asked).every(body => body.folder.path === '/algo/mine')).toBe(true);
+    } finally {
+      setPathMappings([]);
+    }
+  });
+
+  it.each([
+    ['Win32', ['Windows', 'Linux']],
+    ['MacIntel', ['Linux', 'Windows']],
+  ])("shows the export's folder with the path of the person's computer first, each to copy (%s)", async (platform, order) => {
+    setPathMappings([['\\\\netapp\\algo', '/algo']]);
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+    const paths = { Windows: '\\\\netapp\\algo\\exports\\x', Linux: '/algo/exports/x' };
+    try {
+      const done = plan({ folder: '/algo/exports/x' });
+      server({ preview: done, exported: { ...done, nb_files_exported: 4, export_id: 7, mapping: '0.export.csv', skipped: [], nb_skipped: 0 } });
+      open(undefined, { siteConfig: { path_mappings: [['\\\\netapp\\algo', '/algo']] } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files' }));
+      const result = await screen.findByRole('region', { name: 'Last export' });
+      await waitFor(() => expect(result).toHaveTextContent(order.map(os => `${os}${paths[os]}`).join('')));
+      // the first is copied at once
+      expect(copy).toHaveBeenLastCalledWith(paths[order[0]], { format: 'text/plain' });
+      fireEvent.click(within(result).getByRole('button', { name: `Copy the ${order[1]} path` }));
+      await waitFor(() => expect(copy).toHaveBeenLastCalledWith(paths[order[1]], { format: 'text/plain' }));
+    } finally {
+      setPathMappings([]);
+    }
+  });
 });

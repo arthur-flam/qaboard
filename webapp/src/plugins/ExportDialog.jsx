@@ -30,12 +30,13 @@ import {
 
 import { http, errorMessage, buildUrl } from "../api/http";
 import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from '../utils'
+import { hasPathMappings, is_windows_path, likely_windows, pasted_path, windows_roots, windows_to_linux } from '../utils/paths'
 import { toaster } from "../toaster"
 import { track } from "../analytics"
 import { Link } from "../router"
 import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore } from "../stores/prefs";
-import { useSiteConfig, useSharedPaths } from "../hooks";
+import { useSiteConfig, useSharedPaths, useExportDestinations } from "../hooks";
 import { parse_template, file_name_parts, render_parts, FIELDS } from "../export/names";
 import {
   LAYOUTS, SEPARATORS, SETTINGS_FORMATS, SETTINGS_ASSIGN, SETTINGS_JOIN, CONFIGURATIONS, PLATFORM, BATCH, DATABASE, ABSENT,
@@ -181,14 +182,38 @@ const Values = ({ values, max = 4, color }) => {
   </span>;
 };
 
-const Paths = ({ folder }) => {
-  const windows = linux_to_windows(folder);
-  return <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: '4px 8px', alignItems: 'center' }}>
-    <Tag minimal>Windows</Tag><code style={{ wordBreak: 'break-all' }}>{windows}</code>
-    <Button size="small" variant="minimal" icon="duplicate" aria-label="Copy the Windows path" onClick={() => copyWithToast(windows, { what: 'the Windows path' })}/>
-    <Tag minimal>Linux</Tag><code style={{ wordBreak: 'break-all' }}>{folder}</code>
-    <Button size="small" variant="minimal" icon="duplicate" aria-label="Copy the Linux path" onClick={() => copyWithToast(folder, { what: 'the Linux path' })}/>
-  </div>;
+// A folder of the server, as people open it: its Windows path (on the shares of the path mappings) and its Linux path,
+// the one of their computer first, each with a copy button. Without path mappings, there's no Windows path to give
+const folder_paths = folder => {
+  const paths = [...(hasPathMappings() ? [{ os: 'Windows', path: linux_to_windows(folder) }] : []), { os: 'Linux', path: folder }];
+  return likely_windows() ? paths : paths.reverse();
+};
+const Paths = ({ folder }) => <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: '4px 8px', alignItems: 'center' }}>
+  {folder_paths(folder).flatMap(({ os, path }) => [
+    <Tag key={`${os}-tag`} minimal>{os}</Tag>,
+    <code key={`${os}-path`} style={{ wordBreak: 'break-all' }}>{path}</code>,
+    <Button key={`${os}-copy`} size="small" variant="minimal" icon="duplicate" aria-label={`Copy the ${os} path`} onClick={() => copyWithToast(path, { what: `the ${os} path` })}/>,
+  ])}
+</div>;
+
+// What the server makes of the folder people chose: its path there, or why it doesn't know it (a Windows path on no
+// share of the path mappings: the server refuses it the same way, api/export_files.py chosen_folder)
+const chosen_folder = text => {
+  const path = pasted_path(text);
+  if (!path) return { path };
+  if (!is_windows_path(path)) return { path, linux: path.startsWith('/') ? path : null };
+  return { path, linux: windows_to_linux(path), windows: true };
+};
+const FolderHelp = ({ chosen }) => {
+  const shares = windows_roots();
+  if (chosen.windows && !chosen.linux) return <span style={{ color: 'var(--bp-intent-warning-text, #935610)' }}>
+    {shares.length
+      ? <>QA-Board doesn't know this share. The shares it knows: {shares.map((share, index) => <span key={share}>{index > 0 && ', '}<code>{share}</code></span>)}. Or give the folder's Linux path.</>
+      : <>This QA-Board server knows no Windows shares: give the folder's Linux path.</>}
+  </span>;
+  if (chosen.path && !chosen.linux) return <span style={{ color: 'var(--bp-intent-warning-text, #935610)' }}>Give the folder's full path, e.g. <code>/mnt/storage/exports</code>{shares.length > 0 && <> or <code>{shares[0]}\exports</code></>}.</span>;
+  if (chosen.windows) return <>On the server: <code style={{ wordBreak: 'break-all' }}>{chosen.linux}</code>. QA-Board adds files there, it doesn't replace what's there.</>;
+  return <>On the shared storage{shares.length > 0 && <>: its Linux path, or its Windows path on {shares.length === 1 ? <code>{shares[0]}</code> : 'its shares'}</>}. QA-Board adds files there, it doesn't replace what's there.</>;
 };
 
 const template_fields = template => {
@@ -443,19 +468,25 @@ const ExportDialog = ({
   const path = settings.files ?? default_path(config, config_path);
   const problem = pattern_problem(path);
   // where (export/destinations.jsx WHERE): a new folder, a folder people choose, a zip they download, the project's
-  // bucket, or a folder on a team machine. Folders only where people open the server's folders (/api/v1/config's
-  // storage.shared_paths); the bucket if its owners connected one for exports; the folders agents advertise
-  // (`qa agent run --export-to`)
+  // bucket, or a folder on a team machine, among what the server offers (/api/v1/config's exports.destinations: by
+  // default folders where people open the server's folders, else zips). The bucket if its owners connected one for
+  // exports; the folders agents advertise (`qa agent run --export-to`)
   const shared = useSharedPaths();
-  const exports_bucket = useExportsBucket(project, isOpen);
-  const targets = export_targets(useAgents(project, { enabled: isOpen }).agents);
-  const offered = WHERE.filter(w => w.available({ shared, exports_bucket, targets }));
-  const dest = offered.find(w => w.value === settings.folder_mode) ?? where_of(shared ? 'new' : 'zip');
+  const destinations = useExportDestinations();
+  const exports_bucket = useExportsBucket(project, isOpen && destinations.includes('bucket'));
+  const targets = export_targets(useAgents(project, { enabled: isOpen && destinations.includes('agent') }).agents);
+  const offered = WHERE.filter(w => w.available({ shared, destinations, exports_bucket, targets }));
+  // e.g. only the project's bucket, and the project connected none
+  const nothing_offered = offered.length === 0;
+  const dest = offered.find(w => w.value === settings.folder_mode) ?? offered[0] ?? where_of(shared ? 'new' : 'zip');
+  // what to choose: destinations ("Where"), or only between a new folder and a folder people choose
+  const offered_kinds = [...new Set(offered.map(w => w.offer))];
   const folder_mode = dest.value;
   const target = folder_mode === 'agent' ? (targets.find(t => t.key === settings.agent_target) ?? targets.find(t => t.online) ?? targets[0]) : null;
   // the server sends the files, or writes them, or a team machine does: copies, never in the server's folders
   const is_sent = dest.sends_copies;
   const folder_path = settings.folder_path ?? '';
+  const chosen = chosen_folder(folder_path);
 
   // crops: the sources users picked, else what the viewers show, else the presets
   const images = may_be_images(path);
@@ -487,7 +518,7 @@ const ExportDialog = ({
   // links only work on the same filesystem
   const batch_dir = (batch_dir_url ?? '').slice(2);
   const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir));
-  const path_is_same_fs = !!folder_path && are_on_same_filesystem(linux_to_windows(folder_path), batch_output_fs);
+  const path_is_same_fs = !!chosen.linux && are_on_same_filesystem(linux_to_windows(chosen.linux), batch_output_fs);
   // zips, buckets and agents' folders have copies: there's nothing to link to
   const type = is_sent || (folder_mode === 'path' && !path_is_same_fs) ? 'copy' : (settings.type ?? 'link');
 
@@ -504,7 +535,7 @@ const ExportDialog = ({
     ...(is_sent ? {} : { type }),
     ...(target ? { agent: { name: target.name, root: target.root } } : {}),
     // a zip is named like a new folder
-    folder: folder_mode === 'path' ? { path: folder_path.trim(), id: folder_id } : { name: folder_name.trim(), id: folder_id },
+    folder: folder_mode === 'path' ? { path: chosen.path, id: folder_id } : { name: folder_name.trim(), id: folder_id },
     sides: {
       new: { project, commit: new_commit_id, batch: selected_batch_new, filter: filter_batch_new ?? '', label: plan.labels.new },
       ...(has_reference ? { reference: { project: ref_project ?? project, commit: ref_commit_id, batch: selected_batch_ref, filter: filter_batch_ref ?? '', label: plan.labels.reference } } : {}),
@@ -519,7 +550,7 @@ const ExportDialog = ({
     if (zipped.id === folder_id) setFolderId(new_folder_id());
   }
   const debounced_key = useDebounced(key, 400);
-  const can_preview = isOpen && !problem && !template_error && plan.items.length > 0 && (folder_mode !== 'path' || !!folder_path.trim());
+  const can_preview = isOpen && !nothing_offered && !problem && !template_error && plan.items.length > 0 && (folder_mode !== 'path' || !!chosen.linux);
   const preview = useQuery({
     queryKey: ['export-preview', project, folder_mode, debounced_key],
     queryFn: async ({ signal }) => (await http.post(dest.preview_url, body, { params: { project }, signal, background: true })).data,
@@ -647,7 +678,7 @@ const ExportDialog = ({
         if (data.nb_files_exported === 0 && data.nb_failed > 0)
           toaster.show({ message: 'Nothing was exported: the dialog says why.', intent: Intent.DANGER });
         else
-          copyWithToast(linux_to_windows(data.folder), { what: 'the export folder' });
+          copyWithToast(folder_paths(data.folder)[0].path, { what: 'the export folder' });
         setResult({ ...data, at: new Date() });
         done(data, type);
         // the next export goes to a new folder
@@ -1002,7 +1033,15 @@ const ExportDialog = ({
             onChange={changes => { if (changes.crop_sources) setSourcesPicked(true); update(changes); }}/>}
 
           <Step aria-label="Where">
-            {offered.length > 1 && <FormGroup label={<strong>Where</strong>} labelFor={`${template_id}-where`} style={{ marginBottom: 10 }}>
+            {nothing_offered && <Callout intent="warning" icon="disable" title="Nowhere to export" style={{ marginBottom: 10 }}>
+              This QA-Board server exports {destinations.includes('bucket') ? "to projects' buckets" : ''}{destinations.includes('bucket') && destinations.includes('agent') ? ' or ' : ''}{destinations.includes('agent') ? 'to team machines' : ''}, and this project has none. Ask its owners, or the server's administrators.
+            </Callout>}
+            {offered_kinds.length === 1 && offered.length > 1 && <FormGroup label={<strong>Where</strong>} style={{ marginBottom: 10 }}
+              helperText={dest.help({ p, exports_bucket, targets, email })}>
+              <SegmentedControl aria-label="Where" options={offered.map(option => ({ value: option.value, label: option.label }))} value={folder_mode}
+                onValueChange={value => update({ folder_mode: value })}/>
+            </FormGroup>}
+            {offered_kinds.length > 1 && <FormGroup label={<strong>Where</strong>} labelFor={`${template_id}-where`} style={{ marginBottom: 10 }}>
               <RadioGroup aria-label="Where" name={`${template_id}-where`} selectedValue={folder_mode} onChange={e => update({ folder_mode: e.currentTarget.value })}>
                 {offered.flatMap(option => [
                   <Radio key={option.value} value={option.value} label={option.label} aria-describedby={`${template_id}-where-${option.value}`} style={{ marginBottom: 0 }}/>,
@@ -1018,8 +1057,9 @@ const ExportDialog = ({
                 options={targets.map(t => ({ value: t.key, label: `${t.root} on ${t.name}${t.online ? '' : ' (not running)'}` }))}/>
             </FormGroup>}
             {folder_mode === 'path'
-              ? <FormGroup label="Folder" labelFor={`${template_id}-folder`} helperText="On the shared storage. QA-Board adds files there, it doesn't replace what's there." style={{ marginBottom: 0 }}>
-                  <InputGroup id={`${template_id}-folder`} value={folder_path} placeholder="/linux or \\windows path on the shared storage" onChange={e => update({ folder_path: e.target.value })}/>
+              ? <FormGroup label="Folder" labelFor={`${template_id}-folder`} helperText={<FolderHelp chosen={chosen}/>} style={{ marginBottom: 0 }}>
+                  <InputGroup id={`${template_id}-folder`} value={folder_path} intent={chosen.path && !chosen.linux ? 'warning' : undefined}
+                    placeholder={windows_roots().length ? `/linux/path or ${windows_roots()[0]}\\folder` : '/path/on/the/shared/storage'} onChange={e => update({ folder_path: e.target.value })}/>
                 </FormGroup>
               : <FormGroup label={<strong>Name of the export</strong>} labelInfo="(optional)" labelFor={`${template_id}-name`} style={{ marginBottom: 0 }}
                   helperText={dest.name_help({ p, current: is_current, exports_bucket })}>

@@ -15,10 +15,18 @@ const json = (data, status = 200) => Promise.resolve(new Response(JSON.stringify
 describe('Where exports go', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('offers folders where people open the server\'s, the bucket and team machines when the project has them', () => {
+  it('offers what the server offers: folders where people open its storage, zips elsewhere, buckets and team machines when admins turn them on', () => {
     const offered = ctx => WHERE.filter(w => w.available(ctx)).map(w => w.value);
-    expect(offered({ shared: true, exports_bucket: null, targets: [] })).toEqual(['new', 'path', 'zip']);
-    expect(offered({ shared: false, exports_bucket: 's3://team/', targets: [{ name: 'lab', root: 'results' }] })).toEqual(['zip', 'bucket', 'agent']);
+    const lab = [{ name: 'lab', root: 'results' }];
+    // by default (exports.destinations)
+    expect(offered({ shared: true, destinations: ['folder'], exports_bucket: 's3://team/', targets: lab })).toEqual(['new', 'path']);
+    expect(offered({ shared: false, destinations: ['zip'], exports_bucket: 's3://team/', targets: lab })).toEqual(['zip']);
+    // what admins chose: the bucket and team machines when the project has them
+    const all = ['folder', 'zip', 'bucket', 'agent'];
+    expect(offered({ shared: true, destinations: all, exports_bucket: null, targets: [] })).toEqual(['new', 'path', 'zip']);
+    expect(offered({ shared: false, destinations: all, exports_bucket: 's3://team/', targets: lab })).toEqual(['zip', 'bucket', 'agent']);
+    // what admins call them
+    expect(WHERE.map(w => w.offer)).toEqual(['folder', 'folder', 'zip', 'bucket', 'agent']);
   });
 
   it('says how a zip is made: downloaded at once, or prepared, and keeps its button while the preview reloads', () => {

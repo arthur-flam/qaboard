@@ -10,7 +10,7 @@ import {
 
 import { http, errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig, useExportDestinations } from "../hooks";
 import { Time } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
 import { Callout, Heading } from "../components/headings";
@@ -178,6 +178,8 @@ const Workflow = ({ project, inherited }) => {
 export const Agents = ({ project }) => {
   const { docs_root } = useSiteConfig();
   const { data, isPending, error, refetch } = useQuery(agentsQuery(project));
+  // exports to team machines: only when the server's admins turn them on (storage.export_destinations)
+  const agents_offered = useExportDestinations().includes('agent');
   const agents = data?.agents ?? [];
   const requests = (data?.requests ?? []).slice(0, 8);
   const docs = docs_root ? <a href={`${docs_root}docs/backend-admin/agents`} target="_blank" rel="noopener noreferrer">How agents work</a> : null;
@@ -186,7 +188,8 @@ export const Agents = ({ project }) => {
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>
       An agent runs the batches people start from QA-Board on a machine of yours: <code>qa agent run</code> there asks
       for them. With <code>--export-to NAME=FOLDER</code>, it also writes the exports people send to it: the export
-      dialog offers its folders as <strong>A team machine</strong>. {data?.exclusive === false
+      dialog offers its folders as <strong>A team machine</strong>{agents_offered ? '' : <>, once the server's administrators
+      add <code>agent</code> to <strong>Export destinations</strong> (Admin → Settings → Storage)</>}. {data?.exclusive === false
         ? <>This server runs batches itself: an agent runs those sent to it (<strong>Run on</strong> in Run tests / tuning). </>
         : null}
       To add one, create a token with the <strong>Agent</strong> scope for a service account above. {docs}

@@ -508,6 +508,8 @@ describe('what a bucket is for', () => {
     fireEvent.click(form.getByLabelText('Exports'));
     fireEvent.click(form.getByLabelText("Runs' files"));
     expect(form.getByText(/QA-Board writes in/)).toHaveTextContent('give them read access to exports/');
+    // the export dialog offers it once the server's admins offer buckets (storage.export_destinations)
+    expect(form.getByText(/This server doesn't offer exports to buckets/)).toHaveTextContent("the export dialog shows this bucket once its administrators add bucket to Export destinations (Admin → Settings → Storage).");
     // artifacts only, or with exports: nothing to say of runs
     expect(form.queryByText(/Commits' artifacts stay where they are/)).not.toBeInTheDocument();
     expect(form.getByLabelText('QA-Board deletes the files of deleted runs, artifacts and exports')).toBeInTheDocument();
@@ -537,10 +539,12 @@ describe('what a bucket is for', () => {
   });
 
   it('says where people can export, with a bucket for exports', async () => {
-    renderPage({ [`GET ${api}`]: connected({
+    const answers = { [`GET ${api}`]: connected({
       buckets: [bucket({ purposes: ['runs', 'exports'] })],
       effective_exports: { url: 's3://team-results/qaboard/', scope: project, inherited: false },
-    }) });
+    }) };
+    // the server's admins offer buckets (storage.export_destinations)
+    renderPage(answers, { user: alice, siteConfig: { exports: { destinations: ['folder', 'bucket'] } } });
     const where = await screen.findByRole('region', { name: 'Where new files go' });
     expect(where).toHaveTextContent('Exports: people can choose s3://team-results/qaboard/.');
     const card = within(screen.getByRole('list', { name: 'Buckets' })).getAllByRole('listitem').find(item => item.getAttribute('aria-label'));
@@ -548,9 +552,19 @@ describe('what a bucket is for', () => {
     expect(card).toHaveTextContent('Receives new runs and exports');
   });
 
+  it("says a bucket for exports waits for the server's admins to offer buckets", async () => {
+    renderPage({ [`GET ${api}`]: connected({
+      buckets: [bucket({ purposes: ['runs', 'exports'] })],
+      effective_exports: { url: 's3://team-results/qaboard/', scope: project, inherited: false },
+    }) });
+    const where = await screen.findByRole('region', { name: 'Where new files go' });
+    expect(where).toHaveTextContent("Exports: s3://team-results/qaboard/ is for exports, but this server doesn't offer exports to buckets: its administrators turn them on in Admin → Settings → Storage (Export destinations). People export to folders.");
+  });
+
   it('says artifacts stay on the server without a bucket for them', async () => {
     renderPage({ [`GET ${api}`]: connected() });
     expect(await screen.findByRole('region', { name: 'Where new files go' })).toHaveTextContent("Commits' artifacts (qa save-artifacts): The QA-Board server's storage: no bucket receives new artifacts.");
-    expect(screen.getByRole('region', { name: 'Where new files go' })).toHaveTextContent('Exports: no bucket for exports. People download zips or export to folders.');
+    // what servers offer by default where people open their folders
+    expect(screen.getByRole('region', { name: 'Where new files go' })).toHaveTextContent('Exports: no bucket for exports. People export to folders.');
   });
 });

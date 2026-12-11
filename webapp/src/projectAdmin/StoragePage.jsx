@@ -8,7 +8,7 @@ import styled from "styled-components";
 import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { useSelected } from "../selection";
-import { useSiteConfig, useUser, useSharedPaths } from "../hooks";
+import { useSiteConfig, useUser, useSharedPaths, useExportDestinations } from "../hooks";
 import { useAgents } from "../agents";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { Loading, QueryError, NonIdealState } from "../components/states";
@@ -60,13 +60,17 @@ const OwnersOnly = ({ project, error }) => <NonIdealState
   action={<Link to={project_admin_pages(project)[0].to}>See who has which role</Link>}
 />;
 
-// Where the files of the project's new runs go now, its commits' new artifacts, and its exports (without a bucket for
-// them: zips, folders where people open the server's, and the team machines of its agents, `qa agent run --export-to`)
+// Where the files of the project's new runs go now, its commits' new artifacts, and its exports: where the server offers
+// (/api/v1/config's exports.destinations): folders where people open the server's, zips, the bucket for exports, the
+// team machines of its agents (`qa agent run --export-to`)
 export const EffectiveStorage = ({ storage, project }) => {
   const { effective, effective_artifacts, effective_exports } = storage;
   const shared = useSharedPaths();
-  const machines = useAgents(project, { enabled: !effective_exports }).agents.some(agent => agent.export_roots?.length > 0);
-  const elsewhere = ['download zips', ...(shared ? ['export to folders'] : []), ...(machines ? ['export to team machines'] : [])];
+  const destinations = useExportDestinations();
+  const bucket_offered = destinations.includes('bucket');
+  const machines = useAgents(project, { enabled: destinations.includes('agent') && !(bucket_offered && effective_exports) }).agents.some(agent => agent.export_roots?.length > 0);
+  const elsewhere = [...(shared && destinations.includes('folder') ? ['export to folders'] : []), ...(destinations.includes('zip') ? ['download zips'] : []),
+    ...(destinations.includes('agent') && machines ? ['export to team machines'] : [])];
   const where = (bucket, what) => bucket
     ? <><strong {...mono}>{bucket.url}</strong>
       {bucket.inherited && <>: set for {scope_text(bucket.scope)} by the server's administrators. The project can connect its own bucket, which wins</>}
@@ -77,9 +81,12 @@ export const EffectiveStorage = ({ storage, project }) => {
     <ul className="qa-good-to-know" style={{ listStyle: 'none', paddingLeft: 0 }}>
       <li>Runs' files: {where(effective, 'runs')}.</li>
       <li>Commits' artifacts (<code>qa save-artifacts</code>): {where(effective_artifacts, 'artifacts')}.</li>
-      <li>Exports: {effective_exports
+      <li>Exports: {effective_exports && bucket_offered
         ? <>people can choose <strong {...mono}>{effective_exports.url}</strong>{effective_exports.inherited && <>, set for {scope_text(effective_exports.scope)} by the server's administrators</>}</>
-        : <>no bucket for exports. People {elsewhere.length > 1 ? `${elsewhere.slice(0, -1).join(', ')} or ${elsewhere.at(-1)}` : elsewhere[0]}</>}.</li>
+        : <>{effective_exports
+          ? <><strong {...mono}>{effective_exports.url}</strong> is for exports, but this server doesn't offer exports to buckets: its administrators turn them on in Admin → Settings → Storage (<em>Export destinations</em>). </>
+          : 'no bucket for exports. '}
+          People {elsewhere.length > 1 ? `${elsewhere.slice(0, -1).join(', ')} or ${elsewhere.at(-1)}` : elsewhere[0] ?? 'export nowhere'}</>}.</li>
     </ul>
   </section>;
 };
