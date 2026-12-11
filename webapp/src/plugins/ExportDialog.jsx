@@ -20,6 +20,8 @@ import {
   MenuItem,
   PopoverNext,
   ProgressBar,
+  Radio,
+  RadioGroup,
   SegmentedControl,
   Switch,
   Spinner,
@@ -49,6 +51,9 @@ import { runs_url, python_snippet } from "./ScriptPlugin";
 import { Callout, Heading } from "../components/headings";
 import { download_in_frame } from "../export/download";
 import { ExportLaterStatus, useExportsBucket } from "../export/ExportLater";
+import { ref } from "../publicIds";
+import { watchExport } from "../export/watched";
+import { WHERE, where_of, refusal_title } from "../export/destinations";
 import { useAgents } from "../agents";
 import { export_targets } from "../export/agentTargets";
 
@@ -437,23 +442,19 @@ const ExportDialog = ({
 
   const path = settings.files ?? default_path(config, config_path);
   const problem = pattern_problem(path);
-  // where: a new folder, a folder people choose, a zip they download, the project's bucket, or a folder on the machine
-  // of one of the project's agents. Folders only where people open the server's folders (/api/v1/config's
-  // storage.shared_paths); the bucket if its owners connected one for exports; agents that advertise export folders
+  // where (export/destinations.jsx WHERE): a new folder, a folder people choose, a zip they download, the project's
+  // bucket, or a folder on a team machine. Folders only where people open the server's folders (/api/v1/config's
+  // storage.shared_paths); the bucket if its owners connected one for exports; the folders agents advertise
   // (`qa agent run --export-to`)
   const shared = useSharedPaths();
   const exports_bucket = useExportsBucket(project, isOpen);
   const targets = export_targets(useAgents(project, { enabled: isOpen }).agents);
-  const modes = [...(shared ? ['new', 'path'] : []), 'zip', ...(exports_bucket ? ['bucket'] : []), ...(targets.length > 0 ? ['agent'] : [])];
-  const folder_mode = modes.includes(settings.folder_mode) ? settings.folder_mode : (shared ? 'new' : 'zip');
-  const is_zip = folder_mode === 'zip';
-  const is_bucket = folder_mode === 'bucket';
-  const is_agent = folder_mode === 'agent';
-  const target = is_agent ? (targets.find(t => t.key === settings.agent_target) ?? targets.find(t => t.online) ?? targets[0]) : null;
-  // the server sends the files, or writes them, or an agent does: copies, never in the server's folders
-  const is_sent = is_zip || is_bucket || is_agent;
-  // made later (backend/export_jobs.py DESTINATIONS): the project's bucket, an agent's folder (big zips too: by_link)
-  const later = is_bucket ? 'bucket' : is_agent ? 'agent' : null;
+  const offered = WHERE.filter(w => w.available({ shared, exports_bucket, targets }));
+  const dest = offered.find(w => w.value === settings.folder_mode) ?? where_of(shared ? 'new' : 'zip');
+  const folder_mode = dest.value;
+  const target = folder_mode === 'agent' ? (targets.find(t => t.key === settings.agent_target) ?? targets.find(t => t.online) ?? targets[0]) : null;
+  // the server sends the files, or writes them, or a team machine does: copies, never in the server's folders
+  const is_sent = dest.sends_copies;
   const folder_path = settings.folder_path ?? '';
 
   // crops: the sources users picked, else what the viewers show, else the presets
@@ -521,7 +522,7 @@ const ExportDialog = ({
   const can_preview = isOpen && !problem && !template_error && plan.items.length > 0 && (folder_mode !== 'path' || !!folder_path.trim());
   const preview = useQuery({
     queryKey: ['export-preview', project, folder_mode, debounced_key],
-    queryFn: async ({ signal }) => (await http.post(later ? `/api/v1/exports/${later}/preview` : is_zip ? '/api/v1/exports/zip/preview' : '/api/v1/exports/preview', body, { params: { project }, signal, background: true })).data,
+    queryFn: async ({ signal }) => (await http.post(dest.preview_url, body, { params: { project }, signal, background: true })).data,
     enabled: can_preview && debounced_key === key,
     placeholderData: keepPreviousData,
     gcTime: 60 * 1000,
@@ -594,12 +595,12 @@ const ExportDialog = ({
   // files runs keep in their project's bucket are downloaded, up to a limit per export. In a zip, all files count
   const downloads = is_sent ? null : bucket_downloads(p, type);
   const zip_error = is_sent ? p?.limit?.error : null;
-  // the destination can't take it now (e.g. the agent isn't running, or no longer has that folder): it says why
-  const agent_away = is_agent && !!p?.refusal;
-  // big zips: the server prepares them, and gives a link (export_jobs.delivery)
-  const by_link = is_zip && p?.delivery === 'archive';
+  // the destination can't take it now (e.g. the team machine isn't running): the server says why
+  const refusal = p?.refusal;
+  // made in the request, downloaded at once by the browser, or made later (big zips are prepared: the preview says)
+  const flow = dest.flow(p);
   const email = p?.email;
-  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error && !zip_error && !agent_away;
+  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error && !zip_error && !refusal;
   const done = (data, export_type) => {
     track('export_start', { export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
     // the next export starts with these settings. Which settings names say depends on the runs: the next export
@@ -609,29 +610,31 @@ const ExportDialog = ({
   // the browser downloads the zip itself, with its progress; what the server refuses shows here
   const downloadZip = request => {
     const at = new Date();
-    download_in_frame(buildUrl('/api/v1/exports/zip', { project }), request, error => setResult(r => r?.at === at ? { ...r, error } : r));
+    download_in_frame(buildUrl(where_of('zip').endpoint(null), { project }), request, error => setResult(r => r?.at === at ? { ...r, error } : r));
     return at;
   };
+  // made later: a prepared zip, files in the project's bucket, or on a team machine. Followed in the dialog, and by a
+  // toast when it ends (export/watched.jsx). Again: the same request, after it failed
+  const exportLater = (url, request) => {
+    setExporting(true);
+    http.post(url, request, { params: { project } })
+      .then(({ data }) => {
+        watchExport(ref(data));
+        setResult({ later: data, email, again: { url, request }, at: new Date() });
+        if (folder_mode === 'zip') setZipped({ id: folder_id, key: settings_key });
+        else setFolderId(new_folder_id());
+        done(p, data.destination);
+      })
+      .catch(error => {
+        const message = errorMessage(error);
+        setResult({ error: message, at: new Date() });
+        toaster.show({ message, intent: Intent.DANGER });
+      })
+      .finally(() => setExporting(false));
+  };
   const doExport = () => {
-    // made later: a zip to download from a link, files in the project's bucket, or in a folder of an agent's machine
-    if (by_link || later) {
-      setExporting(true);
-      http.post(`/api/v1/exports/${later ?? 'archive'}`, body, { params: { project } })
-        .then(({ data }) => {
-          setResult({ later: data, email, at: new Date() });
-          if (is_agent) setFolderId(new_folder_id());
-          else setZipped({ id: folder_id, key: settings_key });
-          done(p, later ?? 'archive');
-        })
-        .catch(error => {
-          const message = errorMessage(error);
-          setResult({ error: message, at: new Date() });
-          toaster.show({ message, intent: Intent.DANGER });
-        })
-        .finally(() => setExporting(false));
-      return;
-    }
-    if (is_zip) {
+    if (flow === 'later') return exportLater(dest.endpoint(p), body);
+    if (flow === 'download') {
       const at = downloadZip(body);
       setResult({ zip: true, request: body, nb_files: p.nb_files, nb_runs: p.nb_runs, filename: p.filename, bytes: p.limit?.bytes ?? 0, at });
       setZipped({ id: folder_id, key: settings_key });
@@ -639,7 +642,7 @@ const ExportDialog = ({
       return;
     }
     setExporting(true);
-    http.post('/api/v1/exports', body, { params: { project } })
+    http.post(dest.endpoint(p), body, { params: { project } })
       .then(({ data }) => {
         if (data.nb_files_exported === 0 && data.nb_failed > 0)
           toaster.show({ message: 'Nothing was exported: the dialog says why.', intent: Intent.DANGER });
@@ -823,34 +826,15 @@ const ExportDialog = ({
     </Heading>
     {preview.error && !preview.isFetching && <Callout intent="danger" icon="error">{errorMessage(preview.error)}</Callout>}
     {p && <div style={{ opacity: is_current ? 1 : 0.6 }}>
-      {is_bucket
-        ? <p style={{ marginBottom: 6 }}>
-            <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} into a new folder
-            of <code style={{ wordBreak: 'break-all' }}>{p.where}</code>{p.limit && <>, about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ' plus the crops'}</>}.
-            <span className={Classes.TEXT_MUTED}> QA-Board writes them in the background, then {email ? 'emails you' : 'lists them in Storage usage → Exports'}: get them with your tools, e.g. <code>aws s3 sync</code>.</span>
-          </p>
-        : is_agent && p.agent
-        ? <p style={{ marginBottom: 6 }}>
-            <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')}, copied by {p.agent.name} into a new folder of its machine:{' '}
-            <code style={{ wordBreak: 'break-all' }}>{p.where}</code>.
-          </p>
-        : is_zip
-        ? <p style={{ marginBottom: 6 }}>
-            <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} in a zip
-            {p.limit && <> of about {human_size(p.limit.bytes)}{p.nb_crops > 0 && ', plus the crops'}</>}
-            {p.filename && <>, <code style={{ wordBreak: 'break-all' }}>{p.filename}</code></>}.
-            {p.limit && !zip_error && (by_link
-              ? <span className={Classes.TEXT_MUTED}> It's big: QA-Board prepares it, then {email ? 'emails you a link' : 'gives you a link'} to download it{p.archive?.days ? `, kept ${plural(p.archive.days, 'day')}` : ''}.</span>
-              : <span className={Classes.TEXT_MUTED}> QA-Board sends up to {human_size(p.limit.max)} per download.</span>)}
-          </p>
-        : <p style={{ marginBottom: 6 }}>
-            <strong>{plural(p.nb_files, 'file')}</strong>{p.nb_crops > 0 && <> ({plural(p.nb_crops, 'crop')})</>} from {plural(p.nb_runs, 'run')} into{' '}
-            {p.folder_exists ? 'the folder' : 'a new folder'} <code style={{ wordBreak: 'break-all' }}>{p.folder}</code>
-            {type === 'link' ? ', as links to the runs\' files.' : ', as copies.'}
-          </p>}
-      {zip_error && <Callout intent="danger" icon="compressed" title={is_agent ? 'Too big' : 'Too big to download'} style={{ marginBottom: 8 }}>{zip_error}</Callout>}
-      {agent_away && <Callout intent="danger" icon="offline" title={p.agent?.state === 'offline' ? `${p.agent.name} isn't running` : `${p.agent?.name ?? 'The machine'} can't take it`} style={{ marginBottom: 8 }}>
-        {p.refusal.message}
+      <dest.Summary p={p} type={type} email={email}/>
+      {zip_error && <Callout intent="danger" icon="compressed" title="Too big to download" style={{ marginBottom: 8 }}>
+        {zip_error}
+        {/* the destinations without a size limit */}
+        <Fixes fixes={offered.filter(w => ['bucket', 'agent'].includes(w.value)).map(w => ({ text: `Export to ${w.value === 'bucket' ? "the project's bucket" : 'a team machine'}`, fix: { folder_mode: w.value } }))} onFix={update}/>
+      </Callout>}
+      {refusal && <Callout intent="danger" icon={p.agent ? 'offline' : 'disable'} title={refusal_title(p)} style={{ marginBottom: 8 }}>
+        {refusal.message}
+        {p.agent && <> <Link to={`/${project}/access`}>See the project's agents</Link></>}
       </Callout>}
       {downloads && !downloads.error && <p className={Classes.TEXT_MUTED} style={{ marginBottom: 6 }}>{downloads.text}</p>}
       {downloads?.error && <Callout intent="danger" icon="cloud-download" title="Too much to download" style={{ marginBottom: 8 }}>{downloads.error}</Callout>}
@@ -925,7 +909,7 @@ const ExportDialog = ({
     {result.error
       ? <Callout intent="danger" icon="error" title="The export failed">{result.error}</Callout>
       : result.later
-      ? <ExportLaterStatus asked={result.later} email={result.email}/>
+      ? <ExportLaterStatus key={ref(result.later)} asked={result.later} email={result.email} onAgain={!is_exporting ? () => exportLater(result.again.url, result.again.request) : undefined}/>
       : result.zip
       ? <Callout intent="success" icon="download" title={`Download started: ${plural(result.nb_files, 'file')} from ${plural(result.nb_runs, 'run')}`}>
           <p style={{ margin: 0 }}>
@@ -964,9 +948,7 @@ const ExportDialog = ({
   const layouts = LAYOUTS.filter(l => !l.needs_reference || both || layout === l.key);
   const export_text = finding.length > 0
     ? `Finding regions… ${finding.reduce((n, s) => n + s.searched, 0)}/${finding.reduce((n, s) => n + s.total, 0)}`
-    : by_link && is_current ? (email ? 'Prepare, and email me a link' : 'Prepare a download link')
-    : later ? (p && is_current ? `Export ${plural(p.nb_files, 'file')} to ${is_bucket ? 'the bucket' : target.name}` : `Export to ${is_bucket ? 'the bucket' : target.name}`)
-    : p && is_current ? (is_zip ? `Download ${plural(p.nb_files, 'file')} as a zip` : `Export ${plural(p.nb_files, 'file')}`) : (is_zip ? 'Download a zip' : 'Export');
+    : dest.button({ p, current: is_current, email, target });
 
   return <Dialog isOpen={isOpen} onClose={onClose} title="Export files" icon="export" style={{ width: 'min(1180px, calc(100vw - 32px))' }}
     onOpened={() => path_input.current?.focus()}>
@@ -1020,26 +1002,27 @@ const ExportDialog = ({
             onChange={changes => { if (changes.crop_sources) setSourcesPicked(true); update(changes); }}/>}
 
           <Step aria-label="Where">
-            {modes.length > 1 && <FormGroup label={<strong>Where</strong>} style={{ marginBottom: 10 }}>
-              <SegmentedControl aria-label="Where" small value={folder_mode} onValueChange={mode => update({ folder_mode: mode })}
-                options={[{ label: 'A new folder', value: 'new' }, { label: 'A folder I choose', value: 'path' }, { label: 'A zip to download', value: 'zip' },
-                  { label: "The project's bucket", value: 'bucket' }, { label: 'A team machine', value: 'agent' }].filter(option => modes.includes(option.value))}/>
+            {offered.length > 1 && <FormGroup label={<strong>Where</strong>} labelFor={`${template_id}-where`} style={{ marginBottom: 10 }}>
+              <RadioGroup aria-label="Where" name={`${template_id}-where`} selectedValue={folder_mode} onChange={e => update({ folder_mode: e.currentTarget.value })}>
+                {offered.flatMap(option => [
+                  <Radio key={option.value} value={option.value} label={option.label} aria-describedby={`${template_id}-where-${option.value}`} style={{ marginBottom: 0 }}/>,
+                  <div key={`${option.value}-help`} id={`${template_id}-where-${option.value}`} className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '0 0 6px 26px' }}>
+                    {option.help({ p: option.value === folder_mode ? p : null, exports_bucket, targets, email })}
+                  </div>,
+                ])}
+              </RadioGroup>
             </FormGroup>}
-            {is_agent && <FormGroup label="Machine" labelFor={`${template_id}-agent`} style={{ marginBottom: 10 }}
-              helperText="A folder of a machine where your team runs qa agent run --export-to. The agent copies the files into a new folder there.">
+            {folder_mode === 'agent' && <FormGroup label="Folder" labelFor={`${template_id}-agent`} style={{ marginBottom: 10 }}
+              helperText={`${target.name} copies the files into a new folder inside ${target.root}.`}>
               <HTMLSelect id={`${template_id}-agent`} value={target.key} onChange={e => update({ agent_target: e.target.value })}
-                options={targets.map(t => ({ value: t.key, label: `A folder on ${t.name}'s machine: ${t.root}${t.online ? '' : ' (not running)'}` }))}/>
+                options={targets.map(t => ({ value: t.key, label: `${t.root} on ${t.name}${t.online ? '' : ' (not running)'}` }))}/>
             </FormGroup>}
             {folder_mode === 'path'
               ? <FormGroup label="Folder" labelFor={`${template_id}-folder`} helperText="On the shared storage. QA-Board adds files there, it doesn't replace what's there." style={{ marginBottom: 0 }}>
                   <InputGroup id={`${template_id}-folder`} value={folder_path} placeholder="/linux or \\windows path on the shared storage" onChange={e => update({ folder_path: e.target.value })}/>
                 </FormGroup>
               : <FormGroup label={<strong>Name of the export</strong>} labelInfo="(optional)" labelFor={`${template_id}-name`} style={{ marginBottom: 0 }}
-                  helperText={is_bucket
-                    ? <>In the new folder's name in <code style={{ wordBreak: 'break-all' }}>{exports_bucket}</code>, after the date: find it later in Storage usage → Exports.</>
-                    : is_zip
-                    ? <>In the zip's name. Your browser downloads it as {p?.filename && is_current ? <code>{p.filename}</code> : 'a zip'}.</>
-                    : "In the new folder's name, after the date: find it later in Storage usage → Exports."}>
+                  helperText={dest.name_help({ p, current: is_current, exports_bucket })}>
                   <InputGroup id={`${template_id}-name`} value={folder_name} placeholder="e.g. night-scenes-for-review" onChange={e => setFolderName(e.target.value)}/>
                 </FormGroup>}
           </Step>
@@ -1060,7 +1043,7 @@ const ExportDialog = ({
     </DialogBody>
     <DialogFooter actions={<>
       <Button text="Close" onClick={onClose}/>
-      <Button intent="primary" icon={is_bucket ? 'cloud-upload' : by_link && email ? 'envelope' : is_zip ? 'download' : 'export'} loading={is_exporting} disabled={!can_export} text={export_text} onClick={doExport}/>
+      <Button intent="primary" icon={dest.icon({ p, email })} loading={is_exporting} disabled={!can_export} text={export_text} onClick={doExport}/>
     </>}>
       <span className={Classes.TEXT_SMALL}>
         <span className={Classes.TEXT_MUTED}>Running your own code on these files? You may not need an export:</span>{' '}
