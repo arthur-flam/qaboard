@@ -1121,7 +1121,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - **The docs site's build hangs silently** (`yarn build`, idle after the media plugin's "remote mode" line, no child
   process, no socket) with a `.docusaurus` cache from an earlier build of other docs; `rm -rf website/.docusaurus`
   fixed it (December 2026). Not reproduced on purpose; CI builds from a clean checkout. [S, behaviour]
-- **PostgreSQL 12 is EOL** (compose, production.yml): upgrade with dump/restore (known-issues.md). [M, behaviour]
+- **PostgreSQL 12 is EOL**: compose defaults to 19, but SIRC and DSK pin 12 until they upgrade with dump/restore
+  (known-issues.md); CI's docker job tests on 12 too until then. The chart still defaults to 16 (CloudNativePG, the
+  embedded pod, backups): moving it changes existing releases' databases. [M, behaviour]
 - **RabbitMQ 3 is EOL**: move to 4.x after `rabbitmqctl enable_feature_flag all` (known-issues.md). [S, behaviour]
 - **Cantaloupe**: drop `services/cantaloupe/logback.xml` with 5.0.9. 5.0.6 fixed TurboJpegProcessor's 415 on
   non-JPEG output: check whether `ManualSelectionStrategy` in `cantaloupe.properties` is still needed (keep Java2d

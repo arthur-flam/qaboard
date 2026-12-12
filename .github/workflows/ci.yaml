@@ -299,6 +299,20 @@ jobs:
           -e BACKEND_TEST_MODE=no-mock
           -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
           backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
+      - name: Backend tests on PostgreSQL 12
+        # The server above runs docker-compose.yml's default PostgreSQL; SIRC and DSK still run 12, pinned by
+        # QABOARD_POSTGRES_VERSION until they upgrade (docs/known-issues.md): the queries and migrations must work there too.
+        # Remove this step once they upgraded.
+        run: |
+          docker run -d --name pg12 --network qaboard_default -e POSTGRES_USER=qaboard -e POSTGRES_PASSWORD=password \
+            -e POSTGRES_DB=qaboard --health-cmd "pg_isready -U qaboard -d qaboard" --health-interval 2s postgres:12-alpine
+          timeout 60 sh -c 'until [ "$(docker inspect -f {{.State.Health.Status}} pg12)" = healthy ]; do sleep 1; done'
+          pytest_on_pg12() {
+            ./deployments/deploy.py deployments/production.env compose exec -T \
+              -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@pg12:5432/qaboard "$@"
+          }
+          pytest_on_pg12 backend python -m pytest -q -p no:cacheprovider -n 4 tests
+          pytest_on_pg12 -e BACKEND_TEST_MODE=no-mock backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           enable-cache: true
