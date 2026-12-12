@@ -778,6 +778,16 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   host's first address only, with no fallback when it doesn't answer; each file read through nginx costs the backend
   a DNS lookup. Batches the server starts (`QABOARD_TUNING_RUNNER`) fetch commits' artifacts with signed URLs and no
   check, like any code of the project they run.
+- **Buckets' certificates** (December 2026): nginx verifies them (`snippets/qaboard-bucket-tls.conf`, written by
+  `services/nginx/bucket-cas.sh` from the image's CAs and `QABOARD_BUCKET_CA_FILE`), and the backend with the same
+  (`buckets.ca_bundle`). Left: a server that runs nginx without `configure.sh` keeps the checked-in snippet, which
+  reads no bucket (502); Cantaloupe trusts only the CAs of its build (`cert/`, `CA_CERT_URL`), not
+  `QABOARD_BUCKET_CA_FILE`; batches the server starts download commits' artifacts with `qa`'s own CAs; the backend's
+  bundle is written once per process to a temporary file, so a changed `QABOARD_BUCKET_CA_FILE` needs a restart (as
+  nginx does). Not run in docker compose or the chart: tested with nginx and a TLS server in `tests/`.
+- **nginx's error log has signed URLs**: when a bucket fails (a refused certificate, a timeout, a reset), nginx logs
+  `upstream: "https://...?X-Amz-Signature=..."` at level `error`. The URL reads one file for 15 minutes; whoever reads
+  the proxy's logs reads it. Not fixed: hiding it would hide why buckets fail (`error_log ... crit` in the location).
 - **Every 404 under `/s/` now asks the backend** (it answers without a query when no bucket exists), and bucket
   files ask it for every read: nothing is cached in nginx. nginx no longer logs missing files (`log_not_found off`).
 - **A run that starts again while its previous attempt still sends** can leave that attempt's objects in the
