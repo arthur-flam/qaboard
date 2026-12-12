@@ -152,6 +152,44 @@ To restore a backup (the backend is stopped meanwhile):
 deployments/deploy.py ../qaboard-site/mysite/production.env restore-db 2026-10-01.dump   # or "latest"
 ```
 
+## Upgrading PostgreSQL {/* #upgrading-postgresql */}
+`docker-compose.yml` runs the latest PostgreSQL (19), or the major version in `QABOARD_POSTGRES_VERSION`. A database
+only starts with the version that created it: servers deployed before December 2026 have PostgreSQL 12. Keep yours
+with `QABOARD_POSTGRES_VERSION=12` in your env file, then upgrade it when you can: PostgreSQL 12 gets no fixes
+anymore. Without that line, the database refuses to start (`database files are incompatible with server`), and
+nothing is lost.
+
+The upgrade is a dump with the old version and a restore with the new one, while QA-Board is down: try it on a
+staging environment first, it also tells you how long it takes.
+1. **Stop the server and make a backup with the old version** (`QABOARD_POSTGRES_VERSION` still set):
+   ```bash
+   deployments/deploy.py ../qaboard-site/mysite/production.env maintenance on --message "Upgrading the database"
+   deployments/deploy.py ../qaboard-site/mysite/production.env compose stop backend flower cron-backup-db pgadmin   # and mcp, if you run it
+   deployments/deploy.py ../qaboard-site/mysite/production.env compose run --rm cron-backup-db /etc/periodic/daily/backup before-pg-upgrade.dump
+   ```
+   Check the dump has your tables: `... compose run --rm cron-backup-db pg_restore -l /backups/before-pg-upgrade.dump | grep -c "TABLE DATA"`.
+2. **Remove the old database**, the container and its volume (`<project>_db`, `docker volume ls` lists it):
+   ```bash
+   deployments/deploy.py ../qaboard-site/mysite/production.env compose rm --stop --force db
+   docker volume rm qaboard_db
+   ```
+3. **Start the new version and restore**: remove `QABOARD_POSTGRES_VERSION` from your env file (or set the new
+   version), then:
+   ```bash
+   deployments/deploy.py ../qaboard-site/mysite/production.env compose up -d db
+   deployments/deploy.py ../qaboard-site/mysite/production.env restore-db before-pg-upgrade.dump
+   # a restored database has no statistics: queries are slow until they are back
+   deployments/deploy.py ../qaboard-site/mysite/production.env compose exec -T db vacuumdb -U qaboard -d qaboard --analyze-in-stages
+   deployments/deploy.py ../qaboard-site/mysite/production.env up
+   deployments/deploy.py ../qaboard-site/mysite/production.env maintenance off
+   ```
+4. **To go back**, do steps 2 and 3 with the old version set again: the dump comes from the old version, which can
+   restore it. Runs saved meanwhile are lost.
+
+With `services/db/init.sh` as the entrypoint, the new database gets your settings file and `pg_stat_statements` when
+it's created. In `pg_stat_statements`, `total_time` and `mean_time` are `total_exec_time` and `mean_exec_time` since
+PostgreSQL 13.
+
 ## Database settings
 PostgreSQL starts with its defaults, sized for a small machine. To tune it, use `services/db/init.sh` as the `db` service's entrypoint, with a file of settings next to it, or set `QABOARD_DB_CONFIG` to your own file. `services/db/qaboard.conf` is an example, sized for an 8-core, 32 GB host shared with other services, with the reason for each value:
 
@@ -402,4 +440,5 @@ In the env file, or the shell's environment (which takes precedence):
 | `QABOARD_SEED_SOURCE` | _none_ | `seed-db`: the database to copy recent data from, `postgresql://user:password@host:port/db` |
 | `QABOARD_SEED_DAYS` | 30 | `seed-db`: keep the commits of the last N days |
 | `QABOARD_BACKUP_RETENTION_DAYS` | 14 | Daily backups older than this are deleted, except the newest 3. `0` keeps them all |
+| `QABOARD_POSTGRES_VERSION` | 19 | PostgreSQL's major version: the database's. Pin the older one of an existing database until you [upgrade it](#upgrading-postgresql) |
 | `QABOARD_DB_CONFIG` | `qaboard.conf` next to `init.sh` | With `services/db/init.sh` as the db's entrypoint: the PostgreSQL settings file, `none` to remove it (see [Database settings](#database-settings)) |
