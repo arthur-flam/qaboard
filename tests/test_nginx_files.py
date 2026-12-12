@@ -55,6 +55,8 @@ class FakeBackend(socketserver.ThreadingTCPServer):
 
   def __init__(self):
     self.checked, self.asked, self.params = [], [], []
+    # the files hosts' cookies of bob's app session read nothing once he signed out (backend/files_host.py app_session)
+    self.signed_out = False
     super().__init__(("127.0.0.1", 0), FakeBackendHandler)
 
 
@@ -86,11 +88,13 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
         return b"HTTP/1.1 403 Forbidden\r\n\r\n"
       if label_of(path) != label:
         return b"HTTP/1.1 401 Unauthorized\r\n\r\n"
-      signed_in = f"qaboard-files=bob-{label}" in cookie
+      signed_in = f"qaboard-files=bob-{label}" in cookie and not self.server.signed_out
       if path.startswith(("/private", "/hidden")) and not signed_in:
         return b"HTTP/1.1 401 Unauthorized\r\n\r\n"
-      renew = f"Set-Cookie: qaboard-files=bob-{label}; HttpOnly; Path=/; SameSite=Lax\r\n" if f"bob-{label}-old" in cookie else ""
-      return f"HTTP/1.1 204 No Content\r\n{renew}\r\n".encode()
+      renew = f"Set-Cookie: qaboard-files=bob-{label}; HttpOnly; Path=/; SameSite=Lax\r\n" if signed_in and f"bob-{label}-old" in cookie else ""
+      # api/files.py cache_control: read with the cookie, only the browser keeps it
+      cache = "private, no-cache" if signed_in else "no-cache"
+      return f"HTTP/1.1 204 No Content\r\nCache-Control: {cache}\r\n{renew}\r\n".encode()
     if route == "/api/v1/files/host-auth":
       # api/files.py files_host_sign_in: the token "t" signs bob in on this host
       query = dict(part.partition("=")[::2] for part in params.get("QUERY_STRING", b"").decode().split("&"))
@@ -111,11 +115,14 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
       self.server.checked.append(original)
       if path is None:
         return b"HTTP/1.1 403 Forbidden\r\n\r\n"
-      if path.startswith("/private"):
+      # a token ("Bearer good") reads /private, and what's read with it only the browser keeps (api/files.py cache_control)
+      with_token = params.get("HTTP_AUTHORIZATION") == b"Bearer good"
+      if path.startswith("/private") and not with_token:
         return b"HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n\r\n{}"
       if path.startswith("/hidden"):
         return b"HTTP/1.1 403 Forbidden\r\nX-QABoard-Hidden: 1\r\n\r\n"
-      return b"HTTP/1.1 204 No Content\r\n\r\n"
+      cache = "private, no-cache" if with_token else "no-cache"
+      return f"HTTP/1.1 204 No Content\r\nCache-Control: {cache}\r\n\r\n".encode()
     # files nginx doesn't find (api/files.py object_location), folder listings (list_files): who can't see the
     # project's files gets what files that don't exist get
     if route == "/api/v1/files/object" or route.startswith("/s/"):
@@ -280,6 +287,16 @@ class TestFilesCheckInNginx(unittest.TestCase):
     self.assertEqual(self.backend.asked, ["/api/v1/files/authorize"])
     self.assertIn('"/builds/files.html" failed', (self.tmp / "error.log").read_text())
 
+  def test_who_caches_files(self):
+    """What's read with credentials only the browser keeps; the rest caches may keep, asking whether it changed"""
+    for url, headers, expected in (("/s/private/f", {"Authorization": "Bearer good"}, "private, no-cache"), ("/s/public/f", {}, "no-cache"),
+                                   ("/s/private/f", {"Authorization": "Bearer good", "Range": "bytes=0-1"}, "private, no-cache")):
+      status, _, answer = self.get(url, headers, full=True)
+      self.assertIn(status, (200, 206), url)
+      self.assertEqual(answer.get("cache-control"), expected, (url, headers))
+    # requests with a token are answered here, never sent to a files host
+    self.assertEqual(self.get("/s/private/f", {"Authorization": "Bearer good", "Sec-Fetch-Dest": "document"}), (200, "SECRET"))
+
   def test_without_a_files_host_nothing_goes_there(self):
     """QABOARD_FILES_URL unset: files opened in a tab are served here, /_auth doesn't exist, every host is the app's"""
     self.backend.asked.clear()
@@ -364,6 +381,25 @@ class TestFilesHostInNginx(TestFilesCheckInNginx):
       status, _, answer = self.files("/s/private/f", "private", Cookie=f"qaboard-files=bob-{LABELS['private']}-old", **headers)
       self.assertIn(status, (200, 206))
       self.assertTrue(answer["set-cookie"].startswith(f"qaboard-files=bob-{LABELS['private']}"), headers)
+
+  def test_signing_out_ends_the_files_hosts_cookies(self):
+    """Signed out of QA-Board (the app session the cookie was made in is revoked): back to the app, which asks to sign in"""
+    cookie = f"qaboard-files=bob-{LABELS['private']}"
+    self.assertEqual(self.files("/s/private/f", "private", Cookie=cookie)[:2], (200, "SECRET"))
+    self.backend.signed_out = True
+    try:
+      status, body, headers = self.files("/s/private/f", "private", Cookie=cookie)
+      self.assertEqual((status, headers.get("location")), (302, APP_URL + "/s/private/f"))
+      self.assertNotIn("SECRET", body)
+    finally:
+      self.backend.signed_out = False
+
+  def test_who_caches_files_on_their_host(self):
+    """Read with the host's cookie: only the browser keeps it. Public files: no-cache"""
+    status, _, headers = self.files("/s/private/f", "private", Cookie=f"qaboard-files=bob-{LABELS['private']}")
+    self.assertEqual((status, headers["cache-control"]), (200, "private, no-cache"))
+    status, _, headers = self.files("/s/public/f")
+    self.assertEqual((status, headers["cache-control"]), (200, "no-cache"))
 
   def test_a_page_never_reads_another_projects_files(self):
     """

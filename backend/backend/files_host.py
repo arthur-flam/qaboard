@@ -8,15 +8,17 @@ through the browser of whoever opens it, whatever it opens: the app sends each f
 the page's (label_of). The label is a keyed hash: it says nothing of the project, and doesn't change with its name.
 
 The files hosts never see the app's session (another site), and ignore cookies and Authorization meant for it. Who
-reads private files there is in a cookie of that host only (__Host-, HttpOnly, SameSite=Lax), signed, for one user and
-one host:
+reads private files there is in a cookie of that host only (__Host-, HttpOnly, SameSite=Lax), signed, for one user's app
+session and one host:
 1. Without it, the files host sends the browser to the same file on the app's host (/s/<path>: the URL people share).
 2. The app's host checks the session (or asks to sign in) and the user's access, then sends the browser to
    <label host>/_auth?token=<a minute, for this user and host>&next=/s/<path>.
 3. The files host checks the token, sets the cookie and sends the browser to /s/<path>: the token never stays in the
    address bar.
-The cookie lasts COOKIE_LIFETIME, renewed when past half of it while it's used (long-open reports keep loading). Each
-request still checks that its user can read the file (api/files.py authorize_files): removing access works at once.
+The cookie lasts COOKIE_LIFETIME, renewed when past half of it while it's used (long-open reports keep loading), never
+past its app session (backend/sign_in/sessions.py), which each request checks: signing out of QA-Board, or a session
+ended by an admin or expired, ends the files hosts' cookies too. Each request also checks that its user can read the
+file (api/files.py authorize_files): removing access works at once.
 Public files need no cookie. Tokens and cookies are signed with QABOARD_FILES_SECRET, else a key derived from the app's.
 nginx (services/nginx/snippets/qaboard-files-host.conf) tells the backend the host's label (QABOARD_FILES_HOST: clients
 can't set it).
@@ -26,7 +28,8 @@ import hashlib
 import hmac
 import os
 import time
-from typing import Optional, Tuple
+from datetime import timezone
+from typing import NamedTuple, Optional
 from urllib.parse import quote, urlencode, urlsplit
 
 COOKIE_LIFETIME = 7 * 24 * 3600  # seconds, renewed while used
@@ -116,38 +119,61 @@ def label_of(path: str) -> str:
   return base64.b32encode(digest).decode().lower()[:LABEL_LENGTH]
 
 
-def _sign(purpose: str, user_id: int, label: str, lifetime: int, now: Optional[float]) -> str:
-  expires = int(now if now is not None else time.time()) + lifetime
-  payload = f"{VERSION}.{expires}.{int(user_id)}.{label}"
+class Signed(NamedTuple):
+  """What a sign-in token or a cookie says: who, in which app session (its id), until when (Unix time)"""
+  user_id: int
+  session_id: int
+  expires: int
+
+
+def _sign(purpose: str, user_id: int, session_id: int, label: str, expires: int) -> str:
+  payload = f"{VERSION}.{int(expires)}.{int(user_id)}.{int(session_id)}.{label}"
   return f"{payload}.{base64.urlsafe_b64encode(_mac(purpose, payload)).rstrip(b'=').decode()}"
 
 
-def _read(purpose: str, value: Optional[str], label: str) -> Optional[Tuple[int, int]]:
-  """(user id, expires) of a value signed for `purpose` and the host `label`, expired or not, else None"""
+def _read(purpose: str, value: Optional[str], label: str) -> Optional[Signed]:
+  """What a value signed for `purpose` and the host `label` says, expired or not, else None"""
   parts = (value or '').split('.')
-  if len(parts) != 5 or parts[0] != VERSION or not parts[1].isdigit() or not parts[2].isdigit() or parts[3] != label:
+  if len(parts) != 6 or parts[0] != VERSION or not all(p.isdigit() for p in parts[1:4]) or parts[4] != label:
     return None
-  expected = base64.urlsafe_b64encode(_mac(purpose, '.'.join(parts[:4]))).rstrip(b'=').decode()
-  if not hmac.compare_digest(parts[4], expected):
+  expected = base64.urlsafe_b64encode(_mac(purpose, '.'.join(parts[:5]))).rstrip(b'=').decode()
+  if not hmac.compare_digest(parts[5], expected):
     return None
-  return int(parts[2]), int(parts[1])
+  return Signed(int(parts[2]), int(parts[3]), int(parts[1]))
 
 
-def mint_sign_in(user_id: int, label: str, now: Optional[float] = None) -> str:
-  """The token of /_auth: takes `user_id` to the host `label`, for SIGN_IN_LIFETIME"""
-  return _sign('sign-in', user_id, label, SIGN_IN_LIFETIME, now)
+def _now(now: Optional[float]) -> int:
+  return int(now if now is not None else time.time())
 
 
-def read_sign_in(token: Optional[str], label: str) -> Optional[Tuple[int, int]]:
+def mint_sign_in(user_id: int, session_id: int, label: str, now: Optional[float] = None) -> str:
+  """The token of /_auth: takes `user_id`, signed in with the app session `session_id`, to the host `label`"""
+  return _sign('sign-in', user_id, session_id, label, _now(now) + SIGN_IN_LIFETIME)
+
+
+def read_sign_in(token: Optional[str], label: str) -> Optional[Signed]:
   return _read('sign-in', token, label)
 
 
-def mint_cookie(user_id: int, label: str, now: Optional[float] = None) -> str:
-  return _sign('cookie', user_id, label, COOKIE_LIFETIME, now)
+def mint_cookie(user_id: int, session_id: int, label: str, now: Optional[float] = None, until: Optional[float] = None) -> str:
+  """The host's cookie: COOKIE_LIFETIME, never past `until` (when its app session ends)"""
+  expires = _now(now) + COOKIE_LIFETIME
+  return _sign('cookie', user_id, session_id, label, min(expires, int(until)) if until is not None else expires)
 
 
-def read_cookie(value: Optional[str], label: str) -> Optional[Tuple[int, int]]:
+def read_cookie(value: Optional[str], label: str) -> Optional[Signed]:
   return _read('cookie', value, label)
+
+
+def app_session(user_id: int, session_id: int):
+  """The app session (models.UserSession) a token or cookie was made in, if it's still active and the user's, else None"""
+  from backend import db_session
+  from .models import UserSession
+  from .sign_in import sessions
+  row = db_session.get(UserSession, session_id)
+  if row is None or row.user_id != user_id or sessions.status(row) != 'active':
+    return None
+  return row
 
 
 def cookie_name() -> str:
@@ -155,11 +181,13 @@ def cookie_name() -> str:
   return '__Host-qaboard-files' if (files_url() or '').startswith('https://') else 'qaboard-files'
 
 
-def set_cookie(user_id: int, label: str) -> str:
-  """The Set-Cookie header of the files host `label` for `user_id`"""
+def set_cookie(user_id: int, session, label: str) -> str:
+  """The Set-Cookie header of the files host `label` for `user_id` in the app session `session` (a UserSession)"""
   from werkzeug.http import dump_cookie
-  return dump_cookie(cookie_name(), mint_cookie(user_id, label), max_age=COOKIE_LIFETIME, path='/',
-                     secure=cookie_name().startswith('__Host-'), httponly=True, samesite='Lax')
+  ends = session.expires_at if session.expires_at.tzinfo else session.expires_at.replace(tzinfo=timezone.utc)
+  value = mint_cookie(user_id, session.id, label, until=ends.timestamp())
+  max_age = max(0, int(value.split('.')[1]) - int(time.time()))
+  return dump_cookie(cookie_name(), value, max_age=max_age, path='/', secure=cookie_name().startswith('__Host-'), httponly=True, samesite='Lax')
 
 
 def file_url(path: str, query: str = '') -> str:
@@ -168,16 +196,16 @@ def file_url(path: str, query: str = '') -> str:
   return f"{url}?{query}" if query else url
 
 
-def link(path: str, user_id: Optional[int], query: str = '') -> str:
+def link(path: str, user_id: Optional[int], session_id: Optional[int] = None, query: str = '') -> str:
   """
-  Where the app's host sends the browser that opens the file at `path`: its host's /_auth to sign `user_id` in, else
-  the file there
+  Where the app's host sends the browser that opens the file at `path`: its host's /_auth to sign `user_id` in (in
+  their app session `session_id`), else the file there
   """
   label = label_of(path)
   target = file_url(path, query)
-  if user_id is None:
+  if user_id is None or session_id is None:
     return host_url(label) + target
-  return f"{host_url(label)}/_auth?{urlencode({'token': mint_sign_in(user_id, label), 'next': target})}"
+  return f"{host_url(label)}/_auth?{urlencode({'token': mint_sign_in(user_id, session_id, label), 'next': target})}"
 
 
 def host_label(request) -> str:
@@ -191,8 +219,8 @@ def on_files_host(request) -> bool:
 
 def resolve_actor():
   """
-  Who reads on a files host (actor.resolve_actor): the user of its valid cookie, else nobody. Never the app's cookies or
-  Authorization. g.files_cookie: the Set-Cookie that renews it, when past half its life.
+  Who reads on a files host (actor.resolve_actor): the user of its valid cookie, whose app session is still active, else
+  nobody. Never the app's cookies or Authorization. g.files_cookie: the Set-Cookie that renews it, when past half its life.
   """
   from flask import g, request, jsonify
   from .actor import Actor
@@ -201,13 +229,14 @@ def resolve_actor():
     return jsonify({"error": "Not found", "reason": "not-found"}), 404
   label = host_label(request)
   found = read_cookie(request.cookies.get(cookie_name()), label)
-  if found is None or found[1] < time.time():
+  if found is None or found.expires < time.time():
     return None
   from backend import db_session
   from .models import User
-  user = db_session.get(User, found[0])
+  session = app_session(found.user_id, found.session_id)
+  user = db_session.get(User, found.user_id) if session is not None else None
   if user is not None and user.is_active and user.status != 'pending':
     g.actor = Actor(user)
-    if found[1] - time.time() < COOKIE_LIFETIME / 2:
-      g.files_cookie = set_cookie(user.id, label)
+    if found.expires - time.time() < COOKIE_LIFETIME / 2:
+      g.files_cookie = set_cookie(user.id, session, label)
   return None

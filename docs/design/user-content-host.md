@@ -188,9 +188,11 @@ What differs from the plan above:
     (`projects.hide_integer_ids`). nginx passes the host's label, the backend checks it's the file's.
   - Signing in: without the host's cookie, a private file redirects to its app URL (`/s/<path>`, the stable one), which
     checks the session and redirects to `<host>/_auth?token=<a minute, this user and host>&next=/s/<path>`. The files
-    host sets `__Host-qaboard-files` (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, a week, signed user id + host +
-    expiry) and redirects to `/s/<path>`. The cookie is renewed when past half its life (nginx passes the check's
-    `Set-Cookie` on), so pages left open keep loading. Each request checks `authorize_files` for its user.
+    host sets `__Host-qaboard-files` (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, a week but never past the app
+    session; signed user id + app session id + host + expiry) and redirects to `/s/<path>`. The cookie is renewed when
+    past half its life (nginx passes the check's `Set-Cookie` on), so pages left open keep loading. Each request checks
+    that its app session (`user_sessions`) is still active, so signing out of QA-Board ends it, and `authorize_files`
+    for its user. What's read with it is `Cache-Control: private, no-cache` (public files: `no-cache`).
   - Pages on a project's host run as they are (no CSP sandbox): their origin is their project's, and only the person's
     access to that project is at stake. `Cross-Origin-Resource-Policy: same-origin` keeps other projects' pages from
     loading its scripts (sibling hosts are the same site: the cookie is sent).

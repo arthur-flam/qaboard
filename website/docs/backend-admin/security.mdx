@@ -149,10 +149,27 @@ What changes for people:
 - **Links don't expire, and QA-Board's stay the ones to share**: links to the server's own URLs (`/s/...`) redirect to
   the file's host. The first time someone opens a private file of a project there, their browser goes through
   QA-Board, which asks them to sign in if needed and checks they can read the file; the project's host then keeps
-  them signed in with a cookie of its own, for a week, renewed while they use it. Links copied from a project's host
-  work too: whoever opens them goes through QA-Board the same way.
+  them signed in with a cookie of its own, for a week at most, renewed while they use it. Links copied from a
+  project's host work too: whoever opens them goes through QA-Board the same way.
+- **Signing out of QA-Board signs out of the files hosts**: their cookie belongs to the person's QA-Board session.
+  Signing out, a session an admin ended, or one that expired ends it at the next request.
 - **Who loses access can't read anymore**: each request checks that the person signed in on the host can still read
   the file. The hosts never see QA-Board's session or tokens, and serve nothing else: no web app, no API.
+- **Caches**: files read with someone's credentials (a session, a token, a files host's cookie) are sent with
+  `Cache-Control: private, no-cache`, only for their browser; public files with `no-cache`.
+
+#### Scripts and API clients {/* #files-host-api */}
+Nothing changes for them:
+- `output_dir_url` and the other `*_url` fields stay paths on your server's address (`/s/...`).
+- Requests with `Authorization: Bearer ...` or `?token=` are answered on your server's address, never redirected.
+  So are requests without `Sec-Fetch-*` headers (curl, scripts, `qa`), except for pages and PDFs without a token.
+- Files in projects' buckets are relayed by the server, never a bucket's URL, except large `?download` links from
+  buckets whose owners turned on direct downloads.
+- Only requests without a token for a public page or PDF (`.html`, `.svg`, `.xml`, `.pdf`...) get a 302 to the
+  project's host: with curl, add `-L`.
+
+With `QABOARD_FILES_URL` unset, the default, nothing changes. On an intranet, the files hosts need an internal
+wildcard DNS record and a wildcard certificate from your internal CA, like the server's.
 
 ## Internet-facing servers {/* #internet-facing-servers */}
 Beyond the settings, what to do around the server:

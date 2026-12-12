@@ -253,6 +253,11 @@ def test_users_files_host_on_another_domain(no_database, monkeypatch):
   monkeypatch.setenv('QABOARD_FILES_URL', 'https://files.qaboard.example.com')
   check = by_id(security_review.review())["files_host"]
   assert check["ok"] is False and "example.com" in check["note"] and "another domain" in check["note"]
+  # an apex domain of its own as the base (projects' hosts one level under it), but not QA-Board's own
+  monkeypatch.setenv('QABOARD_FILES_URL', 'https://qaboard-files.example')
+  assert by_id(security_review.review())["files_host"]["ok"] is True
+  monkeypatch.setenv('QABOARD_FILES_URL', 'https://example.com')
+  assert by_id(security_review.review())["files_host"]["ok"] is False
   # under a public suffix of two labels
   monkeypatch.setenv('QABOARD_URL', 'https://qaboard.example.co.uk')
   monkeypatch.setenv('QABOARD_FILES_URL', 'https://files.other.co.uk')

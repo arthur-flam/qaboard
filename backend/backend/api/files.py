@@ -234,7 +234,7 @@ def authorize_files():
       return jsonify({"error": "This URL isn't a file QA-Board serves.", "reason": "forbidden"}), 403
     hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
     denied = check_read_access(path, missing=hidden)
-    return denied if denied else ('', 204)
+    return denied if denied else ('', 204, {'Cache-Control': cache_control(actor)})
   if original_uri:
     # the image server's tiles: snippets/qaboard-iiif-auth.conf. nginx keeps our answer for a minute per image and user
     path = image_server_path(original_uri)
@@ -256,6 +256,16 @@ def authorize_files():
   if hides_projects() and not exists(path):
     return missing_file(path)
   return '', 204
+
+
+def cache_control(actor) -> str:
+  """
+  How caches may keep a file nginx serves after our check (snippets/qaboard-files-auth.conf sends it on): answered with
+  someone's credentials (a session, a token, a files host's cookie), only their browser keeps it; else anyone may, after
+  asking whether it changed (no-cache: runs' files can be replaced). Private files are only served with credentials.
+  """
+  with_credentials = actor is not None and (actor.user is not None or getattr(actor, 'token', None) is not None)
+  return 'private, no-cache' if with_credentials else 'no-cache'
 
 
 def exists(path: str) -> bool:
@@ -285,10 +295,10 @@ def authorize_on_files_host(original_path):
   if g.actor.user is not None:
     if denied:
       return hidden
-    return '', 204, ({'Set-Cookie': g.files_cookie} if g.files_cookie else {})
+    return '', 204, {'Cache-Control': cache_control(g.actor), **({'Set-Cookie': g.files_cookie} if g.files_cookie else {})}
   if denied or (hides_projects() and not exists(path)):
     return go_to_the_app
-  return '', 204
+  return '', 204, {'Cache-Control': cache_control(None)}
 
 
 def output_of_folder(path: str):
@@ -331,7 +341,11 @@ def open_file():
     return missing
   actor = current_actor()
   user = actor.user if actor is not None else None
-  location = files_host.link(path, user.id if user is not None else None, query)
+  session = g.get('session_row')
+  if user is not None and session is None:
+    # signed in some other way than a browser session (the files hosts' cookies end with it): sign in again
+    return jsonify({"error": "Sign in to QA-Board in this browser to open this file.", "reason": "login"}), 401
+  location = files_host.link(path, user.id if user is not None else None, session.id if session is not None else None, query)
   # the token signs the user in on the files host for a minute: no cache keeps it, no page learns it
   return '', 302, {'Location': location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
 
@@ -353,16 +367,17 @@ def files_host_sign_in():
   found = files_host.read_sign_in(request.args.get('token'), label)
   if found is None:
     return jsonify({"error": "This link isn't valid here: open the file again from QA-Board.", "reason": "forbidden"}), 403, headers
-  user_id, expires = found
-  if expires < time.time():
+  if found.expires < time.time():
     app_url = os.environ.get('QABOARD_URL', '').strip().rstrip('/')
     if app_url.startswith(('http://', 'https://')):
       return '', 302, {**headers, 'Location': app_url + target}
     return jsonify({"error": "This link expired: open the file again from QA-Board.", "reason": "login"}), 403, headers
-  user = db_session.get(User, user_id)
+  # the app session it was made in: signed out since (or ended), the file asks QA-Board again
+  session = files_host.app_session(found.user_id, found.session_id)
+  user = db_session.get(User, found.user_id) if session is not None else None
   if user is None or not user.is_active or user.status == 'pending':
-    return jsonify({"error": "This account can't sign in.", "reason": "forbidden"}), 403, headers
-  return '', 302, {**headers, 'Location': target, 'Set-Cookie': files_host.set_cookie(user.id, label)}
+    return jsonify({"error": "This account isn't signed in to QA-Board anymore: open the file again from QA-Board.", "reason": "login"}), 403, headers
+  return '', 302, {**headers, 'Location': target, 'Set-Cookie': files_host.set_cookie(user.id, session, label)}
 
 
 OBJECT_REDIRECT = '/__qaboard/object'

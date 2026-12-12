@@ -26,8 +26,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   - projects' hosts are siblings of one site: a page of one project can send requests with another host's cookie
     (`SameSite` doesn't separate subdomains). It can't read the answers (`Cross-Origin-Resource-Policy: same-origin`,
     CORS without credentials), but nothing but those headers stands there; the PSL entry of the design (§5.1) would.
-  - signing out of QA-Board doesn't sign out the files hosts: their cookie lasts a week, renewed while used. Every
-    request still checks the person's access, and an account disabled or removed can't read.
   - files of no project share one host (and so do the folders of each `QABOARD_LOGIN_RESTRICTED_YAML` rule, and a
     Unix permissions root): a page uploaded there reads, as whoever opens it, what that host serves them.
   [M, behaviour]

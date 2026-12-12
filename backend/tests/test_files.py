@@ -709,32 +709,57 @@ def test_files_hosts_per_project(two_projects, files_host, monkeypatch):
 
 
 def test_files_host_tokens_and_cookies(files_host, monkeypatch):
-  """Stateless, signed, for one user and one host; the sign-in token isn't a cookie, nor the reverse"""
-  token = files_host.mint_sign_in(7, "abc", now=1000)
-  assert files_host.read_sign_in(token, "abc") == (7, 1000 + files_host.SIGN_IN_LIFETIME)
+  """Stateless, signed, for one user's app session and one host; the sign-in token isn't a cookie, nor the reverse"""
+  token = files_host.mint_sign_in(7, 3, "abc", now=1000)
+  assert files_host.read_sign_in(token, "abc") == (7, 3, 1000 + files_host.SIGN_IN_LIFETIME)
   assert files_host.read_sign_in(token, "abd") is None
   assert files_host.read_cookie(token, "abc") is None
-  cookie = files_host.mint_cookie(7, "abc", now=1000)
-  assert files_host.read_cookie(cookie, "abc") == (7, 1000 + files_host.COOKIE_LIFETIME)
+  cookie = files_host.mint_cookie(7, 3, "abc", now=1000)
+  assert files_host.read_cookie(cookie, "abc") == (7, 3, 1000 + files_host.COOKIE_LIFETIME)
   assert files_host.read_sign_in(cookie, "abc") is None
-  version, when, user, label, signature = token.split(".")
-  for broken in (".".join([version, when, "8", label, signature]), ".".join([version, str(int(when) + 3600), user, label, signature]),
-                 ".".join([version, when, user, "abd", signature]), "", "x", "1.2.3.4", token + ".x", "2" + token[1:]):
+  # never past its app session
+  assert files_host.read_cookie(files_host.mint_cookie(7, 3, "abc", now=1000, until=5000), "abc").expires == 5000
+  version, when, user, session, label, signature = token.split(".")
+  for broken in (".".join([version, when, "8", session, label, signature]), ".".join([version, str(int(when) + 3600), user, session, label, signature]),
+                 ".".join([version, when, user, "4", label, signature]), ".".join([version, when, user, session, "abd", signature]),
+                 "", "x", "1.2.3.4.5", token + ".x", "2" + token[1:]):
     assert files_host.read_sign_in(broken, "abc") is None, broken
   monkeypatch.setenv("QABOARD_FILES_SECRET", "other")
   assert files_host.read_sign_in(token, "abc") is None
+
+
+def test_files_host_cookies_end_with_the_app_session(files_host, monkeypatch):
+  """Signing out of QA-Board (the session revoked), or a session that ended, ends the files hosts' cookies"""
+  import datetime
+  import backend
+  from types import SimpleNamespace
+  from backend.sign_in import sessions
+  monkeypatch.setattr(sessions, "setting", lambda key: {"sessions.idle_days": 30, "sessions.max_days": 90}[key])
+  now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+  row = SimpleNamespace(id=3, user_id=7, revoked_at=None, last_seen_at=now, expires_at=now + datetime.timedelta(days=2))
+  monkeypatch.setattr(backend, "db_session", MagicMock(get=lambda model, session_id: row if session_id == 3 else None), raising=False)
+  assert files_host.app_session(7, 3) is row
+  assert files_host.app_session(8, 3) is None and files_host.app_session(7, 4) is None
+  # its cookie ends with it, not a week later
+  cookie = files_host.set_cookie(7, row, "abc")
+  expires = files_host.read_cookie(cookie.split(";")[0].split("=", 1)[1], "abc").expires
+  assert abs(expires - (time.time() + 2 * 86400)) < 5
+  row.revoked_at = now
+  assert files_host.app_session(7, 3) is None
+  row.revoked_at, row.expires_at = None, now - datetime.timedelta(seconds=1)
+  assert files_host.app_session(7, 3) is None
 
 
 def test_files_host_links(two_projects, files_host):
   assert files_host.files_url() == FILES_URL
   public = files_host.host_url(files_host.label_of("/algo/public/x"))
   assert files_host.link("/algo/public/a b/r?.html", None) == f"{public}/s/algo/public/a%20b/r%3F.html"
-  url = urlsplit(files_host.link("/algo/group/repo/é.html", 7, query="download"))
+  url = urlsplit(files_host.link("/algo/group/repo/é.html", 7, 3, query="download"))
   label = files_host.label_of("/algo/group/repo/é.html")
   assert f"{url.scheme}://{url.netloc}" == files_host.host_url(label) and url.path == "/_auth"
   query = parse_qs(url.query)
   assert query["next"] == ["/s/algo/group/repo/%C3%A9.html?download"]
-  assert files_host.read_sign_in(query["token"][0], label)[0] == 7
+  assert files_host.read_sign_in(query["token"][0], label)[:2] == (7, 3)
   assert files_host.cookie_name() == "__Host-qaboard-files"
   # what admins could mistype
   for value in ("files.example.net", "ftp://files.example.net", "https://", "", "https://example.net/files"):
@@ -742,6 +767,10 @@ def test_files_host_links(two_projects, files_host):
     assert files_host.files_url() is None, value
   os.environ["QABOARD_FILES_URL"] = "http://files.test"
   assert files_host.cookie_name() == "qaboard-files"
+  # an apex domain as the base: projects' hosts one level under it (one wildcard certificate covers them)
+  os.environ["QABOARD_FILES_URL"] = "https://qaboard-files.example/"
+  assert files_host.host_url("abc") == "https://abc.qaboard-files.example"
+  assert not files_host.same_site("https://abc.qaboard-files.example", "https://qaboard.example.com")
 
 
 def test_files_host_same_site(files_host):
@@ -752,12 +781,20 @@ def test_files_host_same_site(files_host):
 
 
 def test_who_reads_on_the_files_host(files_host, dummy_app, monkeypatch):
-  """Only the host's own cookie says who reads there: never the app's cookies nor Authorization; only nginx's checks answer"""
+  """
+  Only the host's own cookie says who reads there, while its app session is active: never the app's cookies nor
+  Authorization; only nginx's checks answer
+  """
+  import datetime
+  from types import SimpleNamespace
   from flask import g
   with dummy_app.test_request_context("/api/v1/user/me/", environ_base={"QABOARD_FILES_HOST": "abc"}, headers={"Authorization": "Bearer qab_pat_x"}):
     assert files_host.resolve_actor()[1] == 404
   monkeypatch.setattr(files_host, "ENDPOINTS", {None})
   user = MagicMock(is_active=True, status="active", id=7)
+  session = SimpleNamespace(id=3, expires_at=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30))
+  signed_in = {(7, 3)}
+  monkeypatch.setattr(files_host, "app_session", lambda user_id, session_id: session if (user_id, session_id) in signed_in else None)
   import backend
   monkeypatch.setattr(backend, "db_session", MagicMock(get=lambda model, user_id: user if user_id == 7 else None), raising=False)
   def actor(cookie, label="abc"):
@@ -765,17 +802,22 @@ def test_who_reads_on_the_files_host(files_host, dummy_app, monkeypatch):
     with dummy_app.test_request_context("/", environ_base={"QABOARD_FILES_HOST": label}, headers=headers):
       assert files_host.resolve_actor() is None
       return g.actor.user, g.files_cookie
-  assert actor(files_host.mint_cookie(7, "abc")) == (user, None)
-  # another host's, expired, someone else's
-  assert actor(files_host.mint_cookie(7, "abd")) == (None, None)
-  assert actor(files_host.mint_cookie(7, "abc", now=time.time() - files_host.COOKIE_LIFETIME - 1)) == (None, None)
-  assert actor(files_host.mint_cookie(8, "abc")) == (None, None)
+  assert actor(files_host.mint_cookie(7, 3, "abc")) == (user, None)
+  # another host's, expired, someone else's, another session's
+  assert actor(files_host.mint_cookie(7, 3, "abd")) == (None, None)
+  assert actor(files_host.mint_cookie(7, 3, "abc", now=time.time() - files_host.COOKIE_LIFETIME - 1)) == (None, None)
+  assert actor(files_host.mint_cookie(8, 3, "abc")) == (None, None)
+  assert actor(files_host.mint_cookie(7, 4, "abc")) == (None, None)
   assert actor("") == (None, None)
   # renewed past half its life, while it's used
-  old = actor(files_host.mint_cookie(7, "abc", now=time.time() - files_host.COOKIE_LIFETIME * 0.6))
+  old = actor(files_host.mint_cookie(7, 3, "abc", now=time.time() - files_host.COOKIE_LIFETIME * 0.6))
   assert old[0] == user and old[1].startswith("__Host-qaboard-files=")
+  # signed out of QA-Board: its session is revoked, the cookie reads nothing (nginx sends them to the app)
+  signed_in.clear()
+  assert actor(files_host.mint_cookie(7, 3, "abc")) == (None, None)
+  signed_in.add((7, 3))
   user.status, user.is_active = "disabled", False
-  assert actor(files_host.mint_cookie(7, "abc")) == (None, None)
+  assert actor(files_host.mint_cookie(7, 3, "abc")) == (None, None)
 
 
 def test_the_files_hosts_check(two_projects, files_host, dummy_app, monkeypatch):
@@ -795,13 +837,16 @@ def test_the_files_hosts_check(two_projects, files_host, dummy_app, monkeypatch)
       g.actor, g.files_cookie = SimpleNamespace(user=user), renew
       response = api_files.authorize_files()
       return response[1], (response[2] if len(response) > 2 else {})
-  assert check("/s/algo/public/r.html", public) == (204, {})
-  assert check("/s/algo/group/other/r.html", other) == (204, {})
+  public_cache = {"Cache-Control": "no-cache"}
+  private_cache = {"Cache-Control": "private, no-cache"}
+  assert check("/s/algo/public/r.html", public) == (204, public_cache)
+  assert check("/s/algo/group/other/r.html", other) == (204, public_cache)
   assert check("/s/algo/group/repo/r.html", repo)[0] == 401
   login(monkeypatch, api_files, "bob")
   bob = SimpleNamespace(id=7)
-  assert check("/s/algo/group/repo/r.html", repo, bob) == (204, {})
-  assert check("/s/algo/group/repo/r.html", repo, bob, renew="c=1") == (204, {"Set-Cookie": "c=1"})
+  # what's read with the cookie: only the browser keeps it
+  assert check("/s/algo/group/repo/r.html", repo, bob) == (204, private_cache)
+  assert check("/s/algo/group/repo/r.html", repo, bob, renew="c=1") == (204, {**private_cache, "Set-Cookie": "c=1"})
   # a page of group/other, opened by bob, reads nothing of group/repo on its host: back to the app, which sends it to group/repo's
   for path in ("/s/algo/group/repo/r.html", "/s/algo/public/r.html"):
     assert check(path, other, bob)[0] == 401
@@ -821,8 +866,11 @@ def test_opening_files_on_their_host(two_projects, files_host, dummy_app, monkey
   api_files = two_projects
   monkeypatch.setattr(api_files, "is_readable", lambda path: True)
   monkeypatch.setattr(api_files, "hides_projects", lambda: False)
-  def open_file(url=None, **environ):
+  def open_file(url=None, session_row=None, **environ):
+    from flask import g
     with dummy_app.test_request_context(url or "/api/v1/files/open", environ_base=environ):
+      if session_row is not None:
+        g.session_row = SimpleNamespace(id=session_row)
       response = api_files.open_file()
       return response[1], (response[2] if len(response) > 2 else {}).get("Location")
   public = files_host.host_url(files_host.label_of("/algo/public/x"))
@@ -837,13 +885,15 @@ def test_opening_files_on_their_host(two_projects, files_host, dummy_app, monkey
   assert open_file(QABOARD_ORIGINAL_PATH="/s/algo/group/repo/run/r.html")[0] == 403
   login(monkeypatch, api_files, "bob")
   monkeypatch.setattr(api_files, "current_actor", lambda: SimpleNamespace(user=SimpleNamespace(id=7), token=None))
+  # signed in without a browser session (the files hosts' cookies need one to end with): sign in again
+  assert open_file(QABOARD_ORIGINAL_PATH="/s/algo/group/repo/run/plots/r.html")[0] == 401
   # however it got here (a page of group/other that opened it), the file goes to its own project's host
   repo = files_host.label_of("/algo/group/repo/x")
   for path in ("/s/algo/group/repo/run/plots/r.html", "/s/algo/group/other/../repo/r.html"):
-    status, location = open_file(QABOARD_ORIGINAL_PATH=path)
+    status, location = open_file(QABOARD_ORIGINAL_PATH=path, session_row=3)
     url = urlsplit(location)
     assert status == 302 and f"{url.scheme}://{url.netloc}{url.path}" == f"{files_host.host_url(repo)}/_auth", path
-    assert files_host.read_sign_in(parse_qs(url.query)["token"][0], repo)[0] == 7
+    assert files_host.read_sign_in(parse_qs(url.query)["token"][0], repo)[:2] == (7, 3)
   # projects.hide_from_outsiders: files that don't exist are answered like hidden ones, before any link
   monkeypatch.setattr(api_files, "hides_projects", lambda: True)
   monkeypatch.setattr(api_files.bucket_files, "find", lambda path: None)
@@ -855,7 +905,12 @@ def test_opening_files_on_their_host(two_projects, files_host, dummy_app, monkey
 
 def test_signing_in_on_a_files_host(api_files, files_host, dummy_app, monkeypatch):
   """/_auth: the token from the app's host sets the host's cookie, then the file, without the token in the address"""
+  import datetime
+  from types import SimpleNamespace
   user = MagicMock(is_active=True, status="active", id=7)
+  session = SimpleNamespace(id=3, expires_at=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(days=30))
+  signed_in = {(7, 3)}
+  monkeypatch.setattr(files_host, "app_session", lambda user_id, session_id: session if (user_id, session_id) in signed_in else None)
   monkeypatch.setattr(api_files, "db_session", MagicMock(get=lambda model, user_id: user if user_id == 7 else None))
   monkeypatch.setenv("QABOARD_URL", "https://qaboard.example.com")
   def sign_in(token, next_="/s/algo/a%20b.html?x=1", label="abc"):
@@ -863,19 +918,41 @@ def test_signing_in_on_a_files_host(api_files, files_host, dummy_app, monkeypatc
     with dummy_app.test_request_context(url, environ_base={"QABOARD_FILES_HOST": label} if label else {}):
       response = api_files.files_host_sign_in()
       return response[1], (response[2] if len(response) > 2 else {})
-  status, headers = sign_in(files_host.mint_sign_in(7, "abc"))
+  status, headers = sign_in(files_host.mint_sign_in(7, 3, "abc"))
   assert (status, headers["Location"], headers["Cache-Control"]) == (302, "/s/algo/a%20b.html?x=1", "no-store")
   cookie = headers["Set-Cookie"]
   assert cookie.startswith("__Host-qaboard-files=") and all(a in cookie for a in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/"))
-  assert files_host.read_cookie(cookie.split(";")[0].split("=", 1)[1], "abc")[0] == 7
+  assert files_host.read_cookie(cookie.split(";")[0].split("=", 1)[1], "abc")[:2] == (7, 3)
   # only there, for that host, to a file
-  assert sign_in(files_host.mint_sign_in(7, "abc"), label="")[0] == 404
-  assert sign_in(files_host.mint_sign_in(7, "abd"))[0] == 403
-  assert sign_in(files_host.mint_cookie(7, "abc"))[0] == 403
+  assert sign_in(files_host.mint_sign_in(7, 3, "abc"), label="")[0] == 404
+  assert sign_in(files_host.mint_sign_in(7, 3, "abd"))[0] == 403
+  assert sign_in(files_host.mint_cookie(7, 3, "abc"))[0] == 403
   for target in ("https://evil.example/s/x", "//evil.example/s/x", "/api/v1/user/me", "/s/\\evil", ""):
-    assert sign_in(files_host.mint_sign_in(7, "abc"), next_=target)[0] == 400, target
+    assert sign_in(files_host.mint_sign_in(7, 3, "abc"), next_=target)[0] == 400, target
   # an expired link (from the history): the file on the app's host, which makes a new one
-  status, headers = sign_in(files_host.mint_sign_in(7, "abc", now=time.time() - 120))
+  status, headers = sign_in(files_host.mint_sign_in(7, 3, "abc", now=time.time() - 120))
   assert (status, headers["Location"]) == (302, "https://qaboard.example.com/s/algo/a%20b.html?x=1") and "Set-Cookie" not in headers
+  # signed out of QA-Board since: no cookie
+  signed_in.clear()
+  assert sign_in(files_host.mint_sign_in(7, 3, "abc"))[0] == 403
+  signed_in.add((7, 3))
   user.is_active = False
-  assert sign_in(files_host.mint_sign_in(7, "abc"))[0] == 403
+  assert sign_in(files_host.mint_sign_in(7, 3, "abc"))[0] == 403
+
+
+def test_who_caches_files(api_files, dummy_app, monkeypatch):
+  """On the app's host too: what's read with credentials is the browser's only (private, no-cache), the rest no-cache"""
+  from types import SimpleNamespace
+  monkeypatch.setattr(api_files, "is_readable", lambda path: True)
+  def check(path):
+    with dummy_app.test_request_context("/api/v1/files/authorize", environ_base={"QABOARD_ORIGINAL_PATH": path}):
+      response = api_files.authorize_files()
+      return response[1], (response[2] if len(response) > 2 else {}).get("Cache-Control")
+  assert check("/s/algo/public/r.html") == (204, "no-cache")
+  login(monkeypatch, api_files, "bob")
+  monkeypatch.setattr(api_files, "current_actor", lambda: SimpleNamespace(user=SimpleNamespace(id=7), token=None))
+  assert check("/s/algo/group/repo/r.html") == (204, "private, no-cache")
+  assert check("/s/algo/public/r.html") == (204, "private, no-cache")
+  monkeypatch.setattr(api_files, "current_actor", lambda: SimpleNamespace(user=None, token=SimpleNamespace(id=1)))
+  monkeypatch.setattr(api_files.tokens_lib, "is_images_token", lambda token: False)
+  assert check("/s/algo/group/repo/r.html") == (204, "private, no-cache")

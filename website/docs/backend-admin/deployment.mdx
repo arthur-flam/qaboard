@@ -300,17 +300,43 @@ the variables ([Ingress and TLS](/docs/backend-admin/kubernetes#ingress-and-tls)
   `QABOARD_LOGIN_RESTRICTED_YAML`.
 - On the server's address, files opened in a tab (`Sec-Fetch-Dest: document`; for older browsers and crawlers, HTML,
   SVG, XML and PDFs) get a 302 to their project's host, after the same access checks. Signed-in people go through its
-  `/_auth`, with a token valid a minute for them and that host: it sets the host's cookie (`__Host-`, `HttpOnly`,
-  `SameSite=Lax`, a week, renewed when past half of it) and redirects to the file, so that the token doesn't stay in
-  the address bar. Public files need no cookie. Frames, what pages fetch, images, `?download` and requests with a token
+  `/_auth`, with a token valid a minute for them, their QA-Board session and that host: it sets the host's cookie
+  (`__Host-`, `HttpOnly`, `SameSite=Lax`, a week, renewed when past half of it, never past the session) and redirects
+  to the file, so that the token doesn't stay in the address bar. Each request checks that the session is still active:
+  signing out of QA-Board ends the cookies. Public files need no cookie. Frames, what pages fetch, images, `?download` and requests with a token
   are served as before.
 - On a files host, nginx serves `/s/...` and `/_auth` only, adds `X-Robots-Tag: noindex`, `Referrer-Policy:
   no-referrer` and `Cross-Origin-Resource-Policy: same-origin`, and the backend reads the host's cookie, never
   QA-Board's cookies nor `Authorization`. Files without the cookie, files of another project, and folders redirect to
   their URL on the server's address, which sends them to the right host.
+- Files read with someone's credentials get `Cache-Control: private, no-cache`, public files `no-cache`.
 - Changing the secret changes every label and ends every cookie: links on the server's address keep working.
 
 </details>
+
+<details>
+<summary>With Cloudflare</summary>
+
+Give the files their own apex domain, e.g. `QABOARD_FILES_URL=https://qaboard-files.example`: each project's host is
+then one level under it, `<label>.qaboard-files.example`.
+1. Add the domain to Cloudflare, with a **proxied** `*` record (and the apex's, if you like) pointing where your
+   server's name points. Cloudflare's free Universal SSL covers the apex and one level under it: every project's host.
+2. At the origin, a certificate Cloudflare trusts for `*.qaboard-files.example` (e.g. a Cloudflare Origin CA
+   certificate, SSL mode *Full (strict)*).
+3. Set `QABOARD_URL` and `QABOARD_FILES_URL` and deploy, as above.
+
+A base under another domain, e.g. `files.example.org`, puts projects' hosts two levels deep
+(`<label>.files.example.org`): Universal SSL doesn't cover them. Use Advanced Certificate Manager, or a DNS-only
+(not proxied) record with your own wildcard certificate (Let's Encrypt DNS-01, e.g. cert-manager's Cloudflare solver).
+
+Cloudflare doesn't cache these answers (`private`, `no-cache`): don't add a "Cache Everything" rule for the files
+hosts, it would keep people's private files.
+
+</details>
+
+With `QABOARD_FILES_URL` unset, the default, nothing changes. On an intranet, the files hosts need an internal
+wildcard DNS record and a wildcard certificate from your internal CA. For scripts and API clients, nothing changes
+([details](/docs/backend-admin/security#files-host-api)).
 
 ## Limits per client {/* #limits-per-client */}
 On a server open to people outside a trusted team, one client in a loop downloads runs' files and images as fast and

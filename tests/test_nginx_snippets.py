@@ -406,6 +406,9 @@ class TestFilesHostScript(unittest.TestCase):
     self.assertIn('"~^(?<qaboard_files_host_label>[a-z2-7]{16})\\.files\\.example\\.net$" $qaboard_files_host_label;', rendered)
     self.assertIn('map $host $qaboard_files_url { default "https://Files.Example.NET"; }', rendered)
     self.assertIn('map $host $qaboard_app_url { default "https://qaboard.example.com"; }', rendered)
+    # an apex domain as the base
+    apex = self.render(QABOARD_FILES_URL="https://qaboard-files.example", QABOARD_URL="https://qaboard.example.com")
+    self.assertIn('"~^(?<qaboard_files_host_label>[a-z2-7]{16})\\.qaboard-files\\.example$" $qaboard_files_host_label;', apex)
     # what would make nginx serve another host, or redirect nowhere: the proxy doesn't start
     for env in ({"QABOARD_FILES_URL": "https://files.example.net/files", "QABOARD_URL": "https://qaboard.example.com"},
                 {"QABOARD_FILES_URL": "files.example.net", "QABOARD_URL": "https://qaboard.example.com"},
