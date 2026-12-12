@@ -97,7 +97,7 @@ These only come from the backend's environment: change them where you deploy it.
 |---|---|---|
 | `QABOARD_TUNING_RUNNER` | unset, `kubernetes` or `lsf` | With `local` or `celery`, batches started from the web app run the projects' code in the server's container: anyone who can send a project's artifacts or start its batches runs code with what the server reads ([runners](/docs/backend-admin/runners#security)). |
 | `QABOARD_SANDBOX_HTML` | on (unset) | Off, a run's HTML or SVG report runs its scripts as whoever opens it, admins included ([HTML reports](/docs/viewers#html-reports)). |
-| A host for users' files | a host of its own, on another domain (not available yet) | Users' files are served from your server's address: whoever can send results uploads an HTML page, e.g. a fake sign-in form, and links to it with your domain ([users' files](#users-files)). Not needed when every new account waits for an admin. |
+| `QABOARD_FILES_URL` | a host of its own for users' files, on another domain | Users' files are served from your server's address: whoever can send results uploads an HTML page, e.g. a fake sign-in form, and links to it with your domain ([users' files](#users-files)). Not needed when every new account waits for an admin. |
 | `QABOARD_URL` | `https://...` | Over plain HTTP, passwords, sessions and tokens cross the network readable, and session cookies aren't marked Secure. |
 | `QABOARD_FILES_*` | requests per second, downloads at once and bytes per second of each download, e.g. `20`, `8` and `2m` | Off, one client downloads runs' files and images as fast and as often as the server sends them: a loop runs up the bandwidth bill and slows the server down for everyone. The proxy reads them: set them for the proxy and the backend, and `QABOARD_TRUSTED_PROXY_HOPS` behind a load balancer ([limits per client](/docs/backend-admin/deployment#limits-per-client)). |
 | `QABOARD_METRICS` | off, or with `QABOARD_METRICS_TOKEN` | `/metrics`, on the backend's own port, tells request rates, projects' names and jobs to whoever reaches it ([who can read them](/docs/backend-admin/monitoring#who-can-read-them)). |
@@ -122,6 +122,7 @@ What QA-Board does today:
   link is QA-Board's own issue tracker.
 
 What we recommend on servers open beyond a trusted team:
+- Give users' files [a host of their own](#files-host), on another domain.
 - Set the **Support link**, and take reported files down by deleting their run.
 - Keep `QABOARD_SANDBOX_HTML` and `QABOARD_FRAME_HTML` on.
 - Let new accounts wait for an admin (`auth.access_policy` `approval`), or limit sign-ups
@@ -129,10 +130,28 @@ What we recommend on servers open beyond a trusted team:
 - Watch your domain in [Google Search Console](https://search.google.com/search-console) to hear about phishing
   reports early.
 
-**Next: a host of its own for users' files.** Like GitHub serves users' content from other domains than github.com,
-QA-Board will serve the storage from a host you choose, on another registrable domain, so that what users upload never
-has your server's domain. It isn't available yet: the plan is in
-[*docs/design/user-content-host.md*](https://github.com/Samsung/qaboard/blob/master/docs/design/user-content-host.md).
+### A host of their own for users' files {/* #files-host */}
+Like GitHub serves what users upload from other domains than github.com, QA-Board serves users' files from a host you
+choose, e.g. `https://qaboard-files.example.net` for a server at `https://qaboard.example.com`: what users upload
+never opens on your server's address, and a blocklist that flags one of their files flags that other domain only.
+[Set it up](/docs/backend-admin/deployment#files-host) with a DNS name, a TLS certificate and `QABOARD_FILES_URL`.
+
+Pick **another registrable domain**, not a subdomain of your server's: `files.qaboard.example.com` shares the
+reputation of `example.com` on blocklists, and its pages could set cookies for your server. **Admin → Security** warns
+about it. On an intranet, a name in another internal zone is enough.
+
+What changes for people:
+- **Files opened in a tab or framed open on the files host**: reports, PDFs, images, logs. Their scripts run in a
+  sandbox with an origin of their own, like in the web app's viewers. Links to the server's own URLs (`/s/...`)
+  keep working: they redirect there.
+- **Links copied from the files host keep working** for whoever can read the file. Private files' links carry a token
+  in their path, for the run's folder and an hour; past it, or for someone else, the link goes through QA-Board,
+  which asks them to sign in if needed, checks they can read the file, and sends them back with a fresh link.
+- **Who loses access can't read with an old link**: each request checks that the person the link was made for can
+  still read the file. Within the hour, someone else who has the link reads that run's files as them: share
+  QA-Board's link (`/s/...`) rather than the files host's.
+- **Nothing changes** for the web app's viewers, `qa`, scripts with a token and `?download` links: they read from
+  your server's address as before. The files host serves nothing else: no web app, no API, no cookies.
 
 ## Internet-facing servers {/* #internet-facing-servers */}
 Beyond the settings, what to do around the server:

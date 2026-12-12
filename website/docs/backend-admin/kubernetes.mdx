@@ -154,6 +154,16 @@ config:
   QABOARD_FILES_THROTTLE_AFTER: 20m
 ```
 
+To serve users' files from a host of their own, on another domain ([why](/docs/backend-admin/security#files-host)),
+add its name and certificate: the ingress routes it to the same proxy, and the chart sets `QABOARD_FILES_URL`.
+
+```yaml title="my-values.yaml"
+ingress:
+  filesHost: qaboard-files.example.net
+  filesTls:
+    - secretName: qaboard-files-tls
+```
+
 ### Authentication
 Set the [sign-in settings](./managing-users.mdx#environment-variables) in `config`, and their secrets in the secret.
 Name your first admins in `config.QABOARD_ADMINS` ([user management](./managing-users.mdx)).

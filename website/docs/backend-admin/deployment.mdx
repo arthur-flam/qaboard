@@ -269,6 +269,43 @@ Going further on a single host doesn't buy much: the host is the single point of
 4. If you pull images from a private registry, `docker login` to it once, as the user who deploys.
 5. When you move an existing deployment to `deploy.py`, check that the compose project name matches the existing one: `docker compose ls`. It must be `COMPOSE_PROJECT_NAME` in the env file, or compose would start with new, empty volumes. `deploy.py` refuses to deploy into a project that doesn't exist, unless you pass `--init`.
 
+## A host for users' files {/* #files-host */}
+On a server open beyond a trusted team, serve users' files from a host of their own, on another domain
+([why](/docs/backend-admin/security#files-host)). The proxy serves both names: there is no other service to run.
+
+1. **A DNS name** on another registrable domain than the server's, e.g. `qaboard-files.example.net`, that points
+   where the server's own name points.
+2. **A TLS certificate** for it, where your server's is: at your load balancer, or in your site's nginx
+   ([HTTPS](/docs/start-server#using-ssl--hosting-behind-a-reverse-proxy)), with one certificate for both names
+   (subject alternative names), or one per name with `ssl_certificate /ssl/$ssl_server_name.pem;`.
+3. **The variables**, in your env file (or `.env`, which `deploy.py` passes on): the proxy needs both, the backend
+   `QABOARD_FILES_URL`:
+   ```bash
+   QABOARD_URL=https://qaboard.example.com
+   QABOARD_FILES_URL=https://qaboard-files.example.net
+   ```
+4. `deploy.py <env file> up`. The proxy refuses to start with a URL that has a path, or without `QABOARD_URL`.
+   **Admin → Security** then shows *A host for users' files* as recommended.
+
+On Kubernetes, the chart's `ingress.filesHost` (and `ingress.filesTls`) adds the name to the ingress and sets the
+variables ([Ingress and TLS](/docs/backend-admin/kubernetes#ingress-and-tls)).
+
+<details>
+<summary>How it works</summary>
+
+- On the server's address, files opened in a tab or framed (`Sec-Fetch-Dest`; for older browsers and crawlers, HTML,
+  SVG, XML and PDFs) get a 302 to the files host, after the same access checks. Private files get a token in the path,
+  `/t/<token>/s/<path>`: signed, for one person and the run's folder (else the file's folder), for an hour. Public
+  files need none. What pages fetch, images, `?download` and requests with a token are served as before.
+- On the files host, nginx serves `/t/<token>/s/...` and `/s/...` only, adds `X-Robots-Tag: noindex` and
+  `Referrer-Policy: no-referrer`, and the backend reads who the token is, never cookies nor `Authorization`. A file
+  the token doesn't open (none, expired, another folder) redirects to its URL on the server's address. Folders do too:
+  the file browser is the web app's.
+- The tokens are signed with `QABOARD_FILES_SECRET`, else a key derived from the server's `SECRET_KEY`: changing it
+  ends every link of the files host at once (they then go through QA-Board again).
+
+</details>
+
 ## Limits per client {/* #limits-per-client */}
 On a server open to people outside a trusted team, one client in a loop downloads runs' files and images as fast and
 as often as the server sends them: it runs up the bandwidth bill, and the server slows down for everyone. The proxy

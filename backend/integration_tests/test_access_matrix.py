@@ -163,6 +163,8 @@ ECHOES_THE_NAME = {
   'metrics': "the backend's own port, inside the deployment: nginx doesn't route it, the admin checklist says so (monitoring.py)",
 }
 SAFE = {'GET', 'HEAD'}
+# redirects to another host, that the test client can't follow: who can read gets a 302 there, the others a refusal
+LEAVES_THE_APP = {'open_file': 'links to the host of users\' files (QABOARD_FILES_URL)'}
 
 
 def kind_of(rule, endpoint: str) -> str:
@@ -374,7 +376,9 @@ def walk(app):
 
 
 @pytest.mark.parametrize('strict', [False, True], ids=['defaults', 'shared-server'])
-def test_every_route_refuses_who_has_no_role(world, app, make_client, setting, strict):
+def test_every_route_refuses_who_has_no_role(world, app, make_client, setting, strict, monkeypatch):
+  # users' files on a host of their own (api/files.py open_file): links there are made for who can read
+  monkeypatch.setenv('QABOARD_FILES_URL', 'https://qaboard-files.example.net')
   if strict:
     setting('QABOARD_HIDE_FROM_OUTSIDERS', '1')
     setting('QABOARD_USERS_DIRECTORY', 'shared')
@@ -405,7 +409,7 @@ def test_every_route_refuses_who_has_no_role(world, app, make_client, setting, s
     kind = kind_of(rule, endpoint)
     if method in SAFE and kind in ('project', 'owned') and endpoint not in UNCHECKED_CONTROL and not (rule.endpoint == 'list_files' and rule.rule == '/s/'):
       url, query, body = request_for(rule, kind, values, PROJECT, folder, SHA)
-      response = callers["alice"].open(url, method=method, query_string=query, follow_redirects=True)
+      response = callers["alice"].open(url, method=method, query_string=query, follow_redirects=endpoint not in LEAVES_THE_APP)
       if response.status_code >= 400:
         problems.append(f"control: alice, who owns the project, gets {response.status_code} on {method} {rule.rule} ({endpoint}): {response.get_data(as_text=True)[:120]}")
   for rule, method, endpoint in walk(app):
@@ -426,7 +430,7 @@ def test_every_route_refuses_who_has_no_role(world, app, make_client, setting, s
       if who == "alice's read-only token" and (not writes or kind not in ('project', 'owned') or reads_only):
         continue
       url, query, body = request_for(rule, kind, values, PROJECT, folder, SHA)
-      response = client.open(url, method=method, query_string=query, json=body if writes else None, headers=headers.get(who, {}), follow_redirects=True)
+      response = client.open(url, method=method, query_string=query, json=body if writes else None, headers=headers.get(who, {}), follow_redirects=endpoint not in LEAVES_THE_APP)
       calls += 1
       verdict = Verdict(response)
       label = f"{method} {rule.rule} ({endpoint}) as {who}"
@@ -464,7 +468,7 @@ def test_every_route_refuses_who_has_no_role(world, app, make_client, setting, s
       # servers shared by several organizations: what outsiders are told is what they're told about what doesn't exist
       if strict and who in ("anonymous", "dave (no role)") and endpoint not in HIDDEN_DIFFERS:
         url_, query_, body_ = request_for(rule, kind, absent, MISSING, folder.replace(PROJECT, MISSING), MISSING_SHA)
-        twin = Verdict(client.open(url_, method=method, query_string=query_, json=body_ if writes else None, follow_redirects=True))
+        twin = Verdict(client.open(url_, method=method, query_string=query_, json=body_ if writes else None, follow_redirects=endpoint not in LEAVES_THE_APP))
         if same(verdict, replacements) != same(twin, replacements):
           problems.append(f"{label}: hidden and absent differ:\n      {same(verdict, replacements)[:200]}\n      {same(twin, replacements)[:200]}")
   # nothing was changed

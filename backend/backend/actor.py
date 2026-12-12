@@ -48,8 +48,8 @@ PUBLIC_ENDPOINTS = {
   'oauth_authorize', 'oauth_token', 'oauth_revoke',
   # a new server's first admin (backend/first_admin.py)
   'setup_status', 'setup_first_admin',
-  # nginx asks it whether users may read files, it answers 401 itself
-  'authorize_files',
+  # nginx asks it whether users may read files, it answers 401 itself; and where to open them (QABOARD_FILES_URL)
+  'authorize_files', 'open_file',
   # the image server, with its own secret (backend/image_server.py)
   'image_server_object',
 }
@@ -351,6 +351,10 @@ def is_public_endpoint() -> bool:
 
 
 def resolve_actor():
+  # Users' files on their own host (QABOARD_FILES_URL): there only the token in the URL says who reads (backend/files_host.py)
+  if request.environ.get('QABOARD_FILES_HOST') == '1':
+    from . import files_host
+    return files_host.resolve_actor()
   g.actor = Actor()
   # only the API: /s/ and /webhook/ check access themselves
   is_api = request.path.startswith('/api/')

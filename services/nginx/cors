@@ -7,6 +7,9 @@
     # ?download saves them; users' HTML has a file page at the same URL (QABOARD_FRAME_HTML)
     add_header "Content-Disposition" $qaboard_files_disposition always;
     add_header "Vary" $qaboard_files_vary always;
+    # on the files host (QABOARD_FILES_URL, conf.d/qaboard-files-host.conf)
+    add_header "X-Robots-Tag" $qaboard_files_host_robots always;
+    add_header "Referrer-Policy" $qaboard_files_host_referrer always;
   }
   # Preflighted requests
   if ($request_method = OPTIONS ) {

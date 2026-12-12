@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from flask import Response, request, jsonify
+from flask import Response, request, jsonify, g
 
 from backend import app
 from ..models import Project, Output
@@ -31,7 +31,7 @@ from ..files import normalize, path_from_url, path_from_nginx, is_image_server_u
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
 from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects
 from ..settings import setting
-from .. import bucket_files, buckets, data_folders, image_server, locations, uploads
+from .. import bucket_files, buckets, data_folders, files_host, image_server, locations, uploads
 from ..storage import shared_folders
 from .. import tokens as tokens_lib
 from ..files import MAX_ENTRIES
@@ -218,6 +218,8 @@ def authorize_files():
   answer for those of projects the user can't see.
   """
   original_path = nginx_path()
+  if files_host.on_files_host(request):
+    return authorize_on_files_host(original_path)
   original_uri = request.environ.get('QABOARD_ORIGINAL_URI') if original_path is None else None
   actor = current_actor()
   images_token = actor.token if actor is not None and tokens_lib.is_images_token(actor.token) else None
@@ -251,9 +253,83 @@ def authorize_files():
   denied = check_read_access(path, missing=missing_file(path))
   if denied:
     return denied
-  if hides_projects() and not os.path.lexists(path) and bucket_files.find(path) is None:
+  if hides_projects() and not exists(path):
     return missing_file(path)
   return '', 204
+
+
+def exists(path: str) -> bool:
+  """Whether the server has the file, or its project's bucket"""
+  return os.path.lexists(path) or bucket_files.find(path) is not None
+
+
+def authorize_on_files_host(original_path):
+  """
+  authorize_files on the host of users' files (QABOARD_FILES_URL, backend/files_host.py), where who reads is the user
+  of the token in the URL (files_host.resolve_actor). 204 if they can read the file. Else:
+  - with a valid token: answered like a file that doesn't exist (X-QABoard-Hidden), never sent back to the app, which
+    would send them here again
+  - without, or with an expired one: 401, and nginx sends the browser to the file's URL on the app's host, which
+    checks the session and comes back with a new token (snippets/qaboard-files-host.conf). Files that don't exist too
+    when projects.hide_from_outsiders: else that answer would say which ones do.
+  """
+  path = path_from_nginx(original_path) if original_path is not None else None
+  if path is None:
+    return jsonify({"error": "This URL isn't a file QA-Board serves.", "reason": "forbidden"}), 403
+  hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
+  denied = check_read_access(path, missing=hidden)
+  if g.get('files_token') == 'valid':
+    return hidden if denied else ('', 204)
+  if denied or (hides_projects() and not exists(path)):
+    return jsonify({"error": "Open this file from QA-Board to get a link that works for you.", "reason": "login"}), 401
+  return '', 204
+
+
+def output_of_folder(path: str):
+  """The run whose output folder is `path` or contains it (the most specific folder, else the latest run), or None"""
+  # Results store the folder their client used, maybe through a symlink
+  folders = {*folder_and_parents(path), *folder_and_parents(os.path.realpath(path))}
+  # runs in a storage location store its URL (backend/locations.py)
+  folders |= {locations.location_of(folder) for folder in folders}
+  outputs = Output.query.filter(Output.output_dir_override.in_(folders)).all()
+  if not outputs:
+    return None
+  return max(outputs, key=lambda o: (len(str(locations.local_path(o.output_dir_override))), o.id))
+
+
+@app.route('/api/v1/files/open')
+def open_file():
+  """
+  Where a file under /s/ opens, on servers with a host for users' files (QABOARD_FILES_URL): a 302 to its URL there,
+  with a token for the user to read its run's folder (else its own folder) for a while (backend/files_host.py), or
+  without for anyone. nginx asks when browsers open a file in a tab or a frame (snippets/qaboard-files-host.conf),
+  with the path it serves in QABOARD_ORIGINAL_PATH; others ask with ?path=/algo/some/file. Refusals like the files':
+  401 to sign in, 403, and 404 for the files of projects the user can't see with projects.hide_from_outsiders.
+  """
+  if files_host.files_url() is None:
+    return jsonify({"error": "This server has no host of its own for users' files (QABOARD_FILES_URL).", "reason": "not-found"}), 404
+  original_path = nginx_path()
+  if original_path is not None:
+    path = path_from_nginx(original_path)
+    query = urlsplit(request.environ.get('QABOARD_ORIGINAL_URI') or '').query
+  else:
+    path = normalize(request.args['path']) if request.args.get('path') else None
+    query = ''
+  if path is None:
+    return jsonify({"error": "Which file? ?path= is missing", "reason": "invalid"}), 400
+  missing = missing_file(path)
+  denied = check_read_access(path, missing=missing)
+  if denied:
+    return denied
+  if hides_projects() and not exists(path):
+    return missing
+  actor = current_actor()
+  user = actor.user if actor is not None else None
+  output = output_of_folder(path) if user is not None else None
+  folder = normalize(str(locations.local_path(output.output_dir_override))) if output is not None else os.path.dirname(path)
+  location = files_host.link(path, user.id if user is not None else None, folder, query)
+  # the token is the user's for a while: no cache keeps it, no page it opens learns it
+  return '', 302, {'Location': location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
 
 
 OBJECT_REDIRECT = '/__qaboard/object'
@@ -444,15 +520,9 @@ def run_of_folder():
   denied = check_read_access(path, missing=jsonify({"run": None}))
   if denied:
     return denied
-  # Results store the folder their client used, maybe through a symlink
-  folders = {*folder_and_parents(path), *folder_and_parents(os.path.realpath(path))}
-  # runs in a storage location store its URL (backend/locations.py)
-  folders |= {locations.location_of(folder) for folder in folders}
-  outputs = Output.query.filter(Output.output_dir_override.in_(folders)).all()
-  if not outputs:
+  output = output_of_folder(path)
+  if output is None:
     return jsonify({"run": None})
-  # The most specific folder, else the latest run in it
-  output = max(outputs, key=lambda o: (len(str(locations.local_path(o.output_dir_override))), o.id))
   if not is_authorized_user(None, output.batch.ci_commit.project_id):
     return jsonify({"run": None})
   return jsonify({"run": describe_run(output)})

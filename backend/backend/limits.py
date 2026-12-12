@@ -99,7 +99,7 @@ def seconds_to_tomorrow(now=None) -> int:
 
 # What nginx asks before it serves a file, an image or takes an upload, and what clients poll to know the server:
 # a page of images is hundreds of them
-UNCOUNTED_PATHS = ('/api/v1/files/authorize', '/api/v1/files/object', '/api/v1/admin/authorize', '/api/v1/admin/pgadmin/authorize',
+UNCOUNTED_PATHS = ('/api/v1/files/authorize', '/api/v1/files/object', '/api/v1/files/open', '/api/v1/admin/authorize', '/api/v1/admin/pgadmin/authorize',
                    '/api/v1/uploads/authorize', '/api/v1/health', '/api/v1/config')
 
 

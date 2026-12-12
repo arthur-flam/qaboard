@@ -1,8 +1,13 @@
 # A host for users' files
-Status: phase 1 done (December 2026: the file page, `QABOARD_FRAME_HTML`); phase 2 (a host of their own) planned.
+Status: phase 1 done (December 2026: the file page, `QABOARD_FRAME_HTML`); phase 2 done (December 2026:
+`QABOARD_FILES_URL`, off by default), simpler than planned: see [§5.7](#57-as-built-december-2026).
 Code of phase 1: `services/nginx/conf.d/qaboard-files.conf`, `snippets/qaboard-files.conf`, `backend/backend/api/files.py`
-(`frames_file`), `webapp/src/files/UserFile.jsx`, `backend/backend/security_review.py` (`files_host`). Docs:
-`website/docs/backend-admin/security.mdx` ("Users' files"), `website/docs/user-guide/files.mdx`.
+(`frames_file`), `webapp/src/files/UserFile.jsx`, `backend/backend/security_review.py` (`files_host`). Phase 2:
+`backend/backend/files_host.py` (tokens), `api/files.py` (`open_file`, `authorize_on_files_host`),
+`services/nginx/files-host.sh`, `conf.d/qaboard-files-host.conf`, `snippets/qaboard-files-host.conf`, the chart's
+`ingress.filesHost`; tests in `tests/test_nginx_files.py` (real nginx) and `backend/tests/test_files.py`. Docs:
+`website/docs/backend-admin/security.mdx` ("Users' files"), `deployment.mdx` ("A host for users' files"),
+`website/docs/user-guide/files.mdx`. Left: `docs/warts.md` (Security).
 
 ## 1. The problem
 People send runs' outputs, reports and artifacts to QA-Board, and QA-Board serves them back from its own host, under
@@ -96,7 +101,7 @@ text). "Report" is `web.support_url` when admins set it (a mailto gets a subject
 - The security review (Admin → Security) lists "A host for users' files" (`QABOARD_FILES_URL`): not needed when sign-ups
   are closed and sending results needs a token, else a recommendation, "not available yet".
 
-## 5. Phase 2 (planned): `QABOARD_FILES_URL`
+## 5. Phase 2: `QABOARD_FILES_URL`
 A second host name that serves users' files, and nothing else. Off by default: unset, nothing changes.
 
 ### 5.1 The host
@@ -166,6 +171,25 @@ About **1.5 to 2 weeks** for one person (size L), tests and docs included:
 | Web app: the file page and `HtmlFrame` frame the files host; `config.files_url` | 2 |
 | Compose and Helm (second host, TLS), the quickstart and Helm e2e with two host names | 1-2 |
 | Docs (security, start-server, the user guide), release notes | 1 |
+
+### 5.7 As built (December 2026)
+What differs from the plan above, to keep it small:
+- **One server block, two names.** No `server` block of its own: the files host is answered by the app's server,
+  whose `/s/` locations (one per storage folder in sites' configurations) stay the only ones. `files-host.sh` (run by
+  `configure.sh`) writes which `$host` is the files host; `conf.d/qaboard-files-host.conf` maps what each host does,
+  and `snippets/qaboard-files-host.conf` (included by `qaboard-files-server.conf`, so every site gets it) refuses
+  everything but `/s/` and `/t/` there. TLS: one certificate for both names, or one per name.
+- **No access endpoint for the web app, no `HtmlFrame` change.** The app's host answers navigations with a 302 from
+  `GET /api/v1/files/open` (nginx asks it, `@qaboard_files_host_open`), for every type; the file page isn't used for
+  the files host: there, pages run their scripts sandboxed in an opaque origin (the frames' CSP), without the banner.
+  The web app's own frames of `/s/` (plotly) follow the 302. Run cards' HTML outputs keep `srcdoc`.
+- **Tokens**: `1.<expires>.<user id>.<folder hash>.<HMAC-SHA256>`, the secret `QABOARD_FILES_SECRET` or an HMAC of the
+  app's secret key with a label. The folder: the run's output folder, else the file's. An hour, not 15 minutes.
+  Not cached: nginx asks `files/authorize` for each file, as on the app's host.
+- **Expired or missing tokens** (agreed with the owner): the files host answers its check's 401 with a 302 to the same
+  file on the app's host (`error_page 401 $qaboard_files_sign_in`, a URL), which checks the session and comes back
+  with a new token, or asks to sign in. A valid token's refusals are answered like missing files: never a loop.
+  With `projects.hide_from_outsiders`, missing files without a token go to the app too.
 
 ## 6. Migration
 1. **Phase 1** (December 2026): the file page on the app host, on by default with the sandbox; the security review

@@ -26,7 +26,10 @@ case "$(printf %s "${QABOARD_FRAME_HTML:-true}" | tr '[:upper:]' '[:lower:]')" i
   0|false|no|off) frame_html=off ;;
   *) frame_html=$sandbox_html ;;
 esac
-echo "map \$host \$qaboard_frame_html { default $frame_html; }" > /etc/nginx.new/conf.d/qaboard-frame-html.conf
+# Users' files on a host of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf): its name, and the app's URL.
+# There, files are served as they are, never in the file page
+sh /etc/nginx.new/files-host.sh /etc/nginx.new
+echo "map \$qaboard_on_files_host \$qaboard_frame_html { default $frame_html; 1 off; }" > /etc/nginx.new/conf.d/qaboard-frame-html.conf
 # The limits per client on files (QABOARD_FILES_*), and who the client is (QABOARD_TRUSTED_PROXY_HOPS). Off unless set
 sh /etc/nginx.new/limits.sh /etc/nginx.new
 # The DNS servers nginx asks for the hosts it only learns with a request: projects' buckets (/__qaboard/object in
