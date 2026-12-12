@@ -79,7 +79,7 @@ spec:
             # users' HTML opened in a tab shows framed in QA-Board's file page (website/docs/backend-admin/security.mdx)
             - {name: QABOARD_FRAME_HTML, value: {{ .Values.config.QABOARD_FRAME_HTML | default "" | quote }}}
             {{- with include "qaboard.filesUrl" . }}
-            # users' files on a host of their own (ingress.filesHost, services/nginx/files-host.sh): files that need
+            # users' files on hosts of their own (ingress.filesHost, services/nginx/files-host.sh): files that need
             # signing in go to QA-Board's URL
             - {name: QABOARD_FILES_URL, value: {{ . | quote }}}
             - {name: QABOARD_URL, value: {{ include "qaboard.publicUrl" $ | quote }}}
@@ -206,14 +206,15 @@ spec:
     {{- end }}
     {{- if .Values.ingress.filesHost }}
     {{- range .Values.ingress.filesTls }}
-    - hosts: [{{ $.Values.ingress.filesHost | quote }}]
+    # a wildcard certificate: each project's files are at <label>.<filesHost>
+    - hosts: [{{ printf "*.%s" $.Values.ingress.filesHost | quote }}]
       secretName: {{ .secretName }}
     {{- end }}
     {{- end }}
   {{- end }}
   rules:
-    {{- range $host := compact (list .Values.ingress.host .Values.ingress.filesHost) }}
-    # the proxy tells them apart: users' files on the files host (services/nginx/snippets/qaboard-files-host.conf)
+    {{- range $host := compact (list .Values.ingress.host (ternary (printf "*.%s" .Values.ingress.filesHost) "" (not (empty .Values.ingress.filesHost)))) }}
+    # the proxy tells them apart: users' files on their projects' hosts (services/nginx/snippets/qaboard-files-host.conf)
     - host: {{ $host | quote }}
       http:
         paths:

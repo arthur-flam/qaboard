@@ -377,7 +377,7 @@ def directives(text: str) -> list:
 
 
 class TestFilesHostScript(unittest.TestCase):
-  """QABOARD_FILES_URL (services/nginx/files-host.sh, run by configure.sh): users' files on a host of their own"""
+  """QABOARD_FILES_URL (services/nginx/files-host.sh, run by configure.sh): users' files on hosts of their own, a base"""
   root = SNIPPETS.parent.parent.parent
 
   def render(self, **env):
@@ -401,6 +401,9 @@ class TestFilesHostScript(unittest.TestCase):
   def test_the_host_and_the_apps_url(self):
     rendered = self.render(QABOARD_FILES_URL="https://Files.Example.NET/", QABOARD_URL="https://qaboard.example.com/")
     self.assertIn("files.example.net 1;", directives(rendered))
+    # every name under the base is a files host; projects' are a label (backend/files_host.py label_of)
+    self.assertIn('"~\\.files\\.example\\.net$" 1;', rendered)
+    self.assertIn('"~^(?<qaboard_files_host_label>[a-z2-7]{16})\\.files\\.example\\.net$" $qaboard_files_host_label;', rendered)
     self.assertIn('map $host $qaboard_files_url { default "https://Files.Example.NET"; }', rendered)
     self.assertIn('map $host $qaboard_app_url { default "https://qaboard.example.com"; }', rendered)
     # what would make nginx serve another host, or redirect nowhere: the proxy doesn't start
@@ -408,7 +411,8 @@ class TestFilesHostScript(unittest.TestCase):
                 {"QABOARD_FILES_URL": "files.example.net", "QABOARD_URL": "https://qaboard.example.com"},
                 {"QABOARD_FILES_URL": "https://files.example.net"},
                 {"QABOARD_FILES_URL": "https://files.example.net", "QABOARD_URL": 'https://qaboard.example.com/"; }'},
-                {"QABOARD_FILES_URL": "https://qaboard.example.com", "QABOARD_URL": "https://qaboard.example.com"}):
+                {"QABOARD_FILES_URL": "https://qaboard.example.com", "QABOARD_URL": "https://qaboard.example.com"},
+                {"QABOARD_FILES_URL": "https://example.com", "QABOARD_URL": "https://qaboard.example.com"}):
       result = self.render(**env)
       self.assertIsInstance(result, subprocess.CompletedProcess, env)
       self.assertIn("ERROR", result.stderr, env)
@@ -424,7 +428,7 @@ class TestFilesHostScript(unittest.TestCase):
     chart = (self.root / "charts" / "qaboard" / "templates" / "proxy.yaml").read_text()
     self.assertIn("name: QABOARD_FILES_URL", chart)
     self.assertIn("name: QABOARD_URL", chart)
-    # the server snippet brings the files host's locations, and its checks say who the token is
+    # the server snippet brings the files hosts' locations, and its checks say which host asks
     server = (SNIPPETS / "qaboard-files-server.conf").read_text()
     self.assertIn("include snippets/qaboard-files-host.conf;", server)
     for location in ("location = /__qaboard/files-auth {", "location @qaboard_object {"):

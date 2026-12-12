@@ -152,6 +152,7 @@ UNCHECKED_CONTROL = {
   'storage_job': "needs a deletion job", 'storage_job_errors': "needs a deletion job",
   'user_picture': "needs a picture",
   'object_location': "needs a project's bucket",
+  'files_host_sign_in': "answers on the hosts of users' files only (QABOARD_FILES_URL, their /_auth): 404 here",
   'get_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
   'download_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
   'agent_export_file': "needs an agent's claim and its token (integration_tests/test_export_agents.py)",

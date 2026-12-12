@@ -143,7 +143,7 @@ const Intro = ({ maintainers }) => {
 const UsersFiles = ({ check }) => {
   const { docs_root = '/', report_url } = useSiteConfig();
   if (check?.ok !== false) return null;
-  if (check.set) return <Callout intent={Intent.WARNING} icon="globe-network" style={{ maxWidth: 900, marginBottom: 20 }} title="People's files need a host on another domain">
+  if (check.set) return <Callout intent={Intent.WARNING} icon="globe-network" style={{ maxWidth: 900, marginBottom: 20 }} title="People's files need hosts on another domain">
     <p>{check.note}</p>
     <p style={{ margin: 0 }}>
       <a href={docsUrl(docs_root, check.docs)} target="_blank" rel="noopener noreferrer">How to set it up</a>
@@ -153,7 +153,7 @@ const UsersFiles = ({ check }) => {
     <p>
       Whoever can send results can upload an HTML page, e.g. a fake sign-in form, and share a link to it with your
       domain. QA-Board sandboxes its scripts and, opened in a tab, shows it in a frame that says who uploaded it
-      {report_url ? ', with a link to report it' : ''}. Better: give them a host of their own, on another domain
+      {report_url ? ', with a link to report it' : ''}. Better: give them hosts of their own, on another domain
       (QABOARD_FILES_URL).
     </p>
     {!report_url && <p>

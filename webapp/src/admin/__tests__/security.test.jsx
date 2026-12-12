@@ -163,13 +163,13 @@ it('links the overview item to the page', async () => {
 
 it("highlights that users' files are served from the server's address, where people you don't know upload them", async () => {
   const files_host = check({ id: 'files_host', kind: 'environment', key: 'QABOARD_FILES_URL', label: "A host for users' files",
-    current: "The web app's host", recommended_text: 'A host of its own, on another domain',
+    current: "The web app's host", recommended_text: 'Hosts of their own, on another domain',
     docs: '/docs/backend-admin/security#users-files', note: 'Meanwhile, they are sandboxed.' });
   checks = [...initial(), files_host];
   mockApi();
   const { unmount } = renderPage();
   const callout = (await screen.findByText("People's files are served from this server's address")).closest('.bp6-callout');
-  expect(within(callout).getByText(/a host of their own, on another domain/)).toBeInTheDocument();
+  expect(within(callout).getByText(/hosts of their own, on another domain/)).toBeInTheDocument();
   // where people report them, until admins set it
   expect(within(callout).getByRole('link', { name: 'Support link' })).toHaveAttribute('href', expect.stringContaining('web.support_url'));
   expect(within(callout).getByRole('link', { name: 'How to set it up' })).toHaveAttribute('href', '/docs/backend-admin/security#users-files');
@@ -182,16 +182,16 @@ it("highlights that users' files are served from the server's address, where peo
   // a host on QA-Board's own domain: what the check says
   checks = [...initial(), { ...files_host, set: true, current: 'https://files.qaboard.example.com', note: 'On the same domain as QA-Board (example.com).' }];
   const third = renderPage();
-  const same = (await screen.findByText("People's files need a host on another domain")).closest('.bp6-callout');
+  const same = (await screen.findByText("People's files need hosts on another domain")).closest('.bp6-callout');
   expect(within(same).getByText('On the same domain as QA-Board (example.com).')).toBeInTheDocument();
   third.unmount();
-  // not where only people you let in upload files, nor with a host of their own
+  // not where only people you let in upload files, nor with hosts of their own
   for (const fine of [{ ok: true, not_needed: 'New accounts wait for an admin.' }, { ok: true, set: true, current: 'https://qaboard-files.example.net' }]) {
     checks = [...initial(), { ...files_host, ...fine }];
     const page = renderPage();
     await screen.findByText(/defaults suit trusted teams/);
     expect(screen.queryByText("People's files are served from this server's address")).toBeNull();
-    expect(screen.queryByText("People's files need a host on another domain")).toBeNull();
+    expect(screen.queryByText("People's files need hosts on another domain")).toBeNull();
     page.unmount();
   }
 });

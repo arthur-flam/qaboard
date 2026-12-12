@@ -48,8 +48,9 @@ PUBLIC_ENDPOINTS = {
   'oauth_authorize', 'oauth_token', 'oauth_revoke',
   # a new server's first admin (backend/first_admin.py)
   'setup_status', 'setup_first_admin',
-  # nginx asks it whether users may read files, it answers 401 itself; and where to open them (QABOARD_FILES_URL)
-  'authorize_files', 'open_file',
+  # nginx asks it whether users may read files, it answers 401 itself; where to open them (QABOARD_FILES_URL), and
+  # the files hosts' sign-in, which only answers there (backend/files_host.py)
+  'authorize_files', 'open_file', 'files_host_sign_in',
   # the image server, with its own secret (backend/image_server.py)
   'image_server_object',
 }
@@ -351,8 +352,8 @@ def is_public_endpoint() -> bool:
 
 
 def resolve_actor():
-  # Users' files on their own host (QABOARD_FILES_URL): there only the token in the URL says who reads (backend/files_host.py)
-  if request.environ.get('QABOARD_FILES_HOST') == '1':
+  # Users' files on hosts of their own (QABOARD_FILES_URL): there only the host's cookie says who reads (backend/files_host.py)
+  if request.environ.get('QABOARD_FILES_HOST'):
     from . import files_host
     return files_host.resolve_actor()
   g.actor = Actor()

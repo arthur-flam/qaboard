@@ -16,18 +16,20 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   by default since November 2026) sandboxes their HTML, SVG and XML (`services/nginx/conf.d/qaboard-files.conf`, the
   HTML and plotly viewers); `QABOARD_FRAME_HTML` (December 2026, on with the sandbox) answers top-level navigations to
   them with the file page, under a "who uploaded it" header. Since December 2026, `QABOARD_FILES_URL` serves what
-  browsers open in a tab or a frame from another domain, with tokens in the path (`backend/files_host.py`,
-  `snippets/qaboard-files-host.conf`, [docs/design/user-content-host.md](design/user-content-host.md)). Left:
+  browsers open in a tab from a host per project on another domain, signed in with a cookie of that host
+  (`backend/files_host.py`, `snippets/qaboard-files-host.conf`, [docs/design/user-content-host.md](design/user-content-host.md)). Left:
   - it is off by default: servers that don't set it still serve a user's fake sign-in page on their domain, PDFs and
     images on their own. Phase 3 of the design: the security review fails on open servers without it.
-  - a private file's link on the files host reads that run's folder as the person it was made for, for an hour,
-    whoever has it (each request still checks that person's access). Longer than the design's 15 minutes, for videos
-    and pages left open: the files host can't refresh a token without the app's cookies.
-  - past the token's hour, what an open page loads (lazy images, a video's seeks) is sent to the app, without its
-    cookies (another site's subresource): it fails until the page is reloaded. Files outside a run's folder (commits'
-    artifacts, exports) get a token for their own folder: a page there that loads `../` hits the same wall.
-  - HTML outputs in run cards still render with `srcdoc` on the app's host (`HtmlFrame.jsx`), not framed from the
-    files host; `frame-ancestors` on `/s/` and an admin action that blocks a path at once (design §5.5) are to do.
+  - what stays on the app's host: the web app's frames of `/s/` (sandboxed: a files host's `SameSite=Lax` cookie isn't
+    sent in a cross-site frame), HTML outputs in run cards rendered with `srcdoc` (`HtmlFrame.jsx`), what the viewers
+    fetch. `frame-ancestors` on `/s/` and an admin action that blocks a path at once (design §5.5) are to do.
+  - projects' hosts are siblings of one site: a page of one project can send requests with another host's cookie
+    (`SameSite` doesn't separate subdomains). It can't read the answers (`Cross-Origin-Resource-Policy: same-origin`,
+    CORS without credentials), but nothing but those headers stands there; the PSL entry of the design (§5.1) would.
+  - signing out of QA-Board doesn't sign out the files hosts: their cookie lasts a week, renewed while used. Every
+    request still checks the person's access, and an account disabled or removed can't read.
+  - files of no project share one host (and so do the folders of each `QABOARD_LOGIN_RESTRICTED_YAML` rule, and a
+    Unix permissions root): a page uploaded there reads, as whoever opens it, what that host serves them.
   [M, behaviour]
 - **What outsiders can still tell with `projects.hide_from_outsiders`** (`integration_tests/test_access_matrix.py` lists them):
   where `projects.create` lets outsiders create the name, results sent to it can't be refused like a missing

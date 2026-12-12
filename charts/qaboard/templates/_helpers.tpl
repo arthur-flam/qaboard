@@ -204,7 +204,7 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- required "Set mcp.publicUrl (or config.QABOARD_URL): the URL clients reach QA-Board at" $url | trimSuffix "/" -}}
 {{- end -}}
 
-{{/* Users' files on a host of their own (QABOARD_FILES_URL): config.QABOARD_FILES_URL, else the ingress's filesHost, else empty */}}
+{{/* Users' files on hosts of their own (QABOARD_FILES_URL, a base): config.QABOARD_FILES_URL, else the ingress's filesHost, else empty */}}
 {{- define "qaboard.filesUrl" -}}
 {{- $url := .Values.config.QABOARD_FILES_URL | default "" -}}
 {{- if and (not $url) .Values.ingress.enabled .Values.ingress.filesHost -}}

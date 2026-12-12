@@ -110,7 +110,9 @@ class TestBucketsCertificatesInNginx(unittest.TestCase):
       subprocess.run(["sh", str(NGINX / "bucket-cas.sh"), str(conf), str(self.tmp / "system.pem")], env=env, check=True, capture_output=True)
       self.assertFalse((snippets / "qaboard-bucket-tls.conf").is_symlink())
     port = free_port()
+    # without hosts for users' files (QABOARD_FILES_URL unset: the repository's file)
     (conf / "nginx.conf").write_text(CONFIG.format(tmp=tmp, storage=self.storage, port=port, backend=self.backend.server_address[1],
+                                                   names=NGINX / "conf.d" / "qaboard-files-host-names.conf",
                                                    user="user root;" if os.geteuid() == 0 else ""))
     nginx = subprocess.Popen(["nginx", "-c", str(conf / "nginx.conf"), "-p", str(tmp)], stderr=subprocess.PIPE)
     self.addCleanup(nginx.wait)

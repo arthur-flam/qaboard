@@ -40,7 +40,7 @@ data:
   {{- end }}
   {{- end }}
   {{- if and (include "qaboard.filesUrl" .) (not (hasKey .Values.config "QABOARD_FILES_URL")) }}
-  # Users' files on a host of their own (ingress.filesHost): the backend links files there
+  # Users' files on hosts of their own (ingress.filesHost): the backend links files there
   QABOARD_FILES_URL: {{ include "qaboard.filesUrl" . | quote }}
   {{- end }}
   {{- if and .Values.cantaloupe.enabled (not (hasKey .Values.config "QABOARD_IMAGE_SERVERS")) }}

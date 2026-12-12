@@ -24,8 +24,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from flask import Response, request, jsonify, g
 
-from backend import app
-from ..models import Project, Output
+from backend import app, db_session
+from ..models import Project, Output, User
 from ..config import files_unix_permissions_roots
 from ..files import normalize, path_from_url, path_from_nginx, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
@@ -265,23 +265,29 @@ def exists(path: str) -> bool:
 
 def authorize_on_files_host(original_path):
   """
-  authorize_files on the host of users' files (QABOARD_FILES_URL, backend/files_host.py), where who reads is the user
-  of the token in the URL (files_host.resolve_actor). 204 if they can read the file. Else:
-  - with a valid token: answered like a file that doesn't exist (X-QABoard-Hidden), never sent back to the app, which
-    would send them here again
-  - without, or with an expired one: 401, and nginx sends the browser to the file's URL on the app's host, which
-    checks the session and comes back with a new token (snippets/qaboard-files-host.conf). Files that don't exist too
-    when projects.hide_from_outsiders: else that answer would say which ones do.
+  authorize_files on a host of users' files (QABOARD_FILES_URL, backend/files_host.py), where who reads is the user of
+  the host's cookie (files_host.resolve_actor). 204 if they can read the file, with the cookie renewed when it's old.
+  Else 401, and nginx sends the browser to the file's URL on the app's host (snippets/qaboard-files-host.conf), which
+  checks the session and sends it to the file's host with a new cookie:
+  - files of another host than this one: a page of a project never reads another's in its origin
+  - without a cookie: private files, and with projects.hide_from_outsiders those that don't exist (else this answer
+    would say which ones do)
+  With a cookie, refusals are answered like files that don't exist: never back to the app, which would send them here
   """
   path = path_from_nginx(original_path) if original_path is not None else None
   if path is None:
     return jsonify({"error": "This URL isn't a file QA-Board serves.", "reason": "forbidden"}), 403
+  go_to_the_app = jsonify({"error": "Open this file from QA-Board.", "reason": "login"}), 401
+  if files_host.label_of(path) != files_host.host_label(request):
+    return go_to_the_app
   hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
   denied = check_read_access(path, missing=hidden)
-  if g.get('files_token') == 'valid':
-    return hidden if denied else ('', 204)
+  if g.actor.user is not None:
+    if denied:
+      return hidden
+    return '', 204, ({'Set-Cookie': g.files_cookie} if g.files_cookie else {})
   if denied or (hides_projects() and not exists(path)):
-    return jsonify({"error": "Open this file from QA-Board to get a link that works for you.", "reason": "login"}), 401
+    return go_to_the_app
   return '', 204
 
 
@@ -300,14 +306,14 @@ def output_of_folder(path: str):
 @app.route('/api/v1/files/open')
 def open_file():
   """
-  Where a file under /s/ opens, on servers with a host for users' files (QABOARD_FILES_URL): a 302 to its URL there,
-  with a token for the user to read its run's folder (else its own folder) for a while (backend/files_host.py), or
-  without for anyone. nginx asks when browsers open a file in a tab or a frame (snippets/qaboard-files-host.conf),
-  with the path it serves in QABOARD_ORIGINAL_PATH; others ask with ?path=/algo/some/file. Refusals like the files':
-  401 to sign in, 403, and 404 for the files of projects the user can't see with projects.hide_from_outsiders.
+  Where a file under /s/ opens, on servers with hosts for users' files (QABOARD_FILES_URL): a 302 to its project's
+  host, through its /_auth that signs the user in there (backend/files_host.py), or to the file there for anonymous
+  users. nginx asks when browsers open a file in a tab (snippets/qaboard-files-host.conf), with the path it serves in
+  QABOARD_ORIGINAL_PATH; others ask with ?path=/algo/some/file. Refusals like the files': 401 to sign in, 403, and
+  404 for the files of projects the user can't see with projects.hide_from_outsiders.
   """
   if files_host.files_url() is None:
-    return jsonify({"error": "This server has no host of its own for users' files (QABOARD_FILES_URL).", "reason": "not-found"}), 404
+    return jsonify({"error": "This server has no hosts of their own for users' files (QABOARD_FILES_URL).", "reason": "not-found"}), 404
   original_path = nginx_path()
   if original_path is not None:
     path = path_from_nginx(original_path)
@@ -325,11 +331,38 @@ def open_file():
     return missing
   actor = current_actor()
   user = actor.user if actor is not None else None
-  output = output_of_folder(path) if user is not None else None
-  folder = normalize(str(locations.local_path(output.output_dir_override))) if output is not None else os.path.dirname(path)
-  location = files_host.link(path, user.id if user is not None else None, folder, query)
-  # the token is the user's for a while: no cache keeps it, no page it opens learns it
+  location = files_host.link(path, user.id if user is not None else None, query)
+  # the token signs the user in on the files host for a minute: no cache keeps it, no page learns it
   return '', 302, {'Location': location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+
+
+@app.route('/api/v1/files/host-auth')
+def files_host_sign_in():
+  """
+  /_auth on a host of users' files (nginx, snippets/qaboard-files-host.conf): ?token= from open_file signs the user
+  in on this host, with its own cookie, then the browser goes to ?next=, the file, without the token in the address.
+  An expired token (the link from the history): back to the file on the app's host, which makes a new one.
+  """
+  label = files_host.host_label(request)
+  if not label:
+    return jsonify({"error": "Not found", "reason": "not-found"}), 404
+  target = request.args.get('next', '')
+  if not target.startswith('/s/') or any(c in target for c in '\\\r\n\t'):
+    return jsonify({"error": "Which file? ?next= must be a file's URL, /s/...", "reason": "invalid"}), 400
+  headers = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+  found = files_host.read_sign_in(request.args.get('token'), label)
+  if found is None:
+    return jsonify({"error": "This link isn't valid here: open the file again from QA-Board.", "reason": "forbidden"}), 403, headers
+  user_id, expires = found
+  if expires < time.time():
+    app_url = os.environ.get('QABOARD_URL', '').strip().rstrip('/')
+    if app_url.startswith(('http://', 'https://')):
+      return '', 302, {**headers, 'Location': app_url + target}
+    return jsonify({"error": "This link expired: open the file again from QA-Board.", "reason": "login"}), 403, headers
+  user = db_session.get(User, user_id)
+  if user is None or not user.is_active or user.status == 'pending':
+    return jsonify({"error": "This account can't sign in.", "reason": "forbidden"}), 403, headers
+  return '', 302, {**headers, 'Location': target, 'Set-Cookie': files_host.set_cookie(user.id, label)}
 
 
 OBJECT_REDIRECT = '/__qaboard/object'

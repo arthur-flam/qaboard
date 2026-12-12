@@ -26,7 +26,7 @@ case "$(printf %s "${QABOARD_FRAME_HTML:-true}" | tr '[:upper:]' '[:lower:]')" i
   0|false|no|off) frame_html=off ;;
   *) frame_html=$sandbox_html ;;
 esac
-# Users' files on a host of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf): its name, and the app's URL.
+# Users' files on hosts of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf): their names, and the app's URL.
 # There, files are served as they are, never in the file page
 sh /etc/nginx.new/files-host.sh /etc/nginx.new
 echo "map \$qaboard_on_files_host \$qaboard_frame_html { default $frame_html; 1 off; }" > /etc/nginx.new/conf.d/qaboard-frame-html.conf

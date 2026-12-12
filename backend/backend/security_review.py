@@ -149,14 +149,15 @@ def _sandbox_html() -> dict:
 def _files_host() -> dict:
   """
   Users' files (runs' outputs, reports, artifacts) are served from the web app's own host, unless QABOARD_FILES_URL
-  gives them one of their own (backend/files_host.py), on another domain: a subdomain of the app's shares its
-  reputation on blocklists and its cookies. Not needed where only people you let in upload files
+  gives them hosts of their own, one per project under its domain (backend/files_host.py), on another domain: a
+  subdomain of the app's shares its reputation on blocklists and its cookies. Not needed where only people you let in
+  upload files
   """
   from . import files_host
   configured = os.environ.get('QABOARD_FILES_URL', '').strip()
   url = files_host.files_url()
   if configured and url is None:
-    return {"current": configured, "ok": False, "set": True, "note": "Not a URL: set it like https://qaboard-files.example.net."}
+    return {"current": configured, "ok": False, "set": True, "note": "Not a URL: set it like https://files.example.net, with DNS and a certificate for *.files.example.net."}
   if url is not None:
     app_url = os.environ.get('QABOARD_URL', '').strip()
     if app_url and files_host.same_site(url, app_url):
@@ -384,7 +385,7 @@ CHECKS = [
         why="Off, a run's HTML or SVG report runs its scripts as whoever opens it, admins included.",
         docs="/docs/viewers#html-reports"),
   Check('files_host', 'medium', env='QABOARD_FILES_URL', label="A host for users' files", probe=_files_host,
-        recommended_text="A host of its own, on another domain",
+        recommended_text="Hosts of their own, on another domain",
         why="Users' files are served from this server's address: whoever can send results uploads an HTML page, e.g. a "
             "fake sign-in form, and links to it with your domain. People trust it for the domain, and browsers' "
             "phishing lists can block the whole domain.",

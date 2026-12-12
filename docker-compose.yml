@@ -130,7 +130,7 @@ services:
     - QABOARD_JENKINS_ANONYMOUS_JOBS=${QABOARD_JENKINS_ANONYMOUS_JOBS:-}
     # Set it for the proxy too: the runs' HTML files can't act as whoever opens them (website/docs/viewers.mdx)
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
-    # Set it for the proxy too: users' files on a host of their own (website/docs/backend-admin/security.mdx#users-files)
+    # Set it for the proxy too: users' files on hosts of their own (website/docs/backend-admin/deployment.mdx#files-host)
     - QABOARD_FILES_URL=${QABOARD_FILES_URL:-}
     # The proxy's limits per client on files, off unless set: the backend only shows them (Admin → Security). See the proxy
     - QABOARD_FILES_REQUESTS_PER_SECOND=${QABOARD_FILES_REQUESTS_PER_SECOND:-}
@@ -288,8 +288,9 @@ services:
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
     # Users' HTML files opened in a tab show in QA-Board's file page, framed (website/docs/backend-admin/security.mdx)
     - QABOARD_FRAME_HTML=${QABOARD_FRAME_HTML:-}
-    # Users' files on a host of their own, on another domain (website/docs/backend-admin/security.mdx#users-files):
-    # this server answers it too, with its own TLS certificate. Files that need signing in go to QABOARD_URL
+    # Users' files on hosts of their own, <label>.<its host> for each project, on another domain
+    # (website/docs/backend-admin/deployment.mdx#files-host): this server answers them too, with a wildcard TLS
+    # certificate. Files that need signing in go to QABOARD_URL
     - QABOARD_FILES_URL=${QABOARD_FILES_URL:-}
     - QABOARD_URL=${QABOARD_URL:-}
     # Behind a load balancer, an ingress or a CDN that adds X-Forwarded-For: how many. The limits per client count the

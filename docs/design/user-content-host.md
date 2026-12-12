@@ -1,12 +1,12 @@
 # A host for users' files
 Status: phase 1 done (December 2026: the file page, `QABOARD_FRAME_HTML`); phase 2 done (December 2026:
-`QABOARD_FILES_URL`, off by default), simpler than planned: see [§5.7](#57-as-built-december-2026).
+`QABOARD_FILES_URL`, off by default), a host per project with a cookie of its own: see [§5.7](#57-as-built-december-2026).
 Code of phase 1: `services/nginx/conf.d/qaboard-files.conf`, `snippets/qaboard-files.conf`, `backend/backend/api/files.py`
 (`frames_file`), `webapp/src/files/UserFile.jsx`, `backend/backend/security_review.py` (`files_host`). Phase 2:
-`backend/backend/files_host.py` (tokens), `api/files.py` (`open_file`, `authorize_on_files_host`),
+`backend/backend/files_host.py` (labels, tokens, cookies), `api/files.py` (`open_file`, `files_host_sign_in`, `authorize_on_files_host`),
 `services/nginx/files-host.sh`, `conf.d/qaboard-files-host.conf`, `snippets/qaboard-files-host.conf`, the chart's
 `ingress.filesHost`; tests in `tests/test_nginx_files.py` (real nginx) and `backend/tests/test_files.py`. Docs:
-`website/docs/backend-admin/security.mdx` ("Users' files"), `deployment.mdx` ("A host for users' files"),
+`website/docs/backend-admin/security.mdx` ("Users' files"), `deployment.mdx` ("Hosts for users' files"),
 `website/docs/user-guide/files.mdx`. Left: `docs/warts.md` (Security).
 
 ## 1. The problem
@@ -173,23 +173,38 @@ About **1.5 to 2 weeks** for one person (size L), tests and docs included:
 | Docs (security, start-server, the user guide), release notes | 1 |
 
 ### 5.7 As built (December 2026)
-What differs from the plan above, to keep it small:
-- **One server block, two names.** No `server` block of its own: the files host is answered by the app's server,
+What differs from the plan above:
+- **A host per project, a cookie per host, no token in the address bar, no links that expire.** The first version had
+  one files host and tokens in the path (`/t/<token>/s/...`), refreshed through the app. It had a hole: the app's
+  session cookie is `SameSite=Lax`, sent with top-level navigations, so a page on the files host could
+  `window.open('/s/<another project>/x.html')` on the app's host, which signed the victim in and sent the window back
+  to the files host, the page's own origin, where it read the other project's file. Folder-scoped tokens didn't help:
+  the token was minted for whatever was asked. Now `QABOARD_FILES_URL` is a base: a project's files are at
+  `https://<label>.<base>/s/<path>`, and the app sends each file to its own project's host, never to the asking page's.
+  - The label: a keyed hash (`QABOARD_FILES_SECRET`, else derived from the secret key) of what decides who reads the
+    file (`files_host.scope_of`): its project, or the projects of a folder sub-projects share, a
+    `QABOARD_LOGIN_RESTRICTED_YAML` folder, a Unix permissions root, or nothing (one host for files of no project).
+    Of the file and of its symlinks' target. It doesn't change with the project's name nor say its id
+    (`projects.hide_integer_ids`). nginx passes the host's label, the backend checks it's the file's.
+  - Signing in: without the host's cookie, a private file redirects to its app URL (`/s/<path>`, the stable one), which
+    checks the session and redirects to `<host>/_auth?token=<a minute, this user and host>&next=/s/<path>`. The files
+    host sets `__Host-qaboard-files` (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, a week, signed user id + host +
+    expiry) and redirects to `/s/<path>`. The cookie is renewed when past half its life (nginx passes the check's
+    `Set-Cookie` on), so pages left open keep loading. Each request checks `authorize_files` for its user.
+  - Pages on a project's host run as they are (no CSP sandbox): their origin is their project's, and only the person's
+    access to that project is at stake. `Cross-Origin-Resource-Policy: same-origin` keeps other projects' pages from
+    loading its scripts (sibling hosts are the same site: the cookie is sent).
+  - Only top-level navigations go to the files hosts: in the app's frames (cross-site), a `SameSite=Lax` cookie is
+    neither set nor sent, and third-party cookies are going away. Frames stay sandboxed on the app's host (phase 1).
+- **One server block, all the names.** No `server` block of its own: the files hosts are answered by the app's server,
   whose `/s/` locations (one per storage folder in sites' configurations) stay the only ones. `files-host.sh` (run by
-  `configure.sh`) writes which `$host` is the files host; `conf.d/qaboard-files-host.conf` maps what each host does,
-  and `snippets/qaboard-files-host.conf` (included by `qaboard-files-server.conf`, so every site gets it) refuses
-  everything but `/s/` and `/t/` there. TLS: one certificate for both names, or one per name.
+  `configure.sh`) writes which `$host`s are files hosts and their label; `conf.d/qaboard-files-host.conf` maps what
+  each host does, and `snippets/qaboard-files-host.conf` (included by `qaboard-files-server.conf`, so every site gets
+  it) refuses everything but `/s/` and `/_auth` there. DNS and TLS: a wildcard record and certificate.
 - **No access endpoint for the web app, no `HtmlFrame` change.** The app's host answers navigations with a 302 from
-  `GET /api/v1/files/open` (nginx asks it, `@qaboard_files_host_open`), for every type; the file page isn't used for
-  the files host: there, pages run their scripts sandboxed in an opaque origin (the frames' CSP), without the banner.
-  The web app's own frames of `/s/` (plotly) follow the 302. Run cards' HTML outputs keep `srcdoc`.
-- **Tokens**: `1.<expires>.<user id>.<folder hash>.<HMAC-SHA256>`, the secret `QABOARD_FILES_SECRET` or an HMAC of the
-  app's secret key with a label. The folder: the run's output folder, else the file's. An hour, not 15 minutes.
-  Not cached: nginx asks `files/authorize` for each file, as on the app's host.
-- **Expired or missing tokens** (agreed with the owner): the files host answers its check's 401 with a 302 to the same
-  file on the app's host (`error_page 401 $qaboard_files_sign_in`, a URL), which checks the session and comes back
-  with a new token, or asks to sign in. A valid token's refusals are answered like missing files: never a loop.
-  With `projects.hide_from_outsiders`, missing files without a token go to the app too.
+  `GET /api/v1/files/open` (nginx asks it, `@qaboard_files_host_open`). Run cards' HTML outputs keep `srcdoc`.
+- With a cookie, refusals are answered like missing files: never back to the app, which would send them here again.
+  With `projects.hide_from_outsiders`, missing files without a cookie go to the app too.
 
 ## 6. Migration
 1. **Phase 1** (December 2026): the file page on the app host, on by default with the sandbox; the security review

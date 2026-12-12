@@ -254,11 +254,12 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
   # - secretName: qaboard-tls
   tls: []
-  # Users' files on a host of their own, on another domain than host's, e.g. qaboard-files.example.net: the same proxy
-  # serves them there (config.QABOARD_FILES_URL defaults to it). Needs its own DNS name and certificate. See
-  # https://samsung.github.io/qaboard/docs/backend-admin/security#users-files
+  # Users' files on hosts of their own, one per project, under a domain other than host's, e.g. files.example.net: each
+  # project's files are at <label>.files.example.net, served by the same proxy (config.QABOARD_FILES_URL defaults to
+  # https://files.example.net). Needs a wildcard DNS record and a wildcard certificate for *.files.example.net (e.g.
+  # Let's Encrypt with a DNS-01 challenge). See https://samsung.github.io/qaboard/docs/backend-admin/deployment#files-host
   filesHost: ""
-  # - secretName: qaboard-files-tls
+  # - secretName: qaboard-files-tls  # for *.<filesHost>
   filesTls: []
 
 # Cache only, no persistence needed

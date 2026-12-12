@@ -3,8 +3,9 @@ nginx's check of who reads the files under /s/ (services/nginx/snippets/qaboard-
 and the repository's snippets, in front of a fake backend that answers like backend/api/files.py:
 - the check is asked about the file nginx serves, however the URL names it (encoded `..`, `//`, double encoding...)
 - with projects.hide_from_outsiders, a private project's file is answered like a file that doesn't exist
-- users' files on a host of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf): the app's host sends
-  files opened in a tab there, the files host reads a token in the path, and sends who has none to the app
+- users' files on hosts of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf), one per project: the app's
+  host sends files opened in a tab to their project's host, which signs the user in with a cookie of its own, and
+  sends who has none, and the files of other projects, to the app
 Skipped without nginx (CI's python job installs it).
 """
 import json
@@ -19,12 +20,23 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 NGINX = Path(__file__).parent.parent / "services" / "nginx"
 FILES_URL = "http://files.test"
 APP_URL = "https://app.test"
+# backend/files_host.py label_of, faked: a host per top folder
+LABELS = {"public": "a" * 16, "private": "b" * 16, "hidden": "c" * 16, "other": "d" * 16}
+
+
+def label_of(path: str) -> str:
+  return LABELS.get(path.strip("/").split("/")[0], "e" * 16)
+
+
+def files_host(label: str) -> str:
+  return f"{label}.files.test"
 
 
 def free_port() -> int:
@@ -64,22 +76,36 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
     route = params["PATH_INFO"].decode()
     self.server.asked.append(route)
     self.server.params.append(params)
-    if route == "/api/v1/files/authorize" and params.get("QABOARD_FILES_HOST") == b"1":
-      # on the files host (api/files.py authorize_on_files_host): the token "good" reads /private, "expired" nothing
+    label = params.get("QABOARD_FILES_HOST", b"").decode()
+    cookie = params.get("HTTP_COOKIE", b"").decode()
+    if route == "/api/v1/files/authorize" and label:
+      # on a files host (api/files.py authorize_on_files_host): its project's files only; the host's cookie
+      # (qaboard-files=bob-<label>) reads /private. "-old": renewed
       self.server.checked.append(original)
-      token = params.get("QABOARD_FILES_TOKEN", b"").decode()
-      if path is None or (path.startswith("/private") and token == "good"):
-        return b"HTTP/1.1 204 No Content\r\n\r\n" if path else b"HTTP/1.1 403 Forbidden\r\n\r\n"
-      if path.startswith(("/private", "/hidden")):
+      if path is None:
+        return b"HTTP/1.1 403 Forbidden\r\n\r\n"
+      if label_of(path) != label:
         return b"HTTP/1.1 401 Unauthorized\r\n\r\n"
-      return b"HTTP/1.1 204 No Content\r\n\r\n"
+      signed_in = f"qaboard-files=bob-{label}" in cookie
+      if path.startswith(("/private", "/hidden")) and not signed_in:
+        return b"HTTP/1.1 401 Unauthorized\r\n\r\n"
+      renew = f"Set-Cookie: qaboard-files=bob-{label}; HttpOnly; Path=/; SameSite=Lax\r\n" if f"bob-{label}-old" in cookie else ""
+      return f"HTTP/1.1 204 No Content\r\n{renew}\r\n".encode()
+    if route == "/api/v1/files/host-auth":
+      # api/files.py files_host_sign_in: the token "t" signs bob in on this host
+      query = dict(part.partition("=")[::2] for part in params.get("QUERY_STRING", b"").decode().split("&"))
+      if not label or query.get("token") != "t":
+        return b"HTTP/1.1 403 Forbidden\r\n\r\n"
+      target = urllib.parse.unquote(query.get("next", ""))
+      return f"HTTP/1.1 302 Found\r\nLocation: {target}\r\nSet-Cookie: qaboard-files=bob-{label}; HttpOnly; Path=/; SameSite=Lax\r\n\r\n".encode()
     if route == "/api/v1/files/open":
-      # api/files.py open_file: who has a session (a cookie here) gets a link with a token
+      # api/files.py open_file: who has a session (a cookie here) goes through the file's host's /_auth
       query = params.get("QABOARD_ORIGINAL_URI", b"").decode().partition("?")[2]
       if path.startswith("/private") and b"session=" not in params.get("HTTP_COOKIE", b""):
         return b"HTTP/1.1 401 Unauthorized\r\n\r\n"
-      token = "/t/good" if path.startswith("/private") else ""
-      location = f"{FILES_URL}{token}/s{path}" + (f"?{query}" if query else "")
+      target = f"/s{urllib.parse.quote(path)}" + (f"?{query}" if query else "")
+      host = f"http://{files_host(label_of(path))}"
+      location = f"{host}/_auth?token=t&next={urllib.parse.quote(target, safe='')}" if path.startswith("/private") else host + target
       return f"HTTP/1.1 302 Found\r\nLocation: {location}\r\n\r\n".encode()
     if route == "/api/v1/files/authorize":
       self.server.checked.append(original)
@@ -255,83 +281,129 @@ class TestFilesCheckInNginx(unittest.TestCase):
     self.assertIn('"/builds/files.html" failed', (self.tmp / "error.log").read_text())
 
   def test_without_a_files_host_nothing_goes_there(self):
-    """QABOARD_FILES_URL unset: files opened in a tab are served here, /t/ doesn't exist, every host is the app's"""
+    """QABOARD_FILES_URL unset: files opened in a tab are served here, /_auth doesn't exist, every host is the app's"""
+    self.backend.asked.clear()
+    self.backend.params.clear()
     self.assertEqual(self.get("/s/public/f", {"Sec-Fetch-Dest": "document"}), (200, "PUBLIC"))
-    self.assertEqual(self.get("/t/good/s/public/f")[0], 404)
-    self.assertEqual(self.get("/api/v1/user/me/", host="files.test"), (200, "API"))
+    self.assertEqual(self.get("/_auth?token=t&next=/s/public/f")[0], 404)
+    self.assertEqual(self.get("/api/v1/user/me/", host=files_host(LABELS["public"])), (200, "API"))
+    status, _, headers = self.get("/s/public/page.html", {"Sec-Fetch-Dest": "iframe"}, host=files_host(LABELS["public"]), full=True)
+    self.assertEqual(status, 200)
+    self.assertNotIn("cross-origin-resource-policy", headers)
+    self.assertNotIn("set-cookie", headers)
+    self.assertEqual(self.backend.asked, ["/api/v1/files/authorize"] * 2)
+    self.assertNotIn("QABOARD_FILES_HOST", self.backend.params[-1])
 
 
 class TestFilesHostInNginx(TestFilesCheckInNginx):
-  """Users' files on a host of their own, files.test, for the app at app.test (snippets/qaboard-files-host.conf)"""
+  """Users' files on hosts of their own, <label>.files.test, for the app at app.test (snippets/qaboard-files-host.conf)"""
   files_host_env = {"QABOARD_FILES_URL": FILES_URL, "QABOARD_URL": APP_URL}
 
   def test_without_a_files_host_nothing_goes_there(self):
     pass
 
-  def files(self, path, **headers):
-    return self.get(path, headers, host="files.test", full=True)
+  def files(self, path, project="public", **headers):
+    return self.get(path, headers, host=files_host(LABELS[project]), full=True)
 
   def test_files_opened_in_a_tab_go_to_their_host(self):
-    """The backend's /api/v1/files/open says where (with a token), after the same checks. Not what pages fetch"""
+    """The backend's /api/v1/files/open says where, after the same checks. Not what pages fetch, nor frames"""
     self.backend.asked.clear()
     status, _, headers = self.get("/s/private/f?page=2", {"Sec-Fetch-Dest": "document", "Cookie": "session=x"}, full=True)
-    self.assertEqual((status, headers["location"]), (302, f"{FILES_URL}/t/good/s/private/f?page=2"))
+    self.assertEqual((status, headers["location"]), (302, f"http://{files_host(LABELS['private'])}/_auth?token=t&next=%2Fs%2Fprivate%2Ff%3Fpage%3D2"))
     self.assertEqual(self.backend.asked, ["/api/v1/files/open"])
     self.assertEqual(self.backend.params[-1]["QABOARD_ORIGINAL_PATH"], b"/s/private/f")
-    for dest in ("iframe", "object", "embed"):
-      self.assertEqual(self.get("/s/public/f", {"Sec-Fetch-Dest": dest}, full=True)[2]["location"], f"{FILES_URL}/s/public/f", dest)
+    self.assertNotIn("QABOARD_FILES_HOST", self.backend.params[-1])
+    self.assertEqual(self.get("/s/public/f", {"Sec-Fetch-Dest": "document"}, full=True)[2]["location"], f"http://{files_host(LABELS['public'])}/s/public/f")
     # without Sec-Fetch-Dest: pages' types and PDFs
     self.assertEqual(self.get("/s/public/report.html", full=True)[0], 302)
     # signed out: the file browser's page says to sign in (/builds/files.html, not here)
     self.assertEqual(self.get("/s/private/f", {"Sec-Fetch-Dest": "document"})[0], 404)
     self.assertIn('"/builds/files.html" failed', (self.tmp / "error.log").read_text())
-    # what pages fetch, images, downloads, scripts with a token, folders, other files without Sec-Fetch-Dest: here
+    # what pages fetch, frames (the files hosts' cookie isn't sent there), images, downloads, scripts with a token,
+    # folders, other files without Sec-Fetch-Dest: here
     for url, headers in (("/s/public/f", {"Sec-Fetch-Dest": "empty"}), ("/s/public/f", {"Sec-Fetch-Dest": "image"}),
+                         ("/s/public/f", {"Sec-Fetch-Dest": "iframe"}), ("/s/public/f", {"Sec-Fetch-Dest": "embed"}),
                          ("/s/public/f?download", {"Sec-Fetch-Dest": "document"}), ("/s/public/f", {"Sec-Fetch-Dest": "document", "Authorization": "Bearer x"}),
                          ("/s/public/f?token=x", {"Sec-Fetch-Dest": "document"}), ("/s/public/f", {})):
       self.assertEqual(self.get(url, headers), (200, "PUBLIC"), (url, headers))
     self.assertNotEqual(self.get("/s/public/", {"Sec-Fetch-Dest": "document", "Accept": "application/json"})[0], 302)
 
-  def test_the_app_refuses_tokens(self):
+  def test_the_app_doesnt_sign_in_files_hosts(self):
     self.backend.asked.clear()
-    self.assertEqual(self.get("/t/good/s/private/f")[0], 404)
+    self.assertEqual(self.get("/_auth?token=t&next=/s/private/f")[0], 404)
     self.assertEqual(self.backend.asked, [])
 
-  def test_private_files_need_a_valid_token(self):
+  def test_signing_in_on_the_files_host(self):
+    """/_auth sets the host's cookie and goes to the file: the token doesn't stay in the address bar"""
     self.backend.params.clear()
-    status, body, headers = self.files("/t/good/s/private/f", Cookie="session=x", Authorization="Bearer x")
+    status, _, headers = self.files("/_auth?token=t&next=%2Fs%2Fprivate%2Fa%2520b.txt%3Fx%3D1", "private")
+    self.assertEqual((status, headers["location"]), (302, "/s/private/a%20b.txt?x=1"))
+    self.assertTrue(headers["set-cookie"].startswith(f"qaboard-files=bob-{LABELS['private']}"))
+    sign_in = self.backend.params[-1]
+    self.assertEqual((sign_in["PATH_INFO"], sign_in["QABOARD_FILES_HOST"]), (b"/api/v1/files/host-auth", LABELS["private"].encode()))
+    self.assertEqual(self.files("/_auth?token=bad&next=/s/private/f", "private")[0], 403)
+
+  def test_private_files_need_the_hosts_cookie(self):
+    self.backend.params.clear()
+    cookie = f"session=x; qaboard-files=bob-{LABELS['private']}"
+    status, body, headers = self.files("/s/private/f", "private", Cookie=cookie, Authorization="Bearer x")
     self.assertEqual((status, body), (200, "SECRET"))
-    # served as they are: never the file page, in an origin of their own, not for search engines nor referers
+    # in an origin of their own, not for search engines nor referers, nor other projects' pages; not renewed yet
     self.assertEqual(headers["x-robots-tag"], "noindex, nofollow")
     self.assertEqual(headers["referrer-policy"], "no-referrer")
+    self.assertEqual(headers["cross-origin-resource-policy"], "same-origin")
+    self.assertNotIn("set-cookie", headers)
     check = self.backend.params[-1]
-    self.assertEqual((check["QABOARD_FILES_HOST"], check["QABOARD_FILES_TOKEN"], check["QABOARD_ORIGINAL_PATH"]), (b"1", b"good", b"/s/private/f"))
-    html = self.files("/t/good/s/public/page.html", **{"Sec-Fetch-Dest": "document"})
-    self.assertEqual((html[0], html[2]["content-security-policy"].split()[:2]), (200, ["sandbox", "allow-scripts"]))
-    # the token is in the path, before the file's
-    for url in ("/t/good/s/../../s/private/f", "/t/good/x/../s/private/f", "/t/go%6fd/s/private/f"):
-      self.assertNotIn("SECRET", self.files(url)[1], url)
+    self.assertEqual((check["QABOARD_FILES_HOST"], check["QABOARD_ORIGINAL_PATH"]), (LABELS["private"].encode(), b"/s/private/f"))
+    # pages run as they are, never the file page, without a sandbox: their origin is their project's
+    html = self.files("/s/public/page.html", **{"Sec-Fetch-Dest": "document"})
+    self.assertEqual(html[:2], (200, "<p>PAGE</p>"))
+    self.assertNotIn("content-security-policy", html[2])
+    # renewed while it's used, also with a Range
+    for headers in ({}, {"Range": "bytes=0-1"}):
+      status, _, answer = self.files("/s/private/f", "private", Cookie=f"qaboard-files=bob-{LABELS['private']}-old", **headers)
+      self.assertIn(status, (200, 206))
+      self.assertTrue(answer["set-cookie"].startswith(f"qaboard-files=bob-{LABELS['private']}"), headers)
 
-  def test_any_file_name_through_the_token(self):
-    """The token's path is rewritten to the file's: names keep their spaces, `?`, `%` and UTF-8"""
-    for url, name in (("/t/good/s/public/a%20b%3F.txt", "a b?.txt"), ("/t/good/s/public/100%25.txt", "100%.txt"), ("/t/good/s/public/%C3%A9.txt", "é.txt")):
+  def test_a_page_never_reads_another_projects_files(self):
+    """
+    A page on one project's host opens (window.open) or loads another project's file: its host sends it to the app,
+    which sends it to that project's host, never back to the page's, even with the app's session (SameSite=Lax, sent
+    with top-level navigations)
+    """
+    other = f"qaboard-files=bob-{LABELS['other']}; qaboard-files=bob-{LABELS['private']}"
+    for url in ("/s/private/f", "/s/public/f", "/s/other/../private/f"):
+      status, body, headers = self.files(url, "other", Cookie=other)
+      self.assertEqual((status, headers.get("location")), (302, APP_URL + url), url)
+      self.assertNotIn("SECRET", body)
+    status, _, headers = self.get("/s/private/f", {"Sec-Fetch-Dest": "document", "Cookie": "session=x"}, full=True)
+    self.assertEqual(status, 302)
+    self.assertTrue(headers["location"].startswith(f"http://{files_host(LABELS['private'])}/_auth?"), headers["location"])
+    # its sign-in sets the cookie of the private project's host, which the other's pages never get
+    self.assertNotIn(LABELS["other"], headers["location"])
+
+  def test_any_file_name_on_the_files_host(self):
+    """Names keep their spaces, `?`, `%` and UTF-8"""
+    for url, name in (("/s/public/a%20b%3F.txt", "a b?.txt"), ("/s/public/100%25.txt", "100%.txt"), ("/s/public/%C3%A9.txt", "é.txt")):
       self.assertEqual(self.files(url)[:2], (200, f"NAMED {name}"), url)
 
-  def test_files_without_a_valid_token_go_to_the_app(self):
-    """An expired link, or one without a token: the same file on the app's host, which signs in or makes a new token"""
-    for url, expected in (("/t/expired/s/private/f?download", "/s/private/f?download"), ("/s/private/f", "/s/private/f"),
-                          ("/t/expired/s/hidden/a%20b.txt", "/s/hidden/a%20b.txt"), ("/t/good/s/private/folder/", "/s/private/folder/"),
-                          ("/s/public/", "/s/public/")):
-      status, body, headers = self.files(url)
+  def test_files_without_the_cookie_go_to_the_app(self):
+    """No cookie, or another host's: the same file on the app's host, which signs in and sends it to its host"""
+    for url, project, expected in (("/s/private/f?download", "private", "/s/private/f?download"), ("/s/hidden/a%20b.txt", "hidden", "/s/hidden/a%20b.txt"),
+                                   ("/s/private/folder/", "private", "/s/private/folder/"), ("/s/public/", "public", "/s/public/")):
+      status, body, headers = self.files(url, project, Cookie=f"qaboard-files=bob-{LABELS['other']}")
       self.assertEqual((status, headers.get("location")), (302, APP_URL + expected), url)
       self.assertNotIn("SECRET", body)
-    # public files need no token
+    # public files need no cookie
     self.assertEqual(self.files("/s/public/f")[:2], (200, "PUBLIC"))
 
   def test_the_files_host_serves_only_files(self):
-    for url in ("/api/v1/user/me/", "/", "/login", "/iiif/2/x/info.json", "/t/good/api/v1/user/me/", "/t/good/s/../../api/v1/user/me/",
-                "/__qaboard/files-auth", "/flower/"):
-      status, body, _ = self.files(url)
-      self.assertEqual(status, 404, url)
-      self.assertNotIn("API", body, url)
-      self.assertNotIn("APP", body, url)
+    for host in (files_host(LABELS["public"]), files_host(LABELS["private"])):
+      for url in ("/api/v1/user/me/", "/", "/login", "/iiif/2/x/info.json", "/s/../api/v1/user/me/", "/__qaboard/files-auth", "/flower/", "/_auth/x"):
+        status, body, _ = self.get(url, host=host, full=True)
+        self.assertEqual(status, 404, (host, url))
+        self.assertNotIn("API", body, url)
+        self.assertNotIn("APP", body, url)
+    # the base's name, and names that aren't a project's label, serve nothing
+    for host in ("files.test", "x.files.test", "AAAAAAAAAAAAAAAA1.files.test", f"x.{files_host(LABELS['public'])}"):
+      self.assertEqual(self.get("/s/public/f", host=host)[0], 404, host)

@@ -1,16 +1,25 @@
 """
-Users' files on a host of their own, QABOARD_FILES_URL (docs/design/user-content-host.md, phase 2): another domain than
+Users' files on hosts of their own, QABOARD_FILES_URL (docs/design/user-content-host.md, phase 2): another domain than
 the web app's serves the files under /s/, so that an HTML page anyone uploads never has the app's address.
 
-The files host sees no session cookie of the app (another site), and must not: a file's script there would read every
-file of whoever opens it. Private files take a capability in their URL instead, `/t/<token>/s/<path>`:
-- read only, for one folder (a run's output folder, else the file's folder): its relative links keep the token
-- stateless and short-lived (TOKEN_LIFETIME): signed with QABOARD_FILES_SECRET, else a key derived from the app's
-- for a user: each request still checks that they can read the file (api/files.py authorize_files), so removing
-  someone's access works at once
-Public files need no token. nginx (services/nginx/snippets/qaboard-files-host.conf) tells the backend a request is on
-the files host (QABOARD_FILES_HOST, QABOARD_FILES_TOKEN: clients can't set them): there, only the token says who reads,
-never cookies or Authorization. On the app's host the token means nothing, and nginx refuses /t/.
+QABOARD_FILES_URL is a base, e.g. https://files.example.org: each project's files are at
+https://<label>.files.example.org/s/<path>, an origin of their own. A page of one project can't read another's files
+through the browser of whoever opens it, whatever it opens: the app sends each file to its project's host, never to
+the page's (label_of). The label is a keyed hash: it says nothing of the project, and doesn't change with its name.
+
+The files hosts never see the app's session (another site), and ignore cookies and Authorization meant for it. Who
+reads private files there is in a cookie of that host only (__Host-, HttpOnly, SameSite=Lax), signed, for one user and
+one host:
+1. Without it, the files host sends the browser to the same file on the app's host (/s/<path>: the URL people share).
+2. The app's host checks the session (or asks to sign in) and the user's access, then sends the browser to
+   <label host>/_auth?token=<a minute, for this user and host>&next=/s/<path>.
+3. The files host checks the token, sets the cookie and sends the browser to /s/<path>: the token never stays in the
+   address bar.
+The cookie lasts COOKIE_LIFETIME, renewed when past half of it while it's used (long-open reports keep loading). Each
+request still checks that its user can read the file (api/files.py authorize_files): removing access works at once.
+Public files need no cookie. Tokens and cookies are signed with QABOARD_FILES_SECRET, else a key derived from the app's.
+nginx (services/nginx/snippets/qaboard-files-host.conf) tells the backend the host's label (QABOARD_FILES_HOST: clients
+can't set it).
 """
 import base64
 import hashlib
@@ -18,15 +27,16 @@ import hmac
 import os
 import time
 from typing import Optional, Tuple
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
-TOKEN_LIFETIME = 3600  # seconds
+COOKIE_LIFETIME = 7 * 24 * 3600  # seconds, renewed while used
+SIGN_IN_LIFETIME = 60  # seconds: the token of /_auth only takes the browser from the app's host to the files host
 VERSION = '1'
-# What nginx sets on the files host's requests to the backend: uwsgi params, which clients can't set
-NGINX_FLAG = 'QABOARD_FILES_HOST'
-NGINX_TOKEN = 'QABOARD_FILES_TOKEN'
-# The endpoints the files host reaches: nginx's checks of a file, and of a file in a project's bucket
-ENDPOINTS = {'authorize_files', 'object_location'}
+LABEL_LENGTH = 16  # base32 characters (80 bits), what services/nginx/files-host.sh accepts
+# What nginx sets on the files hosts' requests to the backend: a uwsgi param, which clients can't set
+NGINX_LABEL = 'QABOARD_FILES_HOST'
+# The endpoints the files hosts reach: nginx's checks of a file, of a file in a project's bucket, and /_auth
+ENDPOINTS = {'authorize_files', 'object_location', 'files_host_sign_in'}
 
 
 def files_url() -> Optional[str]:
@@ -39,6 +49,12 @@ def files_url() -> Optional[str]:
   if parts.scheme not in ('http', 'https') or not parts.hostname or parts.path or parts.query or parts.fragment:
     return None
   return url
+
+
+def host_url(label: str) -> str:
+  """The URL of a project's files host: the label, then QABOARD_FILES_URL's host"""
+  parts = urlsplit(files_url())
+  return f"{parts.scheme}://{label}.{parts.netloc.lower()}"
 
 
 def registrable_domain(host: str) -> str:
@@ -63,81 +79,135 @@ def _secret() -> bytes:
     return secret.encode()
   from backend import app
   key = app.secret_key if isinstance(app.secret_key, bytes) else str(app.secret_key).encode()
-  # its own key: these tokens can't be anything else signed with the app's
+  # its own key: what it signs can't be anything else signed with the app's
   return hmac.new(key, b'qaboard files host tokens', hashlib.sha256).digest()
 
 
-def _b64(data: bytes) -> str:
-  return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
+def _mac(purpose: str, payload: str) -> bytes:
+  return hmac.new(_secret(), f"{purpose}|{payload}".encode('utf-8', 'surrogateescape'), hashlib.sha256).digest()
 
 
-def _folder_hash(folder: str) -> str:
-  return _b64(hashlib.sha256(folder.encode('utf-8', 'surrogateescape')).digest()[:16])
+def scope_of(path: str) -> str:
+  """
+  Who decides who reads the file at `path` (normalized), and so which host serves it: its project (the projects of a
+  folder sub-projects share), the folder of QABOARD_LOGIN_RESTRICTED_YAML, the Unix permissions' root, or nobody
+  ('public'). Of the file and of where its symlinks lead: a symlink to another project's file isn't served by this one's host.
+  """
+  from .config import files_unix_permissions_roots
+  from .files import longest_prefix
+  from .api.files import file_restriction
+  scopes = []
+  for candidate in dict.fromkeys((path, os.path.realpath(path))):
+    restriction = file_restriction(candidate)
+    if restriction is None:
+      scope = 'public'
+    elif restriction[0] == 'projects':
+      scope = 'projects:' + ','.join(sorted(str(p) for p in restriction[2]))
+    else:
+      scope = f'paths:{restriction[1]}'
+    root = longest_prefix(candidate, {r: r for r in files_unix_permissions_roots})
+    scopes.append(f'{scope}|unix:{root}' if root else scope)
+  return ' '.join(dict.fromkeys(scopes))
 
 
-def _signature(payload: str) -> str:
-  return _b64(hmac.new(_secret(), payload.encode(), hashlib.sha256).digest())
+def label_of(path: str) -> str:
+  """The host label of the file at `path` (normalized): the same for all the files of a project, and DNS-safe"""
+  digest = _mac('label', scope_of(path))
+  return base64.b32encode(digest).decode().lower()[:LABEL_LENGTH]
 
 
-def mint(user_id: int, folder: str, now: Optional[float] = None) -> Tuple[str, int]:
-  """A token for `user_id` to read the files in `folder` (normalized), and when it expires (Unix time)"""
-  expires = int(now if now is not None else time.time()) + TOKEN_LIFETIME
-  payload = f"{VERSION}.{expires}.{int(user_id)}.{_folder_hash(folder)}"
-  return f"{payload}.{_signature(payload)}", expires
+def _sign(purpose: str, user_id: int, label: str, lifetime: int, now: Optional[float]) -> str:
+  expires = int(now if now is not None else time.time()) + lifetime
+  payload = f"{VERSION}.{expires}.{int(user_id)}.{label}"
+  return f"{payload}.{base64.urlsafe_b64encode(_mac(purpose, payload)).rstrip(b'=').decode()}"
 
 
-def verify(token: str, path: str, now: Optional[float] = None) -> Optional[int]:
-  """The user id of a token that is valid for reading `path` (normalized), else None"""
-  from .files import folder_and_parents
-  parts = (token or '').split('.')
-  if len(parts) != 5 or parts[0] != VERSION or not parts[1].isdigit() or not parts[2].isdigit():
+def _read(purpose: str, value: Optional[str], label: str) -> Optional[Tuple[int, int]]:
+  """(user id, expires) of a value signed for `purpose` and the host `label`, expired or not, else None"""
+  parts = (value or '').split('.')
+  if len(parts) != 5 or parts[0] != VERSION or not parts[1].isdigit() or not parts[2].isdigit() or parts[3] != label:
     return None
-  payload, signature = '.'.join(parts[:4]), parts[4]
-  if not hmac.compare_digest(signature, _signature(payload)):
+  expected = base64.urlsafe_b64encode(_mac(purpose, '.'.join(parts[:4]))).rstrip(b'=').decode()
+  if not hmac.compare_digest(parts[4], expected):
     return None
-  if int(parts[1]) < (now if now is not None else time.time()):
-    return None
-  if parts[3] not in {_folder_hash(folder) for folder in folder_and_parents(path)}:
-    return None
-  return int(parts[2])
+  return int(parts[2]), int(parts[1])
 
 
-def link(path: str, user_id: Optional[int], folder: str, query: str = '') -> str:
-  """The URL of the file at `path` on the files host: with a token for `user_id` in `folder`, without for anyone"""
-  url = f"{files_url()}/s{quote(path.encode('utf-8', 'surrogateescape'))}"
-  if user_id is not None:
-    token, _ = mint(user_id, folder)
-    url = f"{files_url()}/t/{token}/s{quote(path.encode('utf-8', 'surrogateescape'))}"
+def mint_sign_in(user_id: int, label: str, now: Optional[float] = None) -> str:
+  """The token of /_auth: takes `user_id` to the host `label`, for SIGN_IN_LIFETIME"""
+  return _sign('sign-in', user_id, label, SIGN_IN_LIFETIME, now)
+
+
+def read_sign_in(token: Optional[str], label: str) -> Optional[Tuple[int, int]]:
+  return _read('sign-in', token, label)
+
+
+def mint_cookie(user_id: int, label: str, now: Optional[float] = None) -> str:
+  return _sign('cookie', user_id, label, COOKIE_LIFETIME, now)
+
+
+def read_cookie(value: Optional[str], label: str) -> Optional[Tuple[int, int]]:
+  return _read('cookie', value, label)
+
+
+def cookie_name() -> str:
+  """__Host-: only this host, over HTTPS, at /. Plain HTTP (tests, trials) can't have it"""
+  return '__Host-qaboard-files' if (files_url() or '').startswith('https://') else 'qaboard-files'
+
+
+def set_cookie(user_id: int, label: str) -> str:
+  """The Set-Cookie header of the files host `label` for `user_id`"""
+  from werkzeug.http import dump_cookie
+  return dump_cookie(cookie_name(), mint_cookie(user_id, label), max_age=COOKIE_LIFETIME, path='/',
+                     secure=cookie_name().startswith('__Host-'), httponly=True, samesite='Lax')
+
+
+def file_url(path: str, query: str = '') -> str:
+  """/s/<path>?<query>, as the files hosts and the app's host serve it"""
+  url = f"/s{quote(path.encode('utf-8', 'surrogateescape'))}"
   return f"{url}?{query}" if query else url
 
 
+def link(path: str, user_id: Optional[int], query: str = '') -> str:
+  """
+  Where the app's host sends the browser that opens the file at `path`: its host's /_auth to sign `user_id` in, else
+  the file there
+  """
+  label = label_of(path)
+  target = file_url(path, query)
+  if user_id is None:
+    return host_url(label) + target
+  return f"{host_url(label)}/_auth?{urlencode({'token': mint_sign_in(user_id, label), 'next': target})}"
+
+
+def host_label(request) -> str:
+  """The label of the files host the request came to (nginx says), else ''"""
+  return request.environ.get(NGINX_LABEL) or ''
+
+
 def on_files_host(request) -> bool:
-  return request.environ.get(NGINX_FLAG) == '1'
+  return bool(host_label(request))
 
 
 def resolve_actor():
   """
-  Who reads on the files host (actor.resolve_actor): the user of a valid token, else nobody. Never the cookies or the
-  Authorization header the browser sends there. g.files_token says how the token was: None, 'valid' or 'invalid'.
+  Who reads on a files host (actor.resolve_actor): the user of its valid cookie, else nobody. Never the app's cookies or
+  Authorization. g.files_cookie: the Set-Cookie that renews it, when past half its life.
   """
   from flask import g, request, jsonify
   from .actor import Actor
-  from .files import path_from_nginx
-  g.actor, g.files_token = Actor(), None
+  g.actor, g.files_cookie = Actor(), None
   if request.endpoint not in ENDPOINTS:
     return jsonify({"error": "Not found", "reason": "not-found"}), 404
-  token = request.environ.get(NGINX_TOKEN)
-  if not token:
-    return None
-  g.files_token = 'invalid'
-  original = request.environ.get('QABOARD_ORIGINAL_PATH')
-  path = path_from_nginx(original.encode('latin-1').decode('utf-8', 'surrogateescape')) if original else None
-  user_id = verify(token, path) if path else None
-  if user_id is None:
+  label = host_label(request)
+  found = read_cookie(request.cookies.get(cookie_name()), label)
+  if found is None or found[1] < time.time():
     return None
   from backend import db_session
   from .models import User
-  user = db_session.get(User, user_id)
+  user = db_session.get(User, found[0])
   if user is not None and user.is_active and user.status != 'pending':
-    g.actor, g.files_token = Actor(user), 'valid'
+    g.actor = Actor(user)
+    if found[1] - time.time() < COOKIE_LIFETIME / 2:
+      g.files_cookie = set_cookie(user.id, label)
   return None
