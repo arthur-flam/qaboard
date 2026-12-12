@@ -29,6 +29,8 @@ esac
 echo "map \$host \$qaboard_frame_html { default $frame_html; }" > /etc/nginx.new/conf.d/qaboard-frame-html.conf
 # The limits per client on files (QABOARD_FILES_*), and who the client is (QABOARD_TRUSTED_PROXY_HOPS). Off unless set
 sh /etc/nginx.new/limits.sh /etc/nginx.new
+# The CAs nginx verifies projects' buckets with: the system's, and QABOARD_BUCKET_CA_FILE's (services/nginx/bucket-cas.sh)
+sh /etc/nginx.new/bucket-cas.sh /etc/nginx.new
 # The DNS servers nginx asks for the hosts it only learns with a request: projects' buckets (/__qaboard/object in
 # snippets/qaboard-files-server.conf). The container's own (Docker's, the cluster's), or $NGINX_RESOLVER. In a
 # snippet only that location includes, not in http: a site's conf.d may set its own `resolver` there ("duplicate").

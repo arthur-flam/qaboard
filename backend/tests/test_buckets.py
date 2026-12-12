@@ -1,6 +1,7 @@
 """
 What backend/buckets.py decides without a database or a bucket. With them: integration_tests/test_buckets.py.
 """
+import shutil
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -148,3 +149,122 @@ def test_nginx_proxies_the_address_checked(monkeypatch, storage):
   aws = buckets.Bucket(id=1, scope='p', url='s3://team/', options={"provider": "aws", "region": "eu-west-1"})
   signed = 'https://team.s3.eu-west-1.amazonaws.com/a.bin?s=1'
   assert buckets.proxy_target(aws, signed) == (signed, 'team.s3.eu-west-1.amazonaws.com')
+
+
+# ==========================================
+# The CAs the server verifies buckets with (ca_bundle), nginx's too (services/nginx/bucket-cas.sh): the system's,
+# and QABOARD_BUCKET_CA_FILE's, e.g. a MinIO's private CA
+CERT = b"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+
+
+@pytest.fixture
+def no_ca_env(monkeypatch):
+  for name in ('AWS_CA_BUNDLE', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE', 'QABOARD_BUCKET_CA_FILE'):
+    monkeypatch.delenv(name, raising=False)
+  buckets._ca_bundles.clear()
+  buckets._clients.clear()
+  yield monkeypatch
+  buckets._ca_bundles.clear()
+  buckets._clients.clear()
+
+
+def test_the_cas_are_the_systems_and_qaboard_bucket_ca_files(tmp_path, no_ca_env):
+  system, extra = tmp_path / "system.pem", tmp_path / "extra.pem"
+  system.write_bytes(CERT)
+  extra.write_bytes(CERT.replace(b"MIIB", b"PRIV"))
+  # the libraries' defaults, or the system's bundle the image names
+  assert buckets.ca_bundle({}) is None
+  assert buckets.ca_bundle({"REQUESTS_CA_BUNDLE": str(system)}) == str(system)
+  assert buckets.ca_bundle({"AWS_CA_BUNDLE": str(system), "REQUESTS_CA_BUNDLE": "/other"}) == str(system)
+  # both, in a file of their own, made once
+  both = buckets.ca_bundle({"REQUESTS_CA_BUNDLE": str(system), "QABOARD_BUCKET_CA_FILE": str(extra)})
+  assert open(both, 'rb').read() == CERT + b"\n" + extra.read_bytes()
+  assert buckets.ca_bundle({"REQUESTS_CA_BUNDLE": str(system), "QABOARD_BUCKET_CA_FILE": f" {extra} "}) == both
+  # certifi's without a system bundle
+  import certifi
+  alone = open(buckets.ca_bundle({"QABOARD_BUCKET_CA_FILE": str(extra)}), 'rb').read()
+  assert alone.startswith(open(certifi.where(), 'rb').read()) and alone.endswith(extra.read_bytes())
+  # what isn't a CA: an error that says which setting, never an unverified connection
+  (tmp_path / "wrong.pem").write_text("not a certificate")
+  for wrong in (str(tmp_path / "wrong.pem"), str(tmp_path / "missing.pem")):
+    with pytest.raises(buckets.BucketError) as e:
+      buckets.ca_bundle({"QABOARD_BUCKET_CA_FILE": wrong})
+    assert e.value.reason == 'bucket_ca_unreadable' and 'QABOARD_BUCKET_CA_FILE' in str(e.value)
+
+
+@pytest.fixture
+def tls_storage(tmp_path, no_ca_env):
+  """A storage on https://127.0.0.1 whose certificate a private CA signed, and that CA's file"""
+  import ssl
+  import subprocess
+  if not shutil.which('openssl'):
+    pytest.skip("needs openssl")
+  def openssl(*args):
+    subprocess.run(['openssl', *args], cwd=tmp_path, check=True, capture_output=True)
+  key = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes']
+  openssl('req', '-x509', *key, '-days', '2', '-keyout', 'ca.key', '-out', 'ca.pem', '-subj', '/CN=QA-Board tests CA',
+          '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign')
+  (tmp_path / 'san.cnf').write_text("subjectAltName=IP:127.0.0.1\n")
+  openssl('req', *key, '-keyout', 'storage.key', '-out', 'storage.csr', '-subj', '/CN=127.0.0.1')
+  openssl('x509', '-req', '-in', 'storage.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '2',
+          '-extfile', 'san.cnf', '-out', 'storage.pem')
+  for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'):
+    no_ca_env.delenv(name, raising=False)
+    no_ca_env.delenv(name.upper(), raising=False)
+  seen = []
+
+  class Handler(BaseHTTPRequestHandler):
+    def answer(self):
+      seen.append((self.command, self.path))
+      self.send_response(404)
+      self.send_header('Content-Length', '0')
+      self.end_headers()
+    do_GET = do_HEAD = do_PUT = answer
+
+    def log_message(self, *args):
+      pass
+
+  server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+  context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+  context.load_cert_chain(tmp_path / 'storage.pem', tmp_path / 'storage.key')
+  server.socket = context.wrap_socket(server.socket, server_side=True)
+  threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+  endpoint = f"https://127.0.0.1:{server.server_port}"
+  no_ca_env.setenv('QABOARD_BUCKET_ENDPOINTS', endpoint)
+  yield SimpleNamespace(endpoint=endpoint, ca=tmp_path / 'ca.pem', requests=seen)
+  server.shutdown()
+  server.server_close()
+
+
+def test_buckets_with_a_private_ca_are_reached_with_qaboard_bucket_ca_file(tls_storage, monkeypatch):
+  """boto3's clients and the requests of signed URLs (check, exports) verify with the same CAs"""
+  import importlib.util
+  import sys
+  from pathlib import Path
+  from unittest.mock import MagicMock
+  monkeypatch.setattr(sys.modules['sqlalchemy.orm'], 'joinedload', MagicMock(), raising=False)
+  spec = importlib.util.spec_from_file_location("backend.api._export_files_tls_under_test", Path(__file__).parent.parent / "backend" / "api" / "export_files.py")
+  export_files = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(export_files)
+  options = options_of(tls_storage.endpoint)
+  url = f"{tls_storage.endpoint}/team/a.bin?X-Amz-Signature=abc"
+  # the CA isn't trusted: nothing is asked, whichever way
+  with pytest.raises(Exception) as e:
+    buckets.client_for(options, 'secret').head_object(Bucket='team', Key='a.bin')
+  assert 'certificate' in buckets.describe(e.value).lower()
+  result = buckets.check(options, 'secret')
+  assert not result['ok'] and 'certificate' in result['steps'][-1]['error'].lower()
+  with pytest.raises(export_files.DownloadError) as e:
+    list(export_files.stream_download(url, 0, None))
+  assert e.value.code == 'Unreachable'
+  assert tls_storage.requests == []
+  # it is: the storage answers (404: it has nothing)
+  monkeypatch.setenv('QABOARD_BUCKET_CA_FILE', str(tls_storage.ca))
+  buckets._clients.clear()
+  with pytest.raises(Exception) as e:
+    buckets.client_for(options, 'secret').head_object(Bucket='team', Key='a.bin')
+  assert buckets.error_code(e.value) == '404'
+  with pytest.raises(export_files.DownloadError) as e:
+    list(export_files.stream_download(url, 0, None))
+  assert e.value.code == 'HTTP404'
+  assert [method for method, _ in tls_storage.requests] == ['HEAD', 'GET']

@@ -298,6 +298,9 @@ services:
     - QABOARD_FILES_CONNECTIONS=${QABOARD_FILES_CONNECTIONS:-}
     - QABOARD_FILES_BYTES_PER_SECOND=${QABOARD_FILES_BYTES_PER_SECOND:-}
     - QABOARD_FILES_THROTTLE_AFTER=${QABOARD_FILES_THROTTLE_AFTER:-}
+    # A PEM file of CAs to trust for projects' buckets besides the system's, e.g. a MinIO's private CA: mount it in the
+    # proxy and the backend at that path, the backend reads it from .env (website/docs/backend-admin/uploads.mdx#buckets-tls)
+    - QABOARD_BUCKET_CA_FILE=${QABOARD_BUCKET_CA_FILE:-}
     ports:
     - ${QABOARD_PORT_HTTP:-5151}:80
     volumes:
