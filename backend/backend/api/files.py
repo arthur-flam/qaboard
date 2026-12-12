@@ -22,16 +22,16 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from flask import Response, request, jsonify
+from flask import Response, request, jsonify, g
 
-from backend import app
-from ..models import Project, Output
+from backend import app, db_session
+from ..models import Project, Output, User
 from ..config import files_unix_permissions_roots
 from ..files import normalize, path_from_url, path_from_nginx, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
 from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects
 from ..settings import setting
-from .. import bucket_files, buckets, data_folders, image_server, locations, uploads
+from .. import bucket_files, buckets, data_folders, files_host, image_server, locations, uploads
 from ..storage import shared_folders
 from .. import tokens as tokens_lib
 from ..files import MAX_ENTRIES
@@ -218,6 +218,8 @@ def authorize_files():
   answer for those of projects the user can't see.
   """
   original_path = nginx_path()
+  if files_host.on_files_host(request):
+    return authorize_on_files_host(original_path)
   original_uri = request.environ.get('QABOARD_ORIGINAL_URI') if original_path is None else None
   actor = current_actor()
   images_token = actor.token if actor is not None and tokens_lib.is_images_token(actor.token) else None
@@ -232,7 +234,7 @@ def authorize_files():
       return jsonify({"error": "This URL isn't a file QA-Board serves.", "reason": "forbidden"}), 403
     hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
     denied = check_read_access(path, missing=hidden)
-    return denied if denied else ('', 204)
+    return denied if denied else ('', 204, {'Cache-Control': cache_control(actor)})
   if original_uri:
     # the image server's tiles: snippets/qaboard-iiif-auth.conf. nginx keeps our answer for a minute per image and user
     path = image_server_path(original_uri)
@@ -251,9 +253,131 @@ def authorize_files():
   denied = check_read_access(path, missing=missing_file(path))
   if denied:
     return denied
-  if hides_projects() and not os.path.lexists(path) and bucket_files.find(path) is None:
+  if hides_projects() and not exists(path):
     return missing_file(path)
   return '', 204
+
+
+def cache_control(actor) -> str:
+  """
+  How caches may keep a file nginx serves after our check (snippets/qaboard-files-auth.conf sends it on): answered with
+  someone's credentials (a session, a token, a files host's cookie), only their browser keeps it; else anyone may, after
+  asking whether it changed (no-cache: runs' files can be replaced). Private files are only served with credentials.
+  """
+  with_credentials = actor is not None and (actor.user is not None or getattr(actor, 'token', None) is not None)
+  return 'private, no-cache' if with_credentials else 'no-cache'
+
+
+def exists(path: str) -> bool:
+  """Whether the server has the file, or its project's bucket"""
+  return os.path.lexists(path) or bucket_files.find(path) is not None
+
+
+def authorize_on_files_host(original_path):
+  """
+  authorize_files on a host of users' files (QABOARD_FILES_URL, backend/files_host.py), where who reads is the user of
+  the host's cookie (files_host.resolve_actor). 204 if they can read the file, with the cookie renewed when it's old.
+  Else 401, and nginx sends the browser to the file's URL on the app's host (snippets/qaboard-files-host.conf), which
+  checks the session and sends it to the file's host with a new cookie:
+  - files of another host than this one: a page of a project never reads another's in its origin
+  - without a cookie: private files, and with projects.hide_from_outsiders those that don't exist (else this answer
+    would say which ones do)
+  With a cookie, refusals are answered like files that don't exist: never back to the app, which would send them here
+  """
+  path = path_from_nginx(original_path) if original_path is not None else None
+  if path is None:
+    return jsonify({"error": "This URL isn't a file QA-Board serves.", "reason": "forbidden"}), 403
+  go_to_the_app = jsonify({"error": "Open this file from QA-Board.", "reason": "login"}), 401
+  if files_host.label_of(path) != files_host.host_label(request):
+    return go_to_the_app
+  hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
+  denied = check_read_access(path, missing=hidden)
+  if g.actor.user is not None:
+    if denied:
+      return hidden
+    return '', 204, {'Cache-Control': cache_control(g.actor), **({'Set-Cookie': g.files_cookie} if g.files_cookie else {})}
+  if denied or (hides_projects() and not exists(path)):
+    return go_to_the_app
+  return '', 204, {'Cache-Control': cache_control(None)}
+
+
+def output_of_folder(path: str):
+  """The run whose output folder is `path` or contains it (the most specific folder, else the latest run), or None"""
+  # Results store the folder their client used, maybe through a symlink
+  folders = {*folder_and_parents(path), *folder_and_parents(os.path.realpath(path))}
+  # runs in a storage location store its URL (backend/locations.py)
+  folders |= {locations.location_of(folder) for folder in folders}
+  outputs = Output.query.filter(Output.output_dir_override.in_(folders)).all()
+  if not outputs:
+    return None
+  return max(outputs, key=lambda o: (len(str(locations.local_path(o.output_dir_override))), o.id))
+
+
+@app.route('/api/v1/files/open')
+def open_file():
+  """
+  Where a file under /s/ opens, on servers with hosts for users' files (QABOARD_FILES_URL): a 302 to its project's
+  host, through its /_auth that signs the user in there (backend/files_host.py), or to the file there for anonymous
+  users. nginx asks when browsers open a file in a tab (snippets/qaboard-files-host.conf), with the path it serves in
+  QABOARD_ORIGINAL_PATH; others ask with ?path=/algo/some/file. Refusals like the files': 401 to sign in, 403, and
+  404 for the files of projects the user can't see with projects.hide_from_outsiders.
+  """
+  if files_host.files_url() is None:
+    return jsonify({"error": "This server has no hosts of their own for users' files (QABOARD_FILES_URL).", "reason": "not-found"}), 404
+  original_path = nginx_path()
+  if original_path is not None:
+    path = path_from_nginx(original_path)
+    query = urlsplit(request.environ.get('QABOARD_ORIGINAL_URI') or '').query
+  else:
+    path = normalize(request.args['path']) if request.args.get('path') else None
+    query = ''
+  if path is None:
+    return jsonify({"error": "Which file? ?path= is missing", "reason": "invalid"}), 400
+  missing = missing_file(path)
+  denied = check_read_access(path, missing=missing)
+  if denied:
+    return denied
+  if hides_projects() and not exists(path):
+    return missing
+  actor = current_actor()
+  user = actor.user if actor is not None else None
+  session = g.get('session_row')
+  if user is not None and session is None:
+    # signed in some other way than a browser session (the files hosts' cookies end with it): sign in again
+    return jsonify({"error": "Sign in to QA-Board in this browser to open this file.", "reason": "login"}), 401
+  location = files_host.link(path, user.id if user is not None else None, session.id if session is not None else None, query)
+  # the token signs the user in on the files host for a minute: no cache keeps it, no page learns it
+  return '', 302, {'Location': location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+
+
+@app.route('/api/v1/files/host-auth')
+def files_host_sign_in():
+  """
+  /_auth on a host of users' files (nginx, snippets/qaboard-files-host.conf): ?token= from open_file signs the user
+  in on this host, with its own cookie, then the browser goes to ?next=, the file, without the token in the address.
+  An expired token (the link from the history): back to the file on the app's host, which makes a new one.
+  """
+  label = files_host.host_label(request)
+  if not label:
+    return jsonify({"error": "Not found", "reason": "not-found"}), 404
+  target = request.args.get('next', '')
+  if not target.startswith('/s/') or any(c in target for c in '\\\r\n\t'):
+    return jsonify({"error": "Which file? ?next= must be a file's URL, /s/...", "reason": "invalid"}), 400
+  headers = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+  found = files_host.read_sign_in(request.args.get('token'), label)
+  if found is None:
+    return jsonify({"error": "This link isn't valid here: open the file again from QA-Board.", "reason": "forbidden"}), 403, headers
+  if found.expires < time.time():
+    app_url = os.environ.get('QABOARD_URL', '').strip().rstrip('/')
+    if app_url.startswith(('http://', 'https://')):
+      return '', 302, {**headers, 'Location': app_url + target}
+    return jsonify({"error": "This link expired: open the file again from QA-Board.", "reason": "login"}), 403, headers
+  # the app session it was made in: signed out since (or ended), the file asks QA-Board again
+  session = files_host.app_session(found.user_id, found.session_id)
+  user = db_session.get(User, found.user_id) if session is not None else None
+  if user is None or not user.is_active or user.status == 'pending':
+    return jsonify({"error": "This account isn't signed in to QA-Board anymore: open the file again from QA-Board.", "reason": "login"}), 403, headers
+  return '', 302, {**headers, 'Location': target, 'Set-Cookie': files_host.set_cookie(user.id, session, label)}
 
 
 OBJECT_REDIRECT = '/__qaboard/object'
@@ -444,15 +568,9 @@ def run_of_folder():
   denied = check_read_access(path, missing=jsonify({"run": None}))
   if denied:
     return denied
-  # Results store the folder their client used, maybe through a symlink
-  folders = {*folder_and_parents(path), *folder_and_parents(os.path.realpath(path))}
-  # runs in a storage location store its URL (backend/locations.py)
-  folders |= {locations.location_of(folder) for folder in folders}
-  outputs = Output.query.filter(Output.output_dir_override.in_(folders)).all()
-  if not outputs:
+  output = output_of_folder(path)
+  if output is None:
     return jsonify({"run": None})
-  # The most specific folder, else the latest run in it
-  output = max(outputs, key=lambda o: (len(str(locations.local_path(o.output_dir_override))), o.id))
   if not is_authorized_user(None, output.batch.ci_commit.project_id):
     return jsonify({"run": None})
   return jsonify({"run": describe_run(output)})

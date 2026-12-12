@@ -204,7 +204,8 @@ class TestNginxSnippets(unittest.TestCase):
     configure = (nginx / "configure.sh").read_text()
     self.assertIn('"${QABOARD_FRAME_HTML:-true}"', configure)
     self.assertIn("*) frame_html=$sandbox_html ;;", configure)
-    self.assertIn("map \\$host \\$qaboard_frame_html { default $frame_html; }", configure)
+    # never on the host of users' files (QABOARD_FILES_URL): served as they are there
+    self.assertIn("map \\$qaboard_on_files_host \\$qaboard_frame_html { default $frame_html; 1 off; }", configure)
 
   def test_servers_that_serve_files_include_the_server_snippet(self):
     """snippets/qaboard-files.conf sends the storage's 404 to @qaboard_object, a location of the server snippet. nginx
@@ -373,6 +374,69 @@ class TestNginxErrors(unittest.TestCase):
 def directives(text: str) -> list:
   """An nginx file's directives, without comments and blank lines"""
   return [line.strip() for line in re.sub(r'#[^\n]*', '', text).splitlines() if line.strip()]
+
+
+class TestFilesHostScript(unittest.TestCase):
+  """QABOARD_FILES_URL (services/nginx/files-host.sh, run by configure.sh): users' files on hosts of their own, a base"""
+  root = SNIPPETS.parent.parent.parent
+
+  def render(self, **env):
+    """What files-host.sh writes with these variables, or the CompletedProcess when it fails"""
+    with tempfile.TemporaryDirectory() as folder:
+      os.makedirs(os.path.join(folder, "conf.d"))
+      result = subprocess.run(["sh", str(SNIPPETS.parent / "files-host.sh"), folder], capture_output=True, text=True,
+                              env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **env})
+      if result.returncode != 0:
+        return result
+      return (Path(folder) / "conf.d" / "qaboard-files-host-names.conf").read_text()
+
+  @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+  def test_unset_nothing_changes(self):
+    """Unset: no host is the files host, and the repository's file says the same"""
+    rendered = self.render(QABOARD_URL="https://qaboard.example.com")
+    self.assertEqual(directives(rendered), directives((SNIPPETS.parent / "conf.d" / "qaboard-files-host-names.conf").read_text()))
+    self.assertIn('map $host $qaboard_files_url { default ""; }', rendered)
+
+  @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+  def test_the_host_and_the_apps_url(self):
+    rendered = self.render(QABOARD_FILES_URL="https://Files.Example.NET/", QABOARD_URL="https://qaboard.example.com/")
+    self.assertIn("files.example.net 1;", directives(rendered))
+    # every name under the base is a files host; projects' are a label (backend/files_host.py label_of)
+    self.assertIn('"~\\.files\\.example\\.net$" 1;', rendered)
+    self.assertIn('"~^(?<qaboard_files_host_label>[a-z2-7]{16})\\.files\\.example\\.net$" $qaboard_files_host_label;', rendered)
+    self.assertIn('map $host $qaboard_files_url { default "https://Files.Example.NET"; }', rendered)
+    self.assertIn('map $host $qaboard_app_url { default "https://qaboard.example.com"; }', rendered)
+    # an apex domain as the base
+    apex = self.render(QABOARD_FILES_URL="https://qaboard-files.example", QABOARD_URL="https://qaboard.example.com")
+    self.assertIn('"~^(?<qaboard_files_host_label>[a-z2-7]{16})\\.qaboard-files\\.example$" $qaboard_files_host_label;', apex)
+    # what would make nginx serve another host, or redirect nowhere: the proxy doesn't start
+    for env in ({"QABOARD_FILES_URL": "https://files.example.net/files", "QABOARD_URL": "https://qaboard.example.com"},
+                {"QABOARD_FILES_URL": "files.example.net", "QABOARD_URL": "https://qaboard.example.com"},
+                {"QABOARD_FILES_URL": "https://files.example.net"},
+                {"QABOARD_FILES_URL": "https://files.example.net", "QABOARD_URL": 'https://qaboard.example.com/"; }'},
+                {"QABOARD_FILES_URL": "https://qaboard.example.com", "QABOARD_URL": "https://qaboard.example.com"},
+                {"QABOARD_FILES_URL": "https://example.com", "QABOARD_URL": "https://qaboard.example.com"}):
+      result = self.render(**env)
+      self.assertIsInstance(result, subprocess.CompletedProcess, env)
+      self.assertIn("ERROR", result.stderr, env)
+
+  def test_the_proxy_and_the_backend_get_the_variables(self):
+    """Compose and the chart give the proxy and the backend the files host (the backend makes its links)"""
+    configure = (SNIPPETS.parent / "configure.sh").read_text()
+    self.assertIn("sh /etc/nginx.new/files-host.sh /etc/nginx.new", configure)
+    compose = (self.root / "docker-compose.yml").read_text()
+    proxy = compose[compose.index("\n  proxy:\n"):compose.index("\n  cantaloupe:\n")]
+    for name in ("QABOARD_FILES_URL", "QABOARD_URL"):
+      self.assertIn(f"- {name}=${{{name}:-}}", proxy, name)
+    chart = (self.root / "charts" / "qaboard" / "templates" / "proxy.yaml").read_text()
+    self.assertIn("name: QABOARD_FILES_URL", chart)
+    self.assertIn("name: QABOARD_URL", chart)
+    # the server snippet brings the files hosts' locations, and its checks say which host asks
+    server = (SNIPPETS / "qaboard-files-server.conf").read_text()
+    self.assertIn("include snippets/qaboard-files-host.conf;", server)
+    for location in ("location = /__qaboard/files-auth {", "location @qaboard_object {"):
+      block = server[server.index(location):]
+      self.assertIn("include snippets/qaboard-files-host-params.conf;", block[:block.index("\n}")], location)
 
 
 class TestNginxLimits(unittest.TestCase):

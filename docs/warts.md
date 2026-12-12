@@ -12,16 +12,23 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 
 ## Security
 
-- **Users' files are served in QA-Board's origin**. `QABOARD_SANDBOX_HTML` (on by default since November 2026)
-  sandboxes their HTML, SVG and XML (`services/nginx/conf.d/qaboard-files.conf`, the HTML and plotly viewers):
-  in the web app's frames their scripts run in an origin of their own, opened in a tab they show without scripts, so
-  their images still load with the session where files are restricted. Sites that turn it off get stored XSS. Since
-  December 2026, `QABOARD_FRAME_HTML` (on with the sandbox) answers top-level navigations to them with the file page,
-  which frames them under a "who uploaded it" header (`Sec-Fetch-Dest: document`; older browsers still get the file).
-  Left: they are still served from our host name, so a user's fake sign-in page has our domain; PDFs and images
-  still show on their own; reports that redirect to the app (exports' `0.qa.html`) show a link in the frame. Next,
-  serve the storage from another registrable domain, with a sign-in handoff: [docs/design/user-content-host.md](design/user-content-host.md).
-  [L, behaviour]
+- **Users' files are served in QA-Board's origin unless admins set `QABOARD_FILES_URL`**. `QABOARD_SANDBOX_HTML` (on
+  by default since November 2026) sandboxes their HTML, SVG and XML (`services/nginx/conf.d/qaboard-files.conf`, the
+  HTML and plotly viewers); `QABOARD_FRAME_HTML` (December 2026, on with the sandbox) answers top-level navigations to
+  them with the file page, under a "who uploaded it" header. Since December 2026, `QABOARD_FILES_URL` serves what
+  browsers open in a tab from a host per project on another domain, signed in with a cookie of that host
+  (`backend/files_host.py`, `snippets/qaboard-files-host.conf`, [docs/design/user-content-host.md](design/user-content-host.md)). Left:
+  - it is off by default: servers that don't set it still serve a user's fake sign-in page on their domain, PDFs and
+    images on their own. Phase 3 of the design: the security review fails on open servers without it.
+  - what stays on the app's host: the web app's frames of `/s/` (sandboxed: a files host's `SameSite=Lax` cookie isn't
+    sent in a cross-site frame), HTML outputs in run cards rendered with `srcdoc` (`HtmlFrame.jsx`), what the viewers
+    fetch. `frame-ancestors` on `/s/` and an admin action that blocks a path at once (design §5.5) are to do.
+  - projects' hosts are siblings of one site: a page of one project can send requests with another host's cookie
+    (`SameSite` doesn't separate subdomains). It can't read the answers (`Cross-Origin-Resource-Policy: same-origin`,
+    CORS without credentials), but nothing but those headers stands there; the PSL entry of the design (§5.1) would.
+  - files of no project share one host (and so do the folders of each `QABOARD_LOGIN_RESTRICTED_YAML` rule, and a
+    Unix permissions root): a page uploaded there reads, as whoever opens it, what that host serves them.
+  [M, behaviour]
 - **What outsiders can still tell with `projects.hide_from_outsiders`** (`integration_tests/test_access_matrix.py` lists them):
   where `projects.create` lets outsiders create the name, results sent to it can't be refused like a missing
   project; the image server's URLs (`/iiif/`) of a private project's images are refused (403, nginx's

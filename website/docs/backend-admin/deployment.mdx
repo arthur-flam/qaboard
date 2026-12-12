@@ -269,6 +269,75 @@ Going further on a single host doesn't buy much: the host is the single point of
 4. If you pull images from a private registry, `docker login` to it once, as the user who deploys.
 5. When you move an existing deployment to `deploy.py`, check that the compose project name matches the existing one: `docker compose ls`. It must be `COMPOSE_PROJECT_NAME` in the env file, or compose would start with new, empty volumes. `deploy.py` refuses to deploy into a project that doesn't exist, unless you pass `--init`.
 
+## Hosts for users' files {/* #files-host */}
+On a server open beyond a trusted team, serve users' files from hosts of their own, one per project, on another domain
+([why](/docs/backend-admin/security#files-host)). The proxy serves all the names: there is no other service to run.
+
+1. **A wildcard DNS record** on another registrable domain than the server's, e.g. `*.files.example.net`, that points
+   where the server's own name points. Each project's files are at `<label>.files.example.net`.
+2. **A wildcard TLS certificate** for `*.files.example.net`, where your server's is: at your load balancer, or in your
+   site's nginx ([HTTPS](/docs/deploy#using-ssl--hosting-behind-a-reverse-proxy)). Let's Encrypt issues wildcard
+   certificates with a DNS-01 challenge only (e.g. certbot's plugin for your DNS provider, or cert-manager on
+   Kubernetes). HTTPS is required: the hosts' cookies are `Secure`.
+3. **The variables**, in your env file (or `.env`, which `deploy.py` passes on): the proxy needs both, the backend
+   `QABOARD_FILES_URL`:
+   ```bash
+   QABOARD_URL=https://qaboard.example.com
+   QABOARD_FILES_URL=https://files.example.net
+   ```
+4. `deploy.py <env file> up`. The proxy refuses to start with a URL that has a path, with QA-Board's own host under
+   it, or without `QABOARD_URL`. **Admin → Security** then shows *A host for users' files* as recommended.
+
+On Kubernetes, the chart's `ingress.filesHost` (and `ingress.filesTls`) adds the wildcard name to the ingress and sets
+the variables ([Ingress and TLS](/docs/backend-admin/kubernetes#ingress-and-tls)).
+
+<details>
+<summary>How it works</summary>
+
+- A project's host is `<label>.<QABOARD_FILES_URL's host>`: the label is a hash of the project, keyed with
+  `QABOARD_FILES_SECRET`, else a key derived from the server's `SECRET_KEY`. It doesn't say the project's name, nor
+  change with it. Files of no project have a host of their own too, as do the folders of
+  `QABOARD_LOGIN_RESTRICTED_YAML`.
+- On the server's address, files opened in a tab (`Sec-Fetch-Dest: document`; for older browsers and crawlers, HTML,
+  SVG, XML and PDFs) get a 302 to their project's host, after the same access checks. Signed-in people go through its
+  `/_auth`, with a token valid a minute for them, their QA-Board session and that host: it sets the host's cookie
+  (`__Host-`, `HttpOnly`, `SameSite=Lax`, a week, renewed when past half of it, never past the session) and redirects
+  to the file, so that the token doesn't stay in the address bar. Each request checks that the session is still active:
+  signing out of QA-Board ends the cookies. Public files need no cookie. Frames, what pages fetch, images, `?download` and requests with a token
+  are served as before.
+- On a files host, nginx serves `/s/...` and `/_auth` only, adds `X-Robots-Tag: noindex`, `Referrer-Policy:
+  no-referrer` and `Cross-Origin-Resource-Policy: same-origin`, and the backend reads the host's cookie, never
+  QA-Board's cookies nor `Authorization`. Files without the cookie, files of another project, and folders redirect to
+  their URL on the server's address, which sends them to the right host.
+- Files read with someone's credentials get `Cache-Control: private, no-cache`, public files `no-cache`.
+- Changing the secret changes every label and ends every cookie: links on the server's address keep working.
+
+</details>
+
+<details>
+<summary>With Cloudflare</summary>
+
+Give the files their own apex domain, e.g. `QABOARD_FILES_URL=https://qaboard-files.example`: each project's host is
+then one level under it, `<label>.qaboard-files.example`.
+1. Add the domain to Cloudflare, with a **proxied** `*` record (and the apex's, if you like) pointing where your
+   server's name points. Cloudflare's free Universal SSL covers the apex and one level under it: every project's host.
+2. At the origin, a certificate Cloudflare trusts for `*.qaboard-files.example` (e.g. a Cloudflare Origin CA
+   certificate, SSL mode *Full (strict)*).
+3. Set `QABOARD_URL` and `QABOARD_FILES_URL` and deploy, as above.
+
+A base under another domain, e.g. `files.example.org`, puts projects' hosts two levels deep
+(`<label>.files.example.org`): Universal SSL doesn't cover them. Use Advanced Certificate Manager, or a DNS-only
+(not proxied) record with your own wildcard certificate (Let's Encrypt DNS-01, e.g. cert-manager's Cloudflare solver).
+
+Cloudflare doesn't cache these answers (`private`, `no-cache`): don't add a "Cache Everything" rule for the files
+hosts, it would keep people's private files.
+
+</details>
+
+With `QABOARD_FILES_URL` unset, the default, nothing changes. On an intranet, the files hosts need an internal
+wildcard DNS record and a wildcard certificate from your internal CA. For scripts and API clients, nothing changes
+([details](/docs/backend-admin/security#files-host-api)).
+
 ## Limits per client {/* #limits-per-client */}
 On a server open to people outside a trusted team, one client in a loop downloads runs' files and images as fast and
 as often as the server sends them: it runs up the bandwidth bill, and the server slows down for everyone. The proxy
