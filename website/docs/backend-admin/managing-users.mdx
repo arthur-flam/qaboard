@@ -276,7 +276,7 @@ environment, so QA-Board refuses to start them. Start those batches from CI or a
 
 ## Jenkins jobs started without a token
 The server starts Jenkins builds with its own Jenkins credentials (`JENKINS_AUTH`). Callers without a token, like
-`qa`'s Windows runner or scripts that call `/api/v1/jenkins/build/trigger`, can only start the jobs listed in a
+the `windows` runner of a site package or scripts that call `/api/v1/jenkins/build/trigger`, can only start the jobs listed in a
 project's *qaboard.yaml* (`runners.jenkins.build_url`, or a Jenkins integration). Other jobs need a token with the
 `act` scope (or `ingest`, with the project), see [Starting other runs](/docs/http-api#act).
 
