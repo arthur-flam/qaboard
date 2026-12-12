@@ -261,7 +261,7 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     second `qa batch` would stop seeing them pending, and start them again, unless the pointer says so, or matching
     is by run id.
   - The job's `qa run` must get the attempt `qa batch` picked: the command line is the only channel every runner has
-    (local, lsf, celery, dask, kubernetes, windows), but a new `qa run` option breaks workers and Windows nodes with an
+    (local, lsf, celery, dask, kubernetes, a site's windows), but a new `qa run` option breaks workers and Windows nodes with an
     older `qa`, and `VAR=x qa run` isn't valid in cmd.exe. Then `qa run` writes the pointer when it starts.
   - `_next_attempt` skips the directories that exist (runners' logs create them before the job starts): it would
     have to skip only those where a run started, and two attempts queued at once must not move the pointer back.
@@ -275,9 +275,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - `qa batch 2> file`: the runs' lines (`{'rmse': ...}`, "Sent 8 files to QA-Board") are still colored, while `qa`'s
   own lines aren't: the runs' `qa run` subprocesses decide colors for themselves, not from the parent's stderr
   (`terminal.py`). [S, behaviour]
-- Internal names left in `qaboard/`: compat.py's `\\netapp\vol23_algo` -> `vol24_algo` rewrite of inputs' paths
-  (`linux_to_windows`) is one site's: it belongs in its site package (like `QABOARD_PATH_MAPPINGS`), which needs a new
-  site setting and a release of the site package before `qa` drops it. [S, behaviour]
 - Logs (qaboard/log_setup.py): config resolution happens on import of qaboard/config.py, before `-v` is parsed and
   logs are set up: `qa -v` logs a summary of what it resolved, not each step, and the commit git can't read there is
   still a `print` under `QA_VERBOSE` (a log record would have no handler yet). [S]
@@ -785,6 +782,16 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   host's first address only, with no fallback when it doesn't answer; each file read through nginx costs the backend
   a DNS lookup. Batches the server starts (`QABOARD_TUNING_RUNNER`) fetch commits' artifacts with signed URLs and no
   check, like any code of the project they run.
+- **Buckets' certificates** (December 2026): nginx verifies them (`snippets/qaboard-bucket-tls.conf`, written by
+  `services/nginx/bucket-cas.sh` from the image's CAs and `QABOARD_BUCKET_CA_FILE`), and the backend with the same
+  (`buckets.ca_bundle`). Left: a server that runs nginx without `configure.sh` keeps the checked-in snippet, which
+  reads no bucket (502); Cantaloupe trusts only the CAs of its build (`cert/`, `CA_CERT_URL`), not
+  `QABOARD_BUCKET_CA_FILE`; batches the server starts download commits' artifacts with `qa`'s own CAs; the backend's
+  bundle is written once per process to a temporary file, so a changed `QABOARD_BUCKET_CA_FILE` needs a restart (as
+  nginx does). Not run in docker compose or the chart: tested with nginx and a TLS server in `tests/`.
+- **nginx's error log has signed URLs**: when a bucket fails (a refused certificate, a timeout, a reset), nginx logs
+  `upstream: "https://...?X-Amz-Signature=..."` at level `error`. The URL reads one file for 15 minutes; whoever reads
+  the proxy's logs reads it. Not fixed: hiding it would hide why buckets fail (`error_log ... crit` in the location).
 - **Every 404 under `/s/` now asks the backend** (it answers without a query when no bucket exists), and bucket
   files ask it for every read: nothing is cached in nginx. nginx no longer logs missing files (`log_not_found off`).
 - **A run that starts again while its previous attempt still sends** can leave that attempt's objects in the
@@ -998,6 +1005,17 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   `qaboard/runners/lsf.py`). [S, docs]
 - SIRC's `bsub_su` wrapper isn't in the repo (`deployments/sirc/runbooks/lsf-bridge.md`). The bridge path's
   environment isn't scrubbed like local dispatches. [S, no change]
+
+### Site runners (`qaboard.runners` entry points; SIRC's `windows`, December 2026)
+- `qaboard/runners/jenkins_windows.py` is a shim for the code that still imports the windows runner from `qaboard`:
+  it is the site package's module (`qaboard_site_sirc.jenkins_windows`), or an ImportError that says where it went.
+  Remove it once SIRC's scripts import the site package. [S, API]
+- The windows runner's PowerShell (`powershell_line`) was run with PowerShell 7 on Linux only, in its "legacy" way of
+  passing programs' arguments, which the script sets to match Windows PowerShell 5.1: never on a Windows host, through
+  Jenkins, nor with 5.1 itself. It refuses commands with `||`, pipes, redirections or `$`: runs' commands have none,
+  callers with their own PowerShell set `powershell` on the run context. [S, no change]
+- The server stops and starts runs only with QA-Board's runners: a site runner's batches can't be stopped or redone
+  from the web app (`runner_jobs.STOPPABLE_RUNNERS`, `redo._is_runner`), and say so as a warning. [M, no change]
 
 ### System metrics (`qaboard/system_metrics.py`, November 2026)
 - Not tried on real clusters: LSF and Slurm cgroups, Kubernetes pods, NVML and nvidia-smi only through fakes in

@@ -590,5 +590,99 @@ class TestNginxLimits(unittest.TestCase):
     self.assertIn("add_header Retry-After $qaboard_error_retry_after always;", errors)
     self.assertTrue((SNIPPETS.parent / "errors" / "rate-limited.html").is_file())
 
+
+class TestNginxBucketsTLS(unittest.TestCase):
+  """nginx verifies projects' buckets (services/nginx/bucket-cas.sh, run by configure.sh); with nginx: test_nginx_bucket_tls.py"""
+  root = SNIPPETS.parent.parent.parent
+  CERT = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+
+  def render(self, system: str = None, extra: str = None):
+    """(exit code, stderr, the snippet's directives, the bundle) of bucket-cas.sh with this system bundle and QABOARD_BUCKET_CA_FILE"""
+    with tempfile.TemporaryDirectory() as folder:
+      os.makedirs(os.path.join(folder, "snippets"))
+      env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+      if extra is not None:
+        env["QABOARD_BUCKET_CA_FILE"] = os.path.join(folder, "extra.pem")
+        Path(env["QABOARD_BUCKET_CA_FILE"]).write_text(extra)
+      Path(folder, "system.pem").write_text(system or "")
+      result = subprocess.run(["sh", str(SNIPPETS.parent / "bucket-cas.sh"), folder, os.path.join(folder, "system.pem")],
+                              capture_output=True, text=True, env=env)
+      snippet, bundle = Path(folder, "snippets", "qaboard-bucket-tls.conf"), Path(folder, "qaboard-bucket-cas.pem")
+      return (result.returncode, result.stderr, directives(snippet.read_text()) if snippet.exists() else None,
+              bundle.read_text() if bundle.exists() else None)
+
+  def test_the_bucket_location_verifies_its_certificate(self):
+    server = (SNIPPETS / "qaboard-files-server.conf").read_text()
+    proxy = server[server.index("location = /__qaboard/object {"):server.index("location @qaboard_object_missing {")]
+    # for the host the URL was signed for (an address the backend checked can be in the URL)
+    self.assertIn("proxy_ssl_server_name on;", proxy)
+    self.assertIn("proxy_ssl_name $qaboard_object_host;", proxy)
+    self.assertIn("include snippets/qaboard-bucket-tls.conf;", proxy)
+    # its failures are our 502 (@qaboard_object_unavailable), as when the snippet refuses
+    self.assertRegex(proxy, r'error_page 500 501 502 503 504 = @qaboard_object_unavailable;')
+    # the repository's snippet, for servers that don't run configure.sh: no bucket is read rather than read unverified
+    self.assertEqual(directives((SNIPPETS / "qaboard-bucket-tls.conf").read_text()), ["return 502;"])
+
+  @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+  def test_the_system_cas_and_qaboard_bucket_ca_file(self):
+    verify = ["proxy_ssl_verify on;", "proxy_ssl_verify_depth 4;", "proxy_ssl_trusted_certificate qaboard-bucket-cas.pem;"]
+    code, _, snippet, bundle = self.render(system=self.CERT + "\n")
+    self.assertEqual((code, snippet, bundle), (0, verify, self.CERT + "\n"))
+    # more CAs, after the system's: on their own line, even after a bundle without a final newline
+    private = self.CERT.replace("MIIB", "PRIV")
+    code, _, snippet, bundle = self.render(system=self.CERT, extra=private + "\n")
+    self.assertEqual((code, snippet), (0, verify))
+    self.assertEqual(bundle, f"{self.CERT}\n{private}\n")
+    # the private CA alone, without the system's
+    self.assertEqual(self.render(extra=private)[:3:2], (0, verify))
+    # no CA at all: no bucket is read, with a warning
+    code, stderr, snippet, _ = self.render()
+    self.assertEqual((code, snippet), (0, ["return 502;"]))
+    self.assertIn("WARNING", stderr)
+
+  @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+  def test_a_qaboard_bucket_ca_file_that_isnt_one_stops_the_proxy(self):
+    for extra in ("", "not a certificate"):
+      code, stderr, _, _ = self.render(system=self.CERT, extra=extra)
+      self.assertEqual(code, 1, extra)
+      self.assertIn("QABOARD_BUCKET_CA_FILE", stderr)
+    with tempfile.TemporaryDirectory() as folder:
+      os.makedirs(os.path.join(folder, "snippets"))
+      result = subprocess.run(["sh", str(SNIPPETS.parent / "bucket-cas.sh"), folder], capture_output=True, text=True,
+                              env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "QABOARD_BUCKET_CA_FILE": "/nonexistent/ca.pem"})
+      self.assertEqual(result.returncode, 1)
+
+  def test_the_proxy_and_the_backend_trust_the_same_cas(self):
+    """configure.sh runs it; the image has the system's CAs (and CA_CERT_URL's, like the backend's); compose and the
+    chart pass QABOARD_BUCKET_CA_FILE to the proxy, the backend reads it too (backend/buckets.py ca_bundle)"""
+    configure = (SNIPPETS.parent / "configure.sh").read_text()
+    self.assertLess(configure.index("/tmp/deployment/nginx/conf.d/"), configure.index("sh /etc/nginx.new/bucket-cas.sh /etc/nginx.new"))
+    dockerfile = (SNIPPETS.parent / "Dockerfile").read_text()
+    self.assertIn("ca-certificates", dockerfile)
+    self.assertIn('ARG CA_CERT_URL=""', dockerfile)
+    self.assertIn("update-ca-certificates", dockerfile)
+    # the backend's image verifies with the same system bundle
+    system = re.search(r'system="\$\{2:-([^}]+)\}"', (SNIPPETS.parent / "bucket-cas.sh").read_text()).group(1)
+    self.assertIn(f"REQUESTS_CA_BUNDLE={system}", (self.root / "backend" / "Dockerfile").read_text())
+    compose = (self.root / "docker-compose.yml").read_text()
+    proxy = compose[compose.index("\n  proxy:\n"):compose.index("\n  cantaloupe:\n")]
+    self.assertIn("- QABOARD_BUCKET_CA_FILE=${QABOARD_BUCKET_CA_FILE:-}", proxy)
+    self.assertIn('"QABOARD_BUCKET_CA_FILE"', (self.root / "charts" / "qaboard" / "templates" / "proxy.yaml").read_text())
+    self.assertIn("environ.get('QABOARD_BUCKET_CA_FILE')", (self.root / "backend" / "backend" / "buckets.py").read_text())
+
+  def test_no_https_upstream_goes_unverified(self):
+    """Every proxy_pass of the repository's configurations, the chart's and the sites': plain HTTP to services next to
+    nginx, or the buckets' location, which verifies them"""
+    confs = [*(SNIPPETS.parent).rglob("*.conf"), *(self.root / "charts" / "qaboard" / "files").glob("*.conf"),
+             *(self.root / "deployments").rglob("*.conf")]
+    for conf in confs:
+      text = re.sub(r'#[^\n]*', '', conf.read_text())
+      self.assertNotRegex(text, r'proxy_ssl_verify\s+off', conf)
+      for upstream in re.findall(r'proxy_pass\s+([^;\s]+);', text):
+        if upstream == "$qaboard_object_url":
+          self.assertEqual(conf, SNIPPETS / "qaboard-files-server.conf")
+          continue
+        self.assertTrue(upstream.startswith("http://"), f"{conf}: proxy_pass {upstream}: verify its certificate")
+
 if __name__ == '__main__':
   unittest.main()

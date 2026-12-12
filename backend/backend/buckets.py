@@ -227,8 +227,52 @@ def check_connections(s3, checks) -> None:
   http._manager.pool_classes_by_scheme = pools
 
 
+_ca_bundles: Dict[tuple, str] = {}
+
+
+def ca_bundle(environ=os.environ) -> Optional[str]:
+  """
+  The CAs the server verifies buckets with, the proxy's too (services/nginx/bucket-cas.sh): the system's, and
+  $QABOARD_BUCKET_CA_FILE's (a PEM file, e.g. the private CA of a MinIO). The system's: $AWS_CA_BUNDLE, else
+  $REQUESTS_CA_BUNDLE, which the backend's image sets to them (boto3 would read certifi's), else certifi's. None: the
+  libraries' defaults. Both together are written once per process to a file: boto3 and requests take one path.
+  """
+  system = environ.get('AWS_CA_BUNDLE') or environ.get('REQUESTS_CA_BUNDLE') or environ.get('CURL_CA_BUNDLE') or None
+  extra = (environ.get('QABOARD_BUCKET_CA_FILE') or '').strip()
+  if not extra:
+    return system
+  if system is None:
+    import certifi
+    system = certifi.where()
+  with _clients_lock:
+    path = _ca_bundles.get((system, extra))
+  if path and os.path.exists(path):
+    return path
+  try:
+    with open(extra, 'rb') as f:
+      more = f.read()
+    with open(system, 'rb') as f:
+      base = f.read()
+  except OSError as e:
+    raise BucketError(f"The server can't read the CAs it verifies buckets with (QABOARD_BUCKET_CA_FILE): {e}", 'bucket_ca_unreadable', 500)
+  if b'-----BEGIN CERTIFICATE-----' not in more:
+    raise BucketError(f"QABOARD_BUCKET_CA_FILE ({extra}) isn't a PEM file of certificates.", 'bucket_ca_unreadable', 500)
+  import tempfile
+  fd, path = tempfile.mkstemp(prefix='qaboard-bucket-cas-', suffix='.pem')
+  with os.fdopen(fd, 'wb') as f:
+    f.write(base + b'\n' + more)
+  # exports' copies read it as the user (fs_utils.as_user): certificates, nothing secret
+  os.chmod(path, 0o644)
+  with _clients_lock:
+    _ca_bundles[(system, extra)] = path
+  return path
+
+
 def http_session(checks):
-  """A requests.Session for URLs we signed, that checks the addresses it connects to with `checks` (address_checks)"""
+  """
+  A requests.Session for URLs we signed, that checks the addresses it connects to with `checks` (address_checks).
+  Its requests pass verify=ca_bundle(): requests prefers $REQUESTS_CA_BUNDLE to a session's `verify`.
+  """
   import requests
   from . import outbound
   return outbound.session(checks) if checks is not None else requests.Session()
@@ -438,7 +482,7 @@ def _session_credentials(options: dict, secret: Optional[str]) -> Tuple[dict, Op
     return {"aws_access_key_id": options.get('access_key_id'), "aws_secret_access_key": secret}, None
   if kind == 'role':
     import boto3
-    sts = boto3.client('sts', region_name=options.get('region') or 'us-east-1', config=_config({}))
+    sts = boto3.client('sts', region_name=options.get('region') or 'us-east-1', config=_config({}), verify=ca_bundle())
     try:
       assumed = sts.assume_role(RoleArn=options['role_arn'], ExternalId=options['external_id'], RoleSessionName='qaboard', DurationSeconds=3600)['Credentials']
     except Exception as e:
@@ -462,7 +506,7 @@ def client_for(options: dict, secret: Optional[str] = None, cache_key: Optional[
       return cached[0]
   credentials, expires = _session_credentials(options, secret)
   client = boto3.client('s3', region_name=options.get('region') or 'us-east-1', endpoint_url=options.get('endpoint') or None,
-                        config=_config(options), **credentials)
+                        config=_config(options), verify=ca_bundle(), **credentials)
   checks = address_checks(options)
   if checks is not None:
     check_connections(client, checks)
@@ -801,7 +845,7 @@ def check(options: dict, secret: Optional[str]) -> dict:
       headers["x-amz-checksum-sha256"] = params["ChecksumSHA256"]
     url = probe_client.generate_presigned_url('put_object', Params=params, ExpiresIn=300)
     with http_session(address_checks(options)) as http:
-      answer = http.put(url, data=body, headers=headers, timeout=(5, 20), allow_redirects=False)
+      answer = http.put(url, data=body, headers=headers, timeout=(5, 20), allow_redirects=False, verify=ca_bundle())
     if answer.status_code >= 300:
       raise BucketError(f"HTTP {answer.status_code}: {s3_error_text(answer.text)}")
     state['written'] = True
@@ -809,7 +853,7 @@ def check(options: dict, secret: Optional[str]) -> dict:
   def read():
     url = state['s3'].generate_presigned_url('get_object', Params={"Bucket": probe.name, "Key": key}, ExpiresIn=300)
     with http_session(address_checks(options)) as http:
-      answer = http.get(url, headers={"Range": "bytes=0-7"}, timeout=(5, 20), allow_redirects=False)
+      answer = http.get(url, headers={"Range": "bytes=0-7"}, timeout=(5, 20), allow_redirects=False, verify=ca_bundle())
     if answer.status_code != 206 or answer.content != body[:8]:
       raise BucketError(f"HTTP {answer.status_code} for a Range request" + (f": {s3_error_text(answer.text)}" if answer.status_code >= 300 else " (expected 206 with the first 8 bytes)"))
 

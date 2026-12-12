@@ -739,7 +739,11 @@ def stream_download(url, size, checks, chunk_size=1024 * 1024):
   from backend import outbound
   received = 0
   try:
-    with buckets.http_session(checks) as session, session.get(url, stream=True, allow_redirects=False, timeout=DOWNLOAD_TIMEOUT) as response:
+    verify = buckets.ca_bundle()
+  except buckets.BucketError as e:
+    raise as_download_error(e) from None
+  try:
+    with buckets.http_session(checks) as session, session.get(url, stream=True, allow_redirects=False, timeout=DOWNLOAD_TIMEOUT, verify=verify) as response:
       if response.status_code >= 300:
         found = _s3_code.search(response.text or '')
         code = found.group(1) if found else f"HTTP{response.status_code}"

@@ -135,7 +135,7 @@ def bucket(export_api, monkeypatch):
   monkeypatch.setattr(export_api, 'buckets', SimpleNamespace(
     of_url=lambda url, project: the_bucket if state.connected else None, key_of=real.key_of, describe=real.describe,
     human_size=real.human_size, BucketError=real.BucketError, list_objects=list_objects, error_code=real.error_code,
-    address_checks=real.address_checks, http_session=real.http_session,
+    address_checks=real.address_checks, http_session=real.http_session, ca_bundle=real.ca_bundle,
     client=lambda bucket: SimpleNamespace(head_object=head_object),
     sign_download=lambda bucket, key: f"http://127.0.0.1:{server.server_port}/{key}",
   ))
