@@ -276,7 +276,7 @@ On a server open beyond a trusted team, serve users' files from a host of their 
 1. **A DNS name** on another registrable domain than the server's, e.g. `qaboard-files.example.net`, that points
    where the server's own name points.
 2. **A TLS certificate** for it, where your server's is: at your load balancer, or in your site's nginx
-   ([HTTPS](/docs/start-server#using-ssl--hosting-behind-a-reverse-proxy)), with one certificate for both names
+   ([HTTPS](../start-server.mdx#using-ssl--hosting-behind-a-reverse-proxy)), with one certificate for both names
    (subject alternative names), or one per name with `ssl_certificate /ssl/$ssl_server_name.pem;`.
 3. **The variables**, in your env file (or `.env`, which `deploy.py` passes on): the proxy needs both, the backend
    `QABOARD_FILES_URL`:
