@@ -1226,7 +1226,7 @@ class TestQaCli(unittest.TestCase):
     result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=nope')
     assert result.exit_code == 2
     assert not isinstance(result.exception, KeyError)
-    assert "error: Unknown runner: nope. The runners are `celery`, `dask`, `kubernetes`, `local`, `lsf`, `windows`." in result.output
+    assert "error: Unknown runner: nope. The runners are `celery`, `dask`, `kubernetes`, `local`, `lsf`. Site packages can add runners." in result.output
     assert "hint: Try `qa batch --help`" in result.output
     # the runner of runs done again
     import tempfile
