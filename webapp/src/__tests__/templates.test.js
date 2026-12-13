@@ -3,7 +3,7 @@
  * whoever opens the page.
  * Run with: cd webapp && npm test -- templates
  */
-import { fill_template, TemplateError } from '../templates';
+import { fill_template, secrets_in, TemplateError } from '../templates';
 import { make_eval_templates_recursively } from '../utils';
 
 const page = {
@@ -99,5 +99,19 @@ describe('templates', () => {
     expect(evaluate({ text: 'Checks', href: '${git.web_url}/commit/${commit.id}', webhook: { json: { n: 1, sub: '${subproject}' } } }))
       .toEqual({ text: 'Checks', href: 'https://github.com/org/repo/commit/abc', webhook: { json: { n: 1, sub: 'isp' } } });
     expect(() => evaluate({ href: '${branch}' })).toThrow(TemplateError);
+  });
+});
+
+describe('secrets', () => {
+  it("leaves ${secrets.NAME} for the server, which knows their values", () => {
+    expect(fill('Bearer ${secrets.BENCH_TOKEN}')).toBe('Bearer ${secrets.BENCH_TOKEN}');
+    expect(fill('${ secrets.BENCH_TOKEN }/${commit.id.slice(0, 3)}')).toBe('${secrets.BENCH_TOKEN}/012');
+    expect(secrets_in('${secrets.A}-${commit.id}-${secrets.B_2}')).toEqual(['A', 'B_2']);
+    expect(secrets_in('no secrets')).toEqual([]);
+  });
+
+  it("can't do anything else with them: the page doesn't know them", () => {
+    for (const template of ['${secrets.token}', '${secrets.A.slice(1)}', '${encodeURIComponent(secrets.A)}', '${secrets?.A}', '${secrets}'])
+      expect(() => fill(template)).toThrow(TemplateError);
   });
 });

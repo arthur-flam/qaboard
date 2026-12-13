@@ -339,13 +339,36 @@ const compile = template => {
   return parts;
 };
 
+// `${secrets.NAME}`: a secret of the project, that only the server knows (backend/project_secrets.py). It stays as it
+// is in what the web app sends, written the same way whatever spaces the template had; the server puts the value in.
+// Anything else made from a secret (`${secrets.X.slice(1)}`) can't be: it fails like a missing value.
+const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+const secret_reference = part => Array.isArray(part) && part[0] === 'member' && !part[3]
+  && part[1][0] === 'variable' && part[1][1] === 'secrets' && part[2][0] === 'value'
+  && typeof part[2][1] === 'string' && SECRET_NAME.test(part[2][1]) ? part[2][1] : null;
+
+// The names of the secrets a template uses
+export const secrets_in = template => {
+  if (typeof template !== 'string' || !template.includes('${')) return [];
+  try {
+    return compile(template).map(secret_reference).filter(Boolean);
+  } catch {
+    return [];
+  }
+};
+
 // ( "${key}", {key: "value"} ) => "value". Strings without templates are returned as they are, other values too.
 // Throws TemplateError for templates that use what they can't, and when a value is missing ("undefined" in the
 // text): callers hide what they can't fill.
 export const fill_template = (template_string, parameters) => {
   if (typeof template_string !== 'string') return template_string;
   if (!template_string.includes('${') && !template_string.includes('\\') && !template_string.includes('`')) return template_string;
-  const filled = compile(template_string).map(part => typeof part === 'string' ? part : as_text(evaluate(part, parameters))).join('');
+  const filled = compile(template_string).map(part => {
+    if (typeof part === 'string') return part;
+    const secret = secret_reference(part);
+    if (secret) return `\${secrets.${secret}}`;
+    return as_text(evaluate(part, parameters));
+  }).join('');
   // Many errors are git.web_url not being loaded yet: better hidden than a link to ".../undefined/..."
   if (filled.includes('undefined')) throw new TemplateError(`A template parameter was not found: ${filled}`);
   return filled;

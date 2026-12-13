@@ -1,6 +1,7 @@
 # RFC: integrations set from the web app, with the project's secrets
 
-Status: proposal, December 2026. Nothing here is built. It extends `docs/rfcs/project-admin.md` (the project's Admin
+Status: step 1 (secrets for webhooks and Jenkins tokens) is built, December 2026: `backend/backend/project_secrets.py`,
+`backend/backend/api/project_secrets.py`, `webapp/src/projectAdmin/SecretsPage.jsx`. The rest is a proposal. It extends `docs/rfcs/project-admin.md` (the project's Admin
 pages: Access, Quality gate, Storage, Audit log). User docs today: `website/docs/triggering-external-ci-tools.mdx`.
 
 Shipped with this RFC, because the design depends on them: templates are no longer JavaScript (`webapp/src/templates.js`,
@@ -126,7 +127,7 @@ jobs and webhooks are greyed out with why). Default `trusted` for new servers, l
 Security wart on GitLab jobs and the webhook proxy's hosts.
 
 ## Steps
-1. **Secrets for webhooks and Jenkins tokens**: the table, the Admin → Secrets page, `${secrets.X}` with the five
+1. **Secrets for webhooks and Jenkins tokens** (built): the table, the Admin → Secrets page, `${secrets.X}` with the five
    rules, rotation, audit, docs. The server-side matching of a request to its trusted integration is the core: it
    needs tests with templates in every field.
 2. **Integrations page**: settings storage, merge/ignore, the editor with its preview and Test, `act_from`.
