@@ -868,77 +868,82 @@ def jenkins_build():
   if not credentials:
     return jsonify({"error": f"ERROR: QA-Board has no credentials for the Jenkins server {urlparse(url).hostname}, to check {url}. Admins add it in Admin → Settings → Jenkins."}), 403
   try:
-    # TODO: add something proper to do retriess
-    # https://urllib3.readthedocs.io/en/latest/reference/urllib3.util.html#urllib3.util.Retry
-    # from requests.adapters import Retry, HTTPAdapter
-    # s = requests.Session()
-    # retries = Retry(total=5, backoff_factor=1, status_forcelist=[ 502, 503, 504 ])
-    # s.mount('http://', HTTPAdapter(max_retries=retries))
-    # s.get("http://httpstat.us/503")
-
-    # @retry(tries=3) # pip install retry...
-    def fetch():
-      # https://docs.python-requests.org/en/master/user/advanced/#timeouts
-      # not redirects: they could go anywhere, with the credentials
-      return requests.get(url, timeout=(60, 3.5*60), allow_redirects=False, **credentials)
-    # LOL Jenkins is super unstable... WIP until we add something proper...
-    import time
-    try:
-      r = fetch()
-    except:
-      try:
-        time.sleep(1)
-        r = fetch()
-      except:
-        try:
-          time.sleep(1)
-          r = fetch()
-        except:
-          try:
-            time.sleep(1)
-            r = fetch()
-          except:
-            r = fetch()
+    r = jenkins_get(url, credentials)
   except Exception as e:
     logger.warning("Could not check the Jenkins build %s: %s", url_for_logs(url), type(e).__name__)
-    return jsonify({"error": f"ERROR: checking the build status: {e}"}), 500
+    return jsonify({"error": f"ERROR: checking the build status: could not reach {urlparse(url).hostname} ({type(e).__name__})"}), 500
   try:
     build_data = r.json()
-    if not isinstance(build_data, dict) or 'building' not in build_data:
+    if not isinstance(build_data, dict) or not ('building' in build_data or is_queue_item(build_data)):
       raise ValueError("not a build")
   except Exception as e:
     # never the body: it's whatever the URL answers, read with the server's credentials
     logger.warning("%s: HTTP %s, not a Jenkins build: %s", url_for_logs(url), r.status_code, e)
     return jsonify({"error": f"ERROR: malformed Jenkins response, when checking the build status: HTTP {r.status_code} ({r.headers.get('Content-Type')}) from {url}, not a Jenkins build's JSON"}), 500
-  # https://javadoc.jenkins-ci.org/hudson/model/Result.html
-  allow_failure = False
-  if build_data.get('blocked'):
-    status = "BLOCKED"
-  if build_data.get('stuck'):
-    status = "STUCK"
-  if build_data['building']:
-    status = "running"
-  elif build_data.get('result'):
-    if build_data['result'] == 'SUCCESS':
-      status = "success"
-    elif build_data['result'] == 'UNSTABLE':
-      allow_failure = True
-      status = "UNSTABLE"
-    elif build_data['result'] == 'FAILURE':
-      status = "failed"
-    elif build_data['result'] == 'NOT_BUILT':
-      status = "NOT_BUILT"
-    elif build_data['result'] == 'ABORTED':
-      status = "ABORTED"
-    else:
-      return jsonify({"error": "ERROR: unknown status"}), 500
-  else:
-    status = "canceled"
+  if is_queue_item(build_data):
+    # Still in Jenkins' queue when the trigger stopped waiting: once Jenkins started it, its build
+    executable = build_data.get('executable')
+    build_url = executable.get('url') if isinstance(executable, dict) else None
+    if build_data.get('cancelled'):
+      return jsonify({"status": "canceled", "allow_failure": False, "url": url})
+    if not isinstance(build_url, str) or not build_url:
+      # `url` again: the web app keeps checking it
+      return jsonify({"status": "BLOCKED" if build_data.get('blocked') else "STUCK" if build_data.get('stuck') else "pending",
+                      "allow_failure": False, "url": url, "why": str(build_data.get('why') or '')[:300] or None})
+    build_url = jenkins_same_host(urljoin(url, build_url), url)
+    build_json_url = jenkins_build_status_url({"web_url": build_url})
+    if not jenkins_status_url_allowed(build_json_url):
+      return jsonify({"error": f"ERROR: Jenkins started the build at {build_url}, where QA-Board doesn't send its credentials"}), 403
+    try:
+      r = jenkins_get(build_json_url, credentials)
+      build_data = r.json()
+      if not isinstance(build_data, dict) or 'building' not in build_data:
+        raise ValueError("not a build")
+    except Exception as e:
+      logger.warning("Could not check the Jenkins build %s: %s", url_for_logs(build_json_url), type(e).__name__)
+      return jsonify({"error": f"ERROR: checking the build status: {build_url} didn't answer with a Jenkins build ({type(e).__name__})"}), 500
+    url = build_json_url
+  status, allow_failure = jenkins_status(build_data)
+  if status is None:
+    return jsonify({"error": f"ERROR: unknown Jenkins result: {str(build_data.get('result'))[:50]}"}), 500
   return jsonify({
     "status": status,
     "allow_failure": allow_failure,
-    "web_url": url,
+    # the build's page, not its JSON
+    "web_url": re.sub(r"api/json/?$", "", url),
   })
+
+
+def is_queue_item(data: dict) -> bool:
+  """A Jenkins queue item (/queue/item/N/api/json): builds have `building`, queue items `why`, `executable`..."""
+  return 'building' not in data and any(k in data for k in ('executable', 'why', 'cancelled', 'buildable', 'inQueueSince'))
+
+
+def jenkins_get(url, credentials, tries=4):
+  """GET a Jenkins JSON URL, again after a second when Jenkins doesn't answer (it can be unstable)"""
+  for attempt in range(tries):
+    try:
+      # not redirects: they could go anywhere, with the credentials
+      return requests.get(url, timeout=(60, 3.5*60), allow_redirects=False, **credentials)
+    except Exception:  # requests' errors, and whatever an unstable Jenkins makes it raise
+      if attempt == tries - 1:
+        raise
+      time.sleep(1)
+
+
+# https://javadoc.jenkins-ci.org/hudson/model/Result.html => the statuses of the web app's tags (GitLab's, and these)
+JENKINS_RESULTS = {'SUCCESS': 'success', 'UNSTABLE': 'UNSTABLE', 'FAILURE': 'failed', 'NOT_BUILT': 'NOT_BUILT', 'ABORTED': 'ABORTED'}
+
+def jenkins_status(build_data: dict):
+  """(status, allow_failure) of a Jenkins build's JSON; (None, False) for a result we don't know"""
+  if build_data.get('building'):
+    return "running", False
+  result = build_data.get('result')
+  if not result:
+    return "canceled", False
+  if result not in JENKINS_RESULTS:
+    return None, False
+  return JENKINS_RESULTS[result], result == 'UNSTABLE'
 
 
 
@@ -1007,9 +1012,12 @@ def batch_token_jenkins_limits(data, project_id, checking):
 
 
 def jenkins_build_status_url(data):
-  """The URL of the build whose status jenkins_build reads, from what the windows runner sends"""
+  """
+  The JSON URL of the build whose status jenkins_build reads, from what the trigger answered (or the windows runner
+  sends): the build's `web_url` once Jenkins started it, else its queue item's `url`
+  """
   url = data.get('build_url', data.get('web_url')) if ("build_url" in data or "web_url" in data) else data.get('url')
-  if isinstance(url, str) and ("build_url" in data or "web_url" in data) and not url.endswith("/api/json"):
+  if isinstance(url, str) and url and "/api/json" not in url:
     url = f"{url.rstrip('/')}/api/json"
   return url
 
