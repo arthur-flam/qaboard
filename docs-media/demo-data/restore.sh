@@ -14,9 +14,10 @@
 #   demo's files and folders (mtimes.txt), which the file browser shows. The database keeps the demo's T0
 #   (qaboard_demo.state).
 # - Dates follow the time: when it runs again and the demo's T0 is more than QABOARD_DEMO_REFRESH_AFTER seconds old
-#   (default 3600), the dates up to T0 move to the present, and T0 with them. Dates after T0 (what people did since)
-#   aren't moved that time: nothing moves past now. QABOARD_DEMO_REFRESH=0 leaves the dates as they are. Docker Compose
-#   runs it at each `docker compose up`, the Helm chart when the backend starts and every day (demoData.refresh).
+#   (default 3600), the demo projects' dates up to T0 move to the present, and T0 with them: other projects, users and
+#   sessions are left as they are. Dates after T0 (what people did since) aren't moved that time: nothing moves past
+#   now. QABOARD_DEMO_REFRESH=0 leaves the dates as they are. Docker Compose runs it at each `docker compose up`, the
+#   Helm chart when the backend starts and every day (demoData.refresh).
 #   Databases restored before T0 was kept: their T0 is when the restore saved the "Things to try", if they have the
 #   demo projects.
 # - With the database, the demo projects' "Things to try" (showcases.json, the web.showcases setting): views worth
@@ -123,6 +124,7 @@ SELECT to_regclass('public.projects') IS NULL AS empty \gset
   BEGIN;
   \i /demo/db.sql
   \set demo_before infinity
+  \set demo_projects ''
   \i /demo/shift-dates.sql
   -- the demo's T0, that later runs move to the present
   CREATE SCHEMA qaboard_demo;
@@ -155,6 +157,8 @@ SELECT to_regclass('public.projects') IS NULL AS empty \gset
         \echo [demo-data] Moving the dates of the demo by :demo_behind s, to the present...
         BEGIN;
         \set demo_shift :demo_behind
+        -- only the demo projects: a server may have others
+        SELECT coalesce(array_agg(p.value ->> 'id'), '{}')::text AS projects FROM jsonb_each(:'metadata'::jsonb -> 'projects') p \gset demo_
         \i /demo/shift-dates.sql
         CREATE SCHEMA IF NOT EXISTS qaboard_demo;
         CREATE TABLE IF NOT EXISTS qaboard_demo.state (t0 timestamptz NOT NULL);
