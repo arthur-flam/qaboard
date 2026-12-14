@@ -346,9 +346,9 @@ def forget_those_back() -> List[str]:
 
 
 # Folder inputs (`use_parent_folder` in qaboard.yaml: a sequence, a slice of a test set, a test suite) have no format of
-# their own: the Inputs page shows them by an image in them, and lists their files, which the viewers open.
+# their own: the Inputs page shows them by their first image (qaboard.input_previews.folder_image, which runs use for
+# the previews they send), and lists their files, which the viewers open.
 # Bounded: a folder of 100k frames is read in name order, at most SCAN_ENTRIES entries per folder.
-COVER_SUFFIXES = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.avif', '.tif', '.tiff'}
 SCAN_ENTRIES = 2000
 
 
@@ -375,16 +375,9 @@ def _entries(folder: str):
 
 def folder_cover(folder: str) -> Optional[str]:
   """The first image of a folder input, by name: in the folder, else in its first subfolders. None without one."""
-  entries = _entries(folder)
-  for name, is_dir, _ in entries:
-    if not is_dir and Path(name).suffix.lower() in COVER_SUFFIXES:
-      return os.path.join(folder, name)
-  for name, is_dir, _ in entries[:20]:
-    if is_dir:
-      for sub, sub_is_dir, _ in _entries(os.path.join(folder, name)):
-        if not sub_is_dir and Path(sub).suffix.lower() in COVER_SUFFIXES:
-          return os.path.join(folder, name, sub)
-  return None
+  from qaboard.input_previews import folder_image
+  image = folder_image(folder)
+  return str(image) if image else None
 
 
 def folder_files(folder: str, limit: int) -> tuple:
