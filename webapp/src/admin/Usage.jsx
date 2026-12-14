@@ -133,13 +133,14 @@ const Tile = ({ label, value, previous, detail, loading }) => <Card compact>
   {detail && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: 4 }}>{detail}</div>}
 </Card>;
 
-const Summary = ({ counts, previous, loading }) => tiles.map(({ section, items }) => <section key={section} aria-label={section} aria-busy={loading || undefined}>
+// `loading`: whether a section's numbers are coming, by section
+const Summary = ({ counts, previous, loading }) => tiles.map(({ section, items }) => <section key={section} aria-label={section} aria-busy={loading(section) || undefined}>
   <Heading look={4}>{section}</Heading>
   <Counts>
     {items.map(({ key, label, detail: detailOf }) => {
       const by_kind = key === 'batches_started' ? counts?.batches_started_by_kind : null;
       const detail = detailOf ? detailOf(counts) : by_kind && Object.entries(by_kind).filter(([, n]) => n > 0).map(([kind, n]) => `${formatNumber(n)} ${kind_labels[kind] ?? kind}`).join(', ');
-      return <Tile key={key} label={label} value={counts?.[key]} previous={previous?.[key]} detail={detail || undefined} loading={loading}/>;
+      return <Tile key={key} label={label} value={counts?.[key]} previous={previous?.[key]} detail={detail || undefined} loading={loading(section)}/>;
     })}
   </Counts>
 </section>);
@@ -440,13 +441,21 @@ const Filters = ({ filters, setFilters }) => {
 // Plotly is ~1MB: downloaded with the numbers, not after them, else the charts spin once everything else shows
 const prefetchPlotly = () => import("../components/PlotlyPlot").catch(() => {});
 
+// The summary's parts, the period's and the period before's: asked at once, each shown when it comes. The runs are
+// counted from the runs, the rest from the usage events: either can be the slow one on a server.
 const SummaryTab = ({ params }) => {
   useEffect(() => { prefetchPlotly(); }, []);
-  const summary = useQuery(usageSummaryQuery(params));
+  const events = useQuery(usageSummaryQuery(params, 'events'));
+  const runs = useQuery(usageSummaryQuery(params, 'runs'));
+  const events_before = useQuery(usageSummaryQuery(params, 'events', true));
+  const runs_before = useQuery(usageSummaryQuery(params, 'runs', true));
+  const counts = events.data || runs.data ? { ...events.data?.counts, ...runs.data?.counts } : undefined;
+  const previous = events_before.data || runs_before.data ? { ...events_before.data?.counts, ...runs_before.data?.counts } : undefined;
+  const loading = section => (section === 'Runs' ? runs : events).isPending;
+  const error = [events, runs].find(q => q.error);
   return <>
-    {summary.error
-      ? <AdminError error={summary.error} refetch={summary.refetch} what="the usage"/>
-      : <Summary counts={summary.data?.counts} previous={summary.data?.previous_counts} loading={summary.isPending}/>}
+    {error && <AdminError error={error.error} refetch={error.refetch} what="the usage"/>}
+    {!(events.error && runs.error) && <Summary counts={counts} previous={previous} loading={loading}/>}
     <Charts params={params}/>
   </>;
 };

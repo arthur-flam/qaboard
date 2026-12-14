@@ -560,8 +560,9 @@ const usageQuery = (name, params, extra = {}) => queryOptions({
   placeholderData: keepPreviousData,
   staleTime: 60 * 1000,
 });
-// {since, until, counts, previous_counts}
-export const usageSummaryQuery = params => usageQuery('summary', params);
+// {since, until, counts, previous_counts}. With `part` ('events': what people did, 'runs': the runs and batches), only
+// those counts, of the period or of the one before (`previous`): {since, until, part, previous, counts}
+export const usageSummaryQuery = (params, part, previous = false) => usageQuery('summary', params, part ? { part, previous: previous ? 1 : undefined } : {});
 // {buckets: [{start, web_users, cli_users, commits_viewed, outputs_opened, batches_started, cli_commands}]}
 export const usageTimeseriesQuery = (params, bucket = 'day') => usageQuery('timeseries', params, { bucket });
 // {users: [...]}, {groups: [...]}, {projects: [...]}: the leaderboards, most active first

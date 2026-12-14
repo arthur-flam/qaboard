@@ -83,10 +83,19 @@ const automated = {
     { user_id: null, user_name: 'dave', full_name: null, email: null, verified: false, times: 1, first_at: '2026-10-20T09:00:00Z', last_at: '2026-10-20T09:00:00Z', projects: [] },
   ],
 };
+// The summary's parts, like the server: the runs' counts or the rest, of the period or the one before
+const runs_keys = ['runs', 'ci_runs', 'people_runs', 'runs_by_origin', 'batches', 'batches_by_origin'];
+const summaryPart = url => {
+  const params = new URL(url, 'http://localhost').searchParams;
+  const part = params.get('part');
+  if (!part) return [summary, 200];
+  const counts = params.get('previous') ? summary.previous_counts : summary.counts;
+  return [{ part, counts: Object.fromEntries(Object.entries(counts).filter(([key]) => runs_keys.includes(key) === (part === 'runs'))) }, 200];
+};
 const usage_api = {
   'GET /api/v1/admin/usage/activities': activities,
   'GET /api/v1/admin/usage/people': automated,
-  'GET /api/v1/admin/usage/summary': summary,
+  'GET /api/v1/admin/usage/summary': summaryPart,
   'GET /api/v1/admin/usage/timeseries': timeseries,
   'GET /api/v1/admin/usage/users': users,
   'GET /api/v1/admin/usage/groups': groups,
@@ -225,6 +234,21 @@ describe('Usage', () => {
     // the summary is still loading: its tiles, without numbers
     expect(screen.getByRole('region', { name: 'People' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByText('42')).not.toBeInTheDocument();
+  });
+
+  it('shows each part of the summary when it comes', async () => {
+    // the runs are slow to count: what people did shows without them
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/v1/admin/usage/summary') return /part=runs/.test(url) ? new Promise(() => {}) : json(summaryPart(url)[0]);
+      return json(usage_api[`GET ${pathname}`] ?? {});
+    });
+    renderAt('/admin/usage', <Usage/>, { user: admin });
+    const people = screen.getByRole('region', { name: 'People' });
+    expect(await within(people).findByText('42')).toBeInTheDocument();
+    expect(within(people).getByText('vs 38')).toBeInTheDocument();
+    expect(people).not.toHaveAttribute('aria-busy');
+    expect(screen.getByRole('region', { name: 'Runs' })).toHaveAttribute('aria-busy', 'true');
   });
 
   it('says when nothing happened in the period', async () => {
