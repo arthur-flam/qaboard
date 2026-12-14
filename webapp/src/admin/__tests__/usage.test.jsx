@@ -180,6 +180,29 @@ describe('Usage', () => {
     expect(screen.getByText('CSV').closest('a').getAttribute('href')).toMatch(/^\/api\/v1\/admin\/usage\/users\?/);
   });
 
+  it('sorts the tables by any column, the ranks staying with their rows', async () => {
+    mockApi(usage_api);
+    renderAt('/admin/usage/projects', <Usage/>, { user: admin });
+    const table = (await screen.findByRole('link', { name: 'isp/hdr' })).closest('table');
+    const names = () => within(table).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[1].textContent);
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    fireEvent.click(within(table).getByRole('button', { name: 'People' }));
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    fireEvent.click(within(table).getByRole('button', { name: 'People' }));
+    expect(names()).toEqual(['isp/legacy', 'isp/hdr']);
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent(/^2/);
+    fireEvent.click(within(table).getByRole('button', { name: 'Status' }));
+    // "Active", then "CI only"
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    // the people tab too
+    fireEvent.click(screen.getByRole('tab', { name: /People/ }));
+    const users = await screen.findByRole('table', { name: 'Users' });
+    fireEvent.click(within(users).getByRole('button', { name: 'Last seen' }));
+    expect(within(users).getAllByRole('row')[1]).toHaveTextContent('Alice');
+    fireEvent.click(within(users).getByRole('button', { name: 'Last seen' }));
+    expect(within(users).getAllByRole('row')[1]).toHaveTextContent('bob');
+  });
+
   it('lists who did an activity, the latest first, to write to them', async () => {
     const fetch = mockApi(usage_api);
     renderAt('/admin/usage/people?period=90d', <Usage/>, { user: admin });

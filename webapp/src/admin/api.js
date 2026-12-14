@@ -27,10 +27,11 @@ export const securityReviewQuery = queryOptions({
 
 export const users_page_size = 50;
 // {search, status, admin, offset} => {users, total}
-export const usersQuery = ({ search = '', status = '', admin = false, offset = 0 }) => queryOptions({
-  queryKey: ['admin', 'users', { search, status, admin, offset }],
+// `sort`: one of the server's (backend/api/admin.py USER_SORTS), "-" first for descending; the default: last sign-in
+export const usersQuery = ({ search = '', status = '', admin = false, offset = 0, sort = '' }) => queryOptions({
+  queryKey: ['admin', 'users', { search, status, admin, offset, sort }],
   queryFn: async ({ signal }) => {
-    const params = { search: search || undefined, status: status || undefined, admin: admin ? true : undefined, limit: users_page_size, offset };
+    const params = { search: search || undefined, status: status || undefined, admin: admin ? true : undefined, sort: sort || undefined, limit: users_page_size, offset };
     const { data } = await http.get('/api/v1/admin/users', { params, signal });
     return { users: data?.users ?? [], total: data?.total ?? 0 };
   },

@@ -8,7 +8,7 @@ import datetime
 import logging
 
 from flask import request, jsonify, g
-from sqlalchemy import or_, func
+from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
 
 from backend import app, db_session
@@ -466,8 +466,13 @@ def last_seen(user_ids) -> dict:
 
 
 # What Admin → Users sorts by: ?sort=created_date, or ?sort=-created_date for the latest first
+def name_column():
+  from sqlalchemy import func
+  return func.lower(func.coalesce(func.nullif(User.full_name, ''), User.user_name))
+
+
 USER_SORTS = {
-  'name': lambda: func.lower(func.coalesce(func.nullif(User.full_name, ''), User.user_name)),
+  'name': name_column,
   'email': lambda: User.email,
   'login_type': lambda: User.login_type,
   'status': lambda: User.status,
