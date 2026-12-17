@@ -75,8 +75,9 @@ server reads.
 
 ### Smart search {/* #smart-search */}
 When your administrators [set it up](/docs/backend-admin/smart-search), QA-Board also finds images by **what they
-show**. Click **Smart** in the search box and describe what you look for: *a pedestrian at night*, *wet road with
-reflections*, *lens flare*. The inputs that match your other filters (folder, metadata...) are listed the most
+show**: the main search box describes what you look for, *a pedestrian at night*, *wet road with reflections*,
+*lens flare*, and the box above the folders searches the paths. Type a path or a file's name in the main box and the
+page offers to search the paths instead. The inputs that match your other filters (folder, metadata...) are listed the most
 similar first. To find more like an input, open it and click **Find similar**.
 
 - It ranks, it doesn't filter: every match is listed, the closest first. Look at the first rows, then select what
@@ -85,6 +86,8 @@ similar first. To find more like an input, open it and click **Find similar**.
   yet. Inputs it has no image of (no file on the server, a format it doesn't read) are never ranked.
 - Models know scenes, objects, weather and light better than image-quality details (*slight noise*) or counts
   (*three cars*): describe the scene, then narrow with folders and metadata.
+- A word is enough: *tree* is searched as *a photo of tree*, and nearly blank images (masks, icons, white frames)
+  come last.
 
 Inputs show by their **full path**: their database's folder and their path in it, joined. Each tile says where the
 input is from the folder you're in (`./night/cam0`, `./` when it's right in it; its full folder when the inputs have no
