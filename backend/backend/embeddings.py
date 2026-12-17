@@ -201,10 +201,34 @@ def _embed_text(model: str, dim: int, query: str) -> np.ndarray:
   return vectors[0]
 
 
+# What a search is ranked by (docs/design/smart-search.md, "How a text is ranked"): its caption, minus half the
+# direction of blank images. Searches typed as they are ranked near-white images (masks, icons, flat or tiny images)
+# above what they asked for: CLIP was trained on captions, and blank images are close to every short text. Measured
+# with ViT-B-32/laion2b on CIFAR-100 and 400 near-white images, 10 one-word searches, their top 20: as typed 137/200
+# right, 36 near-white; "a photo of {}." 156/200, none; minus 0.5 x "a blank white image." 166/200, none, and the
+# first near-white image came 180th to 1,145th instead of 1st to 80th. Subtracting a neutral caption ("a photo.")
+# brought them back up (28 in the top 20s): it penalizes what looks like a photo.
+CAPTION = "a photo of {}."
+# searches that already say what kind of image they want are embedded as they are
+DESCRIBES_AN_IMAGE = re.compile(r"\b(photos?|pictures?|images?|screenshots?|drawings?|paintings?|scans?|renders?)\b", re.IGNORECASE)
+BLANK = "a blank white image."
+BLANK_WEIGHT = 0.5
+
+
+def caption_of(query: str) -> str:
+  """What the model is given for a search: a caption, like the texts it was trained on"""
+  return query if DESCRIBES_AN_IMAGE.search(query) else CAPTION.format(query.rstrip('. '))
+
+
 def embed_text(query: str) -> Tuple[str, np.ndarray]:
-  """(model, vector) of a search. Raises Unavailable."""
+  """
+  (model, vector) of a search: the vector its caption's ranking is the dot product with (not a unit vector: scores
+  aren't cosine similarities). Raises Unavailable.
+  """
   described = info()
-  return described['model'], _embed_text(described['model'], described['dim'], query.strip()[:MAX_QUERY_LENGTH])
+  model, dim = described['model'], described['dim']
+  caption = _embed_text(model, dim, caption_of(query.strip()[:MAX_QUERY_LENGTH]))
+  return model, caption - BLANK_WEIGHT * _embed_text(model, dim, BLANK)
 
 
 def to_bytes(vector: np.ndarray) -> bytes:
