@@ -80,9 +80,9 @@ def test_texts_and_images_are_embedded_by_the_service(monkeypatch):
     return {"embeddings": [[1, 1] for _ in payload[key]]}
   monkeypatch.setattr(embeddings, '_call', call)
   model, vector = embeddings.embed_text('  a cyclist  ')
-  # its caption minus half of a blank image's (here the same vector)
-  assert model == 'clip' and np.allclose(vector, [0.5 * 2 ** -0.5] * 2)
-  assert [payload for path, payload in sent if path == '/embed/texts'] == [{"texts": ["a photo of a cyclist."]}, {"texts": ["a blank white image."]}]
+  # its caption minus 0.8 of its projection on a blank image's (here the same vector)
+  assert model == 'clip' and np.allclose(vector, [0.2 * 2 ** -0.5] * 2)
+  assert [payload for path, payload in sent if path == '/embed/texts'] == [{"texts": ["a photo of a cyclist."]}, {"texts": ["a blank, empty image."]}]
   # a search typed again isn't sent again, nor the blank image's caption
   embeddings.embed_text('a cyclist')
   embeddings.embed_text('lens flare')
@@ -426,7 +426,7 @@ def test_searches_are_captions_and_blank_images_rank_last(monkeypatch):
   assert embeddings.caption_of('photographer') == 'a photo of photographer.'
   # an image as close to the caption as a blank one is: the blank one ranks lower
   monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', 'http://embeddings:8000')
-  vectors = {"a photo of tree.": [0.8, 0.6], "a blank white image.": [0, 1]}
+  vectors = {"a photo of tree.": [0.8, 0.6], "a blank, empty image.": [0, 1]}
   monkeypatch.setattr(embeddings, '_call', lambda method, path, payload=None: {"model": "clip", "dim": 2} if path == '/info'
                       else {"embeddings": [vectors[t] for t in payload['texts']]})
   index = embeddings.Index('clip')

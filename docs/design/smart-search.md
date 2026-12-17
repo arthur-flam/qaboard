@@ -45,8 +45,9 @@ embeddings service.
 
 ### How a text is ranked
 A search is given to the model as a caption, `a photo of {search}.` (as typed when it already names a kind of image:
-*a blurry photo of...*, *screenshots...*), and the images are ranked by their dot product with that caption's vector
-minus half of `a blank white image.`'s (`embeddings.embed_text`). Typed as they are, searches ranked near-white
+*a blurry photo of...*, *screenshots...*), and the images are ranked by their dot product with that caption's vector minus 0.8 of its projection on
+`a blank, empty image.`'s (`embeddings.embed_text`): as much as the search is close to blank images in the model
+(0.68 for *tree*, 0.46 for *a cyclist in the rain* with CLIP), nothing where they're unrelated. Typed as they are, searches ranked near-white
 images (masks, icons, flat or tiny images) above what they asked for: CLIP was trained on captions, and blank images
 are close to every short text. Scores are no longer cosine similarities, which nothing shows.
 
@@ -59,10 +60,14 @@ searches, their top 20:
 | as typed (before) | 137/200 | 36 | 1st to 80th |
 | `a photo of a {}.` | 156/200 | 0 | 21st to 293rd |
 | `a photo of a {}.` minus `a photo.` | 149/200 | 28 | |
-| `a photo of {}.` minus 0.5 × `a blank white image.` (now) | 166/200 | 0 | 180th to 1,145th |
+| `a photo of {}.` minus 0.5 × `a blank white image.` | 166/200 | 0 | 184th to 1,137th |
+| `a photo of {}.` minus 0.5 × `a blank, empty image.` | 173/200 | 0 | 106th to 652nd |
+| `a photo of {}.` minus 0.8 × its projection on `a blank, empty image.` (now) | 171/200 | 0 | 126th to 816th |
 
 Subtracting a neutral caption ranks what looks like a photo lower, so blank images come back up; a weight of 1 on the
-blank caption starts to cost right subjects (155/200). Plural captions (*trees*) did worse than singular ones on this
+blank caption starts to cost right subjects (155/200). A fixed share of the blank
+caption's vector ranked by "not blank" in models whose texts aren't all alike, like `toy/colors` (the end-to-end
+tests'): the projection leaves their searches as they are. That model now reads words without their punctuation. Plural captions (*trees*) did worse than singular ones on this
 data: what people type is kept. Photos of real inputs would tell more: CIFAR's images are 32 px.
 
 ### Known limits
