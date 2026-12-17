@@ -256,10 +256,28 @@ def ensure_hidden(projects: Sequence[str]):
 def refresh_hidden_of(todo: Dict[str, bool], generation: tuple):
   """Refreshes the projects (project => in full), those no other process did for this generation, and commits"""
   from backend import db_session
-  for project_id, full in todo.items():
-    if claim_refresh(project_id, full, generation):
-      refresh_hidden(project_id, full=full)
-  db_session.commit()
+  claimed = []
+  try:
+    for project_id, full in todo.items():
+      if claim_refresh(project_id, full, generation):
+        claimed.append((project_id, full))
+        refresh_hidden(project_id, full=full)
+    db_session.commit()
+  except Exception:
+    # not refreshed: the other processes don't wait LIVE_TTL (in full: FULL_TTL) for a refresh that didn't happen
+    db_session.rollback()
+    for project_id, full in claimed:
+      release_refresh(project_id, full)
+    raise
+
+
+def release_refresh(project_id: str, full: bool):
+  if not redis_available():
+    return
+  try:
+    redis_client.delete(*[HIDDEN_REFRESHED.format(project_id, kind) for kind in (('live', 'full') if full else ('live',))])
+  except Exception:
+    redis_failed()
 
 
 def claim_refresh(project_id: str, full: bool, generation: tuple) -> bool:

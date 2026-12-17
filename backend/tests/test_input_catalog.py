@@ -124,6 +124,8 @@ def db(request, monkeypatch):
     # what requests leave for the background (backend/background.py) runs before they answer: on this connection
     from backend import background
     monkeypatch.setattr(background, "INLINE", True)
+    # which process refreshed the live filter isn't shared through Redis either: tests' projects and generations repeat
+    monkeypatch.setattr(catalog, "claim_refresh", lambda project_id, full, generation: True)
     yield SimpleNamespace(cursor=cursor, connection=connection)
   finally:
     connection.rollback()
@@ -1178,6 +1180,9 @@ def test_one_process_refreshes_the_live_filter(shared_stores, monkeypatch):
   assert catalog.claim_refresh('p', True, (b'4', b'1')), "a full refresh looks at more rows"
   assert not catalog.claim_refresh('p', True, (b'4', b'1'))
   assert not catalog.claim_refresh('p', False, (b'4', b'1')), "a full refresh is also a live one"
+  # a refresh that failed: the others do it
+  catalog.release_refresh('p', True)
+  assert catalog.claim_refresh('p', True, (b'4', b'1'))
 
 
 def test_facets_are_served_with_the_last_store_while_the_next_is_built(db, inputs, monkeypatch):
