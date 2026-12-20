@@ -248,20 +248,40 @@ const useImageStatus = url => {
   return !url ? 'error' : status.url === url ? status.status : 'loading';
 };
 
-// Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...)
-const NoPreview = ({ input, url }) => {
-  const shared_paths = useSharedPaths();
-  const [problem, setProblem] = useState(null);
+// The server's preview: { status: 'loading' | 'ok' | 'error', src, problem }. Like the grid's thumbnails, it tries
+// again a few times when the server is busy (503: big raws decode one at a time, and the viewer's size isn't made in
+// advance, the grid's is) or a proxy timed out, a bit later each time; on a final error, `problem` is the server's
+// reason (thumbnail_retry). Never a guess: without a reason, it doesn't say "no decoder".
+export const usePreview = url => {
+  const [attempt, setAttempt] = useState({ url, n: 0, problem: null });
+  const current = attempt.url === url ? attempt : { url, n: 0, problem: null };
+  const src = url && current.n > 0 ? `${url}${url.includes('?') ? '&' : '?'}attempt=${current.n}` : url;
+  const image_status = useImageStatus(current.problem ? null : src);
   useEffect(() => {
+    if (!url || image_status !== 'error' || current.problem) return;
     let alive = true;
-    if (url) thumbnail_retry(url, 0).then(answer => alive && !answer.retry && setProblem(answer));
-    return () => { alive = false; };
-  }, [url]);
-  const about_format = !problem || problem.reason === 'no_thumbnail';
+    let timer;
+    thumbnail_retry(url, current.n).then(({ retry, ...problem }) => {
+      if (!alive) return;
+      if (retry) timer = setTimeout(() => alive && setAttempt({ url, n: current.n + 1, problem: null }), 1000 * (current.n + 1));
+      else setAttempt({ url, n: current.n, problem });
+    });
+    return () => { alive = false; clearTimeout(timer); };
+  }, [url, image_status, current.n, current.problem]);
+  if (!url) return { status: 'error', src, problem: null };
+  if (current.problem) return { status: 'error', src, problem: current.problem };
+  // an error being checked (busy? another answer?) is still loading
+  return { status: image_status === 'ok' ? 'ok' : 'loading', src, problem: null };
+};
+
+// Why there is no preview, in the server's words: "no decoder" only when the server says so (no_thumbnail)
+const NoPreview = ({ input, problem }) => {
+  const shared_paths = useSharedPaths();
+  const about_format = problem?.reason === 'no_thumbnail';
   const [title, why] = no_preview_words(problem, { shared_paths });
   return <NonIdealState
     className={Classes.DARK}
-    icon={about_format || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
+    icon={about_format || problem?.reason === 'busy' || not_read_here(problem, { shared_paths }) ? 'media' : problem?.reason === 'thumbnail_failed' ? 'warning-sign' : 'lock'}
     title={about_format ? 'No preview' : title}
     description={about_format
       ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Sites add decoders for their formats: see <em>Thumbnails</em> in the admin docs.</>
@@ -371,14 +391,13 @@ const InputFile = ({ project, input, not_read }) => {
   const file_status = useImageStatus(file);
   const use_preview = !browser_image || file_status === 'error';
   // the largest the server makes
-  const preview = use_preview ? thumbnail_url(project, input, 1024) : null;
-  const preview_status = useImageStatus(preview);
-  const status = use_preview ? preview_status : file_status;
+  const preview = usePreview(use_preview ? thumbnail_url(project, input, 1024) : null);
+  const status = use_preview ? preview.status : file_status;
   if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
   if (status === 'error') return not_read
     ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
-    : <NoPreview input={input} url={preview}/>;
-  const url = use_preview ? preview : file;
+    : <NoPreview input={input} problem={preview.problem}/>;
+  const url = use_preview ? preview.src : file;
   return <Suspense fallback={<Spinner size={32}/>}>
     <InputImage
       key={url}

@@ -26,7 +26,7 @@ import { facet_kind } from '../Metadata';
 import CollectionPage from '../CollectionPage';
 import CollectionsPage from '../CollectionsPage';
 import { CollectionsPanel } from '../CollectionsPanel';
-import { InputViewer, run_location, runs_count } from '../InputViewer';
+import { InputViewer, run_location, runs_count, usePreview } from '../InputViewer';
 import { SaveCollectionDialog, AddToCollectionDialog } from '../CollectionDialogs';
 import { copyWithToast } from '../../utils/clipboard';
 import { usePrefsStore } from '../../stores/prefs';
@@ -1289,6 +1289,39 @@ describe('thumbnails', () => {
     expect(await thumbnail_retry('/t', 0)).toEqual({ retry: false, reason: 'unknown', detail: null, error: null, status: 404 });
     expect(await thumbnail_retry('/t', 4)).toEqual({ retry: false, reason: 'busy' });
     fetch.mockRestore();
+  });
+
+  test("the viewer's preview tries again while the server is busy, and says \"no decoder\" only when the server does", async () => {
+    // images fail while `failing` says so, else load
+    let failing = true;
+    const loaded = [];
+    class FakeImage extends EventTarget {
+      set src(url) {
+        loaded.push(url);
+        setTimeout(() => this.dispatchEvent(new Event(failing ? 'error' : 'load')), 0);
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(answer(503, { reason: 'busy' }));
+    const { renderHook } = await import('@testing-library/react');
+    const { result } = renderHook(() => usePreview('/t?size=1024'));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    // busy: still loading, never a reason
+    expect(result.current).toMatchObject({ status: 'loading', problem: null });
+    failing = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    await waitFor(() => expect(result.current.status).toBe('ok'));
+    expect(result.current.src).toBe('/t?size=1024&attempt=1');
+    expect(loaded).toEqual(['/t?size=1024', '/t?size=1024&attempt=1']);
+    // the server says why: that's the problem
+    failing = true;
+    fetch.mockImplementation(answer(404, { reason: 'no_thumbnail' }));
+    const other = renderHook(() => usePreview('/u'));
+    await waitFor(() => expect(other.result.current).toMatchObject({ status: 'error', problem: { reason: 'no_thumbnail' } }));
+    fetch.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   test('the placeholder says why there is no preview', async () => {
