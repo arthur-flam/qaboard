@@ -3,15 +3,17 @@ What image readers say about the sensor behind a raw image, for the image viewer
 (CFA), bit depth, black and white levels.
 
 Readers return metadata as a dict (backend/images.py). We know the fields of a few readers: add yours to the lists
-below. Any field can be missing: the viewer then guesses the CFA from the pixels, and users set the black level.
+below. Names are matched in any case (SamplesPerPixel is samplesPerPixel). Any field can be missing: the viewer then
+guesses the CFA from the pixels, users set the black level, and thumbnails are gray (thumbnails.from_pixels).
 The viewer shows where each value comes from, with the fields used.
 """
 import re
 
 # The 2x2 cells of the CFA, row by row, e.g. "GRBG"
-PATTERN_FIELDS = ('pattern', 'cfa_pattern', 'bayer_pattern', 'cfa')
-# The size of its cells in pixels: 1 for Bayer, 2 for Tetra (Quad Bayer), 3 for Nona... e.g. 2 or "2x2"
-BLOCK_FIELDS = ('samplePerPixel', 'cfa_block', 'cfa_cell_size')
+PATTERN_FIELDS = ('pattern', 'cfa_pattern', 'bayer_pattern', 'bayerOrder', 'bayer_order', 'cfa')
+# The size of its cells in pixels, on a side: 1 for Bayer, 2 for Tetra (Quad Bayer), 3 for Nona, 4 for 16-cell... e.g.
+# 2 or "2x2". Not the phase-detection pixels' pattern (e.g. bayerPdPattern): that isn't the cells' size.
+BLOCK_FIELDS = ('samplesPerPixel', 'samplePerPixel', 'cfa_block', 'cfa_cell_size')
 # The type of the values, e.g. "UI10" (unsigned, 10 bits), or their bit depth
 TYPE_FIELDS = ('imageType', 'image_type')
 BITS_FIELDS = ('bits', 'bit_depth', 'bitDepth')
@@ -33,9 +35,15 @@ def _number(value):
 
 
 def _first(meta, fields, valid=lambda value: value not in (None, '')):
+  """(the reader's name of the first of `fields` it set to a valid value, the value), names in any case"""
+  names = {}
+  for name in meta:
+    if isinstance(name, str):
+      names.setdefault(name.lower(), []).append(name)
   for field in fields:
-    if field in meta and valid(meta[field]):
-      return field, meta[field]
+    for name in names.get(field.lower(), ()):
+      if valid(meta[name]):
+        return name, meta[name]
   return None, None
 
 

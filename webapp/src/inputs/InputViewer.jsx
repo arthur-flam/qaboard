@@ -1,4 +1,5 @@
-// An input full screen: the image viewer on its file (or the server's preview when browsers can't decode it), the
+// An input full screen: the image viewer on its file (through the site's image server, as runs' images; never a
+// preview that could pass for the file: when nothing opens it, its thumbnail, small and said to be one), the
 // viewers of runs' files for audio, video and text, a folder input's files one at a time, previous / next with the
 // arrows, and the runs of the project that used it.
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
@@ -12,11 +13,12 @@ import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { path_segment, stringify_query } from "../selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
+import { run_image_urls } from "../viewers/images/utils";
 import { CopyPathButtons } from "./CopyPaths";
-import { thumbnail_retry, no_preview_words, not_read_here } from "./InputGrid";
+import { Thumbnail } from "./InputGrid";
 import { ref } from '../publicIds';
 import { NonIdealState } from "../components/states";
-import { useSharedPaths } from "../hooks";
+import { useSharedPaths, useSiteConfig } from "../hooks";
 import { toRelative, formatDateTime } from '../utils/dates';
 
 const InputImage = lazy(() => import("./InputImage"));
@@ -94,6 +96,21 @@ const Shell = styled.div`
     align-items: center;
     gap: 8px;
     min-height: 0;
+  }
+  .qa-viewer-thumbnail-only {
+    max-width: 480px;
+    text-align: center;
+  }
+  /* at its size: blown up, it would pass for the file */
+  .qa-viewer-thumbnail img {
+    display: block;
+    max-width: 256px;
+    max-height: 256px;
+  }
+  .qa-viewer-why {
+    margin: 0;
+    font-size: 13px;
+    color: ${Colors.GRAY5};
   }
   .qa-viewer-folder {
     width: 100%;
@@ -227,69 +244,6 @@ const Shell = styled.div`
   }
 `;
 
-// Whether an image loads: 'loading', 'ok' or 'error'
-const useImageStatus = url => {
-  const [status, setStatus] = useState({ url: null, status: 'loading' });
-  useEffect(() => {
-    if (!url) return;
-    let alive = true;
-    const image = new Image();
-    const loaded = () => alive && setStatus({ url, status: 'ok' });
-    const failed = () => alive && setStatus({ url, status: 'error' });
-    image.addEventListener('load', loaded);
-    image.addEventListener('error', failed);
-    image.src = url;
-    return () => {
-      alive = false;
-      image.removeEventListener('load', loaded);
-      image.removeEventListener('error', failed);
-    };
-  }, [url]);
-  return !url ? 'error' : status.url === url ? status.status : 'loading';
-};
-
-// The server's preview: { status: 'loading' | 'ok' | 'error', src, problem }. Like the grid's thumbnails, it tries
-// again a few times when the server is busy (503: big raws decode one at a time, and the viewer's size isn't made in
-// advance, the grid's is) or a proxy timed out, a bit later each time; on a final error, `problem` is the server's
-// reason (thumbnail_retry). Never a guess: without a reason, it doesn't say "no decoder".
-export const usePreview = url => {
-  const [attempt, setAttempt] = useState({ url, n: 0, problem: null });
-  const current = attempt.url === url ? attempt : { url, n: 0, problem: null };
-  const src = url && current.n > 0 ? `${url}${url.includes('?') ? '&' : '?'}attempt=${current.n}` : url;
-  const image_status = useImageStatus(current.problem ? null : src);
-  useEffect(() => {
-    if (!url || image_status !== 'error' || current.problem) return;
-    let alive = true;
-    let timer;
-    thumbnail_retry(url, current.n).then(({ retry, ...problem }) => {
-      if (!alive) return;
-      if (retry) timer = setTimeout(() => alive && setAttempt({ url, n: current.n + 1, problem: null }), 1000 * (current.n + 1));
-      else setAttempt({ url, n: current.n, problem });
-    });
-    return () => { alive = false; clearTimeout(timer); };
-  }, [url, image_status, current.n, current.problem]);
-  if (!url) return { status: 'error', src, problem: null };
-  if (current.problem) return { status: 'error', src, problem: current.problem };
-  // an error being checked (busy? another answer?) is still loading
-  return { status: image_status === 'ok' ? 'ok' : 'loading', src, problem: null };
-};
-
-// Why there is no preview, in the server's words: "no decoder" only when the server says so (no_thumbnail)
-const NoPreview = ({ input, problem }) => {
-  const shared_paths = useSharedPaths();
-  const about_format = problem?.reason === 'no_thumbnail';
-  const [title, why] = no_preview_words(problem, { shared_paths });
-  return <NonIdealState
-    className={Classes.DARK}
-    icon={about_format || problem?.reason === 'busy' || not_read_here(problem, { shared_paths }) ? 'media' : problem?.reason === 'thumbnail_failed' ? 'warning-sign' : 'lock'}
-    title={about_format ? 'No preview' : title}
-    description={about_format
-      ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Sites add decoders for their formats: see <em>Thumbnails</em> in the admin docs.</>
-      : why}
-  />;
-};
-
-// The file when browsers decode its format and it loads, else the server's preview
 // The images that come with it (a raw's .bmp or .png, by the site's sidecar rules): the viewer switches to them
 export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
 const the_input = '';
@@ -298,11 +252,11 @@ const the_input = '';
 const max_text_bytes = 5 * 1024 ** 2;
 
 // A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
-const FileView = ({ name, url, size }) => {
+const FileView = ({ project, name, url, size }) => {
   const kind = file_kind(name);
   const link = <a href={url} target="_blank" rel="noopener noreferrer">Open the file</a>;
   if (kind === 'image') return <Suspense fallback={<Spinner size={32}/>}>
-    <InputImage key={url} image={{ url, label: name, href: url }}/>
+    <InputImage key={url} project={project} image={{ url, label: name, href: url }}/>
   </Suspense>;
   if (kind === 'audio') return <div className="qa-viewer-file">
     <Suspense fallback={<Spinner size={32}/>}>
@@ -325,7 +279,7 @@ const FileView = ({ name, url, size }) => {
 };
 
 // A folder input (a sequence, a slice of a test set): its files, one at a time, the first image first
-const FolderFiles = ({ data }) => {
+const FolderFiles = ({ project, data }) => {
   const files = data.files ?? [];
   const first = files.find(file => file_kind(file.name) === 'image') ?? files.find(file => file_kind(file.name)) ?? files[0];
   const [shown, setShown] = useState(first?.name);
@@ -340,27 +294,21 @@ const FolderFiles = ({ data }) => {
     />
     {data.files_truncated && <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>The first {files.length} files</span>}
     <div className="qa-viewer-folder-file">
-      <FileView key={file.url} name={file.name} url={file.url} size={file.size}/>
+      <FileView key={file.url} project={project} name={file.name} url={file.url} size={file.size}/>
     </div>
   </div>;
 };
 
 const InputPicture = ({ project, input }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
-  if (data?.is_folder) return <FolderFiles data={data}/>;
+  if (data?.is_folder) return <FolderFiles project={project} data={data}/>;
   const kind = file_kind(input.path);
   if (kind && kind !== 'image') {
-    if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
+    if (data?.file_url) return <FileView project={project} name={input_name(input)} url={data.file_url} size={data.size}/>;
     // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
   }
   return <InputImageOrSidecars project={project} input={input} data={data}/>;
 };
-
-// QA-Board can't read the input's file at all (GET /inputs/<id> `not_read`: on the machines that run only, in a bucket
-// that isn't connected, in the repository): said on the picture, which is at most a preview a run sent
-const NotReadNotice = ({ not_read }) => <Tag minimal intent={Intent.WARNING} icon="offline" title={not_read.message}>
-  {not_read.reason === 'bucket_not_connected' ? 'bucket not connected' : not_read.reason === 'bucket_refused' ? 'bucket not reached' : 'not the file'}: a preview sent by a run
-</Tag>;
 
 const InputImageOrSidecars = ({ project, input, data }) => {
   const images = image_sidecars(data?.sidecars);
@@ -368,9 +316,9 @@ const InputImageOrSidecars = ({ project, input, data }) => {
   const sidecar = images.find(file => file.name === shown);
   const picture = sidecar
     ? <Suspense fallback={<Spinner size={32}/>}>
-      <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
+      <InputImage key={sidecar.url} project={project} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
     </Suspense>
-    : <InputFile project={project} input={input} not_read={data?.not_read}/>;
+    : <InputFile project={project} input={input} data={data}/>;
   if (images.length === 0) return picture;
   return <div className="qa-viewer-pictures">
     <SegmentedControl
@@ -385,27 +333,70 @@ const InputImageOrSidecars = ({ project, input, data }) => {
   </div>;
 };
 
-const InputFile = ({ project, input, not_read }) => {
-  const browser_image = is_browser_image(input.path);
-  const file = browser_image ? input_file_url(project, input) : null;
-  const file_status = useImageStatus(file);
-  const use_preview = !browser_image || file_status === 'error';
-  // the largest the server makes
-  const preview = usePreview(use_preview ? thumbnail_url(project, input, 1024) : null);
-  const status = use_preview ? preview.status : file_status;
-  if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
-  if (status === 'error') return not_read
-    ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
-    : <NoPreview input={input} problem={preview.problem}/>;
-  const url = use_preview ? preview.src : file;
+// The image viewer's image of the input's file, as the commit page has it for a run's input (compareWith.js
+// inputChoice): through the image server the site has for its extension (raw formats), else as browsers decode it,
+// and the server's own values of `file`. Without file_url (the server doesn't read it, or the user can't), only
+// formats browsers decode, through the input's endpoint. null: nothing to open.
+export const input_image = (project, input, data, image_servers) => {
+  const label = input_name(input);
+  if (data?.file_url) {
+    const slash = data.file_url.lastIndexOf('/');
+    const name = decodeURIComponent(data.file_url.slice(slash + 1));
+    return { ...run_image_urls(data.file_url.slice(0, slash), name, null, image_servers), label };
+  }
+  if (is_browser_image(input.path) && !data?.not_read) {
+    const url = input_file_url(project, input);
+    return { url, href: url, label };
+  }
+  return null;
+};
+
+// What the viewer says when nothing opens the file: why, in a sentence
+const why_not_opened = (input, data, error) => {
+  if (data?.not_read) return data.not_read.message;
+  const format = input.path?.includes('.') ? `.${input.path.split('.').pop()}` : 'these';
+  if (!data?.file_url) return `QA-Board doesn’t open ${format} files here: browsers can’t decode them, and the server doesn’t read this one for you.`;
+  return <>No image server opens {format} files{error?.message ? ` (${error.message})` : ''}. Admins send raw formats to an image server that reads them: see <em>Raw formats</em> in the viewers’ docs.</>;
+};
+
+// When the server made a thumbnail of raw values gray because it doesn't know their sensor's color pattern (CFA)
+// (X-QABoard-Thumbnail-Colors, backend/api/inputs.py): asked once, for the viewer only (the grid doesn't say it)
+const useThumbnailColors = url => useQuery({
+  queryKey: ['thumbnail-colors', url],
+  queryFn: async ({ signal }) => {
+    const response = await fetch(url, { method: 'HEAD', credentials: 'same-origin', signal });
+    return response.ok ? response.headers.get('X-QABoard-Thumbnail-Colors') : null;
+  },
+  retry: false,
+  staleTime: Infinity,
+});
+
+// Nothing opens the file: its thumbnail, at its size (the grid's, 256 pixels), said to be one, and why
+export const ThumbnailOnly = ({ project, input, data, error }) => {
+  const url = thumbnail_url(project, input);
+  const { data: colors } = useThumbnailColors(url);
+  // without one, the placeholder says why: nothing to call a thumbnail
+  const [no_thumbnail, setNoThumbnail] = useState(false);
+  return <div className="qa-viewer-pictures qa-viewer-thumbnail-only">
+    <div className="qa-viewer-thumbnail">
+      <Thumbnail project={project} input={input} alt={`Thumbnail of ${input_name(input)}`} onProblem={() => setNoThumbnail(true)}/>
+    </div>
+    {!no_thumbnail && <Tag minimal icon="info-sign" intent={Intent.WARNING}>{data?.not_read ? 'a thumbnail sent by a run' : 'a thumbnail'}, not the file</Tag>}
+    <p className="qa-viewer-why">{why_not_opened(input, data, error)}</p>
+    {!no_thumbnail && colors === 'unknown_cfa' && <p className="qa-viewer-why">
+      <strong>Gray:</strong> the image reader’s metadata names no color pattern QA-Board knows (e.g. <code>bayerOrder</code>, <code>pattern</code>, and <code>SamplesPerPixel</code> for Tetra and Nona sensors), so the thumbnail is gray.
+    </p>}
+  </div>;
+};
+
+const InputFile = ({ project, input, data }) => {
+  const { image_servers } = useSiteConfig();
+  if (data === undefined) return <Spinner size={32} aria-label="Loading the image"/>;
+  const image = input_image(project, input, data, image_servers);
+  const fallback = error => <ThumbnailOnly project={project} input={input} data={data} error={error}/>;
+  if (!image) return fallback(null);
   return <Suspense fallback={<Spinner size={32}/>}>
-    <InputImage
-      key={url}
-      syncKey={`input-${input.id}`}
-      image={{ url, label: input_name(input), href: use_preview ? input_file_url(project, input) : url }}
-      notice={use_preview && not_read ? <NotReadNotice not_read={not_read}/>
-        : use_preview ? <Tag minimal icon="info-sign" title="Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most)">preview</Tag> : undefined}
-    />
+    <InputImage key={image.iiif ?? image.url} project={project} syncKey={`input-${input.id}`} image={image} fallback={fallback}/>
   </Suspense>;
 };
 

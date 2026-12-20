@@ -35,7 +35,12 @@ Restart the backend. Several decoders can be installed: they're tried in turn, t
 
 Runs use the same decoders for the [previews they send](#previews-sent-by-runs) of inputs the server doesn't read:
 install the package where runs run too, and import only what is there (`qaboard.thumbnails.from_pixels` turns a
-reader's pixel values, raw sensor data included, into the image to return).
+reader's pixel values, raw sensor data included, into the image to return). Pass it the reader's metadata:
+raw values are in color when it names the sensor's color pattern ([the names it knows](/docs/viewers#images)), else
+they're gray, and the input viewer says why.
+
+Thumbnails are for the grid: full screen, the input viewer opens the file itself, through your
+[image servers](/docs/viewers#images), and shows the thumbnail, small and marked as one, only when nothing opens the file.
 
 <details>
 <summary>How QA-Board calls it</summary>

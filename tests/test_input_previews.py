@@ -79,8 +79,11 @@ class TestMake(unittest.TestCase):
       return thumbnails.from_pixels(np.fromfile(path, dtype=np.uint16).reshape(400, 600), {"isBW": True}, size)
     with mock.patch.object(thumbnails, 'site_decoders', return_value=(('broken', broken), ('raw', raw_decoder))):
       with Image.open(io.BytesIO(input_previews.make(raw))) as preview:
-        self.assertEqual((preview.format, preview.mode, preview.size), ('JPEG', 'RGB', (600, 400)))
-      self.assertEqual(calls, [('broken', str(raw), 1024), ('raw', str(raw), 1024)])
+        # the grid's thumbnail, no bigger: it can't pass for the file
+        self.assertEqual((preview.format, preview.mode, preview.size), ('JPEG', 'RGB', (256, 171)))
+        # how its colors were made, for the server to say why it's gray
+        self.assertEqual(thumbnails.colors_of(input_previews.make(raw)), 'mono')
+      self.assertEqual(calls[:2], [('broken', str(raw), 256), ('raw', str(raw), 256)])
       # what they don't read is left to Pillow
       with Image.open(io.BytesIO(input_previews.make(self.folder / 'a.png'))) as preview:
         self.assertEqual(preview.size, (8, 8))
@@ -90,7 +93,7 @@ class TestMake(unittest.TestCase):
     from PIL import Image
     Image.new('RGBA', (3000, 1000), (255, 0, 0, 128)).save(self.folder / 'wide.png')
     Image.new('I;16', (64, 32), 40000).save(self.folder / 'deep.tiff')
-    for name, size in (('wide.png', (1024, 341)), ('deep.tiff', (64, 32))):
+    for name, size in (('wide.png', (256, 85)), ('deep.tiff', (64, 32))):
       data = input_previews.make(self.folder / name)
       with Image.open(io.BytesIO(data)) as preview:
         self.assertEqual((preview.format, preview.mode, preview.size), ('JPEG', 'RGB', size))

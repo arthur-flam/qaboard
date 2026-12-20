@@ -407,3 +407,23 @@ def test_a_site_decoder_with_from_pixels(tmp_path, monkeypatch):
   monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('raw', decoder),))
   image = decoded(thumbnails.make_thumbnail(str(tmp_path / 'a.raw'), 64))
   assert image.format == 'JPEG' and image.size == (64, 64)
+  # gray: the reader's metadata names no CFA we know. The JPEG says it, for the input viewer
+  assert thumbnails.colors_of(thumbnails.make_thumbnail(str(tmp_path / 'a.raw'), 64)) == 'unknown_cfa'
+
+
+def test_thumbnails_say_how_raw_values_are_colored(tmp_path, monkeypatch):
+  import numpy as np
+  raw = mosaic(64, 64, np.full((32, 32, 3), (1000, 2000, 500), dtype=np.uint16))
+  (tmp_path / 'a.raw').write_bytes(raw.tobytes())
+  meta = {}
+  monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('raw', lambda path, size: thumbnails.from_pixels(
+    np.fromfile(path, dtype=raw.dtype).reshape(64, 64), meta, size) if path.endswith('.raw') else None),))
+  for said, colors in (({}, 'unknown_cfa'), ({"bayerOrder": "GBRG"}, 'cfa'), ({"isBW": True}, 'mono')):
+    meta.clear()
+    meta.update(said)
+    assert thumbnails.colors_of(thumbnails.make_thumbnail(str(tmp_path / 'a.raw'), 64)) == colors
+  # images that aren't raw values say nothing
+  from PIL import Image
+  Image.new('RGB', (8, 8)).save(tmp_path / 'a.png')
+  assert thumbnails.colors_of(thumbnails.make_thumbnail(str(tmp_path / 'a.png'), 64)) is None
+  assert thumbnails.colors_of(b'not a jpeg') is None

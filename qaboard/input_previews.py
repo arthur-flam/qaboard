@@ -20,8 +20,9 @@ from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
-# what we send: the server makes its sizes from it (at most 1024)
-SIZE = 1024
+# what we send: the grid's thumbnail. The input viewer shows the file itself, or says it can't: never a preview that
+# could pass for it
+SIZE = 256
 # bigger files aren't opened: decoding them would cost the run memory and time
 MAX_FILE_BYTES = 512 * 1024 * 1024
 MAX_PIXELS = 400_000_000
@@ -114,14 +115,16 @@ def make(path: str | Path) -> bytes | None:
       path = folder_image(path) or path
     if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
       return None
-    from .thumbnails import to_8bit_rgb
+    from .thumbnails import to_8bit_rgb, colors_comment
     image = decode(path)
     if image is None:
       return None
+    # how from_pixels colored raw values (gray when it doesn't know the CFA): the server keeps it
+    comment = colors_comment(image)
     # reduced first: 16-bit and float images are stretched to their range on what is shown
     image.thumbnail((SIZE, SIZE))
     out = io.BytesIO()
-    to_8bit_rgb(image).save(out, format='JPEG', quality=85)
+    to_8bit_rgb(image).save(out, format='JPEG', quality=85, **({'comment': comment} if comment else {}))
     return out.getvalue()
   except Exception as e:
     logger.debug("no preview of %s: %s", path, e)

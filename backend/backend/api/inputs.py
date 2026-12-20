@@ -703,6 +703,18 @@ def unreachable_inputs() -> str:
   return "Runs send a preview when they use this input." if input_previews.enabled() else "Previews sent by runs are off on this server."
 
 
+COLORS_HEADER = 'X-QABoard-Thumbnail-Colors'
+
+
+def set_colors_header(response, jpeg: bytes):
+  """How a thumbnail of raw values is colored (qaboard/thumbnails.py from_pixels): `unknown_cfa` is gray because the
+  reader's metadata names no CFA QA-Board knows. The input viewer says it; the grid doesn't."""
+  from ..thumbnails import colors_of
+  colors = colors_of(jpeg)
+  if colors:
+    response.headers[COLORS_HEADER] = colors
+
+
 def busy_response():
   """Too many thumbnails are being decoded (thumbnails.Busy): the grid's images try again"""
   response = make_response(jsonify({"error": "The server is busy making thumbnails: try again in a few seconds.", "reason": "busy"}), 503)
@@ -778,6 +790,7 @@ def input_thumbnail(input_id):
       return response
     response = make_response(data)
     response.mimetype = 'image/jpeg'
+    set_colors_header(response, data)
   response.set_etag(etag)
   # The server doesn't cache the big ones: browsers keep them longer. The ETag changes with the file.
   response.headers['Cache-Control'] = 'private, max-age=86400' if is_cached(size) else 'private, max-age=604800'
@@ -844,6 +857,7 @@ def bucket_input_thumbnail(input_id, path: str, project_id: str, row):
       response.headers['Cache-Control'] = 'private, max-age=3600'
       return response
     response = make_response(data)
+    set_colors_header(response, data)
     response.mimetype = 'image/jpeg'
   response.set_etag(etag)
   response.headers['Cache-Control'] = 'private, max-age=86400' if is_cached(size) else 'private, max-age=604800'
@@ -873,6 +887,7 @@ def preview_response(input_id):
   response = make_response('', 304) if etag in request.if_none_match else make_response(data)
   if response.status_code == 200:
     response.mimetype = 'image/jpeg'
+    set_colors_header(response, data)
   response.set_etag(etag)
   # a new preview replaces it at the same URL
   response.headers['Cache-Control'] = 'private, max-age=3600'
@@ -941,7 +956,7 @@ def input_file_content(input_id):
   if suffix not in BROWSER_IMAGES:
     return jsonify({
       "error": f"Browsers can't show {suffix or 'these'} files: use the thumbnail.", "reason": "unsupported_format",
-      "thumbnail_url": thumbnail_url(ref_of(db_session.get(TestInput, input_id)), project_id, 1024),
+      "thumbnail_url": thumbnail_url(ref_of(db_session.get(TestInput, input_id)), project_id),
     }), 415
   if bucket_inputs.is_virtual(str(path)):
     # in a bucket: the file under /s/, where nginx proxies the bucket (same origin, Range)

@@ -23,8 +23,8 @@ MAX_BYTES = 2 * 1024 * 1024
 # what clients send is small already: nothing like the inputs themselves
 MAX_PIXELS = 4096 * 4096
 FORMATS = ('JPEG', 'PNG', 'WEBP')
-# the grid's, and the viewer's
-SIZES = (256, 1024)
+# the grid's: the input viewer shows the file itself, or says it can't (older `qa` send 1024: kept at 256)
+SIZES = (256,)
 
 
 class InvalidPreview(ValueError):
@@ -46,7 +46,7 @@ def stored_size(size: int) -> int:
 
 
 def get(project_id: str, input_id: int, size: int = SIZES[0]) -> Optional[bytes]:
-  """The project's preview of the input, a JPEG at most `size` wide and high (as stored: 256 or 1024), or None"""
+  """The project's preview of the input, a JPEG at most `size` wide and high (as stored: 256), or None"""
   from .thumbnails import disk_cache
   cache = disk_cache()
   if cache is None:
@@ -101,12 +101,18 @@ def encode(data: bytes) -> dict:
     raise
   except Exception:
     raise InvalidPreview("Send the preview as a JPEG, PNG or WebP image.")
+  # one of a few words a client says of its colors (qaboard/thumbnails.py COLORS): kept, the rest of its bytes aren't
+  from qaboard.thumbnails import colors_of, COLORS_KEY, colors_comment
+  colors = colors_of(data)
+  if colors:
+    image.info[COLORS_KEY] = colors
+  comment = colors_comment(image)
   encoded = {}
   for size in SIZES:
     resized = image.copy()
     resized.thumbnail((size, size))
     out = io.BytesIO()
-    resized.save(out, format='JPEG', quality=85, optimize=True)
+    resized.save(out, format='JPEG', quality=85, optimize=True, **({'comment': comment} if comment else {}))
     encoded[size] = out.getvalue()
   return encoded
 

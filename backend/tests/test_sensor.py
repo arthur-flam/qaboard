@@ -39,6 +39,16 @@ def test_black_level_and_other_names():
   assert sensor_info({**CDE_META, "pedestal": 64})['black_level'] == 64
 
 
+def test_names_in_any_case():
+  # a reader that says bayerOrder and SamplesPerPixel; the phase-detection pattern isn't the cells' size
+  info = sensor_info({"bayerOrder": "GBRG", "SamplesPerPixel": 2, "bayerPdPattern": 16})
+  assert info['cfa'] == {'pattern': 'GBRG', 'block': 2}
+  assert info['fields'] == {'bayerOrder': 'GBRG', 'SamplesPerPixel': 2}
+  assert sensor_info({"BAYER_PATTERN": "rggb"})['cfa'] == {'pattern': 'RGGB', 'block': 1}
+  # an invalid value under one name: the next name is read
+  assert sensor_info({"pattern": "", "bayerOrder": "GRBG"})['cfa']['pattern'] == 'GRBG'
+
+
 def test_nothing_known():
   assert sensor_info({"mode": "RGB"}) is None
   assert sensor_info(None) is None

@@ -456,7 +456,7 @@ def test_files(apis, image, dummy_app, monkeypatch):
   monkeypatch.setattr(apis.inputs.db_session, 'get', lambda model, id: SimpleNamespace(id=id, public_id=None))
   response = call(dummy_app, apis.inputs.input_file_content, 2, url='/api/v1/inputs/2/file?project=a')
   assert (response.status_code, response.get_json()['reason']) == (415, 'unsupported_format')
-  assert response.get_json()['thumbnail_url'] == '/api/v1/inputs/2/thumbnail?project=a&size=1024'
+  assert response.get_json()['thumbnail_url'] == '/api/v1/inputs/2/thumbnail?project=a'
 
 
 # ==========================================

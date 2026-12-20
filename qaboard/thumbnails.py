@@ -34,6 +34,37 @@ def site_decoders() -> tuple[tuple[str, Callable[..., Any]], ...]:
   return tuple(decoders)
 
 
+# What a thumbnail's colors are, when from_pixels made it from raw values: in its PIL image's info, then in its JPEG's
+# comment (backend/thumbnails.py), which the server sends as a header for the viewer to say why an image is gray
+COLORS_KEY = 'qaboard.colors'
+# from the sensor's CFA; gray: no CFA we know in the reader's metadata (sensor.py); mono: a monochrome sensor
+COLORS = ('cfa', 'unknown_cfa', 'mono')
+_COMMENT = b'qaboard-colors='
+
+
+def colors_comment(image) -> bytes | None:
+  """The JPEG comment that says how from_pixels colored `image`, or None"""
+  colors = getattr(image, 'info', {}).get(COLORS_KEY)
+  return _COMMENT + colors.encode() if colors in COLORS else None
+
+
+def colors_of(jpeg: bytes | None) -> str | None:
+  """What colors_comment wrote in a JPEG, or None. Reads its headers only."""
+  if not jpeg:
+    return None
+  import io
+  from PIL import Image
+  try:
+    with Image.open(io.BytesIO(jpeg)) as image:
+      comment = image.info.get('comment') or b''
+  except Exception:
+    return None
+  if isinstance(comment, str):
+    comment = comment.encode('latin-1', 'replace')
+  colors = comment[len(_COMMENT):].decode('ascii', 'replace') if comment.startswith(_COMMENT) else None
+  return colors if colors in COLORS else None
+
+
 def to_8bit_rgb(image):
   """RGB for JPEG: 16-bit and float images are stretched to their range, transparency goes on white"""
   from PIL import Image
@@ -76,7 +107,7 @@ def from_pixels(pixels, meta=None, size: int = 256):
   - Other 3-channel values are stretched to their range.
   - Other 2D values are raw sensor data: averaged over each period of their color filter array (CFA), so the mosaic
     doesn't show. With a CFA the metadata describes (sensor.sensor_info), the colors are kept, white-balanced with the
-    gray world; else they're gray. From the black level (else the 0.5th percentile) to the 99.5th percentile, with a
+    gray world; else they're gray. Which it is (image.info[COLORS_KEY]) goes in the thumbnail. From the black level (else the 0.5th percentile) to the 99.5th percentile, with a
     gamma of 1/2.2: raw values are linear.
   Only the values shown are read: the image is subsampled before any computation.
   """
@@ -112,7 +143,9 @@ def from_pixels(pixels, meta=None, size: int = 256):
 
   if not cfa:
     gray = periods.mean(axis=(1, 3), dtype=np.float32)
-    return Image.fromarray(_stretch(gray, black, 1 / 2.2))
+    image = Image.fromarray(_stretch(gray, black, 1 / 2.2))
+    image.info[COLORS_KEY] = 'mono' if sensor.get('mono') else 'unknown_cfa'
+    return image
 
   channels = {'R': [], 'G': [], 'B': []}
   for index, color in enumerate(cfa['pattern']):
@@ -125,4 +158,6 @@ def from_pixels(pixels, meta=None, size: int = 256):
   means = [float(np.nanmean(rgb[:, :, c])) for c in range(3)]
   if all(np.isfinite(m) and m > 0 for m in means):
     rgb = rgb * np.clip(np.array([means[1] / m for m in means], dtype=np.float32), 0.25, 4)
-  return Image.fromarray(_stretch(rgb, 0 if black is not None else None, 1 / 2.2))
+  image = Image.fromarray(_stretch(rgb, 0 if black is not None else None, 1 / 2.2))
+  image.info[COLORS_KEY] = 'cfa'
+  return image

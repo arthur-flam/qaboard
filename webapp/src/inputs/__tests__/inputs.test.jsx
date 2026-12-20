@@ -26,7 +26,7 @@ import { facet_kind } from '../Metadata';
 import CollectionPage from '../CollectionPage';
 import CollectionsPage from '../CollectionsPage';
 import { CollectionsPanel } from '../CollectionsPanel';
-import { InputViewer, run_location, runs_count, usePreview } from '../InputViewer';
+import { InputViewer, run_location, runs_count, input_image, ThumbnailOnly } from '../InputViewer';
 import { SaveCollectionDialog, AddToCollectionDialog } from '../CollectionDialogs';
 import { copyWithToast } from '../../utils/clipboard';
 import { usePrefsStore } from '../../stores/prefs';
@@ -1291,39 +1291,6 @@ describe('thumbnails', () => {
     fetch.mockRestore();
   });
 
-  test("the viewer's preview tries again while the server is busy, and says \"no decoder\" only when the server does", async () => {
-    // images fail while `failing` says so, else load
-    let failing = true;
-    const loaded = [];
-    class FakeImage extends EventTarget {
-      set src(url) {
-        loaded.push(url);
-        setTimeout(() => this.dispatchEvent(new Event(failing ? 'error' : 'load')), 0);
-      }
-    }
-    vi.stubGlobal('Image', FakeImage);
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(answer(503, { reason: 'busy' }));
-    const { renderHook } = await import('@testing-library/react');
-    const { result } = renderHook(() => usePreview('/t?size=1024'));
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    // busy: still loading, never a reason
-    expect(result.current).toMatchObject({ status: 'loading', problem: null });
-    failing = false;
-    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
-    await waitFor(() => expect(result.current.status).toBe('ok'));
-    expect(result.current.src).toBe('/t?size=1024&attempt=1');
-    expect(loaded).toEqual(['/t?size=1024', '/t?size=1024&attempt=1']);
-    // the server says why: that's the problem
-    failing = true;
-    fetch.mockImplementation(answer(404, { reason: 'no_thumbnail' }));
-    const other = renderHook(() => usePreview('/u'));
-    await waitFor(() => expect(other.result.current).toMatchObject({ status: 'error', problem: { reason: 'no_thumbnail' } }));
-    fetch.mockRestore();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   test('the placeholder says why there is no preview', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(answer(403, { reason: 'not-listable' }));
     const { container } = renderWithProviders(<Thumbnail project="p/sub" input={input(1)}/>);
@@ -1444,6 +1411,49 @@ describe('the viewer', () => {
     expect(file.tagName).toBe('A');
     expect(file).toHaveAttribute('href', '/api/v1/inputs/1/file?project=p');
     expect(file).toHaveAttribute('target', '_blank');
+  });
+
+  test("the input's file, through the site's image server, never a preview", () => {
+    const servers = { default: '/iiif/2/', 'raw,hex': '/raw-iiif/2/' };
+    const data = { file_url: '/s/data/captures/night/street/IMG%200001.raw' };
+    // a raw: the site's image server for its extension, the server's values of its file, no URL browsers decode
+    expect(input_image('p', input(1), data, servers)).toEqual({
+      iiif: '/raw-iiif/2/data%2Fcaptures%2Fnight%2Fstreet%2FIMG%200001.raw',
+      url: undefined,
+      href: '/s/data/captures/night/street/IMG%200001.raw',
+      file: '/s/data/captures/night/street/IMG 0001.raw',
+      label: 'IMG_0001.raw',
+    });
+    // what browsers decode: also the file itself, when the image server can't serve it
+    const png = input(2, { path: 'a.png', name: 'a.png' });
+    expect(input_image('p', png, { file_url: '/s/data/a.png' }, servers)).toMatchObject({ iiif: '/iiif/2/data%2Fa.png', url: '/s/data/a.png', file: '/s/data/a.png' });
+    // without the file: browsers' formats through the input's endpoint, nothing else
+    expect(input_image('p', png, {}, servers)).toEqual({ url: '/api/v1/inputs/2/file?project=p', href: '/api/v1/inputs/2/file?project=p', label: 'a.png' });
+    expect(input_image('p', input(1), {}, servers)).toBeNull();
+    expect(input_image('p', png, { not_read: { reason: 'on_runners', message: 'On the machines that run only.' } }, servers)).toBeNull();
+  });
+
+  test('when nothing opens the file: its thumbnail, said to be one, and why it is gray', async () => {
+    const fetch = vi.fn(async (url, init = {}) => new Response('', {
+      status: 200, headers: init.method === 'HEAD' ? { 'X-QABoard-Thumbnail-Colors': 'unknown_cfa' } : {},
+    }));
+    vi.stubGlobal('fetch', fetch);
+    renderWithProviders(<ThumbnailOnly project="p" input={input(1)} data={{ file_url: '/s/data/captures/night/street/IMG_0001.raw' }} error={new Error('The image server answered 415')}/>);
+    // the grid's size, not a bigger preview
+    expect(screen.getByAltText('Thumbnail of IMG_0001.raw')).toHaveAttribute('src', '/api/v1/inputs/1/thumbnail?project=p');
+    expect(screen.getByText('a thumbnail, not the file')).toBeInTheDocument();
+    expect(screen.getByText(/No image server opens \.raw files \(The image server answered 415\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/names no color pattern QA-Board knows/)).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith('/api/v1/inputs/1/thumbnail?project=p', expect.objectContaining({ method: 'HEAD' }));
+  });
+
+  test('a thumbnail sent by a run, when QA-Board can\'t read the file', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 200 })));
+    renderWithProviders(<ThumbnailOnly project="p" input={input(1)} data={{ not_read: { reason: 'on_runners', message: 'This input is on the machines that run only.' } }}/>);
+    expect(screen.getByText('a thumbnail sent by a run, not the file')).toBeInTheDocument();
+    expect(screen.getByText('This input is on the machines that run only.')).toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.queryByText(/names no color pattern/)).not.toBeInTheDocument();
   });
 
   test('find inputs that look like this one, on servers with smart search', async () => {

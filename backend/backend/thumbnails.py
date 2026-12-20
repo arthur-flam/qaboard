@@ -135,7 +135,7 @@ def decoders() -> List[Tuple[str, Callable]]:
 
 
 # For site decoders written before these moved to qaboard (they run where runs run too): the same functions
-from qaboard.thumbnails import to_8bit_rgb, _stretch, from_pixels  # noqa: E402,F401
+from qaboard.thumbnails import to_8bit_rgb, _stretch, from_pixels, colors_comment, colors_of  # noqa: E402,F401
 
 
 def is_big(path: str) -> bool:
@@ -193,10 +193,12 @@ def decode_thumbnail(path: str, size: int) -> Optional[bytes]:
     if image is None:
       continue
     try:
+      # how from_pixels colored raw values, before conversions drop it: the API says it (colors_of)
+      comment = colors_comment(image)
       image = to_8bit_rgb(image)
       image.thumbnail((size, size))
       buffer = io.BytesIO()
-      image.save(buffer, format='JPEG', quality=JPEG_QUALITY, optimize=True)
+      image.save(buffer, format='JPEG', quality=JPEG_QUALITY, optimize=True, **({'comment': comment} if comment else {}))
       return buffer.getvalue()
     except (Exception, MemoryError) as e:
       logger.warning("could not make a thumbnail of %s with %s: %s", path, name, describe_error(e))
@@ -246,7 +248,8 @@ class DiskCache:
   def key(self, path: str, mtime_ns: int, size: int) -> Path:
     # a new decoder (a site's, installed later) may read what none did: it's another key
     decoders_installed = ",".join(name for name, _ in site_decoders())
-    digest = hashlib.sha1(f"1|{decoders_installed}|{path}|{mtime_ns}|{size}".encode()).hexdigest()
+    # 2: thumbnails say their colors, and raws are in color from more readers' metadata (sensor.py)
+    digest = hashlib.sha1(f"2|{decoders_installed}|{path}|{mtime_ns}|{size}".encode()).hexdigest()
     return self.root / digest[:2] / f"{digest}.jpg"
 
   def get(self, file: Path):

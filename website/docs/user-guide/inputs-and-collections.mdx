@@ -63,7 +63,7 @@ Inputs open in the viewer of their kind:
 
 | Input | Its tile | Full screen |
 |---|---|---|
-| An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
+| An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer) on the file itself: zoom, pixel values, histograms. Raw formats need your site's [image server for them](/docs/viewers#images) |
 | A folder (`use_parent_folder`): a sequence, a slice of a test set | Its first image, by name | Its files, one at a time (the first 200): pick one above the viewer |
 | Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
 | Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
@@ -72,6 +72,11 @@ Inputs open in the viewer of their kind:
 Inputs the server doesn't read, like those in your repository, show the preview their runs sent: images, and the first
 image of folders. Their other files can't open here: open them from a run's files, or keep them on a storage the
 server reads.
+
+When nothing opens an image (the server doesn't read it, or no image server reads its format), full screen shows its
+thumbnail at its small size, marked **a thumbnail, not the file**, and why. A raw image's thumbnail is gray when its
+reader's metadata doesn't name its sensor's color pattern: full screen says so too
+([the names QA-Board knows](/docs/viewers#images)).
 
 ### Smart search {/* #smart-search */}
 When your administrators [set it up](/docs/backend-admin/smart-search), QA-Board also finds images by **what they
@@ -131,7 +136,7 @@ they may run where the files are.
 
 On a server whose storage you don't open from your computer, e.g. in the cloud, your inputs are on your team's
 storage, out of the server's reach, and that's expected: every input is shown, and there is no **Check files**.
-An input opened there says **not the file: a preview sent by a run** next to its image: what you see is the small
+An input opened there shows **a thumbnail sent by a run, not the file**: what you see is the small
 preview, not the input. To open the files themselves and compare outputs with them, the project keeps its
 [inputs in a bucket](/docs/inputs-in-buckets); an input whose bucket isn't connected (or doesn't answer) says so
 the same way.

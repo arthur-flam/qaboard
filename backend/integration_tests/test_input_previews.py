@@ -64,8 +64,8 @@ def test_runs_send_a_preview_of_inputs_the_server_does_not_read(client, logged_i
   assert stored.status_code == 200 and stored.get_json() == {"stored": True}
   # it tries again with the preview
   assert db_session.execute(text("SELECT count(*) FROM input_embeddings WHERE test_input_id = :id"), {"id": input_id}).scalar() == 0
-  # the grid's, and the viewer's: encoded again by the server
-  for size, expected in ((256, (256, 128)), (64, (256, 128)), (1024, (1024, 512))):
+  # the grid's, encoded again by the server: asked bigger, it's what there is (the viewer shows files, not previews)
+  for size, expected in ((256, (256, 128)), (64, (256, 128)), (1024, (256, 128))):
     response = thumbnail(alice, input_id, size=size)
     assert response.status_code == 200 and response.mimetype == 'image/jpeg', response.get_data()[:200]
     assert response.headers['X-Content-Type-Options'] == 'nosniff' and response.headers['X-QABoard-Preview'] == 'sent-by-runs'
