@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from qaboard import pipelines
+from qaboard.pipelines import _latest_dir
 from qaboard.pipelines import PipelineError, ShellList, StepResults, interpolate, parse_steps, validate
 
 
@@ -434,7 +435,8 @@ class TestPipelinesCli(unittest.TestCase):
   def pipeline_dirs(self, name, env=None):
     result = self.batch(name, '--list', env=env)
     self.assertEqual(result.returncode, 0, result.stderr)
-    output_dirs = [Path(run['output_dir']) for run in json.loads(result.stdout)]
+    # CI runs done again are saved in a new folder, and --list says where the next attempt would go: where are they now?
+    output_dirs = [Path(_latest_dir(run['output_dir'])) for run in json.loads(result.stdout)]
     self.created.update(output_dirs)
     return output_dirs
 
@@ -587,7 +589,7 @@ class TestPipelinesCli(unittest.TestCase):
     result = self.qa('--tuning', '{"gain": 2}', 'batch', '--batches-file', str(self.batches_file), 'first-syntax')
     self.assertIn('exit 3', result.stdout + result.stderr) # its step allowed to fail: the pipeline ran until the end
     listed = self.qa('--tuning', '{"gain": 2}', 'batch', '--batches-file', str(self.batches_file), 'first-syntax', '--list')
-    output_dir = Path(json.loads(listed.stdout)[0]['output_dir'])
+    output_dir = Path(_latest_dir(json.loads(listed.stdout)[0]['output_dir']))
     self.created.add(output_dir)
     self.assertEqual(json.loads((output_dir / 'tuning.json').read_text()), {"gain": 2})
     # batch steps get the tuning

@@ -834,7 +834,8 @@ class Pipeline:
     returncode = 0
     reuses = bool(step.options.get('commit'))
     use_cache = bool(step.options.get('use_cache'))
-    cached = [reuses or (use_cache and _run_status(Path(run['output_dir']))[0] is False) for run in runs]
+    # where reruns get a new folder (CI, shared runs), --list says where the next attempt would go: the cache is the latest
+    cached = [reuses or (use_cache and _run_status(Path(_latest_dir(run['output_dir'])))[0] is False) for run in runs]
     if reuses:
       state["commit"] = str(step.options['commit'])
     else:
