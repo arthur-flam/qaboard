@@ -1,5 +1,5 @@
 /**
- * The numbers of the Summary and Metrics Diff views, on the fixture shared with the backend's tests:
+ * The numbers of the Summary and Metrics diff views, on the fixture shared with the backend's tests:
  * GET /api/v1/commit/<sha>/compare (used by `qa gate`) must give the same, see backend/tests/test_compare.py.
  * Run with: cd webapp && npm test -- compare
  */
@@ -58,10 +58,16 @@ describe('the Summary', () => {
     // a metric that is negative: going from -2 to -1 is +50%, not -50%
     expect(summary_stats([-1], [-2], { smaller_is_better: true }).delta_relative).toBe(0.5);
   });
+
+  it('has no relative change from a reference of 0, like the backend', () => {
+    // the Summary showed "NaN%" for metrics that stay at 0 (failed tests...)
+    expect(summary_stats([0, 0], [0], { smaller_is_better: true }).delta_relative).toBe(0);
+    expect(summary_stats([3], [0], { smaller_is_better: true }).delta_relative).toBe(null);
+  });
 });
 
 
-describe('the Metrics Diff', () => {
+describe('the Metrics diff', () => {
   it('matches each run with the reference run of the fixture', () => {
     const { new_batch } = load();
     const rows = new_batch.filtered.outputs
@@ -94,17 +100,24 @@ describe('the Metrics Diff', () => {
     });
   });
 
+  it('has no relative change from a reference of 0, like the Summary', () => {
+    expect(diff_cell(2, 0)).toEqual({ delta: 2, delta_relative: null });
+    expect(diff_cell(-1, 0)).toEqual({ delta: -1, delta_relative: null });
+    expect(diff_cell(0, 0)).toEqual({ delta: 0, delta_relative: 0 });
+    expect(diff_cell(3, 2).delta_relative).toBeCloseTo(0.5, 4);
+  });
+
   it('shows those changes', () => {
     const { new_batch, ref_batch, available_metrics } = load();
     render(<TableCompare new_batch={new_batch} ref_batch={ref_batch} available_metrics={available_metrics} metrics={['psnr', 'latency_p99']} />);
-    // the header has 2 rows, then come runs 101, 102, 103...
-    const cells = screen.getAllByRole('row').slice(2).map(row => within(row).queryAllByRole('cell').map(cell => cell.textContent));
+    // the header has 3 rows (the last summarizes the columns), then come runs 101, 102, 103...
+    const cells = screen.getAllByRole('row').slice(3).map(row => within(row).queryAllByRole('cell').map(cell => cell.textContent));
     // run 101: PSNR 31 vs 30, latency 10 vs 9
     expect(cells[0]).toEqual(['1 (3%)', '1 (11%)']);
     // run 103 has the same PSNR as its reference
     expect(cells[2]).toEqual(['=', '1 (10%)']);
-    // run 109 has no reference run
-    expect(cells[6]).toEqual(['', '']);
+    // run 109 has no reference run: dashes
+    expect(cells[6]).toEqual(['–', '–']);
   });
 });
 

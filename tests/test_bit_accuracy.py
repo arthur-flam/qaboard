@@ -127,6 +127,23 @@ class TestDefaultRecordingConvention(unittest.TestCase):
       self.assertEqual(info['st_size'], len(CRLF_CONTENT))
       self.assertEqual(info['md5'], hashlib.md5(CRLF_CONTENT).hexdigest())
 
+  def test_bytes_that_are_not_utf8_are_kept(self):
+    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+      path = Path(tmp) / 'regs.txt'
+      path.write_bytes(b'a\xff\r\nb\r')
+      info = file_info(path)
+      self.assertEqual(info['md5'], hashlib.md5(b'a\xff\nb\n').hexdigest())
+
+  def test_files_with_nul_bytes_stay_raw(self):
+    # with bit_accuracy.binary, every file it doesn't list is plaintext
+    config = {'bit_accuracy': {'binary': ['.bin']}}
+    content = b'\x89PNG\r\n\x1a\n\x00\x00\r\x00'
+    with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
+      path = Path(tmp) / 'image.png'
+      path.write_bytes(content)
+      info = file_info(path, config=config)
+      self.assertEqual(info['md5'], hashlib.md5(content).hexdigest())
+
   def test_normalize_eof_false_keeps_raw(self):
     with no_opt_in_env(), tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'regs.txt'
@@ -260,6 +277,34 @@ class TestIgnore(unittest.TestCase):
     result = cmpfiles(new, ref, patterns=['same.txt'])
     self.assertEqual(result['match'], {Path('same.txt')})
     self.assertEqual(result['mismatch'], set())
+
+
+class TestInvalidImageMetadata(unittest.TestCase):
+  """A RAW whose .imgprops isn't valid JSON (a Windows path with a single backslash, as capture tools write)
+  still gets its manifest entry: reading the image metadata is best effort, it must not crash `qa run`."""
+
+  def test_raw_with_invalid_imgprops(self):
+    import sys
+    import types
+
+    def read_imgprops(path):  # what the site's cde.image.read does
+      with path.with_suffix('.imgprops').open() as f:
+        return json.load(f)
+    cde_image_read = types.ModuleType('cde.image.read')
+    cde_image_read.read_imgprops = read_imgprops  # type: ignore[attr-defined]
+    modules = {'cde': types.ModuleType('cde'), 'cde.image': types.ModuleType('cde.image'), 'cde.image.read': cde_image_read}
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, modules), \
+         mock.patch('qaboard.ui.warning') as warning:
+      raw = Path(tmp) / 'image.raw'
+      raw.write_bytes(b'\x00\x01' * 8)
+      raw.with_suffix('.imgprops').write_text('{"width": 4, "last_setfile": "c:\\Projects\\set.tset"}')
+      info = file_info(raw)
+      self.assertEqual(info, {'st_size': 16, 'md5': hashlib.md5(b'\x00\x01' * 8).hexdigest()})
+      warning.assert_called_once()
+      self.assertIn('Invalid \\escape', warning.call_args[0][0])
+
+      raw.with_suffix('.imgprops').write_text('{"width": 4, "imageType": "BAYER10"}')
+      self.assertEqual(file_info(raw)['format'], 'BAYER10')
 
 
 if __name__ == '__main__':

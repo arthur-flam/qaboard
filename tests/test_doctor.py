@@ -12,6 +12,7 @@ import unittest
 import subprocess
 from pathlib import Path
 from unittest import mock
+from contextlib import nullcontext
 from importlib import import_module, reload
 from urllib.parse import urlsplit
 
@@ -20,6 +21,7 @@ import requests
 import click
 from click.testing import CliRunner
 
+from qaboard._testing import reset_process_state
 from qaboard.checks import Check, OK, WARNING, ERROR, SKIPPED
 
 SERVER = 'http://qa.test'
@@ -213,7 +215,7 @@ class TestProjectChecks(TempDirTestCase):
     self.assertEqual(check_version('1.3.0.dev1', '1.2.0', (3, 11, 4)).status, OK)
     self.assertIn('could not check', check_version('1.2.0', None, (3, 11, 4)).message)
     self.assertEqual(check_version('unknown', '1.2.0', (3, 11, 4)).status, OK)
-    self.assertEqual(check_version('1.2.0', '1.2.0', (3, 8, 10)).status, WARNING)
+    self.assertEqual(check_version('1.2.0', '1.2.0', (3, 10, 12)).status, WARNING)
 
 
 class TestStorageChecks(TempDirTestCase):
@@ -293,6 +295,22 @@ class TestStorageChecks(TempDirTestCase):
       self.assertIsNone(check_storage_setting({'storage': {'linux': '/x', 'windows': '//x'}}, Path('a/b'), Path('.')))
       os.environ['QA_STORAGE'] = str(self.tmp)
       self.assertIsNone(check_storage_setting({}, Path('a/b'), Path('.')))
+
+  def test_server_without_a_shared_storage(self):
+    from qaboard.doctor import check_server_reads_folders
+    # older servers don't say: they read the folders runs name
+    for site in (None, {}, {'storage': {'shared_folders': True, 'shared_paths': True}}):
+      self.assertIsNone(check_server_reads_folders(site))
+    with mock.patch.dict(os.environ):
+      os.environ.pop('QA_STORAGE', None)
+      check = check_server_reads_folders({'storage': {'shared_folders': False, 'shared_paths': False}})
+      self.assertEqual(check.status, ERROR)
+      self.assertIn('no storage shared with runs', check.message)
+      self.assertIn('Set `storage: upload` in qaboard.yaml', check.fix)
+      self.assertNotIn('QABOARD_UPLOAD_ROOT', check.fix)
+      self.assertIn('/docs/storage/uploads', check.fix)
+      os.environ['QA_STORAGE'] = str(self.tmp)
+      self.assertIn('Unset QA_STORAGE', check_server_reads_folders({'storage': {'shared_folders': False}}).fix)
 
   def test_database(self):
     from qaboard.doctor import check_database
@@ -435,7 +453,7 @@ class TestSignIn(unittest.TestCase):
     self.assertEqual(statuses(self.sign_in(TOKEN, {}, me=me)[0]), [OK])
 
   def test_token_expiry(self):
-    now = datetime.datetime(2026, 11, 2, tzinfo=datetime.timezone.utc)
+    now = datetime.datetime(2026, 11, 2, tzinfo=datetime.UTC)
     me = response(200, {**ME, "token": {**ME['token'], "expires_at": "2026-11-05T00:00:00Z"}})
     checks, _ = self.sign_in(TOKEN, {}, me=me, now=now)
     self.assertEqual(statuses(checks), [OK, WARNING])
@@ -488,6 +506,40 @@ class TestProjectAccess(unittest.TestCase):
     self.assertEqual(self.access(requests.ConnectionError()).status, SKIPPED)
 
 
+class TestProjectBucket(unittest.TestCase):
+  """The project connected a bucket (backend/buckets.py): this machine sends big files there itself"""
+  BUCKET = {"url": "s3://team-results/qaboard/", "endpoint": "https://s3.eu-west-1.amazonaws.com", "min_size": 1048576}
+
+  def bucket(self, route, head=None):
+    from qaboard.doctor import check_bucket
+    get = FakeGet({'/api/v1/project/storage/destination': route})
+    self.head = mock.Mock(side_effect=head) if isinstance(head, Exception) else mock.Mock(return_value=response(403))
+    with mock.patch('requests.get', get), mock.patch('requests.head', self.head):
+      return check_bucket(server(), TOKEN, 'group/repo')
+
+  def test_reachable(self):
+    check = self.bucket(response(200, {"bucket": self.BUCKET}))
+    self.assertEqual(check.status, OK)
+    self.assertIn('s3://team-results/qaboard/', check.message)
+    self.assertIn('1.0 MB or more', check.message)
+    # asked without anything of ours: no token for the bucket
+    self.assertEqual(self.head.call_args.args, ("https://s3.eu-west-1.amazonaws.com",))
+    self.assertNotIn('headers', self.head.call_args.kwargs)
+
+  def test_unreachable(self):
+    check = self.bucket(response(200, {"bucket": self.BUCKET}), head=requests.ConnectionError('refused'))
+    self.assertEqual(check.status, ERROR)
+    self.assertIn("can't reach https://s3.eu-west-1.amazonaws.com", check.message)
+    self.assertIn('HTTPS_PROXY', check.fix)
+    self.assertIn('storage/buckets', check.fix)
+
+  def test_nothing_to_check(self):
+    self.assertIsNone(self.bucket(response(200, {"bucket": None})))
+    self.assertIsNone(self.bucket(response(404, text='Not Found')))       # a server from before buckets
+    self.assertIsNone(self.bucket(response(403, {"error": "no", "reason": "missing_role"})))
+    self.assertIsNone(self.bucket(requests.ConnectionError()))
+
+
 class TestServerSeesStorage(unittest.TestCase):
   def sees(self, route, token=TOKEN):
     from qaboard.doctor import check_server_sees
@@ -516,6 +568,12 @@ class TestServerSeesStorage(unittest.TestCase):
     check = self.sees(response(403, {"error": "...", "reason": "not-listable"}))
     self.assertEqual(check.status, WARNING)
     self.assertIn('QABOARD_STORAGE_ROOTS', check.fix)
+    self.assertIn('storage: upload', check.fix)
+    # a refusal without a reason we know (e.g. a proxy's) is not "all good" either
+    check = self.sees(response(403, text='/mnt/qaboard/ is outside the served roots'))
+    self.assertEqual(check.status, WARNING)
+    self.assertIn('storage: upload', check.fix)
+    self.assertEqual(self.sees(response(500, text='oops')).status, SKIPPED)
     check = self.sees(response(404, {"error": "...", "reason": "not-found"}))
     self.assertEqual(check.status, WARNING)
     self.assertIn('mount it on the server at /mnt/qaboard', check.fix)
@@ -534,7 +592,11 @@ class TestRunnerChecks(TempDirTestCase):
     self.assertEqual(options['batch_dir'], str(self.tmp))
     self.assertEqual(runner_job_options('local', config, None, 'alice', self.tmp, self.tmp)['concurrency'], 2)
     self.assertEqual(runner_job_options('local', config, None, 'alice', self.tmp, self.tmp, environ={'QA_BATCH_CONCURRENCY': '3'})['concurrency'], '3')
-    self.assertEqual(runner_job_options('windows', config, None, 'alice', self.tmp, self.tmp)['build_url'], 'http://j/job/x')
+    # a runner whose settings are elsewhere, like a site's `windows` runner under runners.jenkins
+    class Windows:
+      settings_key = 'jenkins'
+    with mock.patch.dict('qaboard.runners.runners', {'windows': Windows}):
+      self.assertEqual(runner_job_options('windows', config, None, 'alice', self.tmp, self.tmp)['build_url'], 'http://j/job/x')
     self.assertEqual(runner_job_options('dask', config, Path('a/b'), 'alice', self.tmp, self.tmp)['lsf'], {'project': 'a/b', 'queue': 'q'})
     self.assertTrue(runner_job_options('local', {}, None, 'alice', self.tmp, self.tmp)['command_id'])
 
@@ -544,8 +606,12 @@ class TestRunnerChecks(TempDirTestCase):
     self.assertEqual(check.status, ERROR)
     self.assertIn('local, lsf', check.message)
     self.assertIn('default: local', check.fix)
-    [check] = check_runner('jenkins', {}, registry={'windows': None})
+    self.assertIn('Site packages can add runners', check.fix)
+    class Windows:
+      settings_key = 'jenkins'
+    [check] = check_runner('jenkins', {}, registry={'windows': Windows})
     self.assertIn('named `windows`', check.fix)
+    self.assertIn('under runners.jenkins', check.fix)
 
   def test_runner_exceptions(self):
     from qaboard.doctor import check_runner
@@ -566,7 +632,7 @@ class TestRunnerChecks(TempDirTestCase):
   def test_all_runners_have_checks(self):
     from qaboard.doctor import check_runner
     from qaboard.runners import runners
-    for name in ('local', 'lsf', 'celery', 'windows'):
+    for name in ('local', 'lsf', 'celery'):
       with self.subTest(name), mock.patch('requests.get', FakeGet({})), mock.patch('qaboard.runners.lsf.shutil.which', return_value=None):
         checks = list(check_runner(name, {'command_id': 'abcdefgh-1', 'cwd': str(self.tmp), 'batch_dir': str(self.tmp)}, registry=runners))
         self.assertTrue(checks)
@@ -600,11 +666,20 @@ class TestLocalRunner(TempDirTestCase):
 
   def test_qa_on_path(self):
     from qaboard.runners.local import LocalRunner
-    with mock.patch.dict(os.environ), mock.patch('qaboard.runners.local.shutil.which', return_value=None):
+    import sys
+    import tempfile
+    # a Python without qa next to it, and no qa on the PATH
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sys, 'executable', str(Path(tmp) / 'python')), \
+         mock.patch.dict(os.environ), mock.patch('qaboard.runners.local.shutil.which', return_value=None):
       os.environ.pop('QA_TESTING', None)
       checks = list(LocalRunner.doctor({}))
     self.assertEqual(checks[-1].status, ERROR)
     self.assertIn('pip install qaboard', checks[-1].fix)
+    # the runs use the qa next to this Python, on the PATH or not
+    with mock.patch.dict(os.environ), mock.patch('qaboard.runners.local.shutil.which', return_value=None):
+      os.environ.pop('QA_TESTING', None)
+      checks = list(LocalRunner.doctor({}))
+    self.assertEqual((checks[-1].status, checks[-1].message), (OK, str(Path(sys.executable).parent / 'qa')))
 
   def test_test_job(self):
     checks = self.doctor(test_job=True)
@@ -618,6 +693,12 @@ class TestLocalRunner(TempDirTestCase):
 
 REAL_RUN = subprocess.run
 
+def heredoc_of(command):
+  """The script bsub gets as its here-document"""
+  import re
+  return re.search(r'<< "(QABOARD_EOF_[0-9a-f]+)"\n(.*)\n\1$', command, re.S).group(2)
+
+
 def fake_lsf(bqueues='QUEUE_NAME PRIO STATUS\nnormal 30 Open:Active\n', bqueues_code=0, run_jobs=True, stat='DONE', bwait=0):
   """
   Replaces subprocess.run for LSF commands: bsub runs its script with bash, here (unless not `run_jobs`).
@@ -628,7 +709,7 @@ def fake_lsf(bqueues='QUEUE_NAME PRIO STATUS\nnormal 30 Open:Active\n', bqueues_
     commands.append(command)
     if 'bsub' in command:
       if run_jobs:
-        script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+        script = heredoc_of(command)
         REAL_RUN(['bash', '-c', script], check=True)
       return subprocess.CompletedProcess(command, 0, stdout='Job <1> is submitted', stderr='')
     if 'bqueues' in command:
@@ -653,7 +734,7 @@ class TestLsfRunner(TempDirTestCase):
     # the batch's folder doesn't exist yet: the test job creates it, then removes it
     options = {'command_id': 'abcdefgh-1234', 'batch_dir': str(self.tmp / 'output' / 'batch'), **job_options}
     with mock.patch('qaboard.runners.lsf.shutil.which', side_effect=which), mock.patch('qaboard.runners.lsf.subprocess.run', run), \
-         mock.patch('qaboard.doctor.subprocess.run', run), mock.patch('qaboard.runners.lsf.time.sleep'), mock.patch('qaboard.runners.lsf.secho'):
+         mock.patch('qaboard.doctor.subprocess.run', run), mock.patch('qaboard.runners.lsf.time.sleep'), mock.patch('qaboard.runners.lsf.ui'):
       return list(LsfRunner.doctor(options, test_job=test_job))
 
   def test_no_bsub(self):
@@ -731,7 +812,7 @@ class TestLsfRunner(TempDirTestCase):
     run = fake_lsf(run_jobs=False, stat='PEND', bwait=255)
     options = {'command_id': 'abcdefgh-1234', 'batch_dir': str(self.tmp / 'batch')}
     with mock.patch('qaboard.runners.lsf.subprocess.run', run), mock.patch('qaboard.doctor.subprocess.run', run), \
-         mock.patch('qaboard.runners.lsf.time.sleep'), mock.patch('qaboard.runners.lsf.secho'), mock.patch('qaboard.runners.lsf.shutil.which', return_value='/usr/bin/bsub'):
+         mock.patch('qaboard.runners.lsf.time.sleep'), mock.patch('qaboard.runners.lsf.ui'), mock.patch('qaboard.runners.lsf.shutil.which', return_value='/usr/bin/bsub'):
       checks = list(LsfRunner.doctor_test_job(options, lambda c: c, use_bwait=True, timeout=0))
       self.assertEqual(checks[-1].status, WARNING)
       self.assertIn("didn't end", checks[-1].message)
@@ -770,6 +851,13 @@ class TestCeleryRunner(unittest.TestCase):
     self.assertEqual(check.status, ERROR)
     self.assertIn('export QA_CELERY_PASSWORD=', check.fix)
 
+  def test_no_broker(self):
+    from qaboard.runners.celery import check_broker, NO_BROKER
+    check = check_broker('', NO_BROKER, 'docs')
+    self.assertEqual(check.status, ERROR)
+    self.assertIn('export CELERY_BROKER_URL=', check.fix)
+    self.assertIn('broker_url:', check.fix)
+
   def test_queue(self):
     from qaboard.runners.celery import runs_queue
     self.assertEqual(runs_queue({}), 'celery')
@@ -789,67 +877,6 @@ class TestCeleryRunner(unittest.TestCase):
     self.assertNotIn('secret', masked)
     self.assertIn('region=eu', masked)
     self.assertEqual(mask_url_password('https://alice:11a2b3@jenkins.example/job/x'), 'https://alice:****@jenkins.example/job/x')
-
-
-class TestJenkinsRunner(TempDirTestCase):
-  def doctor(self, get=None, env=None, **job_options):
-    from qaboard.runners.jenkins_windows import JenkinsWindowsRunner
-    with mock.patch.dict(os.environ, env or {}), mock.patch('requests.get', get or FakeGet({})):
-      for name in ('QA_RUNNERS_JENKINS_BUILD_URL', 'QA_RUNNERS_JENKINS_TOKEN'):
-        if name not in (env or {}):
-          os.environ.pop(name, None)
-      return list(JenkinsWindowsRunner.doctor({'cwd': '/home/alice/project', **job_options}))
-
-  def test_not_configured(self):
-    checks = self.doctor()
-    self.assertEqual(statuses(checks), [ERROR])
-    self.assertIn('build_url:', checks[0].fix)
-    self.assertIn('/docs/jenkins-integration', checks[0].fix)
-    checks = self.doctor(env={'QA_RUNNERS_JENKINS_TOKEN': '1234'}, build_url='http://j/job/x')
-    self.assertIn('ignores qaboard.yaml', checks[0].message)
-    self.assertEqual(statuses(self.doctor(build_url='jenkins/job/x')), [ERROR])
-
-  def test_configured(self):
-    url = 'https://jenkins.example/job/team/job/WindowsExecutor'
-    get = FakeGet({'/job/team/job/WindowsExecutor/api/json': response(403, {})})
-    checks = self.doctor(get, build_url=url, token='1234')
-    self.assertEqual([c.name for c in checks], ['Jenkins job', 'Jenkins', 'Windows paths'])
-    self.assertEqual(statuses(checks)[:2], [OK, OK])
-    self.assertNotIn('1234', ' '.join(f"{c.message} {c.fix}" for c in checks))
-    # no mapping for /home/alice/project
-    self.assertEqual(checks[2].status, WARNING)
-    self.assertIn('QABOARD_PATH_MAPPINGS', checks[2].fix)
-    checks = self.doctor(FakeGet({}), build_url=url)
-    self.assertEqual(statuses(checks)[:3], [OK, WARNING, ERROR])
-    self.assertIn('no such job', checks[2].message)
-    checks = self.doctor(FakeGet({'/job/team/job/WindowsExecutor/api/json': requests.ConnectionError()}), build_url=url, token='1')
-    self.assertEqual(checks[1].status, WARNING)
-
-  def test_credentials_in_url(self):
-    url = 'https://alice:jenkinsapitoken@jenkins.example/job/team/job/WindowsExecutor'
-    for get in (FakeGet({}), FakeGet({'/job/team/job/WindowsExecutor/api/json': requests.ConnectionError()}), FakeGet({'/job/team/job/WindowsExecutor/api/json': response(500, {})})):
-      checks = self.doctor(get, build_url=url, token='1')
-      self.assertNotIn('jenkinsapitoken', ' '.join(f"{c.message} {c.fix}" for c in checks))
-    checks = self.doctor(build_url='ftp://alice:jenkinsapitoken@x')
-    self.assertNotIn('jenkinsapitoken', checks[0].message)
-
-  def test_test_build_still_running(self):
-    from qaboard.runners.jenkins_windows import JenkinsWindowsRunner
-    options = {'command_id': 'abcdefgh-1', 'batch_dir': str(self.tmp / 'batch')}
-    with mock.patch('qaboard.runners.jenkins_windows.trigger_run', return_value={'web_url': 'https://j/job/x/12/'}), \
-         mock.patch('qaboard.runners.jenkins_windows._poll_jenkins_status', return_value='running'):
-      checks = list(JenkinsWindowsRunner.doctor_test_job(options))
-    self.assertEqual(checks[-1].status, WARNING)
-    self.assertIn('still running', checks[-1].message)
-    self.assertIn('https://j/job/x/12/', checks[-1].message)
-    # the build may still write there
-    self.assertTrue((self.tmp / 'batch' / 'doctor' / 'abcdefgh' / 'run.bat').exists())
-    self.assertIn('rm -r', checks[-1].fix)
-    with mock.patch('qaboard.runners.jenkins_windows.trigger_run', return_value={'web_url': 'https://j/job/x/12/'}), \
-         mock.patch('qaboard.runners.jenkins_windows._poll_jenkins_status', return_value='failure'):
-      checks = list(JenkinsWindowsRunner.doctor_test_job(options))
-    self.assertIn('ended as failure', checks[-1].message)
-    self.assertFalse((self.tmp / 'batch' / 'doctor' / 'abcdefgh').exists())
 
 
 class TestConfigLoading(unittest.TestCase):
@@ -940,9 +967,13 @@ class TestCli(TempDirTestCase):
     reload(import_module('qaboard.config'))
     reload(import_module('qaboard.qa'))
 
-  def doctor(self, cwd, *args, env=None):
+  def doctor(self, cwd, *args, env=None, site=None):
+    """`site`: the server answers, with these settings (/api/v1/config)"""
     from qaboard.auth import Server
     os.chdir(cwd)
+    # as in a new process: earlier commands, here or in other tests, kept nothing
+    reset_process_state()
+    self.addCleanup(reset_process_state)
     # outside CI unless a test says otherwise (CI sets CI=true, which changes where results go)
     environ = {'QA_TESTING': 'true', 'QA_OFFLINE': '', 'QA_STORAGE': str(self.tmp / 'storage'), 'QA_DATABASE': '', 'CI': '', 'GIT_COMMIT': '', **(env or {})}
     with mock.patch.dict(os.environ, environ), mock.patch.object(sys, 'argv', ['qa', *args]):
@@ -954,7 +985,8 @@ class TestCli(TempDirTestCase):
       qaboard = reload(qaboard)
       # nothing listens on port 1
       unreachable = Server('http://127.0.0.1:1', 'http://127.0.0.1:1/api/v1', '$QABOARD_URL')
-      with mock.patch('qaboard.auth.server_api', return_value=unreachable), mock.patch('qaboard.doctor.latest_version', return_value=None):
+      answers = mock.patch('qaboard.doctor.check_server', return_value=(Check("QA-Board server", OK, unreachable.url), site)) if site is not None else nullcontext()
+      with mock.patch('qaboard.auth.server_api', return_value=unreachable), mock.patch('qaboard.doctor.latest_version', return_value=None), answers:
         result = CliRunner().invoke(qaboard.qa, list(args), obj={}, color=False)
     if result.exception and not isinstance(result.exception, SystemExit):
       raise result.exception
@@ -986,6 +1018,22 @@ class TestCli(TempDirTestCase):
     self.assertIn('writable', result.output_text)
     self.assertEqual(list((self.tmp / 'storage').iterdir()), [])
 
+  def test_json(self):
+    result = self.doctor(root_repo / 'qaboard' / 'sample_project', 'doctor', '--json')
+    self.assertEqual(result.exit_code, 1, result.output_text)
+    # only the JSON on stdout; on stderr, the summary, not the report again
+    report = json.loads(result.stdout)
+    self.assertNotIn('✔ qaboard.yaml', click.unstyle(result.stderr))
+    self.assertIn('1 problem to fix', click.unstyle(result.stderr))
+    self.assertEqual({k: report[k] for k in ('runner', 'offline', 'ok', 'exit_code', 'errors')}, {'runner': 'local', 'offline': False, 'ok': False, 'exit_code': 1, 'errors': 1})
+    self.assertTrue(report['next_step'].startswith('qa batch'))
+    server = next(c for c in report['checks'] if c['name'] == 'QA-Board server')
+    self.assertEqual((server['section'], server['status']), ('QA-Board server', 'error'))
+    self.assertIn('curl http://127.0.0.1:1/api/v1/health', server['fix'])
+    self.assertEqual(set(server), {'section', 'name', 'status', 'message', 'fix'})
+    project = next(c for c in report['checks'] if c['name'] == 'Project')
+    self.assertEqual((project['section'], project['status'], project['message'], project['fix']), ('qa and your project', 'ok', 'user/sample_project', None))
+
   def assert_reports(self, result, *texts):
     """`qa doctor` reports problems, and doesn't crash on them"""
     self.assertEqual(result.exit_code, 1, result.output_text)
@@ -997,6 +1045,22 @@ class TestCli(TempDirTestCase):
     write(self.tmp / folder / 'qaboard.yaml', config)
     write(self.tmp / folder / 'main.py', 'def run(context):\n  return {}\n')
     return self.tmp / folder
+
+  def test_server_without_a_shared_storage(self):
+    """storage.shared_folders off: projects that save runs in a folder are told before any run, the others aren't"""
+    no_shared_storage = {'ingest_auth': 'off', 'storage': {'shared_folders': False, 'shared_paths': False}}
+    project = self.project(VALID_CONFIG)
+    result = self.doctor(project, 'doctor', site=no_shared_storage)
+    # the folder, and where it was set
+    self.assert_reports(result, f"✘ Results storage: Shared results are saved in a folder ({self.tmp / 'storage'}), set by QA_STORAGE",
+                        "Unset QA_STORAGE, or set QA_STORAGE=upload")
+    # nothing else is checked of it then
+    self.assertEqual(result.output_text.count(str(self.tmp / 'storage')), 1, result.output_text)
+    result = self.doctor(project, 'doctor', site=no_shared_storage, env={'QA_STORAGE': ''})
+    self.assert_reports(result, "Shared results are saved in a folder (/tmp), set by `storage` in qaboard.yaml", "Set `storage: upload` in qaboard.yaml")
+    result = self.doctor(project, 'doctor', site=no_shared_storage, env={'QA_STORAGE': 'upload'})
+    self.assertNotIn('no storage shared with runs', result.output_text)
+    self.assertIn('Results sent to the server', result.output_text)
 
   @unittest.skipIf(os.name == 'nt', "linux paths")
   def test_storage_without_a_path_for_this_machine(self):
@@ -1034,14 +1098,14 @@ class TestCli(TempDirTestCase):
     (self.tmp / 'storage').mkdir()
     result = self.doctor(self.project(VALID_CONFIG), 'doctor')
     self.assertIn('Not in a git repository', result.output_text)
-    self.assertIn(f"`qa --share` saves results in {self.tmp / 'project'}, not in the storage ({self.tmp / 'storage'})", result.output_text)
+    self.assertIn(f"`qa run` saves results in {self.tmp / 'project'}, not in the storage ({self.tmp / 'storage'})", result.output_text)
     self.assertIn(f"Results storage: {self.tmp / 'storage'}, writable", result.output_text)
 
   def test_offline(self):
     result = self.doctor(root_repo / 'qaboard' / 'sample_project', '--offline', 'doctor', '--runner', 'local')
     self.assertEqual(result.exit_code, 0, result.output_text)
     self.assertIn('--offline', result.output_text)
-    self.assertIn('qa batch my-batch', result.output_text)
+    self.assertIn('qa --offline batch ci', result.output_text)
 
   def test_unknown_runner(self):
     result = self.doctor(root_repo / 'qaboard' / 'sample_project', '--offline', 'doctor', '--runner', 'nope')
@@ -1077,7 +1141,9 @@ class TestDocsLinks(unittest.TestCase):
       folder = path.parent.relative_to(docs_dir).as_posix()
       page_id = match.group(1) if match else path.stem
       ids.add(page_id if folder == '.' else f"{folder}/{page_id}")
-    sources = [root_repo / 'qaboard' / 'doctor.py', *[root_repo / 'qaboard' / 'runners' / f for f in ('local.py', 'lsf.py', 'celery.py', 'jenkins_windows.py')]]
+    sources = [root_repo / 'qaboard' / 'doctor.py', *[root_repo / 'qaboard' / 'runners' / f for f in ('local.py', 'lsf.py', 'celery.py')]]
+    # the site packages' sources (their runners, e.g. SIRC's jenkins_windows.py) moved to the site repositories:
+    # their docs() links are checked by the site repos' CI
     linked = set()
     for source in sources:
       text = source.read_text()

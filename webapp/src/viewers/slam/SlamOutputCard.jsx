@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { tsvParse } from "d3-dsv";
 
@@ -8,11 +8,10 @@ import { plot_color } from "../../sideColors";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
 
-// No "Send to Cloud" or "Edit chart" links: they would upload the data to Plotly's public Chart Studio
+// No "Upload to Cloud" button: it would send the data to Plotly's servers (also the default in components/PlotlyPlot)
 const config = {
   displayModeBar: true,
   showSendToCloud: false,
-  showLink: false,
 };
 
 // the new and reference traces have the names and colors of what we compare (src/sideColors.js)
@@ -51,9 +50,19 @@ const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px
 
 const SlamOutputCard = ({ output_new, output_ref, show_debug, select_debug = "", path = 'camera_poses_debug.csv', show_3d = true, layout, style, labels: labels_ }) => {
   const labels = useLabels(labels_);
-  // the card's width, shared by the plots of each axis and the 3D view
-  const width = px(style?.width, 700);
-  const plot_width = show_3d ? Math.max(300, Math.floor((width - 16) / 2)) : width;
+  // the card's width, shared by the plots of each axis and the 3D view: at most the room there is (phones). Side by side
+  // when each gets 300 px, else one above the other
+  const [box, setBox] = useState(null);
+  const [box_width, setBoxWidth] = useState(null);
+  useLayoutEffect(() => {
+    if (!box || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => setBoxWidth(Math.round(entry.contentRect.width)));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [box]);
+  const width = Math.min(px(style?.width, 700), box_width || Infinity);
+  const side_by_side = show_3d && (width - 16) / 2 >= 300;
+  const plot_width = side_by_side ? Math.floor((width - 16) / 2) : width;
   const has_groundtruth = output_new.metrics.translation_aape !== null;
   const has_reference = output_ref !== undefined && output_ref !== null && output_ref.output_dir_url !== undefined;
 
@@ -117,7 +126,7 @@ const SlamOutputCard = ({ output_new, output_ref, show_debug, select_debug = "",
     .map(label => traces_3d[label])
     .filter(trace => !!trace);
 
-  return <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+  return <div ref={setBox} style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
     <Plot
       data={traces}
       layout={{
@@ -151,73 +160,6 @@ const parse_debug = text_string => {
   }
   return output;
 };
-
-// we want to share the same t0 for a given recording
-// var t0s = {}; // maps recording -> t0
-/*
-const parse_poses_old = (text_string, test_input_path) => {
-  let headers = [
-    "rX",
-    "rY",
-    "rZ",
-    "tX",
-    "tY",
-    "tZ",
-    "t",
-    "confidence",
-    "tracking_state\n"
-  ].join("\t");
-  let data = tsvParse(headers + text_string);
-
-  let data_set = {}; 
-  let keys = Object.keys(data[0]);
-  for (let i = 0; i < keys.length; i++ ) {
-    if (keys[i] !== 't')
-        data_set[keys[i]] = [];
-  }
-  let t = [];
-  keys = Object.keys(data_set);
-  // we ignore the 1st point, often far away in time...
-  for (let i = 1; i < data.length; i++) {
-    let row = data[i];
-    for (let j = 0; j < keys.length; j++ ) {
-      data_set[keys[j]].push(parseFloat(row[keys[j]]));
-    }
-    t.push(parseFloat(row['t']));
-  }
-  return {data_set, t};
-
-  // let tX = [],
-  //   tY = [],
-  //   tZ = [];
-  // let rX = [],
-  //   rY = [],
-  //   rZ = [];
-  // let t = [];
-  // let confidence = [],
-  //   tracking_state = [];
-
-  // let starts_at_zero = parseFloat(data[0]["t"]) === 0.0;
-  // if (!starts_at_zero && t0s[test_input_path] === undefined)
-  //   t0s[test_input_path] = parseFloat(data[0]["t"]);
-  // let t0 = !starts_at_zero ? t0s[test_input_path] : 0;
-
-  // // we ignore the 1st point, often far away in time...
-  // for (let i = 1; i < data.length; i++) {
-  //   let row = data[i];
-	// rX.push(parseFloat(row["rX"]));
-  //   rY.push(parseFloat(row["rY"]));
-  //   rZ.push(parseFloat(row["rZ"]));
-  //   tX.push(parseFloat(row["tX"]));
-  //   tY.push(parseFloat(row["tY"]));
-  //   tZ.push(parseFloat(row["tZ"]));
-  //   t.push(parseFloat(row["t"] - t0));
-  //   confidence.push(parseFloat(row["confidence"] / 100));
-  //   tracking_state.push(parseFloat(row["tracking_state"]));
-  // }
-  // return { rX, rY, rZ, tX, tY, tZ, t, confidence, tracking_state};
-};
-*/
 
 const is_old_format = text_string => {
   let data = tsvParse(text_string);
@@ -302,7 +244,7 @@ const make_traces = function(poses, label, data_set, style) {
         name: style.name,
         legendgroup: label,
         yaxis: `y${(index + 1)}`,
-        showlegend: index === 4 ? true : false
+        showlegend: index === 4
       };
     });
   }catch{console.log("error at make traces for ".concat(label))}  

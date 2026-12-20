@@ -40,6 +40,11 @@ const OSD_OPTIONS = {
   timeout: 120000,
 };
 
+// Phones and tablets: images fill their width, they'd trap the page's scroll. There, one finger scrolls the page and
+// two fingers move and zoom the images (OpenSeadragon's cooperative gestures, like maps embedded in pages)
+export const touchFirst = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
 const same_aspect = (a, b) => !!a?.width && !!b?.width && Math.abs(a.height / a.width - b.height / b.width) < 1e-3;
 // The viewport shows the whole image, as large as it fits
 const showsWholeImage = viewport => {
@@ -61,6 +66,10 @@ export class Comparison {
     this.syncKey = syncKey;
     this.group = null;
     this.groupKey = null;
+    // the size of the image whose group we join, when it's not our own: see setGroupSize
+    this.groupSize = null;
+    // whether this viewer leads its group until users move another: see setClaimsGroup
+    this.claimsGroup = false;
     // a viewport from the sync group, to apply when the viewer shows
     this.pending = null;
     // the region to show when an image first shows, or changes aspect ratio
@@ -146,10 +155,18 @@ export class Comparison {
 
   // --- Viewers ---
 
+  // On touch screens, one finger scrolls the page and two move the images (touchFirst); not in full screen, where
+  // there's no page to scroll
+  cooperative = false;
+  setCooperativeGestures(enabled) {
+    this.cooperative = enabled;
+    for (const viewer of Object.values(this.viewers)) viewer?.setCooperativeGestures?.(enabled);
+  }
+
   attach(name, element) {
     if (this.viewers[name]?.element === element) return;
     this.detach(name);
-    const viewer = OpenSeadragon({ ...OSD_OPTIONS, element });
+    const viewer = OpenSeadragon({ ...OSD_OPTIONS, cooperativeGestures: this.cooperative, element });
     this.viewers[name] = viewer;
     viewer.addHandler('viewport-change', () => this.onViewportChange(name));
     // The whole image stays in view when the pane resizes, e.g. once the image's proportions are known, or when the
@@ -167,6 +184,11 @@ export class Comparison {
     // Users lead with gestures, not by moving the mouse over another pane: it would stop the zoom of the other halfway
     for (const event of ['canvas-press', 'canvas-scroll', 'canvas-pinch', 'canvas-drag'])
       viewer.addHandler(event, () => this.lead(name));
+    // On touch screens, one finger scrolls the page: say two move the image, but not to people scrolling past it whole
+    viewer.addHandler('canvas-cooperative-gesture', event => {
+      if (showsWholeImage(viewport)) event.preventDefaultAction = true;
+      else event.message = 'Use two fingers to move the image';
+    });
     viewer.addHandler('canvas-click', event => {
       if (event.quick) this.onClick?.(name, event.originalEvent);
     });
@@ -380,8 +402,22 @@ export class Comparison {
     this.updateGroup();
   }
 
+  // A viewer that shows an image next to another viewer's (e.g. one of the images compared with an anchor) follows
+  // it whatever its own image's proportions: it joins the group of an image of this size. Like the reference, its
+  // image is then compared at the same width.
+  setGroupSize(size) {
+    this.groupSize = size?.width && size?.height ? { width: size.width, height: size.height } : null;
+    this.updateGroup();
+  }
+
+  // The anchor of tiles: they follow it from the start, not only once users moved it
+  setClaimsGroup(claims) {
+    this.claimsGroup = claims;
+    if (claims) this.group?.claim();
+  }
+
   updateGroup() {
-    const { width, height } = this.images.a ?? {};
+    const { width, height } = this.groupSize ?? this.images.a ?? {};
     const key = syncGroupKey(this.syncKey, width, height);
     if (key === this.groupKey) return;
     this.group?.leave();
@@ -393,6 +429,7 @@ export class Comparison {
         if (!this.pointer?.pinned) this.setPointerState(point ? { point, remote: true } : null);
       },
     });
+    if (this.claimsGroup) this.group?.claim();
   }
 
   followGroup(viewport) {
@@ -598,6 +635,14 @@ export class Comparison {
     }
     this.leftPinned = false;
     this.setPointerState({ point, pane, remote: false, pinned: true });
+    this.group?.pointer(point);
+  }
+
+  // ...or a viewer synced with this one pins the point users clicked there, e.g. the tile of another image
+  pinPoint(point) {
+    if (!point) return;
+    this.leftPinned = false;
+    this.setPointerState({ point, pane: 'a', remote: false, pinned: true });
     this.group?.pointer(point);
   }
 

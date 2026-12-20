@@ -2,7 +2,8 @@
 // what may be wrong, where the batch is defined, and the batch files it read
 import React from "react";
 import styled from "styled-components";
-import { Callout, Classes, Colors, Icon, Intent, Tooltip } from "@blueprintjs/core";
+import { Classes, Colors, Icon, Intent, Tooltip } from "@blueprintjs/core";
+import { Callout } from "../headings";
 
 
 // `qa save-artifacts` => <code>qa save-artifacts</code>
@@ -29,7 +30,7 @@ export function BatchWarnings({ warnings, title, style }) {
 }
 
 
-// Where a batch file comes from, from the source the server gives ("commit" or "qaboard").
+// Where a batch file comes from, from the source the server gives: "commit", "qaboard", or "sent" (with the request, by `qa batch --commit`).
 // Submissions recorded before the server gave it are guessed from the names of QA-Board's files.
 const guessSource = (path, context) => {
   const names = [context.shared, context.user, context.owner].filter(Boolean).map(name => `${name}.yml`);
@@ -71,10 +72,14 @@ export const batchFileInfo = (file, context = {}) => {
     const name = file.path.replace(/\.ya?ml$/, "");
     const open = context.onOpen ? () => context.onOpen({ file: name, batch: file.batches?.[0] }) : undefined;
     if (name === context.shared)
-      return { icon: "people", label: "Shared batches", short: "the shared batches", hint: "Open in Available Tests", onClick: open };
+      return { icon: "people", label: "Shared batches", short: "the shared batches", hint: "Open in Test lists", onClick: open };
     if (name === context.user)
-      return { icon: "lock", label: "Your private batches", short: "your private batches", hint: "Open in Available Tests", onClick: open };
+      return { icon: "lock", label: "Your private batches", short: "your private batches", hint: "Open in Test lists", onClick: open };
     return { icon: "lock", label: `${name}'s private batches`, short: `${name}'s private batches`, hint: `Only ${name} can see this file.` };
+  }
+  if (file.source === "sent") {
+    // not in the repository: `qa batch --commit --batches-file` sent it, or "Run again" the batches of an earlier batch
+    return { icon: "upload", label: file.path, short: file.path, code: true, hint: "Sent with the request: the batches of an earlier batch, as they ran, or a file of qa batch --commit --batches-file. The batch's logs folder has what ran." };
   }
   const href = in_repository(file.path) ? context.repoFileUrl?.(file.path) : undefined;
   return { icon: "document", label: file.path, short: file.path, code: true, hint: href ? "Open in the repository, at this commit" : undefined, href };
@@ -134,7 +139,7 @@ const Sources = styled.div`
 `;
 
 /**
- * A batch file: a link to it in the repository, or in Available Tests.
+ * A batch file: a link to it in the repository, or in Test lists.
  */
 export function BatchFileChip({ file, context, list = false }) {
   const info = batchFileInfo(file, context);

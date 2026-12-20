@@ -4,11 +4,14 @@
 // load and play when in view, and in the loop and the viewers' tabs, only the selected tab's media is in the page.
 // Positioning (website/STYLE.md, "Positioning"): quality tracking for anything teams measure, reviewed by people and
 // coding agents alike, proven in production at Samsung.
-// Order: who it's for and what they see (hero), proof, the problem, the loop, people and agents, the viewers, the
-// details, use cases, production, the stack, the roadmap, then how to start and how to reach the maintainers.
+// Order: who it's for and what they see (hero), proof, where to start (one entry point per docs section), the problem,
+// the loop, how to set it up, people and agents, the viewers, your inputs, the details, use cases, production, the stack, then how to
+// reach the maintainers, the roadmap and the release notes.
+import CodeBlock from '@theme/CodeBlock';
 import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import Layout from '@theme/Layout';
+import Head from '@docusaurus/Head';
 import Link from '@docusaurus/Link';
 import useGlobalData from '@docusaurus/useGlobalData';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
@@ -16,7 +19,6 @@ import useBrokenLinks from '@docusaurus/useBrokenLinks';
 import Shot from '@site/src/components/Shot';
 import Clip from '@site/src/components/Clip';
 import StatusBadge from '@site/src/components/StatusBadge';
-import ReleaseNoteHighlights from '@site/src/components/ReleaseNoteHighlights';
 import Viewers from '@site/src/components/landing/Viewers';
 import {useTabs} from '@site/src/components/landing/useTabs';
 import styles from './index.module.css';
@@ -40,6 +42,9 @@ function GitHubIcon() {
     </svg>
   );
 }
+
+// One line to paste to a coding agent: the skill says what to ask the person (which server, which inputs, which targets)
+const AGENT_PROMPT = 'Read https://raw.githubusercontent.com/Samsung/qaboard/master/skills/qaboard-integration/SKILL.md and integrate this project with QA-Board.'
 
 function SectionHeader({eyebrow, title, children}: {eyebrow?: string; title: string; children?: ReactNode}) {
   return (
@@ -94,9 +99,10 @@ function Hero() {
             <Link className="button button--primary button--lg" to="/docs/get-started/quickstart">
               Run it locally
             </Link>
-            <Link className="button button--secondary button--lg" to="/docs/get-started/tutorial">
-              Get started
-            </Link>
+            {/* The entry points by job, right below: a plain anchor, the docs' link checker only knows headings */}
+            <a className="button button--secondary button--lg" href="#start-here">
+              Where to start
+            </a>
             <Link className={styles.githubLink} href={GITHUB}>
               <GitHubIcon />
               Star on GitHub
@@ -104,7 +110,8 @@ function Hero() {
           </div>
           {contact && (
             <p className={styles.heroHelp}>
-              Setting it up for your team? The maintainers help you get started: <a href="#get-in-touch">get in touch</a>.
+              Setting it up for your team? See <a href="#start-small">the steps</a>. The maintainers help you get
+              started: <a href="#get-in-touch">get in touch</a>.
             </p>
           )}
         </div>
@@ -135,6 +142,77 @@ function ProofStrip() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+type EntryPoint = {audience: string; title: string; text: ReactNode; to: string; linkLabel: string};
+
+// One per docs section (sidebars.ts), in the reader's words: the same jobs as docs/get-started/overview.mdx
+const ENTRY_POINTS: EntryPoint[] = [
+  {
+    audience: 'Look at results',
+    title: 'Review what your team produced',
+    text: 'Open a commit, compare it with the reference, zoom into its images in sync, find the commit that changed a metric. Nothing to install.',
+    to: '/docs/user-guide/overview',
+    linkLabel: 'The user guide',
+  },
+  {
+    audience: 'Integrate a project',
+    title: 'Send your project’s results',
+    text: (
+      <>
+        Wrap your code with <code>qa</code>, step by step, or log from your training loop. Your integration decides
+        what the web app shows: your metrics and targets, the viewer each output needs, batches on your cluster and in
+        CI, tuning, a quality gate (experimental).
+      </>
+    ),
+    to: '/docs/introduction',
+    linkLabel: 'Project integration',
+  },
+  {
+    audience: 'Coding agents',
+    title: 'Let an agent integrate it',
+    text: 'Give a coding agent such as Claude Code the integration skill: it wraps your code, declares metrics and visualizations, sets up CI, and checks its work. You review the change.',
+    to: '/docs/agents',
+    linkLabel: 'Integrate with a coding agent',
+  },
+  {
+    audience: 'Run a server',
+    title: 'Set it up for your team',
+    text: 'Docker Compose or the Helm chart, on your machines. Add single sign-on, project roles, backups and monitoring when you need them.',
+    to: '/docs/deploy',
+    linkLabel: 'Admin',
+  },
+];
+
+function StartHere() {
+  // The hero links to it: tell the build's link checker it exists
+  useBrokenLinks().collectAnchor('start-here');
+  return (
+    <section id="start-here" className={styles.section}>
+      <div className="container">
+        <SectionHeader eyebrow="Where to start" title="What do you want to do?">
+          The docs have a section for each job. Trying it first? <Link to="/docs/get-started/quickstart">Run it on
+          your computer</Link> with demo projects.
+        </SectionHeader>
+        <ul className={clsx(styles.cards, styles.cardsFour)}>
+          {ENTRY_POINTS.map(({audience, title, text, to, linkLabel}) => (
+            <li key={title} className={styles.card}>
+              <span className={styles.cardAudience}>{audience}</span>
+              <h3 className={styles.cardTitle}>
+                <Link to={to} className={styles.cardLink}>
+                  {title}
+                </Link>
+              </h3>
+              <p className={styles.cardText}>{text}</p>
+              <span className={styles.entryMore} aria-hidden="true">
+                {linkLabel} →
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
@@ -179,7 +257,7 @@ const STEPS: Step[] = [
     text: (
       <>
         Wrap your code with <code>qa</code> and run it on a batch of inputs: on your computer, on a cluster (LSF, Dask,
-        Celery) or in CI on every push.
+        Celery, Kubernetes) or in CI on every push.
       </>
     ),
     link: '/docs/get-started/tutorial',
@@ -205,9 +283,9 @@ const STEPS: Step[] = [
   {
     name: 'Find',
     title: 'Find the commit that changed it',
-    text: 'History follows a metric across commits, input by input. Hover along the line to see each commit’s outputs.',
-    link: '/docs/user-guide/history-and-dashboards',
-    linkLabel: 'History',
+    text: 'Trends follows a metric across commits, input by input. Hover along the line to see each commit’s outputs.',
+    link: '/docs/user-guide/trends',
+    linkLabel: 'Trends',
     media: <Clip id="history/find-regression" caption="" />,
   },
   {
@@ -241,7 +319,6 @@ function StepLink({to, children}: {to: string; children: ReactNode}) {
 
 function Loop() {
   const {selected, tabListProps, tabProps, panelProps} = useTabs(STEPS.length, 'The review loop');
-  const step = STEPS[selected];
   return (
     <section className={clsx(styles.section, styles.sectionAlt)}>
       <div className="container">
@@ -261,20 +338,97 @@ function Loop() {
               </button>
             ))}
           </div>
-          <div className={styles.loopPanel} {...panelProps}>
-            <div className={styles.loopText}>
-              <h3 className={styles.loopTitle}>
-                {step.title} {step.experimental && <StatusBadge status="experimental" />}
-              </h3>
-              <p>{step.text}</p>
-              <StepLink to={step.link}>{step.linkLabel} →</StepLink>
+          {STEPS.map((step, index) => (
+            <div key={step.name} className={styles.loopPanel} {...panelProps(index)}>
+              <div className={styles.loopText}>
+                <h3 className={styles.loopTitle}>
+                  {step.title} {step.experimental && <StatusBadge status="experimental" />}
+                </h3>
+                <p>{step.text}</p>
+                <StepLink to={step.link}>{step.linkLabel} →</StepLink>
+              </div>
+              {/* Only the selected step's clip is in the page: the others load when picked */}
+              {index === selected && <div className={styles.loopMedia}>{step.media}</div>}
             </div>
-            {/* Only the selected step's clip is in the page: the others load when picked */}
-            <div className={styles.loopMedia} key={step.name}>
-              {step.media}
-            </div>
-          </div>
+          ))}
         </div>
+      </div>
+    </section>
+  );
+}
+
+type RampStep = {when: string; title: string; text: ReactNode; to: string; linkLabel: string};
+
+// Times and sizes are the docs': the quickstart (downloads) and "How it works" (minutes per step)
+const RAMP: RampStep[] = [
+  {
+    when: 'A few commands',
+    title: 'A server on your computer',
+    text: 'One Compose file, or a kind cluster, starts QA-Board with demo projects to explore. Most of the time goes to downloading about 2 GB of images.',
+    to: '/docs/get-started/quickstart',
+    linkLabel: 'The quickstart',
+  },
+  {
+    when: 'Minutes per step',
+    title: 'Your project, one step at a time',
+    text: (
+      <>
+        <code>qa init</code>, then your inputs, your code, its metrics, its files. Most steps take 5 to 30 minutes,
+        and each one shows something new in the web app. Runners and CI come when you want them.
+      </>
+    ),
+    to: '/docs/introduction#steps',
+    linkLabel: 'The steps, with what you get',
+  },
+  {
+    when: 'When the team joins',
+    title: 'A server for everyone',
+    text: 'The same Compose files, or the Helm chart, on your machines. Add single sign-on, project roles, backups and monitoring when you need them.',
+    to: '/docs/deploy',
+    linkLabel: 'Start a server',
+  },
+];
+
+function StartSmall() {
+  // The hero links to it: tell the build's link checker it exists
+  useBrokenLinks().collectAnchor('start-small');
+  return (
+    <section id="start-small" className={styles.section}>
+      <div className="container">
+        <SectionHeader eyebrow="Getting started" title="Set it up one step at a time">
+          Start with a server on your computer. Add your project next, then your team.
+        </SectionHeader>
+        <ol className={styles.ramp}>
+          {RAMP.map(({when, title, text, to, linkLabel}, index) => (
+            <li key={title} className={styles.rampStep}>
+              <span className={styles.rampWhen}>
+                <span className={styles.loopNumber} aria-hidden="true">
+                  {index + 1}
+                </span>
+                {when}
+              </span>
+              <h3 className={styles.cardTitle}>{title}</h3>
+              <p className={styles.cardText}>{text}</p>
+              <Link to={to}>{linkLabel} →</Link>
+            </li>
+          ))}
+        </ol>
+        <div className={styles.rampAgent}>
+          <h3 className={styles.cardTitle}>Or ask your coding agent</h3>
+          <p>
+            Coding agents such as Claude Code are good at this setup. Point yours at the quickstart to start a server.
+            Give it the integration skill to add your project: it wraps your code, declares metrics and
+            visualizations, sets up CI, and checks its work.
+          </p>
+          <p>Paste this to your agent, in your project:</p>
+          <CodeBlock language="text">{AGENT_PROMPT}</CodeBlock>
+          <Link to="/docs/agents">Set up QA-Board with a coding agent →</Link>
+        </div>
+        <p className={styles.rampNeeds}>
+          What it needs: Docker or Kubernetes for the server. Runs save their files in a folder the server reads: a
+          local folder on one computer, a shared one (NFS, SMB...) for a team. Where it isn&apos;t mounted, like on CI
+          runners hosted by GitHub, runs send their files to the server over HTTP instead (experimental).
+        </p>
       </div>
     </section>
   );
@@ -286,7 +440,7 @@ const COLLABORATION: Collaborator[] = [
   {
     audience: 'People',
     title: 'Review in the web app',
-    text: 'Every commit’s outputs next to the reference’s, behind a link you can share. Milestones, History and tuning, from the browser.',
+    text: 'Every commit’s outputs next to the reference’s, behind a link you can share. Milestones, Trends and tuning, from the browser.',
     to: '/docs/user-guide/overview',
   },
   {
@@ -312,29 +466,11 @@ const COLLABORATION: Collaborator[] = [
     text: (
       <>
         <code>qa gate</code> fails a change that regresses, whoever wrote it. Its comment on the pull request has the
-        table and links to the Metrics Diff that shows why.
+        table and links to the Metrics diff that shows why.
       </>
     ),
     to: '/docs/quality-gate-pull-requests',
     experimental: true,
-  },
-  {
-    audience: 'Project owners',
-    title: 'Rules a commit can’t loosen',
-    text: (
-      <>
-        Owners add gate rules in the web app, out of the commits’ reach. The comment also lists the rules a commit
-        loosened in its own <em>qaboard.yaml</em>.
-      </>
-    ),
-    to: '/docs/user-guide/project-gate',
-    experimental: true,
-  },
-  {
-    audience: 'Reviewers',
-    title: 'Every attempt on record',
-    text: 'A run done again keeps its earlier attempts’ status, metrics and logs: its card says “attempt 3”, and the gate’s comment lists the runs that passed only after a retry.',
-    to: '/docs/user-guide/commit-page#run-cards',
   },
 ];
 
@@ -344,10 +480,9 @@ function PeopleAndAgents() {
       <div className="container">
         <SectionHeader eyebrow="People and agents" title="One view of quality, for people and agents">
           Coding agents write a growing share of changes. With QA-Board they run the same tests, read the same results
-          and meet the same targets as people, and a person decides what ships, with a record of how each result was
-          reached.
+          and meet the same targets as people, and a person decides what ships.
         </SectionHeader>
-        <ul className={clsx(styles.cards, styles.cardsThree)}>
+        <ul className={clsx(styles.cards, styles.cardsFour)}>
           {COLLABORATION.map(({audience, title, text, to, experimental}) => (
             <li key={title} className={styles.card}>
               <span className={styles.cardAudience}>{audience}</span>
@@ -361,10 +496,9 @@ function PeopleAndAgents() {
             </li>
           ))}
         </ul>
-        {/* The evidence a reviewer reads: the gate's comment, and a run's earlier attempts */}
-        <div className={styles.evidence}>
-          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics Diff. Experimental." />
-          <Shot id="commit/attempt-tag" caption="A run done again: its card shows the latest attempt, the tag says how the earlier ones ended and what they measured." />
+        {/* The evidence a reviewer reads: the gate's comment */}
+        <div className={clsx(styles.evidence, styles.evidenceOne)}>
+          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics diff. Experimental." />
         </div>
       </div>
     </section>
@@ -393,7 +527,7 @@ const USE_CASES = [
   {
     audience: 'Performance engineering',
     title: 'Latency and benchmarks',
-    text: 'A shared cache saves CPU and takes p99 from milliseconds to seconds: latency tails, flame graph diffs from your profiler’s files, your benchmark harness’s results, History.',
+    text: 'A shared cache saves CPU and takes p99 from milliseconds to seconds: latency tails, flame graph diffs from your profiler’s files, your benchmark harness’s results, Trends.',
     to: '/docs/use-cases/serving-latency',
   },
   {
@@ -474,6 +608,22 @@ const DETAILS: Detail[] = [
     fit: 'left',
   },
   {
+    title: 'Which parameter does it',
+    text: 'Color a sweep’s parameter sets by one metric, here the halos’ edge overshoot, and follow the worst lines to the values they share.',
+    media: <Shot id="tuning/parallel-coordinates" caption="" />,
+  },
+  {
+    title: 'Trainings next to the commits',
+    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward. Experimental.',
+    media: <Shot id="runs/hover-curves" caption="" />,
+  },
+  {
+    title: 'Seeds as one line',
+    text: 'Group a sweep’s runs by learning rate: each value’s mean, with the range its seeds span around it.',
+    media: <Shot id="runs/mean-and-range" caption="" />,
+    fit: 'top',
+  },
+  {
     title: 'The file’s own values',
     text: 'Hover a pixel: its values in both images as your code saved them, 16-bit or float included, not only the colors on screen.',
     media: <Shot id="landing/pixel-values" caption="" />,
@@ -532,6 +682,27 @@ function ViewersSection() {
   );
 }
 
+// The Inputs page: what runs used, without registering anything first (docs/user-guide/inputs-and-collections.mdx)
+function YourInputs() {
+  return (
+    <section id="inputs" className={styles.section}>
+      <div className="container">
+        <SectionHeader eyebrow="Your data" title="Every input your runs used, ready to explore">
+          Nothing to register first: run on your files, and they show up with the runs that used them. Filter them by
+          their metadata, find images by what they show, open audio, text and folders in their viewers, and save the
+          ones that matter as a versioned collection your whole team runs on.
+        </SectionHeader>
+        <div className={clsx(styles.evidence, styles.evidenceOne)}>
+          <Shot id="inputs/metadata-filters" caption="The camera ISP’s photos, test charts left out: values to tick or leave out, the scenes’ lux on a log scale." />
+        </div>
+        <p className={styles.sectionMore}>
+          <Link to="/docs/user-guide/inputs-and-collections">Inputs and collections →</Link>
+        </p>
+      </div>
+    </section>
+  );
+}
+
 // Each item is in the docs it links to; the CI tests the rolling deploy and the Helm chart (.github/workflows/ci.yaml)
 const PRODUCTION = [
   {title: 'Upgrades without downtime', items: ['Rolling deploys, tested in CI', 'Rollbacks', 'Database backups and restores'], to: '/docs/backend-admin/deployment'},
@@ -572,10 +743,10 @@ function Production() {
 const STACK = [
   {title: 'Your code', items: ['Python', 'Any executable: C++, shell...'], to: '/docs/running-your-code'},
   {title: 'Git and CI', items: ['GitHub and GitLab webhooks', 'GitHub Actions, GitLab CI, Jenkins', 'CircleCI, Travis CI...'], to: '/docs/ci-integration'},
-  {title: 'Runners', items: ['Local processes', 'LSF', 'Dask', 'Celery'], to: '/docs/batches-running-on-multiple-inputs'},
+  {title: 'Runners', items: ['Local processes', 'LSF', 'Dask', 'Celery', 'Kubernetes'], to: '/docs/runners'},
   {title: 'Servers', items: ['Docker Compose', 'Kubernetes (Helm)', 'Air-gapped installs'], to: '/docs/deploy'},
   {title: 'Sign-in', items: ['Single sign-on (OpenID Connect)', 'LDAP, SAML', 'Local accounts'], to: '/docs/backend-admin/sign-in'},
-  {title: 'Storage', items: ['A shared folder (NFS, SMB...)', 'Mounted at the same path everywhere'], to: '/docs/storage/where-is-the-data'},
+  {title: 'Storage', items: ['A shared folder (NFS, SMB...)', 'Or files sent over HTTP (experimental)'], to: '/docs/storage/where-is-the-data'},
 ];
 
 function FitsYourStack() {
@@ -605,72 +776,23 @@ function FitsYourStack() {
   );
 }
 
-const ROADMAP = [
-  {
-    status: 'next',
-    title: 'N-way comparisons',
-    text: 'Pick N commits, batches or tuning runs: outputs in a grid with synced zoom, one metrics column per run.',
-    to: '/docs/roadmap#n-way-comparisons',
-  },
-  {
-    status: 'next',
-    title: 'HTTP upload of outputs',
-    text: 'Save results from GitHub-hosted runners, laptops off the VPN and pods without a shared volume.',
-    to: '/docs/roadmap#http-upload-of-outputs',
-  },
-  {
-    status: 'next',
-    title: 'An MCP server',
-    text: 'Coding agents read results, Metrics Diffs and image crops, and review their changes like people do.',
-    to: '/docs/roadmap#an-mcp-server-read-only-first',
-  },
-];
+type LatestNote = {title: string; permalink: string};
 
-function Roadmap() {
-  return (
-    <section className={styles.section}>
-      <div className="container">
-        <SectionHeader eyebrow="Roadmap" title="Where we're going" />
-        <ul className={clsx(styles.cards, styles.cardsThree)}>
-          {ROADMAP.map(({status, title, text, to}) => (
-            <li key={title} className={styles.card}>
-              <StatusBadge status={status} />
-              <h3 className={styles.cardTitle}>
-                <Link to={to} className={styles.cardLink}>
-                  {title}
-                </Link>
-              </h3>
-              <p className={styles.cardText}>{text}</p>
-            </li>
-          ))}
-        </ul>
-        <p className={styles.sectionMore}>
-          <Link to="/docs/roadmap">The whole roadmap →</Link>
-        </p>
-      </div>
-    </section>
-  );
-}
-
-type LatestNote = {
-  title: string;
-  date: string;
-  permalink: string;
-  frontMatter: {description?: string; version?: string; highlights?: unknown[]};
-};
-
-function WhatsNew() {
+// What changed and what's next are a click away: the release notes and the roadmap say it better than cards here
+function MoreLinks() {
   const note = useGlobalData()['qaboard-latest-release-note']?.default as LatestNote | null | undefined;
-  if (!note)
-    return null;
   return (
-    <div className={styles.whatsNew}>
-      <h3 className={styles.whatsNewTitle}>
-        What&apos;s new: <Link to={note.permalink}>{note.title}</Link>
-      </h3>
-      <ReleaseNoteHighlights frontMatter={note.frontMatter} />
-      <Link to="/release-notes">All release notes →</Link>
-    </div>
+    <p className={styles.moreLinks}>
+      {note ? (
+        <>
+          What&apos;s new: <Link to={note.permalink}>{note.title}</Link>
+        </>
+      ) : (
+        <Link to="/release-notes">Release notes</Link>
+      )}
+      <span aria-hidden="true"> · </span>
+      What&apos;s next: <Link to="/docs/roadmap">the roadmap</Link>
+    </p>
   );
 }
 
@@ -731,30 +853,83 @@ function FinalCta() {
             </Link>
           </div>
         </div>
-        <WhatsNew />
+        <MoreLinks />
       </div>
     </section>
+  );
+}
+
+// What the page says, for search engines and AI assistants (schema.org JSON-LD). Only facts the page shows: no
+// ratings, no price. Only on the public website, not in the docs built into a web app
+const DESCRIPTION =
+  "Tests tell you it runs. QA-Board shows you it's better: every commit's outputs and metrics next to the reference's, for people and agents. Open source, self-hosted.";
+
+function StructuredData() {
+  const {siteConfig} = useDocusaurusContext();
+  const {is_for_webapp, site} = siteConfig.customFields ?? {};
+  if (is_for_webapp || site)
+    return null;
+  const url = `${siteConfig.url}${siteConfig.baseUrl}`;
+  const image = siteConfig.themeConfig.image as string | undefined;
+  const data = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': ['SoftwareApplication', 'SoftwareSourceCode'],
+        '@id': `${url}#software`,
+        name: 'QA-Board',
+        alternateName: 'qaboard',
+        description:
+          'Open-source, self-hosted quality tracking. Every change runs on your test set, and QA-Board puts its outputs (images, videos, point clouds, plots, flame graphs, benchmarks, test reports, logs) and metrics next to the reference’s, for people and coding agents.',
+        url,
+        ...(image ? {image: new URL(image, url).href} : {}),
+        applicationCategory: 'DeveloperApplication',
+        operatingSystem: 'Linux, macOS, Windows',
+        softwareRequirements: 'Docker or Kubernetes for the server, Python for the qa command line',
+        license: 'https://www.apache.org/licenses/LICENSE-2.0',
+        isAccessibleForFree: true,
+        codeRepository: GITHUB,
+        programmingLanguage: ['Python', 'JavaScript'],
+        author: {'@type': 'Organization', name: 'Samsung', url: 'https://github.com/Samsung'},
+        sameAs: [GITHUB, 'https://pypi.org/project/qaboard/'],
+        softwareHelp: {'@type': 'CreativeWork', url: `${url}docs/get-started/quickstart/`},
+        releaseNotes: `${url}release-notes/`,
+      },
+      {
+        '@type': 'WebSite',
+        '@id': `${url}#website`,
+        name: 'QA-Board',
+        url,
+        about: {'@id': `${url}#software`},
+      },
+    ],
+  };
+  return (
+    <Head>
+      <script type="application/ld+json">{JSON.stringify(data)}</script>
+    </Head>
   );
 }
 
 export default function Home() {
   const contact = useContact();
   return (
-    <Layout
-      title="Quality tracking for people and agents"
-      description="Tests tell you it runs. QA-Board shows you it's better: every change's outputs (images, videos, plots, flame graphs, test reports) and metrics next to the reference's, for people and coding agents. Open source, self-hosted, in production at Samsung since 2018.">
+    <Layout title="Quality tracking for people and agents" description={DESCRIPTION}>
+      <StructuredData />
       <Hero />
       <main>
         <ProofStrip />
+        <StartHere />
         <InHouse />
         <Loop />
+        <StartSmall />
         <PeopleAndAgents />
         <ViewersSection />
+        <YourInputs />
         <Details />
         <UseCases />
         <Production />
         <FitsYourStack />
-        <Roadmap />
         {contact && <GetInTouch contact={contact} />}
         <FinalCta />
       </main>

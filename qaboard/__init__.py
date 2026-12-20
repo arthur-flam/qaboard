@@ -11,14 +11,30 @@ from types import ModuleType
 from typing import Any
 
 # The version is only defined in pyproject.toml
-try:
+def _version() -> str:
+  # Imported from a checkout (tests, PYTHONPATH, an editable install): its pyproject.toml is the truth.
+  # The installed metadata can be another qaboard's (e.g. the deployed CLI in CI) or stale (editable installs).
+  import re
+  from pathlib import Path
+  pyproject = Path(__file__).resolve().parent.parent / 'pyproject.toml'
+  try:
+    text = pyproject.read_text(encoding='utf-8')
+  except OSError:
+    text = ''
+  if re.search(r'^name = "qaboard"$', text, re.MULTILINE):
+    match = re.search(r'^version = "([^"]+)"$', text, re.MULTILINE)
+    if match:
+      return match.group(1)
   from importlib.metadata import version, PackageNotFoundError
-except ImportError: # python 3.7
-  from importlib_metadata import version, PackageNotFoundError # type: ignore
-try:
-  __version__ = version('qaboard')
-except PackageNotFoundError: # e.g. used from a checkout via PYTHONPATH, without being installed
-  __version__ = 'unknown'
+  try:
+    return version('qaboard')
+  except PackageNotFoundError:
+    return 'unknown'
+__version__ = _version()
+
+# What qaboard logs (diagnostics, qaboard/log_setup.py) shows only where your logging configuration says, not on stderr
+import logging as _logging
+_logging.getLogger(__name__).addHandler(_logging.NullHandler())
 
 
 # name: (module, attribute)
@@ -27,10 +43,16 @@ _LAZY = {
   'runs': ('.results', 'runs'),
   'Run': ('.results', 'Run'),
   'Runs': ('.results', 'Runs'),
+  # Runs created from your code, without `qa run`: training loops, notebooks (experimental)
+  'start_run': ('.active_run', 'start_run'),
+  'current_run': ('.active_run', 'current_run'),
+  'ActiveRun': ('.active_run', 'ActiveRun'),
   # what wrapped code imports
   'qa': ('.qa', 'qa'),
   'Context': ('.run', 'RunContext'),
   'Metric': ('.metrics', 'Metric'),
+  # media that runs log at a step: run.log({"samples": [qaboard.Image(x)]}, step=step)
+  **{name: ('.media', name) for name in ('Image', 'Audio', 'Video', 'Table', 'Histogram', 'Text', 'Html', 'Plotly', 'File')},
   'define_metric': ('.metrics', 'define_metric'),
   'config': ('.config', 'config'),
   'is_ci': ('.config', 'is_ci'),
@@ -40,6 +62,11 @@ _LAZY = {
   'slugify': ('.conventions', 'slugify'),
   'check_for_updates': ('.check_for_updates', 'check_for_updates'),
 }
+# submodules that `import qaboard` gives on first access, by their public name: `qaboard.collections.get(...)` and
+# `from qaboard import collections`, `qaboard.inputs.add(...)`. The collections' module is input_collections.py: a qaboard/collections.py would shadow the
+# standard library's `collections` for scripts run from the qaboard/ folder. Not in __all__: `from qaboard import *`
+# must not replace `collections`.
+_LAZY_MODULES = {'collections': '.input_collections', 'inputs': '.inputs'}
 __all__ = ['__version__', *_LAZY]
 
 
@@ -48,11 +75,13 @@ def __getattr__(name: str) -> Any:
   if name in _LAZY:
     module, attribute = _LAZY[name]
     return getattr(import_module(module, __name__), attribute)
+  if name in _LAZY_MODULES:
+    return import_module(_LAZY_MODULES[name], __name__)
   raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def __dir__():
-  return sorted({*globals(), *_LAZY})
+  return sorted({*globals(), *_LAZY, *_LAZY_MODULES})
 
 
 class _Package(ModuleType):

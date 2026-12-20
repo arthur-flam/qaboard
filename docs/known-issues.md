@@ -3,17 +3,12 @@
 Open-source, SIRC and DSK now share `master`. This lists what is still site-specific or rough,
 roughly by priority. None of it breaks the open-source version.
 
-## Deployment configs live in this repository
-`deployments/sirc` and `deployments/dsk` (compose overlays, nginx, CLI site packages, certificates, `.envrc`)
-are not sensitive, but they are internal. When it's worth it, move each to its own small private repo:
-- Keep `deployments/example.yml` here as the template.
-- Clone the site repo next to this one and point compose at it, e.g. `-f ../qaboard-deployments/sirc/sirc.yml`.
-  Relative paths in overlays are resolved from the first compose file's directory (this repo),
-  so `./deployments/sirc/...` paths become `../qaboard-deployments/sirc/...`.
-- The backend image only needs the site's CLI package at build time. The Dockerfile bind-mounts `deployments/`
-  during the build; with a separate repo, use a compose `additional_contexts: {deployments: ../qaboard-deployments}`
-  and `--mount=type=bind,from=deployments,...` in the Dockerfile.
-- `.gitlab-ci.yml` would clone the site repo before deploying.
+## The sites' deployment configs live in their site repositories
+SIRC's and DSK's overlays, runbooks and site packages (`qaboard-site-sirc`, `qaboard-site-dsk`) are private
+repositories, cloned next to this one and mounted by compose with `QABOARD_SITE_DIR` and a `site-config`
+`additional_contexts`. Their pipelines (SIRC's: `sirc/qaboard.gitlab-ci.yml`, `ci_config_path` on the mirror's
+project) deploy from the qaboard commit they pin, and run the site package's tests against it. What's still
+site-specific in the shared code is tracked below.
 
 ## cde-python (was a git submodule)
 `third_party/cde-python` was unused: images and the SIRC site package install `cde` with pip
@@ -29,13 +24,10 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
   a generic `key=value` paste). HW_ALG, the only active SIRC project relying on project-specific logic, sets its branch
   rule in its own qaboard.yaml: `tuning.branches: [develop, '*/*{subproject.name}*']`.
 - webapp: the WebCDE button when outputs contain a `cde.sh` (`components/tags.jsx`), with `QABOARD_WEBCDE_INSTALLER`.
-- webapp: `defaults.js` uses `reference_branch: 'develop'`, the CLI defaults to `master`.
-- webapp: projects without `project.name` in their qaboard.yaml, or with `legacy` (`migrate_legacy_commits.py`), are
-  hidden from the projects list.
-- webapp: `package.json` has `"proxy": "http://qa:5001"` for the dev server; a few docs links bypass `docs_root`;
-  the projects list links to spectrum.chat, which is gone.
+- webapp: projects with `legacy` (`migrate_legacy_commits.py`) are hidden from the projects lists (`is_listed` in
+  `explore/tree.js`).
 - CLI: `\\netapp\vol23_algo` → `vol24_algo` rewrite (`compat.py`), `CDE-Users/HW_ALG` manifest rules (`utils.py`),
-  `\\netapp` shares in the Jenkins Windows runner, `WEBCDE_CONNECTION_ID` in the celery runner, `idb.py`.
+  `WEBCDE_CONNECTION_ID` in the celery runner, `idb.py`.
 - backend: DSK's SAML settings are in `backend/backend/api/saml/settings.json` (DSK must set `QABOARD_SAML_DIR`),
   HW_ALG cleanup commands (`clean.py`), one-off SIRC scripts in `backend/backend/scripts/`,
   `PYTHONWARNINGS` hides TLS warnings for everyone (`backend/Dockerfile`).
@@ -44,11 +36,17 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
 
 ## Ops
 - The cantaloupe admin endpoint is enabled with `qaboard`/`qaboard`. It is only reachable inside the compose network.
-- Base images: cantaloupe uses `alpine:3.10`, nginx uses Debian buster from archive.debian.org. Both are EOL.
+- Base images (November 2026): Debian 13 trixie (backend, nginx), Alpine 3.24 (cantaloupe, vips, the web app's and
+  website's rsync images), Node 24. The backend runs Python 3.14.
+- Cantaloupe 5.0.8 (Java 21) ships a `logback.xml` that logs nothing with its Logback 1.6:
+  `services/cantaloupe/logback.xml` is upstream's fix, put in the jar by the Dockerfile. Drop it with the next release.
+- RabbitMQ (`rabbitmq:3-management`, compose and chart) is EOL. 4.x needs `rabbitmqctl enable_feature_flag all` on
+  3.13 first, and has no classic mirrored queues.
 - The baseline migration is empty: a new database can't be built by `alembic upgrade head`. The app creates the
   tables when it's imported (`Base.metadata.create_all`), and `migrate.sh` stamps a new database (no data, no version)
   at the head. A database with data but no version makes `migrate.sh` fail: stamp it by hand at the migration it has.
-- PostgreSQL 12 is EOL (Nov 2024). Upgrade with dump/restore, e.g. when moving to kubernetes (CloudNativePG uses 16).
+- PostgreSQL 12 is EOL (Nov 2024). docker-compose.yml defaults to 19 since December 2026; SIRC's production and staging,
+  and DSK, pin 12 (`QABOARD_POSTGRES_VERSION`) until their dump/restore upgrade (a site's runbooks: SIRC's `sirc/runbooks/database.md`).
 - Deploys need docker compose ≥ 2.24 on the hosts and on the GitLab runner (`${VAR:+...}` interpolation,
   `pull --policy`). SIRC's hosts run Docker Engine 24 (API 1.43): fine, but not healthcheck `start_interval`.
 - With docker compose, nginx is restarted (~1s of refused connections) when the *proxy image* changes.
@@ -56,16 +54,14 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
 - SIRC staging uses the shared storage, the LSF bridge and `/home/ispq/qaboard/shared` like production.
 - The SIRC GitLab pipeline was written without access to SIRC's GitLab/runners: check on the first run that
   the registry is enabled (else `QABOARD_BUILD_ON_HOST=1`), and the one-time host setup in
-  `deployments/sirc/runbooks/deployment.md`.
+  a site's runbooks (SIRC: `sirc/runbooks/deployment.md` in its site repository).
 - Publishing:
   - PyPI: create a GitHub release with a tag matching the version (`pypy.yml`). Needs trusted publishing
     configured on PyPI, or a `PYPI_API_TOKEN` secret.
   - GitLab's manual `publish:PyPi` job (twine from planet31) is redundant with the GitHub release.
-  - Docker images: `publish-docker-images` needs `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` secrets.
-- CI tests the CLI on Python 3.11 and 3.13, but `requires-python` says `>=3.7`. The code has no syntax or API newer
-  than 3.7 (checked in October 2026: `qa batch` runs on 3.8, the unit tests need click 8.2 so Python 3.10). Before
-  raising it, check the Python of the SIRC Windows nodes (installed by the `Install_qaboard_on_windows_nodes` Jenkins
-  job) and of the projects' own environments: `pip install` refuses a `qaboard` that requires a newer Python.
-- The website deploy workflow only runs on master pushes that touch `website/`.
-- The helm chart (`charts/qaboard`) is validated (lint, kubeconform) but was not run on a cluster yet.
-  `deployments/sirc/values.yaml` has `TODO(sirc)`s, see `website/docs/backend-admin/kubernetes.mdx`.
+  - Docker images: `publish-docker-images` pushes to ghcr.io with `GITHUB_TOKEN`; Docker Hub is a mirror only with
+    `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` secrets.
+- The website deploy workflow only runs on master pushes that touch what the site builds from (`paths:` in
+  `website.yml`: `website/`, the chart, examples, the shots...).
+- The helm chart (`charts/qaboard`) runs on kind in CI (`helm-e2e`), not yet on a real cluster.
+  SIRC's Helm values (its site repository, `sirc/values.yaml`) have `TODO(sirc)`s, see `website/docs/backend-admin/kubernetes.mdx`.

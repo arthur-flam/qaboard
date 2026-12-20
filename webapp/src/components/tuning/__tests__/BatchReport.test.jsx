@@ -56,7 +56,7 @@ describe('BatchDefinitions', () => {
     expect(within(defined).queryByRole('link')).toBeNull();
   });
 
-  it("opens QA-Board's files in Available Tests, at the batch", () => {
+  it("opens QA-Board's files in Test lists, at the batch", () => {
     const onOpen = vi.fn();
     renderWithProviders(<BatchDefinitions
       definitions={[
@@ -72,6 +72,14 @@ describe('BatchDefinitions', () => {
     expect(onOpen).toHaveBeenCalledWith({ file: 'extra-batches', batch: 'a' });
     // others' private files can't be opened
     expect(within(defined).queryByRole('button', { name: /bob/ })).toBeNull();
+  });
+
+  it("doesn't link the files sent from the command line to the repository", () => {
+    renderWithProviders(<BatchDefinitions definitions={[{ name: 'a', files: ['qa/batches.yaml', 'qa/local.yaml'], sources: ['commit', 'sent'] }]} context={context} />);
+    const defined = screen.getByLabelText('Where the batch is defined');
+    expect(defined).toHaveTextContent('Defined in qa/batches.yaml and qa/local.yaml');
+    // the commit's file is in the repository, the sent one may not be
+    expect(within(defined).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['https://github.com/org/repo/blob/abc/qa/batches.yaml']);
   });
 
   it('shows nothing without definitions', () => {

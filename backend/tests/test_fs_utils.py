@@ -1,11 +1,13 @@
 """backend/fs_utils.py: running as other users, and folders users write in"""
 import os
 import stat
+import errno
 import tempfile
 
 import pytest
 
-from backend.fs_utils import as_user, mkdir_shared, chmod_shared, owner, owner_ids, unix_identity, UnknownAccountError
+from backend import fs_utils
+from backend.fs_utils import rmtree, as_user, CannotActAsError, can_switch_users, can_write, mkdir_shared, chmod_shared, owner, owner_ids, unix_identity, UnknownAccountError
 
 
 @pytest.fixture
@@ -37,6 +39,48 @@ def test_as_user_raises_when_the_child_dies(me, temp_dir):
   with pytest.raises(Exception, match="exited"):
     as_user(me, lambda: os._exit(3))
   assert list(temp_dir.iterdir()) == []
+
+
+def test_as_user_says_when_the_server_cant_switch_users(temp_dir, monkeypatch):
+  """
+  E.g. uWSGI's workers after UWSGI_UID, without `cap`: a bare EPERM, without a path, that exports blamed on the user's
+  account. Refused before forking when we know, else from the child
+  """
+  monkeypatch.setattr(fs_utils, 'unix_identity', lambda user: (os.geteuid() + 4242, os.getegid(), [os.getegid()]))
+  monkeypatch.setattr(fs_utils, 'can_switch_users', lambda: False)
+  def fork():
+    raise AssertionError("forked")
+  monkeypatch.setattr(os, 'fork', fork)
+  with pytest.raises(CannotActAsError, match="can't act as alice: the server runs as .* without the CAP_SETUID"):
+    as_user('alice', lambda: 1)
+  assert list(temp_dir.iterdir()) == []
+  # we couldn't tell: the child tries, and says why it failed
+  monkeypatch.undo()
+  monkeypatch.setattr(tempfile, 'tempdir', str(temp_dir))
+  monkeypatch.setattr(fs_utils, 'unix_identity', lambda user: (os.geteuid() + 4242, os.getegid(), [os.getegid()]))
+  monkeypatch.setattr(fs_utils, 'can_switch_users', lambda: None)
+  def refused(*args):
+    raise PermissionError(errno.EPERM, 'Operation not permitted')
+  for name in ('setgroups', 'setegid', 'seteuid'):
+    monkeypatch.setattr(os, name, refused)
+  with pytest.raises(CannotActAsError, match="can't act as alice") as raised:
+    as_user('alice', lambda: 1)
+  assert not isinstance(raised.value, OSError) and raised.value.user == 'alice'
+
+
+def test_can_switch_users_reads_the_capabilities(monkeypatch, tmp_path):
+  monkeypatch.setattr(os, 'geteuid', lambda: 1411)
+  status = tmp_path / 'status'
+  real_open = open
+  monkeypatch.setattr('builtins.open', lambda path, *args, **kwargs: real_open(status if path == '/proc/self/status' else path, *args, **kwargs))
+  status.write_text("Name:\tuwsgi\nCapEff:\t0000000000000000\n")
+  assert can_switch_users() is False
+  status.write_text("Name:\tuwsgi\nCapEff:\t00000000000000c0\n") # cap = setgid,setuid
+  assert can_switch_users() is True
+  status.write_text("Name:\tuwsgi\nCapEff:\t0000000000000080\n") # setuid alone
+  assert can_switch_users() is False
+  status.unlink()
+  assert can_switch_users() is None
 
 
 @pytest.fixture
@@ -130,3 +174,102 @@ def test_as_user_keeps_the_childs_traceback(me, temp_dir):
   with pytest.raises(FileNotFoundError) as e:
     as_user(me, open, '/missing/file')
   assert e.value.filename == '/missing/file'
+
+
+# rmtree: the server can't delete users' files itself (NFS with root_squash), it acts as their owners
+
+def test_rmtree_folders_we_cant_write_in(tmp_path, temp_dir):
+  # e.g. read-only caches: as their owner, we give ourselves u+rwx
+  run = tmp_path / 'run'
+  (run / 'cache' / 'x').mkdir(parents=True)
+  (run / 'cache' / 'x' / 'f').write_text('')
+  (run / 'cache' / 'x').chmod(0o500)
+  (run / 'cache').chmod(0o500)
+  assert rmtree(run) == 4
+  assert not run.exists()
+
+
+def test_rmtree_folders_we_cant_list(tmp_path, temp_dir):
+  # e.g. 0700 folders from tempfile.mkdtemp, here not even for us: it used to fail without trying as the owner
+  run = tmp_path / 'run'
+  (run / 'sub').mkdir(parents=True)
+  (run / 'sub' / 'f').write_text('')
+  (run / 'sub').chmod(0)
+  rmtree(run)
+  assert not run.exists()
+
+
+def test_rmtree_says_who_could_delete_it(tmp_path, temp_dir, monkeypatch):
+  from backend import fs_utils
+  from backend.jobs.report import error_kind, failed_path
+  run = tmp_path / 'run'
+  (run / 'sub').mkdir(parents=True)
+  (run / 'sub' / 'f').write_text('')
+  def remove(path, st):
+    raise PermissionError(errno.EACCES, 'Permission denied', str(path))
+  monkeypatch.setattr(fs_utils, '_remove', remove)
+  def as_user(identity, f, path, as_owners):
+    e = PermissionError(errno.EACCES, 'Permission denied', str(run / 'sub' / 'f'))
+    e.raised_as = identity
+    raise e
+  monkeypatch.setattr(fs_utils, 'as_user', as_user)
+  monkeypatch.setattr(fs_utils, '_owner_name', lambda uid: f"user{uid}")
+  with pytest.raises(fs_utils.DeleteError) as error:
+    rmtree(run)
+  message = str(error.value)
+  assert f"{run / 'sub'} (drwx" in message and f"Tried as user{os.getuid()}: Permission denied: {run / 'sub' / 'f'}" in message
+  # what jobs report: the file, and who can fix it, the owner of its folder
+  assert failed_path(error.value) == str(run / 'sub' / 'f') and error_kind(error.value) == 'permission'
+  assert error.value.owner == f"user{os.getuid()}"
+
+
+def test_rmtree_as_owner_does_not_switch_again(tmp_path, temp_dir, monkeypatch, me):
+  # as the owner, rmtree used to call as_user again, recursively, and try sudo at every level
+  from backend import fs_utils
+  def remove(path, st):
+    raise PermissionError(errno.EACCES, 'Permission denied', str(path))
+  monkeypatch.setattr(fs_utils, '_remove', remove)
+  (tmp_path / 'f').write_text('')
+  calls = []
+  real_as_user = fs_utils.as_user
+  monkeypatch.setattr(fs_utils, 'as_user', lambda *args, **kwargs: calls.append(args) or real_as_user(*args, **kwargs))
+  monkeypatch.setattr(fs_utils.subprocess, 'run', lambda *args, **kwargs: pytest.fail("no sudo when we could act as them"))
+  with pytest.raises(fs_utils.DeleteError):
+    rmtree(tmp_path / 'f')
+  # once as the file's owner, once as its folder's, if they differ
+  assert len(calls) == len({owner_ids(tmp_path / 'f'), owner_ids(tmp_path)})
+
+
+def test_deletes_from_the_command_line(tmp_path):
+  """`python backend/fs_utils.py [uid:gid] path` deletes a folder"""
+  import subprocess
+  import sys
+  from pathlib import Path
+  import backend.fs_utils
+  folder = tmp_path / 'to-delete'
+  (folder / 'sub').mkdir(parents=True)
+  (folder / 'sub' / 'file.txt').write_text('x')
+  subprocess.run([sys.executable, str(Path(backend.fs_utils.__file__)), str(folder)], check=True, timeout=60)
+  assert not folder.exists()
+
+
+def test_can_write_doesnt_trust_access_alone(tmp_path, monkeypatch):
+  """access() says no when the call itself fails (NFS, faccessat2 refused by seccomp): we try, and only a refusal is a no"""
+  assert can_write(tmp_path) == (True, None)
+  # access() fails, but the folder is writable: we create and remove a file
+  monkeypatch.setattr(os, 'access', lambda *args, **kwargs: False)
+  assert can_write(tmp_path, effective_ids=True) == (True, None)
+  assert list(tmp_path.iterdir()) == []
+  def failing(code):
+    def mkstemp(*args, **kwargs):
+      raise OSError(code, os.strerror(code), str(tmp_path / '.qaboard-write-check-x'))
+    return mkstemp
+  for code in [errno.EACCES, errno.EPERM, errno.EROFS]:
+    monkeypatch.setattr(tempfile, 'mkstemp', failing(code))
+    writable, error = can_write(tmp_path)
+    assert writable is False and error.errno == code
+  # the filesystem doesn't say: e.g. autofs's "Too many levels of symbolic links", I/O errors, stale NFS handles
+  for code in [errno.ELOOP, errno.EIO, errno.ESTALE]:
+    monkeypatch.setattr(tempfile, 'mkstemp', failing(code))
+    writable, error = can_write(tmp_path)
+    assert writable is None and error.errno == code

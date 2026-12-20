@@ -72,12 +72,13 @@ ARG SENTRY_URL=""
 RUN if [ -f /etc/ssl/certs/ca-certificates.crt ]; then export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt; fi && \
     npm run build
 # nginx serves the compressed files as they are (gzip_static), instead of compressing them on each request
-RUN find build/assets -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.ttf' -o -name '*.json' \) -size +1k \
+# The Rerun viewer's WebAssembly (the recording viewer) is 75 MB, 19 MB gzipped
+RUN find build/assets -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.ttf' -o -name '*.json' -o -name '*.wasm' \) -size +1k \
       -exec gzip -9 --keep {} +
 
 
 # Only rsync and the bundle: the same small base as the website's image, so they share its layers
-FROM alpine:3.21 AS production
+FROM alpine:3.24 AS production
 
 # Proxy configuration — needed for apk add rsync. Behind a proxy, use HTTP repos (SIRC's proxy breaks HTTPS/SSL)
 ARG PROXY_URL=""
