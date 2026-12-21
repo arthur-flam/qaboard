@@ -1,6 +1,7 @@
 # User pages: design
 
-Status: proposal (2026-12-21), for review. Scope: a page per person (`/~alice`), what it shows and to whom, how runs
+Status: steps 1-2 implemented (2026-12-21): the page, the projects section, `?user=` on project pages, strict
+matching. Steps 3-4 are open. Scope: a page per person (`/~alice`), what it shows and to whom, how runs
 and commits are matched to people, and the links to it from everywhere a name appears.
 
 ## TL;DR
@@ -103,8 +104,8 @@ pushes trigger CI batches owned by the service account, so they never count as t
 shows up through the commit's author. That's why "projects only from CI" exists in §3.4.
 
 ## 5. Permissions
-- Sign-in required (the page is an index of someone's work). Public instances later: anonymous visitors see pages
-  of people with work in public projects only, if we want that at all.
+- Sign-in required (decided): signed-out visitors go to the sign-in page and come back. No anonymous pages, also on
+  public instances.
 - Every list and count is computed over `allowed_projects()` of the viewer. The profile header is what the directory
   would show for an exact lookup: with `users.directory: shared`, typing `/~bob` is an exact lookup, so it's
   allowed, as it is in the member pickers. We don't list groups that the viewer doesn't share.
@@ -134,8 +135,20 @@ milestones, the audit log, Admin → Users, and "Your page" in the user menu.
 3. **Links everywhere**: `author_user_name` on commits, `PersonLink` in the other places.
 4. **Confirmed git emails**: a link sent to each added email; unconfirmed ones only match on one's own page.
 
-## Questions
-- Should others see a person's email? I'd say no by default; corporate servers may want it (a setting).
-- Anonymous access on public instances (the showcases): useful for bots' pages, not for people's. Defer?
-- Does a project's owner want to see members' work in their project only, from the Access page? That's the same page
-  filtered to one project (`/~alice?project=x`), cheap to add.
+## Decisions
+- Others never see a person's email (no setting for now).
+- Signed-in users only.
+- A person's work in one project is the project page, `/<project>?user=alice&view=batches&hide_ci=1` (the page's
+  dates, views and filters), not a filtered user page. The toggle above the list shows `alice's` next to Yours and
+  Everyone; picking one of those drops `?user=`.
+
+## As built
+- Backend: `backend/api/people.py` (`GET /api/v1/people/<name>`, `/projects`), `mine.strict_identity_of` (others'
+  identities: the account's email, uncontested git emails, no names), `?user=` on `/api/v1/commit-counts`,
+  `is_valid_project_id(new=True)` refuses ids starting with `~`. Unconfirmed sign-ups and projects' service accounts in
+  unreadable projects answer 404. Tests: `integration_tests/test_people.py`.
+- Web app: `src/people/` (the page, its queries and URLs), `?user=` in `selection.js` → `useListScope` → the lists'
+  queries, links from `SubmittedBy`, batch rows, "Your page" in the account menu; `/%7Ealice` redirects to `/~alice`.
+- Account emails win over git emails: an account's email counts for it even when someone else typed it as a git
+  email (account emails are unique). A local account's unconfirmed email is no better than a typed one in theory;
+  accepted because it's unique among accounts.
