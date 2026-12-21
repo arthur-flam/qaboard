@@ -49,9 +49,24 @@ def person(name: str):
   if user is not None and user.status in HIDDEN_STATUSES and not g.actor.acts_as_admin:
     # sign-ups waiting for an admin or for their email's confirmation: not people of this server yet
     user = None
+  if user is not None and not visible(user):
+    return None, None
   if user is not None:
     return user, strict_identity_of(user)
   return None, Identity(user_name=name)
+
+
+def visible(user) -> bool:
+  """
+  With users.directory "shared" (servers whose users come from several organizations, backend/directory.py), only the
+  people who share a project, namespace or group with the caller have a page for them: not even their name otherwise.
+  """
+  from ..settings import setting
+  from .. import directory
+  me = g.actor.user
+  if setting('users.directory') != 'shared' or (me is not None and (me.id == user.id or directory.sees_everyone(me))):
+    return True
+  return user.id in directory.shared_with(me).user_ids
 
 
 def claimed_projects(user_name: str, can_read) -> list:

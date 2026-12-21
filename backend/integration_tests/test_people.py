@@ -4,6 +4,7 @@ People's pages (/~alice, backend/api/people.py): their card, the projects they w
 """
 from .test_ingest import PROJECT
 from .test_mine import commit
+from .test_public_ids import setting  # noqa: F401 (fixture)
 
 
 def test_their_card(make_user, logged_in, client):
@@ -98,3 +99,15 @@ def test_new_projects_dont_start_with_a_tilde(client):
   from .test_ingest import output_payload
   response = client.post('/api/v1/output/', json={**output_payload(), "project": "~alice/repo"})
   assert response.status_code in (400, 403), response.get_data(as_text=True)
+
+
+def test_servers_of_several_organizations(make_user, logged_in, setting, monkeypatch):
+  """users.directory "shared": only people who share a project or a group with you have a page for you"""
+  setting('QABOARD_USERS_DIRECTORY', 'shared')
+  make_user('alice')
+  monkeypatch.setenv('QABOARD_ADMINS', 'root')
+  bob, root = logged_in('bob'), logged_in('root')
+  assert bob.get('/api/v1/people/alice').status_code == 404
+  assert bob.get('/api/v1/people/alice/projects').status_code == 404
+  assert bob.get('/api/v1/people/bob').status_code == 200
+  assert root.get('/api/v1/people/alice').status_code == 200

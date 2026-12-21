@@ -138,6 +138,9 @@ milestones, the audit log, Admin → Users, and "Your page" in the user menu.
 ## Decisions
 - Others never see a person's email (no setting for now).
 - Signed-in users only.
+- With `users.directory: shared` (several organizations on one server), people who share no project, namespace or
+  group with the caller answer 404, also by exact name: stricter than the member pickers' exact lookup (the access
+  matrix's shared-server walk treats any name of a project's member as a leak).
 - A person's work in one project is the project page, `/<project>?user=alice&view=batches&hide_ci=1` (the page's
   dates, views and filters), not a filtered user page. The toggle above the list shows `alice's` next to Yours and
   Everyone; picking one of those drops `?user=`.
