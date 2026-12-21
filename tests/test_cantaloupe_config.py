@@ -71,6 +71,10 @@ class TestCantaloupeConfig(unittest.TestCase):
     # the derivative and info caches are keyed by identifier, as for the storage's files
     self.assertEqual(values["cache.server.resolve_first"], "false")
 
+  def test_shared_caches_do_not_keep_images(self):
+    values = properties()
+    self.assertEqual((values["cache.client.public"], values["cache.client.private"], values["cache.client.shared_max_age"]), ("false", "true", ""))
+
   def test_the_secret_goes_to_the_image_server_and_the_backend_only(self):
     """Compose and the chart give it to both; nginx never has it, and doesn't serve the backend's route for it"""
     compose = (ROOT / "docker-compose.yml").read_text()
