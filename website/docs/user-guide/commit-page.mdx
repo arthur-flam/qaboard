@@ -34,14 +34,15 @@ same way. Each shows:
 - its name: click it to rename what you compare, e.g. `ISP v2` and `ISP v1`. See
   [Name what you compare](/docs/user-guide/comparing-results#naming-what-you-compare). References are called by why
   they're there, like **main** for the latest commit of the reference branch;
-- the short **commit hash**: click it to copy the full hash;
-- for a reference, why it's there (**Latest on main**, a milestone and its notes...), then the commit message, author
-  and date. The message and the author are buttons, with a **▾**: the message opens the branch's other commits, the
-  author and date your recent batches. See [Go to another commit or batch](#another-commit-or-batch) below. Results
+- for a reference, why it's there (**Latest on main**, a milestone and its notes...), then the commit message. Click it
+  for the branch's other commits. See [Go to another commit or batch](#another-commit-or-batch) below. Results
   from another project show its name first; a long name is cut at its start (*…/team/image-pipeline-v2*), hover it
   for the full name;
-- the **batch selector**, with how its runs did: the CI batch, your local runs, tuning experiments... See
-  [Batches](/docs/user-guide/finding-results#batches);
+- the commit's author and date: click them for your recent batches. In a narrow window only the author's picture shows,
+  hover it for the rest;
+- the short **commit hash**: click it to copy the full hash;
+- the **batch selector**, with how its runs did, like **8/8 ✓** or **2 failed of 8**: the CI batch, your local runs,
+  tuning experiments... See [Batches](/docs/user-guide/finding-results#batches);
 - a **filter** box, to keep only some runs: it says how many match. See the
   [filter syntax](/docs/user-guide/finding-results#filter-syntax). In a narrow window it is a filter icon: click it to
   type, so the commits' messages keep their room;
@@ -56,8 +57,8 @@ At the end of the first row, two buttons are for the whole page: the **link** co
 its name in chats (see [Sharing](/docs/user-guide/sharing#links-are-shareable)), and **refresh** reloads the results
 of every row.
 
-**⇅**, at the start of the new results' row, swaps new and the reference. **+**, at the end of the last row, adds a
-reference: with several, checkboxes say which are shown, the highlighted row is the anchor ⚓ the images and the
+**⇅**, at the start of the new results' row, swaps new and the reference. **+ Reference**, at the end of the last
+row (only **+** in a narrow window), adds one: with several, checkboxes say which are shown, the highlighted row is the anchor ⚓ the images and the
 metrics are compared with, and <kbd>r</kbd> moves it to the next reference. See
 [Compare with several references](/docs/user-guide/comparing-results#several-references).
 
@@ -70,7 +71,7 @@ menu: **Other commits on _branch_…** and **Recent batches…**):
   on different branches, **Branch** at the top switches to the other row's: e.g. pick an earlier commit of your
   feature branch as the reference. The box at the top takes a commit hash (or its start), a link to a commit page, or
   a branch name: the server checks it as you type, and <kbd>Enter</kbd> goes there.
-- Click the author and date (e.g. *Lin Okafor, 2 hours ago*) for your recent batches in the row's project: their
+- Click the author and date (e.g. *Lin Okafor, 2 hr. ago*) for your recent batches in the row's project: their
   label, branch, commit, when they ran and how their runs did, and **new** or **reference** when they're already on
   the page. CI batches are hidden until you switch **CI batches** on; **Everyone's** lists everyone's in the project.
   Type to filter them.
