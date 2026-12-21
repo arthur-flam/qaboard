@@ -16,7 +16,7 @@ from .. import storage_usage as usage
 from ..jobs import queue
 from ..jobs.params import ParamsError
 from .auth import login_required, reads_only
-from ..access import can, visibility_rules, yaml_key, role_of
+from ..access import authorize, can, denied, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
 from ..settings import setting
 from .. import accounts
@@ -196,8 +196,9 @@ def storage_users():
 def storage_rules():
   """What deletes results, when, and what it keeps: the schedules admins set up, with the project's qaboard.yaml"""
   from .. import storage_rules as rules
-  # login_required refused the projects the user can't read
   project = request.args.get('project') or None
+  if project and not (decision := authorize(g.get('actor'), 'project.read', project)).allowed:
+    return denied(decision)
   return jsonify({"rules": rules.rules(project), "settings": rules.project_settings(project) if project else {}, "project": project})
 
 
