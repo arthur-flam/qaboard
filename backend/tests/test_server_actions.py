@@ -147,4 +147,4 @@ def test_restoring_artifacts_follows_the_settings():
   with patch('backend.settings.setting', side_effect=lambda key: key != 'actions.webhooks'):
     assert recreate_artifacts.refused({"webhook": {"url": "https://ci.example.com"}})["action"] == "webhooks"
     with pytest.raises(recreate_artifacts.server_actions.ServerActionDisabled):
-      recreate_artifacts._trigger_webhook({"url": "https://ci.example.com"})
+      recreate_artifacts._trigger_webhook({"url": "https://ci.example.com"}, None)
