@@ -132,6 +132,8 @@ def test_require_and_summary():
 def test_restoring_artifacts_follows_the_settings():
   """Nothing is checked out or asked to the CI when the admins turned the action off: users are told what to do"""
   from backend import recreate_artifacts
+  # imported before `setting` is replaced: it would keep the replacement for the next tests
+  import backend.api.integrations  # noqa: F401
   with patch('backend.settings.setting', side_effect=lambda key: key != 'actions.restore_artifacts'):
     result = recreate_artifacts.refused(None)
     assert recreate_artifacts.refused({"jenkins": {"build_url": "http://jenkins/job/x"}}) is None

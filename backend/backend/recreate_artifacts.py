@@ -232,9 +232,9 @@ def _trigger_jenkins(spec, ci_commit) -> Optional[str]:
 
 
 def _trigger_webhook(spec, ci_commit) -> Optional[str]:
+  require('webhooks')
   from . import limits
   from .api.integrations import admin_webhook_hosts, is_webhook_allowed, recreation_allowed_hosts, WEBHOOKS_SENT_PER_MINUTE
-  require('webhooks')
   method = str(spec.get('method', 'POST')).upper()
   kwargs = {k: spec[k] for k in ('params', 'json', 'data', 'headers') if k in spec}
   if 'auth' in spec:
