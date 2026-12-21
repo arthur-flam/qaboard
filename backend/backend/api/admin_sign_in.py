@@ -233,13 +233,15 @@ def admin_test_provider(provider_id):
 @app.route('/api/v1/admin/access-requests/', methods=['GET'])
 @admin_required
 def admin_access_requests():
-  from ..models import AccessRequest
+  from ..models import AccessRequest, QuotaRequest
   status = request.args.get('status', 'pending')
   query = AccessRequest.query
   if status != 'all':
     query = query.filter(AccessRequest.status == status)
   rows = query.order_by(AccessRequest.created_at.desc()).limit(200).all()
-  return jsonify({"requests": [serialize_request(r) for r in rows]})
+  # what else waits for an admin, for the web app's count: storage requests, but members' (their project's owners decide)
+  storage_requests = QuotaRequest.query.filter(QuotaRequest.status == 'pending', QuotaRequest.subject != 'member').count()
+  return jsonify({"requests": [serialize_request(r) for r in rows], "storage_requests": storage_requests})
 
 
 @app.route('/api/v1/admin/users/<ref:user_id>/revoke-sessions', methods=['POST'])
