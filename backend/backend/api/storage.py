@@ -196,9 +196,8 @@ def storage_users():
 def storage_rules():
   """What deletes results, when, and what it keeps: the schedules admins set up, with the project's qaboard.yaml"""
   from .. import storage_rules as rules
+  # login_required refused the projects the user can't read
   project = request.args.get('project') or None
-  if project and not can('project.read', project):
-    return jsonify({"rules": [], "settings": {}, "project": project})
   return jsonify({"rules": rules.rules(project), "settings": rules.project_settings(project) if project else {}, "project": project})
 
 
