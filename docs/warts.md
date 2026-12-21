@@ -351,8 +351,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two
   `log_metrics` that look alike. [S, behaviour]
-- In the Summary's comparison of series, a highlight is lost when the plots are drawn again while the pointer is on a
-  run (a live refresh). [S, behaviour]
 - Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
   media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
@@ -428,8 +426,8 @@ Design: `docs/design/inputs-and-collections.md`.
   be skipped while scrolling. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
   pages up to the rows in view, one after the other). Keyset cursors, and pages fetched by the rows in view. [M, perf]
 - `input_runs` and `input_batches` (the viewer's "Recent runs" and "Batches that ran it") each read every run of the
-  input in every project, by `outputs.test_input_id`, joining batches and commits for each: seconds for an input with
-  millions of runs elsewhere. Hash the scope's batches once, like `HIDDEN_SQL` (`input_catalog.py`). [S, perf]
+  project on the input: ~0.4 and ~0.6 s for 600k runs. Runs in other projects cost little (measured with 1M):
+  PostgreSQL starts from the project's batches; hashing them like `HIDDEN_SQL` was slower. [S, perf]
 - "Batches that ran it" tells which batches *ran* on an input, not which batch files *list* it: a batch that never ran,
   or shared batch files of another repository, don't show. Saying "used in `qa/batches.yaml`, batch `night`" needs the
   server to read each commit's batch files (it has them for commits with artifacts) and resolve their inputs. [M, feature]
@@ -450,6 +448,9 @@ Design: `docs/design/inputs-and-collections.md`.
   values longer than 200 characters aren't kept (the facets never listed such values; filters still compare
   `test_inputs.meta`). Log histograms compute ln() with Python's libm in memory and PostgreSQL's in SQL: a value
   exactly on a bin's edge could land in the next bin. [S, behaviour]
+- Metadata text that starts or ends with a Unicode space around a number (U+2003 then `800`) can't be saved where the
+  database's locale counts it in `\s`: the triggers' `NUMERIC_TEXT` matches, then `::numeric` refuses it, and the run or
+  `POST /inputs` fails. `[ \t\n\r\f\v]` instead of `\s`, in a migration that replaces `input_metadata_add`. [S, bug]
 - The triggers make inserting inputs with metadata ~5 times slower (10k inputs, `POST /inputs`' maximum: ~1-1.6 s);
   new keys and values are inserted in order, but two bulk inserts of the same new values still wait for each other.
   [S, perf]
@@ -490,11 +491,8 @@ Design: `docs/design/inputs-and-collections.md`.
   by the live filter (`input_projects.hidden_runs`): every query still reads their rows (500k hidden: ~35 ms more),
   and a full refresh (after runs are restored) looks them all up (~1.5 s). Prune `input_projects` rows whose runs are all gone (not those of
   collections). [M, perf]
-- Metadata facets and the web app's ranges read text that looks like a number (`"800"`, `input_catalog.NUMERIC_TEXT`)
-  as one, but batch files' `only: {iso: '>=800'}` (`match_sql`, like `qa batch`'s `iterators.match`) compare JSON
-  numbers only: the same comparison gives two answers. Keys with a few other values (`"n/a"` among numbers) stay
-  values to tick, without histogram (a range in the URL still filters their numbers): a histogram of a mixed key's
-  numbers. [S, behaviour]
+- Metadata keys with a few other values (`"n/a"` among numbers) stay values to tick in the facets, without histogram (a
+  range in the URL still filters their numbers): a histogram of a mixed key's numbers. [S, behaviour]
 - Windows runs that send `a\b.png`, and UNC databases (`//server/share`), aren't normalized like `qa inputs add`
   does: the same file can be two inputs, and its folders are one name. [M, data]
 - Missing files (`file_missing_since`, `backend/input_files.py`): only the thumbnails of inputs people scroll past and
@@ -602,8 +600,7 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
   *media.jsonl*): with 10^5 files on NFS, send the files the new lines of *media.jsonl* list instead. [S, behaviour]
 - MLflow: in mirror mode, `mlflow/run_id` and `mlflow/url` differ in every run, so the card and the "vs. reference"
   callout show them as changed settings: params that describe a run rather than configure it need a place of their
-  own (run metadata, or a prefix the params diff skips). `log_metric()` without a step is a one-point series at step
-  0, plotted full size next to the curves: don't plot series of fewer than 2 points. [S, behaviour]
+  own (run metadata, or a prefix the params diff skips). [S, behaviour]
 - Every series is a metric (its last value), the learning rate too: a cosine schedule's run shows `lr 0` in its
   metric chips. Default `summary="none"` for names like `lr`, or let shims mark them. [S, behaviour]
 - The demo stack's runs log every key at the same steps as their reference: the "from step N" chips, reference-only
@@ -1098,9 +1095,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Webapp
 
-- A commit page with a view id it doesn't know (e.g. `?selected_views=metrics`, which isn't one: `summary`,
-  `metrics-table`, `metrics-diff`) shows an empty page under the header, without saying why. `normalize_view` in
-  `webapp/src/views.js` could map unknown ids to the default views, or the page could say the view doesn't exist.
+- The views' current ids (`visualizations`, `metrics-table`, `output-files`...) aren't in the `tab` enum of
+  `qaboard/schemas/qaboard.schema.json`, only the older ones: editors and checks that use the schema refuse the
+  `outputs.default_tab_details` the docs show. The web app reads both (`webapp/src/views.js`). [S, behaviour]
 - Tests' order and load (November 2026, with shuffled runs: `npm test -- --run --sequence.shuffle --sequence.seed=N`,
   and busy processes alongside). `ParallelCoordinates.test.jsx` ("offers a menu per axis") failed once with 12 busy
   processes on 4 cores: "Hide", clicked in a menu that was closing, did nothing. The test now opens the menu again for
