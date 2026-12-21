@@ -5,7 +5,7 @@ import re
 import os
 import sys
 import json
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from qaboard import ui
 from qaboard.site_config import site_config, site_entry_points
@@ -58,8 +58,8 @@ def cased_path(path):
     if not dirs[0] and not dirs[1]:
       dirs = [f'\\\\{dirs[2]}\\{dirs[3]}', *dirs[4:]]
       test_name = [dirs[0]]
-    elif not dirs[0]: # absolute paths like "\c\Users\..."
-      dirs = [f'\\{dirs[1]}', *dirs[3:]]
+    elif not dirs[0]: # paths from the current drive's root, like "\Users\..."
+      dirs = [f'\\{dirs[1]}', *dirs[2:]]
       test_name = [dirs[0]]      
     elif dirs[0].endswith(':'): # e.g. C:\\
       test_name = [dirs[0]]
@@ -166,9 +166,11 @@ def windows_to_linux(path : str) -> str:
   return linux if linux is not None else path.replace('\\', '/')
 
 def linux_to_windows(path : str) -> str:
+  """The Windows path of a Linux path, by the first path mapping whose folder it's in: /algo isn't in /algo2"""
   for path_windows, path_linux in mappings:
-    if path.startswith(path_linux):
-      path = path_windows + path[len(path_linux):]
+    linux = path_linux.rstrip('/')
+    if path == linux or path.startswith(linux + '/'):
+      path = path_windows + path[len(linux):]
       break
   path = path.replace('/', '\\')
   for pattern, replacement in rewrites:
@@ -185,6 +187,14 @@ def url_to_dir(url: str) -> Path:
   if os.name == 'nt':
     path = linux_to_windows(path)
   return Path(path)
+
+
+def has_root(path: PurePath) -> bool:
+  """
+  Whether a path starts from a root or a drive: on Windows, \\inputs\\a isn't absolute (no drive) but isn't relative
+  to the database either, it's on the current drive.
+  """
+  return bool(path.anchor)
 
 
 def windows_to_linux_path(path : Path) -> Path:

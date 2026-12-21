@@ -23,7 +23,7 @@ import click
 from . import bucket_inputs
 from .conventions import pretty_hash, get_settings, location_from_spec
 from .utils import input_metadata, entrypoint_module
-from .compat import cased_path
+from .compat import cased_path, has_root
 from .run import RunContext
 
 
@@ -386,7 +386,7 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
   found = 0
   for input_ in collection.inputs:
     database = bucket_inputs.location(input_.database) or Path(input_.database)
-    if database.is_absolute(): # like _iter_inputs
+    if has_root(database): # like _iter_inputs
       database = database.resolve()
     input_path = database / input_.path
     # inputs this machine downloads from a bucket aren't here yet: `qa run` fetches them, and says when one is gone
@@ -421,11 +421,12 @@ def _only_filter(batch: dict):
 
 
 def _iter_inputs(path, database, inputs_settings, qatools_config, only=None, exclude=None, run_context=None):
-  if path and Path(path).is_absolute():
+  # also \inputs\a on Windows, on the current drive: database.glob() refuses patterns that aren't relative
+  if path and has_root(Path(path)):
     database_str, *path_parts =  Path(path).resolve().parts
     path = Path(*path_parts)
     database = Path(database_str)
-  if database.is_absolute(): # normalization to avoid common issues where users ask for "//some/path" instead of "/some/path"
+  if has_root(database): # normalization to avoid common issues where users ask for "//some/path" instead of "/some/path"
     database = database.resolve()
   entrypoint_module_ = entrypoint_module(qatools_config)
   if hasattr(entrypoint_module_, 'iter_inputs'):
@@ -928,7 +929,7 @@ def iter_runs(runs: list[dict[str, Any]], default_type: str, default_platform: s
   """The runs from a runs file (see load_runs_file), with the job options they were started with."""
   for run in runs:
     database = bucket_inputs.location(run['database']) or Path(run['database'])
-    if database.is_absolute():
+    if has_root(database): # like _iter_inputs
       database = database.resolve()
     yield RunContext(
       type=run.get('type') or default_type,

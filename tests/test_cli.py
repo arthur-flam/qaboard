@@ -1183,7 +1183,8 @@ class TestQaCli(unittest.TestCase):
     from types import SimpleNamespace
     from qaboard.optimize import iteration_args
     from qaboard.config import default_platform
-    ctx = SimpleNamespace(params={}, obj={
+    qa_context = SimpleNamespace(params={'configurations': ()})
+    ctx = SimpleNamespace(params={}, find_root=lambda: qa_context, obj={
       'offline': False, 'share': True, 'platform': default_platform, 'configuration': None,
       'batches_files': ['my batches.yaml'], 'batches': ["x'; touch pwned #"],
       'forwarded_args': ('--threshold', '0.5; touch pwned', '$(id)'),
@@ -1193,6 +1194,10 @@ class TestQaCli(unittest.TestCase):
       '--label', 'label|iter1 $(id)', '--tuning', '{"gain": "`id`"}', 'batch',
       '--batches-file', 'my batches.yaml', '--batch', "x'; touch pwned #", '--threshold', '0.5; touch pwned', '$(id)',
     ]
+    # `qa -c fast -c '{"gain": 2}' optimize`: qa's option, which the iterations' batches get, each as given
+    qa_context.params['configurations'] = ('fast', '{"gain": 2}')
+    args = iteration_args(ctx, 'label', {})
+    self.assertEqual(args[:6], ['--label', 'label', '--configuration', 'fast', '--configuration', '{"gain": 2}'])
 
   def test_optimize_checks_the_config_first(self):
     import tempfile
