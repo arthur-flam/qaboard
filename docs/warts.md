@@ -1106,8 +1106,8 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - Older `qa` don't ignore *system.series.json* in bit-accuracy checks: mixed versions see differences. [S, no change]
 
 ### `qa doctor`
-- No server version compatibility check (the server doesn't expose its version). CLI overrides like `--lsf-queue`
-  and `QA_BATCH_LSF_*` aren't reflected in its checks. [S, behaviour]
+- No server version compatibility check (the server doesn't expose its version). It reads `QA_BATCH_LSF_QUEUE` and the
+  like, but has no options for them (`qa batch --lsf-queue`), and doesn't read the batches' own runner settings. [S, behaviour]
 
 ## Webapp
 
