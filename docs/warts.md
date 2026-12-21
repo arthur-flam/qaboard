@@ -153,8 +153,8 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     reads the run, which also tells the server's storage layout. [S, no change]
 - **Agents that aren't developers just stop** (agents.py `AGENT_PERMISSION`, `runs.ingest`): migration 9d1e4c7a2b35
   made developers the agents set up as viewers, from their own grants only. One that was a viewer through a group, the
-  project's visibility, or a token pattern like `acme/cam*` gets no batches and leaves the project's agents: the agent
-  isn't told why, and people see "no agent". [S, behaviour]
+  project's visibility, or a token pattern like `acme/cam*` gets no batches and leaves the project's agents: people see
+  "no agent". `qa agent run` says it when it starts (`agents.not_allowed`), not when the role changes later. [S, behaviour]
 - **Personal namespaces are named after user names**, first come, first served (like GitHub): reserved names
   (`projects.RESERVED_NAMES`, `namespaces.reserved`) and names that differ only in case from an existing namespace
   are admins' only, but any other name goes to the first to sign in with it. User names aren't de-duplicated across
