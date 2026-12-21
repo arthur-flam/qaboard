@@ -832,7 +832,8 @@ def print_metrics(metrics: dict) -> None:
   """
   if metrics.get('is_failed'):
     ui.error('The run has failed.')
-  ui.echo(json.dumps(metrics, sort_keys=True, default=metric_value), err=False)
+  # NaN and infinities as null, as they're sent: strict JSON, that `jq` and `JSON.parse` read
+  ui.echo(json.dumps(metric_value(metrics), sort_keys=True), err=False)
 
 
 def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_database=False, print_summary=False):

@@ -142,13 +142,14 @@ class TestQaCli(unittest.TestCase):
     self.qa('--help') # loads the modules
     qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
     for is_failed, exit_code in ((False, 0), (True, 1)):
-      entrypoint = SimpleNamespace(postprocess=lambda metrics, context, is_failed=is_failed: {"score": 0.5, "is_failed": is_failed})
+      entrypoint = SimpleNamespace(postprocess=lambda metrics, context, is_failed=is_failed: {"score": 0.5, "nan": float('nan'), "is_failed": is_failed})
       with tempfile.TemporaryDirectory() as tmp, \
            mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
            mock.patch.object(qa_module, 'notify_qa_database'):
         result = self.qa('postprocess', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
         self.assertEqual(result.exit_code, exit_code, result.output)
-        self.assertEqual(json.loads(result.stdout.splitlines()[-1]), {"score": 0.5, "is_failed": is_failed})
+        # strict JSON: NaN is null, as sent to the server
+        self.assertEqual(json.loads(result.stdout.splitlines()[-1], parse_constant=self.fail), {"score": 0.5, "nan": None, "is_failed": is_failed})
         self.assertEqual('The run has failed.' in result.stderr, is_failed)
 
   def shared_output_dir(self, *qa_args):
