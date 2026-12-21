@@ -110,11 +110,53 @@ class TestCompatWithSiteMappings(unittest.TestCase):
         self.assertEqual(l2w('/projects/CIS/inputs/test'), r'\\fileserver\vol2_projects\CIS_inputs\test')
         self.assertEqual(l2w('/projects/CIS_inputs/test'), r'\\fileserver\vol2_projects\CIS_inputs\test')
 
+    def test_to_windows_whole_folders(self):
+        """A mapping of /projects/ws is for that folder: /projects/wsx is another one, mapped by /projects"""
+        l2w = self.compat.linux_to_windows
+        self.assertEqual(l2w('/projects/wsx/a'), r'\\fileserver\vol1_projects\wsx\a')
+        with mock.patch.object(self.compat, 'mappings', (('Z:', '/algo/'),)), mock.patch.object(self.compat, 'rewrites', ()):
+            self.assertEqual(l2w('/algo/a'), r'Z:\a')
+            self.assertEqual(l2w('/algo'), 'Z:')
+            # not in /algo
+            self.assertEqual(l2w('/algo2/a'), r'\algo2\a')
+            # the prefix is replaced once
+            self.assertEqual(l2w('/algo/x/algo/y'), r'Z:\x\algo\y')
+
     def test_to_path(self):
         w2l_path = self.compat.windows_to_linux_path
         l2w_path = self.compat.linux_to_windows_path
         self.assertEqual(w2l_path(Path(r'\\fileserver\projects_ws')), Path('/projects/ws'))
         self.assertEqual(l2w_path(Path('/projects/ws')), Path(r'\\fileserver\projects_ws'))
+
+
+class TestWindowsPaths(unittest.TestCase):
+    """What happens on Windows, tested here with Windows' path rules"""
+    def test_has_root(self):
+        from pathlib import PureWindowsPath, PurePosixPath
+        from qaboard.compat import has_root
+        # not absolute on Windows (no drive), but not relative to the database either
+        self.assertFalse(PureWindowsPath(r'\inputs\a.jpg').is_absolute())
+        for path in (r'\inputs\a.jpg', r'C:\inputs\a.jpg', r'\\server\share\a.jpg', '/inputs/a.jpg'):
+            self.assertTrue(has_root(PureWindowsPath(path)), path)
+        self.assertTrue(has_root(PurePosixPath('/inputs/a.jpg')))
+        for path in ('inputs/a.jpg', r'inputs\a.jpg', 'a.jpg'):
+            self.assertFalse(has_root(PureWindowsPath(path)), path)
+            self.assertFalse(has_root(PurePosixPath(path)), path)
+
+    def test_cased_path_keeps_every_folder(self):
+        """cased_path looks for the path in any case: \\algo\\x\\y used to lose x"""
+        import glob
+        from qaboard import compat
+        with mock.patch.object(compat.os, 'name', 'nt'), mock.patch.object(glob, 'glob', side_effect=lambda pattern: [pattern]) as found:
+            compat.cased_path(r'\algo\inputs\a.jpg')
+            compat.cased_path(r'C:\algo\inputs\a.jpg')
+            compat.cased_path(r'\\server\share\inputs\a.jpg')
+        patterns = [c.args[0] for c in found.call_args_list]
+        self.assertEqual(patterns, [
+            r'\algo\input[s]\a.jp[g]',
+            r'C:\alg[o]\input[s]\a.jp[g]',
+            r'\\server\share\input[s]\a.jp[g]',
+        ])
 
 
 class TestCompatNoMappings(unittest.TestCase):

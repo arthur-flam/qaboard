@@ -170,7 +170,8 @@ class RunContext:
 
     @staticmethod
     def from_click_run_context(ctx, config):
-        if ctx.params['input_path'].is_absolute():
+        from .compat import has_root
+        if has_root(ctx.params['input_path']):
             database_str, *input_path_parts = ctx.params['input_path'].parts
             database = Path(database_str)
             input_path = Path(*input_path_parts)
@@ -179,7 +180,8 @@ class RunContext:
             database = ctx.obj['database']
             input_path = ctx.params['input_path']
         
-        database_is_absolute = database.is_absolute()
+        # on Windows, \inputs\a has no drive: resolve() puts it on the current one
+        database_is_absolute = has_root(database)
         # we resolve all the time to handle users that ask for both //db/path and /db//path ...
         database = database.resolve()
         if database_is_absolute:

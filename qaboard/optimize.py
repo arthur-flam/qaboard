@@ -42,7 +42,8 @@ def iteration_args(ctx, batch_label: str, params: dict) -> list[str]:
     '--label', batch_label,
     *(['--offline'] if obj['offline'] or not obj['share'] else []),
     *(['--platform', str(obj['platform'])] if obj['platform'] != default_platform else []),
-    *(['--configuration', str(obj['configuration'])] if ctx.params.get('configurations') else []),
+    # `qa -c ... optimize`: qa's own option, not optimize's
+    *[arg for configuration in ctx.find_root().params.get('configurations') or () for arg in ('--configuration', str(configuration))],
     '--tuning', json.dumps(params, sort_keys=True, cls=makeNumpyEncoder()),
     'batch',
     *[arg for file in obj['batches_files'] for arg in ('--batches-file', str(file))],
