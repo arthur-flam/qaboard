@@ -338,6 +338,203 @@
         "hidden": false,
         "params": {}
       },
+      "api": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "compact": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_COMPACT",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--compact"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "describe": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_DESCRIBE",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--describe"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "headers": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_HEADERS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--header",
+              "-H"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "include": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_INCLUDE",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--include",
+              "-i"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "input_file": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_INPUT_FILE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--input"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "list_": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_LIST_",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--list"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "method": {
+            "choices": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ],
+            "count": false,
+            "envvar": "QA_API_METHOD",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--method",
+              "-X"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "path": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "path"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "raw_fields": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_RAW_FIELDS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--field",
+              "-f"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "server": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_SERVER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--server"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "typed_fields": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_TYPED_FIELDS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--typed-field",
+              "-F"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "words": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "words"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
       "auth": {
         "commands": {
           "login": {
@@ -355,6 +552,23 @@
                 "nargs": 1,
                 "opts": [
                   "--no-browser"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "scopes": {
+                "choices": [
+                  "admin"
+                ],
+                "count": false,
+                "envvar": "QA_AUTH_LOGIN_SCOPES",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--scope"
                 ],
                 "required": false,
                 "secondary_opts": []
@@ -421,6 +635,21 @@
                 "nargs": 1,
                 "opts": [
                   "--revoke"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "only_admin": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_LOGOUT_ONLY_ADMIN",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--admin"
                 ],
                 "required": false,
                 "secondary_opts": []
@@ -493,6 +722,21 @@
                 "nargs": 1,
                 "opts": [
                   "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "use_admin": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_TOKEN_USE_ADMIN",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--admin"
                 ],
                 "required": false,
                 "secondary_opts": []
