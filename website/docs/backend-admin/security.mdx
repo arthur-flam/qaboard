@@ -186,7 +186,7 @@ Beyond the settings, what to do around the server:
   budget per account or per day, so also watch your bandwidth and use your CDN's or provider's limits.
 - **Change the default passwords** before the first deploy: the database (`QABOARD_DB_PASSWORD`, `password` by
   default), RabbitMQ (`QABOARD_RABBITMQ_USER` and `QABOARD_RABBITMQ_PASSWORD`, `guest:guest`), pgAdmin
-  (`PGADMIN_DEFAULT_PASSWORD`). With Helm: `database.embedded.password` and `celery.rabbitmq.password`, or the
+  (`PGADMIN_DEFAULT_PASSWORD`). Give Redis one too (`QABOARD_REDIS_PASSWORD`). With Helm: `database.embedded.password` and `celery.rabbitmq.password`, or the
   secret ([passwords and admin services](/docs/deploy#passwords-and-admin-services),
   [database password](/docs/backend-admin/deployment#database-password)).
 - **Turn off the image server's admin endpoint**: *services/cantaloupe/cantaloupe.properties* sets
