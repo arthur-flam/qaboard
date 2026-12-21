@@ -954,6 +954,9 @@ Upstreamed from a project's own implementation, kept compatible with it. Known l
   in CI and from the web app with their qaboard.yaml. Remove once it migrated.
 - **The pipeline's run waits for its batches**: on LSF and the like it holds a job slot while it only waits, and the
   machine it runs on must be able to start runs (`runner: local` on the pipeline runs it where it was started).
+- **Where runs went** comes from `qa batch --save-runs`, written once the batch is done: never from a `--list` made
+  before (it says where a run *would* go, and runs reused or pending elsewhere stay where they were). `commit:` steps
+  still use `--list`: they start nothing. A batch that crashes before saving its runs fails its step.
 - **Kept for compatibility**: a step's `batches_file` is also given to the next steps; *batches.json* is keyed by
   batch name, so a batch run twice keeps only its last runs there (the steps' `runs.json` don't have this problem);
   `PIPELINE_OUTPUT_DIR` and `PIPELINE_TUNING_FILE` are set in the process' environment (postprocess code read them);

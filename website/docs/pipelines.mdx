@@ -576,7 +576,7 @@ use `{output_dir}`, `{steps...}`, parameters and environment variables.
 | *tuning.json* | The tuning parameters the pipeline got, if any |
 | *metrics.json* | The pipeline's metrics: yours, `is_failed` and `compute_time` |
 | *log.txt* | The output of every step |
-| *batches.json* | The runs of the batch steps, by batch, without status or metrics. For scripts written [before](#before) |
+| *batches.json* | The runs of the batch steps, by batch: where they are, and whether they were reused (`skipped`), without status or metrics. For scripts written [before](#before) |
 
 </details>
 
@@ -680,8 +680,9 @@ parameters and the environment. What's different:
   step: the card shows the steps.
 - The keys of a step (`batch`, `run`, `label`...) are not parameters: `{label}` in a command is the pipeline's
   parameter, if it has one, not a step's label.
-- *batches.json* gives the folders where the runs are after the batch ran, also for the runs that were done again
-  ([runs that already ran](/docs/using-the-qa-cli#dealing-with-existing-results)).
+- *batches.json* is written once the batch ran, with where each run is: a run done again in a new folder
+  (`_attempt2`...) or reused where it was ([runs that already ran](/docs/using-the-qa-cli#dealing-with-existing-results)).
+  It also says whether a run was reused, `skipped`.
 
 </details>
 

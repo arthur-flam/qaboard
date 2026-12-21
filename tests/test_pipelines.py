@@ -4,6 +4,7 @@ Pipelines (qaboard/pipelines.py): their definition, what commands can use, and w
 import os
 import sys
 import json
+import shlex
 import shutil
 import tempfile
 import unittest
@@ -12,7 +13,6 @@ from pathlib import Path
 from unittest import mock
 
 from qaboard import pipelines
-from qaboard.pipelines import _latest_dir
 from qaboard.pipelines import PipelineError, ShellList, StepResults, interpolate, parse_steps, validate
 
 
@@ -182,6 +182,14 @@ class TestInterpolation(unittest.TestCase):
         interpolate(text, params)
 
 
+def saves(runs, returncode=0):
+  """What `qa batch --save-runs <path>` does: writes the runs (a list, or text), and exits with `returncode`"""
+  def write(path):
+    path.write_text(runs if isinstance(runs, str) else json.dumps(runs))
+    return returncode
+  return write
+
+
 class TestRun(unittest.TestCase):
   """Pipelines of commands, with a fake shell: what pipeline.json says when steps fail or are interrupted"""
   def setUp(self):
@@ -197,6 +205,83 @@ class TestRun(unittest.TestCase):
 
   def state(self, output_dir):
     return json.loads((output_dir / 'pipeline.json').read_text())
+
+  def batch_shell(self, write):
+    """A fake shell for batch steps: `write(path)` plays `qa batch --save-runs <path>`"""
+    calls = []
+    def run_command(command, cwd, env):
+      calls.append(command)
+      if '--save-runs' in command:
+        return write(Path(shlex.split(command)[shlex.split(command).index('--save-runs') + 1]))
+      return 0
+    return run_command, calls
+
+  def test_batch_steps_read_where_runs_went_once_they_ran(self):
+    # runs done again get a new folder; cached ones stay where they are (_attempt2), not where --list says a new run would go
+    cached, ran = self.tmp / 'out/a_attempt2', self.tmp / 'out/b_attempt3'
+    for folder, metrics in ((cached, {"is_failed": False, "psnr": 30}), (ran, {"is_failed": False, "psnr": 31})):
+      folder.mkdir(parents=True)
+      (folder / 'metrics.json').write_text(json.dumps(metrics))
+    def write(path):
+      path.write_text(json.dumps([
+        {"batch": "images", "rel_input_path": "a.jpg", "input_path": "/db/a.jpg", "output_dir": str(cached), "skipped": True, "job_options": {}, "command": "qa run"},
+        {"batch": "images", "rel_input_path": "b.jpg", "input_path": "/db/b.jpg", "output_dir": str(ran), "skipped": False, "id": 7,
+         "is_failed": False, "metrics": {"is_failed": False, "psnr": 31}},
+      ]))
+      return 0
+    run_command, calls = self.batch_shell(write)
+    seen = []
+    metrics, output_dir = self.run_pipeline([{"batch": "images", "use_cache": True}, {"run": "x.py {steps.images.output_dirs}"}],
+                                            lambda command, cwd, env: seen.append(command) or run_command(command, cwd, env))
+    self.assertFalse(metrics['is_failed'])
+    self.assertEqual(seen[-1], f'x.py {cached} {ran}')
+    self.assertEqual(len([c for c in calls if '--list' in c]), 0) # nothing guessed before the batch ran
+    runs = json.loads((output_dir / 'steps/images/runs.json').read_text())
+    self.assertEqual([(r['output_dir'], r['is_cached'], r['metrics']['psnr']) for r in runs], [(str(cached), True, 30), (str(ran), False, 31)])
+    batches = json.loads((output_dir / 'batches.json').read_text())
+    self.assertEqual([r['output_dir'] for r in batches['images']], [str(cached), str(ran)])
+    self.assertEqual([r['skipped'] for r in batches['images']], [True, False])
+    for run in batches['images']: # its first shape
+      self.assertFalse({'job_options', 'command', 'id', 'metrics', 'is_failed'} & set(run))
+    self.assertEqual(self.state(output_dir)['steps'][0]['cached_runs'], 1)
+    self.assertEqual(list(output_dir.glob('.runs.*')), []) # the batch's file is removed
+
+  def test_runs_saved_here_and_sent_to_the_server(self):
+    # without a shared storage, later steps read the files where they were saved
+    local = self.tmp / 'output/a'
+    local.mkdir(parents=True)
+    run_command, calls = self.batch_shell(saves([
+      {"rel_input_path": "a.jpg", "output_dir": "/server/storage/a", "local_output_dir": str(local), "skipped": False}]))
+    seen = []
+    self.run_pipeline([{"batch": "images"}, {"run": "x.py {steps.images.output_dirs}"}],
+                      lambda command, cwd, env: seen.append(command) or run_command(command, cwd, env))
+    self.assertEqual(seen[-1], f'x.py {local}')
+
+  def test_a_failed_batch_still_says_where_its_runs_went(self):
+    folder = self.tmp / 'out/a'
+    folder.mkdir(parents=True)
+    (folder / 'metrics.json').write_text('{"is_failed": true}')
+    run_command, calls = self.batch_shell(saves([{"output_dir": str(folder), "skipped": False}], returncode=1))
+    with mock.patch('click.secho'):
+      metrics, output_dir = self.run_pipeline([{"batch": "images"}, {"run": "after"}], run_command)
+    self.assertTrue(metrics['is_failed'])
+    self.assertEqual([r['output_dir'] for r in json.loads((output_dir / 'batches.json').read_text())['images']], [str(folder)])
+    self.assertEqual([s['status'] for s in self.state(output_dir)['steps']], ['failed', 'skipped'])
+
+  def test_a_batch_that_saved_no_runs_fails_the_step(self):
+    for write, error in [
+      (lambda path: 2, 'the batch failed before it saved its runs (exit code 2)'),
+      (saves('[{"output_dir": "/a"'), 'Could not read the runs the batch saved'),
+      (saves('{"runs": []}'), 'not a list of runs'),
+    ]:
+      run_command, calls = self.batch_shell(write)
+      with mock.patch('click.secho'):
+        metrics, output_dir = self.run_pipeline([{"batch": "images"}, {"run": "after"}], run_command)
+      self.assertTrue(metrics['is_failed'])
+      step = self.state(output_dir)['steps'][0]
+      self.assertEqual(step['status'], 'failed')
+      self.assertIn(error, step['error'])
+      self.assertEqual(list(output_dir.glob('.runs.*')), [])
 
   def test_steps_are_not_parameters(self):
     # {run} would be a step's command, expanded in itself
@@ -433,10 +518,10 @@ class TestPipelinesCli(unittest.TestCase):
     return self.qa('batch', '--batches-file', str(self.batches_file), *args, env=env)
 
   def pipeline_dirs(self, name, env=None):
-    result = self.batch(name, '--list', env=env)
+    # where the pipelines' runs are now (--list says where a new attempt would go)
+    result = self.batch(name, '--list-output-dirs', env=env)
     self.assertEqual(result.returncode, 0, result.stderr)
-    # CI runs done again are saved in a new folder, and --list says where the next attempt would go: where are they now?
-    output_dirs = [Path(_latest_dir(run['output_dir'])) for run in json.loads(result.stdout)]
+    output_dirs = [Path(line) for line in result.stdout.splitlines() if line.strip()]
     self.created.update(output_dirs)
     return output_dirs
 
@@ -579,6 +664,18 @@ class TestPipelinesCli(unittest.TestCase):
     self.assertIn('--action-on-existing=skip', step['command'])
     runs = json.loads((output_dir / 'steps/images/runs.json').read_text())
     self.assertEqual([r['is_cached'] for r in runs], [True, True, True])
+    for run in runs: # where they are: not a new attempt's folder, that nothing created
+      self.assertTrue((Path(run['output_dir']) / 'metrics.json').exists(), run['output_dir'])
+
+  def test_batch_steps_done_again_give_the_folders_of_the_new_runs(self):
+    for _ in range(2):
+      (output_dir,), result = self.run_pipeline('my-pipeline')
+    runs = json.loads((output_dir / 'steps/images/runs.json').read_text())
+    report = json.loads((output_dir / 'report.json').read_text())
+    self.assertEqual(sorted(report[2:]), sorted(r['output_dir'] for r in runs))
+    for run in runs:
+      self.assertFalse(run['is_cached'])
+      self.assertTrue((Path(run['output_dir']) / 'metrics.json').exists(), run['output_dir'])
 
   def test_mistakes_are_said_before_anything_runs(self):
     result = self.batch('bad-reference')
@@ -588,8 +685,8 @@ class TestPipelinesCli(unittest.TestCase):
   def test_tuning(self):
     result = self.qa('--tuning', '{"gain": 2}', 'batch', '--batches-file', str(self.batches_file), 'first-syntax')
     self.assertIn('exit 3', result.stdout + result.stderr) # its step allowed to fail: the pipeline ran until the end
-    listed = self.qa('--tuning', '{"gain": 2}', 'batch', '--batches-file', str(self.batches_file), 'first-syntax', '--list')
-    output_dir = Path(_latest_dir(json.loads(listed.stdout)[0]['output_dir']))
+    listed = self.qa('--tuning', '{"gain": 2}', 'batch', '--batches-file', str(self.batches_file), 'first-syntax', '--list-output-dirs')
+    output_dir = Path(listed.stdout.splitlines()[0])
     self.created.add(output_dir)
     self.assertEqual(json.loads((output_dir / 'tuning.json').read_text()), {"gain": 2})
     # batch steps get the tuning

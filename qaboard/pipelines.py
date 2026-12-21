@@ -40,7 +40,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import click
 
-from . import attempts
 
 # The input of the pipelines that don't give one. It doesn't have to exist: a pipeline works on what its steps say.
 PIPELINE_INPUT = 'PIPELINE'
@@ -638,13 +637,13 @@ def _run_status(output_dir: Path) -> Tuple[Optional[bool], Dict]:
     return None, {}
 
 
-def _latest_dir(output_dir: str) -> str:
-  """Runs done again are saved in a new directory (qaboard/attempts.py): where is it now?"""
-  try:
-    first_dir, _ = attempts.split(Path(output_dir))
-    return str(attempts.latest_dir(first_dir))
-  except (OSError, ValueError):
-    return output_dir
+# What batches.json keeps of a run: the first implementation's shape, for the scripts that read it
+_BATCHES_JSON_DROPPED = ('job_options', 'command', 'id', 'public_id', 'metrics', 'is_failed', 'local_output_dir')
+
+
+def _readable_dir(run: Dict) -> str:
+  """Where later steps read a run's files: here, when the run was saved here and sent to the server's storage"""
+  return str(run.get('local_output_dir') or run['output_dir'])
 
 
 class Pipeline:
@@ -762,15 +761,13 @@ class Pipeline:
     return ' '.join(args), shown_label
 
   def list_runs(self, command: str, step: Step) -> List[Dict]:
-    """What the batch runs: `qa batch --list`"""
+    """The results another commit has (`commit:`), with `qa batch --list`: nothing runs"""
     env = dict(self.env)
-    flags = ''
     commit = step.options.get('commit')
-    if commit:
-      click.secho(f"Using the results of commit {commit}", fg='blue')
-      # we list the results of another commit: the runs must exist
-      env.update(CI='true', QA_BATCH_COMPLEX_MATCHING='true', CI_COMMIT_SHA=str(commit))
-      flags = ' --action-on-existing=assert-exists'
+    click.secho(f"Using the results of commit {commit}", fg='blue')
+    # we list the results of another commit: the runs must exist
+    env.update(CI='true', QA_BATCH_COMPLEX_MATCHING='true', CI_COMMIT_SHA=str(commit))
+    flags = ' --action-on-existing=assert-exists'
     process = subprocess.run(f"{command}{flags} --list", shell=True, cwd=self.cwd, env=env, encoding='utf-8', errors='replace',
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if process.returncode != 0:
@@ -780,13 +777,37 @@ class Pipeline:
     if runs is None:
       click.secho(process.stdout, fg='red')
       raise PipelineError(f"Could not read the runs of the batch: {command}{flags} --list")
-    for run in runs:
-      run.pop("job_options", None)
-      run.pop("command", None)
     return runs
+
+  def run_batch(self, command: str, step: Step) -> Tuple[int, Optional[List[Dict]]]:
+    """
+    Runs the batch, and returns (its exit code, its runs). Where the runs went comes from `qa batch --save-runs`,
+    written once they're done: a `--list` made before says where runs *would* go, and runs it doesn't start (cached,
+    pending elsewhere) stay where they were. None when the batch didn't save its runs (it crashed, or an older qa).
+    """
+    saved = self.output_dir / f'.runs.{step.name}.{os.getpid()}.json'
+    command = f"{command} --save-runs {shell_quote(saved)}"
+    click.secho(f"$ {command}", fg='cyan')
+    try:
+      returncode = self.run_command(command, cwd=self.cwd, env=self.env)
+      if not saved.exists():
+        return returncode, None
+      try:
+        runs = json.loads(saved.read_text(encoding='utf-8'))
+      except (OSError, ValueError) as e:
+        raise PipelineError(f"Could not read the runs the batch saved ({e}): {command}")
+      if not isinstance(runs, list) or not all(isinstance(r, dict) and r.get('output_dir') for r in runs):
+        raise PipelineError(f"The runs the batch saved are not a list of runs with their folders: {command}")
+      return returncode, runs
+    finally:
+      try:
+        saved.unlink()
+      except OSError:
+        pass
 
   def save_batches(self, step: Step, runs: List[Dict]) -> None:
     key = step.batches[0] if len(step.batches) == 1 else ' '.join(f'--batch "{b}"' for b in step.batches)
+    runs = [{**{k: v for k, v in run.items() if k not in _BATCHES_JSON_DROPPED}, 'output_dir': _readable_dir(run)} for run in runs]
     self.batches_info[key] = runs
     if len(step.batches) > 1:
       for batch in step.batches:
@@ -797,7 +818,12 @@ class Pipeline:
     """steps/<name>/runs.json: the step's runs with their status and metrics"""
     detailed = []
     for index, run in enumerate(runs):
-      is_failed, metrics = _run_status(Path(run['output_dir']))
+      output_dir = _readable_dir(run)
+      is_failed: Optional[bool]
+      if isinstance(run.get('metrics'), dict) and 'is_failed' in run: # --save-runs read them once the run was done
+        is_failed, metrics = bool(run['is_failed']), run['metrics']
+      else:
+        is_failed, metrics = _run_status(Path(output_dir))
       rel_input_path = run.get('rel_input_path')
       detailed.append({
         "batch": run.get('batch'),
@@ -809,7 +835,7 @@ class Pipeline:
         "platform": run.get('platform'),
         "configurations": run.get('configurations'),
         "extra_parameters": run.get('extra_parameters'),
-        "output_dir": run['output_dir'],
+        "output_dir": output_dir,
         "is_failed": True if is_failed is None else is_failed,
         "is_cached": bool(cached[index]) if cached else False,
         "metrics": metrics,
@@ -823,7 +849,26 @@ class Pipeline:
     command, label = self.batch_command(step, params)
     state.update(label=label, command=command)
     self.save_state()
-    runs = self.list_runs(command, step)
+    returncode = 0
+    reuses = bool(step.options.get('commit'))
+    use_cache = bool(step.options.get('use_cache'))
+    if reuses:
+      state["commit"] = str(step.options['commit'])
+      runs: Optional[List[Dict]] = self.list_runs(command, step)
+    else:
+      # runs that are pending, e.g. started by the same step of another pipeline of a matrix: we use their results
+      command = f"{command} --action-on-existing={'skip' if use_cache else 'run'} --action-on-pending=sync"
+      state["command"] = command
+      self.save_state()
+      returncode, runs = self.run_batch(command, step)
+      if runs is None:
+        state["returncode"] = returncode
+        raise PipelineError(
+          f'Step {step.index} ({step.name}): the batch {"failed before it saved its runs" if returncode else "saved no runs"} '
+          f'(exit code {returncode}): see its output above. qa batch needs --save-runs (qaboard >= 2.0).'
+        )
+    assert runs is not None
+    # recorded before we say the step failed: later steps (allow_failure) and people debugging see what ran
     self.save_batches(step, runs)
     if not runs: # often a typo in the batch's name: qa batch then looks for inputs named like it
       state["runs"] = 0
@@ -831,23 +876,8 @@ class Pipeline:
         f'Step {step.index} ({step.name}): {" and ".join(step.batches)} has no runs. Is the name of the batch right? '
         'It must be defined in a batches file, like qa/batches.yaml.'
       )
-    returncode = 0
-    reuses = bool(step.options.get('commit'))
-    use_cache = bool(step.options.get('use_cache'))
-    # where reruns get a new folder (CI, shared runs), --list says where the next attempt would go: the cache is the latest
-    cached = [reuses or (use_cache and _run_status(Path(_latest_dir(run['output_dir'])))[0] is False) for run in runs]
-    if reuses:
-      state["commit"] = str(step.options['commit'])
-    else:
-      # We list all the runs, also those we don't run again: --action-on-existing is only for the command that runs
-      # runs that are pending, e.g. started by the same step of another pipeline of a matrix: we use their results
-      command = f"{command} --action-on-existing={'skip' if use_cache else 'run'} --action-on-pending=sync"
-      state["command"] = command
-      click.secho(f"$ {command}", fg='cyan')
-      returncode = self.run_command(command, cwd=self.cwd, env=self.env)
-      for run in runs:
-        run['output_dir'] = _latest_dir(run['output_dir'])
-      self.save_batches(step, runs)
+    # runs the batch didn't start, because they succeeded before (use_cache) or another commit has them
+    cached = [reuses or bool(run.get('skipped')) for run in runs]
     detailed, runs_file = self.save_runs(step, runs, cached)
     self.results.add(StepResults(step.name, 'batch', detailed, runs_file, status='success' if returncode == 0 else 'failed', label=label))
     state.update(
