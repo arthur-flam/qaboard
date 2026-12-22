@@ -107,7 +107,7 @@ class TestStorageNeededBy(unittest.TestCase):
 
 class TestMissingStorage(unittest.TestCase):
   """
-  A new project from `qa init`, whose storage can't be created (e.g. /mnt/qaboard isn't mounted):
+  A project from `qa init` that uses a shared storage, which can't be created (e.g. /mnt/qaboard isn't mounted):
   local runs work, and only the commands that use the storage stop.
   """
   @classmethod
@@ -130,9 +130,7 @@ class TestMissingStorage(unittest.TestCase):
     (cls.tmp / 'a-file').write_text('')
     cls.storage = cls.tmp / 'a-file' / 'qaboard'
     config = cls.project / 'qaboard.yaml'
-    config_text = config.read_text()
-    assert 'linux: /mnt/qaboard' in config_text
-    config.write_text(config_text.replace('linux: /mnt/qaboard', f'linux: {cls.storage}'))
+    config.write_text(f'{config.read_text()}\nstorage:\n  linux: {cls.storage}\n')
     cls.input = cls.tmp / 'input.txt'
     cls.input.write_text('hello')
 

@@ -121,6 +121,9 @@ def test_storage_settings_that_say_upload():
   assert sends_files({"storage": "upload"}) and sends_files({"ci_root": " Upload "}) and sends_files(None) and sends_files({})
   assert sends_files({"storage": "/mnt/qaboard"}, qa_storage="upload")
   assert storage_setting({"storage": "/a", "ci_root": "/b"}) == "/b"
+  # how long results are kept isn't where they are
+  assert sends_files({"storage": {"garbage": {"after": "1month"}}})
+  assert not sends_files({"storage": {"garbage": {"after": "1month"}, "linux": "/mnt/qaboard"}})
   for settings in ({"storage": "/mnt/upload"}, {"storage": {"linux": "upload"}}):
     assert not sends_files(settings)
 

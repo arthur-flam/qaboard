@@ -291,6 +291,8 @@ def check_qa_run(server, env, workdir, proxy):
     project = workdir / "sample_project"
     # not the runs that tests of this checkout left in it
     shutil.copytree(Path(importlib.util.find_spec("qaboard").origin).parent / "sample_project", project, ignore=shutil.ignore_patterns("output"))
+    with (project / "qaboard.yaml").open("a") as f:
+        f.write("\nstorage:\n  linux: /not-mounted-here/qaboard\n")  # `qa init` sets none: runs send their files
     inputs = workdir / "inputs"
     inputs.mkdir()
     (inputs / "input.txt").write_text("hello\n")
