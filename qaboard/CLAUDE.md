@@ -13,6 +13,12 @@ what was said once, a refusal, an `lru_cache` of what depends on the cwd or envi
 `reset_process_state()` in `_testing.py`: add yours there, with a comment at the variable pointing to it. The tests'
 in-process `qa` helpers call it; a test that runs `qa` code in-process without them calls it in `setUp` (and `addCleanup`).
 
+## The project (`config.py`)
+`Project` has all we know of the project, the commit and where they are saved; `current()` reads it when it's first
+needed. Import what you use of it **inside functions** (`from .config import commit_id`), never at the top of a module:
+`import qaboard.qa` reads no qaboard.yaml. Reading prints and creates nothing: `qa` does, in `use_project()` (`qa.py`),
+for the commands that aren't in `COMMANDS_WITHOUT_PROJECT`. Options' defaults from qaboard.yaml: `default_options()`.
+
 ## Logging
 Diagnostics go to `logger = logging.getLogger(__name__)` (`logger.debug` for details, `info` for the steps `qa -v`
 shows); what users must read stays `click.echo`/`secho`. Never configure handlers: only `qa`'s entry point does,

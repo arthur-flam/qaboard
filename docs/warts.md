@@ -297,9 +297,11 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
 ## CLI
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
   `reset_process_state()`, which the tests' in-process `qa` helpers call. A new global still has to be added there by
-  hand (rule in `qaboard/CLAUDE.md`), and `qaboard.config`, `qaboard.api` and `qaboard.qa` still read the project and
-  the server when imported, so the tests that need another one reload them. Both would go if that state lived in an
-  object `qa` creates per invocation. [L, no change]
+  hand (rule in `qaboard/CLAUDE.md`), and `qaboard.api` still reads the server and the token when imported, so the tests
+  that need another one reload it. Both would go if that state lived in an object `qa` creates per invocation, like the
+  project's (`config.current`). `user` and `is_ci` are read on import too (`tests/environment.py on_a_laptop`). [L, no change]
+- `qaboard/gitlab.py` (deprecated), `idb.py` and `runners/celery_app.py` take the project's settings when they are
+  imported: another project in the same process isn't seen. [S, no change]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
   (`reserve_or_keep`), before the job starts. While the job waits in a queue (LSF...), or for good if it never starts
   (batch killed, job lost), `latest_dir()` and its readers (`qa batch --list-output-dirs`, `qa get output_dir`,
@@ -321,9 +323,7 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   while the run's `submitted_by` is the signed-in user. Using the token's user needs a `/auth/me` call before every
   run and changes the folders runs are saved in (`{user}` in storage paths), so existing local batches would split.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
-- Logs (qaboard/log_setup.py): config resolution happens on import of qaboard/config.py, before `-v` is parsed and
-  logs are set up: `qa -v` logs a summary of what it resolved, not each step, and the commit git can't read there is
-  still a `print` under `QA_VERBOSE` (a log record would have no handler yet). [S]
+- Logs (qaboard/log_setup.py): `qa -v` logs a summary of the project it resolved (`log_config`), not each step. [S]
 - Messages left out of qaboard/ui.py's style: the SDK's `[ERROR] The run failed.` (active_run.py, asserted by
   tests/test_active_run.py), the `[qaboard] ...` lines that go to workers' and pods' logs (dask_runner.py,
   batch_log.py, the Kubernetes runner's pod script), the output of `bkill`/`scancel`... that the LSF and dask runners'
@@ -360,7 +360,7 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   a new attempt, that removes the previous one's files. Forked workers that log are ignored, with a warning: their
   values never reach the run. [M, behaviour]
 - A process that changes directory to another project keeps the first one's settings: `qaboard/config.py` reads the
-  project once, when imported (the commit is read again for each run). The SDK shares `qa`'s definitions of what is
+  project once, when it's first needed (the commit is read again for each run). `load_project()` could read it for each. The SDK shares `qa`'s definitions of what is
   sent and where runs are saved (`qaboard/payloads.py`, `config.commit_data`, `read_commit`, `commit_outputs_dir`). [S, behaviour]
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two

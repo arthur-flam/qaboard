@@ -13,7 +13,6 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 from contextlib import nullcontext
-from importlib import import_module, reload
 from urllib.parse import urlsplit
 
 import yaml
@@ -961,11 +960,8 @@ class TestCli(TempDirTestCase):
 
   @classmethod
   def tearDownClass(cls):
-    # the other tests expect qaboard.config as when they started
     os.chdir(cls.previous_cwd)
     sys.argv = cls.previous_argv
-    reload(import_module('qaboard.config'))
-    reload(import_module('qaboard.qa'))
 
   def doctor(self, cwd, *args, env=None, site=None):
     """`site`: the server answers, with these settings (/api/v1/config)"""
@@ -979,10 +975,7 @@ class TestCli(TempDirTestCase):
     with mock.patch.dict(os.environ, environ), mock.patch.object(sys, 'argv', ['qa', *args]):
       for name in [k for k, v in environ.items() if not v]:
         del os.environ[name]
-      reload(import_module('qaboard.config'))
-      reload(import_module('qaboard.qa'))
       import qaboard
-      qaboard = reload(qaboard)
       # nothing listens on port 1
       unreachable = Server('http://127.0.0.1:1', 'http://127.0.0.1:1/api/v1', '$QABOARD_URL')
       answers = mock.patch('qaboard.doctor.check_server', return_value=(Check("QA-Board server", OK, unreachable.url), site)) if site is not None else nullcontext()

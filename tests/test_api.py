@@ -18,7 +18,8 @@ class TestNotifyQaDatabase(unittest.TestCase):
   def setUp(self):
     # qa prints the server's refusals once per process (qaboard.auth.first_time, which sets QA_AUTH_WARNING_SHOWN):
     # what these tests make it print must not silence later tests
-    for patch in (mock.patch.dict('os.environ'), mock.patch('qaboard.auth._warnings_shown', set())):
+    # git tells the default branch, and waiting for it calls time.sleep, that they count
+    for patch in (mock.patch.dict('os.environ'), mock.patch('qaboard.auth._warnings_shown', set()), mock.patch('qaboard.config.repo_default_branch', return_value='main')):
       patch.start()
       self.addCleanup(patch.stop)
 
