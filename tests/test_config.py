@@ -2,6 +2,8 @@
 Tests for qaboard.config
 https://docs.python.org/3/library/unittest.html
 """
+import ast
+import dataclasses
 import io
 import json
 import os
@@ -12,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 from contextlib import redirect_stderr
+from importlib import import_module
 
 import click
 
@@ -83,13 +86,11 @@ class TestStorageRoots(unittest.TestCase):
 
 class TestGitHeadFallback(unittest.TestCase):
   def test_unresolvable_head_warns_and_uses_placeholders(self):
-    from qaboard.config import _git_head_or_placeholder, user
-    warnings: list = []
-    with tempfile.TemporaryDirectory() as tmp, \
-         mock.patch('qaboard.config.is_in_git_repo', True), \
-         mock.patch('qaboard.config.config_warnings', warnings):
-      self.assertEqual(_git_head_or_placeholder(make_broken_checkout(Path(tmp))), (f'<local:{user}>', f'<local:{user}>'))
-    self.assertIn('Could not read the git HEAD', warnings[0][0])
+    from qaboard.config import _git_head_or_placeholder, user, Project
+    with tempfile.TemporaryDirectory() as tmp:
+      project = Project(repo_root=make_broken_checkout(Path(tmp)), is_in_git_repo=True)
+      self.assertEqual(_git_head_or_placeholder(project), (f'<local:{user}>', f'<local:{user}>'))
+    self.assertIn('Could not read the git HEAD', project.config_warnings[0][0])
 
 
 class TestStorageNeededBy(unittest.TestCase):
@@ -260,13 +261,46 @@ class TestReadingTheConfiguration(unittest.TestCase):
     self.assertIn('unknown variable: {nope}', out.stderr)
 
 
+class TestNames(unittest.TestCase):
+  """
+  `from qaboard.config import commit_id` gives a field of the current project (config.__getattr__): type checkers don't
+  see that a name doesn't exist, so we check here all those the package and the backend import.
+  """
+  def test_imported_names_exist(self):
+    config = import_module('qaboard.config')
+    known = {f.name for f in dataclasses.fields(config.Project)} | set(vars(config))
+    found = 0
+    for path in sorted([*(root_repo / 'qaboard').rglob('*.py'), *(root_repo / 'backend' / 'backend').rglob('*.py')]):
+      package = path.parent.relative_to(root_repo).parts
+      for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+        if isinstance(node, ast.ImportFrom):
+          base = package[:len(package) - node.level + 1] if node.level else ()
+          if '.'.join([*base, *([node.module] if node.module else [])]) == 'qaboard.config':
+            for alias in node.names:
+              found += 1
+              self.assertIn(alias.name, known, f"{path}:{node.lineno}: qaboard.config has no {alias.name}")
+    self.assertGreater(found, 50)
+
+  def test_names(self):
+    config = import_module('qaboard.config')
+    with mock.patch.object(config, '_current', None), mock.patch.object(config, 'load_project', return_value=config.Project(commit_id='abc')) as load:
+      # what Python asks for doesn't read the project
+      self.assertFalse(hasattr(config, '__path__') or hasattr(config, 'nope'))
+      load.assert_not_called()
+      from qaboard.config import commit_id
+      self.assertEqual((commit_id, config.commit_id), ('abc', 'abc'))
+      load.assert_called_once()
+      with mock.patch('qaboard.config.commit_id', 'patched'):
+        self.assertEqual(config.commit_id, 'patched')
+      self.assertEqual(config.commit_id, 'abc')
+
+
 class TestStorageHelp(unittest.TestCase):
   """Sites say how to get storage for new projects (QABOARD_STORAGE_HELP), instead of a hardcoded internal URL"""
   def messages(self, env):
-    from importlib import import_module
     config = import_module('qaboard.config') # qaboard.config is also the configuration (qaboard/__init__.py)
     with mock.patch.dict(os.environ, env), \
-         mock.patch.object(config, 'missing_storage', [Path('/algo/new-project/storage')]), \
+         mock.patch.object(config, '_current', config.Project(missing_storage=[Path('/algo/new-project/storage')])), \
          redirect_stderr(io.StringIO()) as stderr:
       self.assertTrue(config.report_missing_storage('`qa --share` saves results there'))
     return stderr.getvalue()

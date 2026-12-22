@@ -24,7 +24,6 @@ processes it starts (backend/ci_trust.py on the server).
 """
 import os
 import re
-import sys
 import datetime
 from pathlib import Path
 from typing import Any
@@ -428,8 +427,10 @@ def exchange_ci_token(server_url: str) -> str | None:
   if hint:
     body['service_account'] = hint
   # the server chooses the project's service account: others' may trust the job too
-  config = sys.modules.get('qaboard.config')
-  project = getattr(config, 'project', None)
+  try:
+    from .config import project
+  except Exception: # a qaboard.yaml that can't be read: the commands that need it say so
+    project = None
   if project:
     body['project'] = Path(project).as_posix()
   try:

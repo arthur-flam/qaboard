@@ -6,8 +6,8 @@ in a module-level variable (the run's reporter, what was said once, a refusal...
 run behaves. Each such variable has a comment pointing here: **add a new one to `reset_process_state()`**.
 
 Left out on purpose:
-- What modules read when they're imported (`qaboard.config`'s project, `qaboard.api`'s server and token): the tests
-  that need another project or server reload those modules.
+- What modules read when they're imported (`qaboard.api`'s server and token, the project's settings in `qaboard.qa`):
+  the tests that need another server or project reload those modules.
 - Runs that are still active (`active_run._active`, the wandb/mlflow integrations' runs) and the hooks installed for
   them (`active_run._hooks_installed`, `_bridge._hooks`): forgetting them would hide a test that doesn't end its runs,
   and would install the hooks again.
@@ -73,7 +73,7 @@ def reset_process_state() -> None:
 
   config = _module('qaboard.config')
   if config is not None:
-    config._default_branch.clear()
+    config._current = None
 
   active_run = _module('qaboard.active_run')
   if active_run is not None:
