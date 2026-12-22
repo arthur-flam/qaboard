@@ -39,6 +39,7 @@ class FakeServer:
   - shared_folders=False: a server without a storage shared with runs (storage.shared_folders): it refuses runs that
     say where they saved their files (400 no_shared_storage)
   - file_errors: {path: [(status, body), ...]}: what it answers to the next requests for a file, before accepting it
+    (body None: an answer without content)
   - end_errors: [(status, body) or (status, body, headers), ...]: what it answers to the next requests that end a
     run, before accepting one. E.g. maintenance(): the server is in maintenance (backend/backend/maintenance.py)
   - served: {URL path: bytes}: files it serves, like nginx under /s/
@@ -101,7 +102,7 @@ class FakeServer:
         pass
 
       def answer(self, status, body, headers=None):
-        payload = json.dumps(body).encode()
+        payload = json.dumps(body).encode() if body is not None else b''
         self.send_response(status)
         for name, value in (headers or {}).items():
           self.send_header(name, value)
@@ -232,6 +233,7 @@ class FakeServer:
             return self.answer(400, {'error': 'BadDigest'})
           server.bucket[path] = content
           self.send_response(200)
+          self.send_header('ETag', f'"{hashlib.md5(content).hexdigest()}"')
           self.send_header('Content-Length', '0')
           self.end_headers()
           return
@@ -250,6 +252,8 @@ class FakeServer:
         path = unquote(url.path).split('/files/', 1)[-1]
         offset = parse_qs(url.query).get('offset', [None])[0]
         server.requests.append(('PUT', self.path, content, dict(self.headers)))
+        if 'Content-Length' not in self.headers:
+          return self.answer(411, {'error': "Send the file's size (Content-Length): chunked uploads aren't supported."})
         if server.file_errors.get(path):
           return self.answer(*server.file_errors[path].pop(0))
         if server.finished:

@@ -40,10 +40,9 @@ from pathlib import Path
 from threading import Event, Lock, Thread, current_thread
 from typing import TypeVar
 from collections.abc import Callable, Iterator, Sequence
-from urllib.parse import quote
 
 from .conventions import Reason, RUN_FILES_REFUSALS
-from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, put_to_storage, request, request_json
+from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, file_body, put_file, put_to_storage, request, request_json
 from .unsent import FILE as UNSENT_FILE
 
 # Files runs add to, at the root of their folder: we send what was added
@@ -463,12 +462,10 @@ class Uploader:
       if plan is not None:
         final = self._final
         # the URL is for these bytes only: their size and SHA-256 are signed, the bucket refuses anything else
-        # small files as bytes: requests sends an empty file object chunked, and the signed size is exact
-        body = (lambda: file.read_bytes()) if stat[0] < 1024 * 1024 else (lambda: open(file, 'rb'))
-        put_to_storage(plan['url'], body, dict(plan.get('headers') or {}), timeout=TIMEOUT,
+        put_to_storage(plan['url'], file_body(file, stat[0]), dict(plan.get('headers') or {}), timeout=TIMEOUT,
                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
       else:
-        self._request(path, lambda: open(file, 'rb'), headers={'X-Content-SHA256': self._sha256(file)})
+        self._request(path, file_body(file, stat[0]), headers={'X-Content-SHA256': self._sha256(file)})
     except FileNotFoundError:
       return True  # the run removed it: nothing to send
     except (OSError, ResultsError) as e:
@@ -505,7 +502,7 @@ class Uploader:
       offset, length = upload.bounds(number)
       # whether the error is the storage's (what it said is shown as is) or the server's (it may refuse the run)
       storage = False
-      etag = None
+      etag = ''
       try:
         for again in (False, True):
           signed = self._part_url(upload, number, retries, refresh=again)
@@ -519,8 +516,6 @@ class Uploader:
             if e.status != 403 or again:
               raise
           storage = False
-        if not etag:
-          raise ResultsError(f"The project's bucket didn't answer the ETag of part {number}.", reason=Reason.BUCKET_REFUSED)
       except (OSError, ResultsError) as e:
         with upload.lock:
           if upload.error is None:
@@ -604,7 +599,7 @@ class Uploader:
           if not chunk:
             break
           try:
-            self._request(path, lambda: chunk, params={'offset': offset}, headers={'X-Content-SHA256': hashlib.sha256(chunk).hexdigest()})
+            self._request(path, lambda: chunk, offset=offset, headers={'X-Content-SHA256': hashlib.sha256(chunk).hexdigest()}, saved=offset + len(chunk))
           except ResultsError as e:
             if e.status == 409 and e.reason == Reason.OFFSET_MISMATCH:
               # the server has something else, e.g. what a previous process of the run sent
@@ -644,14 +639,17 @@ class Uploader:
       self._tails[path] = (self._tails.get(path, b'') + sent)[-TAIL_SIZE:]
       self.sent_bytes += len(sent)
 
-  def _request(self, path: str, body, params: dict[str, int] | None = None, headers: dict[str, str] | None = None) -> None:
-    """One file's request, tried again when the server or the network had a problem. `body()` gives the content, or a file to read."""
+  def _request(self, path: str, body, offset: int | None = None, headers: dict[str, str] | None = None, saved: int | None = None) -> None:
+    """
+    One file's request, tried again when the server or the network had a problem. `body()` gives the content, or a file
+    to read, added at `offset` if given. `saved`: see put_file.
+    """
     # PUTs are idempotent; appends too: when an answer is lost, trying again gets a 409 offset_mismatch, then the whole file
     final = self._final
     try:
-      request(self.server, f"output/{self.run_id}/files/{quote(path)}", params=params, token=self._token, method='PUT', data=body,
-              headers={'Content-Type': 'application/octet-stream', **(headers or {})}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS,
-              give_up=lambda: bool(self.refused) or (final and self._unreachable), outlast_maintenance=final).close()
+      put_file(self.server, f"output/{self.run_id}/files", path, body, saved=saved, params=None if offset is None else {'offset': offset},
+               token=self._token, headers=headers, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS,
+               give_up=lambda: bool(self.refused) or (final and self._unreachable), outlast_maintenance=final)
     except ResultsError as e:
       if final and e.is_transient:
         self._unreachable = True

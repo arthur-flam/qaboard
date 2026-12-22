@@ -503,6 +503,10 @@ def authorize_upload():
     return jsonify({"error": "This token can't send results: it needs the \"ingest\" scope.", "reason": "missing_scope", "required": "ingest"}), 403
   if tokens.is_batch_token(actor.token) and (refused := batch_token_upload_limits(request.environ.get('QABOARD_ORIGINAL_URI'))):
     return refused
+  if request.environ.get('QABOARD_UPLOAD_REFUSED'):
+    # nginx's first check failed (e.g. we were restarting) and it answers the upload with what we say now, without
+    # its file: not a yes (@qaboard_upload_refused in services/nginx/snippets/qaboard-files-server.conf)
+    return jsonify({"error": "QA-Board couldn't check this request when it came: send the file again.", "reason": Reason.UNAVAILABLE, "retry_after": 1}), 503, {'Retry-After': '1'}
   # nginx passes it on with the file: the endpoints know it asked (uploads.unchecked_by_proxy)
   return '', 204, {uploads.PROXY_CHECKED_HEADER: '1'}
 

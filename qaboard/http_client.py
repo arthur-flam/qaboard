@@ -31,6 +31,7 @@ import time
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Sequence
+from urllib.parse import quote
 
 from .conventions import Reason, MAINTENANCE_REASONS
 from .site_config import site_config, as_requests_verify
@@ -389,6 +390,30 @@ def request_json(server: str, path: str, **kwargs) -> dict[str, Any]:
   return answer
 
 
+def file_body(file: Path, size: int) -> Callable[[], Any]:
+  """A file of `size` bytes as the body of a request. Small ones as bytes: requests sends an empty file object chunked, without its size"""
+  return file.read_bytes if size < CHUNK else lambda: open(file, 'rb')
+
+
+def put_file(server: str, endpoint: str, path: str, data: Body, *, saved: int | None = None, headers: dict[str, str] | None = None, **kwargs) -> None:
+  """
+  Sends a file (or what was added to it) to `endpoint`/`path`, a run's or a commit's files. Only the server's answer,
+  {"path", "size"}, says that it saved the file (every version that takes files gives it): with a proxy that answers
+  for it, 204 or a page, the file would be lost silently. `saved`: the size the file must have there now; by default
+  what the request sent (the file may have changed since we looked at it).
+  """
+  with request(server, f"{endpoint}/{quote(path)}", method='PUT', data=data, headers={'Content-Type': 'application/octet-stream', **(headers or {})}, **kwargs) as r:
+    try:
+      answer = r.json()
+    except ValueError:
+      answer = None
+    expected = saved if saved is not None else int(r.request.headers.get('Content-Length') or 0)
+    if not isinstance(answer, dict) or (answer.get('path'), answer.get('size')) != (path, expected):
+      said = f"{r.status_code} {_text(r)[:100]!r}" if _text(r) else f"{r.status_code} without content"
+      raise ResultsError(f"QA-Board didn't confirm that it saved the file, {expected} bytes (it answered {said}). A proxy in front of QA-Board may "
+                         "have answered in its place, e.g. for its limit on the size of requests: ask QA-Board's administrators.", status=r.status_code, transient=False)
+
+
 def download(server: str, path: str, file: Path, *, sha256: str | None = None, token: str | None = None,
              timeout: Timeout | None = None, retries: Sequence[float] = ()) -> str:
   """
@@ -420,7 +445,7 @@ def download(server: str, path: str, file: Path, *, sha256: str | None = None, t
 
 
 def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *, timeout: Timeout | None = None,
-                   retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> str | None:
+                   retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> str:
   """
   Sends a file (or a part of one) to the URL the server signed for it in the project's bucket (qaboard/upload.py,
   backend/buckets.py): not QA-Board, so without our token, cookies or session, and never following redirects.
@@ -432,7 +457,7 @@ def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *
   # the query is the signature: never logged or shown
   where = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
 
-  def attempt() -> str | None:
+  def attempt() -> str:
     body = data()
     started = time.monotonic()
     try:
@@ -453,7 +478,11 @@ def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *
     if r.status_code >= 300:
       raise ResultsError(f"The project's bucket ({where}) refused the file: HTTP {r.status_code} {storage_error(r.text)}",
                          status=r.status_code, reason=Reason.BUCKET_REFUSED, retry_after=_retry_after(r))
-    return r.headers.get('ETag')
+    if not r.headers.get('ETag'):
+      # S3 and the storages like it always answer it for what they saved
+      raise ResultsError(f"{where} didn't confirm that it saved the file: HTTP {r.status_code} without an ETag. Maybe a proxy between this machine "
+                         "and the project's bucket answered in its place.", status=r.status_code, reason=Reason.BUCKET_REFUSED, transient=False)
+    return r.headers['ETag']
   return retried(attempt, retries, give_up)
 
 

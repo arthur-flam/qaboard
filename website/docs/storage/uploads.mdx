@@ -108,6 +108,7 @@ A project can mix both: machines that mount the shared storage save in it, and t
 | `missing_scope`, `token_project`, `missing_role` | The token lacks the `ingest` scope, is restricted to other projects, or its user can't send this project's results: ask the project's owners |
 | `uploads_disabled`, `uploads_unsupported_project` | The server takes no files, or not this project's: ask its [administrators](/docs/backend-admin/uploads) |
 | `too_large`, `storage_full` | The file is over the server's limit (1 GB by default), or its disk is full: save big outputs in a shared storage, or ask its administrators |
+| none: *QA-Board didn't confirm that it saved the file* | Something in front of QA-Board answered in its place, often a proxy with a limit on the size of requests: ask its [administrators](/docs/backend-admin/uploads#limits) |
 | `not_running` | The run already ended: its files don't change anymore. Run it again |
 | `invalid_path`, `path_conflict` | A file's name can't be saved, e.g. a file where the run has a folder of the same name |
 | `digest_mismatch`, `incomplete`, `offset_mismatch` | What arrived isn't what was sent: `qa` sends it again. If it goes on, check the proxies between you and the server |

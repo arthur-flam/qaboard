@@ -191,6 +191,22 @@ class TestWhenTheRunEnds(UploaderTestCase):
     self.assertEqual(server.files, {'result.bin': b'result'})
     self.assertEqual(len(server.puts('result.bin')), 3)
 
+  def test_only_what_the_server_confirms_is_sent(self):
+    """A proxy that answers in the server's place, without passing the file on: nothing may count it as sent"""
+    self.write('result.bin', b'result')
+    self.write('log.txt', b'log\n')
+    for answer in ((204, None), (200, None), (200, {'status': 'ok'}), (200, {'path': 'result.bin', 'size': 3})):
+      with self.subTest(answer=answer):
+        server = self.server(file_errors={'result.bin': [answer] * 2, 'log.txt': [answer] * 2})
+        uploader = self.uploader(server)
+        self.assertFalse(uploader.sync(final=True))
+        self.assertEqual((uploader.sent_files, sorted(uploader.failed)), (0, ['log.txt', 'result.bin']))
+        self.assertIn("didn't confirm that it saved the file, 6 bytes", uploader.failed['result.bin'])
+        self.assertIn('proxy', uploader.failed['result.bin'])
+        # the next sync sends them again
+        self.assertTrue(uploader.sync(final=True))
+        self.assertEqual(server.files, {'result.bin': b'result', 'log.txt': b'log\n'})
+
   def test_the_last_sync_tries_longer(self):
     # what isn't sent at the end is lost: FINAL_RETRY_DELAYS, while the run goes on RETRY_DELAYS
     busy = [(503, {'error': 'busy'})] * 3
@@ -421,6 +437,14 @@ class TestProjectsWithABucket(UploaderTestCase):
     plans = server.plans
     self.assertTrue(uploader.sync(final=True))
     self.assertEqual((len(to_bucket), server.plans), (1, plans))
+
+  def test_a_file_the_bucket_doesnt_confirm_isnt_sent(self):
+    server = self.server(bucket_min_size=0, bucket_errors={'big.bin': [(200, '')] * 2})  # no ETag: not a storage's answer
+    self.write('big.bin', b'0123456789')
+    uploader = self.uploader(server)
+    self.assertFalse(uploader.finish())
+    self.assertEqual((server.bucket, uploader.sent_to_bucket), ({}, 0))
+    self.assertIn("didn't confirm that it saved the file", uploader.failed['big.bin'])
 
   def test_everything_but_the_index_with_a_bucket_that_takes_all(self):
     server = self.server(bucket_min_size=0)
