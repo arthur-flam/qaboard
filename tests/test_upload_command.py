@@ -486,6 +486,17 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     again = self.qa_in_project('sync', server=server)
     self.assertIn('Nothing to send: no run waits to be sent under ', again.stderr)
 
+  def test_a_run_whose_start_was_missed_replaces_the_files_of_the_attempt_before(self):
+    for args, kept in (((), False), (('--keep-previous',), True)):
+      with self.subTest(args=args):
+        # the server doesn't take the run when it starts, only once it ended
+        server = self.server(rate_limits=[{'retry_after': 3600, 'error': 'busy'}])
+        server.files['old.txt'] = b'from an earlier attempt'
+        result = self.qa_in_project('run', *args, '-i', 'inputs/a.txt', server=server)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(server.files['result.txt'], b'HELLO')
+        self.assertEqual('old.txt' in server.files, kept)
+
   def test_a_run_while_the_server_is_away_is_sent_later(self):
     result = self.qa_in_project('run', '-i', 'inputs/a.txt', QABOARD_URL='http://127.0.0.1:9')
     self.assertEqual(result.returncode, 0, result.stderr + result.stdout)

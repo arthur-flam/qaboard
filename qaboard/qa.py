@@ -390,7 +390,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
       click.echo(click.style("Outputs: ", fg='cyan') + click.style(str(run_context.output_dir), fg='cyan', bold=True), err=True)
       print_url(ctx)
 
-      run_context.started_at = time.time()
+      run_context.started_at, run_context.keep_previous = time.time(), keep_previous
       # Interrupted while it starts, e.g. while the server is slow to answer, the run fails like during run()
       with interrupted_by_sigterm():
         try:
@@ -757,8 +757,9 @@ def finish_upload(run_context):
     return
 
   def create():
-    # the server didn't answer when the run started: it has to know the run, as running, to take its files
-    started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=True, heartbeat=True)
+    # the server didn't answer when the run started: it has to know the run, as running, to take its files. It has none
+    # of them: those it has are an earlier attempt's, that a run with --keep-previous continues
+    started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=getattr(run_context, 'keep_previous', False), heartbeat=True)
     if started:
       run_context.id = started["id"]
       run_context.server_started_at = started.get("started_at")

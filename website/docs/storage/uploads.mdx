@@ -65,6 +65,8 @@ outputs:
   in a shared storage.
 - **`qa batch`** names the runs the server doesn't have entirely, with any [runner](/docs/runners): in CI, it fails,
   even when all the runs passed. `--action-on-existing=skip` does those runs again.
+- **Links to folders**, and links to files outside the run's folder, aren't sent: `qa` lists them. Copy what you want
+  to see.
 - **A server that doesn't accept files** refuses the run when it starts: in CI, `qa` stops there.
 - **When the server restarts or can't be reached anymore**, `qa` keeps trying to send the run's last files and its
   end, [for up to 10 minutes](/docs/backend-admin/maintenance#what-qa-does). If it never answered, outside CI it gives up after a few seconds: a server that is down
@@ -80,7 +82,7 @@ The server only has what runs sent it. It can't start your code where it has no 
 |---|---|
 | See, compare, export and delete runs; the quality gate; Trends | Yes: exports are [downloaded as zips](/docs/user-guide/sharing#export-zip) |
 | [`qa save-artifacts`](/docs/storage/artifacts#uploaded) | Yes: it sends the commit's artifacts to the server |
-| Start runs and [tuning from the web app](/docs/tuning-from-the-webapp), redo runs | Yes, on the server's machine or on Kubernetes, from the artifacts `qa save-artifacts` sent ([artifacts](/docs/storage/artifacts#uploaded)). Not with the LSF or Celery runners yet |
+| Start runs and [tuning from the web app](/docs/tuning-from-the-webapp), redo runs | Yes, on the server's machine or on Kubernetes, from the artifacts `qa save-artifacts` sent ([artifacts](/docs/storage/artifacts#uploaded)), when the inputs are where those runs can read them: in the repository, [in a bucket](/docs/inputs-in-buckets), or mounted there. Not with the LSF or Celery runners yet |
 | [`qa check-bit-accuracy`](/docs/bit-accuracy) | Yes: it compares the reference's manifests (its files' hashes), fetched from the server. Not with `QA_BITACCURACY_CMP`, which compares files |
 | [`qa optimize`](/docs/auto-optimization) | Yes: it reads the iterations' metrics from the server. Its journal, to resume, stays on the machine that runs it |
 | `qa batch` with a [cluster runner](/docs/runners) | When the cluster's nodes share the project's folder with the machine that starts the batch, or on Kubernetes with [an image per commit](/docs/kubernetes-runner#image-per-commit) |

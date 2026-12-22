@@ -218,9 +218,9 @@ What changes for people (the user guide says "when you can't open the server's s
   own settings. For example, an AWS ALB's idle timeout is 60 s by default, a GCP backend service's timeout 30 s, and some
   CDNs cap bodies at 100 MB.
 - **Disk usage** shows in [Storage usage](/docs/user-guide/storage-usage) like other results, and projects'
-  [retention rules](/docs/storage/deleting-old-data) delete old runs. There are no quotas per project yet, nor
-  limits on the number of files: whoever can send results can fill the disk, or its inodes. Give the folder its
-  own file system, so that a full one doesn't stop the database or the server.
+  [retention rules](/docs/storage/deleting-old-data) delete old runs. [Storage quotas](/docs/backend-admin/storage-quotas) limit
+  projects, groups and people, once you enforce them. Nothing limits the number of files: whoever can send results can
+  use all the disk's inodes. Give the folder its own file system, so that a full one doesn't stop the database or the server.
 - **Back the folder up** with your results. The database only has the runs' metrics.
 
 ## Let projects connect their own bucket {/* #buckets */}

@@ -92,7 +92,7 @@ def is_outside_link(file: Path, folder: Path) -> bool:
 def warn_outside_links(links: Sequence[str], limit: int = 5) -> None:
   shown = ', '.join(links[:limit]) + (f" and {len(links) - limit} more" if len(links) > limit else '')
   from .ui import warning
-  warning(f"Not sending links to files outside the run's folder: {shown}")
+  warning(f"Not sending links to folders, or to files outside the run's folder: {shown}", hint="Copy them in the run's folder to see them in QA-Board.")
 
 
 def is_temporary(name: str) -> bool:
@@ -332,6 +332,10 @@ class Uploader:
       return
     media = self._has_media()
     for root, dirs, names in os.walk(self.directory):
+      for name in dirs:
+        # os.walk doesn't follow them: they may link to a whole dataset, or to a folder they are in
+        if os.path.islink(Path(root) / name):
+          self._skip_link(f"{(Path(root) / name).relative_to(self.directory).as_posix()}/")
       for name in names:
         file = Path(root) / name
         path = file.relative_to(self.directory).as_posix()
@@ -362,14 +366,17 @@ class Uploader:
         if stat is not None:
           yield file.relative_to(self.directory).as_posix(), stat
 
+  def _skip_link(self, path: str) -> None:
+    """A link that isn't sent: said once (sync)"""
+    with self._state_lock:
+      if path not in self.outside_links:
+        self.outside_links.add(path)
+        self._new_links.append(path)
+
   def _stat(self, file: Path) -> Stat | None:
     """The size and date of a file to send, None when there is none or it's a link out of the folder"""
     if is_outside_link(file, self.directory):
-      path = Path(file).relative_to(self.directory).as_posix()
-      with self._state_lock:
-        if path not in self.outside_links:
-          self.outside_links.add(path)
-          self._new_links.append(path)
+      self._skip_link(Path(file).relative_to(self.directory).as_posix())
       return None
     try:
       stat = os.stat(file)

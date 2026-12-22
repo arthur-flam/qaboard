@@ -384,6 +384,22 @@ if __name__ == '__main__':
   unittest.main()
 
 
+class TestLinkedFolders(UploaderTestCase):
+  @unittest.skipIf(os.name == 'nt', "links need privileges")
+  def test_links_to_folders_are_not_sent_and_it_says_so(self):
+    server = self.server()
+    self.write('frames/1.txt', b'1')
+    (self.run_dir / 'latest').symlink_to('frames')
+    (self.run_dir / 'frames' / 'loop').symlink_to('..')
+    with mock.patch('qaboard.ui.warning') as warning:
+      uploader = Uploader(server.url, 42, self.run_dir)
+      self.assertTrue(uploader.finish())
+    self.assertEqual({path for path in server.files}, {'frames/1.txt'})
+    warning.assert_called_once()
+    for path in ('latest/', 'frames/loop/'):
+      self.assertIn(path, warning.call_args.args[0])
+
+
 class TestQaRun(UploaderTestCase):
   """What `qa run` prints after it sent the run's files reaches the log the web app shows"""
   def test_the_end_of_the_log_is_sent(self):
