@@ -429,12 +429,12 @@ Design: `docs/design/inputs-and-collections.md`.
   EXIF is after the pixels are skipped: Pillow decodes them to read it. `qaboard.inputs.find()` can't filter by date. [S, behaviour]
 - Sidecar rules are per site (`QABOARD_INPUT_SIDECARS`), not per project: a project with its own conventions needs
   them in qaboard.yaml, which the server would read from the commit's artifacts. [M, API]
-- Thumbnail decodes: the semaphore is per process and uWSGI has as many threads as `QABOARD_THUMBNAIL_DECODES`, so
-  `Busy` (503) never fires and N processes decode N×4 raws at once (big files, one per process: still N at once);
-  warming covers only `POST /inputs`, not inputs that runs record. Decoder errors are no longer cached as "no
-  thumbnail" (`DecodeFailed`, 15 minutes), but nobody sees them in one place: a server-side record of failures by
-  format and decoder, on an admin page with the unreachable folders, would. Site decoders read the whole file before
-  `from_pixels` subsamples it (400 MB for a 200 MP raw): reading a strided view (a memmap) would be much cheaper. [M, ops]
+- Thumbnail decodes: big files are decoded one at a time per process, so several at once on the server (at most
+  `QABOARD_THUMBNAIL_DECODES`); warming covers only `POST /inputs`, not inputs that runs record. Decoder errors are no
+  longer cached as "no thumbnail" (`DecodeFailed`, 15 minutes), but nobody sees them in one place: a server-side record
+  of failures by format and decoder, on an admin page with the unreachable folders, would. Site decoders read the whole
+  file before `from_pixels` subsamples it (400 MB for a 200 MP raw): reading a strided view (a memmap) would be much
+  cheaper. [M, ops]
 - "Not on the server" is learned as thumbnails and "Check files" find unmounted folders: until then, a new
   unmounted home lists its inputs (placeholders say why). A folder deleted right under a storage root counts as
   unmounted, not as deleted files: hidden either way. [S, behaviour]
