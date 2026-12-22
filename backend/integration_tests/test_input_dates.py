@@ -141,3 +141,13 @@ def test_dates_are_read_again_when_they_may_have_changed(inputs, data, logged_in
   db_session.commit()
   assert run_job()['inputs_checked'] == 1
   assert dates_of(alice)['sequence'][0] == '2020-01-01T00:00:00'
+
+
+def test_the_worker_schedules_it(inputs, logged_in, monkeypatch):
+  from backend.jobs.worker import Worker
+  from backend.models import JobSchedule
+  monkeypatch.setenv('QABOARD_INPUT_DATES_AUTO', '1')
+  worker = Worker(poll_seconds=0, echo=False)
+  worker.defaults()
+  worker.defaults()
+  assert [(s.kind, s.cron) for s in JobSchedule.query.all()] == [('input_dates', '*/15 * * * *')]
