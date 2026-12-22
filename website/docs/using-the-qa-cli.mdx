@@ -43,8 +43,8 @@ in your shell ([Shell completion](#shell-completion)), and `--json` prints resul
 <Anchor id="qa---share" />
 
 ## See results in the web app {/* #see-results-in-the-web-app */}
-`qa run` and `qa batch` show their results in the web app: they save them in the shared storage (or send them to the
-server, [without one](/docs/storage/uploads)), and print the link to them. From your computer, they go to a batch of
+`qa run` and `qa batch` show their results in the web app: they [send them to the server](/docs/storage/uploads) (or save
+them in your project's [shared storage](/docs/storage/where-is-the-data)), and print the link to them. From your computer, they go to a batch of
 your own, `@you| <label>`, so that they don't mix with the CI's. `you` is your login on the computer (`$USER`), or
 `QA_USER`, not the account you signed in to QA-Board with:
 
@@ -53,7 +53,7 @@ qa batch ci
 ```
 
 Without a server (`QABOARD_URL`, or the only one you signed in to with `qa auth login --server <url>`), or when the
-shared storage isn't on your computer, results stay in your project's `output/`, and `qa` says why.
+shared storage your project sets isn't on your computer, results stay in your project's `output/`, and `qa` says why.
 `qa --offline` never contacts the server.
 
 `qa batch` and `qa optimize` also save what they print, errors included, in the batch's folder, under

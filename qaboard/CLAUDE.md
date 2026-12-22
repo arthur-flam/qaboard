@@ -43,8 +43,9 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
   here). `--share` is a hidden no-op.
 - Reference branch: `reference_branch()` in `config.py`, in sync with the backend and web app (root `CLAUDE.md`).
 - `qa agent run --export-to`: `export_agent.py` talks to the backend's `api/export_agents.py` (root `CLAUDE.md`).
-- **No shared storage needed**: without `storage` in qaboard.yaml (or `storage: upload`), `qa run` and `start_run()`
-  save runs in the project's `output/` and send their files (`upload.py`) to the server's `QABOARD_UPLOAD_ROOT`.
+- **No shared storage needed**: without `storage` in qaboard.yaml, what `qa init` writes (or `storage: upload`),
+  `qa run` and `start_run()` save runs in the project's `output/` and send their files (`upload.py`) to the server's
+  `QABOARD_UPLOAD_ROOT`. A shared `storage` is an optimization (no copy): messages suggest it second.
 - When the project connected a bucket (`docs/design/bring-your-own-bucket.md`), the uploader asks the server where
   each big file goes (`Uploader._plan`) and sends it there with `http_client.put_to_storage`: never with our token.
 - `qa upload` (`upload_command.py`) is `start_run()` from the shell, for files other tools wrote; `junit.py` (with

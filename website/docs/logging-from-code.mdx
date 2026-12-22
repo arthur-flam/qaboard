@@ -48,8 +48,8 @@ You need what `qa run` needs to share results:
 - to be signed in (`qa auth login`, or `QABOARD_TOKEN`), when the server asks for it, and always when files are sent to
   the server.
 
-[`qa doctor`](/docs/doctor) checks them. The run's files are saved in the shared storage (`storage` in *qaboard.yaml*),
-or [sent to the server](/docs/storage/uploads) without one. Without a server, the run stays in the project's *output/*
+[`qa doctor`](/docs/doctor) checks them. The run's files are [sent to the server](/docs/storage/uploads), or saved in
+the shared storage if *qaboard.yaml* sets one (`storage`). Without a server, the run stays in the project's *output/*
 folder: see [where the files go](#files).
 
 ## What makes a run {/* #identity */}

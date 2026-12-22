@@ -105,9 +105,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   project's *qaboard.yaml* which folders are its own. Its sender then reads that folder through the run's endpoints
   (manifest, thumbnails, exports), and deleting the run deletes its files, whoever's they are. The admin docs say to
   turn it off when users don't trust each other (uploads.mdx "Keep it safe"), and new servers set up for several
-  organizations save it off (first_admin.py `PROFILES`). Servers of one organization keep it on: the documented install
-  shares a storage with its runners, and `qa init`'s qaboard.yaml sets `storage: /mnt/qaboard`, which a server
-  without shared folders refuses (`qa` then says to set `storage: upload`; it doesn't fall back to uploads). Next:
+  organizations save it off (first_admin.py `PROFILES`). Servers of one organization keep it on: many
+  share a storage with their runners, and projects made by older versions of `qa init` set `storage: /mnt/qaboard`,
+  which a server without shared folders refuses (`qa` then says to set `storage: upload`; it doesn't fall back to
+  uploads). Next:
   check those folders against the project's own storage settings. [M, behaviour]
 - **Servers set up before December 2026 let any signed-in user list their users** (`users.directory: everyone`,
   `GET /api/v1/directory?q=`: names, pictures, matched on emails too) and **tell outsiders which projects exist**
