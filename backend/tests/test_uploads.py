@@ -871,6 +871,10 @@ def test_reading_a_manifest_writes_nothing(manifest_api, dummy_app):
   # older qa refreshed with a GET: ignored
   user = SimpleNamespace(user="alice", token=None)
   assert get_manifest(manifest_api, dummy_app, "?refresh=1", actor=user) == ({"saved": {}}, 200)
+  # half written: its folder listed now, and the file stays as it is
+  manifest_path.write_text('{"saved": {')
+  assert set(get_manifest(manifest_api, dummy_app)[0]) == {"out.txt", "manifest.outputs.json"}
+  assert manifest_path.read_text() == '{"saved": {'
   output.update_manifest.assert_not_called()
 
 
