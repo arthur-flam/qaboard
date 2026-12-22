@@ -825,8 +825,8 @@ def mark_aborted(run_context, message='The run was aborted: marked as failed.'):
 
 def metric_value(value):
   """`json.dumps`'s `default`: metrics that aren't plain JSON, e.g. numpy's"""
-  from .active_run import _jsonable
-  return _jsonable(value)
+  from .active_run import jsonable
+  return jsonable(value)
 
 
 def print_metrics(metrics: dict) -> None:

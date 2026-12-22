@@ -542,9 +542,6 @@ in sync. Limits of the shims themselves:
 - Reading runs back through the trackers' APIs doesn't reach QA-Board: `wandb.Api()` is a no-op in the drop-in
   module, and MLflow's `search_runs` sees only the current process's runs (or the real store's, mirrored). Scripts read
   QA-Board's runs with `qaboard.runs(project=, experiment=)`. [M, behaviour]
-- Both use private parts of `active_run.py`: `_summaries` (wandb's `define_metric` after the start), `_series.last_step`,
-  `_default_input`, `_metric_value`, `_jsonable`, and install `start_run()`'s exit hooks early (a run first started at
-  exit can't register atexit hooks). Make them public, or a small `ActiveRun.set_summary()`, before a third shim. [S, behaviour]
 - Runs start lazily (at the first metric, log, artifact or end) so that the config or params set after `init` are
   part of the identity: *log.txt* misses what was printed before. [S, behaviour]
 - MLflow: all params logged before the first metric become configurations (`QABOARD_MLFLOW_CONFIGS` narrows them):

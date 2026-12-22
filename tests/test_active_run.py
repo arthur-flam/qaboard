@@ -1129,6 +1129,31 @@ raises(ValueError, qb.start_run, project="another/project")
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertEqual(result.stderr.count('not logging loss'), 1)
 
+  def test_what_integrations_use(self):
+    # the W&B and MLflow shims (qaboard/integrations/): not in the user docs
+    result = self.python(code="""
+import qaboard as qb
+run = qb.start_run(input="a", share=False, summary={"loss": "min"})
+assert run.last_step == -1
+for step, loss in ((1, 3), (4, 1), (7, 2)):
+  run.log({"loss": loss, "val/acc": loss}, step=step)
+assert run.last_step == 7
+run.set_summary("loss", "max")
+run.set_summary("val/*", "mean")
+assert dict(run.metrics) == {"loss": 3, "val/acc": 2}, run.metrics
+try:
+  run.set_summary("loss", "median")
+except ValueError as e:
+  assert "expected one of last, min" in str(e), e
+else:
+  raise AssertionError("unknown summaries are refused")
+run.finish()
+run = qb.start_run(input="a", share=False, resume=True)
+assert run.last_step == 7
+run.finish()
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+
   def test_summaries_by_pattern(self):
     result = self.python(QA_OFFLINE='1', code="""
 import qaboard as qb
