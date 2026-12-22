@@ -527,8 +527,8 @@ Design: `docs/rfcs/local-changes.md` ("Later" lists the features left out).
 - Runs of a local `qa batch` that start more than 5 seconds after its capture (`FRESH_BATCH_SECONDS`) run `git status`
   again to check the batch's fingerprint: on a repository where status takes seconds, a 1000-run batch still pays
   it for most runs. A longer window would record the batch's patch for runs that started after an edit. [S, behaviour]
-- A `qa run` whose first request to the server failed saves no patch: it only talks to the server again when it ends
-  (heartbeats don't get the server's level). `start_run()` saves it once a later request gets through. [S, behaviour]
+- `start_run()` saves no patch when the server, away at the start, only answers once the run ended (`qa run` does),
+  nor the unpushed commits' patch of a run without uncommitted changes, whenever it answers. [S, behaviour]
 - With a storage shared with the server, `qa` writes the patches itself: `runs.local_changes` is followed by `qa`,
   not enforced. Only uploads are refused. [M, behaviour]
 
@@ -613,8 +613,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
   it in *qaboard.yaml* (`type: media`). [S, decide]
 - `qaboard.runs(url)` runs have `series()`, not `media()`: reading another run's media needs its folder. [S, behaviour]
 - *media.jsonl* has the times things were logged: bit-accuracy checks see differences, like with *series.jsonl*. [S, behaviour]
-- While a run goes on, the uploader lists and stats all of *media/* every 10 seconds (only for runs with a
-  *media.jsonl*): with 10^5 files on NFS, send the files the new lines of *media.jsonl* list instead. [S, behaviour]
 - MLflow: in mirror mode, `mlflow/run_id` and `mlflow/url` differ in every run, so the card and the "vs. reference"
   callout show them as changed settings: params that describe a run rather than configure it need a place of their
   own (run metadata, or a prefix the params diff skips). [S, behaviour]
@@ -894,7 +892,8 @@ dev server); never against a real cloud bucket, nginx or Cantaloupe.
 - **`qa run` asks the server each time**, also for a cached input: no offline runs without a mount. Signed URLs
   live an hour: a folder input whose downloads queue longer than that fails (5,000 files at most anyway).
 - **Filters that read files at batch time**: a custom `metadata()` used by `only`/`exclude` downloads every input
-  the batch lists first (`iterators.filter_metadata`), one at a time, where `qa batch` runs. Entrypoints' own
+  the batch lists first (`iterators.filter_metadata`), where `qa batch` runs: a few at a time for a glob or a
+  collection, one after the other for inputs that the batch names one by one. Entrypoints' own
   `iter_inputs` get paths of the cache that aren't downloaded yet: documented as not stable. Mounts work.
 - `Run.input_path` (SDK, `qaboard.runs()`) is the cache or mount path, whether or not the file is there.
   `start_run(database="s3://...")` fetches its input, but only says so when the download fails: the run goes on.
