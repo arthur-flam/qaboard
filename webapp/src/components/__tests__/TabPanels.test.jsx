@@ -13,7 +13,7 @@ const Page = () => {
   const [selected, setSelected] = useState('one');
   return <>
     <Tabs id="page-tabs" selectedTabId={selected} onChange={setSelected}>
-      {tabs.map(tab => <Tab key={tab.id} id={tab.id} title={tab.title}/>)}
+      {tabs.map(tab => <Tab disabled={false} key={tab.id} id={tab.id} title={tab.title}/>)}
     </Tabs>
     <TabPanels parentId="page-tabs" tabs={tabs} selected={selected}>
       <input aria-label="Search"/>
@@ -41,4 +41,22 @@ test('what the tabs share keeps its state', () => {
   expect(screen.getByText('Second')).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Search' })).toBe(search);
   expect(search).toHaveValue('night');
+});
+
+// Blueprint only moves to tabs with aria-disabled="false", and React 19 doesn't give it Tab's default `disabled`
+test('the arrows move between tabs, Enter shows one', () => {
+  render(<Page/>);
+  const tab = name => screen.getByRole('tab', { name });
+  tab('One').focus();
+  fireEvent.keyDown(tab('One'), { key: 'ArrowRight' });
+  expect(tab('Two')).toHaveFocus();
+  fireEvent.keyPress(tab('Two'), { key: 'Enter', charCode: 13 });
+  expect(screen.getByText('Second')).toBeInTheDocument();
+});
+
+test('all our tabs can be reached with the arrows', () => {
+  const sources = import.meta.glob(['../../**/*.jsx', '!../../**/__tests__/**'], { query: '?raw', import: 'default', eager: true });
+  const tabs = Object.entries(sources).flatMap(([file, source]) => [...source.matchAll(/<Tab\s[^>]*/g)].map(([tag]) => `${file}: ${tag}`));
+  expect(tabs.length).toBeGreaterThan(0);
+  expect(tabs.filter(tag => !/\sdisabled=/.test(tag))).toEqual([]);
 });

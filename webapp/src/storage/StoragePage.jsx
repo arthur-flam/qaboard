@@ -632,7 +632,7 @@ export const StorageUsage = ({ me, view, filters }) => {
 
     <ScrollingTabs>
       <Tabs id="storage-views" selectedTabId={selected_view.id} onChange={id => go(id, { page: '' })} size="large">
-        {shown_views.map(v => <Tab key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
+        {shown_views.map(v => <Tab disabled={false} key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
       </Tabs>
     </ScrollingTabs>
     <TabPanels parentId="storage-views" tabs={shown_views} selected={selected_view.id}>

@@ -242,7 +242,7 @@ const Dashboard = () => {
         <Card>
           <TabsBar>
             <Tabs id="tabs-outputs" onChange={setSelectedTab} selectedTabId={shown_tab.id}>
-              {tabs.map(({ id, title }) => <Tab key={id} id={id} title={title}/>)}
+              {tabs.map(({ id, title }) => <Tab disabled={false} key={id} id={id} title={title}/>)}
             </Tabs>
             <HTMLSelect
               aria-label="Sort by"

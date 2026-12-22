@@ -689,6 +689,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           const d = docs[f.name];
           const f_dirty = d?.status === "ready" && d.draft !== d.base;
           return <Tab
+            disabled={false}
             key={f.id}
             id={f.id}
             icon={f.icon}

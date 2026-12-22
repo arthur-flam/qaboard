@@ -443,7 +443,7 @@ const CollectionPage = () => {
     <Columns>
       <div className="qa-collection-main">
         <Tabs id="collection-tabs" selectedTabId={tab} onChange={value => set({ tab: value }, { replace: true })} large={false}>
-          {collection_tabs.map(({ id, icon, title }) => <Tab key={id} id={id} icon={icon} title={title}/>)}
+          {collection_tabs.map(({ id, icon, title }) => <Tab disabled={false} key={id} id={id} icon={icon} title={title}/>)}
         </Tabs>
 
         <TabPanels parentId="collection-tabs" tabs={collection_tabs} selected={tab} className="qa-collection-tab">

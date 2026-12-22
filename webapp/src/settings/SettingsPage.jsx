@@ -41,7 +41,7 @@ export const SettingsPage = () => {
             onChange={id => history.push(`/settings/${id}`)}
             size="large"
           >
-            {tabs.map(tab => <Tab key={tab.id} id={tab.id} title={tab.title} icon={tab.icon}/>)}
+            {tabs.map(tab => <Tab disabled={false} key={tab.id} id={tab.id} title={tab.title} icon={tab.icon}/>)}
           </Tabs>
         </ScrollingTabs>
         <TabPanels parentId="settings-tabs" tabs={tabs} selected={selected.id}>

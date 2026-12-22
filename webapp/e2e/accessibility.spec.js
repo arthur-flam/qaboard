@@ -146,3 +146,16 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
+
+test('the arrows move between tabs, Enter opens one', async ({ page }) => {
+  await page.goto('/settings/preferences');
+  const tab = page.getByRole('tab', { name: 'Preferences' });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await tab.focus();
+  await page.keyboard.press('ArrowLeft');
+  const previous = page.getByRole('tab').and(page.locator(':focus'));
+  await expect(previous).not.toHaveText('Preferences');
+  await page.keyboard.press('Enter');
+  await expect(previous).toHaveAttribute('aria-selected', 'true');
+  await expect(tab).toHaveAttribute('aria-selected', 'false');
+});

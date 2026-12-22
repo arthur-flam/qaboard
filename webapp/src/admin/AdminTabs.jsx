@@ -47,6 +47,7 @@ export const AdminTabs = ({ section, tabs, selected, keep = [], label, children 
         onChange={tab => history.push(adminTabUrl(section, tabs, tab, keptSearch(location.search, keep)))}
       >
         {tabs.map(tab => <Tab
+          disabled={false}
           key={tab.id}
           id={tab.id}
           title={tab.title}
