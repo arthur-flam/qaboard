@@ -323,6 +323,25 @@ class TestNames(unittest.TestCase):
               self.assertIn(alias.name, known, f"{path}:{node.lineno}: qaboard.config has no {alias.name}")
     self.assertGreater(found, 50)
 
+  def test_project_is_imported_in_functions(self):
+    """At the top of a module, `from .config import commit_id` reads the project when it's imported, and keeps those values for good"""
+    # deprecated or run alone: docs/warts.md
+    exceptions = {'gitlab.py', 'idb.py', 'qa_aggregate.py', 'runners/celery_app.py'}
+    project_fields = {f.name for f in dataclasses.fields(import_module('qaboard.config').Project)}
+    def imports(node):
+      for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.ImportFrom):
+          yield child
+        elif not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+          yield from imports(child)
+    for path in sorted((root_repo / 'qaboard').rglob('*.py')):
+      name = path.relative_to(root_repo / 'qaboard').as_posix()
+      if name in exceptions:
+        continue
+      for node in imports(ast.parse(path.read_text(encoding='utf-8'))):
+        if node.module in ('config', 'qaboard.config'):
+          self.assertFalse({a.name for a in node.names} & project_fields, f"{name}:{node.lineno}: import these in the functions that use them")
+
   def test_names(self):
     config = import_module('qaboard.config')
     with mock.patch.object(config, '_current', None), mock.patch.object(config, 'load_project', return_value=config.Project(commit_id='abc')) as load:

@@ -300,7 +300,7 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   hand (rule in `qaboard/CLAUDE.md`), and `qaboard.api` still reads the server and the token when imported, so the tests
   that need another one reload it. Both would go if that state lived in an object `qa` creates per invocation, like the
   project's (`config.current`). `user` and `is_ci` are read on import too (`tests/environment.py on_a_laptop`). [L, no change]
-- `qaboard/gitlab.py` (deprecated), `idb.py` and `runners/celery_app.py` take the project's settings when they are
+- `qaboard/gitlab.py` (deprecated), `idb.py`, `qa_aggregate.py` and `runners/celery_app.py` take the project's settings when they are
   imported: another project in the same process isn't seen. [S, no change]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
   (`reserve_or_keep`), before the job starts. While the job waits in a queue (LSF...), or for good if it never starts
@@ -570,8 +570,8 @@ in sync. Limits of the shims themselves:
   (`docs/rfcs/python-sdk-runs-follow-ups.md` D). [L, decide]
 - wandb: when wandb isn't installed, the runner puts the shim in `sys.modules['wandb']`: libraries that probe for
   wandb (Transformers' `report_to`) may think it's installed and reach submodules the shim lacks (warned no-ops).
-  `WANDB_MODE=offline` keeps the QA-Board run local too. A bare `sys.exit(3)` after `mirror()` or the drop-in import
-  ends the run as finished (with `python -m` or a `with` block it is failed). Tests use a fake wandb (`TestRunner` is
+  `WANDB_MODE=offline` keeps the QA-Board run local too.
+  Tests use a fake wandb (`TestRunner` is
   skipped where wandb is installed). Checked by hand against wandb 0.31.2 (November 2026, `WANDB_MODE=offline`, the
   run made shared by the test script): `python -m` (exit codes, an exception), `mirror()`, `define_metric`, summary,
   artifacts, `alert`, and without wandb installed; again with wandb 0.31.3 (December 2026): `WANDB_MODE=offline`

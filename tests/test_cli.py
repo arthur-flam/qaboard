@@ -849,7 +849,7 @@ class TestQaCli(unittest.TestCase):
     from unittest import mock
     reset_process_state()
     known_runs = {'return_value': runs_known_by_qaboard} if runs_known_by_qaboard is not None else {'side_effect': AssertionError('QA-Board was asked')}
-    with mock.patch.object(sys.modules['qaboard.config'], 'is_in_git_repo', True), \
+    with mock.patch('qaboard.config.is_in_git_repo', True), \
          mock.patch('qaboard.git.latest_commit', return_value=self.REFERENCE), \
          mock.patch('qaboard.git_hosts.lastest_successful_ci_commit', side_effect=lambda commit: commit), \
          mock.patch('qaboard.bit_accuracy.runs_known_by_qaboard', **known_runs):
