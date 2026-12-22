@@ -329,9 +329,13 @@ def waiting_of(user_id: int, project_id: str) -> int:
 
 def repository_of(ci_commit) -> dict:
   """Where the agent finds the commit: what the project says of its repository. The agent checks it against its own list."""
+  from . import projects
   project = ci_commit.project
   config = ((project.data or {}).get('qatools_config') or {}).get('project') or {}
-  return {"url": config.get('url') if isinstance(config.get('url'), str) else None, "path": project.repo_path, "subdir": project.id_relative}
+  root = ((project.data or {}).get('git') or {}).get('path_with_namespace') or (projects.default_repo(project.id) or {}).get('repo_path') or project.id
+  root = str(root).strip('/')
+  subdir = project.id[len(root):].strip('/') if project.id == root or project.id.startswith(root + '/') else ''
+  return {"url": config.get('url') if isinstance(config.get('url'), str) else None, "path": root, "subdir": subdir}
 
 
 def create_request(ci_commit, batch, data: dict, user, command_id: str):

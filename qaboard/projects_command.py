@@ -113,10 +113,6 @@ def create(project_id, display_name, visibility, repository, server, as_json):
     click.echo(json.dumps(created, indent=2))
     return
   click.secho(f"Created {created.get('id', project_id)} on {server}, with you as its owner: {server}/{created.get('id', project_id)}", fg='green', err=True)
-  for link in created.get('repositories') or []:
-    if link.get('confirmed') is False:  # older servers don't say
-      click.secho(f"QA-Board doesn't read {link.get('repo_path')} until an admin, or its owner in QA-Board, links the project to it: "
-                  "https://samsung.github.io/qaboard/docs/backend-admin/git-hosts#projects-with-another-name", dim=True, err=True)
 
 
 @project.command(name='check')

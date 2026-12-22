@@ -1102,10 +1102,7 @@ and the owner asked for stricter behaviour "only when an admin turns it on". The
   /api/v1/projects/check?project=` says what creating it would do (the New project dialog, `qa init`).
 - The first results (`ingest_access`, before the role check): the project is created in the request's transaction,
   with its repository from `qaboard_config.project.url`; a refusal stops the results.
-- Clients name the repository, so a link only counts for a project named after it, or once confirmed by an admin or an
-  owner of what has its name (`backend/repositories.py`, `POST /api/v1/project/repository`, audited
-  `project.repository`).
-- Push webhooks resolve projects through those links (any host when a link has none), and create projects only
+- Push webhooks resolve projects through `project_repos` (any host when a link has none), and create projects only
   under `anywhere` (no one to check). Under a strict policy they update existing projects only.
 - `GET /api/v1/projects` lists projects created with `api` before their first commit (others still need one: commitless
   projects created by old webhooks stay hidden, as before).

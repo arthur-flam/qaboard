@@ -17,7 +17,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
-from backend import clock, repositories
+from backend import clock
 
 logger = logging.getLogger(__name__)
 
@@ -424,9 +424,7 @@ def create(actor, project_id: str, via: str, display_name: Optional[str] = None,
     added.append({"subject": member.get('subject'), "role": grant.role})
   link = repository if repository else default_repo(project_id)
   if link and link.get('repo_path'):
-    row = link_repo(project_id, link.get('git_host') or '', link['repo_path'], link.get('subdir') or '')
-    if not repositories.named_after(project_id, row.repo_path) and repositories.may_confirm(actor, row.repo_path):
-      repositories.confirm(actor, project, row)
+    link_repo(project_id, link.get('git_host') or '', link['repo_path'], link.get('subdir') or '')
   audit('project.create', 'project', project_id, project_id, project_id=project_id, actor=actor, meta={
     "via": via, "namespace": ns_path, "new_namespace": new_namespace, "owner": owner, "visibility": visibility,
     "members": added, "repository": link,

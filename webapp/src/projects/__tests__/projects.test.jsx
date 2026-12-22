@@ -62,14 +62,6 @@ describe('New project', () => {
 });
 
 describe('Project section of the Access page', () => {
-  test('says when the server does not read the repository yet', async () => {
-    const repositories = [{ git_host: 'github.com', repo_path: 'acme/isp', subdir: '', confirmed: false }];
-    mockApi({ 'GET /api/v1/project/lifecycle': () => [{ id: 'alice/isp', repositories }, 200] });
-    renderWithProviders(<ProjectLifecycle project="alice/isp"/>, { user: alice });
-    expect(await screen.findByText(/doesn't read acme\/isp yet/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'link the project to it' })).toHaveAttribute('href', expect.stringContaining('git-hosts#projects-with-another-name'));
-  });
-
   test('owners archive, with a confirmation', async () => {
     let archived = false;
     const fetch = mockApi({
@@ -81,7 +73,6 @@ describe('Project section of the Access page', () => {
     renderWithProviders(<ProjectLifecycle project="alice/isp"/>, { user: alice });
     expect(await screen.findByText(/with New project/)).toBeInTheDocument();
     expect(screen.getByText(/github.com:alice\/isp/)).toBeInTheDocument();
-    expect(screen.queryByText(/doesn't read/)).toBeNull(); // older servers don't say
     fireEvent.click(screen.getByRole('button', { name: 'Archive…' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Archive' }));
     expect(await screen.findByRole('button', { name: 'Unarchive' })).toBeInTheDocument();

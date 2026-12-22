@@ -122,7 +122,7 @@ def test_setup_for_several_organizations(setup_on, client, defaults):
   assert len(events('setting.update')) == len(saved)
   assert saved == {*NEW_SERVER_SETTINGS, *(RECOMMENDED_SETTINGS if defaults == 'recommended' else {}),
                    'storage.shared_folders', 'inputs.shared_by', 'projects.default_visibility',
-                   'actions.webhooks', 'actions.ci_jobs', 'actions.restore_artifacts', 'git.clones'}
+                   'actions.webhooks', 'actions.ci_jobs', 'actions.restore_artifacts'}
   assert all(e.meta == {"from": "setup", "profile": "several-organizations"} for e in events('setting.update'))
   [event] = events('setup.first_admin')
   assert event.meta["profile"] == 'several-organizations'

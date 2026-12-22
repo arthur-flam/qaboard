@@ -144,7 +144,7 @@ def commit(tmp_path, **data):
     branch="origin/feature/x",
     artifacts_dir=tmp_path / "sub/a",
     repo_artifacts_dir=tmp_path,
-    project=SimpleNamespace(id="group/repo/sub/a", id_relative="sub/a", id_git="group/repo", repo_path="group/repo", data=data),
+    project=SimpleNamespace(id="group/repo/sub/a", id_relative="sub/a", id_git="group/repo", data=data),
   )
 
 

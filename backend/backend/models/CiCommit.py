@@ -25,9 +25,8 @@ from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs
 from ..git_hosts import committer_avatar_url, committers
 from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
 from ..storage import check_storage_path, check_inside, shared_folders, UnsafePathError
-from ..git_utils import find_branch
+from ..git_utils import find_branch, named_after
 from ..reference_branch import reference_branch_of
-from ..repositories import named_after
 from ..artifacts import UPLOADED_ARTIFACTS, MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
 from ..artifacts import normalize as normalize_path
 from .. import recreate_artifacts, locations, uploads
@@ -574,7 +573,7 @@ class CiCommit(Base):
               project.data["git"] = {}
             if "path_with_namespace" not in project.data["git"] and "name" in project_config: # FIXME: it really should be Project.root
               root = data.get('project_root') or project_config["name"]
-              if named_after(project_id, root):  # else it isn't the project's (backend/repositories.py)
+              if named_after(project_id, root):
                 project.data["git"]["path_with_namespace"] = root
             project.data.update({'qatools_config': data['qaboard_config']})
             if "qaboard_metrics" in data:
