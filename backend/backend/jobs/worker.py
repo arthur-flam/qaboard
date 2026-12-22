@@ -147,13 +147,16 @@ class Worker:
 
   def defaults(self):
     """
-    What every server needs: the storage usage, rebuilt nightly, and users' groups; with an embeddings service, the
+    What every server needs: the storage usage, rebuilt nightly, users' groups, and the inputs' dates; with an embeddings service, the
     inputs' smart search (jobs/index_inputs.py). Admins can change or disable the schedules.
     """
     from .. import embeddings
-    from . import index_inputs
+    from . import index_inputs, input_dates
     if embeddings.configured() and not JobSchedule.query.filter(JobSchedule.kind == 'index_inputs').first():
       queue.save_schedule(JobSchedule(), index_inputs.SCHEDULE)
+      db_session.commit()
+    if not JobSchedule.query.filter(JobSchedule.kind == 'input_dates').first():
+      queue.save_schedule(JobSchedule(), input_dates.SCHEDULE)
       db_session.commit()
     if groups_sync_auto() and not JobSchedule.query.filter(JobSchedule.kind == 'sync_groups').first():
       queue.save_schedule(JobSchedule(), GROUPS_SCHEDULE)

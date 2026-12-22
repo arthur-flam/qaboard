@@ -599,6 +599,9 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
                   <Tag minimal icon="git-repo" title="Relative to the folder of the project's qaboard.yaml, as it was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.">in the repository</Tag>
                 </p>}
               </dd>
+              {/* what the clock said where it was recorded: no time zone, so no "2 hours ago" */}
+              {!!input.recorded_at && <><dt>Recorded</dt><dd title="From its metadata, or what the camera wrote in the image (EXIF)">{full_date(input.recorded_at)}</dd></>}
+              {!!input.file_modified_at && <><dt>Modified</dt><dd title="When its file was last modified">{full_date(input.file_modified_at)}</dd></>}
               {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString('en')}</dd></>}
               {/* added before any run (`qa inputs add`): its dates are when it was added */}
               {runs_count(input) === 0
