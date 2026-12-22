@@ -53,18 +53,23 @@ most recently used first, and the inputs you [added before any run](#add-inputs)
 The page's link keeps the search, folder, date and metadata filters: copy it to share what you see.
 
 ### Where dates come from {/* #dates */}
-- **Recorded** is the date in the input's metadata (`recorded_at`, `capture_date`, `date_taken`, `date`...), else the
-  one the camera wrote in the image (EXIF). It's the time the camera's clock showed, whatever your time zone. For a
-  folder of images, it's the first image's.
-- **Modified** is the date of the file on the server, in your time zone. For inputs in a [bucket](/docs/inputs-in-buckets),
-  it's when they were uploaded.
+- **Recorded** is the first of these that QA-Board knows:
+  1. the date in the input's metadata (`recorded_at`, `capture_date`, `date_taken`, `date`...);
+  2. the date the camera wrote in the image (EXIF): the time its clock showed, whatever your time zone. For a folder of
+     images, it's the first image's;
+  3. when the **file was created** on the server, or modified if that's earlier, as copying a file gives it a new
+     creation date but often keeps the other;
+  4. the input's **first run** in the project, or when it was added.
 
-Many raw formats have no EXIF: to find those by recording date, send it in their [metadata](#add-inputs), e.g.
-`recorded_at: 2025-03-12T14:03:00`. **Modified** is often close, as most copy tools can keep it (`cp -p`, `rsync -a`). QA-Board
-doesn't show when files were created on the server: a copy resets it.
+  Under the timeline, a note says how many inputs have one of the last two, e.g. *26 dated by their file*.
+- **Modified** is when the file was last modified, in your time zone. For inputs in a
+  [bucket](/docs/inputs-in-buckets), both of the file's dates are when it was uploaded.
 
-A background job reads the dates, every 15 minutes: a new input has none for a while. Files the server can't read, like
-those in your repository, only have the date of their metadata.
+Many raw formats have no EXIF. If their files were copied or edited since, send the date in their
+[metadata](#add-inputs), e.g. `recorded_at: 2025-03-12T14:03:00`.
+
+A background job reads the dates every 15 minutes: until then, a new input has the date of its first run. So do files
+the server can't read, like those in your repository, unless their metadata has a date.
 
 ### Open an input {/* #open-an-input */}
 To open an input full screen, double-click it, press <kbd>Enter</kbd>, or use the button that shows on it under

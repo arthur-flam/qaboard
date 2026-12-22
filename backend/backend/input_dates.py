@@ -1,21 +1,26 @@
 """
 When inputs were recorded, and when their file was last modified, for the Inputs page's date filters
-(test_inputs.recorded_at, file_modified_at). The `input_dates` job (jobs/input_dates.py) reads them in the background.
+(test_inputs.recorded_at, file_created_at, file_modified_at). The `input_dates` job (jobs/input_dates.py) reads them in the background.
 
 - **Recorded**: a date in the input's metadata (METADATA_KEYS, e.g. `recorded_at: 2025-03-12`), else the EXIF date the
   camera wrote (DateTimeOriginal, else DateTimeDigitized; not DateTime, which photo editors change). It is what the
   clock said there, without a time zone: a picture taken on March 12 at 23:30 is of March 12 for everyone.
-  Unknown for most raw formats, and for files without EXIF: never guessed from the file's dates.
+  Most raw formats, and files without EXIF, don't say: the filter then takes the date of the file's creation, else of
+  the input's first run in the project (or when it was added), in the viewer's time zone (input_catalog.recorded_sql).
+  `recorded_at` is only what was read, so that we can say which dates are such estimates.
+- **Created** (only used for that): the earliest of the file's creation and modification times. A copy starts a new
+  creation time but often keeps the modification time, and many network shares don't give the creation time at all.
 - **Modified**: the file's modification time, an instant (UTC). Copies often keep it (`cp -p`, `rsync -a`, Windows'
   Explorer), so it's often close to when a raw was recorded. Of an object in a bucket: when it was uploaded.
-Not the file's creation date: a copy starts a new one, and Linux and network shares often don't have it.
 A folder input has the dates of its first image (what the Inputs page shows it by), else the folder's.
 """
+import ctypes
 import datetime
 import logging
 import os
 import re
 import stat as stat_lib
+import struct
 import warnings
 from typing import Dict, List, NamedTuple, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -26,7 +31,6 @@ from .input_collections import CollectionError
 logger = logging.getLogger(__name__)
 
 KINDS = ('recorded', 'modified')
-COLUMNS = {'recorded': 'recorded_at', 'modified': 'file_modified_at'}
 
 # The metadata keys read as the recording date, the first that has one wins. Compared without case, `_`, `-` and spaces:
 # `recorded_at`, `Recorded At` and `recordedAt` are the same
@@ -106,8 +110,38 @@ class Located(NamedTuple):
   """The file whose dates are an input's: itself, or a folder's first image"""
   path: str
   modified: Optional[datetime.datetime]
+  created: Optional[datetime.datetime] = None
   is_cover: bool = False
   is_folder: bool = False
+
+
+try:
+  libc_statx = ctypes.CDLL(None, use_errno=True).statx
+except (OSError, AttributeError):  # not Linux, or an old libc
+  libc_statx = None
+AT_FDCWD, STATX_BTIME = -100, 0x800
+
+
+def birth_time(path: str, stat: os.stat_result) -> Optional[float]:
+  """When the file was created on its disk, None when the system or the file system doesn't say. os.stat has it on macOS only"""
+  if hasattr(stat, 'st_birthtime'):
+    return stat.st_birthtime
+  if libc_statx is None:
+    return None
+  # struct statx (linux/stat.h), the same on every architecture: 256 bytes, stx_mask at 0, stx_btime (s64, u32) at 80
+  buffer = ctypes.create_string_buffer(256)
+  if libc_statx(AT_FDCWD, os.fsencode(path), 0, STATX_BTIME, buffer) != 0:
+    return None
+  mask, = struct.unpack_from('=I', buffer, 0)
+  seconds, nanoseconds = struct.unpack_from('=qI', buffer, 80)
+  return seconds + nanoseconds / 1e9 if mask & STATX_BTIME else None
+
+
+def dates_of_file(path: str, stat: os.stat_result) -> dict:
+  modified = date_of_mtime(stat.st_mtime)
+  born = birth_time(path, stat)
+  created = date_of_mtime(born) if born is not None else None
+  return {"modified": modified, "created": min((date for date in (created, modified) if date), default=None)}
 
 
 def locate(path: str) -> Optional[Located]:
@@ -116,11 +150,11 @@ def locate(path: str) -> Optional[Located]:
   try:
     stat = os.stat(path)
     if not stat_lib.S_ISDIR(stat.st_mode):
-      return Located(path, date_of_mtime(stat.st_mtime))
+      return Located(path, **dates_of_file(path, stat))
     cover = folder_cover(path)
     if cover:
-      return Located(cover, date_of_mtime(os.stat(cover).st_mtime), is_cover=True)
-    return Located(path, date_of_mtime(stat.st_mtime), is_folder=True)
+      return Located(cover, **dates_of_file(cover, os.stat(cover)), is_cover=True)
+    return Located(path, **dates_of_file(path, stat), is_folder=True)
   except OSError:
     return None
 
@@ -167,8 +201,8 @@ def clean_timezone(value) -> str:
 
 def bounds(kind: str, days: List[Optional[str]], tz: str) -> Tuple[Optional[str], Optional[str]]:
   """
-  (from, before), for the column of `kind`: from the start of the first day to the end of the last (excluded). The days
-  of modification times are those of the time zone.
+  (from, before), for the date of `kind`: from the start of the first day to the end of the last (excluded). The days
+  of modification times are those of the time zone. Those of recordings are compared with the clock's time (recorded_sql).
   """
   def start_of(day: Optional[str], after: int) -> Optional[str]:
     if not day:

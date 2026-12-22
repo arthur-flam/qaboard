@@ -92,7 +92,7 @@ def listed(client, **params):
 def test_the_job_reads_dates_and_the_page_filters_by_them(inputs, data, logged_in):
   alice = logged_in('alice')
   # cached before the job
-  assert alice.get('/api/v1/inputs', query_string={"project": PROJECT}).get_json()['dates']['recorded'] == {"count": 0, "unknown": 6, "days": []}
+  assert alice.get('/api/v1/inputs', query_string={"project": PROJECT}).get_json()['dates']['recorded']['estimated'] == {"file": 0, "run": 6}
   progress = run_job(batch=4)
   assert (progress['inputs_checked'], progress['inputs_changed'], progress['inputs_not_read'], progress['inputs_left']) == (6, 5, 2, 0)
   modified = '2025-03-01T23:30:00Z'
@@ -101,11 +101,13 @@ def test_the_job_reads_dates_and_the_page_filters_by_them(inputs, data, logged_i
     'a.raw': ('2025-01-05T00:00:00', modified), 'in-the-repo.png': ('2025-01-06T00:00:00', None), 'gone.jpg': (None, None),
   }
   facets = alice.get('/api/v1/inputs', query_string={"project": PROJECT, "facets": "metadata", "tz": "Asia/Jerusalem"}).get_json()['dates']
-  assert facets['recorded'] == {"count": 4, "unknown": 2, "days": [['2024-12-20', 1], ['2025-01-05', 1], ['2025-01-06', 1], ['2025-06-01', 1]]}
+  # without EXIF: when the file was made, in the time zone; the file that's gone: its first run
+  assert facets['recorded']['days'][:-1] == [['2024-12-20', 1], ['2025-01-05', 1], ['2025-01-06', 1], ['2025-03-02', 1], ['2025-06-01', 1]]
+  assert (facets['recorded']['count'], facets['recorded']['unknown'], facets['recorded']['estimated']) == (6, 0, {"file": 1, "run": 1})
   assert facets['modified'] == {"count": 4, "unknown": 2, "days": [['2025-03-02', 4]]}
 
   assert listed(alice, recorded='2024-12-01..2024-12-31') == ['last-year.jpg']
-  assert listed(alice, recorded='2025-01-06..') == ['in-the-repo.png', 'sequence']
+  assert listed(alice, recorded='2025-01-06..2025-12-31') == ['in-the-repo.png', 'no-exif.png', 'sequence']
   assert len(listed(alice, modified='2025-03-01')) == 4
   assert listed(alice, modified='2025-03-01', tz='Asia/Jerusalem') == []
   assert alice.get('/api/v1/inputs', query_string={"project": PROJECT, "fields": "id", "recorded": "2024-12-20"}).get_json()['total'] == 1

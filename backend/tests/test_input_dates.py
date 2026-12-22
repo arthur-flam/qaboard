@@ -72,13 +72,43 @@ def test_exif_dates(tmp_path, monkeypatch):
     dates.date_of_exif(str(tmp_path / 'gone.jpg'))
 
 
-def test_a_folder_has_the_dates_of_its_first_image(tmp_path):
+def test_when_a_file_was_created(tmp_path):
+  import subprocess
+  import sys
+  import time
+  path = tmp_path / 'é.raw'
+  path.write_bytes(b'raw')
+  born = dates.birth_time(str(path), os.stat(path))
+  if born is None:
+    pytest.skip("this file system doesn't say")
+  assert abs(born - time.time()) < 60
+  if sys.platform == 'linux':
+    assert int(born) == int(subprocess.check_output(['stat', '-c', '%W', str(path)]))
+  # not changed with the modification time
+  os.utime(path, (1_700_000_000, 1_700_000_000))
+  assert dates.birth_time(str(path), os.stat(path)) == born
+  assert dates.birth_time(str(tmp_path / 'gone.raw'), os.stat(path)) is None or sys.platform != 'linux'
+
+
+def test_a_folder_has_the_dates_of_its_first_image(tmp_path, monkeypatch):
   photo(tmp_path / '2.jpg'), photo(tmp_path / '1.jpg')
   os.utime(tmp_path / '1.jpg', (1_700_000_000, 1_700_000_000))
   located = dates.locate(str(tmp_path))
   assert (located.path, located.is_cover) == (str(tmp_path / '1.jpg'), True)
   assert located.modified == datetime.datetime(2023, 11, 14, 22, 13, 20)
   assert dates.locate(str(tmp_path / 'gone.jpg')) is None
+  # copied here now, modified then: made then at the latest
+  assert located.created == located.modified
+  # the other way around: edited since
+  now = datetime.datetime(2026, 1, 1)
+  born = datetime.datetime(2025, 1, 1, tzinfo=datetime.timezone.utc).timestamp()
+  monkeypatch.setattr(dates, 'birth_time', lambda path, stat: born)
+  os.utime(tmp_path / '1.jpg', (now.timestamp(), now.timestamp()))
+  assert dates.locate(str(tmp_path / '1.jpg')).created == datetime.datetime(2025, 1, 1)
+  # a file system that doesn't say
+  monkeypatch.setattr(dates, 'birth_time', lambda path, stat: None)
+  located = dates.locate(str(tmp_path / '1.jpg'))
+  assert located.created == located.modified
   # a lost modification time isn't 1970
   os.utime(tmp_path / '1.jpg', (0, 0))
   assert dates.locate(str(tmp_path / '1.jpg')).modified is None

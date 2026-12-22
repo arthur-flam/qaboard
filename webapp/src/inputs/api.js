@@ -27,7 +27,7 @@ export const unreachable_filters = missing_filters;
 export const inputs_sorts = [
   { value: 'last_run', label: 'Last used', title: 'The inputs runs used most recently first' },
   { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
-  { value: 'recorded', label: 'Recorded last', title: 'The inputs recorded most recently first, those without the date last' },
+  { value: 'recorded', label: 'Recorded last', title: 'The inputs recorded most recently first: by the date of their file or first run when they don’t say' },
   { value: 'modified', label: 'Modified last', title: 'The inputs whose file was modified most recently first, those without the date last' },
   { value: 'runs', label: 'Most runs', title: 'The inputs with the most runs first' },
   { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
@@ -157,8 +157,8 @@ export const inputs_params = (project, { q, folder, database, meta, recorded, mo
   meta: stringify_meta(meta) || undefined,
   recorded: recorded || undefined,
   modified: modified || undefined,
-  // the days of modification times are the viewer's
-  tz: modified ? time_zone() : undefined,
+  // the days of the files' and runs' dates are the viewer's
+  tz: recorded || modified ? time_zone() : undefined,
   live: live === false ? 0 : 1,
   missing: missing && missing !== 'hide' ? missing : undefined,
   // the server's default is to show them: hidden unless said
@@ -215,7 +215,7 @@ export const inputsQuery = (project, filters) => {
 };
 
 // The metadata of what the filters match: {metadata: [facets], dates: {recorded, modified}, total} (`inputs` is empty),
-// the slowest to count. A date: {count, unknown, days: [[day, count]]}, counted without its own filter.
+// the slowest to count. A date: {count, unknown, days: [[day, count]], estimated?: {file, run}}, counted without its own filter.
 // The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
 // while it loads.
 // `stale`: the server counted with what it had while it counts the project's inputs again (they changed since: seconds

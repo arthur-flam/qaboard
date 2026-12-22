@@ -33,7 +33,7 @@ const api = {
     folders: [{ folder: '/data/night', name: 'night', count: 30 }],
     metadata: [{ key: 'weather', count: 30, distinct: 2, values: [{ value: 'rain', count: 20 }, { value: 'snow', count: 10 }] }],
     dates: {
-      recorded: { count: 28, unknown: 2, days: [['2025-03-12', 20], ['2026-08-30', 8]] },
+      recorded: { count: 30, unknown: 0, days: [['2025-03-12', 20], ['2026-08-30', 10]], estimated: { file: 8, run: 2 } },
       modified: { count: 30, unknown: 0, days: [['2026-08-31', 30]] },
     },
   },

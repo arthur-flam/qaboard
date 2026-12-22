@@ -1,11 +1,12 @@
 // The Inputs page's date filters: when inputs were recorded, and when their file was last modified
 // (backend/backend/input_dates.py). In the URL and the API, a range of days, both included:
 //   ?recorded=2025-03-01..2025-03-31   ?modified=2025-03-01.. (since)   ..2025-03-31 (until)   2025-03-01 (that day)
-// The recording date is what the clock said there, without a time zone; the days of modification times are the viewer's.
+// The recording date is what the clock said there, without a time zone. Inputs that don't say when they were recorded
+// have the date their file was created, else their first run's: in the viewer's time zone, like modification times.
 import { DateTime } from "luxon";
 
 export const date_kinds = [
-  { kind: 'recorded', label: 'Recorded', words: 'recorded', title: 'When it was recorded: from its metadata, or what the camera wrote in the image (EXIF)' },
+  { kind: 'recorded', label: 'Recorded', words: 'recorded', title: 'When it was recorded: from its metadata, or what the camera wrote in the image (EXIF). Else when its file was created, else its first run' },
   { kind: 'modified', label: 'Modified', words: 'modified', title: 'When its file was last modified. Copies often keep this date' },
 ];
 
@@ -81,16 +82,23 @@ export const date_shortcuts = (now = DateTime.now()) => {
   ];
 };
 
-// The kind of date shown first: the one filtered, else when they were recorded if most of the dated inputs say it
-// (raw formats don't: only their file's date is known)
-export const default_kind = (filters, dates) => {
-  const filtered = date_kinds.find(({ kind }) => filters[kind]);
-  if (filtered) return filtered.kind;
-  const recorded = dates?.recorded?.count ?? 0, modified = dates?.modified?.count ?? 0;
-  return recorded > 0 && recorded >= modified / 2 ? 'recorded' : 'modified';
+// The kind of date shown first: the one filtered, else when they were recorded
+export const default_kind = filters => filters.modified && !filters.recorded ? 'modified' : 'recorded';
+
+// What the recording dates that are estimates come from, in words: "26 dated by their file, 4 by their first run"
+export const describe_estimated = ({ file = 0, run = 0 } = {}) => [
+  file > 0 && `${file.toLocaleString('en')} dated by ${file === 1 ? 'its' : 'their'} file`,
+  run > 0 && `${run.toLocaleString('en')} ${file > 0 ? '' : 'dated '}by ${run === 1 ? 'its' : 'their'} first run`,
+].filter(Boolean).join(', ');
+
+// An input's recording date, like the server's filter: {date, from: 'recorded' | 'file' | 'run'}, null without any
+export const recorded_of = input => {
+  if (input?.recorded_at) return { date: input.recorded_at, from: 'recorded' };
+  if (input?.file_created_at) return { date: input.file_created_at, from: 'file' };
+  return input?.first_run_at ? { date: input.first_run_at, from: 'run' } : null;
 };
 
-// The viewer's time zone, for the days of modification times. Undefined (UTC) when the browser doesn't know
+// The viewer's time zone, for the days of the files' and runs' dates. Undefined (UTC) when the browser doesn't know
 export const time_zone = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return zone && !/^Etc\/|^UTC$/.test(zone) ? zone : undefined;

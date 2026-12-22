@@ -324,14 +324,18 @@ rules): we don't tell whether those exist.
 
 ### Dates
 
-"What did we record last week", "the images from about a year ago": `backend/backend/input_dates.py`, in three columns of
+"What did we record last week", "the images from about a year ago": `backend/backend/input_dates.py`, in four columns of
 `test_inputs` (migration f3a5c7d9e1b4: nullable, no rewrite).
 - `recorded_at`: from the metadata (the first of `METADATA_KEYS`), else EXIF. The clock's time where it was recorded:
   no time zone, as cameras don't write one. For a folder input, its first image's.
+- Without it, the filter, its counts and the sort take `file_created_at`, else the first run in the project
+  (`recorded_sql`): a rough date finds more than none. The page says how many are such estimates (`estimated`), and
+  `recorded_at` stays what was read.
+- `file_created_at`: the earliest of the file's creation and modification times, now or at an earlier check. A copy
+  starts a new creation time and often keeps the modification time; saving a file does the reverse. The creation time is
+  from `statx` (Python's `os.stat` doesn't have it on Linux); many network shares don't give it.
 - `file_modified_at`: the file's mtime, an instant; its days are those of the viewer's time zone (`tz`). For a bucket's
   object, its upload date.
-- Not the file system's creation date: Linux doesn't give it over most network shares, and every copy resets it, so it
-  would say when the data was moved, not recorded.
 - `dates_checked_at`: null until the `input_dates` job read them, and again when the metadata changes. The job is
   scheduled on every server, every 15 minutes (`jobs/worker.py` `defaults()`): never-checked inputs first, the newest
   first, then those checked over 14 days ago. A file it can't read keeps the dates it had. A run doesn't wait for a file

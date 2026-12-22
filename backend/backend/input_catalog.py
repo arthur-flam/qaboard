@@ -136,7 +136,8 @@ HIDDEN = "coalesce(hidden_runs = runs AND runs > 0, false)"
 # before keeping the scope's: the cost grew with the whole server's inputs, not the project's (~100 ms for 220k).
 SCOPE_INPUTS = """s CROSS JOIN LATERAL (
   SELECT t.id, t.public_id, t.database, t.path, t.data, t.meta, t.full_path, t.file_missing_since,
-         t.recorded_at, t.file_modified_at FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
+         t.recorded_at, t.file_created_at, t.file_modified_at, coalesce(t.file_created_at, s.first_run_at) AS seen_at
+  FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
 ) ti"""
 
 
@@ -442,7 +443,7 @@ class InputFilters:
   server's container, input_files.unreachable_folders), and under none of the `own` folders (the viewer's home:
   they see their own inputs, even without thumbnails). Inputs of the repository (relative paths) are never out of reach.
   `dates`: {recorded or modified: [first day, last day]} (input_dates.clean_days), those whose date is unknown are left
-  out. `tz`: the time zone of the days of modification times, also in the facets.
+  out. `tz`: the time zone of the days of the files' and runs' dates, also in the facets.
   """
   def __init__(self, tokens: Iterable[str] = (), folder: str = '', database: Optional[str] = None, live: bool = True,
                metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta',
@@ -514,6 +515,8 @@ class InputFilters:
       for bound, date in zip(('from', 'before'), input_dates.bounds(kind, days, self.tz)):
         if date is not None:
           params[f'{self.prefix}_{kind}_{bound}'] = date
+      if kind == 'recorded':
+        params[f'{self.prefix}_tz'] = self.tz
     for name in ('readable', 'unreachable', 'own'):
       params[f'{self.prefix}_reach_{name}'] = [like_escape(folder.rstrip('/')) + '/%' for folder in getattr(self, name) or []]
     return {**params, **self.match_params}
@@ -583,7 +586,8 @@ class InputFilters:
         continue
       for bound, op, day in (('from', '>=', days[0]), ('before', '<', days[1])):
         if day:
-          clauses.append(f"{alias}.{input_dates.COLUMNS[kind]} {op} CAST(:{self.prefix}_{kind}_{bound} AS timestamp)")
+          date = recorded_sql(alias, f':{self.prefix}_tz') if kind == 'recorded' else f"{alias}.file_modified_at"
+          clauses.append(f"{date} {op} CAST(:{self.prefix}_{kind}_{bound} AS timestamp)")
     return clauses
 
   def in_files(self, alias: str = 'ti', missing: bool = True, reach: bool = True) -> List[str]:
@@ -652,7 +656,7 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
   return '' if re.match(r'^[a-z][a-z0-9+.-]*:/*$', folder) else folder
 
 
-INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_modified_at, s.first_run_at, s.last_run_at, s.runs"
+INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, s.first_run_at, s.last_run_at, s.runs"
 # Ties are broken by s.test_input_id, the same as ti.id: by ti.id, the latest batch's inputs (who share their last run's
 # time) were all looked up in test_inputs and sorted before the page; by input_projects' own column, its index
 # (project_id, last_run_at DESC, test_input_id DESC) gives the page's order, and the query stops after the page.
@@ -665,7 +669,7 @@ ORDERS = {
   # the file's name, whatever its folder
   'name': f"regexp_replace(ti.path, '^.*/', ''), {full_path_sql()}, ti.id",
   # the latest first, then those without a date
-  'recorded': "ti.recorded_at DESC NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
+  'recorded': "coalesce(ti.recorded_at, ti.seen_at) DESC NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
   'modified': "ti.file_modified_at DESC NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
 }
 # `meta:<key>` and `meta_desc:<key>`: by a key of the metadata
@@ -710,7 +714,7 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   - Folders are of the inputs' full paths (database/path). `root`: the deepest folder of every match ignoring the
     folder filter, where the breadcrumb starts. `location`: the deepest folder of the matches in the folder (at least
     the folder: chains of single folders are skipped), `folders` the next level under it, `here` the inputs right in it.
-  - `dates`: {recorded, modified: {count, unknown, days: [[day, count]]}} (dates_facet), with the metadata.
+  - `dates`: {recorded, modified: {count, unknown, days: [[day, count]], estimated?}} (dates_facet), with the metadata.
   - `databases`: those of the matches in the folder. `metadata`: [{key, count, distinct, values: [{value, count}]}],
     the inputs' data.metadata, most common values first; a key's facet ignores its own filter, so users can add values.
   The facets cost more than a page (they read every input in scope): by default they are counted for the first page
@@ -858,6 +862,14 @@ def cached_facets(projects: tuple, filters_key: str, with_metadata: bool, with_f
   return facets_of(scope_sql(projects), query_params(projects, filters), filters, with_metadata, with_folders, version)
 
 
+def recorded_sql(alias: str, tz: str) -> str:
+  """
+  When it was recorded, as a clock's time, for the filter and its counts: what the metadata or the EXIF say, else when
+  its file was created, else its first run here (`seen_at`): those in the time zone `tz` (a parameter)
+  """
+  return f"coalesce({alias}.recorded_at, {alias}.seen_at AT TIME ZONE 'UTC' AT TIME ZONE {tz})"
+
+
 def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> str:
   """
   WITH s (the scope), m: the inputs the search and live filters keep, once.
@@ -871,7 +883,7 @@ def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> st
     WITH s AS ({scope}),
     m AS MATERIALIZED (
       SELECT ti.id, ti.public_id, ti.database, ti.path, {full_path_sql()} AS full_path,
-             {meta} AS meta, ti.file_missing_since, ti.recorded_at, ti.file_modified_at{passes}
+             {meta} AS meta, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, ti.seen_at{passes}
       FROM {SCOPE_INPUTS}
       {where(filters.search())}
     )
@@ -1017,25 +1029,41 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     "folders": [{"folder": folder_of(f), "name": f['name'], "count": int(f['count'])} for f in facets.get('folders') or []] if with_folders else None,
     "databases": [{"database": d['database'], "count": int(d['count'])} for d in facets.get('databases') or []] if with_metadata else None,
     "metadata": metadata_facets(filters, metadata_rows, key_facets) if with_metadata else None,
-    "dates": {kind: dates_facet(facets.get(f'{kind}_days') or []) for kind in input_dates.KINDS} if with_metadata else None,
+    "dates": {kind: dates_facet(facets.get(f'{kind}_days') or [], kind) for kind in input_dates.KINDS} if with_metadata else None,
   }
 
 
 def dates_facet_sql(filters: InputFilters, kind: str) -> str:
-  """[[day, count]], a day null for the inputs without the date: those that match the filters but this date's own"""
+  """[[day, source, count]], a day null for the inputs without the date: those that match the filters but this date's own"""
   # a modification time is an instant: its day is the time zone's (:facet_tz)
-  date = "m.recorded_at" if kind == 'recorded' else "m.file_modified_at AT TIME ZONE 'UTC' AT TIME ZONE :facet_tz"
+  date, source = "m.file_modified_at AT TIME ZONE 'UTC' AT TIME ZONE :facet_tz", "'file'"
+  if kind == 'recorded':
+    date = recorded_sql('m', ':facet_tz')
+    source = "CASE WHEN m.recorded_at IS NOT NULL THEN 'recorded' WHEN m.file_created_at IS NOT NULL THEN 'file' ELSE 'run' END"
   clauses = (filters.in_folder('m') + filters.in_database('m') + filters.in_keys('m') + filters.in_matches('m')
              + filters.in_dates('m', but=kind) + filters.in_files('m'))
-  return f"""(SELECT coalesce(json_agg(json_build_array(d.day, d.count) ORDER BY d.day), '[]') FROM (
-            SELECT ({date})::date AS day, count(*) AS count FROM m {where(clauses)} GROUP BY 1
+  return f"""(SELECT coalesce(json_agg(json_build_array(d.day, d.source, d.count) ORDER BY d.day), '[]') FROM (
+            SELECT ({date})::date AS day, {source} AS source, count(*) AS count FROM m {where(clauses)} GROUP BY 1, 2
           ) d)"""
 
 
-def dates_facet(rows: List[list]) -> dict:
-  """{count, unknown, days: [[day, count]]}: how many inputs have the date, how many don't, and how many each day that has some"""
-  days = [[day, int(count)] for day, count in rows if day is not None]
-  return {"count": sum(count for _, count in days), "unknown": sum(int(count) for day, count in rows if day is None), "days": days}
+def dates_facet(rows: List[list], kind: str) -> dict:
+  """
+  {count, unknown, days: [[day, count]]}: how many inputs have the date, how many don't, and how many each day that has
+  some. When recorded, `estimated`: {file, run}, how many of `count` only have their file's date, or their first run's.
+  """
+  days: Dict[str, int] = {}
+  estimated = {"file": 0, "run": 0}
+  unknown = 0
+  for day, source, count in rows:
+    if day is None:
+      unknown += int(count)
+      continue
+    days[day] = days.get(day, 0) + int(count)
+    if source in estimated:
+      estimated[source] += int(count)
+  return {"count": sum(days.values()), "unknown": unknown, "days": [[day, count] for day, count in days.items()],
+          **({"estimated": estimated} if kind == 'recorded' else {})}
 
 
 def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool = False, key_param: str = 'facet_key') -> str:
@@ -1345,7 +1373,7 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
 
 
 def input_by_id(input_id: int) -> Optional[dict]:
-  return one_of("SELECT id, public_id, database, path, data, file_missing_since, recorded_at, file_modified_at FROM test_inputs WHERE id = :id", {"id": input_id})
+  return one_of("SELECT id, public_id, database, path, data, file_missing_since, recorded_at, file_created_at, file_modified_at FROM test_inputs WHERE id = :id", {"id": input_id})
 
 
 def input_in_scope(input_id: int, projects: Sequence[str]) -> Optional[dict]:
@@ -1607,9 +1635,9 @@ def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = ()
   search = "".join(f" AND {full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(tokens)))
   # the page first, then its runs: the total counts members, not their runs (versions have up to MAX_MEMBERS)
   rows = rows_of(f"""
-    SELECT p.position, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, p.recorded_at, p.file_modified_at, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
+    SELECT p.position, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, p.recorded_at, p.file_created_at, p.file_modified_at, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
     FROM (
-      SELECT m.position, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_modified_at, count(*) OVER () AS total
+      SELECT m.position, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, count(*) OVER () AS total
       FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
       WHERE m.version_id = :version_id{search}
       ORDER BY m.position

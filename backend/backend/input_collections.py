@@ -573,8 +573,10 @@ def serialize_input(row, project_id: str) -> dict:
     'last_run_at': iso(row.get('last_run_at')),
     # when the server found its file missing (backend/input_files.py), None if it's there or wasn't checked
     'file_missing_since': iso(row.get('file_missing_since')),
-    # its dates (backend/input_dates.py), None when unknown. No Z: when it was recorded is what the clock said there
+    # its dates (backend/input_dates.py), None when unknown. No Z: when it was recorded is what the clock said there.
+    # Without it, `file_created_at` stands for it, else `first_run_at`
     'recorded_at': row['recorded_at'].isoformat() if row.get('recorded_at') else None,
+    'file_created_at': iso(row.get('file_created_at')),
     'file_modified_at': iso(row.get('file_modified_at')),
     'thumbnail_url': thumbnail_url(row.get('public_id') or row['id'], project_id),
     # the file, under /s/ like runs' output_dir_url: the image viewer and file browser read it from there

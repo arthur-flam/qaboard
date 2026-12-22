@@ -94,7 +94,7 @@ def readable_folders() -> List[str]:
 def filters_from_args() -> catalog.InputFilters:
   """
   The Inputs tab's filters, from the query string: q, folder, database, live, meta, missing, unreachable, recorded, modified
-  (days: input_dates.clean_days; `tz`: whose days, for modification times), and scripts' only, exclude. `unreachable`: the inputs out of the server's reach (InputFilters' `reach`): shown by default, for
+  (days: input_dates.clean_days; `tz`: whose days, but for recording dates the metadata or EXIF give), and scripts' only, exclude. `unreachable`: the inputs out of the server's reach (InputFilters' `reach`): shown by default, for
   scripts that run where the files are; the web app hides them.
   """
   database = request.args.get('database') or None

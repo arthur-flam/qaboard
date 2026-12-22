@@ -1,5 +1,5 @@
 """
-Reads when inputs were recorded and when their file was last modified (backend/input_dates.py), for the date filters of
+Reads when inputs were recorded, and when their file was created and last modified (backend/input_dates.py), for the date filters of
 the Inputs page. The worker schedules it every 15 minutes (jobs/worker.py), on every server.
 
 First the inputs it never looked at, or whose metadata changed since (dates_checked_at is null), the newest first; then
@@ -42,6 +42,7 @@ def describe(params: dict) -> str:
   return f"Read the dates of inputs, for at most {params.get('minutes', DEFAULTS['minutes'])} minutes"
 
 
+DATES = ('recorded_at', 'file_created_at', 'file_modified_at')
 NEW = "dates_checked_at IS NULL"
 OLD = "dates_checked_at < :recheck_before"
 
@@ -49,7 +50,7 @@ OLD = "dates_checked_at < :recheck_before"
 def to_do(which: str, recheck_before: datetime.datetime, below: Optional[int], limit: int) -> List[dict]:
   """The next inputs, by id under `below`: each page continues on the primary key, without reading those done again"""
   rows = db_session.execute(text(f"""
-    SELECT id, database, path, meta, recorded_at, file_modified_at, dates_checked_at FROM test_inputs
+    SELECT id, database, path, meta, recorded_at, file_created_at, file_modified_at, dates_checked_at FROM test_inputs
     WHERE file_missing_since IS NULL AND {which} {"AND id < :below" if below is not None else ""}
     ORDER BY id DESC LIMIT :limit
   """), {"limit": limit, **({"below": below} if below is not None else {}), **({"recheck_before": recheck_before} if which == OLD else {})})
@@ -73,7 +74,8 @@ def in_bucket(path: str) -> Optional[dates.Located]:
     return None
   if not info or not info.get('modified'):
     return None
-  return dates.Located(path, dates.date_of_mtime(info['modified'].timestamp()), is_folder=True)
+  uploaded = dates.date_of_mtime(info['modified'].timestamp())
+  return dates.Located(path, uploaded, created=uploaded, is_folder=True)
 
 
 def exif_of(path: str) -> tuple:
@@ -85,7 +87,7 @@ def exif_of(path: str) -> tuple:
 
 
 def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
-  """[{id, recorded_at, file_modified_at, read}] of the inputs. The rules on files read the database: in this thread, only the disk in the others"""
+  """[{id, recorded_at, file_created_at, file_modified_at, read}] of the inputs. The rules on files read the database: in this thread, only the disk in the others"""
   from .. import bucket_inputs
   from ..files import is_readable
   from ..input_collections import input_file
@@ -106,11 +108,14 @@ def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
     file = located.get(row['id'])
     if file is not None and file.is_cover and not is_readable(file.path):  # a link out of the folders the server reads
       file = None
-    answer = {"id": row['id'], "recorded_at": dates.date_of_metadata(row['meta']), "file_modified_at": row['file_modified_at'], "read": file is not None}
+    answer = {"id": row['id'], "recorded_at": dates.date_of_metadata(row['meta']),
+              "file_created_at": row['file_created_at'], "file_modified_at": row['file_modified_at'], "read": file is not None}
     if file is not None:
       # the same file as last time: its EXIF too. Never checked, or its metadata changed: read again
       same = row['dates_checked_at'] is not None and file.modified == row['file_modified_at']
       answer['file_modified_at'] = file.modified
+      # the earliest we saw: a file copied back, or saved again as a new one, isn't newer
+      answer['file_created_at'] = min((date for date in (file.created, row['file_created_at']) if date), default=None)
       if answer['recorded_at'] is None and not file.is_folder and not same:
         exifs[row['id']] = file.path
       elif answer['recorded_at'] is None and same:
@@ -129,11 +134,11 @@ def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
 
 def save(answers: List[dict], now: datetime.datetime):
   db_session.execute(text("""
-    UPDATE test_inputs t SET recorded_at = v.recorded_at, file_modified_at = v.file_modified_at, dates_checked_at = :now
-    FROM unnest(CAST(:ids AS integer[]), CAST(:recorded AS timestamp[]), CAST(:modified AS timestamp[])) AS v(id, recorded_at, file_modified_at)
+    UPDATE test_inputs t SET recorded_at = v.recorded_at, file_created_at = v.file_created_at, file_modified_at = v.file_modified_at, dates_checked_at = :now
+    FROM unnest(CAST(:ids AS integer[]), CAST(:recorded AS timestamp[]), CAST(:created AS timestamp[]), CAST(:modified AS timestamp[])) AS v(id, recorded_at, file_created_at, file_modified_at)
     WHERE t.id = v.id
   """), {"now": now, "ids": [a['id'] for a in answers], "recorded": [a['recorded_at'] for a in answers],
-         "modified": [a['file_modified_at'] for a in answers]})
+         "created": [a['file_created_at'] for a in answers], "modified": [a['file_modified_at'] for a in answers]})
   db_session.commit()
 
 
@@ -158,7 +163,7 @@ def run(params: dict, report: Reporter):
           answers = read(rows, pool)
           save(answers, utcnow())
           below = rows[-1]['id']
-          changes = sum(1 for row, a in zip(rows, answers) if (row['recorded_at'], row['file_modified_at']) != (a['recorded_at'], a['file_modified_at']))
+          changes = sum(1 for row, a in zip(rows, answers) if any(row[date] != a[date] for date in DATES))
           if changes:
             # the page's cached counts (after the commit)
             dates_changed()

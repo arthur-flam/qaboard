@@ -6,7 +6,7 @@ import { Button, Classes, Colors, ControlGroup, InputGroup, SegmentedControl } f
 
 import { format_local_date, parse_local_date } from "../selection";
 import { narrow_window_query } from "../narrowWindow";
-import { date_kinds, date_shortcuts, default_kind, describe_days, from_day, parse_days, stringify_days, timeline, to_day, today } from "./dates";
+import { date_kinds, date_shortcuts, default_kind, describe_days, describe_estimated, from_day, parse_days, stringify_days, timeline, to_day, today } from "./dates";
 
 // ~130 kB, loaded with the first dates
 const DateRangeInput = lazy(() => import("../components/DateRangeInput"));
@@ -159,9 +159,10 @@ const RangePicker = ({ range, days, words, onPick }) => {
 export const Dates = ({ dates, filters, setFilters }) => {
   const [chosen, setChosen] = useState(null);
   if (!dates) return null;
-  const kind = chosen ?? default_kind(filters, dates);
+  const kind = chosen ?? default_kind(filters);
   const { words } = date_kinds.find(k => k.kind === kind);
-  const { days = [], count = 0, unknown = 0 } = dates[kind] ?? {};
+  const { days = [], count = 0, unknown = 0, estimated } = dates[kind] ?? {};
+  const estimates = describe_estimated(estimated);
   const range = parse_days(filters[kind]);
   const onPick = value => {
     // clearing doesn't move people to the other date
@@ -185,6 +186,7 @@ export const Dates = ({ dates, filters, setFilters }) => {
       : <>
         <Timeline days={days} range={range} words={words} onPick={onPick}/>
         <RangePicker key={kind} range={range} days={days} words={words} onPick={onPick}/>
+        {!!estimates && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`} title="They don't say when they were recorded, in their metadata or EXIF: this is when their file was created, or their first run">{estimates}</p>}
         {unknown > 0 && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
           {count === 0 ? `No input here has a ${words} date` : `${inputs_count(unknown)} with no ${words} date${range ? ': left out' : ''}`}
         </p>}
