@@ -216,8 +216,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   (`max-requests` in `backend/uwsgi.ini`) and have several threads: likely another thread accepted a request as the
   worker exited. nginx sends GETs to another replica, not POSTs. Restarting less often, or on memory only
   (`reload-on-rss`), would make it rarer: check first that memory stays flat. [S, needs measuring]
-- `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue). The status check
-  (`jenkins_build`) follows queue items since December 2026, so the trigger could answer with the queue item right away. [M]
+- `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
+  `wait: false` and follow the queue item (the web app). Left: the windows runner, once per run (in qaboard 1.2 it takes
+  "pending" for a build that ended, and only knows the queue item, which Jenkins forgets ~5 minutes after the build
+  starts; batch tokens can't check queue items, `batch_token_jenkins_status_limits`), and `recreate_artifacts`, which
+  keeps the build's page as its link. [M]
 - Commit search uses `ILIKE` over the project's commits (~40 ms for 5k commits). For projects with 100k+ commits, add
   `pg_trgm` GIN indexes on `message`/`branch` (needs `CREATE EXTENSION pg_trgm`). [S]
 - **Aggregated metrics are the main cost of the commit lists**: in bench_api.py, "commits: last 3 days + metrics"
