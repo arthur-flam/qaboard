@@ -271,6 +271,10 @@ export const Table = styled(HTMLTable)`
   [data-scrolled] &&& tbody tr[data-failed] > th {
     box-shadow: inset 3px 0 0 var(--qa-text-danger), inset 0 -1px 0 ${row_line}, ${edge_shadow};
   }
+  /* Blueprint's tags are positioned: browsers would draw them under the "…" that replaces those that don't fit */
+  && th[scope="row"] .bp6-tag {
+    position: static;
+  }
   && .run-label {
     display: inline-block;
   }
