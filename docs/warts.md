@@ -284,8 +284,7 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   (`/admin/sign-in/order`, `auth.provider_order`). [S, API]
 - **Grants**: `POST /admin/grants` only gives roles on all projects, but `DELETE /admin/grants/{id}` deletes any
   grant, a project's last owner's included (as admins may on the project's Access page). [S, behaviour]
-- **Audit gaps**: revoking all of a user's tokens records one `token.revoke` each but no event of its own; changing a
-  service account's role only records `grant.*`; re-testing a bucket rewrites its status unaudited. [S, audit]
+- **Audit gap**: changing a service account's role only records `grant.*`. [S, audit]
 - **Credentials stay in the web app**: access tokens, service accounts and the CI jobs they trust are
   `session_required`, so an agent setting up a project's CI still needs a person in the web app for those. Opening
   them to admin-scoped tokens (audited) is a decision, not a fix. [S, decision]
@@ -317,8 +316,6 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   while the run's `submitted_by` is the signed-in user. Using the token's user needs a `/auth/me` call before every
   run and changes the folders runs are saved in (`{user}` in storage paths), so existing local batches would split.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
-- `qa batch 2> file` on Windows: the local runs' lines are still colored, as in their logs: `utils.RedirectStream` doesn't
-  know `terminal.PLAIN_OUTPUT` like `fd_tee.py` does. [S, behaviour]
 - Logs (qaboard/log_setup.py): config resolution happens on import of qaboard/config.py, before `-v` is parsed and
   logs are set up: `qa -v` logs a summary of what it resolved, not each step, and the commit git can't read there is
   still a `print` under `QA_VERBOSE` (a log record would have no handler yet). [S]
@@ -527,7 +524,6 @@ Design: `docs/rfcs/local-changes.md` ("Later" lists the features left out).
   (heartbeats don't get the server's level). `start_run()` saves it once a later request gets through. [S, behaviour]
 - With a storage shared with the server, `qa` writes the patches itself: `runs.local_changes` is followed by `qa`,
   not enforced. Only uploads are refused. [M, behaviour]
-- Changes inside submodules aren't recorded (`--ignore-submodules=dirty`): say which submodules have changes. [S, behaviour]
 
 ## Logging with W&B and MLflow code (`qaboard/integrations/`, November 2026)
 
