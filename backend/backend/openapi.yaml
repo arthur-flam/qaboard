@@ -485,6 +485,13 @@ paths:
         - name: branch
           in: query
           schema: {type: string}
+        - name: person
+          in: query
+          description: >-
+            Only batches of commits whose author's name contains this text, or started by a user whose name does.
+            Case doesn't matter.
+          schema: {type: string}
+          example: lovelace
         - name: status
           in: query
           description: "`pending`: with runs that wait or run; `failed`: with failed runs."
@@ -654,6 +661,9 @@ paths:
         runs that sent the same one. Use the answer's `public_id`. Refused (`400`, `reason: invalid_public_id`, the same
         answer whatever the cause) when it isn't 16 characters of `a-z` and `2-7`, is only digits, or is another
         run's: send the run again without it. Servers from before public ids ignore it, and answer none.
+
+        **Runs sent after they ended** (`qa sync`) say when they ran in `sent_later`. When another attempt of the run
+        started since, it's kept: `409`, `reason: newer_attempt`, and nothing changes.
       security:
         - bearerAuth: []
       requestBody:
@@ -683,6 +693,13 @@ paths:
                   type: string
                   pattern: "^[a-z2-7]{16}$"
                   description: The public id the client chose for the run (not only digits). Taken by new runs only.
+                sent_later:
+                  type: object
+                  description: For a run sent after it ended. A newer attempt of the run isn't replaced.
+                  properties:
+                    started_at: {type: string, format: date-time, description: "When the run started, by its machine's clock."}
+                    ended_at: {type: string, format: date-time, description: "When it ended, by its machine's clock."}
+                    known_started_at: {type: string, format: date-time, description: "The `started_at` the server answered when the run started, if it did."}
       responses:
         "200":
           description: The run, as saved.
@@ -693,6 +710,11 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "A run sent after it ended (`sent_later`), and a newer attempt of it started since (`reason: newer_attempt`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
 
   /output/{output_id}:
     get:
@@ -747,7 +769,9 @@ paths:
       operationId: refreshRunFiles
       summary: List a run's files again
       description: >-
-        Lists the run's folder again and saves the list, without hashes, for example after adding a file to it.
+        Lists the run's folder again and updates the list the run saved, for example after adding a file to it. Files
+        that didn't change since the list was saved keep their hash, the others have none: they can't be compared for
+        bit-accuracy. For runs that didn't end, or that saved no list: their files now, not saved.
         Signed-in users only; the tokens of batches QA-Board started, for their batch's runs only. Runs that sent
         their files keep the list they sent, with hashes: this returns it. Runs that keep files in their project's
         bucket: their files now, in the folder and the bucket, not saved.
@@ -1755,7 +1779,10 @@ paths:
         - {name: live, in: query, description: "`1` (default): hides the inputs whose runs were all deleted (inputs added without runs stay). `0`: all.", schema: {type: string, enum: ["0", "1"], default: "1"}}
         - {name: missing, in: query, description: "The inputs whose file the server found missing (`file_missing_since`): `hide` them (default), `show` them, or `only` them.", schema: {type: string, enum: [hide, show, only], default: hide}}
         - {name: unreachable, in: query, description: "The inputs not on the server: in no folder it reads (storage, data folders), or in a folder it found unmounted. Those in the caller's home folder (`QABOARD_HOME_FOLDERS`) never are. `show` them (default: scripts may run where the files are), `hide` them (the web app), or `only` them.", schema: {type: string, enum: [show, hide, only], default: show}}
-        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
+        - {name: recorded, in: query, description: "Only the inputs recorded on these days, both included: `2025-03-01..2025-03-31`, `2025-03-01..` (since), `..2025-03-31` (until) or `2025-03-01`. The recording date (`recorded_at`) comes from the metadata, or what the camera wrote in the image (EXIF). For inputs without one: when their file was created (`file_created_at`), else their first run in the project (`first_run_at`), in the time zone `tz`.", schema: {type: string}, example: "2025-03-01..2025-03-31"}
+        - {name: modified, in: query, description: "Like `recorded`, for when the file was last modified (`file_modified_at`), in the time zone `tz`; inputs without the date are left out.", schema: {type: string}}
+        - {name: tz, in: query, description: "The time zone of the days of `modified`, of `recorded` when it's a file's or a run's date, and of `dates`: an IANA name. Default: UTC.", schema: {type: string}, example: Asia/Jerusalem}
+        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `recorded`, `modified`: the latest recorded (or what stands for it, see `recorded`) or modified first, the inputs without the date last. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
         - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: ask, in: query, description: "Smart search, on servers with an embeddings service (`smart_search` in `/config`): the inputs that match the other filters, ranked by how well they show this text (`a cyclist in the rain`), the most similar first, those indexed only (see `smart`). `sort` is ignored. 409 `smart_search_off` without a service, 503 `smart_search_unavailable` when it doesn't answer.", schema: {type: string, maxLength: 300}}
         - {name: similar, in: query, description: "Smart search, like `ask`: ranked by how much they look like this input (its id). 409 `not_indexed` while it has no embedding.", schema: {type: string}}
@@ -1795,6 +1822,12 @@ paths:
                     type: [array, "null"]
                     description: "The 50 most common keys. A key with a filter is counted without it (on the inputs the other filters keep), so users can add values or move its range."
                     items: {$ref: "#/components/schemas/MetadataFacet"}
+                  dates:
+                    type: [object, "null"]
+                    description: "How many inputs were recorded, and how many files modified, each day. Counted with `metadata`, each without its own filter. Null without them."
+                    properties:
+                      recorded: {$ref: "#/components/schemas/DateFacet"}
+                      modified: {$ref: "#/components/schemas/DateFacet"}
                   folders:
                     type: [array, "null"]
                     items:
@@ -1880,6 +1913,9 @@ paths:
         - {name: database, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: live, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: ["0", "1"], default: "1"}}
         - {name: missing, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: [hide, show, only], default: hide}}
+        - {name: recorded, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: modified, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: tz, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
       responses:
         "200":
           description: The key's values that match.
@@ -1908,6 +1944,9 @@ paths:
         - {name: meta, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: database, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: live, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: ["0", "1"], default: "1"}}
+        - {name: recorded, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: modified, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: tz, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
       requestBody:
         content:
           application/json:
@@ -3427,7 +3466,8 @@ paths:
       summary: Revoke all of a user's tokens
       description: >-
         Their scripts, CI jobs and `qa` sign-ins stop working; their browser sessions don't
-        (`POST /admin/users/{user_id}/revoke-sessions`). Recorded in the audit log, once per token (`token.revoke`).
+        (`POST /admin/users/{user_id}/revoke-sessions`). Recorded in the audit log
+        (`token.revoke_all`, and `token.revoke` for each token).
       parameters:
         - {name: user_id, in: path, required: true, schema: {type: integer}}
       responses:
@@ -5661,6 +5701,7 @@ paths:
 
 
         `{scope, test: true}`: tests the saved bucket again, and keeps the result in its `status`.
+        Recorded in the audit log (`bucket.test`).
 
 
         Same permissions as connecting a bucket.
@@ -5748,12 +5789,13 @@ paths:
     get:
       tags: [Project settings]
       operationId: getProjectSettings
-      summary: Get a project's gate settings
+      summary: Get a project's settings
       description: >-
         The quality gate rules the project's owners set (`gate`, `null` if none), who changed them last, and the `gate:`
         of the qaboard.yaml its reference branch last sent (`reference`), as `qa gate` reads them. `qa gate` checks the
         project's rules on top of each commit's own: a commit can't change them. In the web app, the project's
-        **Admin → Quality gate**. Anyone who can read the project.
+        **Admin → Quality gate**. `agents`: how long its batches wait for an agent (**Admin → Access**, Agents).
+        Anyone who can read the project.
       parameters:
         - $ref: "#/components/parameters/project"
       responses:
@@ -5805,6 +5847,41 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ProjectSettings"}
         "400": {description: "`gate` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/agents:
+    post:
+      tags: [Project settings]
+      operationId: setProjectAgents
+      summary: Set how long a project's batches wait for an agent
+      description: >-
+        A batch that waits while none of the project's agents (`qa agent run`) is there to take it expires after this
+        long, and who started it gets an email. It replaces the server's `agents.wait_minutes` for this project, with a
+        shorter or a longer wait, and applies to the batches that wait already. Owners (the `project.access`
+        permission) and admins. Recorded in the audit log (`project_settings.update`, when something changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, wait_minutes]
+              properties:
+                project: {type: string}
+                wait_minutes:
+                  type: [integer, "null"]
+                  minimum: 0
+                  maximum: 525600
+                  description: "Minutes. 0: batches wait until an agent comes. `null`: the server's setting."
+            example: {project: kitefin/detector, wait_minutes: 720}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`wait_minutes` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -8955,11 +9032,18 @@ components:
                     ref: {type: [number, "null"]}
                     delta: {type: [number, "null"]}
                     delta_relative: {type: [number, "null"]}
-              bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same."}
+              bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared."}
               bit_accuracy_mismatch: {type: array, items: {type: string}, description: The files that differ.}
+              bit_accuracy_unknown:
+                type: array
+                items: {type: string}
+                description: >-
+                  The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed.
         bit_accuracy:
           type: [object, "null"]
-          description: "With `bit_accuracy=true`: how many runs were checked, mismatched, or couldn't be checked."
+          description: >-
+            With `bit_accuracy=true`: how many runs were checked, mismatched, or couldn't be checked (`unavailable`: a
+            run has no manifest, or it lists files without their hash).
           properties:
             checked: {type: integer}
             mismatched: {type: integer}
@@ -9045,6 +9129,17 @@ components:
             bins evenly spaced in log(value), from `min` to `max`.
           items: {type: object, properties: {start: {type: number}, end: {type: number}, count: {type: integer}}}
 
+    DateFacet:
+      type: object
+      properties:
+        count: {type: integer, description: "How many inputs have the date."}
+        unknown: {type: integer, description: "How many don't."}
+        estimated:
+          type: object
+          description: "Of `recorded` only: how many of `count` don't say when they were recorded, and have their file's date (`file`) or their first run's (`run`)."
+          properties: {file: {type: integer}, run: {type: integer}}
+        days: {type: array, description: "The days with inputs, in order: `[\"2025-03-12\", 14]`.", items: {type: array, items: {type: [string, integer]}}}
+
     Input:
       type: object
       description: An input runs used. Inputs are global, a database and a path in it.
@@ -9065,6 +9160,9 @@ components:
         first_run_at: {type: [string, "null"], format: date-time}
         last_run_at: {type: [string, "null"], format: date-time}
         thumbnail_url: {type: string, description: "`/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`."}
+        recorded_at: {type: [string, "null"], description: "When it was recorded, from its metadata or the image's EXIF: the time the clock showed there, without a time zone, e.g. `2025-03-12T14:03:00`. `null`: unknown, or not read yet (a background job reads the dates)."}
+        file_created_at: {type: [string, "null"], format: date-time, description: "When its file was created, or modified if that's earlier (a copy starts a new creation date). Stands for `recorded_at` when it's `null`."}
+        file_modified_at: {type: [string, "null"], format: date-time, description: "When its file was last modified. `null`: the server doesn't read the file, or hasn't yet."}
         file_missing_since: {type: [string, "null"], format: date-time, description: "When the server found its file missing (its folder reachable). `null`: found, or not checked."}
         url: {type: [string, "null"], description: "The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path."}
 
@@ -10232,6 +10330,16 @@ components:
             - {$ref: "#/components/schemas/GateSettings"}
             - {type: "null"}
         gate_updated:
+          type: [object, "null"]
+          properties:
+            at: {type: string, format: date-time}
+            by: {type: [string, "null"], description: A user name.}
+        agents:
+          type: object
+          properties:
+            wait_minutes: {type: [integer, "null"], description: "How long the project's batches wait when no agent can take them, `null` for the server's. 0: until one comes."}
+            server_wait_minutes: {type: integer, description: The server's `agents.wait_minutes`.}
+        agents_updated:
           type: [object, "null"]
           properties:
             at: {type: string, format: date-time}

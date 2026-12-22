@@ -71,6 +71,8 @@ ACTIONS = {
   'token.create': Action("Created a token", 'tokens'),
   'token.exchange': Action("Exchanged a CI job's identity for a token", 'tokens'),
   'token.revoke': Action("Revoked a token", 'tokens'),
+  # one token.revoke for each precedes it
+  'token.revoke_all': Action("Revoked all of a user's tokens", 'tokens'),
   'token.new_ip': Action("Token used from a new address", 'tokens'),
   # it creates a CLI token: its own token.create event follows
   'device.approve': Action("Approved a CLI sign-in", 'tokens'),
@@ -104,6 +106,7 @@ ACTIONS = {
   'groups.sync': Action("Synced groups from the directory", 'users'),
   'groups.refresh': Action("Read their groups again from the directory", 'users'),
   'service_account.create': Action("Created a service account", 'users'),
+  'service_account.update': Action("Changed a service account's role", 'users'),
   'service_account.delete': Action("Deleted a service account", 'users'),
   'service_account.ci_trust.create': Action("Trusted CI jobs for a service account", 'users'),
   'service_account.ci_trust.delete': Action("Stopped trusting CI jobs for a service account", 'users'),
@@ -121,6 +124,7 @@ ACTIONS = {
   'batch.redo': Action("Re-ran runs", 'runs', project=True),
   'batch.stop': Action("Stopped a batch", 'runs', project=True),
   'batch.claim': Action("An agent took a batch to run", 'runs', project=True),
+  'batch.expire': Action("A batch expired: no agent took it", 'runs', project=True),
   'batch.dispatch': Action("Started the CI workflow that runs a batch", 'runs', project=True),
   'agent_dispatch.set': Action("Set the CI workflow that runs batches", 'runs', project=True),
   'agent_dispatch.delete': Action("Removed the CI workflow that runs batches", 'runs', project=True),
@@ -183,6 +187,7 @@ ACTIONS = {
   'storage_location.delete': Action("Removed a storage location", 'storage'),
   'bucket.create': Action("Connected a bucket", 'storage', project=True),
   'bucket.update': Action("Changed a bucket", 'storage', project=True),
+  'bucket.test': Action("Tested a bucket", 'storage', project=True),
   'bucket.delete': Action("Disconnected a bucket", 'storage', project=True),
   'data_folder.add': Action("Added a data folder", 'storage'),
   'data_folder.remove': Action("Removed a data folder", 'storage'),

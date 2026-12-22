@@ -15,9 +15,10 @@ from .git import git_show
 # Text of an input's metadata that filters read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them:
 # batch files' comparisons (iterators.match), the server's (input_collections.match_sql), its facets and ranges.
 # A regular expression for Python (re.ASCII) and PostgreSQL. Exponents of 1-3 digits: PostgreSQL's numeric can't hold
-# "1e999999". Not NaN, Infinity, "1,000" or hex. The database's triggers have a copy: changing it needs a migration
-# (backend/backend/metadata_sync.py).
-NUMERIC_TEXT = r"^\s*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?\s*$"
+# "1e999999". Not NaN, Infinity, "1,000" or hex. Its spaces are ASCII's, written out: PostgreSQL's \s also matches
+# Unicode's in most locales, and its numeric then refuses the text. The database's triggers have a copy: changing it
+# needs a migration (backend/backend/metadata_sync.py).
+NUMERIC_TEXT = r"^[ \t\n\r\f\v]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?[ \t\n\r\f\v]*$"
 
 
 # Which $VARIABLES of the environment paths in qaboard.yaml get: True for all of them, else the names allowed. The
@@ -158,6 +159,8 @@ class Reason:
   # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
   # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
   INVALID_PUBLIC_ID = 'invalid_public_id'
+  # 409: `qa sync` sends a run later, and another attempt of it started since: the server keeps that one (backend/attempts.py)
+  NEWER_ATTEMPT = 'newer_attempt'
   NOT_UPLOADED = 'not_uploaded'                                # the run (or commit's artifacts) is in a shared storage, not sent
   # a commit's artifacts were sent by someone else: only they, the project's owners and its service accounts replace them
   ARTIFACTS_OWNED = 'artifacts_owned'

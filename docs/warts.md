@@ -76,12 +76,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - SIRC's `metabase.yml` (its site repository, qaboard-site-sirc) has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on 5434 of docker-prod-srv-1. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]
-- **pgAdmin** (`dpage/pgadmin4:9`, unpinned): since 9.18 it only signs `X-Pgadmin-User` in to a *webserver* account,
+- **pgAdmin** (`dpage/pgadmin4:9.20`): since 9.18 it only signs `X-Pgadmin-User` in to a *webserver* account,
   from `WEBSERVER_TRUSTED_PROXIES`. `services/pgadmin/entrypoint.sh` makes that account (named like the default one,
   so it shares its storage folder and `.pgpass`) once pgAdmin is up, in the background: for the first ~30 s after
   a container starts, admins get pgAdmin's sign-in loop. A later pgAdmin that changes `setup.py add-external-user`
-  or `load-servers --auth-source` breaks it again: pin the version, and set `WEBSERVER_SHARED_SECRET` (nginx sends it
-  in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
+  or `load-servers --auth-source` breaks it again: try the sign-in at `/pgadmin4/` before changing the version. Next:
+  `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
 - **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
   admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
@@ -161,9 +161,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   sign-in methods: whoever takes `acme` first (local sign-up, GitHub) stops another provider's `acme` from signing in
   (`account_exists`) until an admin links or renames. A scheme apart for personal namespaces (e.g. `~alice`) would end
   the collisions, at the cost of existing ids and links. [S, behaviour]
-- **Sign-up says when an email has an account** ("This user name or email is already used", `api/auth.py` `signup`), one
-  guess per request, within the sign-up limits. Answering like for a new account, and telling the email's owner
-  instead, only works where sign-up verifies emails. [S, behaviour]
+- **Sign-up says when an email has an account** where it doesn't confirm emails (`auth.signup_verify_email` off: "This
+  user name or email is already used", `api/auth.py` `signup`), one guess per request, within the sign-up limits.
+  Where it does, it answers like for a new account and tells the email's owner (`email_verification.send_taken`): the
+  account saved without its email keeps the user name until its link would have expired. User names are public
+  (projects' namespaces), so sign-up always says when one is taken. [S, behaviour]
 - **Personal milestones are unlisted, not private**: whoever reads the project opens them from their link, by design
   (people share these links), and their numbers are counted per project, so easy to guess. A link with the public id
   instead of the number would make them hard to find. [S, behaviour]
@@ -229,6 +231,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   functions on `outputs.metrics` need `jsonb_*` now. [S]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]
+- **Namespaces aren't tied to the git host's groups**: whoever first creates `group/repo` in QA-Board has the server clone
+  the repository `group/repo` with its tokens (`git.clones`, off by default), and show or start its CI jobs
+  (`actions.ci_jobs`). Real fixes: prove the group is yours (signing in with the git host, a CI job's identity, a
+  GitHub App), or a git token per project in its secrets. [M, behaviour]
+- **Clones could go** (`git.clones`, `git_utils.Repos`): only cleanups need them to be right, for the commits of
+  `project.milestones`. `qa` could send these with results, from the user's own checkout. [M, behaviour]
 - Gitea's avatar URL, the Bitbucket signature header and the Gitea/Bitbucket payload fields were written from their docs
   and tested on sample payloads only: check them against real servers. [S]
 - **Milestones the cleanups can't see**: personal milestones that versions before the milestones table kept in
@@ -284,8 +292,6 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   (`/admin/sign-in/order`, `auth.provider_order`). [S, API]
 - **Grants**: `POST /admin/grants` only gives roles on all projects, but `DELETE /admin/grants/{id}` deletes any
   grant, a project's last owner's included (as admins may on the project's Access page). [S, behaviour]
-- **Audit gaps**: revoking all of a user's tokens records one `token.revoke` each but no event of its own; changing a
-  service account's role only records `grant.*`; re-testing a bucket rewrites its status unaudited. [S, audit]
 - **Credentials stay in the web app**: access tokens, service accounts and the CI jobs they trust are
   `session_required`, so an agent setting up a project's CI still needs a person in the web app for those. Opening
   them to admin-scoped tokens (audited) is a decision, not a fix. [S, decision]
@@ -317,8 +323,6 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   while the run's `submitted_by` is the signed-in user. Using the token's user needs a `/auth/me` call before every
   run and changes the folders runs are saved in (`{user}` in storage paths), so existing local batches would split.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
-- `qa batch 2> file` on Windows: the local runs' lines are still colored, as in their logs: `utils.RedirectStream` doesn't
-  know `terminal.PLAIN_OUTPUT` like `fd_tee.py` does. [S, behaviour]
 - Logs (qaboard/log_setup.py): config resolution happens on import of qaboard/config.py, before `-v` is parsed and
   logs are set up: `qa -v` logs a summary of what it resolved, not each step, and the commit git can't read there is
   still a `print` under `QA_VERBOSE` (a log record would have no handler yet). [S]
@@ -366,9 +370,8 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- `qa sync <folder>` (qaboard/unsent.py) re-creates an upload run that the server knew but didn't hear end as running
-  (`keep_previous`), which records a spurious in-place attempt in `data.previous_attempts`. It also sends the run as
-  it was when it ended, even if a newer attempt of the same run reached the server since. [S, behaviour]
+- `qa sync`: a run left alone because a newer attempt reached the server keeps its *.qaboard/unsent.json*: each
+  `qa sync` says it again. [S, behaviour]
 - `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
   server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
   the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing
@@ -395,10 +398,11 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
-- Two ideas of "in the CI": `config.is_ci` reads `CI` and `GIT_COMMIT`, `run_context()` also a CI provider's variable
-  (`GITHUB_ACTIONS`, `GITLAB_CI`...). Without `CI` but with `GITHUB_ACTIONS`, a run goes to the person's own batch
-  (`@user| ...`, "outside the CI") yet is sent with origin `ci`, which the Runs page hides by default. Seen with
-  `docs-media/demo/training_runs.py`, which now unsets both. [S, behaviour]
+- Two ideas of "in the CI": `config.is_ci` reads `CI` and `GIT_COMMIT`, `run_context()` also the variable of the providers
+  that don't set `CI` (Jenkins, Azure Pipelines, TeamCity). There, without either, a run goes to the person's own batch
+  (`@user| ...`, "outside the CI") yet is sent with origin `ci`, which the Runs page hides by default. Making `is_ci`
+  follow would move results to the shared storage and the CI's batch, also for people's runs that a Jenkins node
+  executes: decide first. [S, behaviour]
 
 ## Inputs and collections (`backend/input_catalog.py`, `qa inputs add`, November 2026)
 Design: `docs/design/inputs-and-collections.md`.
@@ -420,8 +424,14 @@ Design: `docs/design/inputs-and-collections.md`.
   tick, ranges), tied to the facets' counts. The web app could send `only` once facets count like it matches (any
   case, wildcards). Values that are lists or mappings match patterns by their JSON text, written differently by
   Python and PostgreSQL. [S, API]
+- A filter that is a value, not text, compares like Python in batches (`iterators.match`: `hdr: 1` matches `true`, and
+  `changed: true` matches `1`), like JSON on the server (it doesn't). Making batches strict would silently empty those
+  of projects whose `metadata()` returns 0 and 1: warn first. [S, behaviour]
 - Batches filter on what the entrypoint's `metadata()` returns now, `qaboard.inputs.find()` on what the server
   stored from earlier runs and registrations: they differ until runs send the new metadata. [S, behaviour]
+- Inputs' dates (`backend/input_dates.py`): raw formats' headers, videos' creation time and the EXIF of objects in
+  buckets aren't read (Recorded is then the file's date, unless the metadata has one); site decoders could give a date with the thumbnail. PNGs whose
+  EXIF is after the pixels are skipped: Pillow decodes them to read it. `qaboard.inputs.find()` can't filter by date. [S, behaviour]
 - Sidecar rules are per site (`QABOARD_INPUT_SIDECARS`), not per project: a project with its own conventions needs
   them in qaboard.yaml, which the server would read from the commit's artifacts. [M, API]
 - Thumbnail decodes: the semaphore is per process and uWSGI has as many threads as `QABOARD_THUMBNAIL_DECODES`, so
@@ -459,16 +469,13 @@ Design: `docs/design/inputs-and-collections.md`.
   values longer than 200 characters aren't kept (the facets never listed such values; filters still compare
   `test_inputs.meta`). Log histograms compute ln() with Python's libm in memory and PostgreSQL's in SQL: a value
   exactly on a bin's edge could land in the next bin. [S, behaviour]
-- Metadata text that starts or ends with a Unicode space around a number (U+2003 then `800`) can't be saved where the
-  database's locale counts it in `\s`: the triggers' `NUMERIC_TEXT` matches, then `::numeric` refuses it, and the run or
-  `POST /inputs` fails. `[ \t\n\r\f\v]` instead of `\s`, in a migration that replaces `input_metadata_add`. [S, bug]
 - The triggers make inserting inputs with metadata ~5 times slower (10k inputs, `POST /inputs`' maximum: ~1-1.6 s);
   new keys and values are inserted in order, but two bulk inserts of the same new values still wait for each other.
   [S, perf]
 - Keys whose values are all different (capture ids) are listed like others: 20 values of 1 input each. Mark them
   (`distinct` = `count`) and offer only the search. [S, UX]
-- Cached facets (5 minutes) don't see a new run that shows an input the live filter hid (its counts), nor metadata
-  changed by another project on a shared input. The live filter (`input_projects.hidden_runs`) is refreshed when runs
+- Cached facets don't see what SQL run by hand changes (metadata, missing files) for a day (`FACETS_TTL`), nor, without
+  Redis, what other processes change for 5 minutes. The live filter (`input_projects.hidden_runs`) is refreshed when runs
   are deleted, restored or removed through the ORM (`watch_live_runs`); SQL that sets `outputs.deleted` or deletes
   outputs without the ORM is seen within a minute (restores within an hour), and so are deletes in a process that
   doesn't reach Redis. Each process refreshes a project once per change: N processes, N refreshes. [S, behaviour]
@@ -524,7 +531,6 @@ Design: `docs/rfcs/local-changes.md` ("Later" lists the features left out).
   (heartbeats don't get the server's level). `start_run()` saves it once a later request gets through. [S, behaviour]
 - With a storage shared with the server, `qa` writes the patches itself: `runs.local_changes` is followed by `qa`,
   not enforced. Only uploads are refused. [M, behaviour]
-- Changes inside submodules aren't recorded (`--ignore-submodules=dirty`): say which submodules have changes. [S, behaviour]
 
 ## Logging with W&B and MLflow code (`qaboard/integrations/`, November 2026)
 
@@ -974,7 +980,7 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   a folder's workflow is set with the API (the Access page sets a project's); one job per batch, started only when no agent is online, even when the
   one online can't take the project's repository or is busy for hours; we don't follow the job (its run isn't
   linked from the batch: GitHub's dispatch doesn't say which run it started), so a job that fails before asking
-  shows as "waiting" until the request expires (15 min); the project's GitHub token isn't checked again after it is
+  shows as "waiting" until the request expires (`agents.wait_minutes`); the project's GitHub token isn't checked again after it is
   saved (expired tokens are found at the next batch). Tried against a fake GitHub and a fake GitLab only. [M]
 
 Design and follow-ups: [docs/design/kubernetes-runner.md](docs/design/kubernetes-runner.md). Security boundaries are
@@ -1010,6 +1016,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   run by hand from a process that doesn't make it a group leader, only `timeout`'s runs get the signal, and
   the script waits for the others until SIGKILL. A command that ends in the background (`qa run ... &`) isn't
   waited for. [S, behaviour]
+- `test_stopped_with_timeout_exiting_124` (tests/test_runner_kubernetes.py) hung once in CI (Ubuntu 26.04, uutils'
+  `timeout`, bash): the pod's script still ran 10s after SIGTERM. Not reproduced in ~6400 stops under load, also with
+  that `timeout` and bash 5.3. The test now lists the processes left: if it comes back, find out whether the script
+  or the test's fake `timeout` missed the signal. [S, unknown]
 - One namespace and kubeconfig context per batch: runs whose input type sets another one get a warning and use the
   batch's. When a group needs several Jobs (different pod specs, or too many runs for one ConfigMap), `concurrency`
   applies to each Job (with a warning). [M, behaviour]
@@ -1044,9 +1054,13 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   Real fix: distributed's TLS security (a certificate per batch, in a Secret the pods mount). [M, behaviour]
 
 ### Celery and runs on the server
-- Tasks and their results are pickles (`qaboard/runners/celeryconfig.py`). Whoever writes to the broker starts commands
-  on the workers anyway, but `qa batch` also unpickles the results it reads: JSON would do for them, once old workers
-  are gone. Keep the broker on a trusted network, with a password. [S, compatibility]
+- Tasks and their results are pickles (`qaboard/runners/celeryconfig.py`). For workers it changes nothing: a task is a
+  command to run, so whoever writes to the broker runs code there anyway. But `qa batch` also unpickles the results it
+  reads, on the machine that started it. Keep the broker on a trusted network, with a password (it's opt-in, and not
+  published outside the host by default). JSON would need new messages (tasks carry a `Job`), and a release where
+  workers read both before clients send the new ones, then one that refuses pickles: `qa`, the server and the workers
+  aren't upgraded together, and other apps send tasks to the same workers. `ssh_task` (`api/tasks.py`) is JSON
+  already. [M, compatibility]
 - From the server, stopping Celery batches only reaches the server's broker (`CELERY_BROKER_URL`): batches sent to a
   team's own broker or vhost keep running (broker URLs from batch data can't be trusted). [M, behaviour]
 - Workers remember revoked tasks in memory: a worker started after a stop may still run the batch's queued tasks,
@@ -1057,9 +1071,8 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: the file browser's
   **Redo** (`files/`, its own page) still learns it from the refusal; on servers that run batches with LSF and no
   bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web app doesn't know who ran
-  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts:
-  `agents.expire_stale` only runs when an agent claims, after it marked itself online, so such a request would never
-  expire and would run whenever an agent starts, days later. [M, behaviour]
+  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts,
+  even when the project lets its batches wait for days (`agents.wait_minutes`). [M, behaviour]
 - Listing a batch's tests in the form (`POST /api/v1/tests/group`) runs `qa batch --list` with the project's code
   when its entrypoint defines `iter_inputs`: only with `local`/`celery`, in the scrubbed environment, synchronously in
   the request (240 s at most). With other runners the form can't count the runs (`unlisted`): it could ask the runner
@@ -1098,7 +1111,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - `CUDA_VISIBLE_DEVICES` indexes are matched to NVML's indexes: CUDA counts the fastest GPU first unless
   `CUDA_DEVICE_ORDER=PCI_BUS_ID`. On machines with several GPU models we show the GPUs the run's processes use, but in
   a container we don't see their pids: the run can still be shown another GPU there. [S, behaviour]
-- `qa run --keep-previous` starts *system.series.json* over, unlike `start_run(resume=True)`. [S, behaviour]
 - The process tree is found again at each sample (`psutil` `children(recursive=True)`, which reads every process of
   the machine): on hosts with thousands of processes, measure its cost. [S, no change]
 - Older `qa` don't ignore *system.series.json* in bit-accuracy checks: mixed versions see differences. [S, no change]
@@ -1109,9 +1121,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Webapp
 
-- The views' current ids (`visualizations`, `metrics-table`, `output-files`...) aren't in the `tab` enum of
-  `qaboard/schemas/qaboard.schema.json`, only the older ones: editors and checks that use the schema refuse the
-  `outputs.default_tab_details` the docs show. The web app reads both (`webapp/src/views.js`). [S, behaviour]
 - Tests' order and load (November 2026, with shuffled runs: `npm test -- --run --sequence.shuffle --sequence.seed=N`,
   and busy processes alongside). `ParallelCoordinates.test.jsx` ("offers a menu per axis") failed once with 12 busy
   processes on 4 cores: "Hide", clicked in a menu that was closing, did nothing. The test now opens the menu again for
@@ -1195,6 +1204,15 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Deployments, services, charts
 
+- **The backend's container runs as root** (`backend/Dockerfile` has no `USER`): code that escapes the server's checks
+  has all of the container, and the storage mounted in it. The server also needs it where it deletes or writes files as
+  their owners on a shared storage (`fs_utils.as_user`: root, or `CAP_SETUID` and `CAP_SETGID`). A user of its own
+  would mean changing who owns the files of existing servers' volumes. Possible steps: a `USER` for servers without a
+  shared storage (`storage.shared_folders` off), dropping the capabilities it doesn't use in compose and the chart.
+  [M, behaviour]
+- **The headers of buckets' answers are hidden one by one** (`proxy_hide_header`, `services/nginx/snippets/qaboard-files-server.conf`):
+  nginx can't keep only the ones we want without a module. A header browsers start to act on later would pass until it's
+  added to the list. Only who writes to a bucket connected to a project could send one. [S, no change]
 - **The docs site's build hangs silently** (`yarn build`, idle after the media plugin's "remote mode" line, no child
   process, no socket) with a `.docusaurus` cache from an earlier build of other docs; `rm -rf website/.docusaurus`
   fixed it (December 2026). Not reproduced on purpose; CI builds from a clean checkout. [S, behaviour]

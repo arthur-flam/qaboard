@@ -32,7 +32,7 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import bucket_moves, heartbeats, uploads, oauth, maintenance, tokens
+from .. import agents, bucket_moves, heartbeats, uploads, oauth, maintenance, tokens
 from .. import config as server_config
 from ..notifications import batches as batch_notifications
 from .report import utcnow
@@ -69,6 +69,11 @@ def storage_usage_auto() -> bool:
 
 def groups_sync_auto() -> bool:
   return os.environ.get('QABOARD_GROUPS_SYNC_AUTO', '1') != '0'
+
+
+def input_dates_auto() -> bool:
+  """The worker schedules the inputs' dates (jobs/input_dates.py). QABOARD_INPUT_DATES_AUTO=0 to manage it yourself"""
+  return os.environ.get('QABOARD_INPUT_DATES_AUTO', '1') != '0'
 
 
 class Worker:
@@ -147,13 +152,16 @@ class Worker:
 
   def defaults(self):
     """
-    What every server needs: the storage usage, rebuilt nightly, and users' groups; with an embeddings service, the
-    inputs' smart search (jobs/index_inputs.py). Admins can change or disable the schedules.
+    What every server needs: the storage usage, rebuilt nightly, users' groups, and the inputs' dates; with an embeddings
+    service, the inputs' smart search (jobs/index_inputs.py). Admins can change or disable the schedules.
     """
     from .. import embeddings
-    from . import index_inputs
+    from . import index_inputs, input_dates
     if embeddings.configured() and not JobSchedule.query.filter(JobSchedule.kind == 'index_inputs').first():
       queue.save_schedule(JobSchedule(), index_inputs.SCHEDULE)
+      db_session.commit()
+    if input_dates_auto() and not JobSchedule.query.filter(JobSchedule.kind == 'input_dates').first():
+      queue.save_schedule(JobSchedule(), input_dates.SCHEDULE)
       db_session.commit()
     if groups_sync_auto() and not JobSchedule.query.filter(JobSchedule.kind == 'sync_groups').first():
       queue.save_schedule(JobSchedule(), GROUPS_SCHEDULE)
@@ -202,6 +210,12 @@ class Worker:
     except Exception as e:
       db_session.rollback()
       logger.warning("worker %s: could not fail the notifications left sending: %s", self.id, e)
+    try:
+      # no agent is left to ask for them: here rather than only when agents ask
+      agents.tell_expired(agents.expire_stale())
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("worker %s: could not expire the batches that wait for an agent: %s", self.id, e)
     queue.run_due_schedules()
     now = utcnow()
     if not self.purged_at or (now - self.purged_at).total_seconds() > PURGE_EVERY:

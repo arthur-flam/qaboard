@@ -29,7 +29,7 @@ from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
-from ..attempts import record_attempt
+from ..attempts import SENT_LATER, is_same_attempt, newer_attempt, record_attempt, sent_later_of
 from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..runs_list import mark_runs_from_code
@@ -45,13 +45,14 @@ logger = logging.getLogger(__name__)
 # - submitted_by is who really sent it (api/auth.py:ingest_access)
 # - added_metrics records the metrics scripts added after the run (add_output_metrics)
 # - attempt and previous_attempts say how many times the run was done (backend/attempts.py)
+# - sent_later says when a run that `qa sync` sent really started (backend/attempts.py)
 # - uploads_files says that the run sends us its files, in a folder we chose (backend/uploads.py)
 # - storage_bucket (bytes) and bucket_left are what we measured of the run's files in its project's bucket (backend/buckets.py)
 # - files_moved says the files the server kept while the run went on moved to its bucket (backend/bucket_moves.py)
 # - failed_reason says why the server ended a run that didn't say it ended (stuck, silent, its batch stopped)
 # - storage_left is what we measured a deleted run left (Output.measure_left): its usage
 # The run's own size, `storage`, is the client's: quotas count at least what the server let it store (backend/quotas.py)
-SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved', 'failed_reason', 'storage_left'}
+SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved', 'failed_reason', 'storage_left', SENT_LATER}
 # Metrics that only the run itself sets
 RUN_ONLY_METRICS = {'is_failed', 'compute_time'}
 # What scripts can say about themselves when they add metrics
@@ -820,16 +821,28 @@ def manifest_output(output_id):
   return readable_output(output_id)
 
 
+def saved_manifest(output):
+  """The text of the run's manifest, None if it saved none, or if it's not one, e.g. half written"""
+  try:
+    text = (output.output_dir / "manifest.outputs.json").read_text()
+    return text if isinstance(json.loads(text), dict) else None
+  except (OSError, ValueError):
+    return None
+
+
 @app.route("/api/v1/output/<ref:output_id>/manifest", methods=['GET'])
 @app.route("/api/v1/output/<ref:output_id>/manifest/", methods=['GET'])
 def get_output_manifest(output_id):
-  """The run's files: its saved manifest, else (while it runs, or none was saved) its folder listed now, not saved"""
+  """
+  The run's files: its saved manifest, else (while it runs, or none we can read was saved) its folder listed now, not
+  saved
+  """
   output, error = manifest_output(output_id)
   if error:
     return error
   # older `qa` asked for ?refresh=1: ignored, POST refreshes
-  manifest_path = output.output_dir / "manifest.outputs.json"
-  if output.is_running or not manifest_path.exists():
+  saved = None if output.is_running else saved_manifest(output)
+  if saved is None:
     try:
       check_storage_path(output.output_dir)
     except UnsafePathError as e:
@@ -842,7 +855,7 @@ def get_output_manifest(output_id):
     return jsonify(outputs_manifest(output.output_dir, config, compute_hashes=False))
   # We return the manifest's content instead of redirecting to dir_to_url(manifest_path):
   # in dev, redirects pointed to http://backend/, which the frontend cannot reach.
-  response = make_response(manifest_path.read_text())
+  response = make_response(saved)
   response.headers['Content-Type'] = 'application/json'
   return response
 
@@ -850,12 +863,16 @@ def get_output_manifest(output_id):
 @app.route("/api/v1/output/<ref:output_id>/manifest", methods=['POST'])
 @app.route("/api/v1/output/<ref:output_id>/manifest/", methods=['POST'])
 def refresh_output_manifest(output_id):
-  """Lists the run's folder again and saves it as its manifest, without hashes: after run.log_artifact(), or when corrupt"""
+  """
+  Lists the run's folder again and updates its manifest: after run.log_artifact(). It hashes nothing: only the files
+  that didn't change since the last manifest keep their hash. Only `qa run` creates manifests, with hashes: for a run
+  that didn't end, or whose manifest we don't see, we list the folder and save nothing
+  """
   output, error = manifest_output(output_id)
   if error:
     return error
-  # it changes the run's files: signed-in users who send results to the project (run.log_artifact()). Viewers, and
-  # the web app for them, list the files with GET, which saves nothing
+  # it changes the run's files: signed-in users who send results to the project (run.log_artifact()). The web app
+  # lists the files with GET, which saves nothing
   if g.get('actor') is None or g.actor.user is None:
     return unauthenticated()
   if forbidden := require_project_access(None, output.batch.ci_commit.project_id, 'runs.ingest'):
@@ -863,8 +880,11 @@ def refresh_output_manifest(output_id):
   # run.log_artifact() in batches the server started: their own runs only
   if refused := output_batch_token_limits(output, what="list the files of this run again"):
     return refused
-  # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
-  if (output.data or {}).get('uploads_files') and not output.is_running:
+  # Uploaded runs sent their manifest, with hashes: it stays as they sent it.
+  # Pending runs save theirs when they end, maybe while we list their files. We may not see it yet, or not know yet
+  # that they ended (NFS caches, older web apps ask for this as soon as a manifest is missing): saving ours would
+  # replace it with one without hashes, and nothing in the run's log would say so
+  if (output.data or {}).get('uploads_files') or output.is_pending or output.is_running or saved_manifest(output) is None:
     return get_output_manifest(output_id)
   try:
     return jsonify(output.update_manifest(compute_hashes=False))
@@ -1007,6 +1027,8 @@ def save_output(data):
   if input_metadata_changed:
     test_input.data['metadata'] = data['input_metadata']
     flag_modified(test_input, "data")
+    # it may say when the input was recorded (backend/input_dates.py)
+    test_input.dates_checked_at = None
 
   # We save the basic information about our result
   batch = ci_commit.get_or_create_batch(data['batch_label'])
@@ -1037,6 +1059,12 @@ def save_output(data):
     return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
   # not saved yet: a new run of the input (input_projects counts them)
   is_new_output = getattr(output, "id", None) is None
+  # `qa sync` sends a run that ended a while ago: an attempt that started since is what people want to see. Before
+  # anything changes: a run that starts empties its folder
+  if newer := newer_attempt(output, data.get('sent_later'), requested_public_id):
+    db_session.rollback()
+    return jsonify({"error": f"A newer attempt of this run started on {newer:%Y-%m-%d at %H:%M} UTC: QA-Board keeps its results.", "reason": Reason.NEWER_ATTEMPT}), 409
+  same_attempt = is_same_attempt(output, data.get('sent_later'), requested_public_id)
   # the most runs the server, the person who sends it (verified: never data['user']) and the project create, when
   # admins set them (backend/limits.py). Batch tokens are the person's who started the batch.
   sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
@@ -1081,7 +1109,7 @@ def save_output(data):
       if starts:
         clean_bucket_files(ci_commit.project_id, {output.storage_url, storage_url})
   # A run that is done again, in a new directory or in place: we remember the attempt it replaces
-  record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')))
+  record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')), same_attempt=same_attempt)
 
   if not output.data:
     output.data = {}
@@ -1132,6 +1160,10 @@ def save_output(data):
   ended_by_server = not output.is_pending and 'failed_reason' in output.data
   output.set_status(data.get('is_pending', False), data.get('is_running', False))
   output.data.pop('failed_reason', None)
+  if sent_later := sent_later_of(data.get('sent_later')):
+    output.data[SENT_LATER] = sent_later
+  elif output.is_pending:
+    output.data.pop(SENT_LATER, None)
   if ended_by_server and not output.is_pending:
     # it ends now, not when the server gave up on it: Activity's durations
     output.finished_at = now

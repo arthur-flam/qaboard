@@ -389,6 +389,9 @@ def test_revoke_user_tokens(people, make_client):
   events = AuditEvent.query.filter(AuditEvent.action == 'token.revoke', AuditEvent.actor_label == 'root').all()
   assert sorted(int(e.target_id) for e in events) == [tokens[1]["id"], tokens[2]["id"]]
   assert all(e.meta == {"user": "bob", "reason": "admin"} for e in events)
+  everything = AuditEvent.query.filter(AuditEvent.action == 'token.revoke_all').one()
+  assert (everything.actor_label, everything.target_type, everything.target_label) == ('root', 'user', 'bob')
+  assert everything.meta == {"revoked": 2, "reason": "admin"}
   # again: nothing left to revoke
   assert people.post(f'/api/v1/admin/users/{user_id("bob")}/revoke-tokens').get_json() == {"revoked": 0}
   assert people.post('/api/v1/admin/users/999999/revoke-tokens').status_code == 404
@@ -584,7 +587,7 @@ def test_settings_list(admin):
     'web.cli_requirements', 'web.webcde_installer', 'web.proxy_hosts', 'web.proxy_verify_tls', 'web.maintainers_contact', 'analytics.posthog_api_key', 'analytics.posthog_host',
     'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create', 'namespaces.reserved',
     'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
-    'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'smart_search.enabled', 'smart_search.projects', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.webhooks_private_networks', 'actions.ssh_sessions',
+    'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'smart_search.enabled', 'smart_search.projects', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.webhooks_private_networks', 'actions.ssh_sessions', 'agents.wait_minutes',
     'banner.text', 'banner.level', 'banner.starts_at', 'banner.ends_at', 'maintenance.read_only', 'maintenance.read_only_message',
   }
   groups = {g["id"] for g in admin.get('/api/v1/admin/settings').get_json()["groups"]}
