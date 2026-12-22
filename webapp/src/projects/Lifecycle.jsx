@@ -6,8 +6,10 @@ import { Alert, Button, Classes, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
+import { useSiteConfig } from "../hooks";
 import { Time } from "../settings/format";
 import { lifecycleQuery, setArchived } from "./api";
+import { docsUrl } from "../admin/settings/SettingRow";
 import { Callout, Heading } from "../components/headings";
 
 
@@ -16,6 +18,7 @@ const via_text = { api: "with New project", ingest: "with its first results", we
 export const ProjectLifecycle = ({ project }) => {
   const queryClient = useQueryClient();
   const { data } = useQuery(lifecycleQuery(project));
+  const { docs_root = "/" } = useSiteConfig();
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   // older servers, projects users can't read: the rest of the page says it
@@ -36,6 +39,8 @@ export const ProjectLifecycle = ({ project }) => {
     ? <> In the {data.namespace.kind === 'user' ? 'personal namespace' : 'namespace'} <strong>{data.namespace.path}</strong>.</>
     : null;
   const repositories = data.repositories ?? [];
+  // older servers don't say `confirmed`
+  const unconfirmed = repositories.filter(r => r.confirmed === false).map(r => r.repo_path);
   return <section aria-label="Project">
     <Heading look={4}>Project</Heading>
     {data.archived && <Callout intent={Intent.WARNING} icon="archive" compact style={{ maxWidth: 720, marginBottom: 8 }}>
@@ -44,6 +49,7 @@ export const ProjectLifecycle = ({ project }) => {
     <p style={{ margin: '0 0 4px' }}>{created}{namespace}</p>
     {repositories.length > 0 && <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 8px' }}>
       Repository: {repositories.map(r => `${r.git_host ? `${r.git_host}:` : ''}${r.repo_path}${r.subdir ? ` (${r.subdir})` : ''}`).join(', ')}
+      {unconfirmed.length > 0 && <>. QA-Board doesn't read {unconfirmed.join(', ')} yet: an admin, or its owner in QA-Board, has to <a href={docsUrl(docs_root, '/docs/backend-admin/git-hosts#projects-with-another-name')} target="_blank" rel="noopener noreferrer">link the project to it</a>.</>}
     </p>}
     {data.can_archive && (data.archived
       ? <Button icon="unarchive" text="Unarchive" loading={saving} onClick={() => change(false)}/>

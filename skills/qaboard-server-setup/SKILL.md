@@ -42,6 +42,7 @@ a whole body. Fields go in the query string of GET and DELETE, else in a JSON bo
 
 | Task | Calls |
 |---|---|
+| The git repository of a project that isn't named after it ([why](https://samsung.github.io/qaboard/docs/backend-admin/git-hosts#projects-with-another-name)) | `qa api -X POST project/repository -f project=camera/isp -f repository=https://gitlab.example.com/acme/isp` |
 | Settings (sign-in policy, emails, git hosts, limits, tokens) | `qa api admin/settings -F auth.require_sign_in=true -F 'auth.allowed_email_domains=["example.com"]'` (several at once: all or nothing; `null` resets one). `qa api -X POST admin/settings/test-email -f to=<email>` |
 | Sign-in with OpenID Connect | `qa api --describe /admin/sign-in/providers`, then `POST admin/sign-in/providers`, `POST admin/sign-in/providers/<id>/test`. LDAP and SAML come from the environment |
 | Users | `GET admin/users?search=<name>`, `POST admin/users` (local accounts), `POST admin/users/<id>` (`status`, `is_admin`) |

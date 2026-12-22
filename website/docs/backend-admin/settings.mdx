@@ -147,6 +147,8 @@ chooses the answer the page shows first):
   - `actions.webhooks`, `actions.ci_jobs` and `actions.restore_artifacts`: `false`. The server doesn't send projects'
     webhooks, start CI jobs with its credentials, nor check out their code
     ([server actions](/docs/backend-admin/server-actions)).
+  - `git.clones: false`: the server doesn't read projects' repositories, which whoever names a project chooses
+    ([projects' repositories](/docs/backend-admin/git-hosts#projects-with-another-name)).
 
 A value of `QABOARD_SETUP_PROFILE` that isn't one of these stops `QABOARD_ADMIN_PASSWORD` from creating the admin,
 and says why in the logs. The answer is saved once: changing your mind later is changing these settings.

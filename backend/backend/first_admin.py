@@ -202,6 +202,8 @@ PROFILES = {
     'actions.webhooks': False,
     'actions.ci_jobs': False,
     'actions.restore_artifacts': False,
+    # projects are named by whoever creates them, and the server reads the repository of that name (backend/repositories.py)
+    'git.clones': False,
   },
 }
 DEFAULT_PROFILE = 'one-organization'

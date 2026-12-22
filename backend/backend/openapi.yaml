@@ -252,6 +252,45 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /project/repository:
+    post:
+      tags: [Projects]
+      operationId: setProjectRepository
+      summary: Link a project to its git repository
+      description: >-
+        For projects that aren't named after their repository: the server then reads it with its own credentials (its
+        *qaboard.yaml* on push events, commits, CI jobs), for the project and its sub-projects. It replaces the
+        project's links. Needs the `project.access` permission on the project, and to speak for the repository: admins,
+        or the owners of the project or namespace with the repository's name. Others get a 403 with the `reason`
+        `repository_not_confirmed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, repository]
+              properties:
+                project: {type: string}
+                repository:
+                  type: [object, string]
+                  description: Its URL, or an object with its `url`, or its `git_host` and `repo_path`.
+                  properties:
+                    url: {type: string, description: "A clone or web URL, e.g. https://gitlab.example.com/group/repo"}
+                    git_host: {type: string}
+                    repo_path: {type: string}
+                    subdir: {type: string, description: "The project's folder in the repository, e.g. libs/isp"}
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectLifecycle"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /project/archive:
     post:
       tags: [Projects]
@@ -8570,6 +8609,7 @@ components:
               git_host: {type: [string, "null"]}
               repo_path: {type: string}
               subdir: {type: string}
+              confirmed: {type: boolean, description: "Whether the server reads this repository: the project is named after it, or the link was confirmed (`POST /project/repository`)."}
         owners:
           type: array
           items: {type: object, additionalProperties: true}

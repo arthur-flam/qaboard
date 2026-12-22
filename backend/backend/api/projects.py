@@ -6,7 +6,7 @@ projects, with the same policy (api/auth.py ingest_access).
 from flask import request, jsonify, g
 
 from backend import app, db_session
-from .. import projects
+from .. import projects, repositories
 from ..access import authorize, denied, owners, no_such_project
 from ..access.grants import AccessError, clean_path
 from ..access.policy import VISIBILITIES, ROLES
@@ -31,7 +31,9 @@ def serialize(project) -> dict:
     "archived": project.archived_at is not None,
     "archived_at": iso(project.archived_at),
     "archived_by": archived_by.user_name if archived_by else None,
-    "repositories": [{"git_host": r.git_host or None, "repo_path": r.repo_path, "subdir": r.subdir} for r in repos],
+    "repositories": [{"git_host": r.git_host or None, "repo_path": r.repo_path, "subdir": r.subdir,
+                      # the server only reads repositories the project is named after, or confirmed (backend/repositories.py)
+                      "confirmed": r.confirmed_at is not None or repositories.named_after(project.id, r.repo_path)} for r in repos],
     "owners": owners(project.id),
   }
 
@@ -146,6 +148,46 @@ def project_lifecycle():
   if project is None:
     return no_such_project(project_id)
   return jsonify({**serialize(project), "can_archive": authorize(g.actor, 'project.access', project_id).allowed})
+
+
+@app.route('/api/v1/project/repository', methods=['POST'])
+@app.route('/api/v1/project/repository/', methods=['POST'])
+@login_required
+def set_project_repository():
+  """
+  {project, repository: {url, subdir?} or {git_host, repo_path, subdir?}}: the git repository of a project that isn't
+  named after it, which the server then reads with its own credentials. For the project's owners who also own what has
+  the repository's name in QA-Board, and admins (backend/repositories.py).
+  """
+  from ..audit import audit
+  from ..models import Project, ProjectRepo
+  body = request.get_json(silent=True) or {}
+  try:
+    project_id = clean_path(body.get('project'))
+  except AccessError as e:
+    return error(400, 'invalid_project', e.message)
+  decision = authorize(g.actor, 'project.access', project_id)
+  if not decision.allowed:
+    return denied(decision)
+  try:
+    repository = parse_repository(body.get('repository'))
+  except AccessError as e:
+    return error(400, 'invalid', e.message, field='repository')
+  if repository is None:
+    return error(400, 'invalid', "Which repository? Send `repository`, e.g. https://gitlab.example.com/group/repo", field='repository')
+  project = db_session.get(Project, project_id)
+  if project is None:
+    return error(404, 'not_found', f"There is no project {project_id}.")
+  repo_path = repository['repo_path']
+  if not repositories.named_after(project_id, repo_path) and not repositories.may_confirm(g.actor, repo_path):
+    return error(403, 'repository_not_confirmed', f"QA-Board reads {repo_path} with its own credentials: an admin, or an owner of {repo_path} in QA-Board, has to link {project_id} to it.")
+  before = [r.repo_path for r in ProjectRepo.query.filter(ProjectRepo.project_id == project_id).order_by(ProjectRepo.id).all()]
+  ProjectRepo.query.filter(ProjectRepo.project_id == project_id).delete(synchronize_session=False)
+  link = projects.link_repo(project_id, repository.get('git_host') or '', repo_path, repository['subdir'])
+  repositories.confirm(g.actor, project, link)
+  audit('project.repository', 'project', project_id, project_id, project_id=project_id, meta={"repository": repository, "before": before})
+  db_session.commit()
+  return jsonify(serialize(project))
 
 
 @app.route('/api/v1/project/archive', methods=['POST'])

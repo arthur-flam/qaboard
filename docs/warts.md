@@ -229,6 +229,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   functions on `outputs.metrics` need `jsonb_*` now. [S]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]
+- Namespaces aren't tied to the git host's groups: who creates `group/repo` first has the server read that repository
+  (`backend/repositories.py`; documented, `git.clones` turns it off). Real fix: prove the group is yours, by signing in
+  with the git host, a CI job's identity or a GitHub App's installation. Projects linked to a folder of a repository
+  (`subdir`) under another name aren't updated by its push events. [L, behaviour]
 - Gitea's avatar URL, the Bitbucket signature header and the Gitea/Bitbucket payload fields were written from their docs
   and tested on sample payloads only: check them against real servers. [S]
 - **Milestones the cleanups can't see**: personal milestones that versions before the milestones table kept in

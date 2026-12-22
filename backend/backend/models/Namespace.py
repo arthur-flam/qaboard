@@ -44,3 +44,7 @@ class ProjectRepo(Base):
   repo_path = Column(String(), nullable=False, index=True)
   subdir = Column(String(), nullable=False, default='', server_default='')
   created_at = Column(DateTime, nullable=False, default=clock.utcnow)
+  # The server only reads a repository the project isn't named after once someone who speaks for it confirmed the link
+  # (backend/repositories.py)
+  confirmed_at = Column(DateTime, nullable=True)
+  confirmed_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)

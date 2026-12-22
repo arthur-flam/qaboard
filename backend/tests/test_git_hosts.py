@@ -383,7 +383,7 @@ class FakeProjects:
   """Stands for the Project model: Project.query.filter(Project.id == id).one_or_none()"""
   def __init__(self, projects=None):
     from types import SimpleNamespace
-    self.projects = {id: SimpleNamespace(id=id, id_git="/".join(id.split("/")[:2]), data=data) for id, data in (projects or {}).items()}
+    self.projects = {id: SimpleNamespace(id=id, repo_path=((data or {}).get("git") or {}).get("path_with_namespace") or "/".join(id.split("/")[:2]), data=data) for id, data in (projects or {}).items()}
     fake = self
     class Column:
       def __eq__(self, value):

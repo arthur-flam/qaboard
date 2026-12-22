@@ -27,7 +27,7 @@ from qaboard.conventions import is_upload_storage, storage_setting
 from backend.models import Base, CiCommit  
 # import backend.models as models
 from backend import repos
-from .. import uploads
+from .. import repositories, uploads
 from ..git_utils import git_pull
 from ..storage import shared_folders
 
@@ -106,18 +106,17 @@ class Project(Base):
   def id_git(self) -> str:
     """
     QA-Board can handle sub-projects. They share a git repo, but are based at different paths.
-    The `id_git` is the name of the repository.
+    The `id_git` is the project at the root of the repository: this one, or one it is a sub-project of. It usually has
+    the repository's name (else see `repo_path`), and the files of the repository's projects are in its folder.
+    Clients say it: only a parent of the project's id counts, or it would use another project's folder.
     """
-    gitlab_id_git = self.data.get('git', {}).get('path_with_namespace', None)
-    if gitlab_id_git: # if the project is not linked to gitlab it will cause issues
-      return gitlab_id_git
-    else:
-      # we assume 2 hierarchical layer max.... FIXME: it should saved as a fixed property of the project!
-      try:
-        match = re.search('([^/]+/[^/]+).*', self.id)
-        return match.groups(0)[0]
-      except:
-        return self.id
+    git = self.data.get('git') or {}
+    for root in (git.get('root_project'), git.get('path_with_namespace')):
+      if repositories.named_after(self.id, root):
+        return root
+    # we assume 2 hierarchical layer max.... FIXME: it should saved as a fixed property of the project!
+    match = re.search('([^/]+/[^/]+).*', self.id)
+    return match.group(1) if match else self.id
 
 
   @property
@@ -127,18 +126,29 @@ class Project(Base):
     The `id_relative` is the project's directory, relative to the repository root.
     """
     # FIXME: this could really by computed when the project is updated, or cached...
-    # (clients say the repository's name: only a parent of the project's id gives a folder, never an absolute path)
     prefix = f"{self.id_git.rstrip('/')}/"
     return self.id[len(prefix):] if self.id.startswith(prefix) else ''
 
 
   @property
+  def repo_path(self) -> str:
+    """
+    The git repository that the server reads for the project, and whose CI it calls, with its own credentials
+    (backend/repositories.py): the one the project is named after, or one whose link was confirmed.
+    """
+    path = (self.data.get('git') or {}).get('path_with_namespace')
+    if isinstance(path, str) and path and (repositories.named_after(self.id, path) or repositories.is_confirmed(self.id, path)):
+      return path
+    return self.id_git
+
+  @property
   def repo(self):
+    repo_path = self.repo_path
     try:
       project_url = (self.data.get('qatools_config') or {}).get('project', {}).get('url')
-      return repos.get(self.id_git, git=self.data.get('git'), project_url=project_url)
+      return repos.get(repo_path, git=self.data.get('git'), project_url=project_url)
     except Exception as e:
-      logger.warning("Could not get the git repository of %s: %s", self.id_git, e)
+      logger.warning("Could not get the git repository of %s: %s", repo_path, e)
     return None
 
 
@@ -174,7 +184,7 @@ class Project(Base):
     """
     protected_refs = self.protected_refs
     cache = _protected_ref_commits_cache.get()
-    key = (self.id_git, json.dumps(protected_refs, default=str))  # milestones may be anything in qaboard.yaml
+    key = (self.repo_path, json.dumps(protected_refs, default=str))  # milestones may be anything in qaboard.yaml
     if cache is not None and key in cache:
       return list(cache[key])
     commits = self._protected_ref_commits(protected_refs)
@@ -310,8 +320,8 @@ def is_relative_to(path : Path, path_maybe_parent : Path) -> bool:
     return False
 
 
-def update_project_data(project, data, db_session):
-  project.data.update({'git': data['project']})
+def update_project_data(project, data, db_session, root_project_id):
+  project.data.update({'git': repositories.with_root(data['project'], root_project_id)})
   db_session.add(project)
   # https://stackoverflow.com/questions/30088089/sqlalchemy-json-typedecorator-not-saving-correctly-issues-with-session-commit
   flag_modified(project, "data")
@@ -332,18 +342,12 @@ def update_project(data, db_session):
   if not commit_id:
     return
 
-  # The projects of this repository (backend/projects.py): those linked to it, else the one named like it
-  from .. import projects as projects_lib
+  # The projects of this repository (backend/repositories.py): those linked to it, else the one named like it
   from ..settings import setting
   repository = data['project']['path_with_namespace'] # eg => dvs/psp_swip
-  linked = projects_lib.projects_for_repo(data['project'].get('host'), repository)
-  from .Namespace import ProjectRepo
-  root_ids = [p.project_id for p in ProjectRepo.query.filter(ProjectRepo.project_id.in_(linked), ProjectRepo.subdir == '').all()] if linked else []
-  if not root_ids:
-    root_ids = [repository]
   # Without a policy that lets anyone create projects, pushes only update the projects that exist: there is no one to check
   create_new = setting('projects.create') == 'anywhere'
-  for root_project_id in root_ids:
+  for root_project_id in repositories.root_projects(data['project'].get('host'), repository):
     update_root_project(data, db_session, branch, commit_id, repository, root_project_id, create_new)
 
 
@@ -366,7 +370,7 @@ def update_root_project(data, db_session, branch, commit_id, repository, root_pr
   root_project = project_of(root_project_id)
   if root_project is None:
     return
-  update_project_data(root_project, data, db_session)
+  update_project_data(root_project, data, db_session, root_project_id)
 
   try:
     repo = repos.get(repository, git=data['project'])
@@ -401,7 +405,7 @@ def update_root_project(data, db_session, branch, commit_id, repository, root_pr
     project = project_of(project_id)
     if project is None:
       continue
-    update_project_data(project, data, db_session)
+    update_project_data(project, data, db_session, root_project_id)
     # we don't want to create commits ahead of time anymore
     # it started to cause issues with a huge monorepo with 100s of projects
     # and doesn't bring much value to users

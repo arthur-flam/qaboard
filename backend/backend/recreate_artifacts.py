@@ -70,7 +70,7 @@ def template_variables(ci_commit, user: Optional[Dict] = None) -> Dict[str, str]
     'project': ci_commit.project.id,
     'project_id': ci_commit.project.id,
     'subproject': ci_commit.project.id_relative,
-    'git': ci_commit.project.id_git,
+    'git': ci_commit.project.repo_path,
     'user': user.get('user_name') or '',
     'user.name': user.get('user_name') or '',
     'user.full_name': user.get('full_name') or '',
@@ -207,7 +207,7 @@ def _trigger_gitlab(spec, ci_commit) -> Optional[str]:
   # api_host only returns hosts configured on the server (QABOARD_GIT_HOSTS): tokens never go anywhere else
   gitlab_host = spec.get('gitlab_host') or git_data.get('host') or ('/'.join(git_data['web_url'].split('/')[:3]) if git_data.get('web_url') else None)
   host = api_host(gitlab_host, 'gitlab')
-  project_id = quote(str(ci_commit.project.id_git), safe='')
+  project_id = quote(str(ci_commit.project.repo_path), safe='')
   # the latest job with this name in the commit's last pipeline
   job = gitlab_job_named(host, project_id, ci_commit.hexsha, spec['job_name'])
   if job['status'] in ('created', 'pending', 'running', 'waiting_for_resource', 'preparing', 'scheduled'):

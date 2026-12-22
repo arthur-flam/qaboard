@@ -110,6 +110,25 @@ done
 Then consider rotating the tokens that were saved there.
 :::
 
+### Projects with another name
+The server uses its tokens to read repositories, so what `qa` or *qaboard.yaml* say of a project's repository isn't enough to choose it. A project's repository is:
+- the one it's named after: `group/repo` for the projects `group/repo` and `group/repo/libs/isp`;
+- or another one, once someone who speaks for it linked the project to it: an admin, or an owner of the project or namespace that has the repository's name in QA-Board. The link counts for sub-projects too.
+
+Those owners link a project when they create it (`qa project create camera/isp --repository https://gitlab.example.com/acme/isp`). For a project that exists, for example as an admin:
+```bash
+qa api -X POST project/repository -f project=camera/isp -f repository=https://gitlab.example.com/acme/isp
+```
+Until then, results and links to the code work as usual, but push events don't update the project, and the server doesn't read its commits nor show or start its CI jobs. The project's **Access** page says so. To list those projects:
+```sql
+SELECT project_id, git_host, repo_path FROM project_repos
+WHERE confirmed_at IS NULL AND project_id <> repo_path AND NOT starts_with(project_id, repo_path || '/');
+```
+
+:::caution[Servers where anyone creates projects]
+Namespaces in QA-Board aren't those of your git host: whoever creates `group/repo` in QA-Board first has the server read the repository `group/repo`. If your tokens can read repositories that people who create projects shouldn't see, turn off `git.clones` ([below](#without-clones)) and [`actions.ci_jobs`](/docs/backend-admin/server-actions), or [choose who creates projects](/docs/backend-admin/project-access#who-creates-projects).
+:::
+
 ### Without clones
 Servers whose results all come from `qa` (it sends each commit's message, author, branch and the project's
 *qaboard.yaml*) don't need to clone repositories. Turn off `git.clones` (`QABOARD_GIT_CLONES=false`, or **Admin → Settings → Git hosts**) and the server never clones or fetches one, nor reads the clones it already has (you can delete `$QABOARD_DATA_GIT_DIR`). What needs a clone then works without it:
