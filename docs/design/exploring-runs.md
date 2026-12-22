@@ -24,7 +24,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 
 ## The kinds, in order
 `failed` (new failures before those the reference has too), `regressed` (targets newly missed first, then by size),
-`changed` (metrics without a better direction), `improved`, `unmatched` (no reference run), `pending`, then folded:
+`changed` (metrics without a better direction), `improved`, `unmatched` (no reference run), `uncompared` (no metric in common), `pending`, then folded:
 `small` (up to 0.2%) and `same`.
 
 - The metrics that decide are the project's `summary_metrics`, else `main_metrics`, else `default_metric`, else all. A

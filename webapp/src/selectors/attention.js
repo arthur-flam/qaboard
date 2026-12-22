@@ -13,6 +13,8 @@ export const attention_kinds = {
   improved: { label: 'Improved' },
   // no matching run in the reference: a new test, another configuration...
   unmatched: { label: 'Without a reference run' },
+  // they have a reference run, but no metric in common: nothing says whether they changed
+  uncompared: { label: 'No metrics to compare' },
   pending: { label: 'Waiting or running' },
   // not "within noise": QA-Board doesn't know the metrics' noise (docs/quality-ledger-plan.md)
   small: { label: 'Small changes', folded: true },
@@ -55,29 +57,30 @@ export const metric_change = (key, value, ref_value, info) => {
 const largest = changes => changes.reduce((max, change) => !max || change.size > max.size ? change : max, null);
 
 /**
- * { kind, change, others, missed, like_reference }
+ * { kind, change, others, missed, like_reference, fixed }
  * - kind: a key of attention_kinds.
  * - change: the change that decided (metric_change), or null. The largest regression when there is one: a run whose
  *   PSNR improves and whose halos get worse needs a look.
  * - others: how many other metrics changed the same way.
  * - missed: the key of a target it misses and its reference run met, or null: it's a regression, however small.
  * - like_reference: it failed, and so did its reference run: nothing new.
+ * - fixed: it works, and its reference run failed.
  * keys: attention_metrics(). available_metrics: their definitions (smaller_is_better, target).
  */
 export const attention_of = (output, output_ref, keys, available_metrics = {}) => {
-  const result = (kind, rest) => ({ kind, change: null, others: 0, missed: null, like_reference: false, ...rest });
+  const result = (kind, rest) => ({ kind, change: null, others: 0, missed: null, like_reference: false, fixed: false, ...rest });
   if (output.is_failed) return result('failed', { like_reference: !!output_ref?.is_failed });
   if (output.is_pending || output.is_running) return result('pending');
   if (!output_ref || output_ref.id === undefined) return result('unmatched');
   // it works again
-  if (output_ref.is_failed) return result('improved', { like_reference: false, fixed: true });
-  if (output_ref.is_pending || output_ref.is_running) return result('unmatched');
+  if (output_ref.is_failed) return result('improved', { fixed: true });
+  if (output_ref.is_pending || output_ref.is_running) return result('uncompared');
 
   const changes = keys
     .map(key => metric_change(key, output.metrics?.[key], output_ref.metrics?.[key], available_metrics[key]))
     .filter(change => change !== null);
   // nothing to compare: we can't say that it's the same
-  if (changes.length === 0) return result('unmatched');
+  if (changes.length === 0) return result('uncompared');
 
   const missed = changes.filter(({ key }) => misses_target(output.metrics[key], available_metrics[key])
     && !misses_target(output_ref.metrics[key], available_metrics[key]));

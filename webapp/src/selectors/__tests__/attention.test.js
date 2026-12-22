@@ -51,7 +51,7 @@ describe('attention_of', () => {
     expect(of({ psnr: 40 }, {}, {}, { is_failed: true })).toMatchObject({ kind: 'improved', fixed: true });
     expect(of({ psnr: 40 }).kind).toBe('unmatched');
     // no metric in common: we can't say it's the same
-    expect(of({ psnr: 40 }, { halo: 1 }).kind).toBe('unmatched');
+    expect(of({ psnr: 40 }, { halo: 1 }).kind).toBe('uncompared');
   });
 });
 
