@@ -66,8 +66,12 @@ outputs:
 - **`qa batch`** names the runs the server doesn't have entirely, with any [runner](/docs/runners): in CI, it fails,
   even when all the runs passed. `--action-on-existing=skip` does those runs again.
 - **A server that doesn't accept files** refuses the run when it starts: in CI, `qa` stops there.
-- **When the server doesn't answer**, `qa` tries again, for about two minutes for the run's end and its last files,
-  then says what is missing: in CI the command fails. The files stay in *output/*.
+- **When the server restarts or can't be reached anymore**, `qa` keeps trying to send the run's last files and its
+  end, [for up to 10 minutes](/docs/backend-admin/maintenance#what-qa-does). If it never answered, outside CI it gives up after a few seconds: a server that is down
+  doesn't hold your runs. In CI, it tries for two minutes.
+- **What didn't arrive isn't lost**: the files stay in *output/*, `qa` says what is missing, and
+  [`qa sync`](/docs/log-from-code#send-later) sends the run later. Also when the run was killed while it sent its
+  files. In CI, where *output/* goes with the job, the command fails.
 
 ## What still needs a shared storage {/* #limits */}
 The server only has what runs sent it. It can't start your code where it has no build and no inputs.

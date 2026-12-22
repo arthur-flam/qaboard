@@ -390,6 +390,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
       click.echo(click.style("Outputs: ", fg='cyan') + click.style(str(run_context.output_dir), fg='cyan', bold=True), err=True)
       print_url(ctx)
 
+      run_context.started_at = time.time()
       # Interrupted while it starts, e.g. while the server is slow to answer, the run fails like during run()
       with interrupted_by_sigterm():
         try:
@@ -408,6 +409,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
                                                data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data(), **input_git})
               if qa_run_data:
                 run_context.id = qa_run_data["id"]
+                run_context.server_started_at = qa_run_data.get("started_at")
                 confirm_public_id(ctx, run_context, qa_run_data)
                 print_run_url(ctx, run_context)
                 run_reporter(run_context).start(run_context.id)
@@ -716,7 +718,7 @@ def run_reporter(run_context):
 
 def files_not_sent() -> bool:
   """Whether the server doesn't have all the run's files, after finish_upload"""
-  return _reporter is not None and _reporter.files_sent is False
+  return _reporter is not None and bool(_reporter.files_missing)
 
 
 # set by notify_run_ended when the server should have heard how the run ended, and didn't
@@ -759,6 +761,7 @@ def finish_upload(run_context):
     started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=True, heartbeat=True)
     if started:
       run_context.id = started["id"]
+      run_context.server_started_at = started.get("started_at")
       confirm_public_id(run_context.click_context, run_context, started)
       return started["id"]
     return None
@@ -774,20 +777,59 @@ def finish_upload(run_context):
   reporter.send_log()
 
 
+def send_results(run_context, **kwargs):
+  """
+  The run ended: sends its files, then how it ended. First, saves in its folder what `qa sync` can send later: it goes
+  once QA-Board has everything (qaboard/unsent.py)
+  """
+  from . import unsent
+  from .api import as_json, data_to_send, qaboard_url
+  obj = run_context.obj
+
+  def keep(reason, sending=False):
+    try:
+      payload = json.loads(as_json(data_to_send({**obj, **run_end(kwargs)})))
+      unsent.save(run_context.output_dir, server=qaboard_url, payload=payload, uploads_files=sends_files(obj), run_id=getattr(run_context, 'id', None),
+                  reason=reason, started_at=getattr(run_context, 'started_at', None), server_started_at=getattr(run_context, 'server_started_at', None), sending=sending)
+    except Exception as e:  # the run's files are what matters, and they are there
+      ui.warning(f"Could not save the run to send it later with `qa sync`: {e!r}")
+
+  # if it's interrupted, mark_aborted ends it with those
+  run_context.results = kwargs
+  shared = is_ci or obj.get('share')
+  if shared:
+    keep('it was stopped before QA-Board had everything', sending=True)
+  finish_upload(run_context)
+  answer = notify_run_ended(run_context, **kwargs)
+  if not shared:
+    return
+  if answer is not None and not files_not_sent():
+    unsent.discard(run_context.output_dir)
+    return
+  keep('not all its files were sent' if answer is not None else "QA-Board didn't take how it ended")
+  if not is_ci:
+    ui.show_hint(f"To send it later: qa sync {quote(str(run_context.output_dir))}")
+
+
+def run_end(fields) -> dict:
+  """What the server is told when the run ends: `fields`, with what qa measured"""
+  data = dict(fields.get('data') or {})
+  if _reporter is not None and _reporter.uploads:
+    # the run's page and `qa batch` can say so. None when it has them all: the server keeps the `data` of an earlier end
+    data['files_missing'] = _reporter.files_missing
+  if _system_metrics is not None:
+    data.update(resources_report())
+  data.update(local_changes_data())
+  return {**fields, **({'data': data} if data else {}), 'is_pending': False, 'is_running': False}
+
+
 def notify_run_ended(run_context, **kwargs):
   """
   Tells the server that the run ended (after `finish_upload`), then stops reporting. If it refused that, it still
   has why, in the log
   """
   global _run_end_lost
-  if _reporter is not None and _reporter.uploads:
-    # the run's page and `qa batch` can say so. None when it has them all: the server keeps the `data` of an earlier end
-    kwargs['data'] = {**(kwargs.get('data') or {}), 'files_missing': _reporter.files_missing}
-  if _system_metrics is not None:
-    kwargs['data'] = {**(kwargs.get('data') or {}), **resources_report()}
-  if local_changes_data():
-    kwargs['data'] = {**(kwargs.get('data') or {}), **local_changes_data()}
-  answer = notify_qa_database(**run_context.obj, **kwargs, is_pending=False, is_running=False)
+  answer = notify_qa_database(**run_context.obj, **run_end(kwargs))
   run_context.end_sent = True
   obj = run_context.obj
   # runs in a shared storage keep their files: like files not sent, only uploads fail CI for it
@@ -797,10 +839,21 @@ def notify_run_ended(run_context, **kwargs):
   return answer
 
 
-def mark_aborted(run_context, message='The run was aborted: marked as failed.'):
-  """Saves that the run failed after it was interrupted, in metrics.json and in QA-Board."""
+def mark_aborted(run_context, message=None):
+  """
+  Saves that the run failed after it was interrupted, in metrics.json and in QA-Board. If it was only sending its
+  results, it ended as they say, without the files that weren't sent.
+  """
+  from .http_client import stop_waiting
   with ignored_signals():
-    ui.error(message)
+    # we were asked to stop: QA-Board hears it now, or later with `qa sync`
+    stop_waiting()
+    if message is None and (results := getattr(run_context, 'results', None)) is not None:
+      ui.error("Interrupted while qa was sending the run's results.")
+      send_results(run_context, **results)
+      stop_system_metrics()
+      return
+    ui.error(message or 'The run was aborted: marked as failed.')
     metrics_path = run_context.output_dir / 'metrics.json'
     metrics = {}
     try:
@@ -818,8 +871,7 @@ def mark_aborted(run_context, message='The run was aborted: marked as failed.'):
     # e.g. LSF stops jobs that use too much memory, with SIGINT/SIGTERM, and SIGKILL a few seconds later: the server
     # hears first, with what the run used until its last sample
     if not run_context.obj.get('offline') and not run_context.obj.get('dryrun'):
-      finish_upload(run_context)
-      notify_run_ended(run_context, metrics=metrics, is_failed=True)
+      send_results(run_context, metrics=metrics, is_failed=True)
     stop_system_metrics()
 
 
@@ -960,8 +1012,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
   global _run_end_lost
   _run_end_lost = False
   if not run_context.obj.get('offline') and not run_context.obj.get('dryrun'):
-    finish_upload(run_context)
-    notify_run_ended(run_context, metrics=metrics, metrics_definitions=metrics_definitions, data=output_data)
+    send_results(run_context, metrics=metrics, metrics_definitions=metrics_definitions, data=output_data)
 
 
   ###### SIRC-specific ########################################################
@@ -1063,13 +1114,13 @@ def sync(ctx, input_path, output_path, server, folders):
     qa --dryrun sync                # list them, with why they weren't sent
     qa sync --input images/a.jpg    # send a run's metrics.json again, e.g. after editing it
 
-  A run started with qaboard.start_run() keeps everything in its folder when the server is away for the whole run,
-  and says how to send it: from any machine that has the folder and can reach the server, signed in as you.
+  A run keeps everything in its folder when the server is away, or refuses it, and says how to send it: from any
+  machine that has the folder and can reach the server, signed in as you. Also when it is killed while it sends its files.
   If the same run was started again since, QA-Board keeps the newer results.
   Docs: https://samsung.github.io/qaboard/docs/log-from-code#send-later
   """
   if input_path is None:
-    from .unsent import find, send, url_of, read, SendError
+    from .unsent import find, send, url_of, read, SendError, StillSending
     from .conventions import Reason
     from .results import ResultsError
     dryrun = bool(ctx.find_root().params.get('dryrun'))
@@ -1080,7 +1131,8 @@ def sync(ctx, input_path, output_path, server, folders):
         ui.fail("No output/ folder here: give the folders of the runs to send, e.g. `qa sync output/`.")
     found = list(find(folders))
     if not found:
-      click.echo(f"Nothing to send: QA-Board has the runs under {', '.join(str(f) for f in folders)}.", err=True)
+      # not "QA-Board has them": runs killed before they ended, or run with --offline, didn't leave anything to send
+      click.echo(f"Nothing to send: no run waits to be sent under {', '.join(str(f) for f in folders)}.", err=True)
       return
     failed = 0
     for run_dir in found:
@@ -1103,6 +1155,9 @@ def sync(ctx, input_path, output_path, server, folders):
         if isinstance(e, ResultsError) and e.reason == Reason.NEWER_ATTEMPT:
           # not an error: nothing to do about it
           click.echo(f"left alone: {run_dir}\n  {e.body.get('error') or e}")
+          continue
+        if isinstance(e, StillSending):
+          click.echo(f"left alone: {run_dir}\n  {e}")
           continue
         failed += 1
         ui.warning(f"not sent: {run_dir}\n  {e}")

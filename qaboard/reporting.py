@@ -219,8 +219,11 @@ class RunReporter:
 
   @property
   def files_missing(self) -> int | None:
-    """After `finish()`: how many files the server doesn't have, at least 1 when we don't know which. None when it has them all"""
-    if self.files_sent is not False:
+    """
+    After `finish()`: how many files the server doesn't have, at least 1 when we don't know which, e.g. it was
+    interrupted. None when it has them all
+    """
+    if self.files_sent or not self._finishing:
       return None
     return max(1, len(self.uploader.failed)) if self.uploader is not None else 1
 

@@ -34,7 +34,7 @@ import logging
 import os
 import stat as stat_module
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from fnmatch import fnmatchcase
 from pathlib import Path
 from threading import Event, Lock, Thread, current_thread
@@ -106,12 +106,17 @@ def _in_parallel(function: Callable[[T], bool], items: Sequence[T]) -> list[bool
   ends in an atexit hook (qaboard/active_run.py): executors take no new work by then.
   """
   futures: list[Future] = []
-  with ThreadPoolExecutor(max_workers=min(WORKERS, len(items)), thread_name_prefix='qaboard-upload') as pool:
+  pool = ThreadPoolExecutor(max_workers=min(WORKERS, len(items)), thread_name_prefix='qaboard-upload')
+  try:
     for item in items:
       try:
         futures.append(pool.submit(function, item))
       except RuntimeError:  # "cannot schedule new futures after interpreter shutdown"
         break
+    wait(futures)
+  finally:
+    # interrupted (Ctrl+C), it doesn't wait: what wasn't started isn't sent
+    pool.shutdown(wait=False, cancel_futures=True)
   return [future.result() for future in futures] + [function(item) for item in items[len(futures):]]
 
 
@@ -227,7 +232,11 @@ class Uploader:
   def finish(self) -> bool:
     """Sends everything that the server doesn't have yet, when the run ends. Returns whether it has it all."""
     self.stop()
-    done = self.sync(final=True)
+    try:
+      done = self.sync(final=True)
+    except BaseException:  # Ctrl+C: the threads that still send files stop
+      self._unreachable = True
+      raise
     logger.info("run %s: sent %d files (%d bytes) from %s%s", self.run_id, self.sent_files, self.sent_bytes, self.directory,
                 '' if done else f", {len(self.failed)} not sent{f': {self.refused}' if self.refused else ''}")
     return done

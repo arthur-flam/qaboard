@@ -254,8 +254,8 @@ enough, and `finish()` sends everything once more. If the server refuses the run
 it says why when the run starts, before hours of training. If it never answers, [send the run later](#send-later).
 
 ## Send a run later {/* #send-later */}
-When the server is away for the whole run, or refuses it, the run still ends like any other, with every file in its
-folder. It also keeps there what it would have told the server, and says how to send it:
+When the server is away, or refuses the run, the run still ends like any other, with every file in its folder. It
+also keeps there what it would have told the server, and says how to send it. Runs of `qa run` do the same:
 
 ```
 qaboard: WARNING: the server doesn't know how the run ended. Its files are in output/alice-lr-sweep/...
@@ -271,6 +271,9 @@ qa sync                    # the runs in the project's output/ folder that the s
 qa sync /scratch/runs      # those under other folders, e.g. copied from a cluster without network
 qa --dryrun sync           # list them, with why they weren't sent
 ```
+
+A run that is killed while it sends its files, once its work is done, is kept too. One that is killed earlier isn't:
+it has no results to send.
 
 The run then shows as if the server had been there all along: its curves, metrics, files and logs, at the address
 it printed, since the run chose its id when it started. Runs without a shared storage send their files first.

@@ -55,10 +55,50 @@ class TestNotifyQaDatabase(unittest.TestCase):
     with mock.patch("requests.Session.post", return_value=busy) as post, mock.patch("time.sleep"), redirect_stderr(io.StringIO()):
       notify_qa_database(share=True, batch_label="default", is_pending=True, is_running=True)
     self.assertEqual(post.call_count, 1)
-    # no server there: we don't wait long
-    with mock.patch("requests.Session.post", side_effect=requests.ConnectionError('refused')) as post, mock.patch("time.sleep"), redirect_stderr(io.StringIO()):
-      self.assertIsNone(notify_qa_database(share=True, batch_label="default", is_pending=False, is_running=False))
-    self.assertEqual(post.call_count, 3)
+
+  def test_the_end_of_a_run_when_nothing_answers(self):
+    """How long a run's end is tried when we can't connect: seconds if the server never answered this process, minutes in CI or if it did"""
+    import io
+    import requests
+    from contextlib import redirect_stderr
+    from qaboard._testing import reset_process_state
+    from qaboard.api import notify_qa_database
+    self.addCleanup(reset_process_state)
+    refused = requests.ConnectionError('refused')
+    ok = mock.Mock(status_code=200)
+    ok.json.return_value = {'id': 1}
+
+    def end_of_a_run(ci=False, answers=(), then_up_after=None):
+      """What it returned, and for how long it tried. `then_up_after`: when the server is back, in seconds"""
+      reset_process_state()
+      now, answers = [0.0], list(answers)
+      def sleep(seconds):
+        now[0] += seconds if seconds >= 1 else 0  # not what waits for git
+      def post(*args, **kwargs):
+        if answers:
+          return answers.pop(0)
+        if then_up_after is not None and now[0] >= then_up_after:
+          return ok
+        raise refused
+      with mock.patch("requests.Session.post", side_effect=post), mock.patch("qaboard.config.is_ci", ci), \
+           mock.patch("time.sleep", side_effect=sleep), mock.patch("time.monotonic", side_effect=lambda: now[0]), redirect_stderr(io.StringIO()) as stderr:
+        for _ in range(1 + len(answers)):
+          answer = notify_qa_database(share=True, batch_label="default", is_pending=False, is_running=False)
+      return answer, now[0], stderr.getvalue()
+
+    # a server that is down, and a developer who waits: a few seconds
+    answer, seconds, _ = end_of_a_run()
+    self.assertEqual((answer, seconds), (None, 5))
+    # in CI, what isn't sent is lost
+    answer, seconds, _ = end_of_a_run(ci=True)
+    self.assertEqual((answer, seconds), (None, 110))
+    self.assertEqual(end_of_a_run(ci=True, then_up_after=60)[0], {'id': 1})
+    # it answered before: it restarts, and we wait like for a 502 that says so
+    answer, seconds, stderr = end_of_a_run(answers=[ok], then_up_after=300)
+    self.assertEqual(answer, {'id': 1})
+    self.assertEqual(stderr.count("QA-Board can't be reached right now: trying again for up to 10 min"), 1)
+    answer, seconds, _ = end_of_a_run(answers=[ok])
+    self.assertEqual((answer, seconds), (None, 600))
 
   def test_a_refused_public_id_is_left_to_the_server(self):
     # the public id qa chose for a run (qaboard/public_ids.py): sent again without it, the server chooses one

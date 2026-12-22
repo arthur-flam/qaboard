@@ -371,10 +371,11 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   checkpoints. [S, behaviour]
 - `qa sync`: a run left alone because a newer attempt reached the server keeps its *.qaboard/unsent.json*: each
   `qa sync` says it again. [S, behaviour]
-- `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
-  server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
-  the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing
-  tells the web app or the person that runs are waiting, beyond what the run printed. [S, behaviour]
+- A run that never reached the server isn't listed anywhere but on the machine that has its folder (`qa sync` finds
+  its *.qaboard/unsent.json*): nothing tells the web app or the person that runs are waiting, beyond what the run
+  printed. [S, behaviour]
+- `start_run()` stopped by SIGTERM while it sends its last files ends at once, and the server shows it running until
+  the heartbeats fail it: `qa run` tells the server how the run ended before it stops. `qa sync` sends both. [S, behaviour]
 - The **Runs** page is in the sidebar and the command palette only for projects with runs from code
   (`data.has_runs_from_code`, set when such runs arrive; the migration back-filled runs since October 2026) or with
   `project.home: runs` (`has_runs_page` in `webapp/src/runs/state.js`). Projects whose runs all come from `qa run` reach

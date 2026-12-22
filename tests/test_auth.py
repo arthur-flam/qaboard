@@ -802,6 +802,10 @@ class TestStatusLogoutToken(AuthTestCase):
 class TestIngestMessages(AuthTestCase):
   def setUp(self):
     super().setUp()
+    # e.g. the servers that answered
+    from qaboard._testing import reset_process_state
+    reset_process_state()
+    self.addCleanup(reset_process_state)
     for patcher in [
       mock.patch('qaboard.api.qa_token', None),
       mock.patch('qaboard.api.qa_token_source', None),

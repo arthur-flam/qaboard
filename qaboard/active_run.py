@@ -1613,6 +1613,8 @@ class ActiveRun:
       _say(f"WARNING: could not save the run's files: {e!r}")
 
     if not self._offline:
+      # before we send anything: killed meanwhile, the run is still there for `qa sync`
+      self._save_unsent('it was stopped before the server had everything', sending=True)
       files_sent = self._finish_upload()
       known = self._sync(final=True)
       self._reporter.ended(known=known)
@@ -1639,20 +1641,28 @@ class ActiveRun:
     if why is None:
       unsent.discard(self.output_dir)
       return
-    if self._pid != os.getpid():
-      return
-    try:
-      payload = self._payload(final=True)
-      unsent.save(self.output_dir, server=self.server, payload=payload, uploads_files=self._uploads_files, run_id=self.id, reason=why,
-                  started_at=self._started_at, server_started_at=self._server_started_at)
-    except Exception as e:  # the run's files are what matters, and they are there
-      _say(f"WARNING: could not save the run to send it later: {e!r}")
+    payload = self._save_unsent(why)
+    if payload is None:
       return
     from shlex import quote as shell_quote
     url = unsent.url_of(self.server, payload, run_id=self.id, public_id=self.public_id or self._chosen_public_id)
     _say(f"         To send it later: qa sync {shell_quote(str(self.output_dir))}")
     if url:
       _say(f"         It will be at {url}")
+
+  def _save_unsent(self, why: str, sending: bool = False) -> dict[str, Any] | None:
+    """Saves what `qa sync` sends later. Returns it, None when it couldn't be saved"""
+    from . import unsent
+    if self._pid != os.getpid():
+      return None
+    try:
+      payload = self._payload(final=True)
+      unsent.save(self.output_dir, server=self.server, payload=payload, uploads_files=self._uploads_files, run_id=self.id, reason=why,
+                  started_at=self._started_at, server_started_at=self._server_started_at, sending=sending)
+    except Exception as e:  # the run's files are what matters, and they are there
+      _say(f"WARNING: could not save the run to send it later: {e!r}")
+      return None
+    return payload
 
 
 def _finish_at_exit() -> None:

@@ -281,12 +281,12 @@ def _post_results(url: str, payload: str, ends: bool):
   """
   POSTs results. What ends a run, a batch or a commit is tried again when the server or the network may be back
   later: it's idempotent (the server only empties a run's folder when it starts), and when lost, so are the results.
-  While the server is in maintenance, it keeps trying for longer (http_client.maintenance_wait).
+  While the server is in maintenance, or went away, it keeps trying for longer (http_client.maintenance_wait).
   """
   import time
   import requests
-  from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES, MAX_RETRY_AFTER, _retry_after, error_for, is_maintenance, \
-    _wait_for_maintenance, _maintenance_over, _session
+  from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES, MAX_RETRY_AFTER, ResultsError, _retry_after, error_for, is_maintenance, \
+    _wait_for_maintenance, _maintenance_over, _session, answered, answered_before, could_not_connect, worth_trying_to_connect
   delays = [*(FINAL_RETRY_DELAYS if ends else ()), None]
   tried = 0
   while True:
@@ -295,19 +295,31 @@ def _post_results(url: str, payload: str, ends: bool):
     try:
       check_destination(url)
       # the thread's session reuses connections, e.g. for `qa batch`'s runs (no cookies: each request has the token)
-      r = _session(keep_cookies=False).post(url, data=payload, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
+      # a server nothing answered from already, e.g. behind a VPN: we don't wait as long to connect
+      timeout = (5, api_timeout[1]) if qaboard_url in _said_unreachable else api_timeout
+      r = _session(keep_cookies=False).post(url, data=payload, headers=headers, verify=api_verify, timeout=timeout, hooks=LOG_HOOKS)
     except (requests.ConnectionError, requests.Timeout) as e:
-      # nothing that answers there, e.g. no server: we don't wait long
-      unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout) and tried > len(RETRY_DELAYS)
-      if delay is None or unreachable or isinstance(e, requests.exceptions.SSLError):
+      if isinstance(e, requests.exceptions.SSLError):
         raise
-      if not isinstance(e, requests.Timeout):
+      unreachable = could_not_connect(e)
+      if ends and unreachable and answered_before(qaboard_url):
+        # it restarts, or the network is cut
+        gone = ResultsError(str(e))
+        gone.went_away = True
+        if not _wait_for_maintenance(gone):
+          raise
+        tried -= 1
+        continue
+      if delay is None or (unreachable and not worth_trying_to_connect(tried - 1)):
+        raise
+      if unreachable and tried <= len(RETRY_DELAYS):
         # a few seconds at most: said once, if it gives up (notify_qa_database)
         logger.info("Could not reach QA-Board (%s), trying again in %.0fs", e, delay)
         time.sleep(delay)
         continue
-      problem = "QA-Board didn't answer in time"
+      problem = "QA-Board didn't answer in time" if isinstance(e, requests.Timeout) else "Could not reach QA-Board"
     else:
+      answered(qaboard_url)
       if r.status_code < 400:
         _maintenance_over()
       if ends and r.status_code >= 500:
@@ -337,11 +349,24 @@ def _post_results(url: str, payload: str, ends: bool):
     time.sleep(delay)
 
 
+def data_to_send(fields: dict[str, Any]) -> dict[str, Any]:
+  """What notify_qa_database(**fields) sends: with where it comes from, and what describes its commit and project (qaboard/payloads.py)"""
+  from .config import is_ci, config, _metrics, run_context, commit_id, commit_data, uploads_files, repo_default_branch
+  # inputs in a bucket: QA-Board knows their database by its URL, not by where this machine keeps its files
+  from .bucket_inputs import named
+  return results_payload(named(fields), is_ci=is_ci, run_context=run_context(), commit_id=commit_id, commit=commit_data(), config=config, metrics_file=_metrics,
+                         uploads_files=uploads_files, default_branch=repo_default_branch())
+
+
+def as_json(data: dict[str, Any]) -> str:
+  return json.dumps(json_ready(data), cls=makeNumpyEncoder())
+
+
 def notify_qa_database(object_type='output', **kwargs):
   """
   Updating the QA database.
   """
-  from .config import is_ci, config, _metrics, run_context, commit_id, commit_data, uploads_files, repo_default_branch
+  from .config import is_ci
 
   if kwargs.get('offline'):
     return
@@ -351,17 +376,12 @@ def notify_qa_database(object_type='output', **kwargs):
     return
 
   url = f"{api_prefix}/{object_type}/"
-  # inputs in a bucket: QA-Board knows their database by its URL, not by where this machine keeps its files
-  from .bucket_inputs import named
-  kwargs = named(kwargs)
-  # send all the data, with where it comes from and what describes its commit and project (qaboard/payloads.py)
-  data = results_payload(kwargs, is_ci=is_ci, run_context=run_context(), commit_id=commit_id, commit=commit_data(), config=config, metrics_file=_metrics,
-                         uploads_files=uploads_files, default_branch=repo_default_branch())
+  data = data_to_send(kwargs)
   # what `qa -v` shows it sends
   logger.info("POST %s %s", url, data)
 
   try:
-    payload = json.dumps(json_ready(data), cls=makeNumpyEncoder())
+    payload = as_json(data)
     ends = object_type == 'output' and not data.get('is_running') and not data.get('is_pending')
     r = _post_results(url, payload, ends=ends)
     logger.info("QA-Board answered %s: %s", r.status_code, r.text)
@@ -369,7 +389,7 @@ def notify_qa_database(object_type='output', **kwargs):
       # the public id we chose for the run (qaboard/public_ids.py): the server chooses one
       logger.info("QA-Board doesn't take the run's public id %s: sent again without it", data['public_id'])
       data.pop('public_id')
-      r = _post_results(url, json.dumps(json_ready(data), cls=makeNumpyEncoder()), ends=ends)
+      r = _post_results(url, as_json(data), ends=ends)
       logger.info("QA-Board answered %s: %s", r.status_code, r.text)
     print_server_warning(r)
     if print_auth_error(r, "QA-Board refused the results", ingest=True):

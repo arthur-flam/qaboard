@@ -59,7 +59,8 @@ def reset_process_state() -> None:
 
   http_client = _module('qaboard.http_client')
   if http_client is not None:
-    http_client._maintenance.update(since=None, said=False)
+    http_client._maintenance.update(since=None, said=False, interrupted=False)
+    http_client._answered.clear()
 
   auth = _module('qaboard.auth')
   if auth is not None:

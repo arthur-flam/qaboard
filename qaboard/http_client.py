@@ -19,6 +19,8 @@ How qa talks to the QA-Board server: one request, tried again when it may work l
   says it's in maintenance, read-only or can't reach its database (conventions.MAINTENANCE_REASONS) and asks to wait
   at most MAX_RETRY_AFTER, they keep trying for up to $QA_MAINTENANCE_WAIT minutes (10 by default, MAINTENANCE_WAIT),
   together: the time is the process's, from the first such answer to the next request that works. One line says it.
+  The same when they can't connect to a server that answered this process before: it restarts, or the network is cut.
+  One that never answered is tried for a few seconds, or in CI for all the `retries` (worth_trying_to_connect).
 - Errors are `ResultsError`: `status` (None when the server didn't answer), `reason` (the server's reason code, for
   programs: qaboard/conventions.py `Reason`), `body` (its JSON answer), and a message for people.
 """
@@ -85,6 +87,8 @@ class ResultsError(Exception):
     self.retry_after = retry_after
     # we couldn't connect at all
     self.unreachable = False
+    # we couldn't connect to a server that answered this process before: it restarts, or the network is cut
+    self.went_away = False
 
   @property
   def is_transient(self) -> bool:
@@ -167,6 +171,41 @@ def _text(r) -> str:
   return text if isinstance(text, str) else str(text)
 
 
+# The servers that answered this process, whatever they said: when we can't connect to one anymore, it's worth waiting
+# for it like for one that says it restarts. Process-wide: reset by qaboard/_testing.py reset_process_state()
+_answered: set[str] = set()
+# How long between two tries to connect to a server that went away
+RECONNECT_DELAY = 10.0
+
+
+def answered(server: str) -> None:
+  _answered.add(server.rstrip('/'))
+
+
+def answered_before(server: str) -> bool:
+  return server.rstrip('/') in _answered
+
+
+def could_not_connect(e: Exception) -> bool:
+  """
+  Whether nothing answered there: no server, a wrong port, no network. Not a connection that was cut or a slow
+  answer: something is there.
+  """
+  import requests
+  from urllib3.exceptions import ProtocolError
+  return (isinstance(e, requests.ConnectionError) and not isinstance(e, requests.ReadTimeout)
+          and not (e.args and isinstance(e.args[0], ProtocolError)))
+
+
+def worth_trying_to_connect(tried: int) -> bool:
+  """
+  After `tried` tries to connect to a server that never answered this process: a few seconds, so that a local run
+  doesn't hang when the server is down. In CI, all the request's tries: what isn't sent is lost.
+  """
+  from .auth import is_ci
+  return tried < len(RETRY_DELAYS) or is_ci()
+
+
 _sessions = threading.local()
 
 
@@ -237,14 +276,15 @@ def _once(server: str, path: str, *, method: str, params, json, data: Body, head
     from .ui import request_problem, verbose
     # requests' own message is long: with --verbose
     error = ResultsError(f"Could not reach QA-Board at {server}: {request_problem(e)}" + (f" ({e})" if verbose() else ''), transient=False if untrusted else None)
-    # nothing answers there (no server, a wrong port): not worth the longest retries
-    error.unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout)
+    error.unreachable = could_not_connect(e)
+    error.went_away = error.unreachable and not untrusted and answered_before(server)
     raise error from e
   finally:
     close = getattr(body, 'close', None)
     if callable(data) and callable(close):
       close()
   log_response(r)
+  answered(server)
   # the banner admins set, e.g. an announced maintenance: once per command
   from .auth import print_server_banner
   print_server_banner(r)
@@ -263,6 +303,8 @@ def _log_failure(method: str, server: str, path: str, started: float, error: Exc
 
 def maintenance_wait() -> float:
   """How long requests keep trying while the server is in maintenance, in seconds ($QA_MAINTENANCE_WAIT, in minutes)"""
+  if _maintenance["interrupted"]:
+    return 0.0
   value = os.environ.get('QA_MAINTENANCE_WAIT', '').strip()
   try:
     minutes = float(value) if value else MAINTENANCE_WAIT
@@ -273,14 +315,14 @@ def maintenance_wait() -> float:
 
 
 def is_maintenance(error: ResultsError) -> bool:
-  """The server is in maintenance, read-only or can't reach its database, and asks to wait a little"""
-  return (error.reason in MAINTENANCE_REASONS and error.status is not None and error.status >= 500
+  """The server is in maintenance, read-only or can't reach its database, and asks to wait a little; or it went away"""
+  return error.went_away or (error.reason in MAINTENANCE_REASONS and error.status is not None and error.status >= 500
           and (error.retry_after is None or error.retry_after <= MAX_RETRY_AFTER))
 
 
 # Since when the server answers it's in maintenance (time.monotonic()), until a request works: the requests that
 # outlast maintenance share the time. Process-wide: reset by qaboard/_testing.py reset_process_state()
-_maintenance: dict[str, Any] = {"since": None, "said": False}
+_maintenance: dict[str, Any] = {"since": None, "said": False, "interrupted": False}
 _maintenance_lock = threading.Lock()
 # what we tell people the server said
 MAINTENANCE_SAYS = {
@@ -290,7 +332,17 @@ MAINTENANCE_SAYS = {
 }
 
 
-def _wait_for_maintenance(error: ResultsError) -> bool:
+def _pause(seconds: float, give_up: Callable[[], bool] | None = None) -> None:
+  """Sleeps, until `give_up()`: at the interpreter's exit, the threads that upload files are waited for"""
+  if give_up is None:
+    time.sleep(seconds)
+    return
+  while seconds > 0 and not give_up():
+    time.sleep(min(1.0, seconds))
+    seconds -= 1.0
+
+
+def _wait_for_maintenance(error: ResultsError, give_up: Callable[[], bool] | None = None) -> bool:
   """Waits before trying again while the server is in maintenance: False once it lasted too long"""
   budget = maintenance_wait()
   now = time.monotonic()
@@ -306,12 +358,18 @@ def _wait_for_maintenance(error: ResultsError) -> bool:
   if say:
     from .ui import warning
     message = error.body.get('message') if isinstance(error.body.get('message'), str) else None
-    warning(f"{MAINTENANCE_SAYS.get(error.reason or '', 'QA-Board is in maintenance')}{f' ({message})' if message else ''}: "
+    says = Reason.UNAVAILABLE if error.went_away else error.reason or ''
+    warning(f"{MAINTENANCE_SAYS.get(says, 'QA-Board is in maintenance')}{f' ({message})' if message else ''}: "
             f"trying again for up to {budget / 60:g} min...")
-  wait = min(left, max(1.0, error.retry_after if error.retry_after is not None else 30.0))
+  wait = min(left, max(1.0, error.retry_after if error.retry_after is not None else RECONNECT_DELAY if error.went_away else 30.0))
   logger.info("in maintenance (%s), trying again in %.0fs", error.reason, wait)
-  time.sleep(wait)
+  _pause(wait, give_up)
   return True
+
+
+def stop_waiting() -> None:
+  """The process was asked to stop (Ctrl+C...): from now on, nothing waits for a server that is away"""
+  _maintenance["interrupted"] = True
 
 
 def _maintenance_over() -> None:
@@ -325,7 +383,7 @@ def _gave_up(error: ResultsError) -> ResultsError:
   minutes = maintenance_wait() / 60
   failed = ResultsError(f"{error} (still after trying for {minutes:g} min: QA_MAINTENANCE_WAIT sets how long)" if minutes else str(error),
                         status=error.status, reason=error.reason, body=error.body, transient=False, retry_after=error.retry_after)
-  failed.unreachable = error.unreachable
+  failed.unreachable, failed.went_away = error.unreachable, error.went_away
   return failed
 
 
@@ -346,18 +404,18 @@ def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: 
       return answer
     except ResultsError as e:
       if outlast_maintenance and is_maintenance(e) and not (give_up is not None and give_up()):
-        if _wait_for_maintenance(e):
+        if _wait_for_maintenance(e, give_up):
           continue
         raise _gave_up(e) from e
       if delay is None or not e.is_transient or (give_up is not None and give_up()):
         raise
-      if e.unreachable and tried >= len(RETRY_DELAYS):
+      if e.unreachable and not worth_trying_to_connect(tried):
         raise
       if e.retry_after is not None and e.retry_after > MAX_RETRY_AFTER:
         raise
       wait = max(delay, e.retry_after or 0.0)
       logger.info("trying again in %.0fs (%d/%d): %s", wait, tried + 1, len(retries), e)
-      time.sleep(wait)
+      _pause(wait, give_up)
       tried += 1
 
 
