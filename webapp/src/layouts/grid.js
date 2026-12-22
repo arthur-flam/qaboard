@@ -27,6 +27,8 @@ export const grid_step = ({ key, index, counts, columns }) => {
 export const row_columns = { name: 190, reason: 165, gap: 16, thumbnail: 64 };
 // Narrower than this, a row's name and reason are on two lines, without metrics
 export const two_lines_below = 480;
+// Narrower than this, e.g. next to the run pane, the name's end matters more than how many other metrics changed
+export const narrow_below = 760;
 
 // How many of the metrics' columns (`widths`, the most important first) fit next to the run's name and why it matters
 export const fitting_metrics = ({ width, widths, thumbnail }) => {

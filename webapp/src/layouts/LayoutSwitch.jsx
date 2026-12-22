@@ -16,9 +16,13 @@ const options = layouts => layouts.map(layout => ({ value: layout, label: about[
 // Their elements, but not the run pane's card
 const element_of = id => [...document.querySelectorAll(`[data-output-id="${CSS.escape(id)}"]`)].find(element => !element.closest('#run-pane'));
 
-// The run people look at: the one open, else the first below the page's headers (`top`, in px). null at the start of
+// The run people look at: the one kept in place by the last change, the one open, else the first below the page's headers (`top`, in px). null at the start of
 // the list: the page stays where it is
+let kept = null;
 const place = top => {
+  // they went from one layout to another without scrolling: still the same run, wherever its line starts
+  const same = kept && Math.abs(kept.scroll - window.scrollY) < 2 && element_of(kept.id);
+  if (same) return { id: kept.id, top: same.getBoundingClientRect().top };
   const current = run_element(useCurrentRunStore.getState().run);
   if (current) return { id: current.dataset.outputId, top: current.getBoundingClientRect().top };
   const elements = [...document.querySelectorAll('[data-output-id]')].filter(element => !element.closest('#run-pane'));
@@ -35,6 +39,7 @@ const give_back = (at, top) => {
   const wanted = Math.min(Math.max(at.top, top + covered), window.innerHeight / 2);
   const moved = element.getBoundingClientRect().top - wanted;
   if (Math.abs(moved) > 1) window.scrollBy({ top: moved, behavior: 'instant' });
+  kept = { id: at.id, scroll: window.scrollY };
 };
 
 // layouts: those offered. top: where the page's content starts, below its fixed headers (in px)

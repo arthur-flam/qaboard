@@ -5,11 +5,11 @@ import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, 
 import { useOpenRuns } from "../components/metricsTable/openRuns";
 import { distinctSummary } from "../configurations/tokens";
 import { useSharedConfiguration } from "../configurations/ConfigurationsTags";
-import { moveCursor, openRun, shown_now, useCurrentRunStore } from "../currentRun";
+import { moveCursor, openRun, run_element, shown_now, useCurrentRunStore } from "../currentRun";
 import { is_named } from "../publicIds";
 import { is_image } from "../viewers/images/utils";
 import { config_visualizations } from "../viewers/controls";
-import { fitting_metrics, grid_step, two_lines_below } from "./grid";
+import { fitting_metrics, grid_step, narrow_below, two_lines_below } from "./grid";
 import { list_metrics, metric_width } from "./metrics";
 import { Tile } from "./Tile";
 import { Row, RowsHeader } from "./Row";
@@ -18,17 +18,34 @@ import styles from "./layouts.module.css";
 // what all the runs of the list share
 const ListContext = createContext(null);
 
+// The list's width. Narrower, rows take two lines, once the browser has told the new width: the run people are at stays
+// where it was
+const place_of_run = list => {
+  const { run } = useCurrentRunStore.getState();
+  const element = run !== null ? run_element(run) : document.activeElement?.closest('[data-run]');
+  return element && list.contains(element) ? { element, top: element.getBoundingClientRect().top } : null;
+};
 const useWidth = () => {
   const ref = useRef(null);
+  const placeRef = useRef(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const element = ref.current;
     setWidth(element.clientWidth);
     if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(entries => setWidth(Math.round(entries[0].contentRect.width)));
+    const observer = new ResizeObserver(entries => {
+      placeRef.current = place_of_run(element);
+      setWidth(Math.round(entries[0].contentRect.width));
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  useLayoutEffect(() => {
+    const place = placeRef.current;
+    placeRef.current = null;
+    const moved = place?.element.isConnected ? place.element.getBoundingClientRect().top - place.top : 0;
+    if (Math.abs(moved) > 1) window.scrollBy({ top: moved, behavior: 'instant' });
+  }, [width]);
   // jsdom has no layout
   return [ref, width || 1000];
 };
@@ -124,6 +141,7 @@ export const RunsLayout = ({ layout, runs, all_runs, onReveal, top, ref_batch, a
       className={layout === 'tiles' ? styles.tilesLayout : styles.rowsLayout}
       data-runs-layout={layout}
       data-two-lines={two_lines || undefined}
+      data-narrow={(layout === 'rows' && !two_lines && width < narrow_below) || undefined}
       data-thumbnails={has_images || undefined}
       style={{ '--metrics': widths.slice(0, nb_metrics).map(size => `${size}px`).join(' ') || undefined }}
       {...list_props}

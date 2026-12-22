@@ -165,9 +165,11 @@
 /* Rows */
 .rowsLayout {
   --list-top: var(--qa-sticky-top, 0px);
-  --columns: minmax(0, 1fr) minmax(0, 1.1fr) var(--metrics,) 18px;
+  --columns: minmax(0, var(--name-room, 1.15fr)) minmax(0, 1fr) var(--metrics,) 18px;
 }
-.rowsLayout[data-thumbnails] { --columns: 48px minmax(0, 1fr) minmax(0, 1.1fr) var(--metrics,) 18px; }
+.rowsLayout[data-thumbnails] { --columns: 48px minmax(0, var(--name-room, 1.15fr)) minmax(0, 1fr) var(--metrics,) 18px; }
+.rowsLayout[data-narrow] { --name-room: 1.4fr; }
+.rowsLayout[data-narrow] [data-more] { display: none; }
 .rowsHeader {
   position: sticky;
   top: var(--list-top);
