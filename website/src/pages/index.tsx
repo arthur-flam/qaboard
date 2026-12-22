@@ -425,9 +425,9 @@ function StartSmall() {
           <Link to="/docs/agents">Set up QA-Board with a coding agent →</Link>
         </div>
         <p className={styles.rampNeeds}>
-          What it needs: Docker or Kubernetes for the server. Runs save their files in a folder the server reads: a
-          local folder on one computer, a shared one (NFS, SMB...) for a team. Where it isn&apos;t mounted, like on CI
-          runners hosted by GitHub, runs send their files to the server over HTTP instead (experimental).
+          What it needs: Docker or Kubernetes for the server, and a disk for the results. Runs send it their files
+          over HTTP (experimental), from any machine that reaches it. For big outputs, they can also save them in a
+          folder shared with the server (NFS, SMB...), with no copy.
         </p>
       </div>
     </section>

@@ -21,8 +21,7 @@ your project's results to it, follow the [tutorial](/docs/get-started/tutorial).
 You need [Docker](https://docs.docker.com/get-docker/) with Docker Compose (`docker compose`), and about 7 GB of free
 disk space.
 
-1. **Create the results folder.** QA-Board reads the results you save in `/tmp/qaboard`, at the same path as on your
-   computer. Create the folder first, or Docker creates it, owned by `root`.
+1. **Create the results folder.** QA-Board keeps your results in your computer's `/tmp/qaboard`. Create the folder first, or Docker creates it, owned by `root`.
 
    ```bash
    mkdir -p /tmp/qaboard
@@ -74,7 +73,7 @@ With Helm 4, avoid 4.2.1: it waits out the whole `--timeout` after the chart's d
    ```
 
 2. **Create a cluster.** `kind.yaml` shares your computer's `/tmp/qaboard` with the cluster, at the same path: that's
-   where results go. Create the folder first, or Docker creates it, owned by `root`.
+   where QA-Board keeps your results. Create the folder first, or Docker creates it, owned by `root`.
 
    ```bash
    mkdir -p /tmp/qaboard
