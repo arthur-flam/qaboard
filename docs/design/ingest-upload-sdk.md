@@ -120,7 +120,7 @@ what became of each part). In order, for a cloud-hosted server that takes upload
 6. **A run started again while its previous attempt still sends** [S-M]: the old attempt's files land in the new
    attempt's folder. Send the attempt (`finished_at`/a counter from the start's answer) with each `PUT`, refused when
    it's not the current one.
-7. **The web app shows runs that miss files** [S]: `data.files_missing` is stored, nothing shows it.
+7. ~~The web app shows runs that miss files~~ (done): `data.files_missing`, on their cards and above the batch's views.
 8. **Huge outputs** [L]: parts (resumable uploads of files over `QABOARD_UPLOAD_MAX_FILE_MB`), "which hashes do you
    have" before sending, and the content store (`http-upload.md`), which also deduplicates bit-accurate reruns and
    artifacts across commits and subprojects (or hardlinks by hash first [M]). The uploader's request layer
