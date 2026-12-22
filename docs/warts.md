@@ -370,8 +370,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- `qa sync`: a run left alone because a newer attempt reached the server keeps its *.qaboard/unsent.json*: each
-  `qa sync` says it again. [S, behaviour]
 - `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
   server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
   the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing

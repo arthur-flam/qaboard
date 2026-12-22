@@ -846,6 +846,20 @@ class TestSendLater(ActiveRunTestCase):
         self.assertNotIn('sent: ', sent.stdout)
         self.assertEqual(server.files, {})
         self.assertTrue(record.is_file())
+        # said once, and remembered: the run stays, listed by --dryrun
+        again = self.qa('sync', '--server', server.url, str(folder))
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(again.stdout, '')
+        self.assertIn('1 run left alone, like the last time', again.stderr)
+        listed = self.qa('--dryrun', 'sync', str(folder))
+        self.assertIn('A newer attempt of this run started', listed.stdout)
+        # it still asks: once the server has no newer attempt (it was deleted), the run is sent
+        server = self.server()
+        sent = self.qa('sync', '--server', server.url, str(folder))
+        self.assertEqual(sent.returncode, 0, sent.stderr)
+        self.assertIn('sent: ', sent.stdout)
+        self.assertEqual(server.outputs()[-1]['metrics']['mAP'], 0.41)
+        self.assertFalse(record.exists())
 
   def test_what_tells_if_an_attempt_is_newer(self):
     from qaboard.unsent import _sent_later
