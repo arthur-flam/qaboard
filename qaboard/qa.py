@@ -63,6 +63,7 @@ from .config import commit_id, outputs_commit, artifacts_commit, root_qatools, a
 from .config import user, is_ci, on_windows, available_metrics, uploads_files, repo_root, COMMANDS_WITHOUT_PROJECT, sends_unsent_runs
 from .metrics import split_metrics, resolve_definitions, write_definitions_file, with_default_direction
 from . import analytics
+from . import pipelines
 from . import __version__
 from . import ui
 
@@ -196,7 +197,7 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
 
   ctx.obj['input_type'] = input_type
   # `qa doctor` says when the input type is unknown
-  known_type = input_type == 'default' or input_type in ((config.get('inputs') or {}).get('types') or {})
+  known_type = input_type in ('default', pipelines.PIPELINE_TYPE) or input_type in ((config.get('inputs') or {}).get('types') or {})
   ctx.obj['inputs_settings'] = get_settings(input_type if known_type or ctx.invoked_subcommand != 'doctor' else 'default', config)
   if database:
     # --database s3://bucket/folder: the folder that stands for it on this machine (qaboard/bucket_inputs.py)
@@ -429,7 +430,10 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           cwd = os.getcwd() 
 
           try:
-            runtime_metrics: dict | None = entrypoint_module(config).run(run_context)
+            if pipelines.is_builtin(run_context.type, config):
+              runtime_metrics: dict | None = pipelines.run_pipeline(run_context)
+            else:
+              runtime_metrics = entrypoint_module(config).run(run_context)
           except Exception as e:
             exc_type, exc_value, exc_traceback = sys.exc_info()
             # the traceback of the project's code: it says where to fix it
@@ -461,7 +465,9 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           if os.getcwd() != cwd:
             os.chdir(cwd)
 
-          metrics = postprocess_(runtime_metrics, run_context, skip=no_postprocess or runtime_metrics.get('is_failed', False), save_manifests_in_database=save_manifests_in_database, print_summary=True)
+          # the project's postprocess() is written for its own runs: pipelines save their metrics themselves (metrics.json)
+          skip_postprocess = no_postprocess or runtime_metrics.get('is_failed', False) or pipelines.is_builtin(run_context.type, config)
+          metrics = postprocess_(runtime_metrics, run_context, skip=skip_postprocess, save_manifests_in_database=save_manifests_in_database, print_summary=True)
           exit_if_results_refused()
           if metrics['is_failed']:
             sys.exit(1)

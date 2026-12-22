@@ -26,6 +26,8 @@ import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from '../components/tags'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
+import { PipelineSteps } from '../components/PipelineSteps'
+import { is_pipeline } from '../utils/runName'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
 import { usePrefsStore, useCardsFullWidth } from '../stores/prefs'
 import { humanFileSize } from "./bit_accuracy/utils";
@@ -709,6 +711,7 @@ const OutputCard = memo(function OutputCard(props) {
         style={condensed_header_style}
         prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}
+      {is_pipeline(output_new) && <PipelineSteps output={output_new} viewable={viewable}/>}
       {error.new && <span key="error-new">
         <Tooltip content={<span>{errorMessage(error.new)}</span>}>
           <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>

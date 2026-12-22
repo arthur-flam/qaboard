@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import bucket_inputs
 from .git import git_show
+from . import pipelines
 
 
 # Text of an input's metadata that filters read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them:
@@ -275,6 +276,9 @@ def sends_files(config: dict | None, qa_storage: str | None = None) -> bool:
 def get_settings(inputs_type, config):
   config_inputs = config.get('inputs', {})  
   config_inputs_types = config_inputs.get('types', {})
+  if inputs_type == pipelines.PIPELINE_TYPE and inputs_type not in config_inputs_types:
+    # pipelines work without any setup: their input is a name, PIPELINE (qaboard/pipelines.py)
+    return pipelines.default_settings(config_inputs)
   if inputs_type != 'default' and inputs_type not in config_inputs_types:
     error = f'Unknown input type {inputs_type}: it is not defined in your qaboard.yaml'
     from .ui import error as show_error

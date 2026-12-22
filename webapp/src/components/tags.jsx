@@ -33,7 +33,7 @@ import { AttemptTag } from "./AttemptTag"
 import { LocalChangesTag } from "./LocalChanges/LocalChangesTag"
 import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
-import { runName } from "../utils/runName"
+import { runName, without_steps } from "../utils/runName"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
 
 
@@ -296,7 +296,8 @@ const OutputTags = ({ output, mismatch, output_ref, style }) => {
   return <span style={style}>
     {deleted && <Tag icon="trash">deleted</Tag>}
     <PlatformTag platform={platform} />
-    <ConfigurationsTags configurations={configurations} tuning={output.extra_parameters} mismatch={mismatch} />
+    {/* a pipeline's steps are shown as steps (PipelineSteps) */}
+    <ConfigurationsTags configurations={without_steps(output, configurations)} tuning={output.extra_parameters} mismatch={mismatch} />
     <AttemptTag data={output.data} style={{ marginLeft: "5px" }}/>
     <LocalChangesTag output={output} output_ref={output_ref}/>
     <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false}/>

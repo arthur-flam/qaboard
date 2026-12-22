@@ -93,6 +93,16 @@ Local runs record how their code differs from their commit (`local_changes.py`):
 the patches in the run's `.qaboard/` (out of manifests). `qa batch` computes them once for its runs, which check a
 fingerprint. `qa restore` (`restore.py`) gets the code back. Design: `docs/rfcs/local-changes.md`.
 
+## Pipelines
+A batch with `type: pipeline` and `steps:` runs batches (`qa batch`) and commands one after the other, in one run
+(`pipelines.py`, called by `qa run`; docs: `website/docs/pipelines.mdx`). Steps are carried by the run's
+configurations (`steps:` is added to them in `iterators.py`; the first syntax lists them there directly). The run writes
+`pipeline.json` (the steps' status, shown by `webapp/src/components/PipelineSteps.jsx` on the pipeline's card),
+`steps/<name>/runs.json` and `batches.json`. Commands are interpolated like the first implementation did
+(`interpolate`, `str.format` on the whole text): keep that compatible. `pipelines.engine: entrypoint` leaves these
+runs to the project's `run()`. What's next (`--from`, a graph of steps): `docs/dag-pipelines-proposal.md`;
+limits: `docs/warts.md` (Pipelines).
+
 ## Runners
 - `qa batch` starts runs with a runner (`runners/`): local, lsf, celery, dask (workers on LSF, Slurm, PBS, SGE,
   HTCondor, OAR, Moab, Kubernetes or local: `runners.dask.cluster.type`), kubernetes (Indexed Jobs), windows (Jenkins).

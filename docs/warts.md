@@ -947,6 +947,34 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
 - **Cost estimates are one price times bytes**: storage classes, lifecycle and egress are ignored; list prices in the
   bucket form's hint (S3, R2) are typed in the code and will age.
 
+## Pipelines (`qaboard/pipelines.py`, November 2026)
+Upstreamed from a project's own implementation, kept compatible with it. Known limits:
+- **Not tested here**: `commit:` on a batch step (lists another commit's results by setting `CI_COMMIT_SHA` for
+  `qa batch --list --action-on-existing=assert-exists`: it needs a server) and `runner: windows` on a run step (needs
+  the Jenkins Windows runner). Both are ported as they were.
+- **HW_ALG keeps its own engine** until it opts in (`pipelines.default_engine`, a FIXME): its old branches keep running
+  in CI and from the web app with their qaboard.yaml. Remove once it migrated.
+- **The pipeline's run waits for its batches**: on LSF and the like it holds a job slot while it only waits, and the
+  machine it runs on must be able to start runs (`runner: local` on the pipeline runs it where it was started).
+- **Where runs went** comes from `qa batch --save-runs`, written once the batch is done: never from a `--list` made
+  before (it says where a run *would* go, and runs reused or pending elsewhere stay where they were). `commit:` steps
+  still use `--list`: they start nothing. A batch that crashes before saving its runs fails its step.
+- **Kept for compatibility**: a step's `batches_file` is also given to the next steps; *batches.json* is keyed by
+  batch name, so a batch run twice keeps only its last runs there (the steps' `runs.json` don't have this problem);
+  `PIPELINE_OUTPUT_DIR` and `PIPELINE_TUNING_FILE` are set in the process' environment (postprocess code read them);
+  a list of commands is joined with `&&`.
+- **No escape for a known field**: `{{output_dir}}` ends up replaced too, since commands are formatted until they
+  stop changing (values can use fields), like the first implementation did.
+- **Interpolation exposes the environment**: `{ANY_ENV_VAR}` works, like `$ANY_ENV_VAR`. Commands are written by the
+  people who can already run code in the project, so it's not a new trust boundary.
+- **Steps are not runs**: the web app reads them from `pipeline.json`. No comparison of a step with the reference's
+  pipeline, no "rerun from this step" (see `docs/dag-pipelines-proposal.md`). Editing a step changes the pipeline's
+  folder (its configurations), so `use_cache` misses on batch steps whose `configs`/`database` use `{output_dir}`.
+- **Tuning Analysis** leaves pipelines out when their batch also has other runs; `qa optimize` on a pipeline would
+  mix the runs of its batch steps into its objective (they share the `label|iterN` label): give them their own label.
+- **Matrices**: siblings that run the same batch step at the same time use each other's pending runs
+  (`--action-on-pending=sync`); without a server (`--offline`) they can't see them and run them each.
+
 ## Runners (Kubernetes, Dask on any scheduler, `qa doctor`, November 2026)
 - **Agents** (`qa agent run`, steps 1 of `docs/design/batch-agents.md`): the web app's Run Tests form starts their
   batches with batch names people type (the server has neither the commit's batch files nor its inputs: no list of
