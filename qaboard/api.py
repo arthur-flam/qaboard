@@ -15,9 +15,6 @@ from typing import Any
 
 import click
 
-# Only for the warning below: functions read project, commit_id and is_ci from qaboard.config when they're called,
-# so that tests that reload or patch qaboard.config, or change directory, see the new values.
-from .config import is_ci, is_doctor_command, is_command_without_project
 from .run import RunContext
 
 from .site_config import site_config, as_requests_verify
@@ -38,21 +35,6 @@ qaboard_port = site_config('QABOARD_PORT')
 qaboard_host = site_config('QABOARD_HOST')
 # What gives the URL, e.g. "$QABOARD_URL", None for the default
 qaboard_url, qaboard_url_source = default_server()
-# Only when nothing says where the server is: QABOARD_URL=http://localhost:5151 is fine.
-# `qa auth status` and `qa doctor` say it too.
-# (`qa upload` doesn't guess: it says to set QABOARD_URL)
-# Outside a CI, results then stay local, and `qa` says it in one line (qa.py, config.default_share)
-if not qaboard_url_source and is_ci and sys.argv[1:2] not in (['auth'], ['runs']) and not is_doctor_command and not is_command_without_project:
-  from .ui import warning
-  from .credentials import may_send_to, say_not_configured
-  if not may_send_to(qaboard_url):
-    # a built-in default that isn't on this machine: qa sends it nothing (credentials.check_destination)
-    say_not_configured()
-  else:
-    warning(f"No QA-Board server is set: qa uses {qaboard_url}.",
-            hint=["Set QABOARD_URL (e.g. https://qaboard.example.com), or QABOARD_HOST (e.g. qaboard-srv:443) with QABOARD_PROTOCOL.",
-                  "If your organization has a site package (qaboard-site-...), install it: it says where the server is."])
-
 api_prefix = site_config('QABOARD_API_PREFIX', f"{qaboard_url}/api/v1")
 # Whether requests to the API check TLS certificates: true (default), false, or the path to a CA bundle.
 # Useful when the server uses certificates from an internal CA that clients don't trust.

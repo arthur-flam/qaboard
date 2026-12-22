@@ -311,7 +311,7 @@ class _Setup:
       self.uploads_files = c.uploads_files_with(site)
       if not self.uploads_files:
         try:
-          outputs_root, _, _ = c.storage_roots(dict(site), Path(self.project), self.subproject, raise_errors=True)
+          outputs_root, _, _ = c.storage_roots(dict(site), Path(self.project), self.subproject)
           outputs_project_root = outputs_root / self.project
           if upload_without_storage and not outputs_root.is_dir():
             self._storage_missing(outputs_root)
@@ -330,7 +330,7 @@ class _Setup:
     self.artifacts_commit: Path | None = artifacts_commit
     # where the commit's runs are saved in the storage, if there is one
     self.outputs_commit: Path | None = c.outputs_commit if self.has_qaboard_yaml and outputs_project_root else None
-    # qaboard.config read the HEAD when it was imported: a notebook, or any process that lives long, has moved since
+    # qaboard.config read the HEAD once, when it was first needed: a notebook, or any process that lives long, has moved since
     head = self._head() if not commit else None
     if head and head[1] != self.commit:
       self._use_commit(head[1], outputs_project_root)

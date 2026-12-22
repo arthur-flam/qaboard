@@ -1,6 +1,6 @@
 import unittest
 import click
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 
@@ -18,7 +18,8 @@ class TestNotifyQaDatabase(unittest.TestCase):
   def setUp(self):
     # qa prints the server's refusals once per process (qaboard.auth.first_time, which sets QA_AUTH_WARNING_SHOWN):
     # what these tests make it print must not silence later tests
-    for patch in (mock.patch.dict('os.environ'), mock.patch('qaboard.auth._warnings_shown', set())):
+    # git tells the default branch, and waiting for it calls time.sleep, that they count
+    for patch in (mock.patch.dict('os.environ'), mock.patch('qaboard.auth._warnings_shown', set()), mock.patch('qaboard.config.repo_default_branch', return_value='main')):
       patch.start()
       self.addCleanup(patch.stop)
 
@@ -213,7 +214,7 @@ class TestNotifyRuns(unittest.TestCase):
 
 
 class TestServerUrl(unittest.TestCase):
-  def stderr_of_import(self, **env):
+  def stderr_of_qa(self, **env):
     import os
     import sys
     import subprocess
@@ -225,11 +226,12 @@ class TestServerUrl(unittest.TestCase):
     without_site_packages = (
       "import importlib.metadata as m; entry_points = m.entry_points\n"
       "m.entry_points = lambda **kwargs: [] if kwargs.get('group', '').startswith('qaboard.') else entry_points(**kwargs)\n"
-      "import qaboard.api\n"
+      "from qaboard.qa import main\nmain()\n"
     )
     with tempfile.TemporaryDirectory() as tmp:
+      (Path(tmp) / 'qaboard.yaml').write_text("project: {name: group/repo}\n")
       process = subprocess.run(
-        [sys.executable, '-c', without_site_packages],
+        [sys.executable, '-c', without_site_packages, 'get', 'commit_id'],
         cwd=tmp, capture_output=True, text=True, check=True,
         # secrets files can also say where the server is
         env={**clean_env, 'QA_NO_CHECK_FOR_UPDATES': '1', 'QA_USER_SECRETS': f'{tmp}/secrets.yaml', **env},
@@ -238,11 +240,11 @@ class TestServerUrl(unittest.TestCase):
 
   def test_warns_without_a_server(self):
     # in CI, or with --share: else results stay local, and `qa` says it in one line
-    self.assertIn('warning: No QA-Board server is set: qa uses http://localhost:5151.', click.unstyle(self.stderr_of_import(CI='true')))
-    self.assertNotIn('No QA-Board server is set', self.stderr_of_import())
+    self.assertIn('warning: No QA-Board server is set: qa uses http://localhost:5151.', click.unstyle(self.stderr_of_qa(CI='true')))
+    self.assertNotIn('No QA-Board server is set', self.stderr_of_qa())
 
   def test_no_warning_for_a_server_on_localhost(self):
-    self.assertNotIn('not sure where', self.stderr_of_import(QABOARD_URL='http://localhost:5151'))
+    self.assertNotIn('No QA-Board server is set', self.stderr_of_qa(CI='true', QABOARD_URL='http://localhost:5151'))
 
 
 class TestGetBatchStorageScript(unittest.TestCase):
