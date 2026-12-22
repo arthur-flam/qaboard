@@ -113,7 +113,7 @@ those files binary.
 
 ### Files without a hash {/* #files-without-a-hash */}
 Files are compared by the hashes in the runs' [manifests](#input-and-output-manifests). A run that was killed didn't save
-them: QA-Board only knows its files' sizes. Files of the same size may still differ, so they never count as identical:
+them, and with older versions of QA-Board, opening a run just as it ended could erase them: QA-Board only knows its files' sizes. Files of the same size may still differ, so they never count as identical:
 - The **Output files** view lists them as **no hash**, and doesn't tag the run **Bit-accurate**. `unknown:` in the filter
   keeps only them. Click one to compare it.
 - `qa check-bit-accuracy` reads the files when they're still in both runs' folders. Otherwise it lists them and fails.

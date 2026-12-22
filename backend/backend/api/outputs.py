@@ -864,8 +864,9 @@ def get_output_manifest(output_id):
 @app.route("/api/v1/output/<ref:output_id>/manifest/", methods=['POST'])
 def refresh_output_manifest(output_id):
   """
-  Lists the run's folder again and saves it as its manifest: after run.log_artifact(). It hashes nothing: only the files
-  that didn't change since the last manifest keep their hash
+  Lists the run's folder again and updates its manifest: after run.log_artifact(). It hashes nothing: only the files
+  that didn't change since the last manifest keep their hash. Only `qa run` creates manifests, with hashes: for a run
+  that didn't end, or whose manifest we don't see, we list the folder and save nothing
   """
   output, error = manifest_output(output_id)
   if error:
@@ -879,8 +880,11 @@ def refresh_output_manifest(output_id):
   # run.log_artifact() in batches the server started: their own runs only
   if refused := output_batch_token_limits(output, what="list the files of this run again"):
     return refused
-  # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
-  if (output.data or {}).get('uploads_files') and not output.is_running:
+  # Uploaded runs sent their manifest, with hashes: it stays as they sent it.
+  # Pending runs save theirs when they end, maybe while we list their files. We may not see it yet, or not know yet
+  # that they ended (NFS caches, older web apps ask for this as soon as a manifest is missing): saving ours would
+  # replace it with one without hashes, and nothing in the run's log would say so
+  if (output.data or {}).get('uploads_files') or output.is_pending or output.is_running or saved_manifest(output) is None:
     return get_output_manifest(output_id)
   try:
     return jsonify(output.update_manifest(compute_hashes=False))

@@ -769,8 +769,9 @@ paths:
       operationId: refreshRunFiles
       summary: List a run's files again
       description: >-
-        Lists the run's folder again and saves the list, for example after adding a file to it. Files that didn't change
-        since the list was saved keep their hash, the others have none: they can't be compared for bit-accuracy.
+        Lists the run's folder again and updates the list the run saved, for example after adding a file to it. Files
+        that didn't change since the list was saved keep their hash, the others have none: they can't be compared for
+        bit-accuracy. For runs that didn't end, or that saved no list: their files now, not saved.
         Signed-in users only; the tokens of batches QA-Board started, for their batch's runs only. Runs that sent
         their files keep the list they sent, with hashes: this returns it. Runs that keep files in their project's
         bucket: their files now, in the folder and the bucket, not saved.
