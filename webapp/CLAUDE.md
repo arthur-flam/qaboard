@@ -22,6 +22,12 @@ what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js
 - Headings: one `h1` per page (its name), then levels by structure without skips; the size is a class (`.qa-h4` looks
   like an h4). `<Heading look={4}>` takes the level where it is (`components/headings.jsx`), and so do the titles of
   `Callout` (from `headings.jsx`) and `NonIdealState` (from `states.jsx`): lint refuses Blueprint's.
+- Tabs: when the content isn't a `<Tab panel>`, render it in `<TabPanels>` (`components/TabPanels.jsx`). Only `Tab`s go in
+  `<Tabs>`, each with a `disabled` (`disabled={false}`): without it, ← → skip it (React 19 ignores Blueprint's default).
+- Styles: CSS modules for new code. The props of a styled component that aren't HTML attributes start with `$`
+  (`$isExpanded`): styled-components forwards the others to the DOM.
+- Plots: give each figure a `uirevision` (what it shows), else a redraw (theme, width...) resets people's zoom and 3D view.
+  Name the axes in the layout: Plotly forgets the zoom of the others.
 - Icons: write their names as literals in the code (`icon="add"`, in any expression or map). A name built at runtime
   (`` `${x}-sign` ``) or read from data shows a moment later (`blueprintIcons.js`). There are no icon fonts.
 

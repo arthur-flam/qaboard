@@ -86,8 +86,9 @@ Merge master into the branch; never rebase a pushed branch, never force-push.
 ```bash
 git fetch origin master && git merge origin/master
 ```
-The usual conflicts are in lists that every PR appends to: the warts and to-do lists (`docs/`, `webapp/TODO.md`) and
-the release-notes file in `website/release-notes/`. Keep both sides' entries; drop an entry only when one side fixed
-or removed it (a wart master fixed, a to-do your branch did). In release notes, if both sides wrote a bullet on the
+The usual conflicts are in lists that many PRs edit: `docs/todo/*.md` and the release-notes file in
+`website/release-notes/`. Keep both sides' entries; drop an entry only when one side fixed or removed it. Master deleted
+`docs/warts.md`, `docs/TODO.md`, `docs/known-issues.md` and `webapp/TODO.md` in December 2026: make your branch's edits to
+them in `docs/todo/`, and delete them. In release notes, if both sides wrote a bullet on the
 same feature, merge them into one, then run `uv run website/release-notes/release_notes.py check --strict`.
 Commit the merge (`Merge origin/master into <branch>`, with the attribution lines) and push.

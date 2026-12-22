@@ -129,7 +129,7 @@ Project ids contain slashes, so they're passed as `?project=`.
 |---|---|---|
 | GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&recorded=&modified=&tz=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|recorded\|modified\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
 | GET | `/inputs?...&fields=id` | the same filters, `{ids, total, too_many, max}`: the ids of every match in the list's order, for "Select all matching" (no page, no facets). At most 50,000 (`max`, a version's limit): more, and `ids` is empty, `total` null, `too_many` true |
-| POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/warts.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
+| POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/todo/inputs.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
 | POST | `/inputs/check-files?<GET /inputs' filters>` `{after}` | checks the files of the inputs that match (`missing` ignored), a chunk of 500 by id per request (at most 10 s): `{checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}`. Signed in, `project.read`; audited (`input.check_files`) when it marks or clears. See "Missing files" |
 | GET | `/inputs/<id>?project=` | `Input` + `runs`: the 50 latest outputs of the project using it (`id, batch, commit, branch, user, origin, created_date, deleted, is_failed, output_dir_url`), `runs_count`, `batches` (those that ran on it: `batch, project, runs, last_run_at, commit, branch`) and `collections` (those that have it: `id, name, project, latest_version, versions, in_latest`) |
 | GET | `/inputs/<id>/thumbnail?project=&size=256` | a JPEG, cached; 404 when no decoder reads the input (the web app shows a placeholder). Visible inputs only, see below |
@@ -180,7 +180,8 @@ without their database.
 - The web app shows numbers with more than 3 values as a histogram over a range slider, with min/max inputs (a bar
   sets the range to its bin); numbers with 3 values or fewer, text and true/false as values to tick (0/1 flags or two
   exposures are faster ticked than dragged); a filter in the URL decides (a link may tick numbers). The whole extent
-  is no filter. Keys with more values than listed have a search box.
+  is no filter. Keys with more values than listed have a search box, and only that when each input has its own value
+  (capture ids: `distinct` = `count`).
 - Cost, measured on 20k inputs with 15 metadata keys in a project, 200k inputs and 2.3M runs in others (PostgreSQL 16):
   - `test_inputs` stores `meta` (data.metadata as jsonb) and `full_path`, generated columns: `data` is `json`, and
     `data::jsonb` parsed every input again in every pass (~300 ms per pass), the full path rebuilt per row ~150 ms.
@@ -278,7 +279,7 @@ Files the server doesn't read (a relative database, a storage it doesn't mount) 
 `backend/backend/input_previews.py`, `qaboard/input_previews.py`. The answer to a run's start asks for it
 (`input_preview: {input_id}`), `qa` and the SDK PUT a small image to `/inputs/<id>/preview?project=` from a thread,
 the server encodes it again and keeps it per (project, input) in the thumbnails' folder. Per project: inputs can be
-shared by projects whose people don't read the same files. Limits: `docs/warts.md`.
+shared by projects whose people don't read the same files. Limits: `docs/todo/inputs.md`.
 
 
 `backend/backend/thumbnails.py`: decoders are tried in order: site decoders from the entry point group
