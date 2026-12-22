@@ -9,8 +9,8 @@ The project `qa` runs in: its configuration (qaboard.yaml), its commit, where it
 - What only depends on the environment is a constant: `user`, `is_ci`, `on_windows`, `platform`.
 """
 import os
-import sys
 import json
+import logging
 import datetime
 from getpass import getuser
 from pathlib import Path
@@ -27,6 +27,7 @@ from .conventions import slugify, get_commit_dirs, location_from_spec, batches_f
 from .iterators import flatten
 from .site_config import site_config, site_qaboard_config, without_locations_from
 
+logger = logging.getLogger(__name__)
 
 # It's useful to know what's the platform since code is often compiled a different locations.
 # For instance Linux builds are often at `build/bin/` vs `/x64/Release/` on Windows.
@@ -52,45 +53,6 @@ ci_env_variables = (
     'GIT_COMMIT',
 )
 is_ci = any([v in os.environ for v in ci_env_variables])
-
-
-def invoked_command(argv: list[str]) -> str | None:
-  """The `qa` command in argv, e.g. "batch" for `qa --share --label x batch my-batch`. None if there is none."""
-  # the options of the `qa` group that take a value
-  options_with_values = {'--platform', '-c', '--configuration', '--config', '-l', '--label', '--tuning', '--tuning-filepath', '--database', '--type'}
-  args = iter(argv[1:])
-  for arg in args:
-    if arg in options_with_values:
-      next(args, None)
-    elif not arg.startswith('-'):
-      return arg
-  return None
-
-
-def is_qa_program(argv: list[str]) -> bool:
-  """Whether the program is `qa` (or `python -m qaboard`), not another program that imports qaboard."""
-  if not argv:
-    return False
-  program = Path(argv[0])
-  return program.stem in ('qa', 'qa-script') or (program.name == '__main__.py' and program.parent.name == 'qaboard')
-
-
-# `qa auth` and `qa runs` don't need a project: we don't even read qaboard.yaml, it may have errors
-is_auth_command = sys.argv[1:2] in (['auth'], ['runs'])
-# `qa doctor` says what's wrong in qaboard.yaml, the storage... with how to fix it: it starts even if they are wrong
-is_doctor_command = is_qa_program(sys.argv) and invoked_command(sys.argv) == 'doctor'
-# `qa upload` saves files as a run, also outside a project: it says itself what it misses (qaboard/upload_command.py)
-# `qa fetch-artifacts` and `qa send-batch-log` only talk to the server
-# `qa completion` and `qa version` don't need one either, nor `qa project` (it uses the project's name when there is one)
-COMMANDS_WITHOUT_PROJECT = ('upload', 'fetch-artifacts', 'send-batch-log', 'restore', 'completion', 'version', 'project', 'agent', 'api')
-
-
-def sends_unsent_runs(argv: list[str]) -> bool:
-  """`qa sync [folders]`, not `qa sync --input x`: it sends runs their server didn't get (qaboard/unsent.py), from any folder"""
-  return invoked_command(argv) == 'sync' and not any(arg in ('-i', '--input') or arg.startswith('--input=') for arg in argv)
-
-
-is_command_without_project = is_qa_program(sys.argv) and (invoked_command(sys.argv) in COMMANDS_WITHOUT_PROJECT or sends_unsent_runs(sys.argv))
 
 
 @dataclass
@@ -214,12 +176,12 @@ def load_project(lenient: bool = False) -> Project:
 # process-wide: reset for tests by qaboard/_testing.py reset_process_state()
 _current: Project | None = None
 
-def current() -> Project:
-  """The project of this process: of the folder it was in when it first needed it"""
+def current(lenient: bool = False) -> Project:
+  """The project of this process: of the folder it was in when it first needed it. `lenient`: see load_project"""
   global _current
   if _current is None:
     # threads that need it at the same time read the same thing twice: harmless
-    _current = load_project(lenient=is_doctor_command)
+    _current = load_project(lenient)
   return _current
 
 
@@ -346,14 +308,9 @@ def expand_paths(value: str, interpolation_vars):
 def _read_config(p: Project, lenient: bool) -> None:
   """The project's names, folders and settings, from the qaboard.yaml of the current folder and its parents"""
   try:
-    qatools_configsxpaths = find_configs(path=Path()) if not is_auth_command else []
+    qatools_configsxpaths = find_configs(path=Path())
   except Exception as e: # e.g. invalid YAML
     if not lenient:
-      from .ui import yaml_problem, verbose, fail
-      # the `qa` command says what's wrong, without the traceback. Code that imports qaboard gets the exception.
-      if isinstance(e, yaml.YAMLError) and is_qa_program(sys.argv) and not verbose():
-        fail(f"{getattr(getattr(e, 'problem_mark', None), 'name', None) or 'qaboard.yaml'} is not valid YAML: {yaml_problem(e)}",
-             hint="Fix the YAML syntax at that line. `qa doctor` checks qaboard.yaml.")
       raise
     p.config_error, qatools_configsxpaths = str(e), []
   if lenient and qatools_configsxpaths:
@@ -756,8 +713,7 @@ def _find_commit(p: Project) -> None:
     except Exception as e:
       # The commit can be missing from the clone (shallow CI clones, the first commit in a repo like in our tests...),
       # or come from the CI's environment variables: we do without what git would tell us about it.
-      if 'QA_VERBOSE' in os.environ:
-        print(e, file=sys.stderr)
+      logger.info("git doesn't know the commit %s: %s", commit_id, e)
 
 
 def _find_commit_folders(p: Project) -> None:

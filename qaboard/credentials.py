@@ -198,6 +198,20 @@ def say_not_configured() -> None:
   warning(NOT_CONFIGURED, hint=NOT_CONFIGURED_HINTS)
 
 
+def warn_default_server() -> None:
+  """
+  When nothing says where the server is (QABOARD_URL=http://localhost:5151 is fine), and results still go to the
+  default one, on this machine: only in CI (config.default_share). `qa auth status` and `qa doctor` say it too.
+  """
+  url, source = default_server()
+  if source:
+    return
+  from .ui import warning
+  warning(f"No QA-Board server is set: qa uses {url}.",
+          hint=["Set QABOARD_URL (e.g. https://qaboard.example.com), or QABOARD_HOST (e.g. qaboard-srv:443) with QABOARD_PROTOCOL.",
+                "If your organization has a site package (qaboard-site-...), install it: it says where the server is."])
+
+
 # The class of not_configured_error's exceptions, made with the first one: it subclasses requests' ConnectionError,
 # so that callers handle it like a server they couldn't reach, and importing this module doesn't import requests
 ServerNotConfigured: Any = None

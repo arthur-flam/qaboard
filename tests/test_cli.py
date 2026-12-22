@@ -456,7 +456,7 @@ class TestQaCli(unittest.TestCase):
       result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"', reload_modules=False)
       self.assertEqual(result.exit_code, 0, result.output)
       # sent to the server, its results are lost
-      with mock.patch.object(qa_module, 'uploads_files', True), mock.patch.object(qa_module, 'run_reporter', return_value=mock.MagicMock(files_sent=True, files_missing=0)):
+      with mock.patch('qaboard.config.uploads_files', True), mock.patch.object(qa_module, 'run_reporter', return_value=mock.MagicMock(files_sent=True, files_missing=0)):
         result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"', reload_modules=False)
     self.assertEqual(result.exit_code, 1, result.output)
     self.assertIn("QA-Board doesn't know how the run ended", result.output)
@@ -1129,7 +1129,7 @@ class TestQaCli(unittest.TestCase):
           config = yaml.safe_load(config_file.read_text())
           config_file.write_text(yaml.dump({**config, "evaluations": evaluations}))
         # qaboard.optimize binds the metrics when it's first imported, maybe by another test's project
-        with mock.patch('qaboard.optimize.available_metrics', {"is_failed": {"smaller_is_better": True}}), \
+        with mock.patch('qaboard.config.available_metrics', {"is_failed": {"smaller_is_better": True}}), \
              mock.patch('qaboard.optimize.batch_objective_components', side_effect=lambda *a: {"is_failed": -1.0}) as objective, \
              mock.patch('qaboard.optimize.notify_qa_database') as notify, \
              mock.patch('qaboard.api.aggregated_metrics', return_value={"is_failed": 0.0}):
@@ -1225,7 +1225,7 @@ class TestQaCli(unittest.TestCase):
           "objective": objective,
           "search_space": [{"Real": {"name": "x", "low": 0, "high": 1}}],
         }))
-        with mock.patch('qaboard.optimize.available_metrics', {}), \
+        with mock.patch('qaboard.config.available_metrics', {}), \
              mock.patch('qaboard.optimize.code_definitions', side_effect=code_definitions) as server, \
              mock.patch('qaboard.optimize.batch_info', return_value=outputs), \
              mock.patch('qaboard.optimize.notify_qa_database') as notify, \

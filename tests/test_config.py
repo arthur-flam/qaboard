@@ -231,6 +231,48 @@ class TestReadingTheConfiguration(unittest.TestCase):
         self.qa(*args, QA_OFFLINE='true')
         self.assertFalse(self.storage.exists())
 
+  def test_commands_that_dont_use_the_project_dont_read_it(self):
+    self.write('project/qaboard.yaml', "project: [\n")
+    for args in (['--help'], ['batch', '--help'], ['doctor', '--help'], ['--version'], ['version'], ['completion', 'bash'], ['project', 'create', '--help'], ['sync', '.']):
+      with self.subTest(args=args):
+        out = self.qa(*args)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn('YAML', out.stderr)
+    code = '''
+import sys
+from importlib import import_module
+qa, config = import_module('qaboard.qa'), import_module('qaboard.config')
+sys.argv = ['qa', *sys.argv[1:]]
+try:
+  qa.main()
+except SystemExit as e:
+  print('exit code', e.code, file=sys.stderr)
+print('read' if config._current else 'not read', file=sys.stderr)
+'''
+    for args in (['--help'], ['version'], ['auth', 'status'], ['runs', '--help'], ['agent', '--help'], ['sync', '.']):
+      with self.subTest(args=args):
+        self.assertTrue(self.python('-c', code, *args).stderr.endswith('\nnot read\n'))
+    # the others say what's wrong, without a traceback, and `qa doctor` too
+    for args in (['run', '-i', 'a.jpg'], ['batch', 'x'], ['sync', '--input', 'a.jpg']):
+      with self.subTest(args=args):
+        out = self.qa(*args)
+        self.assertEqual(out.returncode, 1)
+        self.assertRegex(out.stderr, 'error: .*qaboard.yaml is not valid YAML')
+        self.assertNotIn('Traceback', out.stderr)
+    self.assertIn('not valid YAML', self.qa('doctor').stdout)
+
+  def test_sync_input_uses_the_project(self):
+    self.write('project/qaboard.yaml', "project: {name: group/repo, url: u}\nstorage: upload\ninputs: {database: .}\n")
+    out = self.qa('--offline', 'sync', '--input', 'a.jpg')
+    self.assertIn(f"The input a.jpg doesn't exist: no {self.project / 'a.jpg'}", out.stderr)
+
+  def test_invalid_defaults_from_the_environment(self):
+    for args, returncode in ((['batch', 'x'], 2), (['batch', 'x', '--local-concurrency', '2'], None), (['doctor'], None), (['version'], 0)):
+      with self.subTest(args=args):
+        out = self.qa('--offline', *args, QA_BATCH_CONCURRENCY='many')
+        self.assertEqual("'many' is not a valid integer" in out.stderr, returncode == 2, out.stderr)
+        self.assertNotIn('Traceback', out.stderr)
+
   def test_upload_without_the_storage(self):
     # `qa` created the storage's folder: the next `qa upload` then took it for the storage the server reads
     file = self.write('results.txt', 'hello')

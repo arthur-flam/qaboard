@@ -1253,8 +1253,9 @@ def batch_names(batches_files: list[Any], root: Path) -> list[str]:
 
 def default_runner_name() -> str:
   try:
-    from .qa import default_runner
-    return default_runner
+    from .qa import runner_by_default
+    from .config import config
+    return runner_by_default(config)
   except Exception:
     return 'local'
 

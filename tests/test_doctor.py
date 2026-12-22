@@ -900,14 +900,6 @@ class TestCeleryRunner(unittest.TestCase):
 
 class TestConfigLoading(unittest.TestCase):
   """qaboard.config doesn't fail on a broken qaboard.yaml for `qa doctor`, and only for it"""
-  def test_invoked_command(self):
-    from qaboard.config import invoked_command
-    self.assertEqual(invoked_command(['qa', 'doctor']), 'doctor')
-    self.assertEqual(invoked_command(['qa', '--share', '--label', 'doctor', 'batch', 'doctor']), 'batch')
-    self.assertEqual(invoked_command(['qa', '-c', 'base', '--offline', 'doctor', '--runner', 'lsf']), 'doctor')
-    self.assertEqual(invoked_command(['qa', '--config=base', 'doctor']), 'doctor')
-    self.assertIsNone(invoked_command(['qa', '--help']))
-
   def test_unloadable_config(self):
     from qaboard.config import unloadable_config
     path = Path('/x/qaboard.yaml')
@@ -915,17 +907,6 @@ class TestConfigLoading(unittest.TestCase):
     self.assertIn('project.name', unloadable_config([({'project': {'name': 'a/b'}}, path)]))
     self.assertIn('not a mapping', unloadable_config([(['a'], path)]))  # type: ignore
     self.assertIn('not a mapping', unloadable_config([({'project': {'name': 'a/b', 'url': 'u'}}, path), ({'project': 'x'}, Path('/x/sub/qaboard.yaml'))]))
-
-  def test_is_qa_program(self):
-    from qaboard.config import is_qa_program
-    self.assertTrue(is_qa_program(['qa', 'doctor']))
-    self.assertTrue(is_qa_program(['/venv/bin/qa', 'doctor']))
-    self.assertTrue(is_qa_program(['C:\\venv\\Scripts\\qa.exe' if os.name == 'nt' else '/venv/bin/qa-script.py', 'doctor']))
-    self.assertTrue(is_qa_program([str(root_repo / 'qaboard' / '__main__.py'), 'doctor']))
-    # other programs that import qaboard
-    self.assertFalse(is_qa_program(['/usr/bin/my-tool', 'doctor']))
-    self.assertFalse(is_qa_program(['/x/other/__main__.py', 'doctor']))
-    self.assertFalse(is_qa_program([]))
 
   def test_invalid_settings(self):
     from qaboard.config import invalid_settings, drop_invalid_settings
