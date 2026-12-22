@@ -4,6 +4,7 @@ backend who may read them.
 
 - **The server block is written twice**: `conf.d/qaboard.conf` (compose) and `charts/qaboard/files/qaboard.conf` (Helm, a
   template). Change both. Sites write their own and include `snippets/`: what everyone needs goes in a snippet, where they get it.
+  What a site must have in its own config: "nginx" in `website/docs/backend-admin/uploads-reference.mdx`.
 - **Checks fail closed**: a snippet that asks the backend must refuse when it doesn't answer (`tests/test_nginx_snippets.py`).
 - A new way to reach runs' files goes through the same check (`snippets/qaboard-files-auth.conf`).
 - The development servers imitate this without nginx: `scripts/dev.py` (`proxy_route`), `docs-media/demo/local-stack/fileserver.py`.
