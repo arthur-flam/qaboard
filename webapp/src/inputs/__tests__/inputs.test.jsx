@@ -778,12 +778,12 @@ describe('the Inputs page', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search the values of capture' }), { target: { value: '137' } });
     fireEvent.click(await screen.findByRole('checkbox', { name: /cap-137/ }));
     await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ capture: ['cap-137'] }));
-    // not among the 20 the server lists: shown without the search, to remove it
+    // not among the 20 the server lists: shown without the search, to remove it. Its name has no count then: until the
+    // typing pauses, the search's answer still shows, "cap-137 1"
     fireEvent.change(await screen.findByRole('searchbox', { name: 'Search the values of capture' }), { target: { value: '' } });
-    await waitFor(async () => expect((await key(/^capture/)).getAllByRole('checkbox')).toHaveLength(1));
-    const ticked = (await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' });
-    expect(ticked).toBeChecked();
-    fireEvent.click(ticked);
+    await waitFor(async () => expect((await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' })).toBeChecked());
+    expect((await key(/^capture/)).getAllByRole('checkbox')).toHaveLength(1);
+    fireEvent.click((await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' }));
     await waitFor(() => expect(query_of().meta).toBeUndefined());
   });
 
