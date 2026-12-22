@@ -33,8 +33,8 @@
   --qa-kind-unmatched: #738091;
   --qa-kind-uncompared: #abb3bf;
   --qa-kind-pending: #abb3bf;
-  --qa-kind-small: #c5cbd3;
-  --qa-kind-same: #dce0e5;
+  --qa-kind-small: #98a3b1;
+  --qa-kind-same: #c2c9d2;
   /* What we compare (src/sideColors.js): the new results, then each reference. No red, green or orange: they say
      better, worse or warnings. Checked for color blindness: each reference against new, and against each other. */
   --qa-side-0: #2d72d2;
@@ -84,8 +84,8 @@
   --qa-kind-unmatched: #8f99a8;
   --qa-kind-uncompared: #5f6b7c;
   --qa-kind-pending: #5f6b7c;
-  --qa-kind-small: #4a5462;
-  --qa-kind-same: #394049;
+  --qa-kind-small: #6b7686;
+  --qa-kind-same: #4b5563;
   --qa-side-0: #4c90f0;
   --qa-side-1: #9c4bf5;
   --qa-side-2: #f438a6;

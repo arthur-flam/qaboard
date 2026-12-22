@@ -68,6 +68,10 @@ describe('attention_metrics', () => {
   test('those the runs have', () => {
     expect(attention_metrics({ summary_metrics: ['a'], main_metrics: ['b'] }, new Set(['b']))).toEqual(['b']);
   });
+
+  test('undeclared ones when the project declares none', () => {
+    expect(attention_metrics({ available_metrics: {}, main_metrics: [] }, new Set(['loss', 'acc', 'compute_time', 'is_failed']))).toEqual(['acc', 'loss']);
+  });
 });
 
 test('compare_attention: by kind, new failures and missed targets first, then the largest change', () => {
