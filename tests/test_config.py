@@ -205,6 +205,8 @@ class TestStorageHelp(unittest.TestCase):
     messages = self.messages({'QABOARD_STORAGE_HELP': 'Ask IT at https://helpdesk.example.com'})
     self.assertIn('The storage path does not exist', messages)
     self.assertIn('Ask IT at https://helpdesk.example.com', messages)
+    # before sending files: the servers of sites with a storage of their own may not accept them
+    self.assertLess(messages.index('Ask IT'), messages.index('storage: upload'))
 
   def test_no_site_help(self):
     messages = self.messages({'QABOARD_STORAGE_HELP': ''})

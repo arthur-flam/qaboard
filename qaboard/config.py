@@ -419,12 +419,12 @@ def report_missing_storage(needed_by: str | None, environ=os.environ) -> bool:
   paths = ', '.join(f'"{p}"' for p in missing_storage)
   if needed_by:
     from .ui import error
-    # Sites can explain how to get storage for new projects
+    # Sites can explain how to get storage for new projects: first, their servers may not accept files
     storage_help = site_config('QABOARD_STORAGE_HELP')
     error(f'The storage path does not exist, and qa could not create it: {paths}\n{needed_by}.',
-          hint=['Send the results to the QA-Board server instead: set `storage: upload` in qaboard.yaml, or QA_STORAGE=upload for this machine only.',
-                'Or mount the storage that the server reads there. If it is elsewhere on this machine, set QA_STORAGE to its folder.',
-                storage_help])
+          hint=[storage_help,
+                'Send the results to the QA-Board server instead: set `storage: upload` in qaboard.yaml, or QA_STORAGE=upload for this machine only.',
+                'Or mount the storage that the server reads there. If it is elsewhere on this machine, set QA_STORAGE to its folder.'])
     return True
   if 'QA_BATCH' not in environ:
     from .ui import warning
