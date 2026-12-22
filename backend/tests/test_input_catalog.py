@@ -1008,7 +1008,8 @@ def test_metadata_with_unicode_spaces_is_saved(db):
   assert [(key, value, number) for key, value, number, _ in metadata_rows(c, i)] == [
     ('ascii', metadata["ascii"], Decimal(800)), ('em', metadata["em"], None), ('ideographic', metadata["ideographic"], None)]
   # filters cast the same text, from rows (PostgreSQL casts constants before CASE looks at them)
-  c.execute(f"SELECT m.key, {numeric_sql('m.value', "(m.value #>> '{}')")} AS number FROM test_inputs t, jsonb_each(t.meta) m WHERE t.id = %s ORDER BY 1", (i,))
+  number = numeric_sql("m.value", "(m.value #>> '{}')")
+  c.execute(f"SELECT m.key, {number} AS number FROM test_inputs t, jsonb_each(t.meta) m WHERE t.id = %s ORDER BY 1", (i,))
   assert [(r['key'], r['number']) for r in c.fetchall()] == [('ascii', Decimal(800)), ('em', None), ('ideographic', None)]
   # `qa batch` reads them the same
   assert re.search(NUMERIC_TEXT, metadata["ascii"], re.ASCII) and not re.search(NUMERIC_TEXT, metadata["em"], re.ASCII)
