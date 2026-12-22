@@ -118,6 +118,10 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   own checkout. When none is online, a CI workflow the project's owners set is started to be the agent
   (`agent_dispatch.py`: GitHub `workflow_dispatch`, no inputs, the project's token encrypted or the server's with
   `actions.ci_jobs`; or a GitLab pipeline, with the project's trigger token). Design: `docs/design/batch-agents.md`.
+- **Parameters for the tuning form** (`POST /api/v1/tests/params`, `api/tuning_params.py`): runs `qa batch --params` here, or asks
+  an agent (`params_agents.py`: questions in Redis, claimed before batches). Answers are kept in Redis under everything
+  they depend on (`params_answers.py`): what a new input of the hook depends on goes in `get_params`' key. No request
+  waits for another: they answer `202` with `pending`, and the form asks again.
 - Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/warts.md` (Runners).
 
 ## What the server does for projects

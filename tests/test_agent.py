@@ -31,6 +31,8 @@ FAKE_QA = r'''
 import json, os, sys
 with open(os.environ["FAKE_QA_OUT"], "a") as f:
   f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "env": dict(os.environ), "files": sorted(os.listdir("."))}) + "\n")
+sys.stdout.write(os.environ.get("FAKE_QA_PRINTS", ""))
+sys.stderr.write(os.environ.get("FAKE_QA_ERRORS", ""))
 sys.exit(int(os.environ.get("FAKE_QA_EXIT", "0")))
 '''
 
@@ -86,7 +88,7 @@ class AgentTestCase(unittest.TestCase):
     # (no server here to ask for artifacts, nor batches of its own: the tests that are about them turn them on)
     options = {"artifacts": "none", "server_batches": False, **options}
     return Settings(**{"server": "https://qaboard.example.com", "token": "qab_svc_agents-own", "workdir": self.tmp / 'work',
-                       "repos": ("*/acme/*",), "qa": self.qa, "pass_env": ("FAKE_QA_OUT", "FAKE_QA_EXIT"), **options})
+                       "repos": ("*/acme/*",), "qa": self.qa, "pass_env": ("FAKE_QA_OUT", "FAKE_QA_EXIT", "FAKE_QA_PRINTS", "FAKE_QA_ERRORS"), **options})
 
   def request(self, **fields):
     return {"id": "0b9d2c4e-aaaa", "claim_id": "claim", "project": "acme/app/sub", "commit": self.main, "token": "qab_batch_of-the-requester",
@@ -243,7 +245,7 @@ class TestWhatItRuns(AgentTestCase):
     switch = self.tmp / 'as-user.py'
     # a stand-in for sudo: says who, then runs the rest
     switch.write_text("import os, subprocess, sys\nos.environ['RAN_AS'] = sys.argv[1]\nsys.exit(subprocess.call(sys.argv[2:]))\n")
-    options = {"run_as_command": f"{sys.executable} {switch} {{user}}", "run_as_users": ("al*",), "pass_env": ("FAKE_QA_OUT", "FAKE_QA_EXIT")}
+    options = {"run_as_command": f"{sys.executable} {switch} {{user}}", "run_as_users": ("al*",), "pass_env": ("FAKE_QA_OUT", "FAKE_QA_EXIT", "FAKE_QA_PRINTS", "FAKE_QA_ERRORS")}
     status, _ = self.handle(self.request(), **options)
     self.assertEqual((status, self.calls()[-1]["env"]["RAN_AS"]), ('done', 'alice'))
     before = len(self.calls())
@@ -344,6 +346,65 @@ class TestWhatItRuns(AgentTestCase):
       status = agent.handle(self.request(), self.settings(qa=(sys.executable, str(slow))), api)
     self.assertEqual(status, 'stopped')
     self.assertEqual(api.reports[-1]["status"], 'stopped')
+
+
+class TestParameters(AgentTestCase):
+  """The tuning form's questions: what a commit's params(context) describes, with `qa batch --params`"""
+  answer = {"version": 1, "available": True, "warnings": [], "configurations": [
+    {"configs": ["base"], "tests": 2, "params": [{"key": "A.gain", "type": "Real", "value": 1.0}]}]}
+
+  def commit(self, main="def params(context):\n  return {}\n", config="project: {name: acme/app/sub, entrypoint: main.py}\n"):
+    (self.origin / 'sub' / 'main.py').write_text(main)
+    (self.origin / 'sub' / 'qaboard.yaml').write_text(config)
+    git(self.origin, 'add', '-A')
+    git(self.origin, 'commit', '-q', '-m', 'parameters')
+    return git(self.origin, 'rev-parse', 'HEAD')
+
+  def ask(self, commit, prints=None, **fields):
+    request = {k: v for k, v in self.request().items() if k not in ('batch_label', 'platform', 'overwrite', 'tuning_search')}
+    with mock.patch.dict(os.environ, {"FAKE_QA_PRINTS": json.dumps(self.answer) if prints is None else prints}):
+      return self.handle({**request, "kind": "params", "commit": commit, "changes": {"A.__Version__": "2; touch x"}, **fields})
+
+  def test_describes_the_commits_parameters(self):
+    status, api = self.ask(self.commit(config="project: {name: acme/app/sub, entrypoint: main.py}\nagent:\n  setup: echo built > built.txt\n"))
+    self.assertEqual(status, 'done', api.reports)
+    (call,) = self.calls()
+    self.assertEqual(call["argv"], ['batch', '--batch=images', '--params', '--list-inputs', '--params-changes={"A.__Version__": "2; touch x"}'])
+    self.assertIn('built.txt', call["files"])
+    self.assertEqual(call["env"]["QABOARD_TOKEN"], "qab_batch_of-the-requester")
+    self.assertEqual({k: api.reports[-1][k] for k in ('status', 'answer')}, {"status": "done", "answer": self.answer})
+
+  def test_a_commit_without_the_hook_runs_and_builds_nothing(self):
+    commit = self.commit(main="def run(context):\n  pass\n", config="project: {name: acme/app/sub, entrypoint: main.py}\nagent:\n  setup: exit 3\n")
+    status, api = self.ask(commit)
+    self.assertEqual((status, self.calls()), ('done', []))
+    self.assertIs(api.reports[-1]["answer"]["available"], False)
+
+  def test_its_branches_and_batches_are_checked_like_a_batchs(self):
+    status, api = self.ask(self.fork)
+    self.assertEqual((status, self.calls()), ('failed', []))
+    status, api = self.ask(self.commit(), batches=[])
+    self.assertIn("names no batch", api.reports[-1]["message"])
+
+  def test_says_why_it_failed(self):
+    commit = self.commit()
+    with mock.patch.dict(os.environ, {"FAKE_QA_EXIT": "1", "FAKE_QA_ERRORS": "Traceback\nError: No batch named images\n"}):
+      status, api = self.ask(commit)
+    self.assertEqual((status, api.reports[-1]["message"]), ('failed', "No batch named images"))
+    # not this error again
+    status, api = self.ask(commit, prints="street.txt\n")
+    self.assertEqual(status, 'failed')
+    self.assertIn("too old", api.reports[-1]["message"])
+    with mock.patch.object(agent.params_contract, 'MAX_ANSWER_BYTES', 10):
+      status, api = self.ask(commit)
+    self.assertIn("describes too much", api.reports[-1]["message"])
+
+  def test_the_entrypoint_may_be_the_repositorys(self):
+    (self.origin / 'qaboard.yaml').write_text("project: {name: acme/app, entrypoint: sub/main.py}\n")
+    self.assertEqual(self.ask(self.commit(config="project: {name: sub}\n"))[1].reports[-1]["answer"], self.answer)
+
+  def test_reports_to_their_own_endpoint(self):
+    self.assertEqual(agent.work_of({"kind": "params"}).reports_to, 'params')
 
 
 class TestSeveralAtOnce(AgentTestCase):

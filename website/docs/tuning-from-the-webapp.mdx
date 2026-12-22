@@ -268,6 +268,66 @@ The same parameters work from a terminal, with `--tuning` for one set of values:
 qa --label int8-nms --tuning '{"score_threshold": 0.3, "nms_iou": 0.5}' batch quant-search
 ```
 
+## Describe your parameters {/* #describe-your-parameters */}
+By default people type parameter names in the form as free text. If your entrypoint defines an optional
+`params(context)` function, the form suggests your parameters as people type, shows each one's type, range and current
+value, and refuses values outside the range before the batch starts. How runs work doesn't change: runs never read
+this description.
+
+When someone picks a batch, QA-Board has `qa batch <batch> --params` run for the commit. `qa` groups the
+batch's tests by configuration and calls `params(context)` once per configuration, with the context of its first
+test. It returns the parameters of that configuration:
+
+```python title="qa/main.py"
+def params(context):
+  # context.configs: this configuration, e.g. ["base.yaml", "night.yaml"]
+  # context.params: values the person chose for parameters marked "structural", e.g. another version of a block
+  return {"version": 1, "params": [
+    {"key": "denoise.strength", "type": "Real", "value": 0.35, "min": 0, "max": 1,
+     "description": "Blend between the input and the filtered image", "path": ["denoise"],
+     "source": {"path": "configs/base.yaml"}},
+    {"key": "denoise.__Version__", "type": "Categorical", "value": "1.1.0",
+     "categories": ["1.1.0", "1.2.0"], "structural": True},
+    {"key": "color.matrix", "type": "Real", "shape": [3, 3], "value": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]},
+    {"key": "sensor.channels", "type": "Integer", "value": 4, "readonly": True},
+  ]}
+```
+
+| Field | Required | What it is |
+|---|---|---|
+| `key` | yes | The name `run()` reads in `context.params` |
+| `type` | yes | `Integer`, `Real`, `Bool`, `String` or `Categorical` |
+| `value` | yes | The value this configuration sets now |
+| `min`, `max`, `categories` | no | The allowed range, or options |
+| `shape` | no | Rows and columns of a matrix; `type` is its cells' |
+| `default`, `description` | no | Shown in the form |
+| `path` | no | Where it belongs, as a list, e.g. its block: `["denoise"]` |
+| `source` | no | Where the value comes from: `{"path": ..., "comment": ...}` |
+| `structural` | no | `true` when changing it changes which parameters exist: the form asks again with the new value |
+| `readonly` | no | `true` when it is shown but can't be tuned |
+
+Leave out the optional fields you have no value for, or send them as `null`: the form treats both the same. Sending
+every key with `null` for the rest keeps entries uniform when your parameters come from a schema.
+
+When configurations set different values, the form shows each, with its number of tests. A parameter only some
+configurations have is marked as such, and goes only to their tests: `qa batch` gives each test the tuned parameters
+its `params(context)` describes, and runs the others once without them. With `denoise.chroma_sigma: [10, 30]` on 6 night
+and 6 day tests, the night tests run twice and the day tests once: 18 runs, not 24. Parameters the hook describes for
+no test go to every test, since your code may still read them. `examples/tuning-params` is a complete project
+that describes its parameters. Check what your hook returns with `qa batch <batch> --params` (add
+`--params-changes '{"block.__Version__": "1.2.0"}'` to try a structural change).
+
+**Who calls the hook** is who would run the batch:
+- the server, in the commit's artifacts, if it runs projects' code itself (`QABOARD_TUNING_RUNNER` is `local` or `celery`);
+- an [agent](#agents), in its copy of the commit, built with `agent.setup` first if you have one. The form says it waits
+  for the agent, and fills in the parameters when they arrive. Agents need the latest `qa`; a CI job started for a batch
+  (`--once`) doesn't answer.
+
+You can start the batch without waiting. The answer is kept for a week, for everyone, and the form says how long ago the
+parameters were described. They are described again when what they depend on changes: another commit, batch files,
+structural values, *qaboard.yaml*, collections or artifacts. If the hook fails, the form shows its error, and asking again
+half a minute later calls it again.
+
 ## Settings in *qaboard.yaml* {/* #settings */}
 ```yaml title="qaboard.yaml"
 inputs:

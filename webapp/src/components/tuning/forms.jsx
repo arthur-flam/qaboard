@@ -36,6 +36,8 @@ import { template as optimize_template, parse as parse_optimize, check as check_
 import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
+import { refused_values, runs_with_partial } from './params'
+import { ParamsStatus, useProjectParams } from './ProjectParams'
 import StartFrom from './StartFrom'
 import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
 import { setup_code_editor } from './code'
@@ -278,9 +280,18 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const is_logged = logged_user.is_logged;
   // the batches to run, as people would type them: "ci, night-*"
   const selection = useMemo(() => parse_selection(selected_group), [selected_group]);
+  // Asking the server what a batch runs starts the project's code, which can take minutes: the lists wait for the
+  // person to stop choosing batches. What starts a run never waits for it: it goes with the selection as it is.
+  const asked_selection = useDebounced(selection, 500);
   const { group_info: selected_group_info, loading: selected_group_info_loading, counting, error } = useGroupInfo({
-    project, selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on,
+    project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on,
   });
+  // the parameters the project describes: suggested in the table, values checked
+  const project_params = useProjectParams({
+    project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on, sets: model.sets,
+  });
+  const { catalog } = project_params;
+  const refused = useMemo(() => search_type === 'optimize' ? [] : refused_values(catalog, model.sets), [catalog, model.sets, search_type]);
   const changed = useMemo(() => changed_batches(batches_files), [batches_files]);
   const batches_list_files = useMemo(() => Object.values(available_tests_files ?? {}).filter(Boolean), [available_tests_files]);
   const { data: batches_list } = useBatches({ project, commit_id: commit?.id, files: batches_list_files, enabled: is_logged, run_on });
@@ -445,7 +456,10 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const { tests } = selected_group_info;
   // the server can't list the tests without running the project's code (its own iter_inputs): `qa batch` will
   const unlisted = !!selected_group_info.unlisted;
-  const { combinations, runs: total_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
+  const { combinations, runs: every_test_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
+  // parameters only some tests have: the others run once, without them
+  const partial_runs = search_type === 'grid' ? runs_with_partial(catalog, model.sets, tests.length) : null;
+  const total_runs = partial_runs ?? every_test_runs;
   const invalid = combinations === null;
 
 
@@ -516,8 +530,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         of {all_combinations}
       </span>}
     </div>
+    <ParamsStatus {...project_params}/>
     {shows_table
-      ? <ParametersTable value={parameter_search || ''} onChange={updateParameterSearch} known={known_names}/>
+      ? <ParametersTable value={parameter_search || ''} onChange={updateParameterSearch} known={known_names} catalog={catalog}/>
       : <>
         {values_mode !== 'text' && <Callout icon="code" style={{ marginBottom: 10 }} data-testid="tuning-text-only">
           {model.reason === 'function'
@@ -580,13 +595,14 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
     : undefined;
   const label_blocker = experiment_name.length === 0 ? 'Give the results a label, in step 3' : undefined;
-  const hint = blocker ?? label_blocker ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
-  const hint_intent = !counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize" ? Intent.DANGER : undefined;
+  const hint = blocker ?? label_blocker ?? (refused.length > 0 ? `Fix the values the project refuses: ${refused[0]}${refused.length > 1 ? ` (and ${refused.length - 1} more)` : ''}` : undefined) ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
+  const hint_intent = (!counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize") || refused.length > 0 ? Intent.DANGER : undefined;
   const disabled = submitted ||
     situation.blocked ||
     counting ||
     !is_logged ||
     check_errors.length > 0 ||
+    refused.length > 0 ||
     !user ||
     experiment_name.length === 0 ||
     (!total_runs && search_type !== "optimize" && !unlisted) ||
@@ -790,7 +806,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
                 <span className={Classes.TEXT_MUTED}>
                   {tests.length === 0
                     ? '— no tests chosen yet'
-                    : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
+                    : partial_runs !== null
+                      ? `(not ${tests.length} × ${combinations}: tests run only with the parameters they have)`
+                      : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
                 </span>
               </>}
       </div>

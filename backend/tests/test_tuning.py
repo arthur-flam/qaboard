@@ -253,6 +253,36 @@ def test_write_batches_snapshot(tmp_path):
     assert yaml.safe_load(text) == {"aliases": {"all": ["nights"], "nights": ["night"]}, "night": {"inputs": ["b"]}}
 
 
+def test_read_batches_file_loaders_agree(tmp_path):
+    """The libyaml loader, when available, parses the same batches as the pure-Python one (it is only faster)"""
+    import yaml
+    from backend.api.tuning import read_batches_file
+    (tmp_path / "batches.yaml").write_text(
+        "# a representative batch file\n"
+        "defaults: &defaults {inputs: [a], configs: [base]}\n"
+        "aliases: {all: [*defaults, 'ci']}\n"
+        "ci: {inputs: [a, 1, 1.5, true, null], configurations: [base, hdr]}\n"
+    )
+    batches_file = {"source": "commit", "path": "batches.yaml", "location": tmp_path / "batches.yaml", "exists": True}
+    batches = read_batches_file(batches_file)
+    assert batches_file["status"] == "ok"
+    assert batches == yaml.load((tmp_path / "batches.yaml").read_text(), Loader=yaml.SafeLoader)
+    if getattr(yaml, "__with_libyaml__", False):
+        assert batches == yaml.load((tmp_path / "batches.yaml").read_text(), Loader=yaml.CSafeLoader)
+
+
+def test_read_batches_file_statuses(tmp_path):
+    from backend.api.tuning import read_batches_file
+    empty = {"source": "commit", "path": "empty.yaml", "location": tmp_path / "empty.yaml", "exists": True}
+    (tmp_path / "empty.yaml").write_text("")
+    assert read_batches_file(empty) == {} and empty["status"] == "empty"
+    invalid = {"source": "commit", "path": "broken.yaml", "location": tmp_path / "broken.yaml", "exists": True}
+    (tmp_path / "broken.yaml").write_text("ci: [a\n")
+    assert read_batches_file(invalid) is None and invalid["status"] == "invalid" and invalid["error"]
+    missing = {"source": "commit", "path": "gone.yaml", "location": tmp_path / "gone.yaml", "exists": False}
+    assert read_batches_file(missing) is None and missing["status"] == "missing"
+
+
 def test_check_tuning_request_without_batches_files(tmp_path):
     from backend.api.tuning import check_tuning_request
     config = {"project": {"name": "repo"}, "inputs": {"batches": "sub/batches.yaml"}}
@@ -314,44 +344,6 @@ def test_batch_script_runs_as_the_user(tmp_path):
 import pytest
 from pathlib import Path
 from unittest.mock import MagicMock
-
-
-@pytest.fixture
-def batches_setup(tmp_path, monkeypatch):
-    """A commit whose qaboard.yaml lists batch files, only some of them saved in its artifacts."""
-    import backend.api.tuning as tuning
-    artifacts = tmp_path / "artifacts" / "group/repo" / "94" / "d909ca8934d5f2"
-    (artifacts / "qa/tests").mkdir(parents=True)
-    (artifacts / "qa/tests/tests.yaml").write_text("ci:\n  inputs: [a]\nbroken:\n  inputs: [missing-input]\nboth:\n  inputs: [a]\n")
-    (artifacts / "qa/tests/modes.yaml").write_text("both:\n  inputs: [a, b]\n")
-    database = tmp_path / "db"
-    (database / "a").mkdir(parents=True)
-    (database / "b").mkdir(parents=True)
-    config = {
-        "project": {"name": "group/repo", "entrypoint": "qa/main.py"},
-        "inputs": {
-            "database": {"linux": str(database)},
-            "batches": ["qa/tests/tests.yaml", "qa/tests/nightly.yaml", "qa/tests/modes.yaml"],
-        },
-    }
-    project = SimpleNamespace(id="group/repo", id_relative="", data={"qatools_config": config})
-    commit = SimpleNamespace(
-        hexsha="94d909ca8934d5f214bd2280ff9ec7a4093f6ea2",
-        uploaded_artifacts_dir=None,
-        check_artifacts_dir=lambda: None,
-        project=project,
-        data={"qatools_config": config},
-        repo_artifacts_dir=artifacts,
-        artifacts_dir=artifacts,
-    )
-    ci_commit = MagicMock()
-    ci_commit.query.filter.return_value.one.return_value = commit
-    monkeypatch.setattr(tuning, "CiCommit", ci_commit)
-    monkeypatch.setattr(tuning, "Project", MagicMock(get_or_create=MagicMock(return_value=project)))
-    monkeypatch.setattr(tuning, "qaboard_data_shared_dir", tmp_path / "shared")
-    # listing tests needs the developer role (tested in integration_tests/test_access.py)
-    monkeypatch.setattr(tuning, "require_project_access", lambda *args, **kwargs: None)
-    return SimpleNamespace(commit=commit, config=config, artifacts=artifacts, database=database, tmp_path=tmp_path)
 
 
 def list_tests(app, name, commit="94d909ca", batches_files=None):

@@ -207,6 +207,12 @@ def commit_batches_files(ci_commit, config):
   return files
 
 
+# Parsing the batches files is paid on every request that lists or runs batches: libyaml is ~8x faster than the
+# pure-Python loader and produces the same values (measured 1,583 ms → 210 ms for one project's 22 batch files).
+# `yaml.CSafeLoader` exists only when PyYAML was built with libyaml; fall back to SafeLoader when it isn't.
+batches_loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+
+
 def read_batches_file(batches_file):
   """
   Returns the batches defined in a file, or None if it can't be read.
@@ -221,10 +227,10 @@ def read_batches_file(batches_file):
   try:
     if "content" in batches_file:
       # sent with the request (sent_batches_files)
-      batches = yaml.load(batches_file["content"], Loader=yaml.SafeLoader)
+      batches = yaml.load(batches_file["content"], Loader=batches_loader)
     else:
       with batches_file["location"].open() as f:
-        batches = yaml.load(f, Loader=yaml.SafeLoader)
+        batches = yaml.load(f, Loader=batches_loader)
   except Exception as e:
     batches_file["status"] = "invalid"
     batches_file["error"] = str(e)
@@ -357,13 +363,13 @@ def collection_refs(value, refs=None) -> List[str]:
   return refs
 
 
-def write_resolved_collections(files_batches, project_id) -> Optional[str]:
+def resolve_collections(files_batches, project_id) -> Optional[dict]:
   """
-  For `qa batch --list` with the project's code: the collections of the batch files, resolved as the current user,
-  in a temporary file (qaboard/input_collections.py:resolver_from_file reads it). Its path, None without collections.
-  The caller removes it.
-  Only the collections the project sees (its own and its ancestors'): the commit's code reads the file, and whoever
-  pushed it may not read the other projects the viewer reads (they would name them to get their inputs).
+  The collections of the batches in parsed batch files, resolved as the current user: {"collections": {ref: what it
+  resolved to}}, None when there are none. A database read that depends on who asks (which inputs they see, how many):
+  an answer about these batches depends on it, so api/tuning_params.py keys its answers by its digest.
+  Only the collections the project sees (its own and its ancestors'): the commit's code reads what it resolved to, and
+  whoever pushed it may not read the other projects the viewer reads (they would name them to get their inputs).
   """
   refs = collection_refs([batches for _, batches in files_batches if batches])[:MAX_LISTED_COLLECTIONS]
   if not refs:
@@ -387,10 +393,28 @@ def write_resolved_collections(files_batches, project_id) -> Optional[str]:
       resolved[ref] = {"error": e.message, "status": e.status}
     except Exception as e:
       resolved[ref] = {"error": f"QA-Board could not resolve the collection {ref!r}: {e}"}
+  return {"collections": resolved}
+
+
+def write_collections_file(resolved: Optional[dict]) -> Optional[str]:
+  """
+  `resolved` (resolve_collections) in a temporary file the commit's code reads (qaboard/input_collections.py:
+  resolver_from_file reads it, from RESOLVED_COLLECTIONS_ENV). Its path, None without collections. The caller removes it.
+  """
+  if resolved is None:
+    return None
   fd, path = tempfile.mkstemp(prefix='qaboard-collections-', suffix='.json')
   with os.fdopen(fd, 'w', encoding='utf-8') as f:
-    json.dump({"collections": resolved}, f)
+    json.dump(resolved, f)
   return path
+
+
+def write_resolved_collections(files_batches, project_id) -> Optional[str]:
+  """
+  For `qa batch --list` with the project's code: the collections of the batch files, resolved as the current user,
+  in a temporary file. Its path, None without collections. The caller removes it. See resolve_collections.
+  """
+  return write_collections_file(resolve_collections(files_batches, project_id))
 
 
 def run_with_timeout(cmd, cwd, timeout, env=None):
@@ -398,7 +422,7 @@ def run_with_timeout(cmd, cwd, timeout, env=None):
   Like subprocess.run(capture_output=True, timeout=...), but on timeout it kills what the command started too
   (e.g. `qa` started by bash): they would keep running, and keep the pipes open.
   """
-  with subprocess.Popen(cmd, cwd=cwd, env=env, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as process:
+  with subprocess.Popen(cmd, cwd=cwd, env=env, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, stdin=subprocess.DEVNULL) as process:
     try:
       stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -409,6 +433,12 @@ def run_with_timeout(cmd, cwd, timeout, env=None):
       process.communicate()
       raise
   return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+
+
+def with_envrcs(cwd: Path, cmd: str) -> str:
+  """The shell command, after the .envrc of the folder and its parents, like people's shells with direnv"""
+  envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in [*reversed(cwd.parents), cwd] if (p / '.envrc').exists()]
+  return '\n'.join([*envrcs, cmd])
 
 
 def mkdir_for_everyone(path):
@@ -472,15 +502,7 @@ def get_group():
     sent, sent_errors = sent_batches_files(data.get("batches_files"))
     if sent_errors:
         return jsonify({"error": " ".join(sent_errors)}), 400
-    if sent:
-        sent_dir = Path(tempfile.mkdtemp(prefix="qaboard-sent-batches-"))
-        @after_this_request
-        def remove_sent(response):
-            shutil.rmtree(sent_dir, ignore_errors=True)
-            return response
-        for idx, sent_file in enumerate(sent):
-            sent_file["location"] = sent_dir / f"{idx}.yaml"
-            sent_file["location"].write_text(sent_file.pop("content"), encoding="utf-8")
+    write_sent_batches_files(sent)
 
     warnings = []
     ci_commit = None
@@ -561,8 +583,6 @@ def get_group():
             ci_commit.check_artifacts_dir()
         except UnsafePathError as e:
             return jsonify({"error": str(e)}), 400
-        parent_including_cwd = [*list(reversed(list(cwd.parents))), cwd]
-        envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in parent_including_cwd if (p / '.envrc').exists()]
         cmd = ' '.join([
             'qa',
             'batch',
@@ -570,7 +590,7 @@ def get_group():
             '--list',
             *('--batch=' + quote(n) for n in names),
         ])
-        cmd = '\n'.join([*envrcs, cmd])
+        cmd = with_envrcs(cwd, cmd)
         logger.debug("Listing the tests of %s %s %s: %s", project_id, commit_id, name, cmd)
         # `qa` has no token to ask us for the batches' `collections`: we resolve them first, as the user
         collections_file = write_resolved_collections(files_batches, project_id)
@@ -1032,6 +1052,20 @@ def sent_batches_files(value):
             continue
         files.append(batches_file)
     return files, errors
+
+
+def write_sent_batches_files(sent) -> None:
+    """The files of sent_batches_files, on disk until the request ends, for `qa` to read"""
+    if not sent:
+        return
+    sent_dir = Path(tempfile.mkdtemp(prefix="qaboard-sent-batches-"))
+    @after_this_request
+    def remove_sent(response):
+        shutil.rmtree(sent_dir, ignore_errors=True)
+        return response
+    for idx, sent_file in enumerate(sent):
+        sent_file["location"] = sent_dir / f"{idx}.yaml"
+        sent_file["location"].write_text(sent_file.pop("content"), encoding="utf-8")
 
 
 def is_utf8(text: str) -> bool:
