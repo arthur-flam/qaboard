@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { DateTime } from "luxon";
 
 import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
@@ -8,6 +9,7 @@ import { useAgents } from "../../agents";
 import { useBatchSituation, blocked_summary } from "../../batchSituation";
 import { BatchesUnavailable } from "../BatchesUnavailable";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
+import { toRelative } from "../../utils/dates";
 
 import MonacoEditor from "../MonacoEditor";
 
@@ -21,9 +23,11 @@ import {
   Radio,
   RadioGroup,
   SegmentedControl,
+  Spinner,
   Tag,
   Tooltip,
   Icon,
+  PopoverNext,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 import { toaster } from "../../toaster"
@@ -36,6 +40,7 @@ import { template as optimize_template, parse as parse_optimize, check as check_
 import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
+import { catalog_from, describe_configuration, no_catalog, refused_values, runs_with_partial, structural_changes } from './params'
 import StartFrom from './StartFrom'
 import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
 import { setup_code_editor } from './code'
@@ -52,6 +57,43 @@ import { Callout } from "../headings";
 
 
 const MAX_RUNS = 5000;
+
+// The count is a number: the thousands separator goes here, not at the call sites (a pre-formatted string is never
+// `1`, so "1 parameters" came out of passing one)
+const plural = (n, word, words = `${word}s`) => `${typeof n === 'number' ? n.toLocaleString('en-US') : n} ${n === 1 ? word : words}`;
+// The structural values of a batch nobody asked about yet: one object, so that it doesn't look like a new one each render
+const NO_STRUCTURAL_CHANGES = {};
+
+// One configuration of the batch's tests, in the "parameters the project describes" line: its files as a short label,
+// how many of the batch's inputs it covers (after the project's iter_inputs), and an ⓘ whose popover details the
+// extra parameters (retry, CDE flags) and the files.
+export const ConfigurationSummary = ({ configuration, show_tests = false }) => {
+  const { extras, files, short } = describe_configuration(configuration.configs);
+  return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+    <code>{short}</code>
+    {show_tests && <span className={Classes.TEXT_MUTED}>({plural(configuration.tests, 'test')})</span>}
+    <PopoverNext placement="bottom-start" content={<div style={{ padding: 14, maxWidth: 480, fontSize: 12 }}>
+      <div className={Classes.TEXT_MUTED} style={{ marginBottom: 8 }}>
+        The batch has {plural(configuration.tests, 'test')} with this configuration; the runs are those times the
+        values you choose.
+      </div>
+      {extras.length > 0 && <>
+        <div style={{ fontWeight: 600, marginBottom: 4 }}>Extra parameters</div>
+        {extras.map(({ key, value }) => <div key={key} style={{ marginBottom: 2 }}><code>{key} = {value}</code></div>)}
+      </>}
+      {files.length > 0 && <>
+        <div style={{ fontWeight: 600, margin: extras.length ? '10px 0 4px' : '0 0 4px' }}>Configuration files</div>
+        {files.map(file => <div key={file} style={{ marginBottom: 2 }}><code>{file}</code></div>)}
+      </>}
+      {configuration.error && <div style={{ color: 'var(--qa-text-danger)', marginTop: 10 }}>
+        <Icon icon="error" size={12}/> {configuration.error}
+      </div>}
+    </div>}>
+      {/* click only, no hover: the details are a lot of text, and a passing mouse shouldn't open them */}
+      <Button variant="minimal" size="small" icon="info-sign" aria-label={`What's in this configuration: ${short}`}/>
+    </PopoverNext>
+  </span>;
+};
 
 // How to choose the parameters' values: a two-way switch next to the step's title, and one line on the chosen one
 const Modes = styled.div`
@@ -209,6 +251,48 @@ const useDebounced = (value, delay) => {
   return debounced;
 };
 
+// The parameters the project describes for the batch's tests, with its entrypoint's params(context) (params.js).
+// `changes`: the structural parameters given one value (e.g. another version of a block): the project describes
+// its parameters again with them.
+// Asking runs the project's own code (its params() hook), which can take minutes on a real project: the answer is kept
+// for a long time, and only a gateway or a busy server is worth asking again, at most twice. Not a 504: the server
+// answers that when params() passed the time it gives a request (it stops before the proxy would), so asking again
+// buys more minutes of the project's code for an answer that cannot differ.
+const PARAMS_STALE_TIME = 30 * 60 * 1000;
+const PARAMS_GC_TIME = 2 * 60 * 60 * 1000;
+const transient_failure = (failure_count, error) => failure_count < 2 && [502, 503].includes(error?.response?.status);
+const useProjectParams = ({ project, selection, commit_id, available_tests_files, is_logged, batches_files, run_on, changes }) => {
+  const selected = selection.join(', ');
+  const query = useQuery({
+    queryKey: ['tests-params', project, selected, commit_id ?? null, available_tests_files, batches_files ?? null, run_on ?? null, changes],
+    queryFn: async ({ signal }) => {
+      const params = { project, name: selection.length > 1 ? selection : selection[0], commit: commit_id, ...(run_on ? { run_on } : {}) };
+      const body = { groups: Object.values(available_tests_files ?? {}), changes, ...(batches_files ? { batches_files } : {}) };
+      return (await http.post('/api/v1/tests/params', body, { params, signal, background: true })).data;
+    },
+    enabled: !!selected && !!commit_id && is_logged,
+    placeholderData: keepPreviousData,
+    staleTime: PARAMS_STALE_TIME,
+    gcTime: PARAMS_GC_TIME,
+    retry: transient_failure,
+  });
+  // keepPreviousData: while the new selection's answer is on its way (`isPlaceholderData`), and after it failed
+  // (`error`), `query.data` is the previous selection's — the previous batch's parameters must not be shown for this
+  // one, nor its structural changes sent to it (see the caller), nor its ranges refuse the start. What the answer
+  // says is only followed once the server gave it for what is asked now.
+  const answer = query.error || query.isPlaceholderData ? null : query.data;
+  const catalog = useMemo(() => selected && answer ? catalog_from(answer) : no_catalog, [selected, answer]);
+  return {
+    catalog,
+    loading: !!selected && query.isFetching,
+    error: query.error ? errorMessage(query.error) : null,
+    // The server keeps the answer (asking runs the project's code) and says whether it just described it, and when
+    cached: answer?.cached ?? null,
+    computed_at: answer?.computed_at ?? null,
+  };
+};
+
+
 // Asks the server what would go wrong if we started now (unknown batch, missing artifacts...)
 const no_check = { errors: [], warnings: [] };
 const useTuningCheck = ({ project, commit_id, request, is_logged }) => {
@@ -278,9 +362,43 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const is_logged = logged_user.is_logged;
   // the batches to run, as people would type them: "ci, night-*"
   const selection = useMemo(() => parse_selection(selected_group), [selected_group]);
+  // Asking the server what a batch runs starts the project's code, which can take minutes: the lists wait for the
+  // person to stop choosing batches. What starts a run never waits for it: it goes with the selection as it is.
+  const asked_selection = useDebounced(selection, 500);
   const { group_info: selected_group_info, loading: selected_group_info_loading, counting, error } = useGroupInfo({
-    project, selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on,
+    project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on,
   });
+  // the parameters the project describes: suggested in the table, values checked
+  // The structural values belong to the question they were found for: another batch is another question, and what
+  // the previous batch implied must not be sent to the new one as `changes` (nor suppress its answer).
+  const asked_key = asked_selection.join(', ');
+  const [structural_state, setStructural] = useState({ asked: null, changes: {} });
+  const structural = structural_state.asked === asked_key ? structural_state.changes : NO_STRUCTURAL_CHANGES;
+  const { catalog, loading: params_loading, error: params_error, cached: params_cached, computed_at: params_computed_at } = useProjectParams({
+    project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on, changes: structural,
+  });
+  // A structural parameter given one value (another version of a block...) makes the project describe its parameters
+  // again: one request per edit of the values. What the answer implies is only followed when the person changed the
+  // values since it was asked for: an answer that contradicts what it was asked with would otherwise loop, each answer
+  // asking for the changes the one before it implied (`described`: the values the answer shown was asked for, null
+  // before the first one, so a form filled in by a link or a previous batch tells the project its structural values).
+  const described = useRef(null);
+  useEffect(() => {
+    // another batch: what the previous one described says nothing about this one (and its changes aren't ours to send)
+    described.current = null;
+  }, [asked_key]);
+  useEffect(() => {
+    // keepPreviousData: what's shown may be the previous request's answer, and a failed one answers nothing for this
+    // batch: its refusals and changes would be the previous batch's, and its changes would be sent to this one
+    if (params_loading || params_error) return;
+    const next = structural_changes(catalog, model.sets);
+    if (JSON.stringify(next) === JSON.stringify(structural)) return;
+    const values = JSON.stringify(model.sets);
+    if (values === described.current) return;
+    described.current = values;
+    setStructural({ asked: asked_key, changes: next });
+  }, [catalog, model.sets, structural, params_loading, params_error, asked_key]);
+  const refused = useMemo(() => search_type === 'optimize' ? [] : refused_values(catalog, model.sets), [catalog, model.sets, search_type]);
   const changed = useMemo(() => changed_batches(batches_files), [batches_files]);
   const batches_list_files = useMemo(() => Object.values(available_tests_files ?? {}).filter(Boolean), [available_tests_files]);
   const { data: batches_list } = useBatches({ project, commit_id: commit?.id, files: batches_list_files, enabled: is_logged, run_on });
@@ -445,7 +563,10 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const { tests } = selected_group_info;
   // the server can't list the tests without running the project's code (its own iter_inputs): `qa batch` will
   const unlisted = !!selected_group_info.unlisted;
-  const { combinations, runs: total_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
+  const { combinations, runs: every_test_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
+  // parameters only some tests have: the others run once, without them
+  const partial_runs = search_type === 'grid' ? runs_with_partial(catalog, model.sets, tests.length) : null;
+  const total_runs = partial_runs ?? every_test_runs;
   const invalid = combinations === null;
 
 
@@ -476,6 +597,16 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     () => unused_label(suggest_label({ selection, sets: model.sets, search_type }), commit?.batches),
     [selection, model.sets, search_type, commit],
   );
+
+  // When the parameters shown were described: asking runs the project's code, and the server keeps its answer a week,
+  // for every worker, restart and person, so it says whether it just described them or when (utils/dates.js)
+  const described_at = params_computed_at ? DateTime.fromISO(params_computed_at, { zone: 'utc' }) : null;
+  // "described 0 seconds ago" reads wrong, and a server whose clock is a little ahead would say "in 3 hours": both are
+  // "just described". Past a minute, how old the kept answer is (utils/dates.js).
+  const described_seconds = described_at?.isValid ? DateTime.now().diff(described_at, 'seconds').seconds : null;
+  const params_described = described_at?.isValid
+    ? (!params_cached || described_seconds < 60 ? 'just described' : `described ${toRelative(described_at)}`)
+    : null;
 
   const panel_manual = <>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 12 }}>
@@ -516,8 +647,27 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         of {all_combinations}
       </span>}
     </div>
+    {(params_loading || catalog.available || params_error) && <div className={`qa-tuning-params-status ${Classes.TEXT_MUTED}`} style={{ fontSize: 13, marginBottom: 10, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} data-testid="tuning-params-status" aria-live="polite">
+      {params_loading
+        ? <><Spinner size={14}/> Reading the project's parameters… You can type names meanwhile. The first answer on a commit can take a couple of minutes.</>
+        : params_error
+          ? <><Icon icon="warning-sign" size={12} style={{ color: 'var(--qa-text-danger, #cd4246)' }}/> <span style={{ color: 'var(--qa-text-danger, #cd4246)' }}>Could not read the project's parameters: {params_error}. Names are free text.</span></>
+          : <Tooltip
+              content={<div style={{ maxWidth: 420 }}>{plural(catalog.params.size, 'parameter')} the project describes, for the batch's {plural(catalog.total_tests, 'test')}
+                {catalog.configurations.length > 1 && ` in ${plural(catalog.configurations.length, 'configuration')}`}:
+                {catalog.configurations.map((configuration, index) => <ConfigurationSummary key={index} configuration={configuration} show_tests={catalog.configurations.length > 1}/>)}
+                {Object.keys(structural).length > 0 && <>, with {Object.entries(structural).map(([k, v]) => `${k} = ${v}`).join(', ')}</>}
+                {params_described && <div>· {params_described}</div>}
+              </div>}
+              hoverOpenDelay={300}>
+              <span data-testid="tuning-params-count" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Icon icon="tick-circle" size={12} intent={Intent.SUCCESS}/> {plural(catalog.params.size, 'parameter')}
+              </span>
+            </Tooltip>}
+      {[...catalog.errors, ...catalog.warnings].map(w => <div key={w} style={{ flexBasis: '100%', color: 'var(--qa-text-warning, #935610)' }}>{w}</div>)}
+    </div>}
     {shows_table
-      ? <ParametersTable value={parameter_search || ''} onChange={updateParameterSearch} known={known_names}/>
+      ? <ParametersTable value={parameter_search || ''} onChange={updateParameterSearch} known={known_names} catalog={catalog}/>
       : <>
         {values_mode !== 'text' && <Callout icon="code" style={{ marginBottom: 10 }} data-testid="tuning-text-only">
           {model.reason === 'function'
@@ -580,13 +730,14 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
     : undefined;
   const label_blocker = experiment_name.length === 0 ? 'Give the results a label, in step 3' : undefined;
-  const hint = blocker ?? label_blocker ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
-  const hint_intent = !counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize" ? Intent.DANGER : undefined;
+  const hint = blocker ?? label_blocker ?? (refused.length > 0 ? `Fix the values the project refuses: ${refused[0]}${refused.length > 1 ? ` (and ${refused.length - 1} more)` : ''}` : undefined) ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
+  const hint_intent = (!counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize") || refused.length > 0 ? Intent.DANGER : undefined;
   const disabled = submitted ||
     situation.blocked ||
     counting ||
     !is_logged ||
     check_errors.length > 0 ||
+    refused.length > 0 ||
     !user ||
     experiment_name.length === 0 ||
     (!total_runs && search_type !== "optimize" && !unlisted) ||
@@ -790,7 +941,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
                 <span className={Classes.TEXT_MUTED}>
                   {tests.length === 0
                     ? '— no tests chosen yet'
-                    : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
+                    : partial_runs !== null
+                      ? `(not ${tests.length} × ${combinations}: tests run only with the parameters they have)`
+                      : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
                 </span>
               </>}
       </div>

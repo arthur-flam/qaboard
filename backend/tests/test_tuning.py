@@ -253,6 +253,36 @@ def test_write_batches_snapshot(tmp_path):
     assert yaml.safe_load(text) == {"aliases": {"all": ["nights"], "nights": ["night"]}, "night": {"inputs": ["b"]}}
 
 
+def test_read_batches_file_loaders_agree(tmp_path):
+    """The libyaml loader, when available, parses the same batches as the pure-Python one (it is only faster)"""
+    import yaml
+    from backend.api.tuning import read_batches_file
+    (tmp_path / "batches.yaml").write_text(
+        "# a representative batch file\n"
+        "defaults: &defaults {inputs: [a], configs: [base]}\n"
+        "aliases: {all: [*defaults, 'ci']}\n"
+        "ci: {inputs: [a, 1, 1.5, true, null], configurations: [base, hdr]}\n"
+    )
+    batches_file = {"source": "commit", "path": "batches.yaml", "location": tmp_path / "batches.yaml", "exists": True}
+    batches = read_batches_file(batches_file)
+    assert batches_file["status"] == "ok"
+    assert batches == yaml.load((tmp_path / "batches.yaml").read_text(), Loader=yaml.SafeLoader)
+    if getattr(yaml, "__with_libyaml__", False):
+        assert batches == yaml.load((tmp_path / "batches.yaml").read_text(), Loader=yaml.CSafeLoader)
+
+
+def test_read_batches_file_statuses(tmp_path):
+    from backend.api.tuning import read_batches_file
+    empty = {"source": "commit", "path": "empty.yaml", "location": tmp_path / "empty.yaml", "exists": True}
+    (tmp_path / "empty.yaml").write_text("")
+    assert read_batches_file(empty) == {} and empty["status"] == "empty"
+    invalid = {"source": "commit", "path": "broken.yaml", "location": tmp_path / "broken.yaml", "exists": True}
+    (tmp_path / "broken.yaml").write_text("ci: [a\n")
+    assert read_batches_file(invalid) is None and invalid["status"] == "invalid" and invalid["error"]
+    missing = {"source": "commit", "path": "gone.yaml", "location": tmp_path / "gone.yaml", "exists": False}
+    assert read_batches_file(missing) is None and missing["status"] == "missing"
+
+
 def test_check_tuning_request_without_batches_files(tmp_path):
     from backend.api.tuning import check_tuning_request
     config = {"project": {"name": "repo"}, "inputs": {"batches": "sub/batches.yaml"}}
@@ -346,6 +376,9 @@ def batches_setup(tmp_path, monkeypatch):
     )
     ci_commit = MagicMock()
     ci_commit.query.filter.return_value.one.return_value = commit
+    # what lookup_commit reads (the endpoints that start batches and the parameters): the exact one, else the only match
+    ci_commit.query.filter.return_value.first.return_value = commit
+    ci_commit.query.filter.return_value.order_by.return_value.limit.return_value.all.return_value = [commit]
     monkeypatch.setattr(tuning, "CiCommit", ci_commit)
     monkeypatch.setattr(tuning, "Project", MagicMock(get_or_create=MagicMock(return_value=project)))
     monkeypatch.setattr(tuning, "qaboard_data_shared_dir", tmp_path / "shared")
@@ -1063,3 +1096,494 @@ def test_start_a_batch_from_an_api_client(dummy_app, tmp_path, monkeypatch):
     assert event.meta["parameters_sha256"] == hashlib.sha256(event.meta["parameters"].encode()).hexdigest()
     assert "parameters_truncated" not in event.meta
     assert "export QABOARD_TUNING=true" in started["script"]
+
+
+# The parameters the project describes for the tuning form: `qa batch --params` (POST /api/v1/tests/params)
+PARAMS = {"version": 1, "available": True, "warnings": [], "configurations": [
+    {"configs": ["base.cfg"], "tests": 1, "params": [{"key": "A.gain", "type": "Real", "value": 1.0, "min": 0, "max": 16}]},
+]}
+
+
+@pytest.fixture
+def params_hook(batches_setup, monkeypatch, tmp_path):
+    """The commit's entrypoint defines params(context)"""
+    import backend.api.tuning as tuning
+    from backend import params_cache
+    (batches_setup.artifacts / "qa/main.py").write_text("def params(context):\n  return {}\n")
+    monkeypatch.setattr(tuning, "check_storage_path", lambda path: None)
+    monkeypatch.setattr(tuning, "PARAMS_CACHE", {})
+    # the answers kept on disk (backend/params_cache.py): each test its own folder, and pruning as if it never ran
+    monkeypatch.setenv("QABOARD_PARAMS_CACHE_ROOT", str(tmp_path / "params-cache"))
+    monkeypatch.setattr(params_cache, "_logged", set())
+    monkeypatch.setattr(params_cache, "_last_prune", 0.0)
+    return batches_setup
+
+
+def params_without_meta(data):
+    """The project's answer, without what the server says about the cache"""
+    return {key: value for key, value in data.items() if key not in ("cached", "computed_at")}
+
+
+def describe_params(app, name="ci", changes=None, groups=None, commit="94d909ca"):
+    from backend.api.tuning import get_params
+    query = {"project": "group/repo", "name": name, "commit": commit}
+    body = {"groups": groups or [], **({"changes": changes} if changes is not None else {})}
+    with app.test_request_context("/api/v1/tests/params", method="POST", query_string=query, json=body):
+        result = get_params()
+        response, status = result if isinstance(result, tuple) else (result, result.status_code)
+        return response.get_json(), status
+
+
+def test_params_runs_qa_batch_params_and_caches_it(dummy_app, params_hook, monkeypatch):
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    data, status = describe_params(dummy_app)
+    assert status == 200 and params_without_meta(data) == PARAMS
+    assert data["cached"] is False and data["computed_at"]
+    assert "--params --list-inputs" in commands[0] and "--batch=ci" in commands[0] and "--params-changes" not in commands[0]
+    # asked again: from the cache
+    data, status = describe_params(dummy_app)
+    assert data["cached"] is True and len(commands) == 1
+    # structural changes reach the hook, and are part of the cache key
+    data, status = describe_params(dummy_app, changes={"A.__Version__": "1.2.0"})
+    assert len(commands) == 2 and "--params-changes" in commands[1] and "1.2.0" in commands[1]
+
+
+def test_params_asks_once_for_everyone_with_an_empty_batch_file(dummy_app, params_hook, monkeypatch):
+    """A user's batch file that defines nothing is the same question as anyone else's: one run of the project's code"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    # the form sends the batch files of everyone it offers (`groups`), one of them being the user's own
+    data, status = describe_params(dummy_app, groups=["alice"])
+    assert status == 200 and params_without_meta(data) == PARAMS
+    data, status = describe_params(dummy_app, groups=["bob"])
+    assert data["cached"] is True and len(commands) == 1
+    # the files are still read and given to `qa batch` (an empty file defines nothing, but the flags are unchanged)
+    assert "--batches-file" in commands[0] and "alice.yml" in commands[0]
+
+
+def test_params_one_answer_for_the_same_batches_in_another_order(dummy_app, params_hook, monkeypatch):
+    """`a, b` and `b, a` run the same batches: one key, one answer, and the same `--batch=` flags"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    data, status = describe_params(dummy_app, name=["ci", "both"])
+    assert status == 200 and data["cached"] is False
+    assert "--batch=both --batch=ci" in commands[0], commands[0]
+    data, status = describe_params(dummy_app, name=["both", "ci"])
+    assert data["cached"] is True and len(commands) == 1
+
+
+def test_params_a_users_batch_file_that_defines_batches_keeps_its_own_answer(dummy_app, params_hook, monkeypatch):
+    """The files' contents are part of the key: a file that defines a batch changes the answer"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    describe_params(dummy_app, groups=["alice"])
+    mine = tuning.get_groups_path("group/repo", name="alice")
+    mine.write_text("mine:\n  inputs: [a]\n")
+    data, status = describe_params(dummy_app, groups=["alice"])
+    assert status == 200 and data["cached"] is False and len(commands) == 2
+    assert "alice.yml" in commands[1]
+    # and its answer is the one we keep for it
+    data, status = describe_params(dummy_app, groups=["alice"])
+    assert data["cached"] is True and len(commands) == 2
+
+
+def test_params_without_a_hook_runs_nothing(dummy_app, batches_setup, monkeypatch):
+    import backend.api.tuning as tuning
+    (batches_setup.artifacts / "qa/main.py").write_text("def run(context):\n  pass\n")
+    def never(*args, **kwargs):
+        raise AssertionError("ran the project's code")
+    monkeypatch.setattr(tuning, "run_with_timeout", never)
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["available"] is False
+
+
+@pytest.mark.parametrize("runner", [None, "lsf"])
+def test_params_needs_the_opt_in(dummy_app, params_hook, monkeypatch, runner):
+    import backend.api.tuning as tuning
+    if runner:
+        monkeypatch.setenv("QABOARD_TUNING_RUNNER", runner)
+    else:
+        monkeypatch.delenv("QABOARD_TUNING_RUNNER")
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran code")))
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["available"] is False
+    assert "doesn't run projects' code" in data["warnings"][0]
+
+
+def test_params_errors(dummy_app, params_hook, monkeypatch):
+    import subprocess
+    import backend.api.tuning as tuning
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 1, "", "Traceback...\nError: No batch named ci\n"))
+    data, status = describe_params(dummy_app)
+    assert status == 500 and data["error"] == "No batch named ci"
+    data, status = describe_params(dummy_app, changes=["not", "a", "dict"])
+    assert status == 400
+    # a qa older than --params: --list-inputs keeps it from running the batch, and it prints no JSON
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 0, "street.txt\n", ""))
+    data, status = describe_params(dummy_app)
+    assert status == 500 and "too old" in data["error"]
+
+
+def test_params_an_ambiguous_commit_answers_400(dummy_app, params_hook, monkeypatch):
+    """A short prefix several commits of the project start with is a 400 the form shows, not a 500"""
+    import backend.api.tuning as tuning
+
+    def never(*args, **kwargs):
+        raise AssertionError("ran the project's code")
+    monkeypatch.setattr(tuning, "run_with_timeout", never)
+    ci_commit = tuning.CiCommit
+    ci_commit.query.filter.return_value.first.return_value = None
+    ci_commit.query.filter.return_value.order_by.return_value.limit.return_value.all.return_value = [
+        SimpleNamespace(hexsha="abc123456789aa"), SimpleNamespace(hexsha="abc987654321bb"),
+    ]
+    data, status = describe_params(dummy_app, commit="abc")
+    assert status == 400 and "Several commits" in data["error"] and "abc123456" in data["error"]
+
+
+def test_params_answers_from_disk_for_every_worker(dummy_app, params_hook, monkeypatch):
+    """The answer is kept on disk (backend/params_cache.py): asking runs the project's own code, which takes minutes"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    from backend import params_cache
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    first, status = describe_params(dummy_app)
+    assert status == 200 and first["cached"] is False and first["computed_at"]
+    # not the process's own memory: another worker, or this one after a restart, reads the disk's entry
+    monkeypatch.setattr(tuning, "PARAMS_CACHE", {})
+    assert len(list(params_cache.root().rglob("*.json.gz"))) == 1
+    second, status = describe_params(dummy_app)
+    assert status == 200 and second["cached"] is True and len(commands) == 1
+    # and it says when it was described, not when it was read
+    assert second["computed_at"] == first["computed_at"]
+    assert params_without_meta(second) == PARAMS
+
+
+def test_params_a_restart_reads_the_answers_on_disk(dummy_app, params_hook, monkeypatch):
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    first, status = describe_params(dummy_app)
+    assert status == 200 and first["cached"] is False
+    # a worker that just started, or another one: its own memory is empty
+    monkeypatch.setattr(tuning, "PARAMS_CACHE", {})
+    second, status = describe_params(dummy_app)
+    assert status == 200 and second["cached"] is True and len(commands) == 1
+    assert second["computed_at"] == first["computed_at"]
+
+
+def test_params_answers_again_when_the_entrypoint_changes(dummy_app, params_hook, monkeypatch):
+    """The code that describes the parameters is part of the question: editing it is another answer"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    describe_params(dummy_app)
+    assert describe_params(dummy_app)[0]["cached"] is True and len(commands) == 1
+    (params_hook.artifacts / "qa/main.py").write_text("def params(context):\n  return {'version': 1, 'params': []}\n")
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and len(commands) == 2
+
+
+def test_params_answers_again_when_the_project_configuration_changes(dummy_app, params_hook, monkeypatch):
+    """A project's qaboard.yaml changes under a fixed commit: it drives the defaults and what it interpolates"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    # a commit `qa` never told the configuration of: the project's is used
+    params_hook.commit.data = {}
+    describe_params(dummy_app)
+    assert describe_params(dummy_app)[0]["cached"] is True and len(commands) == 1
+    changed = {**params_hook.config, "tuning": {"defaults": {"denoise.strength": 0.5}}}
+    params_hook.commit.project.data = {"qatools_config": changed}
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and len(commands) == 2
+
+
+def test_params_answers_again_when_the_collections_change(dummy_app, params_hook, monkeypatch):
+    """What the batches' collections hold, as this user sees them, is part of the answer (it counts their inputs)"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    from backend.api import collections
+    (params_hook.artifacts / "qa/tests/tests.yaml").write_text("ci:\n  inputs: [a]\n  collections: night@2\n")
+    resolved = {"inputs": ["a"]}
+
+    class Resolved:
+        def to_dict(self):
+            return {"name": "night", "version": 1, **resolved}
+
+    monkeypatch.setattr(collections, "in_process_resolver", lambda project_id: lambda ref, project=None: Resolved())
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    describe_params(dummy_app)
+    assert describe_params(dummy_app)[0]["cached"] is True and len(commands) == 1
+    # the collection gained an input: the configurations' test counts change with it
+    resolved["inputs"] = ["a", "b"]
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and len(commands) == 2
+    # and the commit's code got what it resolved to, as before
+    assert "--batches-file" in commands[1]
+
+
+def test_params_answers_again_when_the_artifacts_change(dummy_app, params_hook, monkeypatch):
+    """What params() reads in the commit's artifacts, from its manifests: a rebuild is another question, an
+    identical re-upload is the same one (content-addressed: no epoch to bump, and shared storages write them too)"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    manifests = params_hook.artifacts / "manifests"
+    manifests.mkdir()
+    manifest = manifests / "qa.json"
+    files = {"qa/main.py": {"sha256": "0" * 64, "size": 10}}
+    manifest.write_text(json.dumps(files))
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    describe_params(dummy_app)
+    assert describe_params(dummy_app)[0]["cached"] is True and len(commands) == 1
+    # sent again as it was: the same question
+    manifest.write_text(json.dumps(files))
+    assert describe_params(dummy_app)[0]["cached"] is True and len(commands) == 1
+    # rebuilt, or sent again with another file
+    manifest.write_text(json.dumps({"qa/main.py": {"sha256": "1" * 64, "size": 10}}))
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and len(commands) == 2
+
+
+def test_params_answers_again_with_another_contract(dummy_app, params_hook, monkeypatch):
+    """An answer kept for another shape of answer isn't this code's (qaboard/params_contract.py)"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    describe_params(dummy_app)
+    monkeypatch.setattr(tuning.params_contract, "VERSION", tuning.params_contract.VERSION + 1)
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and len(commands) == 2
+
+
+def test_params_a_failure_is_not_cached(dummy_app, params_hook, monkeypatch):
+    """An error answers as before, and keeps nothing: the next request asks the project again"""
+    import subprocess
+    import backend.api.tuning as tuning
+    from backend import params_cache
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 1, "", "Traceback...\nError: no such batch\n"))
+    data, status = describe_params(dummy_app)
+    assert status == 500 and data == {"error": "no such batch"}
+    assert not list(params_cache.root().rglob("*.json.gz"))
+    asked = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        asked.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, '{"version": 1, "available": true, "configurations": [], "warnings": []}', "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and len(asked) == 1
+
+
+@pytest.mark.parametrize("configuration", [
+    # the batch's inputs aren't there yet: qaboard/iterators.py skips them, so it lists no test
+    {"configs": ["base.cfg"], "tests": 0, "params": []},
+    # params() raised for this configuration
+    {"configs": ["base.cfg"], "tests": 1, "params": [], "error": "params() raised ValueError: no such block"},
+])
+def test_params_an_answer_that_describes_nothing_is_not_kept(dummy_app, params_hook, monkeypatch, configuration):
+    """A 7-day "this batch has 0 tests" is a bug report: an answer with nothing in it is asked again next time"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    from backend import params_cache
+    answer = {"version": 1, "available": True, "warnings": [], "configurations": [configuration]}
+    asked = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        asked.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(answer), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and data["configurations"] == [configuration]
+    # not on disk, and not in this process either
+    assert not list(params_cache.root().rglob("*.json.gz"))
+    assert tuning.PARAMS_CACHE == {}
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and len(asked) == 2
+
+
+def test_params_a_waiter_without_budget_answers_503(dummy_app, params_hook, monkeypatch):
+    """A request must end before uWSGI's harakiri: a waiter that waited too long doesn't start a compute that would
+    be killed with it (the `qa` it starts outlives the request), and answers 503 for the form to ask again"""
+    import json
+    import subprocess
+    import threading
+    import time
+    import backend.api.tuning as tuning
+    from backend import params_cache
+    monkeypatch.setattr(params_cache, "WAIT_SECONDS", 0.5)
+    monkeypatch.setattr(params_cache, "BUDGET_SECONDS", 1.0)
+    monkeypatch.setattr(params_cache, "MIN_COMPUTE_SECONDS", 0.6)
+    computing, release, started = threading.Event(), threading.Event(), []
+
+    def slow_qa_batch_params(cmd, cwd, timeout, env=None):
+        started.append(timeout)
+        computing.set()
+        release.wait(timeout=30)
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", slow_qa_batch_params)
+    first = {}
+
+    def first_request():
+        first["answer"] = describe_params(dummy_app)
+
+    worker = threading.Thread(target=first_request)
+    worker.start()
+    try:
+        assert computing.wait(timeout=30)
+        began = time.monotonic()
+        data, status = describe_params(dummy_app)
+        elapsed = time.monotonic() - began
+    finally:
+        release.set()
+        worker.join(timeout=30)
+    assert status == 503, data
+    assert set(data) == {"error"} and data["error"]
+    # it waited, then gave up: within the budget, and never a second `qa` started
+    assert elapsed < params_cache.BUDGET_SECONDS, elapsed
+    assert len(started) == 1, started
+    # the first request still answered, inside its own budget
+    assert first["answer"][1] == 200
+    assert started[0] <= params_cache.BUDGET_SECONDS
+
+
+def test_params_a_worker_runs_a_bounded_number_of_computes(dummy_app, params_hook, monkeypatch):
+    """Each question nobody kept yet runs the project's code for minutes: past the configured number, a request
+    answers 503 for the form to ask again (like one that waited too long), and computes once a slot is free"""
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    monkeypatch.setenv("QABOARD_PARAMS_MAX_CONCURRENT_COMPUTES", "1")
+    monkeypatch.setattr(tuning, "PARAMS_COMPUTE_GATE", None)
+    commands = []
+
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    gate = tuning.params_compute_gate()
+    assert gate is not None
+    assert gate.acquire(blocking=False)  # another request of this worker is already computing
+    data, status = describe_params(dummy_app)
+    assert status == 503 and set(data) == {"error"} and data["error"]
+    assert len(commands) == 0
+    gate.release()
+    # a free slot: the request computes, and answers as usual
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["cached"] is False and len(commands) == 1
+    # 0: no gate at all, as many computes as requests
+    monkeypatch.setenv("QABOARD_PARAMS_MAX_CONCURRENT_COMPUTES", "0")
+    monkeypatch.setattr(tuning, "PARAMS_COMPUTE_GATE", None)
+    assert tuning.params_compute_gate() is None
+
+
+def test_params_times_out_inside_the_budget(dummy_app, params_hook, monkeypatch):
+    """A 504 says how long it gave the project, and it is what is left of the request's budget"""
+    import subprocess
+    import backend.api.tuning as tuning
+    from backend import params_cache
+    timeouts = []
+
+    def too_slow(cmd, cwd, timeout, env=None):
+        timeouts.append(timeout)
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(tuning, "run_with_timeout", too_slow)
+    data, status = describe_params(dummy_app)
+    assert status == 504 and set(data) == {"error"}
+    assert "took more than" in data["error"]
+    assert params_cache.MIN_COMPUTE_SECONDS <= timeouts[0] <= params_cache.BUDGET_SECONDS, timeouts
+
+
+def test_entrypoint_has_params_hook(tmp_path):
+    from backend.api.tuning import entrypoint_has_params_hook
+    entrypoint = tmp_path / "main.py"
+    assert not entrypoint_has_params_hook(entrypoint)
+    entrypoint.write_text("def run(context):\n  return context.params\n")
+    assert not entrypoint_has_params_hook(entrypoint)
+    entrypoint.write_text("from .contract import run, params\n")
+    assert entrypoint_has_params_hook(entrypoint)

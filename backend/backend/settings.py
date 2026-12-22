@@ -1026,6 +1026,18 @@ DEFINITIONS = {
     20, int, env='QABOARD_IMAGE_CACHE_GB', parse_env=lambda v: max(1, round(float(v))), minimum=1,
     label="Image cache size", group='storage', unit='GB',
   ),
+  'storage.params_cache_mb': Definition(
+    "The disk space of the parameters projects' `params()` describe for the tuning form: asking runs their own code, so answers are kept a week, for every worker, restart and person, and the least recently used are removed. A full one costs minutes per batch pick again.",
+    256, int, env='QABOARD_PARAMS_CACHE_MB', parse_env=lambda v: max(16, round(float(v))), minimum=16,
+    label="Parameters cache size", group='storage', unit='MB',
+    docs="/docs/tuning-from-the-webapp#describe-your-parameters",
+  ),
+  'storage.params_max_concurrent_computes': Definition(
+    "How many of the parameters projects' `params()` describe this server asks at once per worker: each runs the project's own code, builds included, for minutes, and a worker serves several people. 0: as many as requests come. A changed value applies when the server workers restart.",
+    2, int, env='QABOARD_PARAMS_MAX_CONCURRENT_COMPUTES', parse_env=lambda v: max(0, round(float(v))), minimum=0,
+    label="Concurrent params() computes per worker", group='storage', unit='computes',
+    docs="/docs/tuning-from-the-webapp#describe-your-parameters",
+  ),
   'storage.data_folders': Definition(
     "Folders QA-Board reads but never changes: your datasets. Thumbnails and the file viewer can show files there. QA-Board never writes, deletes, cleans or counts them as its storage.",
     [], list, label="Data folders", group='storage', placeholder="/mnt/nas/datasets",
