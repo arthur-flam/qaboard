@@ -76,12 +76,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - SIRC's `metabase.yml` (its site repository, qaboard-site-sirc) has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on 5434 of docker-prod-srv-1. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]
-- **pgAdmin** (`dpage/pgadmin4:9`, unpinned): since 9.18 it only signs `X-Pgadmin-User` in to a *webserver* account,
+- **pgAdmin** (`dpage/pgadmin4:9.20`): since 9.18 it only signs `X-Pgadmin-User` in to a *webserver* account,
   from `WEBSERVER_TRUSTED_PROXIES`. `services/pgadmin/entrypoint.sh` makes that account (named like the default one,
   so it shares its storage folder and `.pgpass`) once pgAdmin is up, in the background: for the first ~30 s after
   a container starts, admins get pgAdmin's sign-in loop. A later pgAdmin that changes `setup.py add-external-user`
-  or `load-servers --auth-source` breaks it again: pin the version, and set `WEBSERVER_SHARED_SECRET` (nginx sends it
-  in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
+  or `load-servers --auth-source` breaks it again: try the sign-in at `/pgadmin4/` before changing the version. Next:
+  `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
 - **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
   admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
@@ -231,6 +231,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   functions on `outputs.metrics` need `jsonb_*` now. [S]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]
+- **Namespaces aren't tied to the git host's groups**: whoever first creates `group/repo` in QA-Board has the server clone
+  the repository `group/repo` with its tokens (`git.clones`, off by default), and show or start its CI jobs
+  (`actions.ci_jobs`). Real fixes: prove the group is yours (signing in with the git host, a CI job's identity, a
+  GitHub App), or a git token per project in its secrets. [M, behaviour]
+- **Clones could go** (`git.clones`, `git_utils.Repos`): only cleanups need them to be right, for the commits of
+  `project.milestones`. `qa` could send these with results, from the user's own checkout. [M, behaviour]
 - Gitea's avatar URL, the Bitbucket signature header and the Gitea/Bitbucket payload fields were written from their docs
   and tested on sample payloads only: check them against real servers. [S]
 - **Milestones the cleanups can't see**: personal milestones that versions before the milestones table kept in
@@ -286,7 +292,6 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   (`/admin/sign-in/order`, `auth.provider_order`). [S, API]
 - **Grants**: `POST /admin/grants` only gives roles on all projects, but `DELETE /admin/grants/{id}` deletes any
   grant, a project's last owner's included (as admins may on the project's Access page). [S, behaviour]
-- **Audit gap**: changing a service account's role only records `grant.*`. [S, audit]
 - **Credentials stay in the web app**: access tokens, service accounts and the CI jobs they trust are
   `session_required`, so an agent setting up a project's CI still needs a person in the web app for those. Opening
   them to admin-scoped tokens (audited) is a decision, not a fix. [S, decision]
@@ -424,6 +429,9 @@ Design: `docs/design/inputs-and-collections.md`.
   of projects whose `metadata()` returns 0 and 1: warn first. [S, behaviour]
 - Batches filter on what the entrypoint's `metadata()` returns now, `qaboard.inputs.find()` on what the server
   stored from earlier runs and registrations: they differ until runs send the new metadata. [S, behaviour]
+- Inputs' dates (`backend/input_dates.py`): raw formats' headers, videos' creation time and the EXIF of objects in
+  buckets aren't read (Recorded is then the file's date, unless the metadata has one); site decoders could give a date with the thumbnail. PNGs whose
+  EXIF is after the pixels are skipped: Pillow decodes them to read it. `qaboard.inputs.find()` can't filter by date. [S, behaviour]
 - Sidecar rules are per site (`QABOARD_INPUT_SIDECARS`), not per project: a project with its own conventions needs
   them in qaboard.yaml, which the server would read from the commit's artifacts. [M, API]
 - Thumbnail decodes: the semaphore is per process and uWSGI has as many threads as `QABOARD_THUMBNAIL_DECODES`, so
@@ -461,16 +469,13 @@ Design: `docs/design/inputs-and-collections.md`.
   values longer than 200 characters aren't kept (the facets never listed such values; filters still compare
   `test_inputs.meta`). Log histograms compute ln() with Python's libm in memory and PostgreSQL's in SQL: a value
   exactly on a bin's edge could land in the next bin. [S, behaviour]
-- Metadata text that starts or ends with a Unicode space around a number (U+2003 then `800`) can't be saved where the
-  database's locale counts it in `\s`: the triggers' `NUMERIC_TEXT` matches, then `::numeric` refuses it, and the run or
-  `POST /inputs` fails. `[ \t\n\r\f\v]` instead of `\s`, in a migration that replaces `input_metadata_add`. [S, bug]
 - The triggers make inserting inputs with metadata ~5 times slower (10k inputs, `POST /inputs`' maximum: ~1-1.6 s);
   new keys and values are inserted in order, but two bulk inserts of the same new values still wait for each other.
   [S, perf]
 - Keys whose values are all different (capture ids) are listed like others: 20 values of 1 input each. Mark them
   (`distinct` = `count`) and offer only the search. [S, UX]
-- Cached facets (5 minutes) don't see a new run that shows an input the live filter hid (its counts), nor metadata
-  changed by another project on a shared input. The live filter (`input_projects.hidden_runs`) is refreshed when runs
+- Cached facets don't see what SQL run by hand changes (metadata, missing files) for a day (`FACETS_TTL`), nor, without
+  Redis, what other processes change for 5 minutes. The live filter (`input_projects.hidden_runs`) is refreshed when runs
   are deleted, restored or removed through the ORM (`watch_live_runs`); SQL that sets `outputs.deleted` or deletes
   outputs without the ORM is seen within a minute (restores within an hour), and so are deletes in a process that
   doesn't reach Redis. Each process refreshes a project once per change: N processes, N refreshes. [S, behaviour]
