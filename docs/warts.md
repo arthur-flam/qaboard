@@ -365,12 +365,8 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two
   `log_metrics` that look alike. [S, behaviour]
-- Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
-  media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- `qa sync`: a run left alone because a newer attempt reached the server keeps its *.qaboard/unsent.json*: each
-  `qa sync` says it again. [S, behaviour]
 - A run that never reached the server isn't listed anywhere but on the machine that has its folder (`qa sync` finds
   its *.qaboard/unsent.json*): nothing tells the web app or the person that runs are waiting, beyond what the run
   printed. [S, behaviour]
@@ -473,8 +469,6 @@ Design: `docs/design/inputs-and-collections.md`.
 - The triggers make inserting inputs with metadata ~5 times slower (10k inputs, `POST /inputs`' maximum: ~1-1.6 s);
   new keys and values are inserted in order, but two bulk inserts of the same new values still wait for each other.
   [S, perf]
-- Keys whose values are all different (capture ids) are listed like others: 20 values of 1 input each. Mark them
-  (`distinct` = `count`) and offer only the search. [S, UX]
 - Cached facets don't see what SQL run by hand changes (metadata, missing files) for a day (`FACETS_TTL`), nor, without
   Redis, what other processes change for 5 minutes. The live filter (`input_projects.hidden_runs`) is refreshed when runs
   are deleted, restored or removed through the ORM (`watch_live_runs`); SQL that sets `outputs.deleted` or deletes
@@ -544,9 +538,6 @@ in sync. Limits of the shims themselves:
 - Reading runs back through the trackers' APIs doesn't reach QA-Board: `wandb.Api()` is a no-op in the drop-in
   module, and MLflow's `search_runs` sees only the current process's runs (or the real store's, mirrored). Scripts read
   QA-Board's runs with `qaboard.runs(project=, experiment=)`. [M, behaviour]
-- Both use private parts of `active_run.py`: `_summaries` (wandb's `define_metric` after the start), `_series.last_step`,
-  `_default_input`, `_metric_value`, `_jsonable`, and install `start_run()`'s exit hooks early (a run first started at
-  exit can't register atexit hooks). Make them public, or a small `ActiveRun.set_summary()`, before a third shim. [S, behaviour]
 - Runs start lazily (at the first metric, log, artifact or end) so that the config or params set after `init` are
   part of the identity: *log.txt* misses what was printed before. [S, behaviour]
 - MLflow: all params logged before the first metric become configurations (`QABOARD_MLFLOW_CONFIGS` narrows them):
@@ -613,7 +604,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - Only runs started from code log media: `qa run`'s `run()` has no `context.log_media()`. They can write
   *media.jsonl* themselves, but the card adds **Logged media** by itself only for runs with `data.sdk`: others list
   it in *qaboard.yaml* (`type: media`). [S, decide]
-- `qaboard.runs(url)` runs have `series()`, not `media()`: reading another run's media needs its folder. [S, behaviour]
 - *media.jsonl* has the times things were logged: bit-accuracy checks see differences, like with *series.jsonl*. [S, behaviour]
 - While a run goes on, the uploader lists and stats all of *media/* every 10 seconds (only for runs with a
   *media.jsonl*): with 10^5 files on NFS, send the files the new lines of *media.jsonl* list instead. [S, behaviour]
@@ -634,9 +624,8 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - Web app: the evolution strip and the contents' thumbnails are for images only. `f` takes the image viewer full
   screen only within the few seconds browsers allow after a key press: when the viewer takes longer to load, it stays
   where it opened. [S, behaviour]
-- Web app: clicking a series plot to pick the media's step is checked in a browser only (Plotly doesn't run in
-  jsdom): a Playwright check on the demo stack would keep it. The series' cursor uses the reference's media steps
-  only when the series view gets the reference run (it has the series file too). [S, behaviour]
+- Web app: the series plots' cursor uses the reference's media steps only when the series view gets the reference run
+  (it has the series file too). [S, behaviour]
 - Web app: the image viewer draws a set of regions over every image it shows, not per side: the new and reference
   runs' boxes are two sets ("Boxes of <name>"), one shown at a time. [S, behaviour]
 - Web app: keys render lazily with placeholders sized from width and height, not a virtualized list; up to 40 images
@@ -1076,11 +1065,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - `qa batch` started by the server with `QABOARD_TUNING_RUNNER=local`/`celery` (opt-in since November 2026) runs as a
   detached process of the backend container: another replica can't stop it, and redeploying the backend kills it.
   Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app says before people
-  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: the file browser's
-  **Redo** (`files/`, its own page) still learns it from the refusal; on servers that run batches with LSF and no
-  bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web app doesn't know who ran
-  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts,
-  even when the project lets its batches wait for days (`agents.wait_minutes`). [M, behaviour]
+  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: on servers that run
+  batches with LSF and no bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web
+  app doesn't know who ran them); and a batch of a project whose agents are all offline is refused rather than queued
+  for when one starts, even when the project lets its batches wait for days (`agents.wait_minutes`). [M, behaviour]
 - Listing a batch's tests in the form (`POST /api/v1/tests/group`) runs `qa batch --list` with the project's code
   when its entrypoint defines `iter_inputs`: only with `local`/`celery`, in the scrubbed environment, synchronously in
   the request (240 s at most). With other runners the form can't count the runs (`unlisted`): it could ask the runner
