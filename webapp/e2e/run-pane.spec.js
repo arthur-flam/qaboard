@@ -120,17 +120,22 @@ test('only the runs that changed, and a link to a run', async ({ page }) => {
   await expect(pane(page).getByTestId('run-reason')).toHaveCount(0);
   await page.locator('label', { hasText: 'Only runs that changed' }).click();
   await expect(pane(page).getByText(/^\d+ of 20$/)).toBeVisible();
+  const changed = await order(page);
+  expect(changed).toHaveLength(20);
+  const next = changed[changed.indexOf(public_id(103)) + 1];
   await pane(page).getByRole('button', { name: 'Next run' }).click();
-  await expect(row(page, 6)).toHaveAttribute('aria-current', 'true');
+  const current = page.locator('tr[aria-current]');
+  await expect(current).toHaveAttribute('data-run', next);
   // typing isn't stepping
   await page.getByPlaceholder(/Filter runs/).first().focus();
   await page.keyboard.press('ArrowDown');
-  await expect(row(page, 6)).toHaveAttribute('aria-current', 'true');
+  await expect(current).toHaveAttribute('data-run', next);
 
   await pane(page).getByRole('link', { name: 'Show it in Visualizations' }).click();
   await expect(page).toHaveURL(/selected_views=visualizations/);
   await expect(pane(page)).toHaveCount(0);
-  await expect(page.locator('[data-output-id="106"]').first()).toBeInViewport();
+  const id = Object.values(commits.aaaa.batches.default.outputs).find(output => output.public_id === next).id;
+  await expect(page.locator(`[data-output-id="${id}"]`)).toBeInViewport();
   // also when its section starts folded: nothing changed in it
   await page.goto(`${diff.replace('metrics-diff', 'visualizations')}&run=${public_id(101)}`);
   await expect(page.locator('[data-output-id="101"]')).toBeInViewport();
