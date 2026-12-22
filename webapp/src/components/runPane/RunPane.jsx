@@ -252,12 +252,14 @@ export const RunPane = ({ run, layout, top, reference, new_batch, ref_batch, new
   const name = runName(output);
   const position = index >= 0 ? `${index + 1} of ${shown.length}` : null;
 
-  const cards = url_for_selection({ selected_views: 'visualizations', current_run: ref(output) }, window.location);
+  // each run's card: By parameters has one per test, maybe on another run
+  const cards_url = () => url_for_selection({ selected_views: 'visualizations', by_parameters: undefined, current_run: ref(output) }, window.location);
+  const cards = cards_url();
   const goToCards = event => {
     // let the browser open new tabs
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    history.push(url_for_selection({ selected_views: 'visualizations', current_run: ref(output) }, window.location));
+    history.push(cards_url());
   };
 
   return <Aside
