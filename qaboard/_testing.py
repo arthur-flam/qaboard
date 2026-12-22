@@ -78,7 +78,10 @@ def reset_process_state() -> None:
   active_run = _module('qaboard.active_run')
   if active_run is not None:
     active_run._explained.clear()
-    active_run._uncaught = None
+
+  process_exit = _module('qaboard.process_exit')
+  if process_exit is not None:
+    process_exit._error = None
 
   analytics = _module('qaboard.analytics')
   if analytics is not None:
@@ -104,6 +107,3 @@ def reset_process_state() -> None:
     said = _module(name)
     if said is not None:
       said._said.clear()
-  bridge = _module('qaboard.integrations.wandb._bridge')
-  if bridge is not None:
-    bridge._uncaught = None

@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes
+from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
@@ -1109,10 +1109,8 @@ class ActiveRun:
 
   def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
     try:
-      if exc_type is None or (exc_type is SystemExit and not getattr(exc, 'code', None)):
-        self._finish(failed=False)
-      else:
-        self._finish(failed=True, error=exc)
+      failed = process_exit.is_failure(exc)
+      self._finish(failed=failed, error=exc if failed else None)
     finally:
       if self._entered_sigterm is not None:
         self._entered_sigterm.__exit__(None, None, None)
@@ -1210,7 +1208,7 @@ class ActiveRun:
       if not _hooks_installed:
         _hooks_installed = True
         atexit.register(_finish_at_exit)
-        _watch_uncaught_exceptions()
+        process_exit.watch()
         _watch_sigterm()
     from_upload = self._setup.from_upload
     # (qa upload: the files are where they were, and the run is there when it says "finished")
@@ -1657,32 +1655,17 @@ class ActiveRun:
 
 
 def _finish_at_exit() -> None:
-  """Runs nobody finished end with the process: failed if it dies from an exception."""
+  """Runs nobody finished end with the process: failed if it dies from an exception, or exits with an error code."""
   with _active_lock:
     runs = list(_active)
+  error = process_exit.error()
   for run in reversed(runs):
     if run._pid != os.getpid(): # a forked worker: the run is its parent's
       continue
-    if _uncaught is not None:
-      run.fail(_uncaught)
+    if error is not None:
+      run.fail(error)
     else:
       run.finish()
-
-
-# process-wide: reset for tests by qaboard/_testing.py reset_process_state()
-_uncaught: BaseException | None = None
-
-
-def _watch_uncaught_exceptions() -> None:
-  previous = sys.excepthook
-
-  def hook(exc_type: Any, exc: Any, tb: Any) -> None:
-    global _uncaught
-    if _active and not issubclass(exc_type, SystemExit):
-      _uncaught = exc
-    previous(exc_type, exc, tb)
-
-  sys.excepthook = hook
 
 
 def _watch_sigterm() -> None:

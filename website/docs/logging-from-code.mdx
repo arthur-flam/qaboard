@@ -343,8 +343,8 @@ run.log({"loss": 0.3})
 run.finish()          # or run.fail("the loss diverged")
 ```
 
-- **Runs nobody finished end with the process**: as failed when it dies from an exception, or when the job is
-  killed with SIGTERM, as schedulers do at a time limit. A run tells the server every two minutes that it goes on: when
+- **Runs nobody finished end with the process**: as failed when it dies from an exception, exits with an error code
+  like `sys.exit(1)`, or is killed with SIGTERM, as schedulers do at a time limit. A run tells the server every two minutes that it goes on: when
   its machine dies without a word, the server fails it after 15 minutes by default
   ([runs that stop reporting](/docs/backend-admin/storage#silent-runs)).
 - **Starting the same run again while it goes on**, like a notebook's cell run twice, finishes the first one.
