@@ -21,29 +21,28 @@ export const relative_text = ({ delta_relative }) => {
 };
 
 /**
- * { label, text, detail }
+ * { label, text, more, detail }
  * - label: the kind, "Regressed"
  * - text: what decided, in a few words that fit a tile: "PSNR -1.8 dB". '' when the label says it all.
- * - detail: the rest, for places with room: "-5%, now misses its target ≥ 30 dB, 2 other metrics worse". '' without any.
+ * - more: what else there is to know, "now misses its target ≥ 30 dB, 2 other metrics worse". '' without any.
+ * - detail: `more` after the relative change, "-5%, now misses...", for places that don't show the metrics themselves.
  * `reference`: what the page calls the reference compared.
  */
 export const attention_text = (attention, available_metrics, reference = 'the reference') => {
   const { kind, change, others, missed, like_reference, fixed } = attention;
   const { label } = attention_kinds[kind];
-  if (kind === 'failed') return { label, text: like_reference ? `Fails in ${reference} too` : '', detail: '' };
-  if (fixed) return { label: 'Fixed', text: `Failed in ${reference}`, detail: '' };
-  if (!change) return { label, text: '', detail: '' };
+  if (kind === 'failed') return { label, text: like_reference ? `Fails in ${reference} too` : '', more: '', detail: '' };
+  if (fixed) return { label: 'Fixed', text: `Failed in ${reference}`, more: '', detail: '' };
+  if (!change) return { label, text: '', more: '', detail: '' };
   const metric = metric_info(available_metrics, change.key);
   const target = missed && `now misses its target ${metric.smaller_is_better ? '≤' : '≥'} ${format_metric(metric.target, metric)}`;
   const how = { regressed: 'worse', improved: 'better' }[kind] ?? 'changed';
+  const more = [target, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
   return {
     label,
     text: `${metric.short_label} ${delta_text(change, metric)}`,
-    detail: [
-      relative_text(change),
-      target,
-      others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`,
-    ].filter(Boolean).join(', '),
+    more,
+    detail: [relative_text(change), more].filter(Boolean).join(', '),
   };
 };
 

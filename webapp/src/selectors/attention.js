@@ -29,10 +29,12 @@ const rank = Object.fromEntries(attention_order.map((kind, index) => [kind, inde
 export const small_change = 0.002;
 
 // The metrics that decide: those the project summarizes its results with, else its main ones, its default one, all of
-// them. Runtimes listed only among the main metrics don't make every run a regression.
+// them, or what the runs have when it declares none. Runtimes listed only among the main metrics don't make every run a regression.
 export const attention_metrics = (metrics, used_metrics) => {
   const { summary_metrics, main_metrics, default_metric, available_metrics } = metrics ?? {};
-  const candidates = [summary_metrics, main_metrics, default_metric && [default_metric], Object.keys(available_metrics ?? {})];
+  // undeclared metrics count when nothing is declared: runs that log values say when they change
+  const undeclared = [...(used_metrics ?? [])].filter(key => key !== 'is_failed' && !key.startsWith('.')).sort();
+  const candidates = [summary_metrics, main_metrics, default_metric && [default_metric], Object.keys(available_metrics ?? {}), undeclared];
   for (const keys of candidates) {
     const usable = (Array.isArray(keys) ? keys : []).filter(key => !automatic_metrics.has(key) && (!used_metrics || used_metrics.has(key)));
     if (usable.length > 0) return usable;
@@ -106,3 +108,9 @@ export const compare_attention = (a, b) => {
   const [size_a, size_b] = [a.change?.size ?? 0, b.change?.size ?? 0];
   return size_a === size_b ? 0 : size_b - size_a;
 };
+
+// While a batch runs, its order holds still (see useComparison): whether some of these runs aren't finished, and how
+// many would move since the order was `settled`. Both: { [id]: attention_of }
+export const has_unfinished = attention => Object.values(attention).some(({ kind }) => kind === 'pending');
+export const nb_moved = (settled, attention) => !settled ? 0
+  : Object.keys(attention).filter(id => settled[id] && settled[id].kind !== attention[id].kind).length;

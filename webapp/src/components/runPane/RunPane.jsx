@@ -8,6 +8,7 @@ import styled from "styled-components";
 import { AnchorButton, Button, Classes, Tooltip } from "@blueprintjs/core";
 
 import { attention_sentence, attention_text } from "../../attention/text";
+import { KindDot } from "../../attention/Reason";
 import { manifestQuery } from "../../api/queries";
 import { OpensRunsContext, closeRun, restore_place, stepRun, useCurrentRun } from "../../currentRun";
 import { several_shown } from "../../comparison/sides";
@@ -117,12 +118,8 @@ const Header = styled.div`
     font-weight: 600;
     color: var(--qa-text);
   }
-  .run-pane-kind {
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-right: 6px;
-    border-radius: 50%;
+  .qa-kind-dot {
+    margin-right: 7px;
   }
 `;
 
@@ -211,7 +208,12 @@ const usePrefetchNeighbours = ({ neighbours, batches, enabled }) => {
  * reference: what the page calls the reference.
  * The rest is OutputCardsList's: the card is the same as in Visualizations.
  */
-export const RunPane = ({ run, layout, top, reference, new_batch, ref_batch, new_commit: commit, ...card_props }) => {
+export const RunPane = ({
+  run, layout, top, reference, new_batch, ref_batch, new_commit: commit,
+  // of the list of cards. The pane's header says why the run matters: not its card again
+  sections: _sections, attention: _attentions,
+  ...card_props
+}) => {
   const { project, metrics: { available_metrics } } = card_props;
   const { output, attention } = run;
   const { shown, index, previous, next } = useCurrentRun();
@@ -307,8 +309,8 @@ export const RunPane = ({ run, layout, top, reference, new_batch, ref_batch, new
             </Tooltip>
           </div>
         </div>
-        <p className="run-pane-reason" title={sentence}>
-          <span className="run-pane-kind" style={{ background: `var(--qa-kind-${attention.kind})` }} aria-hidden/>
+        <p className="qa-kind run-pane-reason" data-kind={attention.kind} title={sentence}>
+          <KindDot/>
           <strong>{label}{versus}</strong>{text && <> · {text}</>}{detail && <> ({detail})</>}
         </p>
         <div className="qa-sr-only" aria-live="polite">{[name, position, sentence].filter(Boolean).join(', ')}</div>
@@ -334,5 +336,3 @@ export const RunPane = ({ run, layout, top, reference, new_batch, ref_batch, new
     </OpensRunsContext>
   </Aside>;
 };
-
-export default RunPane;

@@ -11,11 +11,11 @@ const text = (values, ref_values, rest, ref_rest) =>
   attention_text(attention_of(run(values, rest), ref_values && run(ref_values, ref_rest), ['psnr', 'halo', 'files'], metrics), metrics, 'main');
 
 test('the change that decided, then its size, the target and the other metrics', () => {
-  expect(text({ psnr: 34.2 }, { psnr: 36 })).toEqual({ label: 'Regressed', text: 'PSNR -1.8 dB', detail: '-5%' });
-  expect(text({ psnr: 29, halo: 0.2 }, { psnr: 31, halo: 0.1 })).toEqual({
+  expect(text({ psnr: 34.2 }, { psnr: 36 })).toMatchObject({ label: 'Regressed', text: 'PSNR -1.8 dB', detail: '-5%' });
+  expect(text({ psnr: 29, halo: 0.2 }, { psnr: 31, halo: 0.1 })).toMatchObject({
     label: 'Regressed', text: 'PSNR -2 dB', detail: '-6%, now misses its target ≥ 30 dB, 1 other metric worse',
   });
-  expect(text({ psnr: 40.04 }, { psnr: 40 })).toEqual({ label: 'Small changes', text: 'PSNR +0.04 dB', detail: '+0.1%' });
+  expect(text({ psnr: 40.04 }, { psnr: 40 })).toMatchObject({ label: 'Small changes', text: 'PSNR +0.04 dB', detail: '+0.1%' });
 });
 
 test('percentages change by points', () => {
@@ -23,14 +23,14 @@ test('percentages change by points', () => {
 });
 
 test('from 0, no relative change; undeclared metrics by their key', () => {
-  expect(text({ files: 3 }, { files: 0 })).toEqual({ label: 'Changed', text: 'files +3', detail: '' });
+  expect(text({ files: 3 }, { files: 0 })).toMatchObject({ label: 'Changed', text: 'files +3', detail: '' });
 });
 
 test('failures, fixes, and runs where the label says it all', () => {
-  expect(text({}, { psnr: 40 }, { is_failed: true })).toEqual({ label: 'Failed', text: '', detail: '' });
+  expect(text({}, { psnr: 40 }, { is_failed: true })).toMatchObject({ label: 'Failed', text: '', detail: '' });
   expect(text({}, {}, { is_failed: true }, { is_failed: true }).text).toBe('Fails in main too');
   expect(text({ psnr: 40 }, {}, {}, { is_failed: true })).toMatchObject({ label: 'Fixed', text: 'Failed in main' });
-  expect(text({ psnr: 40 }, { psnr: 40 })).toEqual({ label: 'Same metrics', text: '', detail: '' });
+  expect(text({ psnr: 40 }, { psnr: 40 })).toMatchObject({ label: 'Same metrics', text: '', detail: '' });
 });
 
 test('in one sentence', () => {

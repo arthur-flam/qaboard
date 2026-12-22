@@ -46,6 +46,7 @@ import {
   resolveOptionValue,
 } from "../utils/dynamicOptions"
 import { Heading, HeadingLevel } from "../components/headings";
+import { Reason } from "../attention/Reason";
 import { toRelative } from '../utils/dates';
 
 
@@ -280,7 +281,7 @@ const OutputCard = memo(function OutputCard(props) {
   const {
     project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
-    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane,
+    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention,
   } = props;
   const controls = props.controls ?? {};
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
@@ -456,7 +457,7 @@ const OutputCard = memo(function OutputCard(props) {
   const has_files = view => generateViewPaths(view, selected_options, manifests).some(in_new_run);
 
   // the card says why it shows nothing: it doesn't need a viewer's room
-  const shows_nothing = type !== 'bit_accuracy' && query_new.isSuccess && !output_new.is_pending && !output_new.is_failed
+  const shows_nothing = type !== 'bit_accuracy' && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
   // we display the input for each option before the first visualization that uses it
@@ -627,7 +628,6 @@ const OutputCard = memo(function OutputCard(props) {
     width: at_most(style.width) ?? '100%',
     // wider when a viewer needs it, e.g. a plot wider than outputs.style.width: it would spill out of the card
     minWidth: 'min-content',
-    marginBottom: "250px !important",
   }
   const maybe_style_skeleton = is_running(output_new) ? style_skeleton : {};
 
@@ -657,6 +657,8 @@ const OutputCard = memo(function OutputCard(props) {
         style={condensed_header_style}
         prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}
+      {/* why it's where it is among the runs, when the page knows */}
+      <Reason key="reason" attention={attention} available_metrics={metrics?.available_metrics} reference={labels?.reference}/>
       {error.new && <span key="error-new">
         <Tooltip content={<span>{errorMessage(error.new)}</span>}>
           <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>

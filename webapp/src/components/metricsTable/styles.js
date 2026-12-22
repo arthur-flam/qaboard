@@ -257,18 +257,18 @@ export const Table = styled(HTMLTable)`
   && tbody tr:hover > * {
     background-image: linear-gradient(var(--qa-hover), var(--qa-hover));
   }
-  /* failed runs: muted, with a red mark */
+  /* failed runs: muted, with a red mark. &&&: over the line Blueprint draws on the first row in dark mode */
   && tbody tr[data-failed] > td {
     opacity: 0.55;
   }
-  && tbody tr[data-failed] > th {
+  &&& tbody tr[data-failed] > th {
     box-shadow: inset 3px 0 0 var(--qa-text-danger), inset 0 -1px 0 ${row_line};
   }
   /* a shadow on the right of the first column, when columns scroll under it */
   [data-scrolled] && tr > th:first-child {
     box-shadow: inset 0 -1px 0 ${row_line}, ${edge_shadow};
   }
-  [data-scrolled] && tbody tr[data-failed] > th {
+  [data-scrolled] &&& tbody tr[data-failed] > th {
     box-shadow: inset 3px 0 0 var(--qa-text-danger), inset 0 -1px 0 ${row_line}, ${edge_shadow};
   }
   && .run-label {
@@ -311,14 +311,14 @@ export const Table = styled(HTMLTable)`
     outline-offset: 2px;
     border-radius: 2px;
   }
-  && tbody tr[aria-current] > * {
+  &&& tbody tr[aria-current] > * {
     box-shadow: inset 0 2px 0 var(--qa-intent-primary), inset 0 -2px 0 var(--qa-intent-primary);
   }
-  && tbody tr[aria-current] > th {
+  &&& tbody tr[aria-current] > th {
     background-image: linear-gradient(var(--qa-hover), var(--qa-hover));
     box-shadow: inset 3px 0 0 var(--qa-intent-primary), inset 0 2px 0 var(--qa-intent-primary), inset 0 -2px 0 var(--qa-intent-primary);
   }
-  [data-scrolled] && tbody tr[aria-current] > th {
+  [data-scrolled] &&& tbody tr[aria-current] > th {
     box-shadow: inset 3px 0 0 var(--qa-intent-primary), inset 0 2px 0 var(--qa-intent-primary), inset 0 -2px 0 var(--qa-intent-primary), ${edge_shadow};
   }
 

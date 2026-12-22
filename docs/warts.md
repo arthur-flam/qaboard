@@ -202,9 +202,8 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   aren't disabled. Turning read-only mode on with `QABOARD_READ_ONLY` isn't in the audit log (settings saved in the
   page are). [M, behaviour]
 
-- **celery is held at 5.6** in backend/uv.lock, with kombu, amqp, billiard and click-repl: 5.7 still pulls
-  python-dateutil back to 2.9 (checked November 24). Retry `uv lock --upgrade-package celery` when its constraints
-  relax. [S, no change]
+- **python-dateutil stays at 2.9** in both uv.lock files: celery 5.7 requires exactly 2.9.0.post0. Nothing here needs
+  dateutil 3 or 4. [S, no change]
 - **sentry-sdk is held at 2.x** in both uv.lock files: 3.0 is a major release, not yet reviewed. [S, no change]
 - The backend still uses ~220 legacy `Model.query` calls: SQLAlchemy 2.1 keeps them, but `select()` is the way
   forward if a future version deprecates them. [L, no change]
@@ -621,9 +620,8 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - Web app: the evolution strip and the contents' thumbnails are for images only. `f` takes the image viewer full
   screen only within the few seconds browsers allow after a key press: when the viewer takes longer to load, it stays
   where it opened. [S, behaviour]
-- Web app: clicking a series plot to pick the media's step is checked in a browser only (Plotly doesn't run in
-  jsdom): a Playwright check on the demo stack would keep it. The series' cursor uses the reference's media steps
-  only when the series view gets the reference run (it has the series file too). [S, behaviour]
+- Web app: the series plots' cursor uses the reference's media steps only when the series view gets the reference run
+  (it has the series file too). [S, behaviour]
 - Web app: the image viewer draws a set of regions over every image it shows, not per side: the new and reference
   runs' boxes are two sets ("Boxes of <name>"), one shown at a time. [S, behaviour]
 - Web app: keys render lazily with placeholders sized from width and height, not a virtualized list; up to 40 images

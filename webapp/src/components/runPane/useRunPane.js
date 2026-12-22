@@ -27,7 +27,7 @@ const no_outputs = {};
  * }
  */
 export const useRunPane = ({ comparison }) => {
-  const { new_batch, ref_batch, ref_lookup, metrics, selected, selected_views } = comparison;
+  const { new_batch, ref_batch, ref_lookup, metrics, selected, selected_views, attention: attentions } = comparison;
   const outputs = new_batch?.outputs ?? no_outputs;
   const filtered = new_batch?.filtered?.outputs;
   const enabled = opens_runs(selected_views);
@@ -52,16 +52,16 @@ export const useRunPane = ({ comparison }) => {
   const rules = selected?.reference_rules;
   const run = useMemo(() => {
     if (!enabled || !output) return null;
-    // only the runs the filter keeps are matched with their reference run
+    // only the runs the filter keeps are matched and compared with their reference run
     let shown = output, output_ref = ref_batch?.outputs?.[output.reference_id];
     if (!('reference_match' in output) && ref_batch) {
       const { output_ref: found, mismatch, match } = matching_output({ output, batch: ref_batch, index: ref_lookup, rules });
       output_ref = found.id === undefined ? undefined : found;
       shown = { ...output, reference_id: found.id, reference_mismatch: mismatch, reference_match: match };
     }
-    const attention = attention_of(shown, output_ref, attention_metrics(metrics, used_metrics), metrics.available_metrics);
+    const attention = attentions?.[output.id] ?? attention_of(shown, output_ref, attention_metrics(metrics, used_metrics), metrics.available_metrics);
     return { output: shown, output_ref, attention };
-  }, [enabled, output, ref_batch, ref_lookup, rules, metrics, used_metrics]);
+  }, [enabled, output, ref_batch, ref_lookup, rules, metrics, used_metrics, attentions]);
 
   // the View options and the pane: when both don't fit, opening one closes the other
   const [options_expanded, setOptionsExpanded] = useSidePanelExpanded();

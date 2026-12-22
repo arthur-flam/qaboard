@@ -115,6 +115,9 @@ test('only the runs that changed, and a link to a run', async ({ page }) => {
   await page.goto(`${diff}&run=${public_id(103)}`);
   await shows(page, /scene-03\.raw/, /^\d+ of 60$/);
   await expect(pane(page).locator('.run-pane-reason')).toHaveText(/^Regressed · PSNR -5 dB/);
+  // its card shows, and doesn't say it again
+  await expect(pane(page).getByText('report of run 103')).toBeVisible();
+  await expect(pane(page).getByTestId('run-reason')).toHaveCount(0);
   await page.locator('label', { hasText: 'Only runs that changed' }).click();
   await expect(pane(page).getByText(/^\d+ of 20$/)).toBeVisible();
   await pane(page).getByRole('button', { name: 'Next run' }).click();
@@ -128,6 +131,10 @@ test('only the runs that changed, and a link to a run', async ({ page }) => {
   await expect(page).toHaveURL(/selected_views=visualizations/);
   await expect(pane(page)).toHaveCount(0);
   await expect(page.locator('[data-output-id="106"]').first()).toBeInViewport();
+  // also when its section starts folded: nothing changed in it
+  await page.goto(`${diff.replace('metrics-diff', 'visualizations')}&run=${public_id(101)}`);
+  await expect(page.locator('[data-output-id="101"]')).toBeInViewport();
+  await expect(page.getByRole('button', { name: /^Same metrics/ })).toHaveAttribute('aria-expanded', 'true');
   // unknown runs are ignored
   await page.goto(`${diff}&run=${'z'.repeat(16)}`);
   await expect(page.locator('tr[data-run]').first()).toBeVisible();
