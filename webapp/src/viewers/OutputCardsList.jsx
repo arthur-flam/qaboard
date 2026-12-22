@@ -5,6 +5,7 @@ import { Button, Intent } from "@blueprintjs/core";
 import { useSelected, useUrlText, updateSelected } from "../hooks";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
+import { useRunCard } from "./useRunCard";
 import { explore } from "../components/tuning/explore";
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
@@ -35,7 +36,8 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
     .filter(([, output]) => output && output.output_type !== "optim_iteration"),
   [new_batch]);
 
-  const [nb_shown, setNbShown] = useState(all_at_once);
+  const run_card = useRunCard(outputs);
+  const [nb_shown, setNbShown] = useState(Math.max(all_at_once, run_card + 1));
   const { ref: more_ref, inView: want_more } = useInView({ rootMargin: '2000px 0px', fallbackInView: true });
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect

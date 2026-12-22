@@ -54,6 +54,8 @@ export const usePrefsStore = create()(persist(
     plotsZoomTogether: true,
     // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
     cardsFullWidth: {},
+    // the width of the run pane (components/runPane/), in px. null: about half of the page
+    runPaneWidth: null,
     // contact sheet: the image viewers show their images in one row, without their toolbar until users ask for it
     imageContactSheet: false,
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
@@ -121,6 +123,7 @@ export const usePrefsStore = create()(persist(
     setImageAnalysis: view => set({ imageAnalysis: view }),
     setImageAnalysisValues: values => set({ imageAnalysisValues: values }),
     setImageDetails: shown => set({ imageDetails: !!shown }),
+    setRunPaneWidth: width => set({ runPaneWidth: width }),
     setImageContactSheet: on => set({ imageContactSheet: !!on }),
     setPlotsZoomTogether: on => set({ plotsZoomTogether: !!on }),
     setCardsFullWidth: (project, on) => set(state => {
