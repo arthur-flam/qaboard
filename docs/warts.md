@@ -317,8 +317,6 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   while the run's `submitted_by` is the signed-in user. Using the token's user needs a `/auth/me` call before every
   run and changes the folders runs are saved in (`{user}` in storage paths), so existing local batches would split.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
-- `qa batch 2> file` on Windows: the local runs' lines are still colored, as in their logs: `utils.RedirectStream` doesn't
-  know `terminal.PLAIN_OUTPUT` like `fd_tee.py` does. [S, behaviour]
 - Logs (qaboard/log_setup.py): config resolution happens on import of qaboard/config.py, before `-v` is parsed and
   logs are set up: `qa -v` logs a summary of what it resolved, not each step, and the commit git can't read there is
   still a `print` under `QA_VERBOSE` (a log record would have no handler yet). [S]
@@ -527,7 +525,6 @@ Design: `docs/rfcs/local-changes.md` ("Later" lists the features left out).
   (heartbeats don't get the server's level). `start_run()` saves it once a later request gets through. [S, behaviour]
 - With a storage shared with the server, `qa` writes the patches itself: `runs.local_changes` is followed by `qa`,
   not enforced. Only uploads are refused. [M, behaviour]
-- Changes inside submodules aren't recorded (`--ignore-submodules=dirty`): say which submodules have changes. [S, behaviour]
 
 ## Logging with W&B and MLflow code (`qaboard/integrations/`, November 2026)
 
@@ -1013,6 +1010,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   run by hand from a process that doesn't make it a group leader, only `timeout`'s runs get the signal, and
   the script waits for the others until SIGKILL. A command that ends in the background (`qa run ... &`) isn't
   waited for. [S, behaviour]
+- `test_stopped_with_timeout_exiting_124` (tests/test_runner_kubernetes.py) hung once in CI (Ubuntu 26.04, uutils'
+  `timeout`, bash): the pod's script still ran 10s after SIGTERM. Not reproduced in ~6400 stops under load, also with
+  that `timeout` and bash 5.3. The test now lists the processes left: if it comes back, find out whether the script
+  or the test's fake `timeout` missed the signal. [S, unknown]
 - One namespace and kubeconfig context per batch: runs whose input type sets another one get a warning and use the
   batch's. When a group needs several Jobs (different pod specs, or too many runs for one ConfigMap), `concurrency`
   applies to each Job (with a warning). [M, behaviour]
@@ -1047,9 +1048,13 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   Real fix: distributed's TLS security (a certificate per batch, in a Secret the pods mount). [M, behaviour]
 
 ### Celery and runs on the server
-- Tasks and their results are pickles (`qaboard/runners/celeryconfig.py`). Whoever writes to the broker starts commands
-  on the workers anyway, but `qa batch` also unpickles the results it reads: JSON would do for them, once old workers
-  are gone. Keep the broker on a trusted network, with a password. [S, compatibility]
+- Tasks and their results are pickles (`qaboard/runners/celeryconfig.py`). For workers it changes nothing: a task is a
+  command to run, so whoever writes to the broker runs code there anyway. But `qa batch` also unpickles the results it
+  reads, on the machine that started it. Keep the broker on a trusted network, with a password (it's opt-in, and not
+  published outside the host by default). JSON would need new messages (tasks carry a `Job`), and a release where
+  workers read both before clients send the new ones, then one that refuses pickles: `qa`, the server and the workers
+  aren't upgraded together, and other apps send tasks to the same workers. `ssh_task` (`api/tasks.py`) is JSON
+  already. [M, compatibility]
 - From the server, stopping Celery batches only reaches the server's broker (`CELERY_BROKER_URL`): batches sent to a
   team's own broker or vhost keep running (broker URLs from batch data can't be trusted). [M, behaviour]
 - Workers remember revoked tasks in memory: a worker started after a stop may still run the batch's queued tasks,
@@ -1194,6 +1199,15 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Deployments, services, charts
 
+- **The backend's container runs as root** (`backend/Dockerfile` has no `USER`): code that escapes the server's checks
+  has all of the container, and the storage mounted in it. The server also needs it where it deletes or writes files as
+  their owners on a shared storage (`fs_utils.as_user`: root, or `CAP_SETUID` and `CAP_SETGID`). A user of its own
+  would mean changing who owns the files of existing servers' volumes. Possible steps: a `USER` for servers without a
+  shared storage (`storage.shared_folders` off), dropping the capabilities it doesn't use in compose and the chart.
+  [M, behaviour]
+- **The headers of buckets' answers are hidden one by one** (`proxy_hide_header`, `services/nginx/snippets/qaboard-files-server.conf`):
+  nginx can't keep only the ones we want without a module. A header browsers start to act on later would pass until it's
+  added to the list. Only who writes to a bucket connected to a project could send one. [S, no change]
 - **The docs site's build hangs silently** (`yarn build`, idle after the media plugin's "remote mode" line, no child
   process, no socket) with a `.docusaurus` cache from an earlier build of other docs; `rm -rf website/.docusaurus`
   fixed it (December 2026). Not reproduced on purpose; CI builds from a clean checkout. [S, behaviour]
