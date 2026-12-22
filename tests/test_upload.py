@@ -384,6 +384,23 @@ if __name__ == '__main__':
   unittest.main()
 
 
+class TestRefused(UploaderTestCase):
+  def test_counts_the_files_it_didnt_try(self):
+    """A full quota, a run that was deleted...: one answer says it for all the run's files"""
+    full = (507, {'error': 'no room for 3 B more', 'reason': 'quota_exceeded'})
+    server = self.server(file_errors={'a.txt': [full]})
+    uploader = self.uploader(server)
+    self.write('log.txt', b'the log')
+    self.assertTrue(uploader.sync())
+    for name in ('a.txt', 'b.txt', 'plots/c.txt'):
+      self.write(name, b'abc')
+    self.assertFalse(uploader.finish())
+    self.assertIn('no room', uploader.refused)
+    received = {'a.txt', 'b.txt', 'plots/c.txt'} & set(server.files)
+    self.assertNotIn('a.txt', received)
+    self.assertEqual(uploader.missing(), 3 - len(received))
+
+
 class TestLinkedFolders(UploaderTestCase):
   @unittest.skipIf(os.name == 'nt', "links need privileges")
   def test_links_to_folders_are_not_sent_and_it_says_so(self):

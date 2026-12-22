@@ -285,6 +285,15 @@ class Uploader:
       except Exception as e:
         return self._fail('log.txt', repr(e))
 
+  def missing(self) -> int:
+    """After a final `sync()` that returned False: how many files the server doesn't have, or not whole"""
+    if not self.refused:
+      return len(self.failed)
+    # it takes none of them (e.g. a quota is full): those we didn't try are missing too
+    growing = [(path, self._stat(self.directory / path)) for path in APPENDED_FILES]
+    return sum(self._sent.get(path) != stat for path, stat in self._files(final=True)) \
+         + sum(stat is not None and self._offsets.get(path, 0) < stat[0] for path, stat in growing)
+
   def problems(self, limit: int = 5) -> list[str]:
     """What to tell the user after a `sync()` that returned False: one line per problem"""
     if self.refused:
