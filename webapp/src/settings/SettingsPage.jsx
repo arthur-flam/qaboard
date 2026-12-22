@@ -5,6 +5,7 @@ import { Tab, Tabs } from "@blueprintjs/core";
 
 import { useRouter } from "../router";
 import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
+import { TabPanels } from "../components/TabPanels";
 import { ProfileTab } from "./ProfileTab";
 import { PreferencesTab } from "./PreferencesTab";
 import { TokensTab } from "./TokensTab";
@@ -43,9 +44,11 @@ export const SettingsPage = () => {
             {tabs.map(tab => <Tab key={tab.id} id={tab.id} title={tab.title} icon={tab.icon}/>)}
           </Tabs>
         </ScrollingTabs>
-        <div style={{ marginTop: 20, minWidth: 0 }}>
-          <Panel user={user}/>
-        </div>
+        <TabPanels parentId="settings-tabs" tabs={tabs} selected={selected.id}>
+          <div style={{ marginTop: 20, minWidth: 0 }}>
+            <Panel user={user}/>
+          </div>
+        </TabPanels>
       </>}
     </RequireLogin>
   </PageShell>;
