@@ -1375,7 +1375,8 @@ class ActiveRun:
     with self._lock:
       metrics = self._current_metrics(final=final)
       data = {**self._data, 'params': dict(self._params), **kept_logs, **resources}
-      if final and self._reporter.files_missing:
+      if final and self._uploads_files:
+        # None when the server has them all: it keeps the `data` of an earlier end
         data['files_missing'] = self._reporter.files_missing
       definitions = with_default_direction(self._metrics_definitions(metrics, from_file), setup.available_metrics)
       if final:

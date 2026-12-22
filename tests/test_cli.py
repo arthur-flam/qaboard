@@ -482,6 +482,39 @@ class TestQaCli(unittest.TestCase):
     self.assertEqual(output.strip().splitlines()[-2:], ['error: QA-Board refused the results (ingest_token_required): they were not saved.',
                      f'hint: Set QABOARD_TOKEN to a valid token with the ingest scope for {Path(config.project).as_posix()}.'])
 
+  def test_batch_in_ci_names_the_runs_the_server_doesnt_have_entirely(self):
+    """A run's `qa run` exits with 1 when its files didn't all arrive: the batch says which, and fails"""
+    from unittest import mock
+    self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--list') # loads the modules
+    qa_module, config = import_module('qaboard.qa'), import_module('qaboard.config')
+    from qaboard.runners import JobGroup
+    env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE',)}
+    def start(jobs, **kwargs):
+      jobs.failed_jobs, jobs.unsent_jobs = [], [(jobs[0], '2 files missing')]
+      return config.is_ci
+    for is_ci in (True, False):
+      with self.subTest(is_ci=is_ci), mock.patch.dict(os.environ, env, clear=True), mock.patch.object(qa_module, 'is_ci', is_ci), mock.patch.object(config, 'is_ci', is_ci), \
+           mock.patch.object(qa_module, 'get_outputs', return_value={}), mock.patch.object(qa_module, 'notify_qa_database', return_value={}), \
+           mock.patch.object(JobGroup, 'start', start):
+        result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"', reload_modules=False)
+      output = click.unstyle(result.output)
+      self.assertEqual(result.exit_code, 1 if is_ci else 0, output)
+      self.assertIn(f"{'error' if is_ci else 'warning'}: QA-Board doesn't have everything from 1 of ", output)
+      self.assertRegex(output, r"a\.jpg .*2 files missing")
+
+  def test_batch_does_runs_with_missing_files_again(self):
+    """--action-on-existing=skip keeps the runs that passed, not those whose files didn't all reach the server"""
+    from unittest import mock
+    batch = ('batch', '--batches-file', 'image.batches.yaml', 'images', '--list')
+    self.qa(*batch) # loads the modules
+    qa_module = import_module('qaboard.qa')
+    for data, skipped in (({}, True), ({'files_missing': None}, True), ({'files_missing': 2}, False)):
+      output = {'id': 1, 'is_pending': False, 'is_failed': False, 'data': data}
+      with self.subTest(data=data), mock.patch.object(qa_module, 'uploads_files', True), mock.patch.object(qa_module, 'get_outputs', return_value={1: output}), \
+           mock.patch('qaboard.api.matching_output', return_value=output):
+        result = self.qa(*batch, '--action-on-existing=skip', reload_modules=False)
+      self.assertEqual('"skipped": true' in result.output, skipped, result.output)
+
   def test_batch_tells_qaboard_about_its_runs_before_they_start(self):
     """The runs are sent several at a time (api.notify_runs): each job gets the id QA-Board gave its run"""
     from unittest import mock

@@ -150,6 +150,9 @@ def send(run_dir: str | Path, *, server: str | None = None, token: str | None = 
     raise SendError("which server? Set QABOARD_URL, sign in with `qa auth login --server <url>`, or give --server")
   uploads_files = bool(record.get('uploads_files'))
   final: dict[str, Any] = {**record['payload'], 'sent_later': _sent_later(record)}
+  if uploads_files:
+    # those that were missing when the record was written: we only say how the run ended once the server has them all
+    final['data'] = {**(final.get('data') or {}), 'files_missing': None}
   if not uploads_files and final.get('output_directory'):
     # the folder may have moved since, e.g. copied from a machine without network: the server reads it where it is now
     final['output_directory'] = run_dir.resolve().as_posix()

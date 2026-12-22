@@ -780,8 +780,8 @@ def notify_run_ended(run_context, **kwargs):
   has why, in the log
   """
   global _run_end_lost
-  if _reporter is not None and _reporter.files_missing:
-    # the run's page can say so (the server keeps `data`)
+  if _reporter is not None and _reporter.uploads:
+    # the run's page and `qa batch` can say so. None when it has them all: the server keeps the `data` of an earlier end
     kwargs['data'] = {**(kwargs.get('data') or {}), 'files_missing': _reporter.files_missing}
   if _system_metrics is not None:
     kwargs['data'] = {**(kwargs.get('data') or {}), **resources_report()}
@@ -1260,8 +1260,17 @@ def print_batch_summary(jobs):
     return
   total = len(jobs)
   plural = lambda n: f"{n} run{'s' if n != 1 else ''}"
+  unsent = getattr(jobs, 'unsent_jobs', None) or []
+  if unsent:
+    # in CI, the batch fails: what the server doesn't have is lost
+    say = ui.error if is_ci else ui.warning
+    say("\n".join([
+      f"QA-Board doesn't have everything from {len(unsent)} of {plural(total)}:",
+      *(f"  {job.run_context.rel_input_path}  {serialize_config(job.run_context.configurations)}  {what}".rstrip() for job, what in unsent[:20]),
+      *([f"  ... and {len(unsent) - 20} more"] if len(unsent) > 20 else []),
+    ]), hint="Each run said why above, or in its log.")
   if not failed:
-    ui.success(f"{plural(total)} passed")
+    (ui.echo if unsent else ui.success)(f"{plural(total)} passed")
     return
   ui.error(f"{len(failed)} of {plural(total)} failed")
   # those that didn't say already where their log is
@@ -1767,6 +1776,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
       is_pending = matching_existing_output['is_pending'] if matching_existing_output else False
       is_failed = matching_existing_output['is_failed'] if matching_existing_output else run_context.is_failed()
+      # a run without all its files isn't one to keep: done again, like those that failed
+      is_failed = is_failed or bool(((matching_existing_output or {}).get('data') or {}).get('files_missing'))
       ran_before = True if matching_existing_output else run_context.ran()
       should_run = not is_pending and (action_on_existing=='run' or is_failed or not ran_before)
       # With assert-exists, like skip, we don't do anything with the runs that succeeded
