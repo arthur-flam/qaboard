@@ -467,8 +467,8 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     if not share and not offline:
       local_because = 'no_server' if can_share else 'no_storage'
   elif share and not can_share:
-    raise _error("start_run(share=True) needs the shared storage: set `storage` in qaboard.yaml or QA_STORAGE, or pass output_dir= with a folder the server reads.",
-                 "QA-Board's settings here name a storage qa can't use, and don't send files to the server: set QA_STORAGE=upload to send them, or QA_STORAGE to the storage's folder.")
+    raise _error("start_run(share=True) can't show the run in QA-Board: the settings here save shared runs in a storage that this machine doesn't have.",
+                 "Set QA_STORAGE=upload (or `storage: upload` in qaboard.yaml) to send the run's files to the server. Or mount the storage, or pass output_dir= with a folder the server reads.")
   in_storage = bool(share or setup.is_ci) and setup.outputs_commit is not None
   uploads_files = bool(share) and setup.uploads_files
 

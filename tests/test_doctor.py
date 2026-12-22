@@ -253,7 +253,8 @@ class TestStorageChecks(TempDirTestCase):
       check = check_folder("Results storage", root / 'project', root=root)
       self.assertEqual(check.status, ERROR)
       self.assertIn("doesn't exist, and qa can't create it", check.message)
-      self.assertIn(f"mkdir -p {root}", check.fix)
+      # first what always works, then the mount
+      self.assertLess(check.fix.index('QA_STORAGE=upload'), check.fix.index(f"mkdir -p {root}"))
       self.assertIn('export QA_STORAGE=', check.fix)
       self.assertIn('/docs/storage/where-is-the-data', check.fix)
       self.assertEqual(check_folder("Artifacts", root / 'project', root=root, required=False).status, WARNING)
@@ -282,11 +283,13 @@ class TestStorageChecks(TempDirTestCase):
     from qaboard.doctor import check_storage_setting
     with mock.patch.dict(os.environ):
       os.environ.pop('QA_STORAGE', None)
-      check = check_storage_setting({}, Path('a/b'), Path('.'))
-      self.assertEqual(check.status, ERROR)
-      self.assertIn('linux: /mnt/qaboard', check.fix)
+      # nothing to say where runs send their files: without a storage, or when it only says how long they are kept
+      for config in ({}, {'storage': 'upload'}, {'storage': {'garbage': {'after': '1month'}}}):
+        self.assertIsNone(check_storage_setting(config, Path('a/b'), Path('.')))
       check = check_storage_setting({'storage': {'nope': '/x'}}, Path('a/b'), Path('.'))
+      self.assertEqual(check.status, ERROR)
       self.assertIn('no path for this machine', check.message)
+      self.assertLess(check.fix.index('storage: upload'), check.fix.index('linux: /mnt/qaboard'))
       self.assertIn('wrong', check_storage_setting({'storage': ['/a']}, Path('a/b'), Path('.')).message)
       # `qa doctor` doesn't raise, but check_storage_setting still sees it
       with mock.patch('qaboard.config.is_doctor_command', True):
@@ -576,7 +579,8 @@ class TestServerSeesStorage(unittest.TestCase):
     self.assertEqual(self.sees(response(500, text='oops')).status, SKIPPED)
     check = self.sees(response(404, {"error": "...", "reason": "not-found"}))
     self.assertEqual(check.status, WARNING)
-    self.assertIn('mount it on the server at /mnt/qaboard', check.fix)
+    self.assertIn('storage: upload', check.fix)
+    self.assertIn('mount this storage on the server at /mnt/qaboard', check.fix)
     self.assertEqual(self.sees(response(404, text='<title>nginx</title>')).status, SKIPPED)
     self.assertEqual(self.sees(response(401, {"error": "Sign in", "reason": "sign_in_required"})).status, SKIPPED)
 

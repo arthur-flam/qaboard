@@ -887,7 +887,10 @@ class TestIngestMessages(AuthTestCase):
     """Refusals of where runs save their files: each with its own fix, failing in CI"""
     no_shared_storage = {"error": "This QA-Board server has no storage shared with runs: they send it their files. "
                                   "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload).", "reason": "no_shared_storage"}
-    uploads_disabled = {"error": "This server doesn't accept uploaded files.", "reason": "uploads_disabled"}
+    # backend/uploads.py disabled_message
+    uploads_disabled = {"error": "This server doesn't accept uploaded files (QABOARD_UPLOAD_ROOT is off). Save results in a storage shared with it "
+                                 "(`storage` in qaboard.yaml), or ask its administrators to turn uploads on: https://samsung.github.io/qaboard/docs/backend-admin/uploads",
+                        "reason": "uploads_disabled"}
     cases = [
       (no_shared_storage, {}, 'Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload): runs then send their files to the server.'),
       (no_shared_storage, {'QA_STORAGE': '/mnt/qaboard'}, 'Unset QA_STORAGE, or set QA_STORAGE=upload: runs then send their files to the server.'),
@@ -902,7 +905,8 @@ class TestIngestMessages(AuthTestCase):
         self.assertIsNone(result)
         lines = stderr.splitlines()
         # the server's error, but the fix it says: qa's own follows, not two
-        said = "This QA-Board server has no storage shared with runs: they send it their files." if body is no_shared_storage else body['error']
+        said = "This QA-Board server has no storage shared with runs: they send it their files." if body is no_shared_storage else \
+               "This server doesn't accept uploaded files (QABOARD_UPLOAD_ROOT is off)."
         self.assertEqual(lines[0], f"warning: QA-Board refused the results: {said}")
         self.assertTrue(lines[1].startswith(f"hint: {fix}"), lines)
         self.assertEqual(stderr.count('storage: upload'), 1 if body is no_shared_storage and not environ else 0, stderr)

@@ -364,7 +364,8 @@ def storage_roots(config: dict, project: Path, subproject: Path, user_name: str 
     if not ignore_config_errors:
       from .ui import error
       error('Could not find the storage settings that define where outputs & artifacts are saved.',
-            hint=['Add to qaboard.yaml:\nstorage:\n  linux: /mnt/qaboard\n  windows: "\\\\server\\share\\qaboard"',
+            hint=['To send results to the QA-Board server, set in qaboard.yaml:\nstorage: upload',
+                  'Or, to save them in a folder that the server reads too, at the same path:\nstorage:\n  linux: /mnt/qaboard\n  windows: "\\\\server\\share\\qaboard"',
                   None if site_config('QABOARD_SITE_CONFIG') else 'If your organization has a site package (qaboard-site-...), install it to get default settings.'])
   return outputs_root, artifacts_root, subproject_for_artifacts
 
@@ -421,13 +422,14 @@ def report_missing_storage(needed_by: str | None, environ=os.environ) -> bool:
     # Sites can explain how to get storage for new projects
     storage_help = site_config('QABOARD_STORAGE_HELP')
     error(f'The storage path does not exist, and qa could not create it: {paths}\n{needed_by}.',
-          hint=['Create the folder, mount your shared storage there, or set QA_STORAGE (or `storage` in qaboard.yaml) to a folder your QA-Board server reads.',
+          hint=['Send the results to the QA-Board server instead: set `storage: upload` in qaboard.yaml, or QA_STORAGE=upload for this machine only.',
+                'Or mount the storage that the server reads there. If it is elsewhere on this machine, set QA_STORAGE to its folder.',
                 storage_help])
     return True
   if 'QA_BATCH' not in environ:
     from .ui import warning
     warning(f'The storage path does not exist: {paths}. Results stay in output/, not shown in QA-Board, and CI runs and `qa save-artifacts` need it.',
-            hint='Create or mount it, or set QA_STORAGE (QA_STORAGE=upload sends results to the server).')
+            hint='Set QA_STORAGE=upload (or `storage: upload` in qaboard.yaml) to send results to the QA-Board server, or mount the storage.')
   return False
 
 def default_share(offline: bool = False) -> tuple[bool, str | None]:
@@ -447,7 +449,7 @@ def default_share(offline: bool = False) -> tuple[bool, str | None]:
     return False, "no QA-Board server is set: set QABOARD_URL, or sign in with `qa auth login --server <url>`"
   if missing_storage and not uploads_files:
     paths = ', '.join(str(p) for p in missing_storage)
-    return False, f"the shared storage isn't on this machine ({paths}): mount it, or set QA_STORAGE=upload to send the files to the server"
+    return False, f"the shared storage isn't on this machine ({paths}): set QA_STORAGE=upload to send the files to the server, or mount it"
   return True, None
 
 
