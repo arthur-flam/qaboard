@@ -66,8 +66,8 @@ const api = {
   '/api/v1/commits': Object.values(commits),
   '/api/v1/commit-counts': { all: 2, mine: 2, without_ci: 0 },
   '/api/v1/batches': [],
-  // the text of the files of Test lists
-  '/api/v1/tests/groups': '# Docs: how to write batches\nnight:\n  inputs:\n    - images/A.png\n',
+  // the text of the files of Test lists. A short comment first: on a longer one, axe can't tell the background
+  '/api/v1/tests/groups': '# Docs:\n# https://example.com/docs/batches\nnight:\n  inputs:\n    - images/A.png\n',
   '/api/v1/commit/new': commits.new,
   '/api/v1/commit/ref': commits.ref,
   '/api/v1/commit': commits.new,
@@ -116,8 +116,8 @@ const pages = [
   { name: 'trends', rules: ['aria-required-children'], path: `/${project}/trends`, ready: page => page.getByRole('tabpanel', { name: 'Metrics table' }).getByRole('table').first() },
   { name: 'settings', path: '/settings/preferences', ready: page => page.getByRole('tabpanel', { name: 'Preferences' }) },
   { name: 'storage usage', path: '/storage/quotas', ready: page => page.getByRole('tabpanel', { name: 'Quotas' }) },
-  // comments in the code editor
-  { name: 'commit page, test lists', path: `/${project}/commit/new?reference=ref&selected_views=test-lists`, ready: page => page.getByRole('tabpanel', { name: 'Private' }).getByText('# Docs:') },
+  // comments in the code editor, once colored: .mtk1 is the text's color
+  { name: 'commit page, test lists', path: `/${project}/commit/new?reference=ref&selected_views=test-lists`, ready: page => page.locator('.view-line span[class^="mtk"]:not(.mtk1)').filter({ hasText: 'Docs:' }) },
   // a code snippet's comment, links in a list and muted text on a callout
   { name: 'commit page, tuning', path: `/${project}/commit/new?reference=ref&selected_views=tuning`, ready: page => page.getByText('How servers run batches') },
   { name: 'admin, storage', path: '/admin/storage/locations', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
