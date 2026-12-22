@@ -158,7 +158,9 @@ the reference run's by their id, else by caption, else by position.
 
 Mistakes in a call, like a key or a step of the wrong type, raise the first time it runs. A value that can't be
 saved, like an array of the wrong shape or a missing file, is said once and skipped: logging never ends a training.
-Media aren't metrics. Read what a run logged with `run.media("val/samples")`.
+Media aren't metrics. Read what a run logged with `run.media("val/samples")`, also from the runs of
+[`qaboard.runs(url)`](/docs/apis#runs-in-scripts): each item says its `_step` and its file, that
+`run.local_path(item["path"])` gives.
 
 The files go in the run's folder, *media/&lt;key&gt;/&lt;step&gt;_&lt;index&gt;.&lt;ext&gt;*, listed in *media.jsonl*,
 which programs in any language can write too ([the format](/docs/viewers#media)). Without a shared storage they are

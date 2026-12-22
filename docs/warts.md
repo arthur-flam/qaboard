@@ -608,7 +608,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - Only runs started from code log media: `qa run`'s `run()` has no `context.log_media()`. They can write
   *media.jsonl* themselves, but the card adds **Logged media** by itself only for runs with `data.sdk`: others list
   it in *qaboard.yaml* (`type: media`). [S, decide]
-- `qaboard.runs(url)` runs have `series()`, not `media()`: reading another run's media needs its folder. [S, behaviour]
 - *media.jsonl* has the times things were logged: bit-accuracy checks see differences, like with *series.jsonl*. [S, behaviour]
 - While a run goes on, the uploader lists and stats all of *media/* every 10 seconds (only for runs with a
   *media.jsonl*): with 10^5 files on NFS, send the files the new lines of *media.jsonl* list instead. [S, behaviour]
