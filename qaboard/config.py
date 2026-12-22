@@ -19,11 +19,6 @@ from .iterators import flatten
 from .site_config import site_config, site_qaboard_config, without_locations_from
 
 
-# In case the qaboard.yaml configuration has errors, we don't want to exit directly.
-# but first show all the errors that need to be fixed.
-config_has_error = False
-
-
 def invoked_command(argv: list[str]) -> str | None:
   """The `qa` command in argv, e.g. "batch" for `qa --share --label x batch my-batch`. None if there is none."""
   # the options of the `qa` group that take a value
@@ -45,14 +40,10 @@ def is_qa_program(argv: list[str]) -> bool:
   return program.stem in ('qa', 'qa-script') or (program.name == '__main__.py' and program.parent.name == 'qaboard')
 
 
-# Don't lots of verbose info if the users just wants the help, or start a new project
-ignore_config_errors = len(sys.argv)==1 or '--help' in sys.argv or 'init' in sys.argv
 # `qa auth` and `qa runs` don't need a project: we don't even read qaboard.yaml, it may have errors
 is_auth_command = sys.argv[1:2] in (['auth'], ['runs'])
-ignore_config_errors = ignore_config_errors or is_auth_command
 # `qa doctor` says what's wrong in qaboard.yaml, the storage... with how to fix it: it starts even if they are wrong
 is_doctor_command = is_qa_program(sys.argv) and invoked_command(sys.argv) == 'doctor'
-ignore_config_errors = ignore_config_errors or is_doctor_command
 # `qa upload` saves files as a run, also outside a project: it says itself what it misses (qaboard/upload_command.py)
 # `qa fetch-artifacts` and `qa send-batch-log` only talk to the server
 # `qa completion` and `qa version` don't need one either, nor `qa project` (it uses the project's name when there is one)
@@ -65,15 +56,12 @@ def sends_unsent_runs(argv: list[str]) -> bool:
 
 
 is_command_without_project = is_qa_program(sys.argv) and (invoked_command(sys.argv) in COMMANDS_WITHOUT_PROJECT or sends_unsent_runs(sys.argv))
-ignore_config_errors = ignore_config_errors or is_command_without_project
-# `qa --version`, and shell completion (qaboard/completion.py): it prints nothing but candidates, without a project too
-ignore_config_errors = ignore_config_errors or '--version' in sys.argv or '_QA_COMPLETE' in os.environ
-# The errors in the configuration that make `qa` commands refuse to run, and how to fix them: `qa doctor` reports them
+# Importing this module prints nothing and creates nothing: other programs import it too. `qa` says what's wrong
+# (report_config) and creates the storage's folders (create_storage), for the commands that use the project.
+# The errors in the configuration that make `qa` commands refuse to run, and how to fix them
 config_errors: list[tuple[str, str]] = []
 # What qa warns about in the configuration, and how to fix it
 config_warnings: list[tuple[str, str]] = []
-# When the code is imported we care less about warnings...
-ignore_config_errors = ignore_config_errors or not sys.argv or not sys.argv[0].endswith('qa')
 
 def find_configs(path : Path) -> list[tuple[dict, Path]]:
     """Returns the parsed content and paths of qaboard.yaml files that should be loaded for a (sub)project at the `path`.
@@ -197,16 +185,6 @@ if is_doctor_command and qatools_configsxpaths:
     qatools_configsxpaths = []
 qatools_configs = [q[0] for q in qatools_configsxpaths]
 qatools_config_paths = [q[1] for q in qatools_configsxpaths]
-if not qatools_configsxpaths:
-  config_has_error = True
-  if not ignore_config_errors:
-    from .ui import error
-    if 'QABOARD_TUNING' not in os.environ:
-      error(f"No qaboard.yaml in {Path().resolve()} or its parent folders.",
-            hint="Run `qa` in your project, or `qa init` to start a new one.")
-    else:
-      error(f"No qaboard.yaml in {Path().resolve()}: the commit's artifacts seem missing.",
-            hint=f"To save them, in your project: git checkout {os.environ.get('GIT_COMMIT', 'your-commit')}, build what is needed, then `qa save-artifacts`.")
 
 
 def expand_paths(value: str, interpolation_vars):
@@ -258,15 +236,10 @@ else:
   # We check for consistency
   if root_qatools_config and config:
     if root_qatools_config.get('project', {}).get('url') != config.get('project', {}).get('url'):
-      config_has_error = True
       config_errors.append((
         f"The subproject's qaboard.yaml ({qatools_config_paths[-1]}) changes project.url, from {root_qatools_config.get('project', {}).get('url')} to {config.get('project', {}).get('url')}: qa refuses to run.",
         f"Remove project.url from {qatools_config_paths[-1]}: subprojects use the root qaboard.yaml's ({qatools_config_paths[0]}).",
       ))
-      if not ignore_config_errors:
-        from .ui import error
-        error(f"The subproject's qaboard.yaml ({qatools_config_paths[-1]}) changes project.url, from {root_qatools_config.get('project', {}).get('url')} to {config.get('project', {}).get('url')}.",
-              hint=f"Remove project.url from {qatools_config_paths[-1]}: subprojects use the root qaboard.yaml's.")
 
   # we support "prefix/{root_path.name}" to make configuration easier for groups
   # that have tons of small repos configured the name
@@ -294,15 +267,10 @@ else:
   project = project_root / subproject
   uncoherent_name = config['project']['name'] not in [root_qatools_config['project']['name'], project]
   if uncoherent_name:
-    config_has_error = True
     config_errors.append((
       f"The subproject's qaboard.yaml ({qatools_config_paths[-1]}) changes project.name, from {root_qatools_config['project']['name']} to {config['project']['name']}: qa refuses to run.",
       f"Remove project.name from {qatools_config_paths[-1]}: subprojects are named after their folder, e.g. {project.as_posix()}.",
     ))
-    if not ignore_config_errors:
-      from .ui import error
-      error(f"The subproject's qaboard.yaml ({qatools_config_paths[-1]}) changes project.name, from {root_qatools_config['project']['name']} to {config['project']['name']}.",
-            hint=f"Remove project.name from {qatools_config_paths[-1]}: subprojects are named after their folder, e.g. {project.as_posix()}.")
   # make sure everything is consistent even if users call this directly
   config['project']['name'] = project.as_posix()
   root_qatools_config['project']['name'] = project_root.as_posix()
@@ -320,10 +288,10 @@ user = os.environ.get('QA_USER', getuser())
 local_commit_placeholder = f'<local:{user}>'
 
 
-def storage_roots(config: dict, project: Path, subproject: Path, user_name: str | None = None, raise_errors: bool = False) -> tuple[Path, Path, Path]:
+def storage_roots(config: dict, project: Path, subproject: Path, user_name: str | None = None) -> tuple[Path, Path, Path]:
   """
   `user_name` replaces {user} in the storage settings, by default the current user.
-  Invalid settings raise ValueError or TypeError, except for `qa doctor` (it reports them), unless `raise_errors`.
+  Invalid settings raise ValueError, TypeError, or KeyError for an unknown {variable}.
   """
   if user_name is not None:
     user_ = user_name
@@ -332,41 +300,25 @@ def storage_roots(config: dict, project: Path, subproject: Path, user_name: str 
     user_ = os.environ.get('QA_USER', getuser())
   else:
     user_ = user
-  try:
-    if 'ci_root' in config:
-      # click.secho('DEPRECATION WARNING: the config key "ci_root" was renamed "storage"', fg='yellow', err=True)
-      config['storage'] = config['ci_root']
-    config_storage: str | dict = os.environ.get('QA_STORAGE') or config.get('storage', {})
-    interpolation_vars = {"project": project, "subproject": subproject, "user": user_}
-    spec_artifacts = config_storage.get('artifacts', config_storage) if isinstance(config_storage, dict) else config_storage
-    spec_outputs = config_storage.get('outputs', config_storage) if isinstance(config_storage, dict) else config_storage
-    artifacts_root = location_from_spec(spec_artifacts, interpolation_vars)
-    outputs_root = location_from_spec(spec_outputs, interpolation_vars)
-    # some project are submodules and rely in relative paths outside of the project itself
-    # so we need some way to save their artifacts as if they were actually subprojects.
-    # For example, if the real root is HW_ALG, with build in HW_ALG/CIS/build/Release/bin/cde_cis
-    # and the project being HW_ALG/ALG_GEN/BAS/Block, defining artifacts as ../../../CIS/build/Release/bin/cde_cis
-    # we'd need it to have in qaboard.yaml: storage.artifacts.subproject: ALG_GEN/BAS/{project.name}
-    # and recreate the implicit hierarchy.
-    if isinstance(spec_artifacts, dict) and "subproject" in spec_artifacts:
-      subproject_for_artifacts = location_from_spec(spec_artifacts["subproject"], interpolation_vars)
-    else:
-      subproject_for_artifacts = Path()
-    if not artifacts_root or not outputs_root:
-      raise KeyError
-  except (KeyError, ValueError, TypeError) as e:
-    # e.g. a storage without a "linux" key. `qa doctor` reports it
-    if not isinstance(e, KeyError) and (raise_errors or not is_doctor_command):
-      raise
-    artifacts_root = Path()
-    outputs_root = Path()
+  if 'ci_root' in config:
+    # click.secho('DEPRECATION WARNING: the config key "ci_root" was renamed "storage"', fg='yellow', err=True)
+    config['storage'] = config['ci_root']
+  config_storage: str | dict = os.environ.get('QA_STORAGE') or config.get('storage', {})
+  interpolation_vars = {"project": project, "subproject": subproject, "user": user_}
+  spec_artifacts = config_storage.get('artifacts', config_storage) if isinstance(config_storage, dict) else config_storage
+  spec_outputs = config_storage.get('outputs', config_storage) if isinstance(config_storage, dict) else config_storage
+  artifacts_root = location_from_spec(spec_artifacts, interpolation_vars)
+  outputs_root = location_from_spec(spec_outputs, interpolation_vars)
+  # some project are submodules and rely in relative paths outside of the project itself
+  # so we need some way to save their artifacts as if they were actually subprojects.
+  # For example, if the real root is HW_ALG, with build in HW_ALG/CIS/build/Release/bin/cde_cis
+  # and the project being HW_ALG/ALG_GEN/BAS/Block, defining artifacts as ../../../CIS/build/Release/bin/cde_cis
+  # we'd need it to have in qaboard.yaml: storage.artifacts.subproject: ALG_GEN/BAS/{project.name}
+  # and recreate the implicit hierarchy.
+  if isinstance(spec_artifacts, dict) and "subproject" in spec_artifacts:
+    subproject_for_artifacts = location_from_spec(spec_artifacts["subproject"], interpolation_vars)
+  else:
     subproject_for_artifacts = Path()
-    if not ignore_config_errors:
-      from .ui import error
-      error('Could not find the storage settings that define where outputs & artifacts are saved.',
-            hint=['To send results to the QA-Board server, set in qaboard.yaml:\nstorage: upload',
-                  'Or, to save them in a folder that the server reads too, at the same path:\nstorage:\n  linux: /mnt/qaboard\n  windows: "\\\\server\\share\\qaboard"',
-                  None if site_config('QABOARD_SITE_CONFIG') else 'If your organization has a site package (qaboard-site-...), install it to get default settings.'])
   return outputs_root, artifacts_root, subproject_for_artifacts
 
 # The storage folders that don't exist, and that we couldn't create. Only the commands that save or read results
@@ -374,9 +326,6 @@ def storage_roots(config: dict, project: Path, subproject: Path, user_name: str 
 missing_storage: list[Path] = []
 
 def mkdir(path: Path):
-  # `qa doctor` changes nothing: it says whether qa could create it
-  if is_doctor_command:
-    return
   if not path.exists():
     try:
       path.mkdir(parents=True)
@@ -384,6 +333,12 @@ def mkdir(path: Path):
     except Exception:
       if path not in missing_storage:
         missing_storage.append(path)
+
+def create_storage():
+  """Creates the storage's folders if they don't exist and we can, else they are the `missing_storage`"""
+  if outputs_root and artifacts_root:
+    mkdir(outputs_root)
+    mkdir(artifacts_root)
 
 
 # Commands that always use the storage, and what for
@@ -404,9 +359,22 @@ def storage_needed_by(command: str | None, share: bool, is_ci: bool) -> str | No
   return commands_using_storage.get(command) if command else None
 
 
-# No messages for --help, `qa init`, `qa auth` or when imported. Unlike `ignore_config_errors`, it doesn't change
-# once a warning was shown.
-shows_config_messages = not ignore_config_errors
+def report_config() -> bool:
+  """Prints what's wrong in the project's configuration, and how to fix it. Whether `qa` must refuse to run."""
+  from .ui import error, warning
+  if not qatools_configsxpaths:
+    if 'QABOARD_TUNING' not in os.environ:
+      error(f"No qaboard.yaml in {Path().resolve()} or its parent folders.",
+            hint="Run `qa` in your project, or `qa init` to start a new one.")
+    else:
+      error(f"No qaboard.yaml in {Path().resolve()}: the commit's artifacts seem missing.",
+            hint=f"To save them, in your project: git checkout {os.environ.get('GIT_COMMIT', 'your-commit')}, build what is needed, then `qa save-artifacts`.")
+    return True
+  for message, hint in config_errors:
+    error(message, hint=hint)
+  for message, hint in config_warnings:
+    warning(message, hint=hint)
+  return bool(config_errors)
 
 def report_missing_storage(needed_by: str | None, environ=os.environ) -> bool:
   """
@@ -414,7 +382,7 @@ def report_missing_storage(needed_by: str | None, environ=os.environ) -> bool:
   When it doesn't need it, we warn about it, once: not again in the runs `qa batch` starts.
   `needed_by` is why the command needs the storage, see `storage_needed_by`.
   """
-  if not missing_storage or not shows_config_messages:
+  if not missing_storage:
     return False
   paths = ', '.join(f'"{p}"' for p in missing_storage)
   if needed_by:
@@ -479,12 +447,21 @@ if root_qatools_config:
     subproject_for_artifacts = Path()
     artifacts_project_root = artifacts_project = outputs_project_root = outputs_project = None
   else:
-    outputs_root, artifacts_root, subproject_for_artifacts = storage_roots(config, project, subproject)
-    # whether the storage is mounted here, before we create its folder (if we can): `qa upload` sends the files to the
+    try:
+      outputs_root, artifacts_root, subproject_for_artifacts = storage_roots(config, project, subproject)
+    except (KeyError, ValueError, TypeError) as e:
+      # e.g. a storage without a "linux" key. `qa doctor` reports it
+      if not isinstance(e, KeyError) and not is_doctor_command:
+        raise
+      outputs_root = artifacts_root = subproject_for_artifacts = Path()
+      if isinstance(e, KeyError):
+        config_warnings.append((
+          f"`storage` in qaboard.yaml, where outputs & artifacts are saved, uses an unknown variable: {{{e.args[0]}}}. qa uses {Path().resolve()} instead.",
+          "Use {project}, {subproject} or {user}, e.g.:\nstorage:\n  linux: /mnt/qaboard\n  windows: \"\\\\server\\share\\qaboard\"",
+        ))
+    # whether the storage is mounted here, before `qa` creates its folder (if it can): `qa upload` sends the files to the
     # server when it isn't, e.g. on a CI runner that doesn't mount it (qaboard/upload_command.py)
     storage_found = outputs_root.is_dir()
-    mkdir(outputs_root)
-    mkdir(artifacts_root)
     artifacts_project_root = artifacts_root / project_root
     artifacts_project = artifacts_root / project
     outputs_project_root = outputs_root / project_root
@@ -630,8 +607,7 @@ def _git_head_or_placeholder(repo_root: Path) -> tuple[str, str]:
     try:
       return git_head(repo_root)
     except (OSError, ValueError) as e: # e.g. a .git pointer to a missing directory, an undecodable file
-      from .ui import warning
-      warning(f'Could not read the git HEAD, using placeholders: {e}')
+      config_warnings.append((f'Could not read the git HEAD, using placeholders: {e}', "Run qa in a git checkout: `git status` says what's wrong with this one."))
   return local_commit_placeholder, local_commit_placeholder
 
 
@@ -778,7 +754,6 @@ def get_default_database(inputs_settings, interpolation_vars=None):
   # All recordings used should be stored at the same location
   # We will refer to them by their relative path related to the "database"
   # `interpolation_vars` fills {project} and {subproject}, by default with the current project's (the server passes the commit's)
-  global ignore_config_errors
   if 'type' in inputs_settings and inputs_settings['type'] in inputs_settings and 'database' in inputs_settings[inputs_settings['type']]:
     database_spec = inputs_settings[inputs_settings['type']]['database']
   else:
@@ -789,13 +764,6 @@ def get_default_database(inputs_settings, interpolation_vars=None):
     database = location_from_spec(database_spec, interpolation_vars)
   except Exception:
     database = Path("/")
-  if not database:
-    database = "."
-    if not ignore_config_errors:
-      from .ui import warning
-      warning('Could not find the default database location, defaulting to "."',
-              hint='Add to qaboard.yaml:\ninputs:\n  database:\n    linux: /mnt/datasets\n    windows: "\\\\server\\datasets"')
-      ignore_config_errors = True
   return Path(database)
 
 
@@ -811,28 +779,15 @@ if metrics_file:
   if not metrics_file_path.exists():
     config_warnings.append((f"The metrics file {metrics_file} doesn't exist (outputs.metrics in qaboard.yaml): QA-Board shows your metrics without their names and units.",
                             f"Create it, or fix outputs.metrics in qaboard.yaml. `qa init` writes an example: qa/metrics.yaml"))
-    if not ignore_config_errors:
-      from .ui import warning
-      warning(f'Could not find the file containing metrics: {metrics_file} (outputs.metrics in qaboard.yaml)',
-              hint='Create it, or fix outputs.metrics in qaboard.yaml. `qa init` writes an example: qa/metrics.yaml')
-      ignore_config_errors = True
   else:
     with metrics_file_path.open(encoding="utf-8", errors="surrogateescape") as f:
       try:
         _metrics = yaml.load(f, Loader=yaml.SafeLoader)
       except Exception as e:
-        config_has_error = True
-        config_errors.append((f"Can't parse the metrics file {metrics_file}: {e}", f"Fix the YAML syntax in {metrics_file_path}."))
-        if not ignore_config_errors:
-          from .ui import error, yaml_problem
-          error(f'Unable to parse {metrics_file}: {yaml_problem(e)}', hint=f"Fix the YAML syntax in {metrics_file_path}.")
-          ignore_config_errors = False
+        from .ui import yaml_problem
+        config_errors.append((f"Can't parse the metrics file {metrics_file}: {yaml_problem(e)}", f"Fix the YAML syntax in {metrics_file_path}."))
       if _metrics is not None and not isinstance(_metrics, dict):
-        config_has_error = True
         config_errors.append((f"The metrics file {metrics_file} must be a mapping, with available_metrics: and main_metrics:.", f"Fix {metrics_file_path}. `qa init` writes an example."))
-        if not ignore_config_errors:
-          from .ui import error
-          error(f'The metrics file {metrics_file} must be a mapping, with available_metrics: and main_metrics:', hint="`qa init` writes an example: qa/metrics.yaml")
         _metrics = {}
       # an empty file, or `available_metrics:` with only comments under it, are null
       available_metrics = (_metrics or {}).get('available_metrics') or {}

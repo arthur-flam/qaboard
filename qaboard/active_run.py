@@ -311,7 +311,7 @@ class _Setup:
       self.uploads_files = c.uploads_files_with(site)
       if not self.uploads_files:
         try:
-          outputs_root, _, _ = c.storage_roots(dict(site), Path(self.project), self.subproject, raise_errors=True)
+          outputs_root, _, _ = c.storage_roots(dict(site), Path(self.project), self.subproject)
           outputs_project_root = outputs_root / self.project
           if upload_without_storage and not outputs_root.is_dir():
             self._storage_missing(outputs_root)

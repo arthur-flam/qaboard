@@ -749,15 +749,12 @@ def check_server_reads_folders(site: dict[str, Any] | None, config: dict[str, An
     where = "`storage` in qaboard.yaml" + (" or your site's settings" if site_qaboard_config().get('storage') else "")
   folder = ''
   if config is not None and project is not None:
-    qaboard_config = config_module()
-    previous, qaboard_config.ignore_config_errors = qaboard_config.ignore_config_errors, True
+    from .config import storage_roots
     try:
-      outputs_root, _, _ = qaboard_config.storage_roots(dict(config), project, subproject or Path(), raise_errors=True)
+      outputs_root, _, _ = storage_roots(dict(config), project, subproject or Path())
       folder = f" ({outputs_root})" if str(outputs_root) not in ('', '.') else ''
-    except (ValueError, TypeError):
+    except (KeyError, ValueError, TypeError):
       pass
-    finally:
-      qaboard_config.ignore_config_errors = previous
   return Check("Results storage", ERROR, f"Shared results are saved in a folder{folder}, set by {where}, but this QA-Board server has no storage shared with runs: "
                "it refuses the results of `qa run`, `qa batch` and CI runs saved there.",
                fix=f"{storage_fix(Reason.NO_SHARED_STORAGE)}\nDocs: {docs('storage/uploads')}")
@@ -798,25 +795,23 @@ def check_bucket(server, token: str | None, project: str | None, verify: Any = T
 
 def check_storage_setting(config: dict[str, Any], project: Path, subproject: Path) -> Check | None:
   """An ERROR if the `storage` of qaboard.yaml (or QA_STORAGE) has no folder for this machine. None otherwise: without one, runs send their files."""
-  qaboard_config = config_module()
+  from .config import storage_roots, uploads_files_with
   fix = (f"{SEND_RESULTS}.\n"
          "Or give a folder that the server reads too, at the same path, in qaboard.yaml:\nstorage:\n  linux: /mnt/qaboard\n  windows: \\\\server\\share\\qaboard\n"
          f"If your organization has a site package, install it: it sets the storage.{storage_help()}\n"
          f"Docs: {docs('storage/uploads')}, {docs('storage/where-is-the-data')}")
-  if qaboard_config.uploads_files_with(config):
+  if uploads_files_with(config):
     return None
-  # storage_roots prints errors, unless they're ignored
-  previous, qaboard_config.ignore_config_errors = qaboard_config.ignore_config_errors, True
   try:
-    outputs_root, artifacts_root, _ = qaboard_config.storage_roots(dict(config), project, subproject, raise_errors=True)
+    outputs_root, artifacts_root, _ = storage_roots(dict(config), project, subproject)
     if str(outputs_root) not in ('', '.') and str(artifacts_root) not in ('', '.'):
       return None
     problem = "The storage setting doesn't give a folder for the outputs and the artifacts."
+  except KeyError as e:
+    problem = f"The storage setting uses an unknown variable: {{{e.args[0]}}}."
   except (ValueError, TypeError) as e:
     flavor = 'windows' if os.name == 'nt' else 'linux'
     problem = f"The storage setting has no path for this machine ({flavor}): {e}" if isinstance(e, ValueError) else f"The storage setting is wrong: {e}"
-  finally:
-    qaboard_config.ignore_config_errors = previous
   return Check("Results storage", ERROR, problem, fix=fix)
 
 

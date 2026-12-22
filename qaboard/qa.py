@@ -55,7 +55,7 @@ from .payloads import RUN_DATA_FIELDS
 from . import disk_full
 from .batch_logs import saves_logs, batch_log
 
-from .config import config_has_error, ignore_config_errors, report_missing_storage, storage_needed_by, default_share, missing_storage
+from .config import report_config, create_storage, report_missing_storage, storage_needed_by, default_share, missing_storage
 from .config import project, project_root, subproject, config
 from .config import default_batches_files, get_default_database, default_batch_label, default_platform
 from .config import get_default_configuration, default_input_type
@@ -130,9 +130,16 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
     os.environ['QA_VERBOSE'] = '1'
   # until we know if the command keeps colors in its logs (below): NO_COLOR, FORCE_COLOR, else colors on terminals
   ctx.color = ui.click_color()
+  # What's wrong in qaboard.yaml, and the storage's folders. Not for `qa init`, that writes one, nor `qa doctor`, that
+  # says it itself and changes nothing. We stop below: first the usage event
+  uses_project = ctx.invoked_subcommand not in ('auth', 'runs', 'mcp', *COMMANDS_WITHOUT_PROJECT) and not (ctx.invoked_subcommand == 'sync' and sends_unsent_runs(sys.argv))
+  checks_project = uses_project and ctx.invoked_subcommand not in ('init', 'doctor') and '--help' not in sys.argv
+  config_is_wrong = checks_project and report_config()
+  if checks_project:
+    create_storage()
   # Results always show in QA-Board (config.default_share): only --offline keeps them here, or when qa can't share them
   share = False
-  if ctx.invoked_subcommand not in ('auth', 'runs', *COMMANDS_WITHOUT_PROJECT):
+  if uses_project:
     share, kept_here_because = default_share(offline)
     # said once, not again by the runs `qa batch` starts. A missing storage has its own warning (report_missing_storage)
     shows_help = '--help' in sys.argv or '-h' in sys.argv
@@ -141,11 +148,9 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
   # One usage event per command, sent when it ends (qaboard/analytics.py), never from CI
   analytics.start(ctx.invoked_subcommand, share=share, tuning=bool(tuning or tuning_filepath), dryrun=dryrun, offline=offline)
   # Signing in is global, per server: it doesn't need a project
-  if ctx.invoked_subcommand in ('auth', 'runs', 'mcp'):
-    return
   # `qa upload` works outside a project too: it reads --label, --configuration and --platform itself
   # `qa fetch-artifacts` and `qa send-batch-log` only talk to the server, e.g. in a pod before it has the commit's qaboard.yaml
-  if ctx.invoked_subcommand in COMMANDS_WITHOUT_PROJECT or (ctx.invoked_subcommand == 'sync' and sends_unsent_runs(sys.argv)):
+  if not uses_project:
     return
   # Local runs save their results in output/: only some commands need the storage
   needed_by = storage_needed_by(ctx.invoked_subcommand, share, is_ci)
@@ -157,9 +162,9 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
     storage_is_missing = report_missing_storage(needed_by)
   # We want all paths to be relative to top-most qaboard.yaml
   # it should be located at the root of the git repository
-  if config_has_error and not ignore_config_errors:
+  if config_is_wrong:
     if not root_qatools:
-      # no qaboard.yaml: config.py said it
+      # no qaboard.yaml: report_config said it
       sys.exit(1)
     ui.fail("Fix the error(s) above in qaboard.yaml", hint="`qa doctor` checks qaboard.yaml and says how to fix it.")
   if storage_is_missing:

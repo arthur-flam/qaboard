@@ -291,9 +291,8 @@ class TestStorageChecks(TempDirTestCase):
       self.assertIn('no path for this machine', check.message)
       self.assertLess(check.fix.index('storage: upload'), check.fix.index('linux: /mnt/qaboard'))
       self.assertIn('wrong', check_storage_setting({'storage': ['/a']}, Path('a/b'), Path('.')).message)
-      # `qa doctor` doesn't raise, but check_storage_setting still sees it
-      with mock.patch('qaboard.config.is_doctor_command', True):
-        check = check_storage_setting({'storage': {'windows': '//x/y'}}, Path('a/b'), Path('.'))
+      self.assertIn('unknown variable: {nope}', check_storage_setting({'storage': '/x/{nope}'}, Path('a/b'), Path('.')).message)
+      check = check_storage_setting({'storage': {'windows': '//x/y'}}, Path('a/b'), Path('.'))
       self.assertIn('no path for this machine', check.message)
       self.assertIsNone(check_storage_setting({'storage': {'linux': '/x', 'windows': '//x'}}, Path('a/b'), Path('.')))
       os.environ['QA_STORAGE'] = str(self.tmp)

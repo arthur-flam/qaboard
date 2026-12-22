@@ -15,6 +15,7 @@ from contextlib import redirect_stderr
 
 import click
 
+from tests.sample_project import root_repo
 from tests.test_git import make_broken_checkout, git
 
 
@@ -83,11 +84,12 @@ class TestStorageRoots(unittest.TestCase):
 class TestGitHeadFallback(unittest.TestCase):
   def test_unresolvable_head_warns_and_uses_placeholders(self):
     from qaboard.config import _git_head_or_placeholder, user
+    warnings: list = []
     with tempfile.TemporaryDirectory() as tmp, \
          mock.patch('qaboard.config.is_in_git_repo', True), \
-         redirect_stderr(io.StringIO()) as stderr:
+         mock.patch('qaboard.config.config_warnings', warnings):
       self.assertEqual(_git_head_or_placeholder(make_broken_checkout(Path(tmp))), (f'<local:{user}>', f'<local:{user}>'))
-    self.assertIn('warning: Could not read the git HEAD', stderr.getvalue())
+    self.assertIn('Could not read the git HEAD', warnings[0][0])
 
 
 class TestStorageNeededBy(unittest.TestCase):
@@ -189,6 +191,75 @@ class TestMissingStorage(unittest.TestCase):
 
 
 
+class TestReadingTheConfiguration(unittest.TestCase):
+  """Reading qaboard.yaml prints nothing and creates nothing: `qa` does it, for the commands that use the project"""
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.tmp = Path(tmp.name).resolve()
+    self.storage = self.tmp / 'storage'
+    self.project = self.write('project/qaboard.yaml', f"project: {{name: group/repo, url: u}}\nstorage: {self.storage}\n").parent
+    git('init', '-q', cwd=self.project)
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'first commit', cwd=self.project)
+
+  def write(self, path, content) -> Path:
+    path = self.tmp / path
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(content)
+    return path
+
+  def python(self, *args, cwd=None, **environ):
+    """Outside CI and without our settings, or the site's"""
+    env = {k: v for k, v in os.environ.items() if (k == 'QABOARD_IGNORE_SITE' or not k.startswith(('QA_', 'QABOARD_'))) and k not in ('CI', 'GIT_COMMIT')}
+    env.update({'QA_NO_CHECK_FOR_UPDATES': 'true', 'QABOARD_URL': 'http://127.0.0.1:9', 'QABOARD_SITE_CONFIG': '', 'PYTHONPATH': str(root_repo), **environ})
+    return subprocess.run([sys.executable, *args], cwd=cwd or self.project, env=env, capture_output=True, encoding='utf-8')
+
+  def qa(self, *args, cwd=None, **environ):
+    return self.python('-m', 'qaboard', *args, cwd=cwd, **environ)
+
+  def test_import(self):
+    self.write('project/qaboard.yaml', f"project: {{name: group/repo, url: u}}\nstorage: {self.storage}\noutputs: {{metrics: missing.yaml}}\n")
+    out = self.python('-c', 'from qaboard.config import outputs_commit; print(outputs_commit)')
+    self.assertEqual((out.returncode, out.stderr), (0, ''))
+    self.assertTrue(out.stdout.startswith(str(self.storage)), out.stdout)
+    self.assertFalse(self.storage.exists())
+
+  def test_commands_that_dont_use_the_project_create_nothing(self):
+    for args in (['--help'], ['batch', '--help'], ['--version'], ['version'], ['doctor'], ['init'], ['auth', 'status']):
+      with self.subTest(args=args):
+        self.qa(*args, QA_OFFLINE='true')
+        self.assertFalse(self.storage.exists())
+
+  def test_upload_without_the_storage(self):
+    # `qa` created the storage's folder: the next `qa upload` then took it for the storage the server reads
+    file = self.write('results.txt', 'hello')
+    for _ in range(2):
+      out = self.qa('--dryrun', 'upload', str(file))
+      self.assertEqual(out.returncode, 0, out.stderr)
+      self.assertIn("the shared storage isn't here", out.stderr)
+      self.assertIn('files: sent to http://127.0.0.1:9', out.stdout)
+      self.assertFalse(self.storage.exists())
+
+  def test_refuses_to_run(self):
+    self.write('project/sub/qaboard.yaml', "project: {name: other}\n")
+    out = self.qa('--offline', 'get', 'commit_id', cwd=self.project / 'sub')
+    self.assertEqual((out.returncode, out.stdout), (1, ''), out.stderr)
+    self.assertIn('changes project.name', out.stderr)
+    # a warning doesn't change it
+    self.write('project/sub/qaboard.yaml', "project: {name: other}\noutputs: {metrics: missing.yaml}\n")
+    out = self.qa('--offline', 'get', 'commit_id', cwd=self.project / 'sub')
+    self.assertEqual((out.returncode, out.stdout), (1, ''), out.stderr)
+    self.assertIn("The metrics file missing.yaml doesn't exist", out.stderr)
+    out = self.qa('--offline', 'get', 'commit_id', cwd=self.tmp)
+    self.assertEqual((out.returncode, out.stdout), (1, ''), out.stderr)
+    self.assertIn('No qaboard.yaml in', out.stderr)
+
+  def test_storage_with_an_unknown_variable(self):
+    out = self.qa('--offline', 'get', 'commit_id', QA_STORAGE='/mnt/{nope}')
+    self.assertEqual(out.returncode, 0, out.stderr)
+    self.assertIn('unknown variable: {nope}', out.stderr)
+
+
 class TestStorageHelp(unittest.TestCase):
   """Sites say how to get storage for new projects (QABOARD_STORAGE_HELP), instead of a hardcoded internal URL"""
   def messages(self, env):
@@ -196,7 +267,6 @@ class TestStorageHelp(unittest.TestCase):
     config = import_module('qaboard.config') # qaboard.config is also the configuration (qaboard/__init__.py)
     with mock.patch.dict(os.environ, env), \
          mock.patch.object(config, 'missing_storage', [Path('/algo/new-project/storage')]), \
-         mock.patch.object(config, 'shows_config_messages', True), \
          redirect_stderr(io.StringIO()) as stderr:
       self.assertTrue(config.report_missing_storage('`qa --share` saves results there'))
     return stderr.getvalue()
