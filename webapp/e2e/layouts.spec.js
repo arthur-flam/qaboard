@@ -214,6 +214,15 @@ test('a link to a run of a folded section unfolds it, with the run in view and o
   await expect(page.locator('.output-card[data-output-id="31"]')).toBeInViewport();
 });
 
+test('a link to a run far down the tiles shows its whole tile', async ({ page }) => {
+  // large tiles: the browser guesses a smaller height for those that aren't on the screen
+  await page.setViewportSize({ width: 1360, height: 700 });
+  await mock(page);
+  await page.goto(`${url}&layout=tiles&run=21`);
+  await opened(page, 21);
+  await expect(item(page, 21)).toBeInViewport({ ratio: 1 });
+});
+
 test('projects without images have tiles with metrics and no contact sheet; other views have no layouts', async ({ page }) => {
   await mock(page, { config: { outputs: { visualizations: [{ name: 'Report', path: 'report.txt' }] } } });
   await page.goto(`${url}&layout=tiles`);

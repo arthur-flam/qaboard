@@ -37,12 +37,19 @@ const show_row = (row, top, covered) => {
   const below = rect.bottom + margin - (window.innerHeight - 16);
   if (above < 0) window.scrollBy(0, above);
   else if (below > 0) window.scrollBy(0, below);
+  return above < 0 || below > 0;
+};
+// The rows far from the screen have a height the browser guessed (content-visibility): once they're on it, they and those
+// above get their own. Not when people went to another run meanwhile.
+const settle_row = (run, top, covered, tries = 5) => {
+  const { run: current, cursor } = useCurrentRunStore.getState();
+  const row = (current ?? cursor) === run ? run_element(run) : null;
+  if (row && show_row(row, top, covered) && tries > 0) requestAnimationFrame(() => requestAnimationFrame(() => settle_row(run, top, covered, tries - 1)));
 };
 
 // A row that isn't rendered is once the page scrolled near it, a few frames later
 const bring_row = (run, scroll_near, top, covered, tries = 10) => {
-  const row = run_element(run);
-  if (row) return show_row(row, top, covered);
+  if (run_element(run)) return settle_row(run, top, covered);
   if (tries === 0) return undefined;
   scroll_near();
   return requestAnimationFrame(() => bring_row(run, scroll_near, top, covered, tries - 1));
