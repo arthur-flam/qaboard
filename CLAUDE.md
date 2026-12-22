@@ -121,6 +121,10 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **People's pages** (`/~alice`): the route in `webapp/src/route_paths.js` and `is_valid_project_id(new=True)` in
   `backend/backend/access/policy.py`, which keeps new project ids from starting with `~`. Whose work `?user=` lists:
   `mine.strict_identity_of` (`backend/backend/mine.py`). Design: `docs/design/user-pages.md`.
+- **Parameters projects describe** (`params(context)`): the contract is `qaboard/params_contract.py`, used by `qa batch --params`,
+  the server (`backend/backend/api/tuning_params.py`) and agents (`qaboard/agent.py`, `kind: "params"`; server side:
+  `backend/backend/params_agents.py`), and read by `webapp/src/components/tuning/params.js`. The `pending` of a `202`:
+  `ProjectParams.jsx`. Example project: `examples/tuning-params`.
 - **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 

@@ -1,5 +1,6 @@
 """
-The parameters a project describes for the tuning form: its entrypoint's optional `params(context)` hook (ADR-001).
+The parameters a project describes for the tuning form: its entrypoint's optional `params(context)` hook
+(website/docs/tuning-from-the-webapp.mdx).
 
 `qa batch BATCH --params` lists the batch's tests, groups them by configuration, calls `params(context)` once per
 configuration with the context of its first test, and prints what the hook answers, checked:
@@ -14,18 +15,20 @@ values reach `run()`. The web app reads the same answer: webapp/src/components/t
 """
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import logging
 import math
+import re
 from typing import Any, Callable, Iterable
 
 from qaboard import ui
 
 logger = logging.getLogger(__name__)
 
-# The format of the contract. A project may send a later one: we read the fields we know. backend/params_cache.py keys
-# the answers it keeps by it: bump it when what `qa batch --params` lists changes.
+# The format of the contract. A project may send a later one: we read the fields we know. The server's answers are kept
+# by it (backend/api/tuning_params.py): bump it when what `qa batch --params` lists changes.
 VERSION = 1
 # The optimizer's words (optimize_config.js), plus Bool and String which it can't search
 TYPES = ('Integer', 'Real', 'Bool', 'String', 'Categorical')
@@ -44,6 +47,8 @@ OPTIONAL: dict[str, Callable[[Any], bool]] = {
 }
 # At most that many parameters per configuration: the form stays usable, the answer small
 MAX_PARAMS = 20_000
+# What `qa batch --params` may print, at most: a menu for a form (a real project's is 3 MB)
+MAX_ANSWER_BYTES = 8 * 1024 * 1024
 
 
 def _is_number(v: Any) -> bool:
@@ -91,7 +96,7 @@ def check_answer(answer: Any) -> tuple[list[dict], list[str]]:
       continue
     kept = {'key': key, 'type': param['type'], 'value': param['value']}
     for field, valid in OPTIONAL.items():
-      # A project that writes every key (ADR-001 asks for "the same keys in each") sends null for what it
+      # A project that writes every key sends null for what it
       # doesn't provide: that is the same as not sending the field, not a wrong value.
       if param.get(field) is None:
         continue
@@ -100,13 +105,81 @@ def check_answer(answer: Any) -> tuple[list[dict], list[str]]:
       else:
         warnings.append(f"{key}: \"{field}\" is not valid ({param[field]!r}): ignored.")
     try:
-      json.dumps(kept)
+      # NaN and Infinity aren't JSON: a browser would refuse the whole answer
+      json.dumps(kept, allow_nan=False)
     except (TypeError, ValueError) as e:
       warnings.append(f"{key}: its values can't be sent as JSON ({e}): left out.")
       continue
     seen.add(key)
     checked.append(kept)
   return checked, warnings
+
+
+def has_params_hook(source: str | None) -> bool:
+  """
+  Whether an entrypoint's source defines or imports `params` at its top level (not with `import *`). Read without
+  running it: the server and agents only run a project's code for its parameters when it describes some.
+  """
+  if not source:
+    return False
+  try:
+    statements: list[ast.AST] = list(ast.parse(source).body)
+  except (SyntaxError, ValueError, RecursionError):  # written for another version of Python
+    return re.search(r'^(async\s+)?def params\(|^from .* import.*\bparams\b', source, re.MULTILINE) is not None
+  while statements:
+    node = statements.pop()
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+      if node.name == 'params':
+        return True
+      continue  # what's inside isn't the module's
+    if isinstance(node, (ast.Import, ast.ImportFrom)) and any((alias.asname or alias.name) == 'params' for alias in node.names):
+      return True
+    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'params' for target in node.targets):
+      return True
+    statements.extend(ast.iter_child_nodes(node))  # if, try, with...
+  return False
+
+
+def check_description(answer: Any) -> dict:
+  """
+  What `qa batch --params` printed, for the server to keep and send to the form: checked again, since it comes from
+  the project's environment (its own version of `qa`, or an agent's machine). Raises ValueError when it isn't one.
+  """
+  if not isinstance(answer, dict) or not isinstance(answer.get('configurations'), list):
+    raise ValueError("not a description of parameters")
+  warnings = [w for w in answer.get('warnings') or [] if isinstance(w, str)] if isinstance(answer.get('warnings'), list) else []
+  if answer.get('available') is not True:
+    return {"version": VERSION, "available": False, "configurations": [], "warnings": warnings}
+  configurations = []
+  for described in answer['configurations']:
+    if not isinstance(described, dict):
+      raise ValueError("a configuration is not an object")
+    params, problems = check_answer({"version": VERSION, "params": described.get('params')})
+    warnings.extend(p for p in problems if p not in warnings)
+    tests, configs = described.get('tests'), described.get('configs')
+    configurations.append({
+      # (configurations hold what the batch files say: NaN too)
+      "configs": json.loads(json.dumps(configs), parse_constant=str) if isinstance(configs, list) else [],
+      "tests": tests if isinstance(tests, int) and not isinstance(tests, bool) and tests >= 0 else 0,
+      "params": params, **({"error": str(described['error'])} if described.get('error') else {}),
+    })
+  return {"version": VERSION, "available": True, "configurations": configurations, "warnings": warnings}
+
+
+def read_description(returncode: int, stdout: str, stderr: str) -> dict:
+  """
+  What a `qa batch --params` process answered (check_description). Raises ValueError with what to tell people when it
+  failed. Both who runs it use it: the server (backend/api/tuning_params.py) and agents (qaboard/agent.py).
+  """
+  if returncode == 0:
+    try:
+      return check_description(json.loads(stdout))
+    except (ValueError, RecursionError):
+      raise ValueError("The project's qa is too old for `qa batch --params`, or its code prints something else on stdout: "
+                       "upgrade qaboard where its batches run.") from None
+  # `qa` ends with "Error: <message>" for errors it understands
+  errors = re.findall(r'^Error: (.*)$', stderr, re.MULTILINE)
+  raise ValueError(errors[-1] if errors else stderr[-5000:].strip() or stdout[-5000:].strip() or f"`qa batch --params` failed with exit code {returncode}.")
 
 
 def group_by_configuration(contexts: Iterable[Any]) -> list[tuple[Any, int]]:
@@ -163,7 +236,7 @@ def parse_changes(text: str | None) -> dict:
 class TunedParameters:
   """
   Tuning parameters go only to the tests that have them: a parameter the project describes for some configurations
-  of the batch is left out of the runs of the others, which run without it (ADR-001). Parameters the project
+  of the batch is left out of the runs of the others, which run without it. Parameters the project
   describes nowhere go to every test, since its code may still read them. Where params() fails, tests get them all.
   `params()` is called once per configuration, and again with a combination's structural values (e.g. a block's
   version), which can add or remove parameters.
@@ -172,14 +245,20 @@ class TunedParameters:
     self.hook = hook
     self.answers: dict[str, tuple[set, set] | None] = {}
     self.known: set = set()
-    for context, _ in group_by_configuration(contexts):
+    # the hook gets each configuration's first test, as it was: `qa batch` puts each combination in its tests' contexts
+    self.contexts = {self._key(context): copy.copy(context) for context, _ in group_by_configuration(contexts)}
+    for context in self.contexts.values():
       self.described(context, {})
+
+  @staticmethod
+  def _key(context: Any) -> str:
+    return json.dumps(context.configurations, sort_keys=True, default=str)
 
   def described(self, context: Any, changes: dict) -> tuple[set, set] | None:
     """(the keys params() describes for this context's configuration, those that are structural), or None if it failed"""
     cache_key = json.dumps([context.configurations, changes], sort_keys=True, default=str)
     if cache_key not in self.answers:
-      configuration = describe([context], self.hook, changes)["configurations"][0]
+      configuration = describe([self.contexts.get(self._key(context), context)], self.hook, changes)["configurations"][0]
       if configuration.get("error"):
         ui.warning(f"Tuning parameters go to every test of {context.configurations}: {configuration['error']}")
         self.answers[cache_key] = None

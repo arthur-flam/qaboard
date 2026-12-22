@@ -2,7 +2,7 @@
 A toy image pipeline (sensor, denoise, sharpen, color) whose parameters come from configuration files.
 
 run(context) computes made-up quality metrics from the parameters. params(context) describes the parameters to
-QA-Board's tuning form, in the contract of ADR-001: names, types, current values, ranges, where each value comes from.
+QA-Board's tuning form, in the contract of qaboard/params_contract.py: names, types, current values, ranges, where each value comes from.
 Everything about the project's settings (files, block versions, defaults) stays here: QA-Board only reads the answer.
 """
 import json
@@ -54,7 +54,7 @@ def resolve(configs):
 
 
 def params(context):
-  """The parameters of this configuration, for QA-Board's tuning form (ADR-001, version 1)."""
+  """The parameters of this configuration, for QA-Board's tuning form (version 1 of the contract)."""
   values = resolve(context.configs)
   described = []
   for block in BLOCKS:

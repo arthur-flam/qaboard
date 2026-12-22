@@ -4,7 +4,7 @@
  */
 import { screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 
-import { TuningForm, branch_matches, suggest_label, unused_label, ConfigurationSummary } from '../forms';
+import { TuningForm, branch_matches, suggest_label, unused_label } from '../forms';
 import { renderWithProviders } from '../../../test-utils';
 import { usePrefsStore } from '../../../stores/prefs';
 import { userQuery } from '../../../api/queries';
@@ -17,32 +17,6 @@ vi.mock('../../MonacoEditor', () => ({
 const json = (data, status = 200) => Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } }));
 
 describe('tuning form helpers', () => {
-  it('sums up one configuration without calling its tests runs', () => {
-    const configuration = { configs: [{ retry: 3 }, 'global/base_qcell/config.sim.cde'], tests: 1 };
-    const { rerender } = renderWithProviders(<ConfigurationSummary configuration={configuration}/>);
-    // one configuration: no count next to it, since the line already says how many tests the batch has
-    expect(screen.getByText('config.sim.cde')).toBeInTheDocument();
-    expect(screen.queryByText('(1 test)')).not.toBeInTheDocument();
-    rerender(<ConfigurationSummary configuration={configuration} show_tests/>);
-    expect(screen.getByText('(1 test)')).toBeInTheDocument();
-  });
-
-  it('opens what a configuration is made of on click, not on hover', async () => {
-    const configuration = {
-      configs: [{ retry: 3 }, { cde: ['-no_hal', '-OC output_config.cde'] }, 'global/base_qcell/config.sim.cde'],
-      tests: 2,
-    };
-    renderWithProviders(<ConfigurationSummary configuration={configuration}/>);
-    // nothing of the popover is shown until asked
-    expect(screen.queryByText('retry = 3')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /What's in this configuration/ }));
-    expect(await screen.findByText('retry = 3')).toBeInTheDocument();
-    expect(screen.getByText('cde = -no_hal -OC output_config.cde')).toBeInTheDocument();
-    expect(screen.getByText('global/base_qcell/config.sim.cde')).toBeInTheDocument();
-    expect(screen.getByText('Extra parameters')).toBeInTheDocument();
-    expect(screen.getByText('Configuration files')).toBeInTheDocument();
-  });
-
   it('matches branches with globs and the subproject', () => {
     expect(branch_matches('develop', ['develop', '*/*{subproject.name}*'], 'isp/denoise')).toBe(true);
     expect(branch_matches('alice/denoise-v2', ['develop', '*/*{subproject.name}*'], 'isp/denoise')).toBe(true);
@@ -360,13 +334,13 @@ describe('TuningForm', () => {
         { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
       );
       // typing a name, each keystroke choosing the name as it reads so far
-      const name = 'ci_qcell_chain';
+      const name = 'night_tests';
       for (let i = 1; i <= name.length; i++)
         await act(async () => usePrefsStore.getState().updateTuning('proj', { selected_group: name.slice(0, i) }));
       expect(params_calls(fetch)).toEqual([]);
       await act(async () => vi.advanceTimersByTime(500));
       expect(params_calls(fetch)).toHaveLength(1);
-      expect(params_calls(fetch)[0][0]).toBe('/api/v1/tests/params?project=proj&name=ci_qcell_chain&commit=abcdef12');
+      expect(params_calls(fetch)[0][0]).toBe('/api/v1/tests/params?project=proj&name=night_tests&commit=abcdef12');
     });
 
     it('asks the project once more when a structural parameter changes, and not again', async () => {
@@ -431,57 +405,61 @@ describe('TuningForm', () => {
       await waitFor(() => expect(screen.getByTestId('tuning-params-status')).toHaveTextContent('1,234 parameters'));
     });
 
-    it('says when the parameters were described, and that they are kept', async () => {
-      // the server keeps what params() described for a week: it says when, so people know how old the suggestions are.
-      // The line itself only counts them: the details (the configurations, how old the answer is) are its tooltip.
+    const described_by = params => vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      if (url.startsWith('/api/v1/tests/group?')) return json({ tests: [{ input_path: 'a.jpg', configurations: [] }] });
+      if (url.startsWith('/api/v1/tests/params?')) return params(url, init);
+      return json({ errors: [], warnings: [] });
+    });
+    const render_form = () => renderWithProviders(
+      <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+      { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+    );
+    const one_param = { version: 1, available: true, warnings: [], configurations: [
+      { configs: [{ retry: 3 }, 'configs/base.yaml'], tests: 2, params: [{ key: 'denoise.strength', type: 'Real', value: 1 }] }] };
+
+    it.each([
+      ['described 3 hours ago', -3 * 3600],
+      // "described 0 seconds ago" says nothing, and a server's clock may be ahead of this browser's
+      ['just described', -5],
+      ['just described', 3 * 3600],
+    ])('tells what the parameters are for on a click: %s (%i s)', async (when, seconds) => {
       usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly' });
-      // a marker per answer, so that what's asserted is this answer's line and not the previous one's
-      const answer = (cached, computed_at, marker) => ({
-        version: 1, available: true, warnings: [marker], cached, computed_at,
-        configurations: [{ configs: ['base.yaml'], tests: 1, params: [{ key: 'denoise.strength', type: 'Real', value: 1 }] }],
-      });
-      const three_hours = new Date(Date.now() - 3 * 3600 * 1000).toISOString();
-      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
-        if (url.startsWith('/api/v1/tests/group?')) return json({ tests: [{ input_path: 'a.jpg', configurations: [] }] });
-        if (url.startsWith('/api/v1/tests/params?')) return json(answer(true, three_hours, 'marker-first'));
-        return json({ errors: [], warnings: [] });
-      });
-      const answer_with = (cached, computed_at, marker) => fetch.mockImplementation(url => url.startsWith('/api/v1/tests/group?')
-        ? json({ tests: [{ input_path: 'a.jpg', configurations: [] }] })
-        : json(answer(cached, computed_at, marker)));
-      renderWithProviders(
-        <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
-        { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
-      );
-      // kept on another worker, in another tab: when it was described
+      described_by(() => json({ ...one_param, cached: true, computed_at: new Date(Date.now() + seconds * 1000).toISOString() }));
+      render_form();
+      fireEvent.click(await screen.findByTestId('tuning-params-count'));
+      expect(await screen.findByText(text => text.includes(when))).toBeInTheDocument();
+      const configuration = screen.getByTestId('tuning-params-configuration');
+      expect(configuration).toHaveTextContent('2 tests');
+      expect(configuration).toHaveTextContent('configs/base.yaml');
+      expect(configuration).toHaveTextContent('retry = 3');
+    });
+
+    it('asks again while an agent reads the parameters, and says who', async () => {
+      usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly' });
+      const waiting = pending => json({ version: 1, available: false, configurations: [], warnings: [], pending }, 202);
+      const answers = [
+        () => waiting({ by: 'agent', status: 'waiting', agent: null }),
+        () => waiting({ by: 'agent', status: 'running', agent: 'korea' }),
+      ];
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const fetch = described_by(() => (answers.shift() ?? (() => json(one_param)))());
+      render_form();
       const status = await screen.findByTestId('tuning-params-status');
-      const open_tooltip = async marker => {
-        await waitFor(() => expect(status).toHaveTextContent(marker));
-        // the tooltip closes whenever the line goes through loading and comes back: open it again
-        fireEvent.mouseEnter(screen.getByTestId('tuning-params-count'));
-      };
-      await open_tooltip('marker-first');
-      expect(await screen.findByText('· described 3 hours ago')).toBeInTheDocument();
+      await waitFor(() => expect(status).toHaveTextContent('Waiting for an agent of the project'));
+      await act(async () => vi.advanceTimersByTime(2100));
+      await waitFor(() => expect(screen.getByTestId('tuning-params-status')).toHaveTextContent('The agent korea is reading'));
+      await act(async () => vi.advanceTimersByTime(3100));
+      await waitFor(() => expect(screen.getByTestId('tuning-params-count')).toHaveTextContent('1 parameter'));
+      // answered: not asked anymore
+      await act(async () => vi.advanceTimersByTime(60 * 1000));
+      expect(params_calls(fetch)).toHaveLength(3);
+    });
 
-      // just described now, for this page
-      answer_with(false, new Date().toISOString(), 'marker-second');
-      // another batch: another question
-      await act(async () => usePrefsStore.getState().updateTuning('proj', { selected_group: 'smoke' }));
-      await open_tooltip('marker-second');
-      expect(await screen.findByText('· just described')).toBeInTheDocument();
-      expect(screen.queryByText('· described 3 hours ago')).not.toBeInTheDocument();
-
-      // kept, and only seconds old: "described 0 seconds ago" is no more useful than "in 0 seconds"
-      answer_with(true, new Date(Date.now() - 5 * 1000).toISOString(), 'marker-third');
-      await act(async () => usePrefsStore.getState().updateTuning('proj', { selected_group: 'night' }));
-      await open_tooltip('marker-third');
-      expect(await screen.findByText('· just described')).toBeInTheDocument();
-      // a server whose clock is a little ahead of this browser's: not "described in 3 hours"
-      answer_with(true, new Date(Date.now() + 3 * 3600 * 1000).toISOString(), 'marker-fourth');
-      await act(async () => usePrefsStore.getState().updateTuning('proj', { selected_group: 'dawn' }));
-      await open_tooltip('marker-fourth');
-      expect(await screen.findByText('· just described')).toBeInTheDocument();
-      expect(screen.queryByText(/described in/)).not.toBeInTheDocument();
+    it("says why the server can't describe them", async () => {
+      usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly' });
+      described_by(() => json({ version: 1, available: false, configurations: [], warnings: ["This server doesn't run projects' code"] }));
+      render_form();
+      await waitFor(() => expect(screen.getByTestId('tuning-params-status')).toHaveTextContent("This server doesn't run projects' code"));
     });
 
     it("doesn't send the previous batch's structural changes to the next one", async () => {

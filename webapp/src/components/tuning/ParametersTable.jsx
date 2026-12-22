@@ -26,6 +26,7 @@ const Table = styled.div`
   .qa-params-suggestions .qa-params-suggestion-key { font-family: var(--bp-font-family-monospace, monospace); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .qa-params-suggestions .qa-params-suggestion-detail { grid-column: 1 / -1; font-size: 12px; }
   .qa-params-suggestions .qa-params-suggestion-warning { color: var(--qa-text-warning, #935610); }
+  .qa-params-suggestions .qa-params-more { padding: 6px 10px; font-size: 12px; }
   .qa-params-about { font-size: 12px; }
   .qa-params-name input { font-family: var(--bp-font-family-monospace, monospace); }
   .qa-params-values { flex: 1; min-width: min(260px, 100%); }
@@ -99,24 +100,34 @@ const RangeForm = ({ row, param, onApply }) => {
 };
 
 
+const MAX_SUGGESTIONS = 8;
+
 // The name of a parameter, with the project's parameters as suggestions (params.js): type, range, current value
 const NameField = ({ value, onChange, onPaste, catalog, intent, list }) => {
   const listbox = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const options = open ? matching_params(catalog, value) : [];
-  const exact = options.length === 1 && options[0].key === value.trim();
-  const shown = exact ? [] : options;
-  const pick = key => {
-    onChange(key);
-    setOpen(false);
+  // Tab leaves the field with the name as typed (the code may read parameters it doesn't describe), unless the arrows chose one
+  const [chosen, setChosen] = useState(false);
+  const matching = open ? matching_params(catalog, value, Infinity) : [];
+  const exact = matching.length === 1 && matching[0].key === value.trim();
+  const shown = exact ? [] : matching.slice(0, MAX_SUGGESTIONS);
+  const change = (text, is_open) => {
+    onChange(text);
+    setOpen(is_open);
+    setActive(0);
+    setChosen(false);
   };
+  const pick = key => change(key, false);
   const onKeyDown = e => {
     if (!shown.length) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive(index => (index + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length);
-    } else if (e.key === 'Enter' || (e.key === 'Tab' && value.trim())) {
+      const next = (active + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
+      setActive(next);
+      setChosen(true);
+      document.getElementById(`${listbox}-${next}`)?.scrollIntoView?.({ block: 'nearest' });
+    } else if (e.key === 'Enter' || (e.key === 'Tab' && chosen)) {
       if (e.key === 'Enter') e.preventDefault();
       pick(shown[Math.min(active, shown.length - 1)].key);
     } else if (e.key === 'Escape') {
@@ -134,7 +145,8 @@ const NameField = ({ value, onChange, onPaste, catalog, intent, list }) => {
       aria-expanded={catalog.available ? shown.length > 0 : undefined}
       aria-controls={catalog.available ? listbox : undefined}
       aria-autocomplete={catalog.available ? 'list' : undefined}
-      onChange={e => { onChange(e.target.value); setOpen(true); setActive(0); }}
+      aria-activedescendant={shown.length > 0 ? `${listbox}-${active}` : undefined}
+      onChange={e => change(e.target.value, true)}
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
       onKeyDown={onKeyDown}
@@ -144,6 +156,7 @@ const NameField = ({ value, onChange, onPaste, catalog, intent, list }) => {
     {shown.length > 0 && <div className="qa-params-suggestions" id={listbox} role="listbox" aria-label="The project's parameters" data-testid="parameters-suggestions">
       {shown.map((p, index) => <div
         key={p.key}
+        id={`${listbox}-${index}`}
         role="option"
         tabIndex={-1}
         aria-selected={index === active}
@@ -157,6 +170,7 @@ const NameField = ({ value, onChange, onPaste, catalog, intent, list }) => {
         </span>
         {p.partial && <span className="qa-params-suggestion-detail qa-params-suggestion-warning">{describe_partial(p, catalog.total_tests)}</span>}
       </div>)}
+      {matching.length > shown.length && <div className={`qa-params-more ${Classes.TEXT_MUTED}`}>{plural(matching.length - shown.length, 'more parameter')}: type more of the name</div>}
     </div>}
   </div>;
 };

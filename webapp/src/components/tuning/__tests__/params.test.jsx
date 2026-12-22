@@ -32,28 +32,13 @@ const answer = {
   ],
 };
 
-describe('what one configuration is made of, for the status line', () => {
+describe('what one configuration is made of', () => {
   it('splits the extra parameters from the configuration files', () => {
-    const described = describe_configuration([
-      { retry: 3 }, { cde: ['-no_hal', '-OC output_config.cde'] },
-      'global/base_phase_1/config.sim.cde', 'global/base_qcell/config.sim.cde', 'workspace/base_qcell_hp2',
-    ]);
-    expect(described.extras).toEqual([
-      { key: 'retry', value: '3' },
-      { key: 'cde', value: '-no_hal -OC output_config.cde' },
-    ]);
-    expect(described.files).toEqual([
-      'global/base_phase_1/config.sim.cde', 'global/base_qcell/config.sim.cde', 'workspace/base_qcell_hp2',
-    ]);
-    // files with the same name say their folder, so the short label tells them apart
-    expect(described.short).toBe('base_phase_1/config.sim.cde + base_qcell/config.sim.cde + base_qcell_hp2');
-  });
-
-  it('labels a configuration of only extra parameters by them, and an empty one "no configuration"', () => {
-    expect(describe_configuration([{ retry: 3 }]).short).toBe('retry = 3');
-    expect(describe_configuration([{ retry: 3 }]).extras).toEqual([{ key: 'retry', value: '3' }]);
-    expect(describe_configuration([]).short).toBe('no configuration');
-    expect(describe_configuration(undefined).files).toEqual([]);
+    expect(describe_configuration([{ retry: 3 }, { flags: ['-fast'] }, 'configs/base.yaml', 'configs/night.yaml'])).toEqual({
+      extras: [{ key: 'retry', value: '3' }, { key: 'flags', value: '["-fast"]' }],
+      files: ['configs/base.yaml', 'configs/night.yaml'],
+    });
+    expect(describe_configuration(undefined)).toEqual({ extras: [], files: [] });
   });
 });
 
@@ -66,8 +51,8 @@ describe('the catalog of parameters', () => {
     expect(catalog.configurations.map(c => c.label)).toEqual(['base.yaml', 'base.yaml + night.yaml']);
     const strength = catalog.params.get('denoise.strength');
     expect(strength.values.map(v => [v.value, v.tests])).toEqual([[0.35, 6], [0.6, 6]]);
-    expect(describe_current(strength)).toBe('current val: 0.35 in base.yaml · 0.6 in base.yaml + night.yaml');
-    expect(describe_current(catalog.params.get('sharpen.gain'))).toBe('current val: 1');
+    expect(describe_current(strength)).toBe('now 0.35 in base.yaml · 0.6 in base.yaml + night.yaml');
+    expect(describe_current(catalog.params.get('sharpen.gain'))).toBe('now 1');
     expect(describe_type(strength)).toBe('Real, 0–1');
     expect(describe_type(catalog.params.get('color.matrix'))).toBe('Real 3×3 matrix, -4 to 4');
     expect(describe_type(catalog.params.get('sensor.channels'))).toBe('Integer · read-only');
@@ -75,8 +60,8 @@ describe('the catalog of parameters', () => {
 
   it('says where the values come from, short with the full path for the tooltip', () => {
     // the last two folders say which file of the project's configuration it is, without the repository's path
-    expect(describe_source({ values: [{ sources: [{ path: 'CIS/tests/products/HPC/global/base_qcell/config.sim.cde' }] }] }))
-      .toEqual({ short: 'base_qcell/config.sim.cde', full: 'CIS/tests/products/HPC/global/base_qcell/config.sim.cde' });
+    expect(describe_source({ values: [{ sources: [{ path: 'isp/configs/denoise/config.yaml' }] }] }))
+      .toEqual({ short: 'denoise/config.yaml', full: 'isp/configs/denoise/config.yaml' });
     expect(describe_source(catalog.params.get('sensor.channels')))
       .toEqual({ short: 'blocks/sensor.yaml (version 1.1.0)', full: 'blocks/sensor.yaml, version 1.1.0' });
     expect(describe_source({ values: [{ sources: [] }] })).toBe(null);
@@ -95,6 +80,11 @@ describe('the catalog of parameters', () => {
     // nothing partial, or another list of tests: the usual count
     expect(runs_with_partial(catalog, [rows(['denoise.strength', [0.4, 0.5]])], 12)).toBe(null);
     expect(runs_with_partial(catalog, [rows(['denoise.chroma_sigma', [10, 30]])], 7)).toBe(null);
+  });
+
+  it('counts once the tests that have none of the parameters of several sets', () => {
+    const only_night = value => [{ ...row('denoise.chroma_sigma'), values: [value] }];
+    expect(runs_with_partial(catalog, [only_night(10), only_night(30)], 12)).toBe(6 * 2 + 6);
   });
 
   it('without a hook, or nothing picked', () => {
@@ -130,8 +120,8 @@ describe('the catalog of parameters', () => {
   it('suggests a few values to start from, the current ones first', () => {
     const strength = catalog.params.get('denoise.strength');
     expect(suggest_values(strength)).toEqual([0.35, 0.6, 0, 0.25, 0.5]);
-    const channels = catalog.params.get('sensor.channels'); // read-only Integer with no range: its current value only
-    expect(suggest_values(channels)).toEqual([4]);
+    const channels = catalog.params.get('sensor.channels'); // read-only: any value would be refused
+    expect(suggest_values(channels)).toEqual([]);
     const matrix = catalog.params.get('color.matrix');
     expect(suggest_values(matrix)).toEqual([matrix.values[0].value]); // a matrix: its current value only
     expect(suggest_values(null)).toEqual([]);
@@ -173,10 +163,31 @@ describe('the table, with the project\'s parameters', () => {
     fireEvent.change(name, { target: { value: 'denoise.str' } });
     const suggestions = screen.getByTestId('parameters-suggestions');
     expect(within(suggestions).getByText('denoise.strength')).toBeInTheDocument();
-    expect(within(suggestions).getByText(/current val: 0.35 in base.yaml/)).toBeInTheDocument();
+    expect(within(suggestions).getByText(/now 0.35 in base.yaml/)).toBeInTheDocument();
     fireEvent.keyDown(name, { key: 'Enter' });
     expect(name).toHaveValue('denoise.strength');
-    expect(screen.getByTestId('parameters-about')).toHaveTextContent('Real, 0–1 · current val: 0.35 in base.yaml · 0.6 in base.yaml + night.yaml · from configs/base.yaml · configs/night.yaml · “Blend”');
+    expect(screen.getByTestId('parameters-about')).toHaveTextContent('Real, 0–1 · now 0.35 in base.yaml · 0.6 in base.yaml + night.yaml · from configs/base.yaml · configs/night.yaml · “Blend”');
+  });
+
+  it('keeps a name of your own on Tab, and says there are more suggestions than shown', () => {
+    const Many = () => {
+      const [text, setText] = useState('');
+      const params = Array.from({ length: 12 }, (_, i) => ({ key: `gain${i}`, type: 'Real', value: 1 }));
+      return <ParametersTable value={text} onChange={setText} catalog={catalog_from({ available: true, configurations: [{ configs: [], tests: 1, params }] })}/>;
+    };
+    render(<Many/>);
+    const name = screen.getByRole('combobox', { name: 'Parameter name' });
+    fireEvent.focus(name);
+    fireEvent.change(name, { target: { value: 'gain' } });
+    expect(within(screen.getByTestId('parameters-suggestions')).getAllByRole('option')).toHaveLength(8);
+    expect(screen.getByTestId('parameters-suggestions')).toHaveTextContent('4 more parameters');
+    fireEvent.keyDown(name, { key: 'Tab' });
+    expect(name).toHaveValue('gain');
+    // chosen with the arrows: Tab takes it, and screen readers hear which one it is
+    fireEvent.keyDown(name, { key: 'ArrowDown' });
+    expect(document.getElementById(name.getAttribute('aria-activedescendant'))).toHaveTextContent('gain1');
+    fireEvent.keyDown(name, { key: 'Tab' });
+    expect(name).toHaveValue('gain1');
   });
 
   it('says what the project refuses, and what it doesn\'t know', () => {

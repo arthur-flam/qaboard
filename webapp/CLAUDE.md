@@ -108,7 +108,7 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   fill the form with). The tuning banner on every view of the results, Tuning analysis' header and its Test by test link to it.
 - **Run tests / tuning**: `components/tuning/forms.jsx`. The values to try have one model (`model.js`: rows
   `{key, mode, values}`, to and from the text and the server's `tuning_search`, run counts); `values.js` reads what
-  people type (with a parameter's description, it checks the value: `check_value`); `params.js` merges what the project's `params()` hook describes (`/api/v1/tests/params`) for suggestions and checks; `code.js` runs the JavaScript people
+  people type (with a parameter's description, it checks the value: `check_value`); `ProjectParams.jsx` asks what the project's `params()` hook describes (`/api/v1/tests/params`, again while it's `pending`), `params.js` merges its configurations for suggestions and checks; `code.js` runs the JavaScript people
   write instead (helpers, errors), in a worker stopped after 2 s, with an opaque origin: no session (`code_runner.js`); `registers.js` is one site's
   register paste (only real pastes of `key=value` lines), kept apart; `prefill.js` is the one way to fill the form (previous batch, Run again, Tuning
   analysis, a run's parameters, links with `?prefill=`: `prefill_link.js` checks them, `LinkPrefill.jsx` applies

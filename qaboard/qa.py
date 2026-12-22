@@ -1749,7 +1749,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
       if tuned_parameters is not None:
         kept = tuned_parameters.kept(run_context, tuning_params)
-        run_key = json.dumps([str(run_context.input_path), run_context.configurations, kept], sort_keys=True, default=str)
+        run_key = json.dumps([str(run_context.input_path), str(run_context.platform), run_context.configurations, kept], sort_keys=True, default=str)
         if run_key in started_runs:
           continue
         started_runs.add(run_key)

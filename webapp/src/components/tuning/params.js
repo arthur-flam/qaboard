@@ -1,5 +1,5 @@
 // The parameters a project describes for the tuning form: what its entrypoint's params(context) answers, through
-// `qa batch --params` and POST /api/v1/tests/params (qaboard/params_contract.py, ADR-001).
+// `qa batch --params` and POST /api/v1/tests/params (qaboard/params_contract.py).
 // The answer has one list per configuration of the batch's tests; the form shows one catalog, merged by key.
 import { check_value } from './values';
 
@@ -12,10 +12,8 @@ export const no_catalog = { available: false, params: new Map(), total_tests: 0,
 export const configs_label = configs => (configs ?? []).map(c => typeof c === 'string' ? c : JSON.stringify(c)).join(' + ') || 'no configuration';
 
 /**
- * What one configuration is made of, for the form's status line: the project's `configuration` list is a mix of
- * configuration files (strings) and extra parameters (dicts, like `retry` or CDE flags). Returns
- * {extras: [{key, value: text}], files: [path], short: "file + file" | "key = value"}: the short label uses the
- * files' names, saying their folder when two files share one (config.sim.cde of two blocks).
+ * What one configuration is made of: `configurations` in batches files mix configuration files (strings) and
+ * extra parameters (objects, like {retry: 3}). {extras: [{key, value: text}], files: [path]}
  */
 export const describe_configuration = configs => {
   const files = [];
@@ -23,24 +21,16 @@ export const describe_configuration = configs => {
   for (const part of configs ?? []) {
     if (typeof part === 'string') files.push(part);
     else if (part && typeof part === 'object') for (const [key, value] of Object.entries(part))
-      extras.push({ key, value: Array.isArray(value) ? value.join(' ') : String(value) });
+      extras.push({ key, value: typeof value === 'object' ? JSON.stringify(value) : String(value) });
   }
-  const names = files.map(file => file.split('/').pop());
-  const label = index => names.filter(name => name === names[index]).length > 1
-    ? files[index].split('/').slice(-2).join('/') : names[index];
-  return {
-    extras,
-    files,
-    short: files.length ? files.map((_, index) => label(index)).join(' + ')
-      : extras.map(({ key, value }) => `${key} = ${value}`).join(' + ') || 'no configuration',
-  };
+  return { extras, files };
 };
 
 /**
  * The answer, merged by key: {available, total_tests, configurations: [{label, tests, configs, error}], warnings, errors,
  * params: Map(key => {key, type, min, max, categories, shape, default, description, path, readonly, structural,
  *   values: [{value, tests, configs: [label], sources: [source]}], tests, partial: [labels] | null})}.
- * A parameter some configurations don't have is `partial`: tuning it applies to every test.
+ * A parameter some configurations don't have is `partial`: tuning it applies to their tests only.
  */
 export const catalog_from = answer => {
   if (!answer?.available) return { ...no_catalog, warnings: answer?.warnings ?? [] };
@@ -100,25 +90,25 @@ export const describe_type = p => {
 };
 
 /**
- * "current val: 0.35", or "current val: 0.35 in base.yaml · 0.6 in base.yaml + night.yaml" when the configurations
+ * "now 0.35", or "now 0.35 in base.yaml · 0.6 in base.yaml + night.yaml" when the configurations
  * don't have the same value. How many tests have each value is describe_partial's, so it isn't repeated here.
  */
 export const describe_current = p =>
-  p.values.length === 1 && !p.partial ? `current val: ${short(p.values[0].value)}`
-    : `current val: ${p.values.map(v => `${short(v.value)} in ${v.configs.join(' · ')}`).join(' · ')}`;
+  p.values.length === 1 && !p.partial ? `now ${short(p.values[0].value)}`
+    : `now ${p.values.map(v => `${short(v.value)} in ${v.configs.join(' · ')}`).join(' · ')}`;
 
 /**
  * A few values to start a row with, from what the project describes: the current values first, then the categories
  * for a Categorical, true and false for a Bool, and evenly spaced values between min and max for numbers.
  */
 export const suggest_values = (p, limit = 5) => {
-  if (!p) return [];
+  if (!p || p.readonly) return [];
   const current = p.values.map(v => v.value);
   let more = [];
   if (p.categories?.length) more = p.categories;
   else if (p.type === 'Bool') more = [true, false];
   else if (!p.shape?.length && ['Integer', 'Real'].includes(p.type) && p.min !== undefined && p.max !== undefined && p.max >= p.min) {
-    const spread = Array.from({ length: 5 }, (_, i) => p.min + (p.max - p.min) * i / 4);
+    const spread = Array.from({ length: 5 }, (_, i) => Number((p.min + (p.max - p.min) * i / 4).toPrecision(6)));
     more = p.type === 'Integer' ? [...new Set(spread.map(v => Math.round(v)))] : spread;
   }
   const fresh = more.filter((o, i) => !more.slice(0, i).some(x => same(x, o)) && !current.some(c => same(c, o)));
@@ -130,7 +120,7 @@ export const describe_partial = (p, total_tests) =>
   `Only in ${plural(p.tests, 'test')} of ${total_tests} (${(p.partial ?? []).join(' · ')})`;
 
 /**
- * Where the current value comes from: {short: "base_phase_1/config.sim.cde", full: the path in the repository},
+ * Where the current value comes from: {short: "denoise/config.yaml", full: the path in the repository},
  * or null when the project says nothing. The short one is the last two folders: the full path is a tooltip.
  */
 export const describe_source = p => {
@@ -239,9 +229,10 @@ export const runs_with_partial = (catalog, sets, tests) => {
   const partial = key => catalog.params.get(key.trim())?.partial;
   if (!filled.some(rows => rows.some(r => partial(r.key)))) return null;
   return catalog.configurations.reduce((total, configuration) => {
-    const combinations = filled.reduce((sum, rows) => sum + rows
-      .filter(r => !partial(r.key) || partial(r.key).includes(configuration.label))
-      .reduce((product, r) => product * r.values.length, 1), 0);
+    const kept = filled.map(rows => rows.filter(r => !partial(r.key) || partial(r.key).includes(configuration.label)));
+    const tuned = kept.filter(rows => rows.length > 0);
+    // (the sets whose parameters these tests don't have are all the same run, without any)
+    const combinations = tuned.reduce((sum, rows) => sum + rows.reduce((product, r) => product * r.values.length, 1), tuned.length < kept.length ? 1 : 0);
     return total + configuration.tests * combinations;
   }, 0);
 };

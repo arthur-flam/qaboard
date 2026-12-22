@@ -5,16 +5,13 @@ import logging
 import re
 import os
 import json
-import time
 import uuid
 import shutil
 import signal
 import fnmatch
-import hashlib
 import datetime
 from backend import clock
 import tempfile
-import threading
 import itertools
 import subprocess
 from glob import glob
@@ -32,7 +29,6 @@ from qaboard.utils import merge
 from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_inputs, resolving_collections_with, BATCH_FILE_SETTINGS
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
-from qaboard import params_contract
 
 from backend import app, db_session
 from ..models import CiCommit, Project, Batch
@@ -41,10 +37,10 @@ from ..shell_utils import safe_user_name, lsf_bridge_command
 from ..storage import check_storage_path, UnsafePathError
 from ..submissions import record_submission, MAX_SUBMISSIONS, user_batch_dir, submission_dir, append_log, startup_logs # noqa: F401
 from ..submissions import submission_request, history_entry, batch_outputs_dir
-from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported, manifests
+from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
-from .. import tokens, agents, agent_dispatch, uploads, limits, params_cache
+from .. import tokens, agents, agent_dispatch, uploads, limits
 from ..audit import audit, capped, fingerprint, update_meta
 from ..notifications.batches import request_batch_notification, cancel_batch_notification
 from ..notifications.mail import email_enabled
@@ -371,7 +367,7 @@ def resolve_collections(files_batches, project_id) -> Optional[dict]:
   """
   The collections of the batches in parsed batch files, resolved as the current user: {"collections": {ref: what it
   resolved to}}, None when there are none. A database read that depends on who asks (which inputs they see, how many):
-  an answer about these batches depends on it, so get_params keys its answers by its digest.
+  an answer about these batches depends on it, so api/tuning_params.py keys its answers by its digest.
   Only the collections the project sees (its own and its ancestors'): the commit's code reads what it resolved to, and
   whoever pushed it may not read the other projects the viewer reads (they would name them to get their inputs).
   """
@@ -439,6 +435,12 @@ def run_with_timeout(cmd, cwd, timeout, env=None):
   return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
 
 
+def with_envrcs(cwd: Path, cmd: str) -> str:
+  """The shell command, after the .envrc of the folder and its parents, like people's shells with direnv"""
+  envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in [*reversed(cwd.parents), cwd] if (p / '.envrc').exists()]
+  return '\n'.join([*envrcs, cmd])
+
+
 def mkdir_for_everyone(path):
   """
   Creates a folder and its missing parents, writable by all users: runs started as the users write in them.
@@ -500,15 +502,7 @@ def get_group():
     sent, sent_errors = sent_batches_files(data.get("batches_files"))
     if sent_errors:
         return jsonify({"error": " ".join(sent_errors)}), 400
-    if sent:
-        sent_dir = Path(tempfile.mkdtemp(prefix="qaboard-sent-batches-"))
-        @after_this_request
-        def remove_sent(response):
-            shutil.rmtree(sent_dir, ignore_errors=True)
-            return response
-        for idx, sent_file in enumerate(sent):
-            sent_file["location"] = sent_dir / f"{idx}.yaml"
-            sent_file["location"].write_text(sent_file.pop("content"), encoding="utf-8")
+    write_sent_batches_files(sent)
 
     warnings = []
     ci_commit = None
@@ -589,8 +583,6 @@ def get_group():
             ci_commit.check_artifacts_dir()
         except UnsafePathError as e:
             return jsonify({"error": str(e)}), 400
-        parent_including_cwd = [*list(reversed(list(cwd.parents))), cwd]
-        envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in parent_including_cwd if (p / '.envrc').exists()]
         cmd = ' '.join([
             'qa',
             'batch',
@@ -598,7 +590,7 @@ def get_group():
             '--list',
             *('--batch=' + quote(n) for n in names),
         ])
-        cmd = '\n'.join([*envrcs, cmd])
+        cmd = with_envrcs(cwd, cmd)
         logger.debug("Listing the tests of %s %s %s: %s", project_id, commit_id, name, cmd)
         # `qa` has no token to ask us for the batches' `collections`: we resolve them first, as the user
         collections_file = write_resolved_collections(files_batches, project_id)
@@ -667,348 +659,6 @@ def get_group():
         logger.warning("Could not list the tests of %s %s %s: %s: %s", project_id, commit_id, name, type(e).__name__, e)
         return response([], [], error=as_in_qaboard_yaml(str(e)) or f"{type(e).__name__} while listing the tests, see the server's logs")
     return response(tests, missing)
-
-
-# What `qa batch --params` answered, keyed by everything an answer depends on: the form asks again when a batch is
-# picked again. In this process, a few minutes; on disk (backend/params_cache.py), for every worker and every restart,
-# since asking runs the project's own code, which a real project's builds make take minutes.
-# Bounded by the answers' size, not by how many there are: parsing a big answer costs a worker several times its
-# bytes in memory, and a worker serves many people (a form menu is a few MB at most: params_cache.MAX_ANSWER_BYTES).
-PARAMS_CACHE: Dict[str, Any] = {}
-PARAMS_CACHE_BYTES = 32 * 1024 * 1024
-PARAMS_CACHE_SECONDS = 10 * 60
-# A worker answers several requests at once (backend/uwsgi.ini threads = 4): one lock around every access that
-# assumes what the cache holds (summing the sizes, popping the least recent, re-inserting a hit). Held around the
-# dict's accesses only, never across the project's code or the disk.
-PARAMS_CACHE_LOCK = threading.Lock()
-
-
-# Each question nobody kept yet runs the project's own code for minutes, and one worker serves several requests at
-# once (uWSGI threads): a semaphore bounds how many of those run together in this process, from
-# storage.params_max_concurrent_computes (QABOARD_PARAMS_MAX_CONCURRENT_COMPUTES). 0: as many as requests come. Past
-# it, a request answers 503 for the form to ask again, like one that waited too long for another worker's answer.
-PARAMS_COMPUTE_GATE: Optional[threading.Semaphore] = None
-PARAMS_MAX_CONCURRENT_COMPUTES = 2
-_params_compute_gate_guard = threading.Lock()
-
-
-def params_compute_gate() -> Optional[threading.Semaphore]:
-    """This process's semaphore around the computes of params(), built once from the setting. None: no limit."""
-    global PARAMS_COMPUTE_GATE
-    if PARAMS_COMPUTE_GATE is None:
-        with _params_compute_gate_guard:
-            if PARAMS_COMPUTE_GATE is None:
-                try:
-                    from ..settings import setting
-                    limit = int(setting('storage.params_max_concurrent_computes') or 0)
-                except Exception:  # no app, no database: the default leaves a worker's threads for its other requests
-                    limit = PARAMS_MAX_CONCURRENT_COMPUTES
-                if limit > 0:
-                    PARAMS_COMPUTE_GATE = threading.Semaphore(limit)
-    return PARAMS_COMPUTE_GATE
-
-
-def params_answer(answer: dict, computed_at: str, cached: bool):
-    """What /api/v1/tests/params answers: the project's answer, whether it was described just now, and when."""
-    return jsonify({**answer, "cached": cached, "computed_at": computed_at})
-
-
-def answer_bytes(answer: dict) -> int:
-    """What an answer costs once parsed, close enough: JSON holds every string of it once, the dicts add little."""
-    return len(json.dumps(answer, separators=(",", ":"), default=str).encode())
-
-
-def remember_params(key: Optional[str], answer: dict, computed_at: str) -> None:
-    """
-    Keep the answer in this process a few minutes: the form asks again as people change the batches. Evicts the
-    answers nobody asked for the longest until this worker's cache fits (a hit re-inserts its key: least recent is
-    first), and never keeps one bigger than the whole cache.
-    """
-    if key is None:  # params_cache.key_of couldn't describe it: never answer another question with this
-        return
-    size = answer_bytes(answer)
-    with PARAMS_CACHE_LOCK:
-        PARAMS_CACHE.pop(key, None)  # counted below, and the newest once re-inserted
-        if size > PARAMS_CACHE_BYTES:
-            return  # one answer that costs more than everything we may keep: answer it, don't hold it
-        total = size + sum(entry[3] for entry in PARAMS_CACHE.values())
-        while total > PARAMS_CACHE_BYTES and PARAMS_CACHE:
-            total -= PARAMS_CACHE.pop(next(iter(PARAMS_CACHE)))[3]
-        # (asked at, answer, computed_at, bytes): the size is computed once, here
-        PARAMS_CACHE[key] = (time.monotonic(), answer, computed_at, size)
-
-
-def entrypoint_has_params_hook(entrypoint: Path) -> bool:
-  """Whether the entrypoint defines or imports `params`: without it we don't run the project's code at all."""
-  return has_params_hook(read_entrypoint(entrypoint))
-
-
-def read_entrypoint(entrypoint: Path) -> Optional[str]:
-  """An entrypoint's source, or None when we can't read it (a missing file, no permission)."""
-  try:
-    return entrypoint.read_text(encoding="utf-8", errors="replace")
-  except OSError:
-    return None
-
-
-def has_params_hook(source: Optional[str]) -> bool:
-  """Whether an entrypoint's source defines or imports `params`: without it we don't run the project's code at all."""
-  return bool(source and re.search(r'^\s*(def params\(|from .* import.*\bparams\b)', source, re.MULTILINE))
-
-
-def digest_of(content) -> str:
-  """A hex digest of what JSON describes, sorted: the same content is the same digest, whatever its order."""
-  return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()
-
-
-# A manifest over this is left out of the key, not read: the key is built in a request, and a manifest of a real
-# commit lists files (a few KB) rather than holding their bytes.
-MAX_HASHED_MANIFEST_BYTES = 32 * 1024 * 1024
-
-
-def artifacts_digest(artifacts_dir: Path) -> str:
-  """
-  What a commit's artifacts hold, for the key of the answers `params()` gives: the digest of the manifests that list
-  them, their paths and bytes, in order. Content-addressed: sending the same files again keeps it, a rebuild changes
-  it, and a storage shared with the server writes the manifests too (no upload of ours to hook into). No manifests:
-  a constant, so answers for a commit without artifacts are kept like any other.
-  """
-  digest = hashlib.sha256(b'manifests')
-  try:
-    listed = manifests(artifacts_dir)
-  except Exception as e:  # a folder we can't read: the commit and its qaboard.yaml still name the question
-    logger.debug("Could not list the artifacts of %s for the parameters' key: %s", artifacts_dir, e)
-    return digest.hexdigest()
-  for manifest in listed:
-    try:
-      size = manifest.stat().st_size
-      # its name and size, even when we don't read it: which manifests exist is part of what the commit holds
-      digest.update(f"{manifest.name}\0{size}\0".encode())
-      if size > MAX_HASHED_MANIFEST_BYTES:
-        logger.debug("Not reading %s for the parameters' key: %s bytes", manifest, size)
-        continue
-      with manifest.open('rb') as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b''):
-          digest.update(chunk)
-    except OSError as e:  # another worker pruned the artifacts meanwhile
-      logger.debug("Could not read the artifact manifest %s for the parameters' key: %s", manifest, e)
-  return digest.hexdigest()
-
-
-def describes_tests(answer: dict) -> bool:
-  """
-  Whether an answer describes anything worth keeping. A batch whose inputs aren't there yet lists no test
-  (qaboard/iterators.py skips them), and a configuration whose hook raised carries an error: both cost nothing to ask
-  again, and keeping them would answer "this batch has no tests" for a week after the artifacts arrive.
-  """
-  configurations = answer.get("configurations")
-  if not isinstance(configurations, list) or not configurations:
-    return False
-  return all(isinstance(c, dict) and c.get("tests") not in (0, None) and not c.get("error") for c in configurations)
-
-
-@app.route("/api/v1/tests/params", methods=["POST"])
-@login_required
-def get_params():
-    """
-    The parameters the project describes for the tuning form, for the tests of a batch on a commit: its entrypoint's
-    optional `params(context)`, called by `qa batch --params` in the commit's artifacts once per configuration
-    (qaboard/params_contract.py). Body: {"groups": [...], "batches_files"?: [...], "changes"?: {key: value}}: the
-    structural changes the person made, given to the hook. Runs don't read the answer: it's a menu for the form.
-    {"available": false} when the project has no hook, or when we can't run its code here. The answer also says
-    whether the server kept it from an earlier request (`cached`), and when the project described it (`computed_at`).
-    """
-    # From here on the request may run the project's code: what it has left of params_cache.BUDGET_SECONDS decides
-    # whether it still can (uWSGI kills the request at harakiri, and the `qa` it started would outlive us).
-    started = time.monotonic()
-    # one order for the key and for `qa batch --batch=`: a, b and b, a are the same question
-    names = sorted(n for n in [*request.args.getlist("name"), *request.args.getlist("name[]")] if n)
-    project_id = request.args["project"]
-    unavailable = {"version": 1, "available": False, "configurations": [], "warnings": []}
-    if not names:
-        return jsonify(unavailable)
-    # it runs `qa batch --params` in the commit's artifacts
-    if forbidden := require_project_access(None, project_id):
-        return forbidden
-    if agents.wanted(project_id, request.args.get('run_on')):
-        # agents run the commit's code on their machines: we don't have it
-        return jsonify({**unavailable, "agents": True})
-    data = request.get_json(silent=True) or {}
-    changes = data.get("changes") or {}
-    if not isinstance(changes, dict):
-        return jsonify({"error": "changes must be an object of parameter values"}), 400
-    try:
-        groups = list(data.get("groups") or [])
-    except Exception as e:
-        return jsonify({"error": f"Invalid groups: {e}"}), 400
-    commit_id = request.args.get("commit")
-    if not commit_id:
-        return jsonify(unavailable)
-    # an ambiguous short prefix answers 400 (MultipleResultsFound from `.one()` was a 500), an unknown one 404
-    ci_commit, not_found = lookup_commit(project_id, commit_id)
-    if not_found:
-        return jsonify(not_found[0]), not_found[1]
-    qatools_config = deepcopy(commit_qaboard_config(ci_commit))
-    entrypoint = (qatools_config.get('project') or {}).get('entrypoint')
-    # read once: the key says which code describes the parameters, and whether it has a hook at all
-    entrypoint_source = read_entrypoint(ci_commit.repo_artifacts_dir / str(entrypoint)) if entrypoint else None
-    if not has_params_hook(entrypoint_source):
-        return jsonify(unavailable)
-    if not runs_in_server(server_runner()):
-        return jsonify({**unavailable, "warnings": [
-            "This project describes its parameters with `params()`, but this QA-Board server doesn't run projects' code "
-            f"itself (QABOARD_TUNING_RUNNER isn't local or celery). See {docs_link(DOCS)}"
-        ]})
-    try:
-        files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group), "exists": True} for group in groups]
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
-    sent, sent_errors = sent_batches_files(data.get("batches_files"))
-    if sent_errors:
-        return jsonify({"error": " ".join(sent_errors)}), 400
-    if sent:
-        sent_dir = Path(tempfile.mkdtemp(prefix="qaboard-sent-batches-"))
-        @after_this_request
-        def remove_sent(response):
-            shutil.rmtree(sent_dir, ignore_errors=True)
-            return response
-        for idx, sent_file in enumerate(sent):
-            sent_file["location"] = sent_dir / f"{idx}.yaml"
-            sent_file["location"].write_text(sent_file.pop("content"), encoding="utf-8")
-    files = [*commit_batches_files(ci_commit, qatools_config), *files, *sent]
-    files_batches = [(f, read_batches_file(f)) for f in files]
-    batches_paths = [f["location"] for f, batches in files_batches if batches is not None]
-    # resolved here, before the key: what the collections hold (this user's view of them) is part of the answer
-    resolved_collections = resolve_collections(files_batches, project_id)
-
-    # Everything the answer depends on, and nothing else. The batch files' contents are part of the key: users edit
-    # theirs. A file that defines nothing (empty, missing or invalid) changes no answer, so it isn't in the key:
-    # everyone's empty file is the same question. `format` and `contract`: an answer kept by other code isn't this
-    # code's (only `qa` answers, qaboard/params_contract.py). What the hook reads is digests of what it reads: its
-    # own code, the project's configuration (defaults, interpolation) which changes under a fixed commit, the
-    # collections the batches resolve to (what this user may see, and how many inputs they hold), and the commit's
-    # artifacts (rebuilt or sent again: content-addressed, so an identical re-upload is the same question).
-    key_payload = {
-        "format": params_cache.FORMAT,
-        "contract": params_contract.VERSION,
-        "commit": ci_commit.hexsha,
-        "project": project_id,
-        "names": names,
-        "changes": changes,
-        "files": [[str(f["path"]), batches] for f, batches in files_batches if batches],
-        "entrypoint": digest_of(entrypoint_source),
-        "config": digest_of(qatools_config),
-        "collections": digest_of(resolved_collections),
-        "artifacts": artifacts_digest(ci_commit.artifacts_dir),
-    }
-    key = params_cache.key_of(key_payload)
-    with PARAMS_CACHE_LOCK:
-        cached = PARAMS_CACHE.get(key)
-        if cached and time.monotonic() - cached[0] < PARAMS_CACHE_SECONDS:
-            # a hit is the most recent: re-inserted last, it's the last to be evicted (the cache is LRU, by size)
-            PARAMS_CACHE.pop(key)
-            PARAMS_CACHE[key] = cached
-        else:
-            cached = None
-    if cached:
-        return params_answer(cached[1], cached[2], cached=True)
-    found = params_cache.lookup(key)
-    if found is not None:
-        # kept on disk: every worker, every restart and everyone else reads this one
-        remember_params(key, *found)
-        return params_answer(found[0], found[1], cached=True)
-    # One worker at a time asks the project (the others wait, then read its answer): asking costs minutes
-    with params_cache.claim(key, started) as claimed:
-        found = params_cache.lookup(key)
-        if found is not None:
-            remember_params(key, *found)
-            return params_answer(found[0], found[1], cached=True)
-        # What is left of the request's budget once the wait is paid: starting the project's code with less would
-        # have it killed with the request, and leave a `qa` running here for nothing. The form asks again on 503.
-        remaining = params_cache.BUDGET_SECONDS - claimed.waited
-        if remaining < params_cache.MIN_COMPUTE_SECONDS:
-            logger.info("Parameters of %s %s %s: %.0fs left after waiting %.0fs, not asking the project",
-                        project_id, commit_id, names, remaining, claimed.waited)
-            return jsonify({"error": (
-                f"QA-Board waited {claimed.waited:.0f}s for another request's answer to the same question, and has "
-                f"less than {params_cache.MIN_COMPUTE_SECONDS}s left to run the project's params(): ask again in a "
-                "moment."
-            )}), 503
-
-        cwd = ci_commit.artifacts_dir
-        # We run code from this folder, which comes from unauthenticated API calls
-        try:
-            check_storage_path(cwd)
-        except UnsafePathError as e:
-            return jsonify({"error": str(e)}), 400
-        parent_including_cwd = [*list(reversed(list(cwd.parents))), cwd]
-        envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in parent_including_cwd if (p / '.envrc').exists()]
-        cmd = ' '.join([
-            'qa',
-            'batch',
-            *list(itertools.chain.from_iterable((('--batches-file', quote(str(f))) for f in batches_paths))),
-            '--params',
-            # a qa older than --params would forward it to `qa run` and *run* the batch: with this, it only lists the inputs
-            '--list-inputs',
-            *(['--params-changes', quote(json.dumps(changes))] if changes else []),
-            *('--batch=' + quote(n) for n in names),
-        ])
-        cmd = '\n'.join([*envrcs, cmd])
-        logger.debug("Parameters of %s %s %s: %s", project_id, commit_id, names, cmd)
-        # Other requests of this worker may already run the computes it may run: this one answers 503 for the form to
-        # ask again, rather than queue a build of the project's nobody asked for yet.
-        gate = params_compute_gate()
-        if gate is not None and not gate.acquire(blocking=False):
-            logger.info("Parameters of %s %s %s: this worker already runs its fill of the project's params()",
-                        project_id, commit_id, names)
-            return jsonify({"error": (
-                "QA-Board is already describing parameters for as many requests as it may at once, and each runs the "
-                "project's own code for minutes. Ask again in a moment."
-            )}), 503
-        timeout = max(params_cache.MIN_COMPUTE_SECONDS, remaining)
-        collections_file = None
-        try:
-            # what was resolved for the key, here for the commit's code
-            collections_file = write_collections_file(resolved_collections)
-            from ..local_jobs import qa_environment
-            env = qa_environment(f"params-{uuid.uuid4()}", celery=False)
-            if collections_file:
-                env[RESOLVED_COLLECTIONS_ENV] = collections_file
-            process = run_with_timeout(['bash', '-c', cmd], cwd=cwd, timeout=timeout, env=env)
-        except subprocess.TimeoutExpired:
-            return jsonify({"error": f"params() took more than {timeout:.0f}s: QA-Board stopped it."}), 504
-        except OSError as e:
-            return jsonify({"error": f"Could not run the project's params(): {e}"}), 500
-        finally:
-            if gate is not None:
-                gate.release()
-            if collections_file:
-                Path(collections_file).unlink(missing_ok=True)
-        try:
-            process.check_returncode()
-            described = json.loads(process.stdout)
-            if not isinstance(described, dict):
-                raise ValueError("not an object")
-        except Exception:
-            errors = re.findall(r'^Error: (.*)$', process.stderr, re.MULTILINE)
-            if errors:
-                error = errors[-1]
-            elif process.returncode == 0:
-                error = "The project's qa is too old for `qa batch --params`: upgrade qaboard where its artifacts run."
-            else:
-                error = process.stderr[-5000:] or process.stdout[-5000:]
-            logger.info("Parameters of %s %s %s: %s", project_id, commit_id, names, error[-500:])
-            return jsonify({"error": error}), 500
-        computed_at = clock.utcnow().isoformat() + 'Z'
-        # A failure above answers without keeping anything: the next request asks the project again. And a payload we
-        # can't key (a batch file that refers to itself) is answered without being kept, for anyone. An answer that
-        # describes nothing is transient (its inputs may not be there yet, and a configuration's hook may have raised):
-        # it costs nothing to ask again, and keeping it would say "this batch has 0 tests" for a week.
-        if key is not None and describes_tests(described):
-            params_cache.store(key, key_payload, described, computed_at)
-            params_cache.prune(keep=key)
-            remember_params(key, described, computed_at)
-        return params_answer(described, computed_at, cached=False)
 
 
 # What makes a top-level mapping of a batch file a batch, rather than a value reused in batches, like
@@ -1402,6 +1052,20 @@ def sent_batches_files(value):
             continue
         files.append(batches_file)
     return files, errors
+
+
+def write_sent_batches_files(sent) -> None:
+    """The files of sent_batches_files, on disk until the request ends, for `qa` to read"""
+    if not sent:
+        return
+    sent_dir = Path(tempfile.mkdtemp(prefix="qaboard-sent-batches-"))
+    @after_this_request
+    def remove_sent(response):
+        shutil.rmtree(sent_dir, ignore_errors=True)
+        return response
+    for idx, sent_file in enumerate(sent):
+        sent_file["location"] = sent_dir / f"{idx}.yaml"
+        sent_file["location"].write_text(sent_file.pop("content"), encoding="utf-8")
 
 
 def is_utf8(text: str) -> bool:

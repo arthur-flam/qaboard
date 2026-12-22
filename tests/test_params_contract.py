@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from qaboard.params_contract import TunedParameters, check_answer, describe, group_by_configuration, parse_changes
+from qaboard.params_contract import (
+  TunedParameters, check_answer, check_description, describe, group_by_configuration, has_params_hook, parse_changes, read_description,
+)
 
 EXAMPLE = Path(__file__).resolve().parent.parent / 'examples' / 'tuning-params'
 
@@ -55,7 +57,7 @@ class TestCheckAnswer(unittest.TestCase):
     self.assertEqual(len(warnings), 4)
 
   def test_fields_sent_as_null_are_fields_the_project_does_not_provide(self):
-    # ADR-001 asks for the same keys in each entry: projects write null for what they have none of.
+    # Projects that write the same keys in each entry send null for what they have none of.
     params, warnings = check_answer({"version": 1, "params": [
       {"key": "a", "type": "Real", "value": 1, "min": None, "max": None, "categories": None, "shape": None,
        "description": None, "default": None, "path": None, "source": None, "structural": None,
@@ -75,6 +77,43 @@ class TestCheckAnswer(unittest.TestCase):
     params, warnings = check_answer({"version": 2, "params": [{"key": "a", "type": "String", "value": "x", "unit": "px"}]})
     self.assertEqual(params, [{"key": "a", "type": "String", "value": "x"}])
     self.assertIn("version 2", warnings[0])
+
+
+  def test_numbers_json_does_not_know(self):
+    params, warnings = check_answer({"version": 1, "params": [{"key": "a", "type": "Real", "value": float("nan")}, {"key": "b", "type": "Real", "value": 1}]})
+    self.assertEqual([p["key"] for p in params], ["b"])
+    self.assertIn("can't be sent as JSON", warnings[0])
+
+
+class TestHasParamsHook(unittest.TestCase):
+  def test_defined_or_imported_at_the_top_level(self):
+    for source in ("def params(context): pass", "async def params(context): pass", "from .blocks import run, params", "from blocks import (\n  run,\n  describe as params,\n)",
+                   "params = describe", "try:\n  from blocks import params\nexcept ImportError:\n  pass",
+                   # not this Python's syntax
+                   "print 'hello'\ndef params(context):\n  pass\n"):
+      self.assertTrue(has_params_hook(source), source)
+    for source in (None, "", "def run(context):\n  params = context.params\n", "# def params(context):\n", "class A:\n  def params(self): pass", "from blocks import params as p", "print 'hello'"):
+      self.assertFalse(has_params_hook(source), source)
+
+
+class TestReadDescription(unittest.TestCase):
+  """What the server and agents accept from the project's environment"""
+  answer = {"version": 1, "available": True, "warnings": [], "configurations": [{"configs": ["base"], "tests": 2, "params": [{"key": "a", "type": "Real", "value": 1}]}]}
+
+  def test_checked_again(self):
+    self.assertEqual(read_description(0, json.dumps(self.answer), "a warning"), self.answer)
+    configuration = {"configs": "base", "tests": -1, "params": [{"key": "a", "type": "Real", "value": 1, "min": "low"}, {"key": "b"}], "html": "<b>"}
+    checked = check_description({**self.answer, "configurations": [configuration], "more": 1})
+    self.assertEqual(checked["configurations"], [{"configs": [], "tests": 0, "params": [{"key": "a", "type": "Real", "value": 1}]}])
+    self.assertEqual(len(checked["warnings"]), 2)
+    for answer in (None, [], {}, {"configurations": "x"}, {**self.answer, "configurations": [1]}):
+      with self.assertRaises(ValueError):
+        check_description(answer)
+
+  def test_why_it_failed(self):
+    for args, expected in (((1, "", "Traceback\nError: No batch named ci\n"), "No batch named ci"), ((0, "street.txt", ""), "too old"), ((3, "", ""), "exit code 3")):
+      with self.assertRaisesRegex(ValueError, expected):
+        read_description(*args)
 
 
 class TestDescribe(unittest.TestCase):
@@ -143,6 +182,16 @@ class TestTunedParameters(unittest.TestCase):
   def test_structural_values_can_add_parameters(self):
     tuned = TunedParameters([context(["base"]), context(["base", "night"])], self.hook)
     self.assertEqual(tuned.kept(context(["base"]), {"A.__Version__": "2.0", "A.sigma": 3}), {"A.__Version__": "2.0", "A.sigma": 3})
+
+  def test_values_of_a_combination_do_not_reach_the_next_ones(self):
+    # `qa batch` puts each combination in its tests' contexts
+    test = context(["base"], {"kept": 1})
+    seen = []
+    tuned = TunedParameters([test], lambda c: seen.append(dict(c.extra_parameters)) or self.hook(c))
+    for version in ("2.0", "1.0"):
+      test.extra_parameters = {"kept": 1, "A.__Version__": version, "A.gain": 9}
+      tuned.kept(test, {"A.__Version__": version, "A.gain": 9})
+    self.assertEqual(seen, [{"kept": 1}, {"kept": 1, "A.__Version__": "2.0"}, {"kept": 1, "A.__Version__": "1.0"}])
 
   def test_where_params_fails_tests_get_everything(self):
     tuned = TunedParameters([context(["broken"]), context(["base", "night"])], self.hook)

@@ -1556,15 +1556,18 @@ paths:
       operationId: describeParams
       summary: The parameters a project's `params(context)` describes for the tuning form
       description: |
-        Calls the commit's optional `params(context)` hook once per configuration, by running `qa batch --params`
-        in the commit's artifacts — the project's own code, builds included, which takes minutes: ask only when the
-        form needs it. The answer describes the parameters of the tests of the given batches (their type, range and
-        value), for the form to show and check them against. Runs never read it: it's a menu, not a request's input.
-        Servers that run no projects' code (`QABOARD_TUNING_RUNNER`) answer `{"available": false}` with a warning, as
-        do commits whose entrypoint defines no `params()`. Answers already kept (this server keeps them about a week)
-        say `cached: true` and when the project described them (`computed_at`); a busy server answers `503`, ask again.
+        Calls the commit's optional `params(context)` hook once per configuration, by running `qa batch --params`:
+        the project's own code, which can take minutes. Whoever would run the batch runs it: the server, in the
+        commit's artifacts, or an [agent](https://samsung.github.io/qaboard/docs/backend-admin/agents), in its copy of
+        the commit. The answer describes the parameters of the tests of the given batches (their type, range and
+        value), for the form to show and check them against. Runs never read it.
 
-        Needs to be signed in, and to see the project.
+        While someone computes the answer, this returns `202` with `pending`: ask again every few seconds. An agent
+        only takes questions that were asked again lately. Answers are kept a week (`cached: true`, `computed_at`),
+        errors half a minute.
+
+        `available` is `false` when the commit's entrypoint defines no `params()`, and when nobody can run it
+        (`warnings` or `agents` say why). Needs the role that starts batches.
       parameters:
         - $ref: "#/components/parameters/project"
         - name: name
@@ -1584,7 +1587,7 @@ paths:
           schema: {type: string}
         - name: run_on
           in: query
-          description: "Where the batch would run (`agent` or `agent:<name>`): agents run the commit's code on their machines, so the server answers `available: false` with `agents: true`."
+          description: "Where the batch would run, like `startBatch`'s: `agent` or `agent:<name>` for the project's agents."
           schema: {type: string}
       requestBody:
         required: true
@@ -1628,8 +1631,8 @@ paths:
                   available:
                     type: boolean
                     description: >-
-                      `false` when the entrypoint defines no `params()`, the server runs no projects' code, or an
-                      agent would run the batch. `configurations` is then empty, `warnings` or `agents` say why.
+                      `false` when the entrypoint defines no `params()`, or nobody can run the project's code.
+                      `configurations` is then empty, `warnings` or `agents` say why.
                   configurations:
                     type: array
                     description: One per configuration of the batches, as the commit's code lists them.
@@ -1664,9 +1667,24 @@ paths:
                               structural: {type: boolean, description: "One of the `changes` the hook reads, not a value to run with."}
                               readonly: {type: boolean, description: "The project doesn't let this form change it."}
                   warnings: {type: array, items: {type: string}}
-                  agents: {type: boolean, description: "`true` when an agent would run the batch, so the server can't describe the parameters."}
+                  agents: {type: boolean, description: "`true` when an agent would run the batch, and none that describes parameters is online."}
                   cached: {type: boolean, description: "Whether the server kept this answer from an earlier request."}
                   computed_at: {type: string, description: When the project described it, not when it was read.}
+        "202":
+          description: Someone computes the answer. Ask again in a few seconds.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending]
+                properties:
+                  pending:
+                    type: object
+                    properties:
+                      by: {type: string, enum: [server, agent]}
+                      status: {type: string, enum: [waiting, running], description: "`waiting`: no agent took it yet."}
+                      agent: {type: string, nullable: true, description: The agent that runs it.}
+              example: {pending: {by: agent, status: running, agent: runner}}
         "400":
           description: An ambiguous commit id, an invalid `changes`, or invalid sent batch files. `error` says why.
           content:
@@ -1679,15 +1697,13 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
-        "500":
-          description: The project's `params()` failed. `error` has what it printed.
+        "429":
+          description: Too many of your questions already wait for the project's agents.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
-        "503":
-          description: >-
-            The server has no time left to run the project's code (it waited too long for another request's answer to
-            the same question), or is already running as many computes as it may: ask again in a moment. `error` says which.
+        "500":
+          description: The project's `params()` failed. `error` has what it printed.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}

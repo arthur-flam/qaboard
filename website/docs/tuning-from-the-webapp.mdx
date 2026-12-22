@@ -274,7 +274,7 @@ By default people type parameter names in the form as free text. If your entrypo
 value, and refuses values outside the range before the batch starts. How runs work doesn't change: runs never read
 this description.
 
-When someone picks a batch, QA-Board runs `qa batch <batch> --params` in the commit's artifacts. `qa` groups the
+When someone picks a batch, QA-Board has `qa batch <batch> --params` run for the commit. `qa` groups the
 batch's tests by configuration and calls `params(context)` once per configuration, with the context of its first
 test. It returns the parameters of that configuration:
 
@@ -317,14 +317,16 @@ no test go to every test, since your code may still read them. `examples/tuning-
 that describes its parameters. Check what your hook returns with `qa batch <batch> --params` (add
 `--params-changes '{"block.__Version__": "1.2.0"}'` to try a structural change).
 
-The server calls the hook only if it runs projects' code itself (`QABOARD_TUNING_RUNNER` is `local` or `celery`). It
-keeps the answer on the server for a week, so `params()` runs once per question, and everyone asking again — another
-tab, another worker of the server, after a restart — gets that answer, with how long ago it was described next to it.
-What the hook reads is part of that question: a new commit, batch files you edited, other structural values, another
-entrypoint, a *qaboard.yaml* that changed under the commit, other collections for the batches or artifacts that were
-built again describe the parameters again. Answers that describe no test (the inputs aren't there yet) or that carry
-an error aren't kept: the next request asks again. Admins cap the disk space the answers may use
-([settings](/docs/backend-admin/settings)). Projects whose batches run on [agents](/docs/agents) keep free-text names.
+**Who calls the hook** is who would run the batch:
+- the server, in the commit's artifacts, if it runs projects' code itself (`QABOARD_TUNING_RUNNER` is `local` or `celery`);
+- an [agent](#agents), in its copy of the commit, built with `agent.setup` first if you have one. The form says it waits
+  for the agent, and fills in the parameters when they arrive. Agents need the latest `qa`; a CI job started for a batch
+  (`--once`) doesn't answer.
+
+You can start the batch without waiting. The answer is kept for a week, for everyone, and the form says how long ago the
+parameters were described. They are described again when what they depend on changes: another commit, batch files,
+structural values, *qaboard.yaml*, collections or artifacts. If the hook fails, the form shows its error, and asking again
+half a minute later calls it again.
 
 ## Settings in *qaboard.yaml* {/* #settings */}
 ```yaml title="qaboard.yaml"
