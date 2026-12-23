@@ -41,6 +41,7 @@ class FakeServer:
   - file_errors: {path: [(status, body), ...]}: what it answers to the next requests for a file, before accepting it
   - end_errors: [(status, body) or (status, body, headers), ...]: what it answers to the next requests that end a
     run, before accepting one. E.g. maintenance(): the server is in maintenance (backend/backend/maintenance.py)
+  - start_errors: like end_errors, to the next requests that say a run starts
   - served: {URL path: bytes}: files it serves, like nginx under /s/
   - local_changes_level: the most runs may record of their local changes, as it answers (backend/api/outputs.py)
   - bucket_min_size: the project connected a bucket (backend/buckets.py): POST /api/v1/output/<id>/upload-plan gives
@@ -71,7 +72,8 @@ class FakeServer:
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, shared_folders=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
-               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None, index_files=INDEX_FILES, newer_attempt=False):
+               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None, index_files=INDEX_FILES, newer_attempt=False,
+               start_errors=None):
     self.public_id = public_id
     self.rate_limits = list(rate_limits or [])
     # the run's, once it created it
@@ -88,6 +90,7 @@ class FakeServer:
     self.files = {}
     self.file_errors = {path: list(errors) for path, errors in (file_errors or {}).items()}
     self.end_errors = list(end_errors or [])
+    self.start_errors = list(start_errors or [])
     self.finished = False
     self.served = {}
     server = self
@@ -131,6 +134,8 @@ class FakeServer:
             return self.answer(output_status, output_error or {'error': 'no'})
           if not body.get('is_pending') and server.end_errors:
             return self.answer(*server.end_errors.pop(0))
+          if body.get('is_running') and server.start_errors:
+            return self.answer(*server.start_errors.pop(0))
           if server.run_public_id is None and server.rate_limits:
             limited = {'reason': 'rate_limited', **server.rate_limits.pop(0)}
             return self.answer(429, limited, {'Retry-After': str(limited['retry_after'])})
@@ -361,6 +366,36 @@ class ActiveRunTestCase(unittest.TestCase):
     from qaboard.conventions import run_dir_in_commit
     relative = run_dir_in_commit(batch, 'linux' if os.name != 'nt' else 'windows', ['resnet50', {'lr': 0.001}], {}, 'train/coco-mini', Path('.'), {})
     return self.storage / 'kitefin/detector' / self.commit[:2] / self.commit[2:16] / relative
+
+
+class TestMissedTargets(ActiveRunTestCase):
+  """A run that works and isn't good enough: not failed, and it says why (qaboard/targets.py)"""
+  CODE = """
+import qaboard as qb
+from qaboard import Metric
+with qb.start_run(input="portrait/01.jpg", experiment="faces") as run:
+  assert run.run.missed == []
+  run.log_metrics({"psnr": Metric(28.1, label="PSNR", suffix=" dB", smaller_is_better=False, target=30, target_passfail=True), "ssim": Metric(0.5, smaller_is_better=False, target=0.9)})
+  run.missed("no face found")
+  run.missed("no face found")
+  run.log_metrics({"missed": "too dark", "faces": 0})
+psnr = {"metric": "psnr", "value": 28.1, "target": 30, "smaller_is_better": False}
+assert run.run.missed == [{"reason": "no face found"}, {"reason": "too dark"}, psnr], run.run.missed
+assert not run.is_failed and "missed" not in run.run.metrics
+run.missed("too late")
+assert len(run.run.missed) == 3
+"""
+
+  def test_the_run_says_why(self):
+    server = self.server()
+    result = self.python(code=self.CODE, server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("the run misses its targets: no face found, too dark, PSNR 28.1 dB (target ≥ 30 dB)\n", result.stderr)
+    self.assertIn("run.missed(): the run is finished, not logged", result.stderr)
+    *before, finished = server.outputs()
+    self.assertEqual((finished['is_failed'], finished['metrics']['missed']), (False, ['no face found', 'too dark']))
+    self.assertEqual(finished['metrics_definitions']['psnr']['target_passfail'], True)
+    self.assertTrue(all('missed' not in body.get('metrics', {}) for body in before))
 
 
 class TestSharedRuns(ActiveRunTestCase):
@@ -1107,6 +1142,9 @@ assert [p.step for p in run.series("ok")] == [12] and run.series("lr") == [] and
 assert 'run.fail()' in raises(ValueError, run.log_metrics, {"is_failed": True})
 raises(TypeError, run.log_metrics, {"x": [1, 2]})
 raises(ValueError, run.log_artifact, "../outside.txt", b"x")
+# why it misses its targets: said with a reason, each once. A number is a metric like others
+for reason in (True, "", " ", None, 3, ["blurry", 1]):
+  assert "takes the reason" in raises(TypeError, run.missed, reason)
 raises(ValueError, run.log_artifact, "report.txt", "not-a-file")
 run.log_metrics({"mAP": 0.41, "verdict": "good", "nan": math.nan, "loss": 0.2})
 run.log_params({"model": {"depth": 50}})

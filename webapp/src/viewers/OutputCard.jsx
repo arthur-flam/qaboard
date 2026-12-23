@@ -25,8 +25,10 @@ import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from '../components/tags'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
+import { runName } from '../utils/runName'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { usePrefsStore, useCardsFullWidth } from '../stores/prefs'
+import { useCardsFullWidth } from '../stores/prefs'
+import { useContactSheet } from '../layouts/layout'
 import { humanFileSize } from "./bit_accuracy/utils";
 
 import { updateSelected, useReferencesTogether, useSides } from "../hooks";
@@ -38,14 +40,15 @@ import { invalidateOutputFiles, manifestQuery, manifest_url } from "../api/queri
 import { at_most, is_same_data } from '../utils'
 import { is_image } from "./images/utils"
 import {
-  parseVisualizationOptions,
-  calculateOptionValues,
-  configureOption,
+  compute_options,
   generateViewPaths,
   optionLabel,
   resolveOptionValue,
 } from "../utils/dynamicOptions"
 import { Heading, HeadingLevel } from "../components/headings";
+import { Reason } from "../attention/Reason";
+import { useIsCurrentRun } from "../currentRun";
+import { ref as run_ref } from "../publicIds";
 import { toRelative } from '../utils/dates';
 
 
@@ -65,31 +68,6 @@ const matching_runs = (together, output_new) => {
   const urls = [...new Set(runs.filter(run => !!run?.output_dir_url).map(run => manifest_url(run)))];
   return { runs, urls };
 };
-
-
-// The options in the visualizations' paths (e.g. :frame/output.jpg), and their values in the manifest. The views are
-// the project's, and those the app adds to runs created from code (with_run_files: their images by :frame...)
-const compute_options = (views, manifest) => {
-  if (!manifest) return { options: {}, parse_errors: [], should_register: false };
-  const manifest_paths = Object.keys(manifest);
-  // We expect files for the visualizations but the manifest is empty: maybe the output is still running.
-  // We register empty options for now, and again when the manifest is updated.
-  if (manifest_paths.length === 0)
-    return { options: {}, parse_errors: [], should_register: views.some(view => view.path) };
-
-  const { options, parseErrors } = parseVisualizationOptions(views);
-  const configured = {};
-  for (const [name, option] of Object.entries(options)) {
-    try {
-      const values = calculateOptionValues(option, manifest_paths);
-      if (values.length > 0)
-        configured[name] = configureOption(option, values);
-    } catch (error) {
-      console.warn(`Failed to configure option ${name}:`, error);
-    }
-  }
-  return { options: configured, parse_errors: parseErrors, should_register: true };
-}
 
 
 const SlimCard = styled(Card)`
@@ -156,16 +134,18 @@ const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
 // The metrics junit_metrics() gives a report (qaboard/junit.py): in the group "Tests", or "Tests/<report>"
 const is_tests_metric = info => !!info?.group && (info.group === 'Tests' || info.group.startsWith('Tests/'));
 
-const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable }) => {
+const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable, in_pane }) => {
   const has_badges = (output.params?.badges ?? []).length > 0
+  // without the name, its tags aren't a heading
+  const [Title, title_props] = in_pane ? ['div', {}] : [Heading, { look: 5 }];
   return <>
     <CardHeader>
-      <Heading look={5} className="output-card-title" style={style}>
+      <Title {...title_props} className="output-card-title" style={style}>
         {prefix}
-        <RunName output={output} project={project} commit={commit} type={type} style={run_path_style}/>
+        {!in_pane && <RunName output={output} project={project} commit={commit} type={type} style={run_path_style}/>}
         {viewable && <ReferenceMatchTag output={output}/>}
-        {viewable && <OutputTags output={output} output_ref={output_ref} mismatch={output.reference_mismatch} style={{marginLeft: '5px'}}/>}
-      </Heading>
+        {viewable && <OutputTags output={output} output_ref={output_ref} mismatch={output.reference_mismatch} style={in_pane ? undefined : {marginLeft: '5px'}}/>}
+      </Title>
       {viewable && <OutputActions output={output} output_ref={output_ref} manifests={manifests} project={project} commit={commit} type={type}/>}
     </CardHeader>
     {viewable && <RunFacts output={output}/>}
@@ -278,12 +258,16 @@ const OutputCard = memo(function OutputCard(props) {
   const {
     project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
-    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files,
+    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention,
   } = props;
   const controls = props.controls ?? {};
-  const contact_sheet = usePrefsStore(state => state.imageContactSheet);
+  const contact_sheet = useContactSheet();
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
-  const full_width = useCardsFullWidth(project);
+  const cards_full_width = useCardsFullWidth(project);
+  // the run pane has its own width, and shows the run's name above the card
+  const full_width = cards_full_width || in_pane;
+  const run = run_ref(output_new);
+  const is_current = useIsCurrentRun(run);
   const sync_prefs = controls.dynamic_options_sync ?? no_options;
   const synced_values = controls.dynamic_options ?? no_options;
 
@@ -452,7 +436,7 @@ const OutputCard = memo(function OutputCard(props) {
   const has_files = view => generateViewPaths(view, selected_options, manifests).some(in_new_run);
 
   // the card says why it shows nothing: it doesn't need a viewer's room
-  const shows_nothing = type !== 'bit_accuracy' && query_new.isSuccess && !output_new.is_pending && !output_new.is_failed
+  const shows_nothing = type !== 'bit_accuracy' && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
   // we display the input for each option before the first visualization that uses it
@@ -623,11 +607,12 @@ const OutputCard = memo(function OutputCard(props) {
     width: at_most(style.width) ?? '100%',
     // wider when a viewer needs it, e.g. a plot wider than outputs.style.width: it would spill out of the card
     minWidth: 'min-content',
-    marginBottom: "250px !important",
   }
   const maybe_style_skeleton = is_running(output_new) ? style_skeleton : {};
 
-  return <div style={container_style} className="output-card" data-output-id={output_new.id} ref={in_view_ref}>
+  // among the others, people go to it with j and k (runCards.js). In the run pane, the run is the table's row
+  const run_props = in_pane ? undefined : { 'data-run': run, 'aria-current': is_current || undefined, role: 'group', 'aria-label': runName(output_new), tabIndex: -1 };
+  return <div style={container_style} className="output-card" data-output-id={output_new.id} {...run_props} ref={in_view_ref}>
     <SlimCard
       compact
       ref={card_ref}
@@ -649,9 +634,12 @@ const OutputCard = memo(function OutputCard(props) {
         viewable={viewable}
         manifests={manifests}
         type={type}
+        in_pane={in_pane}
         style={condensed_header_style}
         prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}
+      {/* why it's where it is among the runs, when the page knows */}
+      <Reason key="reason" attention={attention} available_metrics={metrics?.available_metrics} reference={labels?.reference}/>
       {error.new && <span key="error-new">
         <Tooltip content={<span>{errorMessage(error.new)}</span>}>
           <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>
