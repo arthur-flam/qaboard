@@ -25,7 +25,7 @@ from .hybrid_cache import redis_available, redis_client, redis_failed
 logger = logging.getLogger(__name__)
 
 COMPUTED_AT_ONCE = 5_000
-# ~20 s of one core for 30,000, growing like n²: past this, the sort isn't offered an order
+# ~40 s for 30,000, half of it growing like n² (the neighbours): past this, no order
 MAX_INPUTS = 60_000
 MAX_ADDED = 0.2
 KEPT_S = 30 * 24 * 3600

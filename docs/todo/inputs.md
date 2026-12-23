@@ -130,6 +130,9 @@ What each section means: [README.md](README.md).
   are deleted, restored or removed through the ORM (`watch_live_runs`); SQL that sets `outputs.deleted` or deletes
   outputs without the ORM is seen within a minute (restores within an hour), and so are deletes in a process that
   doesn't reach Redis. Each process refreshes a project once per change: N processes, N refreshes. [S, behaviour]
+- The Inputs page sorted by look (`backend/by_look.py`): the order is computed in the web server's processes (~40 s of
+  a core for 30k inputs, twice if two processes start together), and only tried on everyday photos. Others: `docs/design/smart-search.md`,
+  "By look". [S, perf]
 - Previews that runs send of inputs the server doesn't read (`backend/input_previews.py`, `qaboard/input_previews.py`):
   only for files that Pillow or the site's thumbnail decoders read where the run is (the site package must be
   installed there; no hook for one project's own formats); a folder input's is its first image; audio, text and

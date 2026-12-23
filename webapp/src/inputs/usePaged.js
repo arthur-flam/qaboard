@@ -16,7 +16,7 @@ export const usePagedInputs = (options, { total = null } = {}) => {
     ...options,
     getNextPageParam: (...args) => {
       const offset = options.getNextPageParam(...args);
-      return offset === undefined ? undefined : { offset, limit: page_limit(offset, wanted, page_size) };
+      return offset === undefined ? undefined : { limit: page_limit(offset, wanted, page_size), offset };
     },
   });
   const pages = query.data?.pages ?? [];

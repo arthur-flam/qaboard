@@ -16,12 +16,14 @@ import {
   checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
-  selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
+  selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path, refetch_while_computing,
 } from '../api';
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
 import { grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
 import { check_summary } from '../CheckFiles';
 import InputsPage from '../InputsPage';
+import { rail_positions, selection_marks } from '../LookRail';
+import { page_limit } from '../usePaged';
 import { facet_kind } from '../Metadata';
 import CollectionPage from '../CollectionPage';
 import CollectionsPage from '../CollectionsPage';
@@ -536,6 +538,48 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(query_of()).toMatchObject({ q: 'IMG_0042' }));
     expect(query_of().ask).toBeUndefined();
     expect(box).toHaveValue('');
+  });
+
+  test('by look: offered with smart search only, and it says which inputs are at the end', async () => {
+    const calls = stubApi({
+      'GET /api/v1/inputs?': url => [200, { ...inputs_answer(inputs), ...(new URL(url, 'http://x').searchParams.get('sort') === 'look' ? { look: { status: 'ready', placed: 4, matches: 6 } } : {}) }],
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs', <InputsPage/>, { siteConfig: { smart_search: true } });
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort by' }), { target: { value: 'look' } });
+    await waitFor(() => expect(query_of().sort).toBe('look'));
+    expect(await screen.findByText('2 not indexed, at the end')).toBeInTheDocument();
+    expect(calls.some(c => c.url.includes('sort=look') && c.url.includes('facets=0'))).toBe(true);
+  });
+
+  test('by look: a link to it on a server without smart search says it can’t', async () => {
+    stubApi({ 'GET /api/v1/inputs?': { ...inputs_answer(inputs), look: { status: 'off' } }, 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs?sort=look', <InputsPage/>);
+    expect(await screen.findByText('Can’t sort by look now: the last used first')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'By look' })).toBeInTheDocument();
+  });
+
+  test('by look: asked again while the server computes the order, only then', () => {
+    const query = look => ({ state: { data: { pages: [{ look }] } } });
+    expect(refetch_while_computing(query({ status: 'computing' }))).toBeGreaterThan(0);
+    expect(refetch_while_computing(query({ status: 'ready' }))).toBe(false);
+    expect(refetch_while_computing({ state: {} })).toBe(false);
+  });
+
+  test('the rail: thumbnails spread evenly, and marks where the selection is', () => {
+    expect(rail_positions(100, 4)).toEqual([12, 37, 62, 87]);
+    expect(rail_positions(3, 10)).toEqual([0, 1, 2]);
+    const ids = Array.from({ length: 100 }, (_, i) => i);
+    expect(selection_marks(ids, new Map(), 10)).toEqual([]);
+    expect(selection_marks(ids, new Map([12, 15, 21, 90].map(i => [i, null])), 10)).toEqual([{ from: 0.1, to: 0.3 }, { from: 0.9, to: 1 }]);
+  });
+
+  test('a jump far down the list loads bigger pages', () => {
+    expect(page_limit(200, 250, 200)).toBe(200);
+    expect(page_limit(200, -1, 200)).toBe(200);
+    expect(page_limit(200, 1300, 200)).toBe(1200);
+    expect(page_limit(200, 30000, 200)).toBe(2000);
   });
 
   test('a path, not a description: what the smart search box offers to search in the paths', () => {

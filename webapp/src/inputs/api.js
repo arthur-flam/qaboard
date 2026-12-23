@@ -211,7 +211,7 @@ export const inputsQuery = (project, filters) => {
   return infiniteQueryOptions({
     queryKey: ['inputs', project, { ...params, project: undefined }],
     queryFn: async ({ pageParam, signal }) => (await http.get('/api/v1/inputs', { params: { ...params, facets: 0, ...pageParam }, signal })).data,
-    initialPageParam: { offset: 0, limit: inputs_page_size },
+    initialPageParam: { limit: inputs_page_size, offset: 0 },
     meta: { page_size: inputs_page_size },
     getNextPageParam: inputs_next_offset,
     enabled: !!project,

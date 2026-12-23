@@ -8,7 +8,7 @@ their positions on the line are the order. A list, not a map in 2D: a list wraps
 stays right when filters hide some. The repulsion of all pairs is a convolution, computed on a grid by FFT (Linderman
 et al., "FIt-SNE", Nature Methods 2019): nothing is sampled, the same vectors always give the same order.
 
-5,000 vectors take ~2 s, 30,000 ~20 s: callers keep the result.
+5,000 vectors take ~2.5 s, 30,000 ~40 s (measured on a busy machine): callers keep the result.
 """
 from typing import Tuple
 

@@ -1782,7 +1782,7 @@ paths:
         - {name: recorded, in: query, description: "Only the inputs recorded on these days, both included: `2025-03-01..2025-03-31`, `2025-03-01..` (since), `..2025-03-31` (until) or `2025-03-01`. The recording date (`recorded_at`) comes from the metadata, or what the camera wrote in the image (EXIF). For inputs without one: when their file was created (`file_created_at`), else their first run in the project (`first_run_at`), in the time zone `tz`.", schema: {type: string}, example: "2025-03-01..2025-03-31"}
         - {name: modified, in: query, description: "Like `recorded`, for when the file was last modified (`file_modified_at`), in the time zone `tz`; inputs without the date are left out.", schema: {type: string}}
         - {name: tz, in: query, description: "The time zone of the days of `modified`, of `recorded` when it's a file's or a run's date, and of `dates`: an IANA name. Default: UTC.", schema: {type: string}, example: Asia/Jerusalem}
-        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `recorded`, `modified`: the latest recorded (or what stands for it, see `recorded`) or modified first, the inputs without the date last. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
+        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `recorded`, `modified`: the latest recorded (or what stands for it, see `recorded`) or modified first, the inputs without the date last. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last. `look`: similar images next to each other, with smart search (see `look` in the answer), the inputs not indexed last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
         - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: ask, in: query, description: "Smart search, on servers with an embeddings service (`smart_search` in `/config`): the inputs that match the other filters, ranked by how well they show this text (`a cyclist in the rain`), the most similar first, those indexed only (see `smart`). `sort` is ignored. 409 `smart_search_off` without a service, 503 `smart_search_unavailable` when it doesn't answer.", schema: {type: string, maxLength: 300}}
         - {name: similar, in: query, description: "Smart search, like `ask`: ranked by how much they look like this input (its id). 409 `not_indexed` while it has no embedding.", schema: {type: string}}
@@ -1806,6 +1806,15 @@ paths:
                       ranked: {type: integer}
                       matches: {type: integer}
                       capped: {type: boolean}
+                  look:
+                    type: object
+                    description: "With `sort=look`. `status`: `ready`; or the answer is sorted like `last_run`: `computing` (the server is working out the order, ask again in a few seconds), `too_many` (more than 60,000 inputs in the project), `off` (no smart search here), `unavailable` (the embeddings service doesn't answer)."
+                    properties:
+                      status: {type: string, enum: [ready, computing, too_many, 'off', unavailable]}
+                      model: {type: string, description: "The embeddings' model."}
+                      placed: {type: integer, description: "The matches sorted by look. The others, not indexed, come after them."}
+                      matches: {type: integer, description: "Every match."}
+                      error: {type: string}
                   too_many: {type: boolean, description: "With `fields=id`: more than `max` inputs match."}
                   max: {type: integer, description: "With `fields=id`: the most ids answered, 50,000."}
                   inputs: {type: array, items: {$ref: "#/components/schemas/Input"}}

@@ -1,7 +1,7 @@
 // Next to the grid sorted by look (?sort=look): what the whole list goes through, from its first input to its last, as a
 // column of thumbnails. Each stands for as many inputs, so a kind of scene that takes three of them is a common one.
 // Click one to go there. The frame is what's on the screen, the blue marks are the selected inputs.
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { Classes, Colors } from "@blueprintjs/core";
@@ -65,20 +65,26 @@ const Rail = styled.nav`
     box-sizing: border-box;
     border: 2px solid var(--qa-rail-frame, ${Colors.DARK_GRAY5});
     border-radius: 4px;
+    box-shadow: 0 0 0 1px var(--qa-rail-halo, ${Colors.WHITE});
     pointer-events: none;
   }
   .${Classes.DARK} & .qa-rail-screen {
     --qa-rail-frame: ${Colors.WHITE};
+    --qa-rail-halo: ${Colors.BLACK};
   }
   .qa-rail-mark {
     position: absolute;
-    left: 0;
-    width: 3px;
+    left: -2px;
+    width: 4px;
     border-radius: 1px;
     background: ${Colors.BLUE3};
   }
   .${Classes.DARK} & .qa-rail-mark {
     background: ${Colors.BLUE5};
+  }
+  /* a phone: the thumbnails need the width */
+  @container inputs (max-width: 640px) {
+    display: none;
   }
 `;
 
@@ -105,28 +111,32 @@ export const LookRail = ({ project, filters, grid, selection, count }) => {
   const ids = useMemo(() => data?.ids ?? [], [data]);
   // the window's height, and what part of the grid it shows
   const [view, setView] = useState({ height: 0, from: 0, to: 0, screens: 0 });
-  const measure = () => {
-    const box = grid.current?.getBoundingClientRect();
-    if (!box?.height) return;
-    const top = 66;
-    const next = {
-      height: window.innerHeight,
-      from: Math.max(0, (top - box.top) / box.height),
-      to: Math.min(1, (window.innerHeight - box.top) / box.height),
-      screens: box.height / window.innerHeight,
-    };
-    setView(v => Object.keys(next).every(k => Math.abs(v[k] - next[k]) < 1e-5) ? v : next);
-  };
   useEffect(() => {
+    const measure = () => {
+      const box = grid.current?.getBoundingClientRect();
+      if (!box?.height) return;
+      const top = 66;
+      const next = {
+        height: window.innerHeight,
+        from: Math.max(0, (top - box.top) / box.height),
+        to: Math.min(1, (window.innerHeight - box.top) / box.height),
+        screens: box.height / window.innerHeight,
+      };
+      setView(v => Object.keys(next).every(k => Math.abs(v[k] - next[k]) < 1e-5) ? v : next);
+    };
     window.addEventListener('scroll', measure, { passive: true });
     window.addEventListener('resize', measure);
+    // the grid's height changes with its columns, and with what the filters match; the page's with what's above the grid.
+    // Called once when it starts observing, too
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (grid.current) observer?.observe(grid.current);
+    observer?.observe(document.body);
     return () => {
       window.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
+      observer?.disconnect();
     };
-  });
-  // the grid's height changes with its columns, and with what the filters match
-  useLayoutEffect(measure);
+  }, [grid]);
 
   if (view.screens < min_screens || !ids.length || ids.length !== count) return null;
   // room for the selection's bar below

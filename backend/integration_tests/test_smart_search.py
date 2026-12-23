@@ -152,6 +152,39 @@ def test_the_job_indexes_inputs_and_search_ranks_them(client, logged_in, inputs,
   assert status == 400
 
 
+def test_sorted_by_look(client, logged_in, inputs, service):
+  index()
+  alice = logged_in('alice')
+  status, found = search(alice, sort='look', facets=0)
+  assert status == 200, found
+  # the input without an image is last
+  paths = [i['path'] for i in found['inputs']]
+  assert sorted(paths[:3]) == ['blue.png', 'green.png', 'red.png'] and paths[3] == 'in-repo.png'
+  assert found['look'] == {"status": "ready", "model": "toy/colors", "placed": 3, "matches": 4} and found['total'] is None
+  # the filters leave inputs out, the others stay in the same order
+  status, fewer = search(alice, sort='look', q='re')
+  kept = [path for path in paths if 're' in path]
+  assert [i['path'] for i in fewer['inputs']] == kept and fewer['total'] == len(kept)
+  # pages and ids follow it
+  status, page = search(alice, sort='look', offset=1, limit=2)
+  assert [i['path'] for i in page['inputs']] == paths[1:3]
+  status, ids = search(alice, sort='look', fields='id')
+  assert ids['ids'] == [i['id'] for i in found['inputs']] and ids['total'] == 4 and not ids['too_many']
+  # the counts don't wait for the order
+  status, counts = search(alice, sort='look', facets='folders')
+  assert counts['total'] == 4 and 'look' not in counts
+
+
+def test_sorted_by_look_without_smart_search(client, logged_in, inputs, monkeypatch):
+  monkeypatch.delenv('QABOARD_EMBEDDINGS_URL')
+  alice = logged_in('alice')
+  status, found = search(alice, sort='look')
+  # the latest used first, and the answer says why
+  assert status == 200 and len(found['inputs']) == 4 and found['look'] == {"status": "off"}
+  status, latest = search(alice, sort='last_run')
+  assert [i['id'] for i in found['inputs']] == [i['id'] for i in latest['inputs']]
+
+
 def test_an_input_another_project_sees_can_t_be_asked_for(client, logged_in, inputs):
   from backend import db_session
   from sqlalchemy import text

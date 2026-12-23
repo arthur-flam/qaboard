@@ -20,6 +20,7 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 | Night scenes, high ISO, one sensor | **Metadata**, sent by runs or when you [add inputs](#add-inputs) |
 | What an image shows, e.g. *a pedestrian at night* | [Smart search](#smart-search), if your server has it |
 | The inputs used the most, or the most recently | **Sort** |
+| What the dataset has a lot of, or everything like one scene | **Sort → By look**: see [smart search](#by-look) |
 
 In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Filters on several keys keep the inputs that match them
 all. When each input has its own value, like a capture id, search it. The page's link keeps your filters: copy it to share what you see.
@@ -76,6 +77,13 @@ use the box above the folders.
 - **It knows scenes, objects, weather and light** better than image quality (*slight noise*) or counts (*three cars*). Describe
   the scene, then narrow with folders and metadata.
 - **New inputs are indexed within minutes.** Those the server has no image of are never ranked.
+
+#### Sort by look {/* #by-look */}
+**Sort → By look** puts similar images next to each other. The thumbnails on the right show what the whole list goes through: a
+scene that takes several is common in your dataset. Click one to go there.
+
+To save everything like a scene, click its first image, **Shift**+click its last, then **Save as collection**. Filters keep the
+order: tick *night* in the metadata to see which kinds of night scenes you have. Inputs not indexed yet are at the end.
 
 ### Inputs in your repository {/* #inputs-in-the-repository */}
 When *qaboard.yaml* gives a relative `database` (e.g. `tests/data`), inputs show **in the repository** under their name. The server

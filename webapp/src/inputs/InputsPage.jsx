@@ -793,16 +793,16 @@ const InputsPage = () => {
                 <AnchorButton variant="minimal" size="small" text={`Select all ${count.toLocaleString('en')} matching`} disabled/>
               </Tooltip>
             : <Button variant="minimal" size="small" text={`Select all ${count.toLocaleString('en')} matching`} loading={selecting_all} disabled={all_matching_selected} onClick={selectAllMatching} title="Selects every input these filters match, also those not loaded yet"/>)}
-          {smart ? <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>The most similar first</span> : <>
-          <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>Sort</span>
-          <HTMLSelect aria-label="Sort by" minimal value={filters.sort} onChange={e => setFilters({ sort: e.target.value })} title={inputs_sorts.find(s => s.value === filters.sort)?.title}>
-            {inputs_sorts.filter(({ value }) => value !== by_look || smart_search || sorted_by_look).map(({ value, label, title }) => <option key={value} value={value} title={title}>{label}</option>)}
-            {/* by a key of the metadata: the keys of the inputs shown, and the one of the link */}
-            {sort_keys.length > 0 && <optgroup label="Metadata">
-              {sort_keys.flatMap(key => [false, true].map(descending => <option key={meta_sort(key, descending)} value={meta_sort(key, descending)}>{sort_label(meta_sort(key, descending))}</option>))}
-            </optgroup>}
-          </HTMLSelect>
-          </>}
+          {smart ? <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>The most similar first</span> : <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <span className={Classes.TEXT_MUTED}>Sort</span>
+            <HTMLSelect aria-label="Sort by" minimal value={filters.sort} onChange={e => setFilters({ sort: e.target.value })} title={inputs_sorts.find(s => s.value === filters.sort)?.title}>
+              {inputs_sorts.filter(({ value }) => value !== by_look || smart_search || sorted_by_look).map(({ value, label, title }) => <option key={value} value={value} title={title}>{label}</option>)}
+              {/* by a key of the metadata: the keys of the inputs shown, and the one of the link */}
+              {sort_keys.length > 0 && <optgroup label="Metadata">
+                {sort_keys.flatMap(key => [false, true].map(descending => <option key={meta_sort(key, descending)} value={meta_sort(key, descending)}>{sort_label(meta_sort(key, descending))}</option>))}
+              </optgroup>}
+            </HTMLSelect>
+          </span>}
         </div>
 
         {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false || hidden_count > 0

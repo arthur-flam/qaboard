@@ -1,7 +1,7 @@
 # Smart search of inputs, and what comes after it
 
 Status: release 1 built (December 2026): text and "find similar" search on the Inputs page, with a CLIP-like model
-in a service of its own. The rest of this page is directions, not decisions.
+in a service of its own, then the grid sorted by look ([By look](#by-look)). "Directions" are not decisions.
 
 ## What's built
 - **A model service** (`services/embeddings/`, compose profile `embeddings`): OpenCLIP, any model by name
@@ -81,6 +81,85 @@ data: what people type is kept. Photos of real inputs would tell more: CIFAR's i
 - Thumbnails of raw data are tone-mapped by site decoders: the model sees what they make, which may be far from the
   photos it was trained on. Worth checking per site before announcing the feature.
 
+## By look
+**Sort → By look** on the Inputs page (`GET /inputs?sort=look`) lists the inputs so that neighbours look alike: all the
+skiers, then the snowboarders, then the surfers. It answers "what does this dataset have a lot of?", and makes "everything
+like this" a click and a Shift+click, then **Save as collection**. A rail of thumbnails next to the grid shows what the
+list goes through, evenly spaced: a kind of scene that takes three of them is a common one.
+
+It was asked for as a map (UMAP, then a grid). An order of the existing grid does more for less: thumbnails big enough to
+judge, and the selection, filters, viewer and links that people know.
+
+### How it works
+- `backend/look_order.py`: t-SNE in **one** dimension (each input attracted by its 15 nearest, all repelling each
+  other, by FFT). Numpy and scipy, deterministic. It only knows vectors: they could be of outputs.
+- `backend/by_look.py`: one order per project and model, kept in Redis for 30 days. Up to 5,000 inputs the first request
+  computes it; above, a background thread does, and the page shows the latest used first until then. New inputs
+  go next to the one they look the most like, so nothing else moves, until 20% were added.
+- Filters leave inputs out of the order, and never change it. Inputs without an embedding are last.
+- No new table, job, dependency, or call to the embeddings service.
+- `webapp/src/inputs/LookRail.jsx`: the rail. Hidden under three screens of inputs, and on phones.
+
+### Compared with a map
+5,000 photos (COCO val2017), OpenCLIP ViT-B-32, from the grid's thumbnails. The share of each photo's 15 nearest
+neighbours, by embedding, that are on the screen around it (~50 images):
+
+| | 1,000 | 5,000 |
+|---|---|---|
+| UMAP, a scatter plot: the nearest 56 points | 0.76 | 0.68 |
+| UMAP, then a square grid (ShuffleSnap), 7×7 | 0.61 | 0.51 |
+| UMAP, then a square grid (exact assignment, scipy), 7×7 | 0.61 | 0.52 |
+| Scrolling grid, 8 columns × 7 rows: any order | 0.05 | 0.01 |
+| ... UMAP's points along a Hilbert curve | 0.63 | 0.53 |
+| ... UMAP in one dimension | 0.71 | 0.54 |
+| ... images laid out in 2D for 8 columns (linear assignment sorting) | 0.52 | 0.42 |
+| ... the same, wrapped in 4 columns | 0.29 | 0.23 |
+| ... **t-SNE in one dimension** | **0.71** | **0.64** |
+
+With 4, 6, 8 and 12 columns, ours keeps 0.45, 0.57, 0.64 and 0.72 of them at 5,000 (more columns: more on screen).
+
+- **The scatter plot** keeps about as many, but as dots: thumbnails on it overlap, and it needs its own zoom, lasso and
+  labels before it leads anywhere.
+- **The square grid** loses neighbours to fill the square, must be panned and zoomed (5,000 images are 16 px each on a
+  screen), and is laid out again for each filter or width. A list wraps in any number of columns.
+- **[ShuffleSnap](https://github.com/kylemcdonald/shufflesnap)** does its job: MIT, 740 KB, only needs numpy, as good as
+  the exact assignment in 0.1-0.4 s, where scipy's `linear_sum_assignment` takes 0.4 s for 1,000 points and 57 s for
+  5,000 (impractical past ~2,000). It's young (0.7, alpha), and needs points in 2D first: UMAP brings numba and LLVM
+  (~190 MB). Take it if a view needs a fixed square, not for a page that scrolls.
+- **Dimming what the filters leave out**, instead of hiding it, suits a map on one screen: here the matches would be
+  spread over hundreds of rows.
+
+Time to order (a busy 4-core machine; from 10,000, the photos' vectors repeated with noise): 1,000 in 0.5 s, 5,000 in
+2.4 s (280 MB at the peak), 10,000 in 5 s, 30,000 in 37 s (900 MB). Then a page takes 50-150 ms, against 30 ms for the
+other sorts.
+
+### Outputs by look: an experiment, nothing built
+Would a batch's tiles, arranged by look with the metric's change on their edge, show that regressions cluster? 600
+photos with noise, a reference denoiser and two changed ones, PSNR against the reference:
+
+| Neighbours by look of... | the input | the output | what changed (output - reference) |
+|---|---|---|---|
+| A stronger denoiser: variance of the change explained by the 10 nearest | 0.18 | 0.27 | 0.35 |
+| A tone change: the same | 0.17 | 0.22 | 0.18 |
+
+**Real but weak**: far from chance, and on the picture dark interiors are mostly better, animals on grass and surf mostly
+worse, with exceptions everywhere. For these two changes the photo's mean **brightness** alone explains more (0.55 and
+0.42): a chart of the metric against metadata says why, where the arrangement only hints. One synthetic experiment, on
+simple changes: a regression on one kind of object could cluster better. If it's tried again, as an order inside
+the Tiles layout, by the look of the **inputs**, whose embeddings exist. It needs the inputs' ids on the commit page's runs,
+and their order (`sort=look` for a list of ids). Embedding outputs or differences means storage, and one image to embed
+per run of each batch.
+
+### Known limits
+- The order is computed in the web server's processes: two may compute the same one at once, and a big project takes
+  one of their cores for a minute. The indexing job could do it after it adds inputs.
+- Without Redis, each process computes and keeps its own. Orders are the same for the same inputs, but not once inputs
+  were added.
+- The rail needs every match's id: none past 50,000 matches. No order past 60,000 inputs in a project.
+- What's alike is the model's opinion: scenes and objects, more than noise, blur or exposure.
+- A line has no second dimension: a group can be split in two places. Nothing names the groups.
+- Only tried on photos of everyday scenes. On a dataset of one kind of scene, or on raw data, look at it first.
+
 ## Is it generic enough?
 Yes for the mechanism, not for the model. The model is a choice per site (or per project, later): CLIP-like models
 work on scenes; medical, industrial, depth or thermal data need a domain model, and some teams will want a
@@ -103,9 +182,8 @@ like this failure". The ordering below is by how much it helps that, and how muc
    indoor`), the job writes the best ones into the inputs' metadata, and the existing metadata facets, collections'
    `only:` rules and `qaboard.inputs.find()` filter on them with no new UI. CLIP's zero-shot labels are noisy: write
    them under a prefix (`auto.scene`) with their score, never over metadata people sent.
-4. **An embedding map**: a 2D projection (UMAP) of a project's inputs, colored by a metadata key or by a metric of a
-   batch, to select regions with a lasso. Impressive and occasionally decisive (a whole cluster that regressed), but
-   the most UI work; after 1-3.
+4. **An embedding map**: built as a sort of the grid instead, see [By look](#by-look). Left: color or group it by a
+   metric of a batch, to see a kind of scene that regressed (weak in our experiment with outputs).
 5. **Detection / segmentation as metadata**: running a detector (YOLO-class, or open-vocabulary like Grounding DINO /
    OWL-ViT) to store objects per input (`person: 3, car: 1`, boxes as annotations). Useful ("at least 2 pedestrians,
    at night"), but it's a different kind of work: heavier models, per-domain choices, versioned outputs that people
@@ -116,7 +194,7 @@ like this failure". The ordering below is by how much it helps that, and how muc
    scores) is probably more useful to image-quality teams than semantics: "the blurriest inputs", "underexposed".
    Same delivery as 5: a job or a batch that writes metadata.
 7. **Outputs, not only inputs**: embeddings of runs' output images find "outputs that look different from the
-   reference's" across a batch, a semantic diff. Later, once inputs prove the value.
+   reference's" across a batch, a semantic diff. Later: see the experiment in [By look](#by-look).
 
 What QA-Board should not try to become: a labeling tool or a dataset version manager. FiftyOne, CVAT and Label Studio
 do that; QA-Board's edge is that every input is tied to the runs, metrics and commits that used it.
