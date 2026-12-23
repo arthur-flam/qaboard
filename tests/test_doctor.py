@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 from contextlib import nullcontext
+from importlib import import_module
 from urllib.parse import urlsplit
 
 import yaml
@@ -976,10 +977,14 @@ class TestCli(TempDirTestCase):
       for name in [k for k, v in environ.items() if not v]:
         del os.environ[name]
       import qaboard
+      # read when they were first imported, maybe in a CI (tests/environment.py on_a_laptop)
+      config, qa = import_module('qaboard.config'), import_module('qaboard.qa')
+      is_ci = any(name in os.environ for name in config.ci_env_variables)
       # nothing listens on port 1
       unreachable = Server('http://127.0.0.1:1', 'http://127.0.0.1:1/api/v1', '$QABOARD_URL')
       answers = mock.patch('qaboard.doctor.check_server', return_value=(Check("QA-Board server", OK, unreachable.url), site)) if site is not None else nullcontext()
-      with mock.patch('qaboard.auth.server_api', return_value=unreachable), mock.patch('qaboard.doctor.latest_version', return_value=None), answers:
+      with mock.patch('qaboard.auth.server_api', return_value=unreachable), mock.patch('qaboard.doctor.latest_version', return_value=None), answers, \
+           mock.patch.object(config, 'is_ci', is_ci), mock.patch.object(qa, 'is_ci', is_ci):
         result = CliRunner().invoke(qaboard.qa, list(args), obj={}, color=False)
     if result.exception and not isinstance(result.exception, SystemExit):
       raise result.exception
