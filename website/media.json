@@ -2083,7 +2083,7 @@
       "width": 1088
     },
     "commit/html-report": {
-      "alt": "The int8 run's HTML report on small-objects: mAP 0.338, AP50 0.507, AP small 0.341, latency and model size; AP per class for person and car, AP and recall by object size, latency, then the images with the most missed objects, boxes drawn.",
+      "alt": "The int8 run's HTML report on small-objects: mAP 0.347, AP50 0.502, AP small 0.350, latency and model size; AP per class for person and car, AP and recall by object size, latency, then the images with the most missed objects, boxes drawn.",
       "app_version": "2.0.0+c5c7897",
       "caption": "Your code can write an HTML report: it shows in the run's card, here with the images where the model missed the most objects.",
       "captured": "2026-12-23",
@@ -2643,9 +2643,9 @@
       "width": 845
     },
     "commit/latency-cdf": {
-      "alt": "The steady-high run of the shared cache against its parent: p50 and p99 a hundred times the reference's or more. On log axes, the new line sits near a second from the median on, the reference's stays under the 12 ms SLO line until the far tail.",
+      "alt": "The steady-high run of the shared cache against its parent: p50 and p99 dozens of times the reference's or more. On log axes, the new line sits in the hundreds of milliseconds from the median on, the reference's crosses the 12 ms SLO line only in the tail.",
       "app_version": "2.0.0+c5c7897",
-      "caption": "Latency percentiles on a log tail: at 6,000 requests/s, with the shared cache every percentile is a hundred times slower or more. Requests queue for its lock.",
+      "caption": "Latency percentiles on a log tail: at 6,000 requests/s, with the shared cache p50 and p99 are dozens of times slower or more. Requests queue for its lock.",
       "captured": "2026-12-23",
       "dark": {
         "files": {
@@ -2686,7 +2686,7 @@
       "width": 857
     },
     "commit/metrics-diff": {
-      "alt": "The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in red, AP small -5% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on every slice.",
+      "alt": "The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -41% and AP small -56% in red, AP small -5% on small-objects and -9% outdoor, warehouse better, and the model size -72% in green on every slice.",
       "app_version": "2.0.0+c5c7897",
       "caption": "The Metrics diff shows each test's change: the int8 model is smaller everywhere, and much worse indoors.",
       "captured": "2026-12-23",
@@ -3597,7 +3597,7 @@
       "width": 1440
     },
     "commit/summary": {
-      "alt": "The Summary of the int8 runs against the fp32 release, a row per metric: median mAP -5%, AP small -21% and recall of small objects -4% in red, model size 3.86 MB against 13.8 MB (-72%) in green; how many runs miss each target, box plots of the runs on the right.",
+      "alt": "The Summary of the int8 runs against the fp32 release, a row per metric: median mAP +4%, AP small -6% and recall of small objects -8% in red, model size 3.86 MB against 13.8 MB (-72%) in green; how many runs miss each target, box plots of the runs on the right.",
       "app_version": "2.0.0+c5c7897",
       "caption": "The Summary compares the medians over the runs: the int8 model is much smaller, and finds fewer small objects.",
       "captured": "2026-12-23",
@@ -4131,7 +4131,7 @@
       "width": 1440
     },
     "commits/branch-evolution": {
-      "alt": "The Trends card above main's commits, open: a chart of the median p99 of each commit's CI batch over six weeks, falling from over 10 ms to a few. The point of the int8 commit is hovered: below the chart, its commit, compared with the one before it.",
+      "alt": "The Trends card above main's commits, open: a chart of the median p99 of each commit's CI batch over six weeks, falling steeply, then flat at a few milliseconds. The point of the int8 commit is hovered: below the chart, its commit, compared with the one before it.",
       "app_version": "2.0.0+c5c7897",
       "caption": "Open the Trends card of a branch to chart a metric over its commits. Hover a point: its commit and the one before show below the chart; click one to keep it as the reference while you hover others.",
       "captured": "2026-12-23",
@@ -4224,19 +4224,19 @@
       "dark": {
         "files": {
           "avif": {
-            "bytes": 56716,
-            "key": "shots/commits/feed/c973df6bc0ac4eca.avif"
+            "bytes": 67172,
+            "key": "shots/commits/feed/cacb91745f5801e1.avif"
           },
           "png": {
-            "bytes": 262384,
-            "key": "shots/commits/feed/54b13c9078e864fa.png"
+            "bytes": 320323,
+            "key": "shots/commits/feed/a0a33ac5d7cfe120.png"
           },
           "webp": {
-            "bytes": 129540,
-            "key": "shots/commits/feed/e38d1bef5eb4a8c7.webp"
+            "bytes": 159738,
+            "key": "shots/commits/feed/068affbd834c7ece.webp"
           }
         },
-        "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAABQAQCdASoQAAoAA4BaJZwABdUAAP7xWZqunYuuMlWfcKwAAAA="
+        "lqip": "data:image/webp;base64,UklGRjoAAABXRUJQVlA4IC4AAABwAQCdASoQAAoAA4BaJZ1efAHJgAD+8LUMrWLJbv2aSfukWqjyOkV64m2oQAAA"
       },
       "files": {
         "avif": {
@@ -4261,26 +4261,43 @@
     },
     "commits/filter": {
       "alt": "The filter box of the commits page with \"cache\" typed in: it suggests the agent/result-cache and perf/sharded-cache branches, and \"Go to commit: cache\"; below, only the commits that mention the cache.",
-      "app_version": "2.0.0+c5c7897",
+      "app_version": "2.0.0+645660f",
       "caption": "The filter box narrows down the commits, suggests branches, and goes straight to a commit from its hash.",
       "captured": "2026-12-23",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 47664,
+            "key": "shots/commits/filter/1a3000dd56e8237a.avif"
+          },
+          "png": {
+            "bytes": 192508,
+            "key": "shots/commits/filter/1f7c50784e7f7d16.png"
+          },
+          "webp": {
+            "bytes": 91138,
+            "key": "shots/commits/filter/dd40371fe5679cf3.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoQAAYAA4BaJZ0wAU0AiwAA/vCzWPF+3kujSa3tD24YL7bV9qgAAA=="
+      },
       "files": {
         "avif": {
-          "bytes": 50890,
-          "key": "shots/commits/filter/aa785ab024bbc7c9.avif"
+          "bytes": 48397,
+          "key": "shots/commits/filter/774427a6dcb7abf5.avif"
         },
         "png": {
-          "bytes": 198443,
-          "key": "shots/commits/filter/c7053855f17ac9f1.png"
+          "bytes": 192032,
+          "key": "shots/commits/filter/7fb4e9ece9751535.png"
         },
         "webp": {
-          "bytes": 99738,
-          "key": "shots/commits/filter/d5913082944ee7dd.webp"
+          "bytes": 92946,
+          "key": "shots/commits/filter/45ede32413f03ad4.webp"
         }
       },
-      "height": 576,
+      "height": 508,
       "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjAAAABXRUJQVlA4ICQAAACwAQCdASoQAAcAA4BaJaQAAudiRnMQAPw/hu36CwYzfczYAAA=",
+      "lqip": "data:image/webp;base64,UklGRjIAAABXRUJQVlA4ICYAAACwAQCdASoQAAYAA4BaJaQAAujcCggAAPw/hu36Cwm3N0O/0YAAAA==",
       "project": "serving-latency",
       "source_spec": "docs-media/shots/commits.spec.ts",
       "width": 1440
@@ -5713,6 +5730,23 @@
       "app_version": "2.0.0+c5c7897",
       "caption": "Press Ctrl K anywhere and type a few letters: projects, branches, your batches, pages and actions. Enter opens the result.",
       "captured": "2026-12-23",
+      "dark": {
+        "files": {
+          "avif": {
+            "bytes": 19395,
+            "key": "shots/projects/command-palette/54b1ff6900b145e4.avif"
+          },
+          "png": {
+            "bytes": 83184,
+            "key": "shots/projects/command-palette/a89a0706b1dd87d4.png"
+          },
+          "webp": {
+            "bytes": 32126,
+            "key": "shots/projects/command-palette/46b88d4b7383446c.webp"
+          }
+        },
+        "lqip": "data:image/webp;base64,UklGRjQAAABXRUJQVlA4ICgAAADwAQCdASoQAAwAA4BaJZwC7AEO+De0uQAA/vLetBJBmSPKiw6ApYgA"
+      },
       "files": {
         "avif": {
           "bytes": 22172,
