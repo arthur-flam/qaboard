@@ -207,7 +207,7 @@ ones are the quantized model's reference arithmetic (below). Latency isn't.
 - **The regression, as measured**: the first int8 model (minmax, one scale per tensor, everything quantized) loses 41%
   of the indoor slice's mAP (0.109 to 0.065: people indoors almost disappear), here and on GitHub's runners, where the
   demo data comes from, and 5% of AP small on `small-objects`
-  (0.368 to 0.346). Per-channel weights bring indoor back to 0.089 (+37%), percentile calibration to 0.111, fp32's
+  (0.367 to 0.350). Per-channel weights bring indoor back to 0.089 (+37%), percentile calibration to 0.111, fp32's
   level. Small objects stay 7% below fp32 at the same commit. `tune-int8` (`qa optimize`, 20 evaluations, the
   objective also penalizes model size) found percentile 99.999, the first convolution in fp32 (it costs nothing),
   score 0.2, NMS 0.7, before `qa optimize` moved to Optuna: re-check what it finds now on the next seed. The
