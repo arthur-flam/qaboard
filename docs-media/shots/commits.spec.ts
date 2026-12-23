@@ -290,7 +290,7 @@ shot('commits/yours', {
   },
   // from the Yours / Everyone switches to the batches' card
   target: page => [
-    page.getByText(/in these dates/).first(),
+    page.getByText('Everyone', { exact: true }).first(),
     page.locator('.bp6-card', { hasText: 'Latest on main' }).first(),
     page.locator('.bp6-card', { has: page.getByRole('list', { name: 'Batches' }) }).first(),
   ],
