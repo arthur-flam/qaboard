@@ -22,15 +22,16 @@ Arjun quantized the detector to int8, so that it fits the K3 robot's accelerator
 `kd-1.2`, and types `int8` in the new bar's filter box to keep only the int8 runs.
 
 1. **Summary**: the medians over the int8 runs, against the release's. The model is 3.86 MB instead of 13.8 MB, 72%
-   smaller, in green. The median mAP only drops 5%, but AP on small objects drops 21%, in red.
+   smaller, in green. The median mAP even gains 4%, but small objects lose 6% of their AP and 8% of
+   their recall, in red.
 
    <Shot
      id="commit/summary"
-     caption="The int8 model is 72% smaller and its median mAP barely moves; AP on small objects, in red, is what it costs."
+     caption="The int8 model is 72% smaller and its median mAP barely moves; it finds fewer small objects, in red."
    />
 
 2. **Metrics diff**: one row per slice, with its change. The model is smaller everywhere and the warehouse slice even
-   improves, but the indoor slice loses 35% of its mAP and 34% of its AP on small objects. The median hid it.
+   improves, but the indoor slice loses 41% of its mAP and 56% of its AP on small objects. The median hid it.
 
    <Shot
      id="commit/metrics-diff"
@@ -42,7 +43,7 @@ Arjun quantized the detector to int8, so that it fits the K3 robot's accelerator
 
    <Clip
      id="commit/compare-tour"
-     caption="From the Summary to each slice's change: the indoor slice, -35%, comes first. A click opens its detections next to the table."
+     caption="From the Summary to each slice's change: the indoor slice, -41%, comes first. A click opens its detections next to the table."
    />
 
 4. **Metrics table** (here with the filter cleared, fp32 runs included): the values themselves, colored by how far they
