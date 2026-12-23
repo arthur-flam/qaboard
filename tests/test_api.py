@@ -58,7 +58,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
     self.assertEqual(post.call_count, 1)
 
   def test_the_end_of_a_run_when_nothing_answers(self):
-    """How long a run's end is tried when we can't connect: seconds if the server never answered this process, minutes in CI or if it did"""
+    """How long a run's end is tried when we can't connect: seconds if the server never answered this process, minutes if it did, or in CI when the run's files are only here"""
     import io
     import requests
     from contextlib import redirect_stderr
@@ -69,7 +69,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
     ok = mock.Mock(status_code=200)
     ok.json.return_value = {'id': 1}
 
-    def end_of_a_run(ci=False, answers=(), then_up_after=None):
+    def end_of_a_run(ci=False, uploads_files=True, answers=(), then_up_after=None):
       """What it returned, and for how long it tried. `then_up_after`: when the server is back, in seconds"""
       reset_process_state()
       now, answers = [0.0], list(answers)
@@ -81,7 +81,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
         if then_up_after is not None and now[0] >= then_up_after:
           return ok
         raise refused
-      with mock.patch("requests.Session.post", side_effect=post), mock.patch("qaboard.config.is_ci", ci), \
+      with mock.patch("requests.Session.post", side_effect=post), mock.patch("qaboard.config.is_ci", ci), mock.patch("qaboard.config.uploads_files", uploads_files), \
            mock.patch("time.sleep", side_effect=sleep), mock.patch("time.monotonic", side_effect=lambda: now[0]), redirect_stderr(io.StringIO()) as stderr:
         for _ in range(1 + len(answers)):
           answer = notify_qa_database(share=True, batch_label="default", is_pending=False, is_running=False)
@@ -94,6 +94,8 @@ class TestNotifyQaDatabase(unittest.TestCase):
     answer, seconds, _ = end_of_a_run(ci=True)
     self.assertEqual((answer, seconds), (None, 110))
     self.assertEqual(end_of_a_run(ci=True, then_up_after=60)[0], {'id': 1})
+    # in a shared storage, they are kept: each run of a batch would wait for nothing
+    self.assertEqual(end_of_a_run(ci=True, uploads_files=False)[:2], (None, 5))
     # it answered before: it restarts, and we wait like for a 502 that says so
     answer, seconds, stderr = end_of_a_run(answers=[ok], then_up_after=300)
     self.assertEqual(answer, {'id': 1})

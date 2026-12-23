@@ -269,6 +269,7 @@ def _post_results(url: str, payload: str, ends: bool):
   import requests
   from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES, MAX_RETRY_AFTER, ResultsError, _retry_after, error_for, is_maintenance, \
     _wait_for_maintenance, _maintenance_over, _session, answered, answered_before, could_not_connect, worth_trying_to_connect
+  from .config import uploads_files
   delays = [*(FINAL_RETRY_DELAYS if ends else ()), None]
   tried = 0
   while True:
@@ -292,7 +293,7 @@ def _post_results(url: str, payload: str, ends: bool):
           raise
         tried -= 1
         continue
-      if delay is None or (unreachable and not worth_trying_to_connect(tried - 1)):
+      if delay is None or (unreachable and not worth_trying_to_connect(tried - 1, kept=not uploads_files)):
         raise
       if unreachable and tried <= len(RETRY_DELAYS):
         # a few seconds at most: said once, if it gives up (notify_qa_database)

@@ -94,6 +94,11 @@ class TestRetries(RequestTestCase):
     with mock.patch('qaboard.config.is_ci', True):
       request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS)
     self.assertEqual(sent.call_count, 6)
+    # unless the results are in a shared storage
+    sent = self.requests(*[requests.ConnectionError('refused')] * 6)
+    with mock.patch('qaboard.config.is_ci', True), self.assertRaises(ResultsError):
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS, kept=True)
+    self.assertEqual(sent.call_count, len(http_client.RETRY_DELAYS) + 1)
     sent = self.requests(*[answer(503, text='busy')] * 5, answer(200, {}))
     request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS)
     self.assertEqual(sent.call_count, 6)

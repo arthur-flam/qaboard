@@ -20,7 +20,8 @@ How qa talks to the QA-Board server: one request, tried again when it may work l
   at most MAX_RETRY_AFTER, they keep trying for up to $QA_MAINTENANCE_WAIT minutes (10 by default, MAINTENANCE_WAIT),
   together: the time is the process's, from the first such answer to the next request that works. One line says it.
   The same when they can't connect to a server that answered this process before: it restarts, or the network is cut.
-  One that never answered is tried for a few seconds, or in CI for all the `retries` (worth_trying_to_connect).
+  One that never answered is tried for a few seconds, or for all the `retries` in CI, unless the results are kept in a
+  shared storage (worth_trying_to_connect).
 - Errors are `ResultsError`: `status` (None when the server didn't answer), `reason` (the server's reason code, for
   programs: qaboard/conventions.py `Reason`), `body` (its JSON answer), and a message for people.
 """
@@ -197,13 +198,14 @@ def could_not_connect(e: Exception) -> bool:
           and not (e.args and isinstance(e.args[0], ProtocolError)))
 
 
-def worth_trying_to_connect(tried: int) -> bool:
+def worth_trying_to_connect(tried: int, kept: bool = False) -> bool:
   """
   After `tried` tries to connect to a server that never answered this process: a few seconds, so that a local run
-  doesn't hang when the server is down. In CI, all the request's tries: what isn't sent is lost.
+  doesn't hang when the server is down. In CI, all the request's tries: what isn't sent is lost. Unless it's `kept` in a
+  shared storage: a batch's runs would each wait for nothing.
   """
   from .auth import is_ci
-  return tried < len(RETRY_DELAYS) or is_ci()
+  return tried < len(RETRY_DELAYS) or (is_ci() and not kept)
 
 
 _sessions = threading.local()
@@ -388,10 +390,11 @@ def _gave_up(error: ResultsError) -> ResultsError:
 
 
 def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None,
-            outlast_maintenance: bool = False) -> Any:
+            outlast_maintenance: bool = False, kept: bool = False) -> Any:
   """
   `attempt()`, tried again after each delay of `retries` when it raised a transient ResultsError (unless `give_up()`).
   `outlast_maintenance`: also while the server is in maintenance, for up to maintenance_wait() (see the module's doc).
+  `kept`: what we send is also in a shared storage (worth_trying_to_connect).
   """
   delays = (*retries, None)
   tried = 0
@@ -409,7 +412,7 @@ def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: 
         raise _gave_up(e) from e
       if delay is None or not e.is_transient or (give_up is not None and give_up()):
         raise
-      if e.unreachable and not worth_trying_to_connect(tried):
+      if e.unreachable and not worth_trying_to_connect(tried, kept):
         raise
       if e.retry_after is not None and e.retry_after > MAX_RETRY_AFTER:
         raise
@@ -422,20 +425,20 @@ def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: 
 def request(server: str, path: str, *, method: str = 'GET', params: dict[str, Any] | None = None, json: Any = None,
             data: Body = None, headers: dict[str, str] | None = None, token: str | None = None,
             timeout: Timeout | None = None, retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None,
-            stream: bool = False, keep_cookies: bool = True, outlast_maintenance: bool = False):
+            stream: bool = False, keep_cookies: bool = True, outlast_maintenance: bool = False, kept: bool = False):
   """
   The server's answer (a `requests.Response`, status < 400), else raises ResultsError.
   `data`: a body that isn't JSON, e.g. a file's content. With `retries`, give a callable that gives it for each try.
   `give_up()`: checked before trying again, e.g. another thread learned the server refuses everything.
   `stream`: the caller reads the answer as it comes, and closes it.
   `keep_cookies=False`: the cookies the server sets aren't sent with later requests (see _session).
-  `outlast_maintenance`: keeps trying while the server is in maintenance, see the module's doc.
+  `outlast_maintenance`: keeps trying while the server is in maintenance, see the module's doc. `kept`: see retried.
   """
   if retries and data is not None and not callable(data) and not isinstance(data, (bytes, bytearray, str)):
     raise ValueError("A file sent with retries must be given as a callable that opens it: each try reads it again")
   return retried(lambda: _once(server, path, method=method, params=params, json=json, data=data, headers=headers, token=token,
                                timeout=timeout or REQUEST_TIMEOUT, stream=stream, keep_cookies=keep_cookies), retries, give_up,
-                 outlast_maintenance=outlast_maintenance)
+                 outlast_maintenance=outlast_maintenance, kept=kept)
 
 
 def request_json(server: str, path: str, **kwargs) -> dict[str, Any]:
