@@ -1098,8 +1098,8 @@ for (const [id, commit, alt, caption] of [
       await mouseAway(ui);
     },
     target: page => newImage(viewer(page)),
-    // the image only: no "new" label over it
-    mask: page => [viewer(page).locator('.qiv-label')],
+    // the image only: no "new" label over it, nor the saved region's outline
+    mask: page => [viewer(page).locator('.qiv-label'), viewer(page).locator('.qiv-outlines')],
     padding: 0,
   });
 
