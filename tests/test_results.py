@@ -251,7 +251,7 @@ class TestRunContract(unittest.TestCase):
   `to_dict()` is the JSON of `qa runs --json`: its keys are a contract with scripts, pin them.
   """
   JSON_KEYS = {'project', 'commit', 'batch', 'input', 'database', 'platform', 'configs', 'extra_parameters', 'params',
-               'metrics', 'type', 'id', 'public_id', 'output_dir', 'is_pending', 'is_running', 'is_failed', 'deleted', 'input_metadata', 'data',
+               'metrics', 'type', 'id', 'public_id', 'output_dir', 'is_pending', 'is_running', 'is_failed', 'missed', 'deleted', 'input_metadata', 'data',
                'created_at', 'finished_at', 'server', 'state', 'url'}
 
   def test_same_object_from_the_server_and_from_code(self):
@@ -665,6 +665,11 @@ class TestRunsAcrossCommits(unittest.TestCase):
     run = found[0]
     self.assertEqual((run.commit, run.batch, run.experiment), (f'{11:040d}', '@alice| backbone/lr-sweep', 'backbone/lr-sweep'))
     self.assertEqual(run.params, {'lr': 0.011})
+
+  def test_runs_that_miss_their_targets(self):
+    with mock_get([]) as get:
+      runs(project='kitefin/detector', status=['failed', 'missed'])
+    self.assertEqual(get.call_args.kwargs['params']['status'], 'failed,missed')
 
   def test_the_ci_is_left_out_unless_asked(self):
     with mock_get([]) as get:

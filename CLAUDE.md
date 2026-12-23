@@ -82,6 +82,8 @@ Pieces in different directories that must agree. The modules' docstrings say wha
 - **What `qa` and the SDK send with results**: built only in `qaboard/payloads.py`. Local changes
   (`qaboard/local_changes.py`): the server drops the fields `backend/backend/local_changes.py` doesn't know;
   `webapp/src/components/LocalChanges/` shows them.
+- **Whether a run misses its targets**: `qaboard/targets.py`, used by `qa` and by `backend/backend/missed.py`, which saves it
+  (`outputs.missed`).
 - **Refusal codes** (`Reason`) and the names agents' exports use (`EXPORT_ROOT_NAME`, `ExportFailure`):
   `qaboard/conventions.py`, imported by the backend.
 - **Exports agents write**: `qaboard/export_agent.py` / `backend/backend/export_agents.py` and `api/export_agents.py`.

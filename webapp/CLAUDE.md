@@ -63,6 +63,13 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Batch names**: `batch_name()` in `utils.js`. The CI's batch is called `default`, its label, never "CI batch".
 - **Who is compared**: which results are shown, which one is the anchor ⚓ and which run of a reference matches come from
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "anchor", never "base".
+- **The current run** (`?run=`) and the runs' order: `src/currentRun.js`. Views say which runs they show (`useShownRuns`) and
+  mark their elements with `data-run`; rows open their run through `OpensRunsContext` (`metricsTable/openRuns.jsx`). The run
+  pane's keys are in `components/runPane/keys.js`, `j` and `k` in `src/attention/runKeys.js` and `viewers/runCards.js`.
+  Design: `docs/design/exploring-runs.md`.
+- **Layouts of the runs** in Visualizations (Cards, Sheet, Tiles, Rows): `src/layouts/layout.js` says which one shows
+  (`?layout=`, else the preference `runsLayout`) and where each makes sense; images ask `useContactSheet()`. Tiles and rows
+  render by the thousand: no component that measures itself, like Blueprint's `Tag` or `Text`.
 - **Server paths** (copy a folder's path, its Windows path): only through `useSharedPaths()` (`hooks.js`) and
   `components/logs/DirectoryActions.jsx`. Where people don't open the server's folders, offer links.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.

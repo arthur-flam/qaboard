@@ -235,6 +235,7 @@ class Run:
   is_pending: bool = True
   is_running: bool = False
   is_failed: bool = False
+  missed: list[dict[str, Any]] = field(default_factory=list)  # the targets it misses: {metric, value, target...}, or {reason}
   deleted: bool = False                        # its files were deleted
   input_metadata: Mapping[str, Any] = field(default_factory=dict)
   data: Mapping[str, Any] = field(default_factory=dict)    # what else the server knows: who ran it, where...
@@ -278,6 +279,7 @@ class Run:
       is_pending=bool(output.get('is_pending')),
       is_running=bool(output.get('is_running')),
       is_failed=bool(output.get('is_failed')),
+      missed=[dict(m) for m in output.get('missed') or [] if isinstance(m, Mapping)],
       deleted=bool(output.get('deleted')),
       input_metadata=dict(output.get('test_input_metadata') or {}),
       data=dict(data),
@@ -576,7 +578,7 @@ def _side_runs(server: str, side: _Side, *, token: str | None, include_deleted: 
 # The Runs page's pages: GET /api/v1/runs answers at most that many runs at a time
 RUNS_PAGE = 500
 SCOPES = ('all', 'mine', 'others')
-STATUSES = ('running', 'pending', 'failed', 'finished')
+STATUSES = ('running', 'pending', 'failed', 'finished', 'missed')
 
 
 def _since_days(since: int | datetime.timedelta | datetime.datetime | datetime.date | None) -> int | None:
@@ -683,7 +685,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
   `status=`, without a commit or a URL. `runs(project='group/repo', experiment='backbone/lr-sweep', since=7)`: the runs
   of that experiment and of those under it, whoever ran them, on any commit, the running first, then the latest.
   `since`: days, a timedelta or a date (default: 30 days). `scope`: "mine", "others" or "all". `status`: "running",
-  "pending", "failed", "finished", or several. `include_ci=True`: the CI's runs too, left out by default like on
+  "pending", "failed", "finished", "missed" (finished, and it misses its targets), or several. `include_ci=True`: the CI's runs too, left out by default like on
   the page. `filter` is the web app's filter: it looks at the 5000 latest runs of the selection, and warns when there were
   more. `limit`: at most this many runs (default: all of them), before runs whose files were deleted are left out.
 

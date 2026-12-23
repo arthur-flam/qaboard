@@ -21,8 +21,8 @@ of your project's reference branch. It's where you answer "what did this commit 
 To review a commit, go from the big picture down to the pixels:
 
 1. **Summary**: did the main metrics get better or worse? See [Reading metrics](/docs/user-guide/metrics).
-2. **Metrics diff**: which runs changed, and by how much?
-3. **Visualizations**: look at those runs' outputs next to the reference's.
+2. **Metrics diff**: which runs changed, and by how much? Click one to [see its outputs](/docs/user-guide/metrics#run-pane) next to the table.
+3. **Visualizations**: look at all the runs' outputs next to the reference's.
 
 For a guided tour on the demo data, follow [Your first review](/docs/user-guide/first-review).
 
@@ -76,12 +76,60 @@ on:
   that off.
 - **Runs have a file per stage or per frame?** Pick the one to show in
   [**Files to show**](/docs/user-guide/other-viewers#pipeline-stages-and-frames).
-- **You have many runs to scan?** Show the images as a [contact sheet](/docs/user-guide/image-viewer#contact-sheet).
-- **You want the worst first?** **Sort runs** by a metric, or by **Change vs reference**: the largest changes come first, better or
-  worse. It applies to the tables, the cards and the logs, not to the Summary.
+- **You have many runs to scan?** Show them as [tiles or rows](#layouts), or their images as a
+  [contact sheet](/docs/user-guide/image-viewer#contact-sheet).
 - **Too many settings on each run?** See [Read configurations](/docs/user-guide/comparing-results#reading-configurations).
 
-**Reset** goes back to the project's defaults, except for the sorting.
+**Reset** goes back to the project's defaults.
+
+## What needs a look first {/* #order */}
+Runs that need a look come first, in sections you can fold:
+
+1. **Failed**, those that also fail in the reference last.
+2. **Miss their targets**: they worked, and the result isn't good enough. Each says why: *PSNR 28.1 dB, target ≥ 30 dB*, or
+   the reason the project gave. Those that already did in the reference come last. The project chooses
+   [what counts](/docs/computing-quantitative-metrics#missed-targets).
+3. **Regressed**: a metric got worse. Runs that now miss a goal the reference met come first, then the largest changes.
+4. **Changed**: a metric changed, and the project doesn't say which way is better.
+5. **Improved**, or fixed: the reference's run failed.
+6. **Without a reference run**, or with no metric in common.
+7. **Small changes** (0.2% or less) and **Same metrics** start folded, with their count. Their files may still differ:
+   each card says whether its images are the same.
+
+Each card says why it's there: *Regressed PSNR -1.8 dB, now misses its target ≥ 30 dB*. The metrics that count are the
+project's [`summary_metrics`](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default), else its main ones.
+
+Next to the view's title:
+- **Sort** by a metric (the worst first, when the project says which way is better), by how much it changed, by name,
+  batch, status... The tables, the cards and the logs keep the same order. Click a column of the tables to sort by it.
+- **Group** the runs by batch, configuration, or a key of the inputs' [metadata](/docs/inputs#input-metadata), like the
+  scene: each section says how many of its runs failed, miss their targets, regressed or improved.
+
+QA-Board remembers the sections you fold, for each project. While a batch runs, the runs stay where they are: click
+**3 new results: reorder** to put those that finished in their place.
+
+### Cards, sheet, tiles or rows {/* #layouts */}
+Above the runs of **Visualizations**, choose how they show:
+
+| Layout | Use it to... |
+|---|---|
+| **Cards** | Judge runs one after the other, with all their viewers |
+| **Sheet** | Compare images down the page: each run's are in one row ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)) |
+| **Tiles** | Find the runs worth a look: a small image each, and what changed. Point at a tile, then at the reference's name on it, to see the reference's image in its place |
+| **Rows** | Go through many runs, or runs without images: a line each, with what changed and the main metrics |
+
+Click a tile or a row to open the run [next to the list](/docs/user-guide/metrics#run-pane), with all its viewers. With the
+keyboard, the arrows go from tile to tile or from row to row, <kbd>Enter</kbd> opens the run and <kbd>Esc</kbd> closes it.
+
+The order, the sections and the filters are the same in all of them. Your browser remembers your choice.
+
+### Go from run to run {/* #next-run */}
+Press <kbd>j</kbd> for the next run and <kbd>k</kbd> for the previous one, or use the arrows in the section's header. They
+start from what's on your screen, skip folded sections, and the header says where you are: *2 of 6*. In the metrics tables, the
+tiles and the rows, they go from one to the next, then through the [runs' outputs](/docs/user-guide/metrics#run-pane) once you opened one.
+
+<kbd>Shift</kbd> + <kbd>j</kbd> and <kbd>k</kbd> go to the next and previous section, <kbd>Enter</kbd> unfolds it. The page's URL has the run
+you're on: copy it to show someone that run.
 
 ## The views {/* #views */}
 The sidebar lists the views. Each one answers a different question:
@@ -110,7 +158,7 @@ A commit page opens on the view most worth looking at: **Visualizations** when t
 <Anchor id="visualizations" />
 
 ## Run cards {/* #run-cards */}
-The **Visualizations** view has one card per run: its main metrics against the reference run's, then its outputs, new next to
+The **Visualizations** view has one card per run, unless you pick [another layout](#layouts): its main metrics against the reference run's, then its outputs, new next to
 reference.
 
 <Shot

@@ -12,8 +12,9 @@ import { side_color } from '../../sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
 import { CardWidthButton } from '../../components/CardWidthButton';
-import { ImageLayoutSwitch } from '../../components/ImageLayoutSwitch';
+import { LayoutSwitch } from '../../layouts/LayoutSwitch';
 import { usePrefsStore } from '../../stores/prefs';
+import { goToRun, useCurrentRunStore } from '../../currentRun';
 
 
 const make_output = (id, extra) => ({
@@ -75,6 +76,25 @@ afterEach(() => {
 
 
 describe('OutputCardsList', () => {
+  test('in sections: folded ones render no card, and going to one of their runs shows it', async () => {
+    const shown = batches(4);
+    const sections = [{ key: 'attention:improved', label: 'Improved', kind: 'improved', ids: [2, 0] }, { key: 'attention:same', label: 'Same metrics', kind: 'same', ids: [1, 3] }];
+    const { container } = render_list({ ...props, ...shown, sections });
+    const ids = () => [...cards(container)].map(card => card.dataset.outputId);
+    expect(ids()).toEqual(['2', '0']);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    // what j and k go through
+    expect(useCurrentRunStore.getState().shown).toEqual([2, 0]);
+    act(() => goToRun(3));
+    expect(ids()).toEqual(['2', '0', '1', '3']);
+    await waitFor(() => expect(scrollIntoView.mock.contexts.map(card => card.dataset.outputId)).toEqual(['3']));
+    expect(container.querySelector('[aria-current]').dataset.outputId).toBe('3');
+    expect(document.activeElement.dataset.outputId).toBe('3');
+    expect(screen.getByTestId('run-position')).toHaveTextContent('2 of 2');
+    delete Element.prototype.scrollIntoView;
+  });
+
   it('renders all the cards of usual batches, so that Ctrl+F finds them', () => {
     const { container } = render_list({ ...props, ...batches(300) });
     expect(cards(container)).toHaveLength(300);
@@ -106,13 +126,16 @@ describe('OutputCardsList', () => {
     expect(usePrefsStore.getState().cardsFullWidth).toEqual({});
   });
 
-  it('switches between the regular view of the images and their contact sheet from above the cards', () => {
-    renderWithProviders(<ImageLayoutSwitch/>);
-    expect(screen.getByRole('radio', { name: 'Regular view' })).toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: 'Contact sheet' }));
-    expect(usePrefsStore.getState().imageContactSheet).toBe(true);
-    fireEvent.click(screen.getByRole('radio', { name: 'Regular view' }));
-    expect(usePrefsStore.getState().imageContactSheet).toBe(false);
+  it('switches between the cards and their contact sheet from above them', () => {
+    const switch_of = () => <LayoutSwitch layouts={['cards', 'sheet', 'tiles', 'rows']} layout={usePrefsStore.getState().runsLayout}/>;
+    const { rerender } = renderWithProviders(switch_of());
+    expect(screen.getByRole('radio', { name: 'Cards' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Sheet' }));
+    expect(usePrefsStore.getState().runsLayout).toBe('sheet');
+    rerender(switch_of());
+    expect(screen.getByRole('radio', { name: 'Sheet' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cards' }));
+    expect(usePrefsStore.getState().runsLayout).toBe('cards');
   });
 
   it('keeps cards light until they come into view', () => {
