@@ -436,12 +436,17 @@ class Run:
   def series(self, key: str) -> 'list[Point]':
     """
     What the run logged for `key` while it ran, with `run.log({key: value}, step=...)`: `(step, value, time)` rows,
-    read from the series.jsonl of its folder (qaboard/series.py). Empty when it logged no such series.
+    from its series.jsonl (qaboard/series.py). Empty when it logged no such series.
+
+    Read in the run's folder when it is on this machine, else downloaded like `local_path()` does.
     """
-    if not self.output_dir:
+    from .series import HISTORY, read_series
+    if self.output_dir and self.output_dir.is_dir():
+      return read_series(self.output_dir, key)
+    try:
+      return read_series(self.local_path(HISTORY).parent, key)
+    except FileNotFoundError:
       return []
-    from .series import read_series
-    return read_series(self.output_dir, key)
 
   def media(self, key: str | None = None) -> list[dict[str, Any]]:
     """
@@ -535,15 +540,16 @@ def _token_for(server: str, token: str | None) -> str | None:
 
 def _request(server: str, path: str, params: dict[str, Any] | None = None, token: str | None = None,
              method: str = 'GET', json: dict[str, Any] | None = None, timeout: tuple[float, float] | None = None,
-             data: Any = None, headers: dict[str, str] | None = None, retries: Sequence[float] = (), outlast_maintenance: bool = False) -> dict[str, Any]:
+             data: Any = None, headers: dict[str, str] | None = None, retries: Sequence[float] = (), outlast_maintenance: bool = False,
+             kept: bool = False) -> dict[str, Any]:
   """
   The API's JSON answer to `path` (under /api/v1/), else raises ResultsError: qaboard/http_client.py `request()`.
   `data`: a request body that isn't JSON, e.g. a file's content (qaboard/upload.py), with its `headers`.
   `retries`: the delays before trying again when the request may work later, none by default.
-  `outlast_maintenance`: also while the server is in maintenance, for a while (http_client.maintenance_wait).
+  `outlast_maintenance`: also while the server is in maintenance, for a while (http_client.maintenance_wait). `kept`: http_client.retried.
   """
   return request_json(server, path, params=params, token=token, method=method, json=json, timeout=timeout, data=data, headers=headers, retries=retries,
-                      outlast_maintenance=outlast_maintenance)
+                      outlast_maintenance=outlast_maintenance, kept=kept)
 
 
 def _side_runs(server: str, side: _Side, *, token: str | None, include_deleted: bool, include_hidden: bool, dry_run: bool = False) -> Runs:
