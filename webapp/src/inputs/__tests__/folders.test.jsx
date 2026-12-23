@@ -76,7 +76,7 @@ describe('the tile', () => {
 
   const tile = async () => {
     const onClick = vi.fn();
-    const view = renderWithProviders(<div onClick={onClick}><Thumbnail project="p" input={input}/></div>);
+    const view = renderWithProviders(<button onClick={onClick}><Thumbnail project="p" input={input}/></button>);
     const img = view.container.querySelector('img');
     fireEvent.load(img);
     await screen.findByText('240 frames');

@@ -491,7 +491,8 @@ const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // `selected` / `onToggleSelected`: to (un)select it from here.
 export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context, onFindSimilar }) => {
   const input = item_at(index);
-  const is_folder = !!useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input }).data?.is_folder;
+  const { data } = useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input });
+  const is_empty = data?.is_folder && data.files?.length === 0;
   // where people don't open the server's folders, it doesn't read their inputs: no file to open
   const shared_paths = useSharedPaths();
   const has_previous = index > 0;
@@ -559,8 +560,8 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           </div>
           <div className={`qa-viewer-keys ${Classes.TEXT_MUTED}`}>
             <span><Key>←</Key> <Key>→</Key> previous / next</span>
-            {input && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
-            {is_folder && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
+            {input && !is_empty && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
+            {data?.is_folder && data.files?.length > 1 && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
             <span><Key>Esc</Key> back to the grid</span>
           </div>
         </div>

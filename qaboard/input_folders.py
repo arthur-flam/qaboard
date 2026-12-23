@@ -109,9 +109,12 @@ class Folder:
 
   @classmethod
   def from_dict(cls, data: dict[str, Any]) -> Folder:
-    def pairs(items):
+    def pairs(items) -> list[tuple[str, Any]]:
       return [(a, b) for a, b in items]
-    return cls(**{**data, "candidates": pairs(data['candidates']), "frames": pairs(data['frames']), "moments": [pairs(m) for m in data['moments']]})
+    folder = cls(**data)
+    # JSON has no tuples
+    folder.candidates, folder.frames, folder.moments = pairs(folder.candidates), pairs(folder.frames), [pairs(m) for m in folder.moments]
+    return folder
 
   def mosaic(self) -> list[str]:
     """The pictures to show side by side; [] when one says as much (frames of a sequence look alike) or somebody chose"""
