@@ -37,7 +37,7 @@ shot('commits/feed', {
   project: SL,
   // the week of the batcher's crash: main, the queue-policy branch, and the coding agent's cache
   // everyone's, the CI's included: "Hide the CI" is on by default in a project where people also start batches
-  url: d => d.url(SL, 'commits', { from: day(d, -28), to: day(d, -20), scope: 'all', hide_ci: '0' }),
+  url: d => d.url(SL, 'commits', { from: day(d, -28), to: day(d, -20), scope: 'all', hide_ci: '0', view: 'commits' }),
   alt: 'The inference gateway\'s commits from all branches, grouped by day: each with its message, author, branch, the '
     + 'median and p99 of its CI batch, and "1 failed" in red on the batcher change that panics under bursts.',
   caption: 'The commits of every branch, grouped by day, with their CI batch\'s results: here a commit that crashed '
@@ -57,7 +57,7 @@ shot('commits/branch-evolution', {
   project: SL,
   url: d => d.url(SL, 'commits/main', { from: day(d, -42), to: day(d, 0) }),
   alt: 'The Trends card above main\'s commits, open: a chart of the median p99 of each commit\'s CI batch over six weeks, '
-    + 'falling from over 10 ms to a few. The point of the int8 commit is hovered: below the chart, its commit, compared '
+    + 'falling steeply, then flat at a few milliseconds. The point of the int8 commit is hovered: below the chart, its commit, compared '
     + 'with the one before it.',
   // a click keeps the point's commit as the reference (CommitsEvolution.jsx: onClick), for the points hovered next
   caption: 'Open the Trends card of a branch to chart a metric over its commits. Hover a point: its commit and the one '
@@ -117,7 +117,8 @@ shot('commits/trends-open', {
 shot('commits/filter', {
   project: SL,
   // the coding agent's shared cache, then its sharded fix (story.yaml: -20d to -14d)
-  url: d => d.url(SL, 'commits', { from: day(d, -21), to: day(d, -13) }),
+  // everyone's commits, as in commits/feed
+  url: d => d.url(SL, 'commits', { from: day(d, -21), to: day(d, -13), scope: 'all', hide_ci: '0', view: 'commits' }),
   alt: 'The filter box of the commits page with "cache" typed in: it suggests the agent/result-cache and '
     + 'perf/sharded-cache branches, and "Go to commit: cache"; below, only the commits that mention the cache.',
   caption: 'The filter box narrows down the commits, suggests branches, and goes straight to a commit from its hash.',

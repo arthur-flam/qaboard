@@ -260,7 +260,7 @@ shots:
   - id: commit/summary
     kind: still
     project: detection-eval
-    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2: model size -72% in green; AP small -21% and recall of small objects -4% in red while the median mAP barely moves (-5%); a row per metric, how many runs miss its target, box plots.'
+    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2: model size -72% in green; AP small -6% and recall of small objects -8% in red while the median mAP barely moves (+4%); a row per metric, how many runs miss its target, box plots.'
     pages: [computing-quantitative-metrics, user-guide/metrics]
     needs: int8-minmax vs kd-1-2
     phase: 2
@@ -275,7 +275,7 @@ shots:
   - id: commit/metrics-diff
     kind: still
     project: detection-eval
-    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -35% and AP small -34% red on indoor, AP small -5% on small-objects and -15% outdoor; warehouse gets better.'
+    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -41% and AP small -56% red on indoor, AP small -5% on small-objects and -9% outdoor; warehouse gets better.'
     pages: [get-started/tutorial, user-guide/metrics, use-cases/detection-eval, use-cases/overview]
     needs: int8-minmax
     phase: 2
@@ -292,7 +292,7 @@ shots:
   - id: commit/compare-tour
     kind: clip
     project: detection-eval
-    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, the slice that needs a look first, indoor (-35%, it misses its targets); a click on its row opens its detections next to the table.'
+    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, the slice that needs a look first, indoor (-41%, it misses its targets); a click on its row opens its detections next to the table.'
     pages: [user-guide/metrics, landing, use-cases/detection-eval]
     features: [needs-a-look, run-pane]
     needs: int8-minmax; `missed` returned by examples/detection-eval/qa/main.py
@@ -672,7 +672,7 @@ shots:
   - id: commit/latency-cdf
     kind: still
     project: serving-latency
-    shows: "Latency percentiles on a log tail at 6,000 requests/s: with the shared cache, every percentile is a hundred times slower or more (requests queue for its lock)."
+    shows: "Latency percentiles on a log tail at 6,000 requests/s: with the shared cache, p50 and p99 are dozens of times slower or more (requests queue for its lock)."
     pages: [use-cases/serving-latency, user-guide/other-viewers, tutorials/perf-regression]
     features: [plotly-overlay]
     needs: cache-shared vs batch-overflow-fix

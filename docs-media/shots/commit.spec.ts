@@ -1144,8 +1144,8 @@ async function swapMetric(ui: Ui, scope: Locator, remove: string, add: string) {
 shot('commit/summary', {
   project: DE,
   url: d => int8(d, { view: 'summary', filter: 'int8' }),
-  alt: 'The Summary of the int8 runs against the fp32 release, a row per metric: median mAP -5%, AP small -21% and '
-    + 'recall of small objects -4% in red, model size 3.86 MB against 13.8 MB (-72%) in green; how many runs miss each '
+  alt: 'The Summary of the int8 runs against the fp32 release, a row per metric: median mAP +4%, AP small -6% and '
+    + 'recall of small objects -8% in red, model size 3.86 MB against 13.8 MB (-72%) in green; how many runs miss each '
     + 'target, box plots of the runs on the right.',
   caption: 'The Summary compares the medians over the runs: the int8 model is much smaller, and finds fewer small objects.',
   actions: async ui => {
@@ -1174,8 +1174,8 @@ shot('commit/metrics-table', {
 shot('commit/metrics-diff', {
   project: DE,
   url: d => int8(d, { view: 'table-compare', filter: 'int8' }),
-  alt: 'The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in '
-    + 'red, AP small -5% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on '
+  alt: 'The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -41% and AP small -56% in '
+    + 'red, AP small -5% on small-objects and -9% outdoor, warehouse better, and the model size -72% in green on '
     + 'every slice.',
   caption: 'The Metrics diff shows each test\'s change: the int8 model is smaller everywhere, and much worse indoors.',
   actions: async ui => {
@@ -1338,7 +1338,7 @@ shot('commit/detections', {
 shot('commit/html-report', {
   project: DE,
   url: d => int8(d, { filter: 'small-objects int8', controls: showOnly('Report') }),
-  alt: 'The int8 run\'s HTML report on small-objects: mAP 0.338, AP50 0.507, AP small 0.341, latency and model size; '
+  alt: 'The int8 run\'s HTML report on small-objects: mAP 0.347, AP50 0.502, AP small 0.350, latency and model size; '
     + 'AP per class for person and car, AP and recall by object size, latency, then the images with the most missed '
     + 'objects, boxes drawn.',
   caption: 'Your code can write an HTML report: it shows in the run\'s card, here with the images where the model missed '
@@ -1398,11 +1398,11 @@ const plotOf = (page: Page, index: number) => viewer(cards(page).first(), index)
 shot('commit/latency-cdf', {
   project: SL,
   url: d => sharedCache(d, 'steady-high', only('cdf')),
-  alt: 'The steady-high run of the shared cache against its parent: p50 and p99 a hundred times the reference\'s or '
-    + 'more. On log axes, the new line sits near a second from the median on, the reference\'s stays under the 12 ms '
-    + 'SLO line until the far tail.',
-  caption: 'Latency percentiles on a log tail: at 6,000 requests/s, with the shared cache every percentile is a hundred '
-    + 'times slower or more. Requests queue for its lock.',
+  alt: 'The steady-high run of the shared cache against its parent: p50 and p99 dozens of times the reference\'s or '
+    + 'more. On log axes, the new line sits in the hundreds of milliseconds from the median on, the reference\'s '
+    + 'crosses the 12 ms SLO line only in the tail.',
+  caption: 'Latency percentiles on a log tail: at 6,000 requests/s, with the shared cache p50 and p99 are dozens '
+    + 'of times slower or more. Requests queue for its lock.',
   actions: async ui => {
     await showCard(ui);
     await ui.plots();
