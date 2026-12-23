@@ -1,6 +1,6 @@
 # RFC: say that a run misses its targets
 
-Status: proposal, not implemented. Questions to settle at the end.
+Status: accepted, being implemented.
 
 ## Why
 A run can go wrong in two ways, and people want to say both:
@@ -97,8 +97,7 @@ In steps, each useful alone:
 - **Every `target` counts**: see above. It would also change what existing projects see, without asking them.
 - **`passed: true/false`**: a missing `passed` would be ambiguous, and the most common mistake would be silent.
 
-## Questions
-1. Is `missed` the right word in code? `missed_targets` is longer and clearer, but "no face found" isn't a target.
-2. Should a missed target be amber or red in the lists? Amber is proposed so that red keeps meaning "look at the
-   logs". Projects whose runs are test suites may expect red.
-3. Is it right that `qa run` exits with 0?
+## Decided
+1. The key is `missed`: `missed_targets` is longer and clearer, but "no face found" isn't a target.
+2. Missed targets are amber in the lists: red keeps meaning "it didn't work, look at the logs".
+3. `qa run` and `qa batch` exit with 0. The gate decides what can ship.
