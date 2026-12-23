@@ -72,7 +72,7 @@ There is no well-known detection dataset under CC0, so the labels are ours.
 | `model_mb` | Model size | ` MB` | true | |
 | `is_failed` | Crashed | `%`, scale 100 | true | 0 |
 
-`default_metric: map`; `summary_metrics: [map, ap_small, recall_small, latency_ms]`;
+`default_metric: map`; `summary_metrics: [map, ap_small, recall_small, model_mb]` (what decides which runs regressed: not the latency, noise here);
 `main_metrics: [map, map50, ap_small, latency_ms]`. Per-class AP is available in the metrics selector.
 Gate rules (experimental): `{metric: map, min: <target>}`, `{metric: ap_small, max_regression: 10%}`.
 
