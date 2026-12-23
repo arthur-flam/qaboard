@@ -3,9 +3,22 @@ import { useEffect, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 
+// A jump far down the list (LookRail.jsx, End) loads what's before it in pages of up to `far_page_size`, not 200 by 200
+const far_page_size = 2000;
+export const page_limit = (offset, wanted, page_size) => Math.min(far_page_size, Math.max(1, Math.ceil((wanted + 1 - offset) / page_size)) * page_size);
+
+// `options.meta.page_size`: its queryFn takes {offset, limit} as pageParam, not only an offset.
 // `total`: how many there are in all, when it's counted apart from the pages (null until known: then, those loaded)
 export const usePagedInputs = (options, { total = null } = {}) => {
-  const query = useInfiniteQuery(options);
+  const [wanted, setWanted] = useState(-1);
+  const page_size = options.meta?.page_size;
+  const query = useInfiniteQuery(!page_size ? options : {
+    ...options,
+    getNextPageParam: (...args) => {
+      const offset = options.getNextPageParam(...args);
+      return offset === undefined ? undefined : { offset, limit: page_limit(offset, wanted, page_size) };
+    },
+  });
   const pages = query.data?.pages ?? [];
   const items = pages.flatMap(page => page.inputs ?? []);
   const first = pages[0];
@@ -13,7 +26,6 @@ export const usePagedInputs = (options, { total = null } = {}) => {
   const item_at = index => items[index];
   // `loadMore(index)`: the grid and the viewer need the inputs up to `index` (without it: the next page). Pages load
   // one after the other until they're there, also when users scroll faster than pages arrive.
-  const [wanted, setWanted] = useState(-1);
   const loadMore = index => setWanted(w => Math.max(w, index ?? items.length));
   const { hasNextPage, isFetchingNextPage, isFetching, fetchNextPage } = query;
   useEffect(() => {

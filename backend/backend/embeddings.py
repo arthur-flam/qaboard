@@ -336,6 +336,12 @@ class Index:
     row = int(self.rows_of([input_id])[0])
     return None if row < 0 else self.codes[row].astype(np.float32) * self.scales[row]
 
+  def vectors(self, input_ids) -> np.ndarray:
+    """The vectors of indexed inputs (float32, of norm 1), a row each"""
+    rows = self.rows_of(input_ids)
+    vectors = self.codes[rows].astype(np.float32)
+    return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1)
+
   def rank(self, candidates: Sequence[int], query: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """(ids, scores) of the candidates that have an embedding, the most similar first (cosine similarity)"""
     rows = self.rows_of(np.fromiter(candidates, dtype=np.int64, count=len(candidates)))

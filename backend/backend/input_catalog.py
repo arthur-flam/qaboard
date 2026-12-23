@@ -1276,6 +1276,11 @@ def matching_input_ids(projects: Sequence[str], filters: InputFilters, cap: int)
   return [int(row[0]) for row in rows]
 
 
+def scope_input_ids(projects: Sequence[str]) -> List[int]:
+  """The ids of every input of the projects, whatever the filters"""
+  return [int(row[0]) for row in execute(f"SELECT s.test_input_id FROM ({scope_sql(projects)}) s", projects_params(projects))]
+
+
 def inputs_by_ids(projects: Sequence[str], ids: Sequence[int]) -> List[dict]:
   """The rows of these inputs of the projects, like list_inputs' page, in the order of `ids`"""
   if not ids:

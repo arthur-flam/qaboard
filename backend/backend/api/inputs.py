@@ -2,7 +2,8 @@
 The inputs of a project, that runs used or that were added before any run, for a project's Inputs tab (docs/design/inputs-and-collections.md).
 The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py, thumbnails in backend/thumbnails.py.
 
-GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
+GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|look|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
+                                         (`look`: neighbours look alike, backend/by_look.py; with `look: {status, model, placed, matches}`)
 GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/embeddings.py): the inputs that match the
                                          filters, by what they show or by how much they look like an input, the most similar
                                          first, with their `score`; `smart: {model, ranked, matches}`
@@ -23,9 +24,10 @@ import hashlib
 import logging
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from urllib.parse import quote
 
+import numpy as np
 from flask import request, jsonify, send_file, make_response, g
 
 from qaboard.api import dir_to_url
@@ -159,6 +161,13 @@ def list_inputs():
   # the metadata facets are those of every match: the web app asks for them apart, without ranking
   if (ask or similar is not None) and not only_metadata:
     return smart_search(project_id, filters, ask, similar, limit, offset, with_facets, fields, only_folders)
+  look = None
+  if sort == 'look':
+    # the counts don't depend on the order; without one (yet), the latest used first
+    order, look = (None, None) if only_folders or only_metadata else look_order_of(project_id)
+    if order is not None:
+      return sorted_by_look(project_id, filters, order, look, limit, offset, with_facets, fields)
+    sort = 'last_run'
   if fields == 'id':
     # Every match, not a page: as many as a collection's version can have. More: the web app asks to narrow the filters.
     found = catalog.list_input_ids(readable_scope(project_id), filters, sort, cap=MAX_INPUTS)
@@ -171,7 +180,56 @@ def list_inputs():
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
   return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched,
                   # the web app offers smart search where it's on: on the server, for this project (smart_search.projects)
-                  "smart_search": embeddings.for_project(project_id)})
+                  "smart_search": embeddings.for_project(project_id), **({"look": look} if look else {})})
+
+
+def look_order_of(project_id: str) -> Tuple[Optional[np.ndarray], dict]:
+  """
+  (the project's indexed inputs in the order of `sort=look`, what the answer says of it: {status, model?, error?}):
+  `ready`, or without an order `computing` (ask again), `too_many`, `off` (no smart search here), `unavailable`
+  """
+  from .. import by_look, embeddings
+  if not embeddings.for_project(project_id):
+    return None, {"status": 'off'}
+  scope = readable_scope(project_id)
+  try:
+    model = embeddings.info()['model']
+    order = by_look.order(model, scope, catalog.scope_input_ids(scope))
+  except embeddings.Unavailable as e:
+    return None, {"status": 'unavailable', "error": str(e)}
+  except by_look.TooMany as e:
+    return None, {"status": 'too_many', "error": str(e)}
+  return order, {"status": 'computing' if order is None else 'ready', "model": model}
+
+
+def sorted_by_look(project_id: str, filters, order: np.ndarray, look: dict, limit: int, offset: int, with_facets: bool, fields: Optional[str]):
+  """
+  GET /inputs with `sort=look`: the inputs that match, those in `order` first, in it, then those not indexed, the latest
+  used first. `look`: also {placed: the matches in the order, matches}.
+  """
+  scope = readable_scope(project_id)
+  matching = np.asarray(catalog.matching_input_ids(scope, filters, MAX_SMART_CANDIDATES), dtype=np.int64)
+  placed = order[np.isin(order, matching)]
+  ids = np.concatenate([placed, matching[~np.isin(matching, placed)]])
+  look = {**look, "placed": len(placed), "matches": len(matching)}
+  if fields == 'id':
+    too_many = len(ids) > MAX_INPUTS
+    return jsonify({"ids": [] if too_many else refs_of(scope, ids.tolist()), "total": None if too_many else len(ids),
+                    "too_many": too_many, "max": MAX_INPUTS, "look": look})
+  rows = catalog.inputs_by_ids(scope, ids[offset:offset + limit].tolist())
+  found = catalog.list_inputs(scope, filters, with_facets=with_facets, with_page=False, cached=True)
+  matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
+  return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in rows], "limit": limit, "offset": offset,
+                  "matched": matched, "smart_search": True, "look": look})
+
+
+def refs_of(scope: List[str], ids: List[int]) -> list:
+  """How answers name inputs: their ids, or their public ids with api.hide_integer_ids (backend/integer_ids.py)"""
+  from ..integer_ids import hidden
+  if not hidden():
+    return ids
+  by_id = {row['id']: row for row in catalog.inputs_by_ids(scope, ids)}
+  return [by_id[i].get('public_id') or i for i in ids if i in by_id]
 
 
 # smart search ranks at most this many inputs that match the filters (the latest run first): ~1 ms per 10k
@@ -228,13 +286,7 @@ def smart_search(project_id: str, filters, ask: str, similar: Optional[int], lim
   ids, scores = embeddings.index_of(model).rank(candidates, query)
   smart = {"model": model, "ranked": int(len(ids)), "matches": len(candidates), "capped": len(candidates) >= MAX_SMART_CANDIDATES}
   if fields == 'id':
-    from ..integer_ids import hidden
-    kept = ids[:MAX_INPUTS]
-    if hidden():
-      by_id = {row['id']: row for row in catalog.inputs_by_ids(scope, kept.tolist())}
-      kept = [by_id[i].get('public_id') or i for i in kept.tolist() if i in by_id]
-    else:
-      kept = kept.tolist()
+    kept = refs_of(scope, ids[:MAX_INPUTS].tolist())
     return jsonify({"ids": kept, "total": len(kept), "too_many": False, "max": MAX_INPUTS, "smart": smart})
   if only_folders:
     found = catalog.list_inputs(scope, filters, with_facets=True, with_metadata=False, with_page=False, cached=True)

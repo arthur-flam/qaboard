@@ -33,7 +33,13 @@ export const inputs_sorts = [
   { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
   { value: 'path_desc', label: 'Path, Z to A', title: 'In reverse alphabetical order of their full path' },
   { value: 'name', label: 'File name', title: 'In alphabetical order of their file name, whatever their folder' },
+  { value: 'look', label: 'By look', title: 'Inputs that look alike next to each other: scroll through what the dataset has, and Shift+click to select a kind of scene' },
 ];
+// "By look" needs smart search's embeddings: the page offers it where it's on. The answer's `look` says how it went:
+// {status, placed, matches}, the inputs not indexed yet are last. `computing`: the latest used first for now, ask again
+export const by_look = 'look';
+export const look_refetch_ms = 2000;
+export const refetch_while_computing = query => query.state.data?.pages?.[0]?.look?.status === 'computing' ? look_refetch_ms : false;
 // ...and by a key of their metadata: "meta:iso" (lowest first), "meta_desc:iso" (highest first). Numbers, also written
 // as text, in their order; the inputs without the key last.
 export const meta_sort = (key, descending = false) => `${descending ? 'meta_desc' : 'meta'}:${key}`;
@@ -204,13 +210,15 @@ export const inputsQuery = (project, filters) => {
   const params = inputs_params(project, filters);
   return infiniteQueryOptions({
     queryKey: ['inputs', project, { ...params, project: undefined }],
-    queryFn: async ({ pageParam, signal }) => (await http.get('/api/v1/inputs', { params: { ...params, facets: 0, limit: inputs_page_size, offset: pageParam }, signal })).data,
-    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => (await http.get('/api/v1/inputs', { params: { ...params, facets: 0, ...pageParam }, signal })).data,
+    initialPageParam: { offset: 0, limit: inputs_page_size },
+    meta: { page_size: inputs_page_size },
     getNextPageParam: inputs_next_offset,
     enabled: !!project,
     staleTime: 60 * 1000,
     // other filters: the list shown stays until the next one is there, so the page doesn't jump (isPlaceholderData)
     placeholderData: keepPreviousData,
+    refetchInterval: refetch_while_computing,
   });
 };
 
@@ -285,6 +293,17 @@ export const max_collection_inputs = 50000;
 export const fetchMatchingIds = async (project, filters, { signal } = {}) => {
   const data = (await http.get('/api/v1/inputs', { params: { ...inputs_params(project, filters), fields: 'id' }, signal })).data ?? {};
   return { ids: data.ids ?? [], total: data.total ?? null, too_many: !!data.too_many, max: data.max ?? max_collection_inputs };
+};
+
+// ...for what shows the whole list at once (LookRail.jsx)
+export const matchingIdsQuery = (project, filters) => {
+  const params = inputs_params(project, filters);
+  return queryOptions({
+    queryKey: ['inputs', project, 'ids', { ...params, project: undefined }],
+    queryFn: ({ signal }) => fetchMatchingIds(project, filters, { signal }),
+    enabled: !!project,
+    staleTime: 60 * 1000,
+  });
 };
 
 // What identifies a set of matching inputs (the sort only orders them)

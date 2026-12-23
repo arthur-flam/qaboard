@@ -4,7 +4,7 @@
 //   whose runs were all deleted)&recorded=<days>&modified=<days> (2025-03-01..2025-03-31, dates.js)&missing=show|only (inputs whose file the server found missing: hidden by default)
 //   &unreachable=show|only (inputs in folders the server doesn't see, "not on the server": hidden by default, but those
 //   in the viewer's home folder)
-//   &sort=path&input=<id> (the viewer)
+//   &sort=path&input=<id> (the viewer); sort=look: inputs that look alike together (where smart search is on), with LookRail.jsx
 //   &ask=<text> or &similar=<input id>: smart search, the inputs that match ranked by what they show (servers with an
 //   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py; and on for the project: `smart_search` in
 //   the inputs' answer, Admin → Settings → Smart search)
@@ -17,7 +17,7 @@ import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
   AnchorButton, Button, Classes, Colors, HTMLSelect, Icon, InputGroup, Intent,
-  PopoverNext, Switch, Tag, Tooltip,
+  PopoverNext, Spinner, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { Link } from "../router";
@@ -30,7 +30,7 @@ import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
   database_label, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
-  max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
+  max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path, by_look,
 } from "./api";
 import { Metadata } from "./Metadata";
 import { Dates } from "./Dates";
@@ -39,6 +39,7 @@ import { default_input_meta, missing_badge } from "./InputGrid";
 import { useCheckFiles, CheckFilesStatus } from "./CheckFiles";
 import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
+import { LookRail } from "./LookRail";
 import { CopyPathButtons } from "./CopyPaths";
 import { InputViewer } from "./InputViewer";
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
@@ -266,6 +267,10 @@ const Layout = styled.div`
     gap: 12px;
     flex-wrap: wrap;
   }
+  .qa-inline-spinner {
+    display: inline-flex;
+    vertical-align: -2px;
+  }
   .qa-toolbar .${Classes.SWITCH} {
     margin: 0;
   }
@@ -407,6 +412,20 @@ const SmartNote = ({ smart }) => {
   const left = smart.matches - smart.ranked;
   return <Tooltip content={`Smart search ranks the inputs the server indexed with ${smart.model}. It indexes the others in the background; those it can't make an image of (no file on the server, a format it doesn't read) are never ranked.`} placement="bottom">
     <span className={Classes.TEXT_MUTED} style={{ borderBottom: '1px dotted' }}>{left.toLocaleString('en')} {left === 1 ? 'match' : 'matches'} not indexed yet</span>
+  </Tooltip>;
+};
+
+// Sorted by look: the inputs smart search hasn't indexed are last. Or why it isn't sorted so
+const LookNote = ({ look }) => {
+  if (!look) return null;
+  if (look.status === 'computing') return <span className={Classes.TEXT_MUTED}><Spinner size={12} tagName="span" className="qa-inline-spinner"/> Sorting by look… the last used first until then</span>;
+  if (look.status !== 'ready') return <Tooltip content={look.error ?? 'Smart search is off for this project: it says what looks alike.'} placement="bottom">
+    <span className={Classes.TEXT_MUTED} style={{ borderBottom: '1px dotted' }}>Can’t sort by look now: the last used first</span>
+  </Tooltip>;
+  const left = look.matches - look.placed;
+  if (!left) return null;
+  return <Tooltip content="The server indexes what inputs look like in the background. Those it hasn’t yet, or can’t make an image of, are at the end." placement="bottom">
+    <span className={Classes.TEXT_MUTED} style={{ borderBottom: '1px dotted' }}>{left.toLocaleString('en')} not indexed, at the end</span>
   </Tooltip>;
 };
 
@@ -559,7 +578,9 @@ const InputsPage = () => {
   // ...of these filters (not the previous ones', shown while the next load)
   const counted = counts.data && !counts.isPlaceholderData ? counts.data : null;
   const paged = usePagedInputs(inputsQuery(project, filters), { total: counted?.total ?? null });
-  const { count, items, item_at, loadMore, isPending, error, refetch, isPlaceholderData } = paged;
+  const { count, items, item_at, loadMore, isPending, error, refetch, isPlaceholderData, first } = paged;
+  const sorted_by_look = !smart && filters.sort === by_look;
+  const grid = useRef(null);
   const metadata = facets.data?.metadata ?? [];
   // the folder shown: the server's, deeper than the filter when it skipped single folders
   const location = counted?.location ?? filters.folder;
@@ -742,7 +763,7 @@ const InputsPage = () => {
           {filters.similar && !filters.ask && <Tag minimal icon="predictive-analysis" onRemove={() => setFilters({ similar: '' })} title="Ranked by how much they look like this input">
             like <SimilarName project={project} id={filters.similar}/>
           </Tag>}
-          {smart && <SmartNote smart={counted?.smart}/>}
+          {smart ? <SmartNote smart={counted?.smart}/> : sorted_by_look && !isPlaceholderData && <LookNote look={first?.look}/>}
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
@@ -775,7 +796,7 @@ const InputsPage = () => {
           {smart ? <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>The most similar first</span> : <>
           <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>Sort</span>
           <HTMLSelect aria-label="Sort by" minimal value={filters.sort} onChange={e => setFilters({ sort: e.target.value })} title={inputs_sorts.find(s => s.value === filters.sort)?.title}>
-            {inputs_sorts.map(({ value, label, title }) => <option key={value} value={value} title={title}>{label}</option>)}
+            {inputs_sorts.filter(({ value }) => value !== by_look || smart_search || sorted_by_look).map(({ value, label, title }) => <option key={value} value={value} title={title}>{label}</option>)}
             {/* by a key of the metadata: the keys of the inputs shown, and the one of the link */}
             {sort_keys.length > 0 && <optgroup label="Metadata">
               {sort_keys.flatMap(key => [false, true].map(descending => <option key={meta_sort(key, descending)} value={meta_sort(key, descending)}>{sort_label(meta_sort(key, descending))}</option>))}
@@ -813,21 +834,26 @@ const InputsPage = () => {
                   : <><span>All {plural(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected.</span>
                       <Button variant="minimal" size="small" intent={Intent.PRIMARY} loading={selecting_all} text={`Select all ${count.toLocaleString('en')} matching`} onClick={selectAllMatching}/></>}
             </MatchingBanner>}
-            <InputGrid
-              project={project}
-              // other filters: the inputs shown stay, dimmed, until the next ones are there
-              busy={isPlaceholderData}
-              label={`Inputs of ${project}`}
-              count={isPending ? 24 : count}
-              item_at={item_at}
-              loadMore={loadMore}
-              selection={selection}
-              onSelectionChange={changeSelection}
-              onOpen={openViewer}
-              meta={tile_meta}
-              badge={missing_badge}
-              onCheckFiles={check.running || !shared_paths ? undefined : check.start}
-            />
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              <div ref={grid} style={{ flex: 1, minWidth: 0 }}>
+                <InputGrid
+                  project={project}
+                  // other filters: the inputs shown stay, dimmed, until the next ones are there
+                  busy={isPlaceholderData}
+                  label={`Inputs of ${project}`}
+                  count={isPending ? 24 : count}
+                  item_at={item_at}
+                  loadMore={loadMore}
+                  selection={selection}
+                  onSelectionChange={changeSelection}
+                  onOpen={openViewer}
+                  meta={tile_meta}
+                  badge={missing_badge}
+                  onCheckFiles={check.running || !shared_paths ? undefined : check.start}
+                />
+              </div>
+              {sorted_by_look && first?.look?.status === 'ready' && !isPlaceholderData && <LookRail project={project} filters={filters} grid={grid} selection={selection} count={count}/>}
+            </div>
           </>}
 
         {selected_count > 0 && <SelectionBar role="region" aria-label="Selection" className={Classes.DARK}>
