@@ -379,6 +379,37 @@ class TestQaCli(unittest.TestCase):
       mark_aborted.assert_called_once()
       self.assertIn("could not save the run's results", mark_aborted.call_args.kwargs['message'])
 
+  def test_runs_survive_an_upgrade_of_qaboard(self):
+    """
+    qaboard is upgraded in a shared environment while run() runs: what we import after it is the new version's, and
+    fails with the modules we loaded before. So everything is loaded before run().
+    """
+    import subprocess
+    import sys
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+      project = Path(tmp)
+      (project / 'a.txt').write_text('')
+      (project / 'qaboard.yaml').write_text(yaml.dump({
+        "project": {"name": "group/upgraded", "entrypoint": "main.py"},
+        "inputs": {"globs": "*.txt", "database": {"linux": tmp, "windows": tmp}},
+      }))
+      for name, ending in (('returns', 'return {"loss": 0.5}'), ('raises', 'raise ValueError("oops")')):
+        (project / 'main.py').write_text(f"""
+import atexit, sys
+def run(context):
+  before = set(sys.modules)
+  atexit.register(lambda: print("LATE", *sorted(m for m in set(sys.modules) - before if m.startswith("qaboard")), file=sys.__stderr__))
+  {ending}
+def postprocess(metrics, context):
+  return {{**metrics, "score": 1}}
+""")
+        env = {k: v for k, v in os.environ.items() if not k.startswith('QA')}
+        env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent)
+        done = subprocess.run([sys.executable, '-m', 'qaboard', '--offline', 'run', '-i', 'a.txt'], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+        late = [line for line in done.stderr.splitlines() if line.startswith('LATE')]
+        self.assertEqual(late, ['LATE'], f"run() {name}: add those modules to USED_AT_THE_END in qaboard/qa.py\n{done.stderr}")
+
   def test_run_saves_the_definitions_of_its_metrics(self):
     """Metric(...) definitions outlive the run: qa sync, and qa postprocess which doesn't call run(), still have them"""
     import tempfile
