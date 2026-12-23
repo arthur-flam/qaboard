@@ -18,9 +18,6 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   scale (2x), so clips are softer than stills, most visibly the landing tiles (crops of 585-720 px). `meta.json`'s
   `scale` is now the frames' (`lib/record.ts`), so crops are right either way. Getting 2x frames (headed Chromium, or a
   device metrics override for the screencast) would need the clip budgets checked again.
-- **`examples/detection-eval/SPEC.md`** still says that the first int8 model loses 35% of the indoor slice's mAP on GitHub's
-  runners: it's 41%, there and elsewhere, since its detections come from the reference arithmetic. Fix it with the next
-  change to `examples/`: any change there seeds the snapshot again. [S]
 - **Shots no page uses**: `commit/flame-diff`, `commit/image-fullscreen`, `commit/reference-tabs`, `whats-new/dialog`,
   `whats-new/drawer`. Strict builds of the docs (release tags) fail on them: use them or retire them before the next
   release. [S]
