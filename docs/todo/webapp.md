@@ -97,6 +97,9 @@ What each section means: [README.md](README.md).
 ## Known limits
 
 ### Pages and viewers
+- Tiles' covers (`layouts/cover.js`) read names in English: a project whose images are called otherwise gets its first
+  image that isn't the reference's everywhere, or writes `cover: true`. Rows have thumbnails only when *qaboard.yaml*
+  declares images, not for media that runs log. A tile shows the middle frame, its card the last one.
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
