@@ -32,15 +32,18 @@ test("compares a profile with the reference's: colors, zoom, search, both profil
   await expect(row('blend')).toContainText('−30 pp');
   await expect(row('legacy_filter')).toContainText('removed');
 
+  // the frames grow until they fill the graph: measured before the end, their widths would mean nothing
+  await expect.poll(async () => await width('main') / (await chart.boundingBox()).width).toBeCloseTo(1, 1);
   // the graph fits in the page
   await expect.poll(() => width('main')).toBeLessThan(960);
   // frames are as wide as their share; a click zooms on one
-  const full = await width('main');
-  await expect.poll(async () => await width('decode') / full).toBeCloseTo(0.6, 1);
+  // (compared with main's width at that moment: frames grow to theirs when the graph is drawn)
+  const share = async name => await width(name) / await width('main');
+  await expect.poll(() => share('decode')).toBeCloseTo(0.6, 1);
   await frame('decode').click();
-  await expect.poll(async () => await width('decode') / full).toBeCloseTo(1, 1);
+  await expect.poll(() => share('decode')).toBeCloseTo(1, 1);
   await page.getByRole('button', { name: 'Zoom out' }).click();
-  await expect.poll(async () => await width('decode') / full).toBeCloseTo(0.6, 1);
+  await expect.poll(() => share('decode')).toBeCloseTo(0.6, 1);
 
   // the search highlights its matches and says what they take in both runs
   await page.getByPlaceholder('Highlight frames').fill('blend|sharpen');
