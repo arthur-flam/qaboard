@@ -527,10 +527,13 @@ def test_missing_inputs_from_qa_batch_logs():
         "Working	directory changed to: /mnt/qaboard/group/repo/94/d909ca8934d5f2",
         'WARNING: No inputs found for the batch "night/*.raw" under /stage/datasets',
         'WARNING: No inputs found matching "day" [[\'*.jpg\']] under "/stage/datasets/v2".',
+        'warning: "nigth" is not a batch defined in batches.yaml.',
+        '         Tried as the path of an input instead: no inputs found matching "nigth" under /stage/datasets',
     ])
     assert missing_inputs_from_logs(logs) == [
         {"input": "night/*.raw", "database": "/stage/datasets"},
         {"input": "day", "database": "/stage/datasets/v2"},
+        {"input": "nigth", "database": "/stage/datasets"},
     ]
 
 

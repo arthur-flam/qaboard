@@ -320,8 +320,8 @@ def batches_warnings(name, files, defined, aliases, tests, missing_inputs, artif
 
 
 def missing_inputs_from_logs(logs):
-  """The inputs `qa batch` warned it didn't find, like recording_missing_inputs()."""
-  pattern = r'No inputs found (?:for the batch|matching) "(.*?)".*? under "?(.*?)"?\.?$'
+  """The inputs `qa batch` warned it didn't find, like recording_missing_inputs() (messages: qaboard/iterators.py, "for the batch" before 2027-05)."""
+  pattern = r'[Nn]o inputs found (?:for the batch|matching) "(.*?)".*? under "?(.*?)"?\.?$'
   return [{"input": m.group(1), "database": m.group(2)} for m in re.finditer(pattern, logs, re.MULTILINE)]
 
 

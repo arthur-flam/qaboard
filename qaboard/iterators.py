@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, cast
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 
 import yaml
 import click
@@ -47,6 +47,32 @@ def _record_missing_input(path, database, globs=None):
   missing = _missing_inputs.get()
   if missing is not None:
     missing.append({"input": str(path) if path else "*", "database": str(database), **({"globs": [str(g) for g in globs]} if globs else {})})
+
+
+# `qa batch xxxx` when no batch is named xxxx: we try it as the path of an input. What to say first if that finds nothing
+# either: [(message, hint)], emptied once said. None when we look for the inputs of a batch.
+_not_a_batch: ContextVar[list[tuple[str, str | None]] | None] = ContextVar('not_a_batch', default=None)
+
+@contextmanager
+def _trying_as_input(message: str, hint: str | None):
+  """If no inputs are found, says first that the name is not a batch. Yields what is left to say. Don't yield to callers inside."""
+  to_say = [(message, hint)]
+  token = _not_a_batch.set(to_say)
+  try:
+    yield to_say
+  finally:
+    _not_a_batch.reset(token)
+
+def _explain_no_inputs(message: str, hint: str | None = None) -> tuple[str, list[str]]:
+  """The message and hints when no inputs are found: names that aren't batches start with that, not with our second guess.
+  The server reads "no inputs found matching..." in the logs (missing_inputs_from_logs in backend/api/tuning.py)."""
+  hints = [hint] if hint else []
+  to_say = _not_a_batch.get()
+  if to_say:
+    not_a_batch, batches_hint = to_say.pop()
+    message = f"{not_a_batch}\nTried as the path of an input instead: {message[0].lower()}{message[1:]}"
+    hints = [*([batches_hint] if batches_hint else []), *hints]
+  return message, hints
 
 
 # How batches resolve their `collections: [name@2]`: (ref, project) -> qaboard.collections.Collection.
@@ -301,14 +327,17 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
     input_paths = [*sorted(glob_database("*")), database]
   if not input_paths:
     _record_missing_input(path, database)
+    in_artifacts = 'QABOARD_TUNING' in os.environ and not database.is_absolute()
+    message, hints = _explain_no_inputs(
+      f'No inputs found matching "{path or "*"}" under {database}',
+      hint="Your inputs are in the project: declare them as artifacts, and run `qa save-artifacts`." if in_artifacts else None,
+    )
     if 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
       from .ui import fail
-      fail(f'No inputs found for the batch "{path}" under {database}')
+      fail(message, hint=hints)
     else:
       from .ui import warning
-      in_artifacts = 'QABOARD_TUNING' in os.environ and not database.is_absolute()
-      warning(f'No inputs found for the batch "{path}" under {database}',
-              hint="Your inputs are in the project: declare them as artifacts, and run `qa save-artifacts`." if in_artifacts else None)
+      warning(message, hint=hints)
       return
 
   if not globs:
@@ -357,13 +386,13 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
 
   if not seen_inputs:
     _record_missing_input(path, database, globs)
+    message, hints = _explain_no_inputs(f'No inputs found matching "{path}" {globs} under "{database}".', hint="Check the inputs' globs (inputs.globs in qaboard.yaml).")
     if 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
-      from .ui import error
-      error(f'No inputs found matching "{path}" {globs} under "{database}".')
-      raise ValueError(f'No inputs found matching "{path}" [{globs}] under "{database}".')
+      from .ui import fail
+      fail(message, hint=hints)
     else:
       from .ui import warning
-      warning(f'No inputs found matching "{path}" {globs} under "{database}".', hint="Check the inputs' globs (inputs.globs in qaboard.yaml).")
+      warning(message, hint=hints)
 
 
 def _collection_project(qatools_config) -> str | None:
@@ -629,28 +658,35 @@ def iter_inputs(
 
     # 3. Batch can be directly paths to inputs (semi-deprecated...) 
     if debug: click.secho(str(batch), bold=True, fg='cyan', err=True)
+    known_batches = [str(b) for b in [*available_batches, *batch_aliases] if b != 'aliases' and b not in BATCH_FILE_SETTINGS and not str(b).startswith('.')]
     inputs_iter = _iter_inputs(batch, run_context.database, inputs_settings, qatools_config)
-    found = False
-    for i, d in inputs_iter:
-      found = True
+    with _trying_as_input(*explain_not_a_batch(str(batch), known_batches, batches_files)) as to_say:
+      first = next(inputs_iter, None)
+    if first is None:
+      if to_say: # the project's own iter_inputs() found nothing, or failed
+        from .ui import warning
+        message, hint = to_say.pop()
+        warning(f"{message}\nTried as the path of an input instead: your entrypoint's `iter_inputs` found none under {run_context.database}", hint=hint)
+      continue
+    for i, d in chain([first], inputs_iter):
       yield replace(run_context, input_path=i, database=d)
-    if not found:
-      hint_known_batches(batch, [b for b in [*available_batches, *batch_aliases] if b != 'aliases' and b not in BATCH_FILE_SETTINGS and not str(b).startswith('.')], batches_files)
 
 
-def hint_known_batches(name: str, known: list[str], batches_files: list[os.PathLike]):
-  """`qa batch <name>`, without a batch or an input named so: the batches it may have meant."""
-  from .ui import show_hint
-  if any(c in str(name) for c in '*?[/\\'):
-    return  # a path or a glob
-  where = ', '.join(str(f) for f in batches_files) or 'no batches file (inputs.batches in qaboard.yaml)'
+def explain_not_a_batch(name: str, known: list[str], batches_files: Sequence[str | os.PathLike]) -> tuple[str, str | None]:
+  """`qa batch <name>`, without a batch named so: says where we looked, and as a hint the batches it may have meant."""
+  is_glob = any(c in name for c in '*?[')
+  if not batches_files:
+    return f'"{name}" is not a batch: the project has no batches file (inputs.batches in qaboard.yaml).', None
+  where = ', '.join(str(f) for f in batches_files)
   if not known:
-    show_hint(f'"{name}" is not a batch: {where} has none.')
-    return
+    return f'"{name}" is not a batch: no batches are defined in {where}.', None
+  message = f'"{name}" matches no batch defined in {where}.' if is_glob else f'"{name}" is not a batch defined in {where}.'
+  if is_glob or '/' in name or '\\' in name:
+    return message, None  # likely meant as the path of inputs
   import difflib
-  close = difflib.get_close_matches(str(name), [str(k) for k in known], n=3)
-  listed = ', '.join(sorted(str(k) for k in known)[:10]) + (f' (and {len(known) - 10} more)' if len(known) > 10 else '')
-  show_hint(f'"{name}" is not a batch of {where}' + (f": did you mean {' or '.join(close)}?" if close else '.') + f' Batches: {listed}')
+  close = difflib.get_close_matches(name, known, n=3)
+  listed = ', '.join(sorted(known)[:10]) + (f' (and {len(known) - 10} more)' if len(known) > 10 else '')
+  return message, (f"Did you mean {' or '.join(close)}? " if close else '') + f'Batches: {listed}'
 
 
 class SubscriptableDict:
