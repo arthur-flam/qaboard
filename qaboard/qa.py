@@ -611,8 +611,8 @@ def start_local_changes(run_context):
 
 def save_local_changes(run_context, answer=None, offline=False):
   """
-  Saves the patches in the run's folder, as far as the server allows (its answer when the run started). The runs
-  of a batch say it only when the code changed since the batch said it.
+  Saves the patches in the run's folder, as far as the server allows (its answer when the run started, or later:
+  tell_run_started). The runs of a batch say it only when the code changed since the batch said it.
   """
   from . import local_changes
   if _local_changes is None or _local_changes.capture is None:
@@ -768,6 +768,26 @@ def wait_for_the_log(log: Path, timeout: float = 1.0, quiet: float = 0.1):
     time.sleep(quiet)
 
 
+def tell_run_started(run_context):
+  """
+  For runs that end while the server never heard of them, it didn't answer when they started: tells it that the run
+  runs. Its answer says how much it takes of the local changes: their patches are saved now, as captured when the run
+  started. Returns the run's id, None if the server doesn't take the run.
+  """
+  # In a shared storage, its files are there already. Else those the server may have are an earlier attempt's, that only
+  # runs with --keep-previous continue
+  keep_previous = getattr(run_context, 'keep_previous', False) or not sends_files(run_context.obj)
+  started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=keep_previous, heartbeat=True)
+  if not started:
+    return None
+  run_context.id = started["id"]
+  run_context.server_started_at = started.get("started_at")
+  confirm_public_id(run_context.click_context, run_context, started)
+  if _local_changes is not None and _local_changes.withheld:
+    save_local_changes(run_context, started)
+  return started["id"]
+
+
 def finish_upload(run_context):
   """Sends the run's files before telling the server that it ended: finished runs' files don't change"""
   if not sends_files(run_context.obj):
@@ -776,18 +796,8 @@ def finish_upload(run_context):
   if reporter.finished:
     return
 
-  def create():
-    # the server didn't answer when the run started: it has to know the run, as running, to take its files. It has none
-    # of them: those it has are an earlier attempt's, that a run with --keep-previous continues
-    started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=getattr(run_context, 'keep_previous', False), heartbeat=True)
-    if started:
-      run_context.id = started["id"]
-      run_context.server_started_at = started.get("started_at")
-      confirm_public_id(run_context.click_context, run_context, started)
-      return started["id"]
-    return None
-
-  if reporter.finish(create=create):
+  # if the server didn't answer when the run started: it has to know the run, as running, to take its files
+  if reporter.finish(create=lambda: tell_run_started(run_context)):
     click.secho(f"Sent {reporter.uploader.sent_files} files to QA-Board ({reporter.uploader.sent_bytes / 1e6:.1f} MB)", fg='cyan', err=True)
   elif reporter.uploader is None:
     ui.error(f"QA-Board doesn't have the files of the run: it didn't take the run. They are in {run_context.output_dir}")
@@ -850,6 +860,12 @@ def notify_run_ended(run_context, **kwargs):
   has why, in the log
   """
   global _run_end_lost
+  if _local_changes is not None and _local_changes.withheld and not sends_files(run_context.obj):
+    # in a shared storage, we ask how much the server takes of the local changes before the run's end, which says
+    # where their patches are (finish_upload did for the runs that send their files). Not when it refused the run
+    from .api import results_refused
+    if not results_refused:
+      tell_run_started(run_context)
   answer = notify_qa_database(**run_context.obj, **run_end(kwargs))
   run_context.end_sent = True
   obj = run_context.obj
@@ -902,13 +918,26 @@ def metric_value(value):
   return jsonable(value)
 
 
-def print_metrics(metrics: dict) -> None:
+def print_metrics(metrics: dict, definitions: dict | None = None) -> None:
   """
   The run's metrics, as JSON on one line of stdout, uncolored: the last line `qa run`, `qa postprocess` and
-  `qa sync --input` print there, for scripts and agents. Whether the run failed is said on stderr.
+  `qa sync --input` print there, for scripts and agents. Whether the run failed, or misses its targets, is said on
+  stderr. `definitions`: those the run declared, over the metrics file's.
   """
   if metrics.get('is_failed'):
     ui.error('The run has failed.')
+  else:
+    from .config import available_metrics
+    from .targets import KEY, as_reasons, describe, missed_targets
+    known = {**(available_metrics or {})}
+    for key, definition in (definitions or {}).items():
+      known[key] = {**(known.get(key) or {}), **definition}
+    reasons = as_reasons(metrics.get(KEY))
+    if reasons is None and KEY in metrics and isinstance(metrics[KEY], (bool, list)):
+      ui.warning(f"`{KEY}` says why the run misses its targets, it can't be {json.dumps(metric_value(metrics[KEY]))}: return a text, e.g. {{\"{KEY}\": \"no face found\"}}, or a list of them.")
+    missed = [*({'reason': reason} for reason in reasons or []), *missed_targets(metrics, known)]
+    if missed:
+      ui.warning(f"The run misses its targets: {describe(missed, known)}")
   # NaN and infinities as null, as they're sent: strict JSON, that `jq` and `JSON.parse` read
   ui.echo(json.dumps(metric_value(metrics), sort_keys=True), err=False)
 
@@ -1029,7 +1058,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
       copy(run_context.output_dir / 'manifest.outputs.json', run_context.input_path / 'manifest.outputs.json')
 
   if print_summary:
-    print_metrics(metrics)
+    print_metrics(metrics, metrics_definitions)
 
   global _run_end_lost
   _run_end_lost = False
@@ -1206,7 +1235,7 @@ def sync(ctx, input_path, output_path, server, folders):
     entrypoint_module(config)
     metrics_definitions = with_default_direction(resolve_definitions(metrics, {}, run_context.output_dir), available_metrics)
     notify_qa_database(**ctx.obj, metrics=metrics, metrics_definitions=metrics_definitions, is_pending=False, is_running=False)
-    print_metrics(metrics)
+    print_metrics(metrics, metrics_definitions)
 
 
 

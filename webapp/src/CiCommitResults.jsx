@@ -47,9 +47,13 @@ import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
 import PrivateContent from "./components/authentication/PrivateContent"
 import ViewOptionsPanel from "./components/ViewOptionsPanel";
 import { CardWidthButton } from "./components/CardWidthButton";
-import { ImageLayoutSwitch } from "./components/ImageLayoutSwitch";
 import { is_image } from "./viewers/images/utils";
-import { useSidePanelExpanded } from "./components/SidePanel";
+import { RunPane } from "./components/runPane/RunPane";
+import { useRunPane } from "./components/runPane/useRunPane";
+import { OpensRunsContext } from "./currentRun";
+import { RunsLayoutContext, is_dense, offered_layouts, resolve_layout, useLayoutWanted } from "./layouts/layout";
+import { LayoutSwitch } from "./layouts/LayoutSwitch";
+import { useRunKeys } from "./attention/runKeys";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
 import { shared_configuration, reference_pairs, changes_in_all_runs } from "./configurations/tokens";
@@ -61,6 +65,7 @@ import { batch_facts, has_result_metrics } from "./defaultViews";
 import { VIEWS, is_metrics_view, metrics_views, results_views } from "./views";
 import { default_sort_order } from "./selectors/sorting";
 import { several_shown } from "./comparison/sides";
+import { RunsToolbar } from "./attention/RunsToolbar";
 import { usePrefsStore } from "./stores/prefs";
 import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
 import { HeadingLevel } from "./components/headings";
@@ -171,13 +176,22 @@ const CiCommitResults = () => {
     reset_key: `${new_commit?.id}|${selected_batch_new}|${visualizations_key}`,
     files_key: filter_batch_new,
   });
-  // The view options, docked on the right: open or collapsed
-  const [view_options_expanded, setViewOptionsExpanded] = useSidePanelExpanded();
+  // How Visualizations shows the runs: cards, a contact sheet, tiles or rows
+  const { query } = useSelected();
+  const runs_layouts = { has_images: config_visualizations(views_config.outputs).some(is_image), by_parameters: query.by_parameters === '1' };
+  const runs_layout = resolve_layout(useLayoutWanted(query.layout), runs_layouts);
+  // Docked on the right: the view options, open or collapsed, and the run opened from a table, a tile or a row
+  const { opens: opens_runs, run: open_run, layout: run_pane_layout, options: view_options } = useRunPane({ comparison, runs_layout });
+  const setViewOptionsExpanded = view_options.setExpanded;
+  // j and k: the next and previous run
+  const expanded_references = useLedgerStore(state => state.expanded);
+  const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
+  const shows_cards = selected_views.some(view => view === 'visualizations' || view === 'output-files');
+  useRunKeys({ enabled: shows_cards || opens_runs !== null, cards: shows_cards && opens_runs === null, top: header_height });
   // a section of the view options to open and bring into view: { id }, a new object each time
   const [reveal_section, setRevealSection] = useState(null);
 
   // The output files' options, in the URL like their filter (see OutputCardsList)
-  const { query } = useSelected();
   const file_options = Object.fromEntries(file_options_list.map(({ name }) => [name, query[name] === 'true']));
   const has_file_options = Object.values(file_options).some(Boolean);
   const saveFileOptions = changes => updateSelected(changes, { replace: true, defaults: bit_accuracy_url_defaults });
@@ -213,13 +227,6 @@ const CiCommitResults = () => {
     setControls({ ...controls, dynamic_options_sync: { ...controls.dynamic_options_sync, [name]: sync ? undefined : false } });
   };
 
-  const update = attribute => e => {
-    const value = (e?.target && e.target.value !== undefined) ? e.target.value : e;
-    // sorting by something else starts in its own default order, e.g. names A to Z but metrics highest first
-    const changes = attribute === 'sort_by' ? { sort_by: value, sort_order: undefined } : { [attribute]: value };
-    updateSelected(changes, { replace: attribute.startsWith('filter') || attribute.startsWith('sort') })
-  }
-
   // The metrics shown in tables
   const metricTableSelect = <MetricSelect
     available_metrics={available_metrics}
@@ -235,8 +242,6 @@ const CiCommitResults = () => {
   // Runs started from code (qaboard.start_run()) show the series they logged without any visualization in qaboard.yaml
   const has_logged_runs = new_batch.filtered.outputs.some(id => started_from_code(new_batch.outputs[id]));
   const has_cards = visualizations.length > 0 || has_logged_runs;
-  const tuned_params = new_batch.sorted_extra_parameters.filter(p => new_batch.extra_parameters[p].size > 1)
-  const has_tuning = tuned_params.length > 0
   const show_ref_navbar = shows_reference_bar(selected_views)
   // TODO: migrate the availble-tests-files to DB
   const available_tests_files = { gr: SHARED_BATCHES_FILE, usr: user.user_name ?? null };
@@ -286,6 +291,8 @@ const CiCommitResults = () => {
     onToggleDynamicOptionSync: toggleDynamicOptionSync,
     // what viewers call the new and reference results, e.g. their milestones' names
     labels: comparison.labels,
+    sections: comparison.grouping?.sections,
+    attention: comparison.attention,
   };
   // the tables' columns: [new, reference]
   const { new: label_new, reference: label_ref } = comparison.labels;
@@ -407,7 +414,7 @@ const CiCommitResults = () => {
   // The tables sort runs like the other views, and keep their header under the page's fixed headers
   const sort_runs = ({ by, order }) => updateSelected({
     sort_by: by === comparison.sorting?.default_by ? undefined : by,
-    sort_order: order === default_sort_order(by) ? undefined : order,
+    sort_order: order === default_sort_order(by, available_metrics) ? undefined : order,
   }, { replace: true });
   // a tuning batch's runs: one card per run, or one per test with sliders for the parameters
   const by_parameters_switch = explorable(new_batch) && <SegmentedControl
@@ -417,9 +424,6 @@ const CiCommitResults = () => {
     options={[{ value: 'runs', label: 'Each run' }, { value: 'parameters', label: 'By parameters' }]}
     data-testid="by-parameters-switch"
   />;
-  // the commits' fixed headers
-  const expanded_references = useLedgerStore(state => state.expanded);
-  const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
   const table_props = { sorting: comparison.sorting, onSort: sort_runs, stickyTop: header_height };
   // the results compared: when they change, the page keeps its height until they're loaded (components/KeepHeight.jsx)
   const results_shown = JSON.stringify([new_project, new_commit_id, selected_batch_new, ref_project, ref_commit_id, selected_batch_ref]);
@@ -429,6 +433,8 @@ const CiCommitResults = () => {
     <SharedConfigurationContext value={shared}>
     <RunOriginsContext value={run_origins}>
     <LocalChangesSharedContext value={shows_batch_messages ? local_changes.shared : null}>
+    <OpensRunsContext value={opens_runs}>
+    <RunsLayoutContext value={runs_layout}>
     {/* --qa-sticky-top: what stays at the top of run cards (e.g. the logged media's timeline) stays under the header */}
     <Container style={{ marginTop: 0, paddingTop: header_height + header_gap, '--qa-sticky-top': `${header_height}px` }}>
       {/* the page's h1, for screen readers: the header above shows the commit in rows of pickers */}
@@ -467,6 +473,7 @@ const CiCommitResults = () => {
                   options={shown_metrics_views}
                   aria-label="Metrics view"
                 />
+                {metrics_view !== 'summary' && <RunsToolbar/>}
               </ViewTitle>
               {!has_result_metrics_ && facts.ready && <Card style={{ marginBottom: 16 }}>
                 <NoMetricsGuide runs={runs_selection} has_visualizations={has_cards} has_compute_time={new_batch.used_metrics?.has('compute_time')}/>
@@ -583,7 +590,7 @@ const CiCommitResults = () => {
 
             {/* as wide as the page, not as its widest log line or run configuration */}
             {views.includes('logs') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
-                <ViewTitle title={VIEWS.logs.label}/>
+                <ViewTitle title={VIEWS.logs.label}><RunsToolbar/></ViewTitle>
                   <BatchLogs
                     project={new_project}
                     commit={new_commit}
@@ -596,7 +603,9 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{visualizations.some(is_image) && <ImageLayoutSwitch top={header_height}/>}{runs_actions}{configured_width && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}/>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}<LayoutSwitch layouts={offered_layouts(runs_layouts)} layout={runs_layout} top={header_height}/>{runs_actions}{configured_width && !is_dense(runs_layout) && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}>
+                {has_cards && <RunsToolbar groups={query.by_parameters !== '1'}/>}
+              </ViewTitle>
               {!has_cards
                 ? <NonIdealState
                     icon="heatmap"
@@ -612,15 +621,16 @@ const CiCommitResults = () => {
                       <Button icon="th" text="Metrics" onClick={() => updateSelected({ selected_views: 'metrics-table' })}/>
                     </ButtonGroup>}
                   />
-                : <OutputCardsList {...output_cards_props}/>}
+                : <OutputCardsList {...output_cards_props} top={header_height}/>}
             </ViewSection>}
 
             {views.includes('output-files') && <ViewSection>
                 <ViewTitle title={VIEWS['output-files'].label} actions={runs_actions}>
                   <p className={Classes.TEXT_MUTED}>Storage used by the {nb_runs} run{nb_runs === 1 ? '' : 's'} shown: {humanFileSize(storage, true)}</p>
+                  <RunsToolbar groups/>
                 </ViewTitle>
                 {!facts.has_visualizations && !has_result_metrics_ && facts.ready && <div style={{ marginBottom: 16 }}><SetupGuideCallout project={new_project}/></div>}
-                <OutputCardsList type='bit_accuracy' {...output_cards_props} onShowFileOptions={showFileOptions}/>
+                <OutputCardsList type='bit_accuracy' {...output_cards_props} top={header_height} onShowFileOptions={showFileOptions}/>
              </ViewSection>}
 
             {views.includes('tuning-analysis') && <ViewSection>
@@ -642,6 +652,15 @@ const CiCommitResults = () => {
         )}
       </KeepHeight>
 
+      {open_run && <RunPane
+        run={open_run}
+        layout={run_pane_layout}
+        top={header_height}
+        reference={label_ref}
+        selected_views={selected_views}
+        {...output_cards_props}
+      />}
+
       {/* Only the views of the runs' results have view options: elsewhere (editing batches, the tuning form...) they would
           only take room. Without results, there is nothing to change either. */}
       {(!!new_commit) && has_batches && views.some(view => results_views.includes(view)) && (
@@ -651,18 +670,12 @@ const CiCommitResults = () => {
           controls={controls}
           visualizations={visualizations}
           controls_extra={controls_extra}
-          selected_views={selected_views}
+          // the run opened from a table shows its visualizations
+          selected_views={open_run ? [...selected_views, 'visualizations'] : selected_views}
           new_batch={new_batch}
-          available_metrics={available_metrics}
-          sort_by={selected.sort_by}
-          default_sort_by={comparison.sorting?.default_by ?? metrics.default_metric}
-          sort_order={selected.sort_order}
           onToggle={toggle}
           onUpdateControls={updateControls}
           onToggleShow={toggle_show}
-          onUpdate={update}
-          has_tuning={has_tuning}
-          tuned_params={tuned_params}
           dynamic_options={dynamic.dynamic_options}
           onUpdateDynamicOption={updateDynamicOption}
           onResetDynamicOption={resetDynamicOption}
@@ -672,14 +685,15 @@ const CiCommitResults = () => {
           onToggleDynamicOptionSync={toggleDynamicOptionSync}
           visualizations_with_files={dynamic.visualizations_with_files}
           automatic_views={dynamic.automatic_views}
-          expanded={view_options_expanded}
-          setExpanded={setViewOptionsExpanded}
+          {...view_options}
           revealSection={reveal_section}
           file_options={file_options}
           onToggleFileOption={toggleFileOption}
         />
       )}
     </Container>
+    </RunsLayoutContext>
+    </OpensRunsContext>
     </LocalChangesSharedContext>
     </RunOriginsContext>
     </SharedConfigurationContext>

@@ -325,7 +325,7 @@ class TestNames(unittest.TestCase):
 
   def test_project_is_imported_in_functions(self):
     """At the top of a module, `from .config import commit_id` reads the project when it's imported, and keeps those values for good"""
-    # deprecated or run alone: docs/warts.md
+    # deprecated or run alone: docs/todo/cli-sdk.md
     exceptions = {'gitlab.py', 'idb.py', 'qa_aggregate.py', 'runners/celery_app.py'}
     project_fields = {f.name for f in dataclasses.fields(import_module('qaboard.config').Project)}
     def imports(node):
