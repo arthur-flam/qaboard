@@ -953,6 +953,20 @@ def postprocess(metrics, context):
       assert 'Mismatch' in result.output
       assert 'cli_tests/b.jpg  ["base"]  @manifest.outputs.json' in result.unstyled_output
 
+  def test_check_bit_accuracy_of_an_unknown_batch(self):
+    """A typo compares nothing: it fails, even when the other batches are bit-accurate"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage):
+      self.write_runs(self.list_output_dirs() + self.reference_dirs(storage))
+      assert self.check_bit_accuracy().exit_code == 0
+      result = self.check_bit_accuracy(args=['--batch', 'imagez'])
+      assert result.exit_code == 1, result.output
+      assert 'error: "imagez" is not a batch defined in image.batches.yaml.' in result.unstyled_output
+      assert 'Did you mean images?' in result.unstyled_output
+      result = self.qa('check-bit-accuracy-manifest', '--batches-file', 'image.batches.yaml', '--batch', 'imagez')
+      assert result.exit_code == 1, result.output
+      assert 'error: "imagez" is not a batch' in click.unstyle(result.output)
+
   def test_check_bit_accuracy_saved_runs(self):
     """Without --batch, the runs saved with the label are compared"""
     import tempfile

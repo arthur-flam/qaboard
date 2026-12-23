@@ -499,7 +499,7 @@ def iter_inputs(
 ):
   """
   Returns an iterator over the (input_path, configurations, runner-configuration) from the selected batches
-  fail_if_unknown: exit, before any run, if a name is neither a batch nor the path of inputs (`qa batch`). Else we warn:
+  fail_if_unknown: exit, before any run, if a name is neither a batch nor the path of inputs (`qa batch`, `qa check-bit-accuracy`). Else we warn:
   the server lists batches with this function, and explains itself what is missing.
   # TODO: allow changing the entrypoint per-batch
   """
