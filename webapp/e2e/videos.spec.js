@@ -368,13 +368,17 @@ test('takes the whole screen, the videos centered and as large as they fit', asy
   expect(Math.abs(zoomed_y - y)).toBeLessThanOrEqual(1);
   await page.keyboard.press('0');
   await expect.poll(async () => (await boxes()).stage.height).toBe(fitted.height);
-  // a screen a bit less wide than the videos: side by side still means it
-  await page.setViewportSize({ width: 1280, height: 860 });
-  await expect.poll(async () => (await boxes()).bottom).toBeGreaterThan(800);
-  await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
+  await page.getByRole('radio', { name: 'Difference' }).click();
+  await expect(page.locator('.video-stage')).toHaveClass(/video-stacked/);
   // f leaves
   await page.locator('.video-stage').hover();
   await page.keyboard.press('f');
   await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
+  // a screen a bit less wide than the videos: side by side still means it. Browsers don't resize a window in full screen
+  await page.getByRole('radio', { name: 'Side by side' }).click();
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(async () => (await boxes()).bottom).toBeGreaterThan(800);
   await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
 });
