@@ -16,6 +16,7 @@ import { ref } from "../publicIds";
 import { useSections } from "../attention/sections";
 import { RunsLayoutContext, is_dense } from "../layouts/layout";
 import { RunsLayout, RunsList } from "../layouts/RunsLayout";
+import { WithRunStrip } from "../layouts/RunStrip";
 import "../attention/attention.css";
 
 // ?by_parameters=1 only: loaded when it's shown
@@ -96,6 +97,14 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
         />
       : <NonIdealState icon="inbox" title="No runs in this batch yet" description="Runs appear here once they are uploaded."/>;
   }
+  // from the strip of runs next to the cards
+  const goToSection = section => {
+    if (is_folded(section)) fold(section, false);
+    requestAnimationFrame(() => {
+      const element = document.querySelector(`[data-section="${CSS.escape(section.key)}"]`);
+      if (element) window.scrollBy({ top: element.getBoundingClientRect().top - top, behavior: 'instant' });
+    });
+  };
   const reference = labels?.reference;
   const card = ([id, output]) => <OutputCard
     key={id}
@@ -169,7 +178,16 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
             all_runs={outputs}
             onReveal={reveal}
           >{runs}</RunsLayout>
-        : runs}
+        : <WithRunStrip
+            enabled={has_cards && layout === 'cards' && type !== 'bit_accuracy'}
+            groups={sections
+              ? sections.map(section => ({ section, folded: is_folded(section), runs: is_folded(section) ? [] : section.ids.filter(id => by_id.has(id)).map(id => [id, by_id.get(id)]) }))
+              : [{ section: null, folded: false, runs: outputs }]}
+            onUnfold={goToSection}
+            {...{ project, top, attention, metrics, ref_batch, config, controls, labels }}
+            batch_id={new_batch?.id}
+            outputs={outputs.map(([, output]) => output)}
+          >{runs}</WithRunStrip>}
       {incomplete && <div ref={more_ref} style={{ height: '1px' }} />}
     </>
   );

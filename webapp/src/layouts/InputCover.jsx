@@ -15,8 +15,8 @@ const source_of = ({ test_input_database, test_input_path }) => `${test_input_da
 // of one input only
 const own_reasons = new Set(['busy', 'missing_file', 'thumbnail_failed']);
 
-// children: what shows without a picture. state: what shows over it, for runs that failed or wait
-export const InputCover = ({ project, output, side, ratio, state = null, children = null }) => {
+// children: what shows without a picture. label: whether it says it's the input. state: what shows over it, for runs that failed or wait
+export const InputCover = ({ project, output, side, ratio, label = true, state = null, children = null }) => {
   const { test_input_id: id, test_input_path } = output;
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -36,7 +36,7 @@ export const InputCover = ({ project, output, side, ratio, state = null, childre
   };
   return <>
     <Picture key={attempt} urls={[attempt_url(url, attempt)]} {...{ ratio, onFailed }} className={styles.input} onLoaded={() => setLoaded(true)} data-behind={state ? '' : undefined} data-testid="input-cover"/>
-    {loaded && !state && <span className={styles.chip} data-quiet>Input</span>}
+    {loaded && label && !state && <span className={styles.chip} data-quiet>Input</span>}
     {state}
   </>;
 };

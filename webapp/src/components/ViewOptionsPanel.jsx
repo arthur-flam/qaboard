@@ -162,7 +162,10 @@ const ViewOptionsPanel = ({
   // users' preferences, not the project's: not reset with the view options
   const contact_sheet = useContactSheet();
   // tiles and rows show each run's cover: the images' layout is the one of the switch above them
-  const has_sheet = !is_dense(useContext(RunsLayoutContext));
+  const runs_layout = useContext(RunsLayoutContext);
+  const has_sheet = !is_dense(runs_layout);
+  const run_strip = usePrefsStore(state => state.runStrip);
+  const setRunStrip = usePrefsStore(state => state.setRunStrip);
   const sides = useSides();
   const compares_several = several_shown(sides);
   const comparison_details = usePrefsStore(state => state.comparisonDetails);
@@ -488,6 +491,11 @@ const ViewOptionsPanel = ({
         `batch & database in names: ${run_name_origin_options.find(o => o.value === run_name_origin)?.label.toLowerCase()}`,
       ].filter(Boolean).join(', '),
       content: <>
+        {shows_visualizations && runs_layout === 'cards' && <Switch
+          checked={run_strip}
+          onChange={event => setRunStrip(event.currentTarget.checked)}
+          labelElement={<Explained label="Runs in a strip next to the cards" explanation="A small picture per run, on the left of the cards: where you are, and a click to any run. From 6 runs, when the page is wide enough and the runs have pictures. Remembered in this browser." />}
+        />}
         {/* with 3 results or more shown (src/comparison/sides.js) */}
         {shows_cards && compares_several && <OptionGroup>
           <OptionHeader>

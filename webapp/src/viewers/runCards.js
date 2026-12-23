@@ -75,6 +75,22 @@ const card_at = top => {
   }
   return null;
 };
+// For the strip of runs, as people scroll: the card under `top`, or the one they went to when it's just there, or as
+// high as the end of the page lets it. Cards are down the page: we look for the first in halves.
+export const card_in_view = top => {
+  const { run } = useCurrentRunStore.getState();
+  const rect = run_element(run)?.getBoundingClientRect();
+  const at_end = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+  if (rect && rect.bottom > top && (Math.abs(rect.top - top) < 60 || (at_end && rect.top > top && rect.top < window.innerHeight))) return String(run);
+  const cards = document.querySelectorAll('.output-card[data-run]');
+  let low = 0, high = cards.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (cards[middle].getBoundingClientRect().bottom > top + 60) high = middle;
+    else low = middle + 1;
+  }
+  return cards[low]?.dataset.run ?? null;
+};
 const is_on_screen = (run, top) => {
   const rect = run_element(run)?.getBoundingClientRect();
   return !!rect && rect.bottom > top && rect.top < window.innerHeight;

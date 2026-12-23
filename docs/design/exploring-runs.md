@@ -76,6 +76,18 @@ at first, was often the input (the same whatever the code does) or a black frame
   that failed: people find the test they look for. Else its metrics.
 - No picker on the page: hiding a visualization in the View options goes to the next image.
 
+## The strip next to the cards
+`webapp/src/layouts/RunStrip.jsx`: tiles in miniature on the left of the cards, in the page's order and sections. A card with a few
+images is several screens high: nothing said which tests come next, and going to one took as many `j` as there are runs before it.
+- **What it's worth**: a lot when cards are higher than the screen and tests look different (photos, scenes). Little when
+  the tests look alike, or when a card and a half fit the screen: Tiles with the pane is better to go through many runs.
+- **It takes 48 px** from the cards at 1440 px, the rest is the page's margin. So: from 6 runs, when the cards keep 860 px
+  (windows from about 1280 px, with the sidebar open and the View options closed), and only if runs have pictures.
+- It's on until people turn it off, in the View options' Display. It isn't a layout: it goes with Cards.
+- It marks the card at the top of the screen, or the run `j`, `k` and clicks went to. It follows the page, except while the
+  pointer or the focus is in it. Folded sections are one line, that unfolds them.
+- Only the runs in the strip's visible part list their files. No layout shift: the strip is there from the first render.
+
 ## Keyboard
 `j` / `k`: next and previous run, in every layout and table; `Shift` + `j` / `k`: next and previous section. Arrows in
 the grid, the rows and the tables. `Enter` opens the pane, `Esc` closes it. Never while people type, nor in dialogs,
@@ -88,8 +100,8 @@ nor when a viewer uses the key.
 4. Sheet, Tiles and Rows.
 
 ## Left out
-- **A rail**, a strip with a mark per run: the sections' headers stay in view and already say the kind, the count and
-  the position. With the default order it would show one color per section.
+- **A rail of marks**, a line of color per run: the sections' headers stay in view and already say the kind, the count
+  and the position. With pictures it says more: the strip above.
 - **Runs looked at**: what counts as "looked at" is a guess (scrolled past? open for a second?), and people would read it
   as "reviewed". Reviews are a decision people record: `docs/evals-and-reviews-plan.md`.
 - **Noise levels per metric**: see `docs/quality-ledger-plan.md`.

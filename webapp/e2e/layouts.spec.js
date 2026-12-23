@@ -239,6 +239,27 @@ test('a link to a run far down the tiles shows its whole tile', async ({ page })
   await expect(item(page, 21)).toBeInViewport({ ratio: 1 });
 });
 
+test('wide pages: a strip of small covers follows the cards, and goes to any run', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await mock(page);
+  await page.goto(url);
+  const strip = page.getByRole('navigation', { name: 'Runs', exact: true });
+  const cover = id => strip.getByRole('button', { name: name(id) });
+  await expect(strip.getByRole('listitem')).toHaveCount(shown.length);
+  await expect(cover(1)).toHaveAttribute('aria-current', 'true');
+  await cover(20).click();
+  await expect(cover(20)).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.output-card[data-run="20"]')).toBeInViewport();
+  await page.mouse.move(900, 500);
+  await page.keyboard.press('k');
+  await expect(cover(20)).not.toHaveAttribute('aria-current', 'true');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(cover(1)).toHaveAttribute('aria-current', 'true');
+  // not where the cards need the room
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect(strip).toHaveCount(0);
+});
+
 test('projects without images have tiles with metrics and no contact sheet; other views have no layouts', async ({ page }) => {
   await mock(page, { config: { outputs: { visualizations: [{ name: 'Report', path: 'report.txt' }] } } });
   await page.goto(`${url}&layout=tiles`);

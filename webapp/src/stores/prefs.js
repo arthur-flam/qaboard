@@ -71,6 +71,8 @@ export const usePrefsStore = create()(persist(
     // how a commit's runs show in Visualizations (src/layouts/): 'cards', 'sheet' (a contact sheet: the image viewers show
     // their images in one row, without their toolbar until users ask for it), 'tiles' or 'rows'
     runsLayout: 'cards',
+    // the strip of runs next to the cards (src/layouts/RunStrip.jsx)
+    runStrip: true,
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
     imageSensor: {},
     // project => the size of the differences users look for in "Where they differ": { min, max } in pixels, or null
@@ -137,6 +139,7 @@ export const usePrefsStore = create()(persist(
     setImageAnalysisValues: values => set({ imageAnalysisValues: values }),
     setImageDetails: shown => set({ imageDetails: !!shown }),
     setRunPaneWidth: width => set({ runPaneWidth: width }),
+    setRunStrip: shown => set({ runStrip: !!shown }),
     setRunsLayout: layout => set({ runsLayout: run_layouts.includes(layout) ? layout : 'cards' }),
     // `by_default`: what the section does without a choice, not remembered: the list only keeps users' choices
     setSectionFolded: (project, key, folded, by_default) => set(state => {
