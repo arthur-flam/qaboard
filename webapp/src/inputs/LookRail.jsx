@@ -152,7 +152,7 @@ export const LookRail = ({ project, filters, grid, selection, count }) => {
     <ol style={{ height }}>
       {rail_positions(ids.length, n).map(position => <li key={ids[position]}>
         <button type="button" title={`Go to ${(position + 1).toLocaleString('en')} of ${ids.length.toLocaleString('en')}`} aria-label={`Go to input ${(position + 1).toLocaleString('en')} of ${ids.length.toLocaleString('en')}`} onClick={() => goTo(position)}>
-          <Thumbnail project={project} input={{ id: ids[position] }}/>
+          <Thumbnail project={project} input={{ id: ids[position] }} about_folder={false}/>
         </button>
       </li>)}
     </ol>
