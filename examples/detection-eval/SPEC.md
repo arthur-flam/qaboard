@@ -76,6 +76,9 @@ There is no well-known detection dataset under CC0, so the labels are ours.
 `main_metrics: [map, map50, ap_small, latency_ms]`. Per-class AP is available in the metrics selector.
 Gate rules (experimental): `{metric: map, min: <target>}`, `{metric: ap_small, max_regression: 10%}`.
 
+A run whose AP50 for people is under 0.1 returns `missed: "hardly finds people (AP50 0.06)"`: it misses its targets, for
+a reason in words, since the robots share their aisles with people. The other targets are goals (no `target_passfail`).
+
 The run returns `params: {model: kd-<version>-<variant>}` with a badge linking to a model card on `kitefin.example`,
 so cards show a run badge.
 
