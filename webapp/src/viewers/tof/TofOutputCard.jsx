@@ -2,8 +2,8 @@ import React, { Component } from "react";
 import Plot from "../../components/Plot";
 import * as THREE from "three";
 import { PCDLoader } from "./PCDLoader";
-import { OrbitControls } from "./OrbitControls";
 import { PointerLockControls } from "./PointerLockControls";
+import { createRenderer, OrbitControls } from "../threejs";
 
 import { Classes, Colors, Button, RangeSlider, Slider } from "@blueprintjs/core";
 import { http, isAbort } from "../../api/http";
@@ -184,7 +184,7 @@ class TofOutputCard extends Component {
     {
         if (selected_output_type === 'customMap')
             should_load_heatmap = true;
-        // oxlint-disable-next-line react/no-did-update-set-state -- a class component left as is, see webapp/TODO.md
+        // oxlint-disable-next-line react/no-did-update-set-state -- a class component left as is, see docs/todo/webapp.md
         this.setState({customMap: JSON.parse(JSON.stringify(default_heatmap)) } );
     }
     if (this.state.show_pointcloud){
@@ -364,7 +364,9 @@ class TofOutputCard extends Component {
         this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
         this.orbit.enableDamping = true;
         this.orbit.dampingFactor = 0.25;
-        this.orbit.screenSpacePanning = false;
+        // small drags turn a lot: 4 times what they do in the point cloud viewer
+        this.orbit.rotateSpeed = 4;
+        this.orbit.panSpeed = 4;
         this.orbit.minDistance = 1;
         this.orbit.maxDistance = 5 * 1000;
         this.orbit.addEventListener('change', this.requestRender);
@@ -448,13 +450,16 @@ class TofOutputCard extends Component {
     this.camera = new THREE.PerspectiveCamera(75, aspect_ratio, 0.1, 1000);
     let {mesh_output} = this.state;
     if (mesh_output){
-      //this.scene.add( new THREE.HemisphereLight( 0x443333, 0x111122 ) );
-      this.scene.add( new THREE.HemisphereLight( 0xffffff, 0xffffff, 2.5 ) );
-      this.addShadowedLight( 1, -250, -200, 0xffffff, 0.25 );
-      this.addShadowedLight( 0.5, 100,  -400, 0xffffff, 0.25 );
+      // The colors are read against a scale: surfaces that face the sensor (-z) get theirs whole, others down to half
+      // of it. The lights add up to 1 at most, so nothing clips: 0.5 + |0.13 l1 + 0.43 l2|, the lights' directions,
+      // weighted so that their sum points to -z.
+      // PI: three.js's lights are in physical units, a diffuse surface reflects 1/PI of them
+      this.scene.add( new THREE.HemisphereLight( 0xffffff, 0xffffff, 0.5 * Math.PI ) );
+      this.addShadowedLight( 1, -250, -200, 0xffffff, 0.13 * Math.PI );
+      this.addShadowedLight( 0.5, 100,  -400, 0xffffff, 0.43 * Math.PI );
     }
 
-    this.renderer = new THREE.WebGLRenderer({
+    this.renderer = createRenderer({
       antialias: true,
       alpha: true
     });
@@ -757,10 +762,12 @@ class TofOutputCard extends Component {
         if (pointcloud_ref !== undefined) {
           pointcloud_ref.material.transparent = !pointcloud_ref.material.transparent;
           pointcloud_ref.material.opacity = pointcloud_gt.visible ? 1 : 0.5;
+          pointcloud_ref.material.needsUpdate = true;   // opaque materials are compiled without opacity
         }
         if (pointcloud_new !== undefined) {
           pointcloud_new.material.transparent = !pointcloud_new.material.transparent;
           pointcloud_new.material.opacity = pointcloud_gt.visible ? 1 : 0.5;
+          pointcloud_new.material.needsUpdate = true;   // opaque materials are compiled without opacity
         }
         if (pointcloud_gt !== undefined) {
           pointcloud_gt.visible = !pointcloud_gt.visible;
