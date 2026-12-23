@@ -118,5 +118,5 @@ stays a metric.
    keeps the same runs as before. `/api/v1/runs?status=missed` is the same, and `finished` still has them.
 7. **Emails** say both counts and list why runs miss their targets. Who gets one, and when, doesn't change, nor
    does the `X-QABoard-Status` header, that people's mail rules read.
-8. **`qa mcp`** says whether a miss is new: it isn't when the reference run misses the same metrics' targets, and gave a
-   reason if the new run did. When the reference has no `missed`, its values are checked against the targets.
+8. **`qa mcp`** says whether a miss is new, like the web app: it isn't when the reference run misses the same metrics'
+   targets, and gave the same reasons. When the reference has no `missed`, its values are checked against the targets.

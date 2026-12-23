@@ -253,7 +253,8 @@ def misses_targets(run: Dict[str, Any]) -> bool:
 
 def missed_in_reference(test: Dict[str, Any]) -> Optional[bool]:
   """
-  Whether the reference's run misses the same targets (and gave a reason too, if this one did), None without one.
+  Whether the reference's run misses the same targets, for the same reasons, None without one: like the web app
+  (`reference_misses` in webapp/src/selectors/attention.js).
   Runs from before servers saved it don't say: their values do, for the targets of metrics.
   """
   if not test.get('reference_id'):
@@ -262,7 +263,8 @@ def missed_in_reference(test: Dict[str, Any]) -> Optional[bool]:
   targets = {m['metric']: {**m, 'target_passfail': True} for m in test['missed'] if 'metric' in m}
   cells = test.get('metrics') or {}
   metrics = {m.get('metric') for m in [*reference, *missed_targets({name: (cells.get(name) or {}).get('ref') for name in targets}, targets)]}
-  return all(m['metric'] in metrics if 'metric' in m else any('reason' in r for r in reference) for m in test['missed'])
+  reasons = {m.get('reason') for m in reference}
+  return all(m['metric'] in metrics if 'metric' in m else m['reason'] in reasons for m in test['missed'])
 
 
 # What separates a bad result from a crash, for whoever reads the answer

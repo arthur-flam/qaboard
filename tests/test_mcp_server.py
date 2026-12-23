@@ -196,7 +196,8 @@ class TestCompare(FakeServer):
     for missed, reference_missed, ref, expected in [
       ([psnr], [psnr], None, True),
       ([psnr, ssim], [psnr], None, False),          # another target
-      ([reason], [{'reason': 'very dark'}], None, True),
+      ([reason], [reason, {'reason': 'blurry'}], None, True),
+      ([reason], [{'reason': 'blurry'}], None, False),  # another reason
       ([reason], [psnr], None, False),
       ([psnr], None, 29, True),
       ([psnr], None, 31, False),

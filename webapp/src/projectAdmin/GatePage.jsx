@@ -338,7 +338,7 @@ export const GateEditor = ({ project, gate }) => {
     <FormGroup
       label="Runs that may miss their targets"
       labelFor="gate-max-missed-runs"
-      helperText="They worked, and their result isn't good enough. Leave empty for no project limit."
+      helperText="They worked, and their result isn't good enough. Leave empty for no project limit. With one, older versions of qa stop and ask for an upgrade."
       style={{ margin: '0 0 12px' }}
     >
       <InputGroup
