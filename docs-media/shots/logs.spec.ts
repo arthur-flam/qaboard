@@ -73,6 +73,8 @@ shot('logs/batch-commands', {
   },
   target: page => [
     page.getByRole('heading', { name: 'Logs', exact: true }),
+    // the title's row is as wide as the sections, the others only as their text
+    page.getByRole('heading', { name: 'Commands', exact: true }).locator('xpath=..'),
     // the runs' filters, under the Runs title
     page.getByRole('radio', { name: /^All · / }),
   ],

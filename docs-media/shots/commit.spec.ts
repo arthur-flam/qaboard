@@ -583,9 +583,10 @@ shot('commit/reference-rows', {
 });
 
 // Dynamic outputs: `stages/:stage.jpg` in qaboard.yaml gives a slider over the ISP's stages, synced across runs
-const stages = (d: Demo, filter: string, stage: number) => d.commitUrl(IQ, 'merge-bilateral', {
+const stages = (d: Demo, filter: string, stage: number, query?: Record<string, string>) => d.commitUrl(IQ, 'merge-bilateral', {
   reference: 'isp-4-1', view: 'output-list', filter,
   controls: { show: { Output: false }, dynamic_options: { stage: [String(stage)] }, dynamic_options_sync: { stage: true } },
+  query,
 });
 
 shot('commit/dynamic-options', {
@@ -613,7 +614,8 @@ shot('commit/dynamic-options', {
 
 clip('commit/dynamic-outputs', {
   project: IQ,
-  url: d => stages(d, 'night-street|facade low-light', 1),
+  // by name: the facade's card, then the night street's
+  url: d => stages(d, 'night-street|facade low-light', 1, { sort_by: 'test_input_path', sort_order: '1' }),
   storage: { 'controls-panel-expanded': 'true' },
   alt: 'The stage slider of the View options steps from the raw sensor mosaic to the tone-mapped image of the facade\'s '
     + 'window, new and reference changing together; scrolling down, the night street\'s card follows the slider too.',

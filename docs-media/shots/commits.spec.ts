@@ -36,13 +36,14 @@ async function hoverPoint(ui: Ui, plot: Locator, date: string) {
 shot('commits/feed', {
   project: SL,
   // the week of the batcher's crash: main, the queue-policy branch, and the coding agent's cache
-  url: d => d.url(SL, 'commits', { from: day(d, -28), to: day(d, -20) }),
+  // everyone's, the CI's included: "Hide the CI" is on by default in a project where people also start batches
+  url: d => d.url(SL, 'commits', { from: day(d, -28), to: day(d, -20), scope: 'all', hide_ci: '0' }),
   alt: 'The inference gateway\'s commits from all branches, grouped by day: each with its message, author, branch, the '
-    + 'median and p99 of its CI batch, and "1 crashed" in red on the batcher change that panics under bursts.',
+    + 'median and p99 of its CI batch, and "1 failed" in red on the batcher change that panics under bursts.',
   caption: 'The commits of every branch, grouped by day, with their CI batch\'s results: here a commit that crashed '
     + 'some runs.',
   actions: async ui => {
-    await ui.cursor.moveTo({ x: 1300, y: 880 });
+    await ui.cursor.moveTo({ x: 1430, y: 890 });
     await ui.settle();
   },
 });
@@ -256,7 +257,7 @@ async function withPreferences(ui: Ui, preferences: Record<string, unknown>) {
 shot('commits/compact', {
   project: SL,
   // two weeks of everyone's commits: the allocators, the queue policies, the batcher's crash and the agent's cache
-  url: d => d.url(SL, 'commits', { from: day(d, -31), to: day(d, -20), scope: 'all', view: 'commits' }),
+  url: d => d.url(SL, 'commits', { from: day(d, -31), to: day(d, -20), scope: 'all', hide_ci: '0', view: 'commits' }),
   alt: 'The inference gateway\'s commits in the compact list: one line each, grouped by day, in aligned columns: a '
     + 'status icon, hash, message, branch, committer, date, the default batch\'s average p99 and its runs; the batcher change '
     + 'that crashed shows a red icon and "1 failed".',
