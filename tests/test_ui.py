@@ -370,42 +370,60 @@ class TestCli(unittest.TestCase):
 
   def test_unknown_batch(self):
     """It's not a batch: said first, before the input we looked for instead"""
-    explained = ('"imagez" is not a batch defined in batches.yaml.\n'
-                 '{indent}Tried as the path of an input instead: no inputs found matching "imagez" under ')
-    hint = 'hint: Did you mean images? Batches: images\n'
     with tempfile.TemporaryDirectory() as tmp:
       root = self.project(tmp)
-      out = self.batch('imagez', cwd=root)
-      # as before: a warning, not an error
-      self.assertEqual(out.returncode, 0, out.stderr)
-      self.assertIn('warning: ' + explained.format(indent=' ' * 9), out.stderr)
-      self.assertIn(hint, out.stderr)
-      out = self.batch('imagez', cwd=root, QA_BATCH_FAIL_IF_EMPTY='1')
+      for args in (['imagez'], ['imagez', '--list'], ['images', 'imagez']):
+        with self.subTest(args=args):
+          out = self.batch(*args, cwd=root)
+          self.assertEqual(out.returncode, 1, out.stderr)
+          self.assertIn('error: "imagez" is not a batch defined in batches.yaml.\n'
+                        '       Tried as the path of an input instead: no inputs found matching "imagez" under ', out.stderr)
+          self.assertIn('hint: Did you mean images? Batches: images\n', out.stderr)
+          # the other batches didn't start
+          self.assertNotIn('qa run', out.stderr)
+          self.assertFalse((root / 'output').exists())
+      # every typo is said, once
+      out = self.batch('imagez', 'imagez', 'nope/*', cwd=root)
+      self.assertEqual(out.stderr.count('error: '), 2, out.stderr)
+      self.assertIn('error: "nope/*" matches no batch defined in batches.yaml.', out.stderr)
+      # arguments for the runs, without the -- before them
+      out = self.batch('images', 'echo {input_path}', cwd=root)
       self.assertEqual(out.returncode, 1, out.stderr)
-      self.assertIn('error: ' + explained.format(indent=' ' * 7), out.stderr)
-      self.assertIn(hint, out.stderr)
-      # also when the input exists, without files that match the globs
+      self.assertIn('hint: Is it an argument for your code? Put those after `--`', out.stderr)
+      out = self.run_qa('--offline', '--dryrun', 'batch', 'images', '--', 'echo {input_path}', cwd=root)
+      self.assertEqual(out.returncode, 0, out.stderr)
+      self.assertIn("'echo {input_path}'", out.stderr)
+      # inputs without a batch still run, also twice
+      out = self.batch('a', 'a', '--list-inputs', cwd=root)
+      self.assertEqual((out.returncode, out.stdout.split()), (0, ['a', 'a']), out.stderr)
+      self.assertNotIn('not a batch', out.stderr)
+      # the input exists, without files that match the globs
       config = (root / 'qaboard.yaml').read_text()
       (root / 'qaboard.yaml').write_text(config.replace("inputs:\n", "inputs:\n  globs: '*.jpg'\n"))
-      out = self.batch('a', cwd=root, QA_BATCH_FAIL_IF_EMPTY='1')
+      out = self.batch('a', cwd=root)
       self.assertEqual(out.returncode, 1, out.stderr)
       self.assertIn('error: "a" is not a batch defined in batches.yaml.', out.stderr)
       self.assertNotIn('Traceback', out.stderr)
-      self.assertNotIn('ValueError', out.stderr)
-      (root / 'qaboard.yaml').write_text(config)
-      # an input without a batch still runs
-      out = self.batch('a', '--list', cwd=root)
-      self.assertEqual(out.returncode, 0, out.stderr)
-      self.assertNotIn('not a batch', out.stderr)
 
   def test_unknown_batch_with_the_projects_iter_inputs(self):
     with tempfile.TemporaryDirectory() as tmp:
       root = self.project(tmp)
-      with (root / 'main.py').open('a') as f:
-        f.write("def iter_inputs(path, database, only, exclude, inputs_settings):\n  return []\n")
+      main = (root / 'main.py').read_text()
+      (root / 'main.py').write_text(main + "def iter_inputs(path, database, only, exclude, inputs_settings):\n  return []\n")
       out = self.batch('imagez', cwd=root)
-    self.assertIn('warning: "imagez" is not a batch defined in batches.yaml.', out.stderr)
-    self.assertIn("your entrypoint's `iter_inputs` found none under ", out.stderr)
+      self.assertEqual(out.returncode, 1, out.stderr)
+      self.assertIn('error: "imagez" is not a batch defined in batches.yaml.', out.stderr)
+      self.assertIn("by your entrypoint's `iter_inputs` under ", out.stderr)
+      # it can look in several places: the first without inputs doesn't stop it
+      (root / 'main.py').write_text(main + "from qaboard.iterators import iter_inputs_at_path\n"
+        "def iter_inputs(path, database, only, exclude, inputs_settings):\n"
+        "  for p in ('nope', 'a'):\n"
+        "    for i, d in iter_inputs_at_path(p, database, None, False, {}):\n"
+        "      yield {'input_path': i, 'database': d, 'metadata': {}}\n")
+      out = self.batch('imagez', '--list-inputs', cwd=root)
+      self.assertEqual((out.returncode, out.stdout.split()), (0, ['a']), out.stderr)
+      self.assertNotIn('not a batch', out.stderr)
+      self.assertIn('warning: No inputs found matching "nope" under ', out.stderr)
 
   def test_missing_input_of_a_batch(self):
     """The missing input isn't called a batch"""
@@ -413,6 +431,7 @@ class TestCli(unittest.TestCase):
       root = self.project(tmp)
       (root / 'batches.yaml').write_text("images:\n  inputs:\n    - missing\n")
       out = self.batch('images', cwd=root)
+    self.assertEqual(out.returncode, 0, out.stderr)
     self.assertIn('warning: No inputs found matching "missing" under ', out.stderr)
     self.assertNotIn('not a batch', out.stderr)
 

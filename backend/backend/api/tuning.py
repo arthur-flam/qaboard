@@ -591,6 +591,10 @@ def get_group():
                 Path(collections_file).unlink(missing_ok=True)
         if process.stderr:
             logger.debug("Listing the tests of %s %s %s: stderr: %s", project_id, commit_id, name, process.stderr)
+        if process.returncode and re.search(r'^error: ".*" (?:is not a batch|matches no batch)', process.stderr, re.MULTILINE):
+            # `qa batch` refuses names that are neither batches nor inputs (iter_inputs in qaboard/iterators.py):
+            # we explain them like when we list the tests ourselves
+            return response([], missing_inputs_from_logs(process.stderr))
         try:
             process.check_returncode()
             runs = json.loads(process.stdout)

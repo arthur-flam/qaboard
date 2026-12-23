@@ -64,6 +64,9 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### CLI
+- `qa check-bit-accuracy --batch <typo>` only warns ("is not a batch", then "There are no runs to compare") and passes,
+  while `qa batch <typo>` fails: pass `fail_if_unknown=True` in bit_accuracy.py's `batch_runs`, and maybe fail whenever
+  there is nothing to compare. CI jobs that pass this way today would fail. [S, behaviour]
 - Batches from a computer are named after the login on it (`@$USER| <label>`, `QA_USER` overrides, qa.py's
   `batch_label`), not after the account `qa auth login` signed in to: a shared or root shell gives `@root| default`
   while the run's `submitted_by` is the signed-in user. Using the token's user needs a `/auth/me` call before every
