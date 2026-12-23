@@ -2,6 +2,7 @@ import os
 import shutil
 import json
 import re
+import tempfile
 from importlib import import_module
 from pathlib import Path
 
@@ -635,6 +636,19 @@ def postprocess(metrics, context):
     # what --list prints is JSON already
     result = self.qa('--dryrun', *batch, '--list')
     assert len(json.loads(result.stdout)) == 3
+
+  def test_run_never_deletes_other_runs_in_its_output(self):
+    """`qa run --output` empties the folder first: not one that has other runs' folders"""
+    with tempfile.TemporaryDirectory() as tmp:
+      other = Path(tmp) / 'commit' / 'other-run'
+      other.mkdir(parents=True)
+      (other / 'run.json').write_text('{}')
+      run = ['--offline', 'run', '-i', 'cli_tests/a.jpg', '--output', tmp]
+      result = self.qa(*run, 'echo ok')
+      assert result.exit_code == 1 and str(other) in result.output
+      assert (other / 'run.json').exists() and os.listdir(tmp) == ['commit']
+      assert self.qa(*run, '--keep-previous', 'echo ok').exit_code == 0
+      assert (other / 'run.json').exists()
 
   def test_batch_list_output_dirs(self):
     result = self.qa('--dryrun', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--list-output-dirs')

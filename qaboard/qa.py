@@ -394,6 +394,11 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
     # In some cases users want to debug long, multi-stepped runs, for which they have their own caching
       if not keep_previous:
         # TODO: check in the database the status of the run?
+        if output_path and (other_run := attempts.run_inside(run_context.output_dir)):
+          ui.fail(
+            f"--output {run_context.output_dir} has other runs' results, like {other_run}: starting a run there would delete them.",
+            hint="Give the run a folder of its own, or use --keep-previous to delete nothing.",
+          )
         # Keeps the log files runners redirected our output to (e.g. log.lsf.txt with LSF job arrays)
         clean_output_dir(run_context.output_dir)
     run_context.output_dir.mkdir(parents=True, exist_ok=True)
