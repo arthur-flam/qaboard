@@ -64,7 +64,7 @@ def scan_sizes() -> dict:
     WHERE schemaname = 'public' AND tablename = 'storage_scan_entries' AND attname = 'scan_id'""")).first()
   if row is None or not row[0]:
     return {}
-  entries = db_session.execute(text(f"SELECT rows, bytes FROM ({TABLES_SQL}) t WHERE name = 'storage_scan_entries'")).first()
-  if entries is None:
-    return {}
+  # reltuples, not n_live_tup: counted when the shares were, by the last analyze
+  entries = db_session.execute(text("""
+    SELECT greatest(reltuples, 0), pg_total_relation_size(oid) FROM pg_class WHERE oid = 'public.storage_scan_entries'::regclass""")).first()
   return {scan_id: {"rows": round(share * entries[0]), "bytes": round(share * entries[1])} for scan_id, share in zip(row[0], row[1])}

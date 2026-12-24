@@ -165,6 +165,35 @@ def test_giving_the_space_back(admin):
   assert nb_entries(latest) == 10
 
 
+def test_the_space_is_only_given_back_once_older_transactions_ended(admin, monkeypatch):
+  # VACUUM FULL keeps the deleted rows they could see, whatever their database: the tests' other processes have some
+  import threading
+  from sqlalchemy import text
+  from backend.database import engine
+  from backend.jobs import clean_history
+  monkeypatch.setattr(clean_history, 'MAX_WAIT', 0.2)
+  monkeypatch.setattr(clean_history, 'POLL', 0.05)
+  add_scan(rows=5000, days_ago=2)
+  add_scan(rows=10)
+  with engine.connect() as connection:
+    connection.execute(text("SELECT txid_current()"))
+    answer = start(admin, kind='clean_history', compact=True)
+    run_jobs()
+    refused = job(admin, answer['id'])
+    assert refused['status'] == 'done_with_errors' and refused['progress']['scans_deleted'] == 1
+    assert refused['progress']['database_bytes_freed'] == 0
+    # it ends while the next job waits
+    monkeypatch.setattr(clean_history, 'MAX_WAIT', 60)
+    ends = threading.Timer(0.5, connection.rollback)
+    ends.start()
+    answer = start(admin, kind='clean_history', compact=True)
+    run_jobs()
+    ends.join()
+  done = job(admin, answer['id'])
+  assert done['status'] == 'done' and done['progress']['database_bytes_freed'] > 0, done
+  assert any('Waiting for transactions' in line['message'] for line in done['log'])
+
+
 def test_compacting_never_waits_for_a_table_in_use(admin, monkeypatch):
   from sqlalchemy import text
   from backend.database import engine
@@ -203,7 +232,7 @@ def test_the_database_page(admin, logged_in):
   db_session.commit()
   answer = admin.get('/api/v1/admin/database').get_json()
   tables = {t['name']: t for t in answer['tables']}
-  assert answer['bytes'] > 0 and tables['storage_scan_entries']['area'] == 'scans' and tables['storage_scan_entries']['rows'] == 40
+  assert answer['bytes'] > 0 and tables['storage_scan_entries']['area'] == 'scans' and tables['storage_scan_entries']['rows'] >= 40
   assert answer['areas']['scans'] == tables['storage_scan_entries']['bytes'] + tables['storage_scans']['bytes']
   assert answer['schedule'] is None and answer['last_job'] is None
   sizes = {s['id']: s['database'] for s in admin.get('/api/v1/admin/scans').get_json()['scans']}

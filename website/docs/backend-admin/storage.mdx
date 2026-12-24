@@ -261,6 +261,7 @@ QA-Board doesn't delete them by itself: click **Do it every week…** to [schedu
 PostgreSQL reuses the space of deleted rows for new ones, but rarely gives it back to the disk. After a first big cleanup,
 turn on **Give the space back to the disk** (`VACUUM FULL`): it rewrites the tables of scans and jobs. Meanwhile the pages
 about them wait, and so do jobs, for minutes on big databases. The database's disk needs enough free space for a copy of what stays.
+It first waits up to 5 minutes for older transactions to end, in any database of the PostgreSQL server: until then, nothing can be given back.
 It's not worth it every week.
 :::
 

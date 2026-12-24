@@ -12,6 +12,7 @@ Rows PostgreSQL deletes leave free space in the tables' files: new rows reuse it
 and the disk needs free space for the rows we keep. It waits for nobody: a table in use is left as it is.
 """
 import logging
+import time
 
 from sqlalchemy import text
 
@@ -30,6 +31,9 @@ TABLES = ('storage_scan_entries', 'job_errors', 'jobs')
 ROWS_PER_DELETE = 20_000
 JOBS_PER_DELETE = 200
 LOCK_TIMEOUT = '10s'
+# seconds: how long `compact` waits for the transactions that started before the deletions
+MAX_WAIT = 300
+POLL = 0.5
 
 
 def validate(params: dict) -> dict:
@@ -155,10 +159,39 @@ def trim_resume_state() -> int:
   return count
 
 
+def wait_for_older_transactions(connection, report: Reporter) -> bool:
+  """
+  VACUUM FULL copies the deleted rows that an open transaction could still see: it would lock the tables, and free nothing.
+  Those are the transactions from before the deletions that write, in any database of the PostgreSQL server (our snapshots
+  start at the oldest), and the snapshots of this database's other sessions. False when they don't end in time.
+  """
+  marker = connection.execute(text("SELECT txid_current()")).scalar()
+  deadline = time.monotonic() + MAX_WAIT
+  waiting = False
+  while not connection.execute(text("""
+    SELECT txid_snapshot_xmin(txid_current_snapshot()) > :marker AND NOT EXISTS (
+      SELECT 1 FROM pg_stat_activity
+      WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_xmin IS NOT NULL
+        AND age(backend_xmin) >= age(CAST(CAST(:xid AS text) AS xid))
+    )"""), {"marker": marker, "xid": marker % 2**32}).scalar():
+    if report.should_stop() or time.monotonic() > deadline:
+      return False
+    if not waiting:
+      report.log("Waiting for transactions that started before the deletions: until they end, the space can't be given back")
+      waiting = True
+    time.sleep(POLL)
+  return True
+
+
 def vacuum(tables, full: bool, report: Reporter):
   """VACUUM runs outside of transactions, on a connection of its own"""
   end_transaction(db_session)  # our own locks on those tables
   with engine.connect().execution_options(isolation_level='AUTOCOMMIT') as connection:
+    if full and not wait_for_older_transactions(connection, report):
+      if report.should_stop():
+        return
+      report.error('other', "Could not give the space back to the disk: a transaction from before the deletions is still open, in this database or another one of the same PostgreSQL server. Start this job again later.")
+      full = False
     connection.execute(text(f"SET lock_timeout = '{LOCK_TIMEOUT}'"))
     try:
       for table in tables:
@@ -217,7 +250,7 @@ def run(params: dict, report: Reporter):
   tables = list(TABLES)
   full = params['compact']
   if full:
-    report.log("Giving the space back to the disk: scans' results and jobs can't be read meanwhile")
+    report.log("Giving the space back to the disk: scans' results and jobs can't be read while their tables are rewritten")
     if Job.query.filter(Job.kind == 'scan_storage', Job.status == 'running').first():
       report.log("A scan of the storage is running: its table isn't compacted, start this job again after it", level='warning')
       tables.remove('storage_scan_entries')
