@@ -22,6 +22,3 @@
 .qa-csv-table .qa-csv-removed .qa-csv-status { color: var(--csv-removed); }
 .qa-csv-table .qa-csv-changed-cell { background: var(--qa-highlight, rgba(251, 179, 96, 0.22)); }
 .qa-csv-table .qa-csv-was { color: var(--csv-was); }
-
-/* a table of two rows isn't given the room of ten */
-.qa-csv-table .ag-center-cols-viewport { min-height: 0 !important; }

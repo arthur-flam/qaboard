@@ -35,6 +35,8 @@ const theme = themeQuartz.withParams({
   rowHeight: ROW_HEIGHT,
   headerHeight: HEADER_HEIGHT,
   wrapperBorderRadius: 2,
+  // a table of two rows isn't given the room of six
+  autoHeightMinBodyHeight: ROW_HEIGHT,
 });
 
 // Up to this many rows, the table is as high as its rows
@@ -108,16 +110,18 @@ export const CsvTable = ({ table, comparison, columns, only_differences = false,
         cellClass: 'qa-csv-status', cellRenderer: StatusCell, cellRendererParams: { comparison }, headerTooltip: 'What changed',
         getQuickFilterText: () => '',
       }] : []),
-      ...shown.map(c => {
+      ...shown.map((c, position) => {
         const { name, kind, unit } = table.columns[c];
         return {
           colId: String(c),
+          // which row it is stays in view in a wide table
+          ...(position === 0 && comparison?.is_key[c] ? { pinned: 'left' } : {}),
           headerName: unit && !name.includes(unit) ? `${name} (${unit})` : name,
           valueGetter: ({ data }) => value_of(table, comparison, data.i, c),
           valueFormatter: ({ data }) => text_of(table, comparison, data.i, c),
           getQuickFilterText: ({ data }) => text_of(table, comparison, data.i, c),
           filter: kind === 'number' ? 'agNumberColumnFilter' : 'agTextColumnFilter',
-          ...(kind === 'number' ? { type: 'rightAligned', cellClass: 'qa-csv-number' } : {}),
+          ...(kind === 'number' ? { type: 'rightAligned', cellClass: ['ag-right-aligned-cell', 'qa-csv-number'] } : {}),
           ...(comparison ? {
             cellRenderer: ComparedCell, cellRendererParams: { comparison, c, name: names.reference },
             cellClassRules: { 'qa-csv-changed-cell': ({ data }) => comparison.status[data.i] === CHANGED && cell_changed(comparison, comparison.rows[data.i], comparison.ref_rows[data.i], c) },
@@ -144,6 +148,9 @@ export const CsvTable = ({ table, comparison, columns, only_differences = false,
       rowData={row_data}
       columnDefs={column_defs}
       defaultColDef={DEFAULT_COLUMN}
+      // in the table, a short one would cut its columns' menus
+      popupParent={document.body}
+      postProcessPopup={over_drawers}
       domLayout={is_short ? 'autoHeight' : 'normal'}
       autoSizeStrategy={AUTO_SIZE}
       onGridReady={event => setApi(event.api)}
@@ -161,6 +168,8 @@ export const CsvTable = ({ table, comparison, columns, only_differences = false,
     />
   </div>;
 };
+// menus are in the page: over the panes and drawers that can have the table (z-index 21)
+const over_drawers = ({ ePopup }) => { ePopup.style.zIndex = '25'; };
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 50 };
 const AUTO_SIZE = { type: 'fitCellContents', defaultMaxWidth: MAX_COLUMN_WIDTH };
 const ROW_RULES = comparison => Object.fromEntries(Object.entries(ROW_CLASSES).map(([status, name]) => [name, ({ data }) => comparison.status[data.i] === Number(status)]));

@@ -112,7 +112,7 @@ What each section means: [README.md](README.md).
 ### Pages and viewers
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
-  200,000 rows; the columns' own filters have no limit. The columns' menus can't list values nor group rows: AG Grid sells these.
+  200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.
 - **Plots compared** (`viewers/plotly/`): side by side, ranges are aligned for the traces we can read without Plotly. Not for
   sums in histograms (`histfunc`), areas normalized with `groupnorm`, bars with a `base`, 2D histograms, or log radars and 3D
   axes. Figures with menus or sliders are side by side by default: their buttons only know their own traces. Figures saved as
