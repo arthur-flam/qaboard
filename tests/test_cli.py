@@ -112,7 +112,8 @@ class TestQaCli(unittest.TestCase):
     self.assertIn('compute_time', metrics)
     self.assertEqual(metrics['output_size'], 0)
     # the sample shows how to declare metrics in code: `qa init` copies it
-    result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo hello > out.txt')
+    # what qa writes in the folder meanwhile doesn't count: system.series.json, and the file that replaces it
+    result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo hello > out.txt; echo {{}} > .system.series.json.x1y2; echo {{}} > system.series.json')
     output_dir = Path(self.qa('get', '-i', 'cli_tests/a.jpg', 'output_dir').output.strip())
     size = len((output_dir / 'out.txt').read_bytes())
     self.assertEqual(json.loads(result.stdout.splitlines()[-1])['output_size'], size / 1e6)

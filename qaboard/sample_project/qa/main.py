@@ -62,7 +62,8 @@ def measure(created):
   `smaller_is_better` says which changes are improvements, in green, and which are regressions, in red.
   All the options: https://samsung.github.io/qaboard/docs/computing-quantitative-metrics
   """
-  size = sum(path.stat().st_size for path in created if path.name != 'system.series.json') # qa writes this one
+  # qa writes system.series.json during the run, and a temporary .system.series.json.* to replace it
+  size = sum(path.stat().st_size for path in created if 'system.series.json' not in path.name)
   return {
     # Replace it with your own metrics, e.g.
     #   "psnr": Metric(psnr, label="PSNR", suffix=" dB", smaller_is_better=False, target=30),
