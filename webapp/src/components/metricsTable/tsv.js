@@ -63,9 +63,9 @@ export const diff_tsv = ({ rows, metrics, labels, name }) => {
       const value_ref = output_ref?.metrics?.[m.key];
       if (!is_number(value) || !is_number(value_ref))
         return [raw_value(value, m), raw_value(value_ref, m), '', ''];
-      const { delta } = diff_cell(value, value_ref);
-      // exactly, not with the cells' epsilon: none from 0
-      const relative = value_ref === 0 ? '' : clean_number(100 * delta / Math.abs(value_ref));
+      const { delta, delta_relative } = diff_cell(value, value_ref);
+      // none from 0, even without a change
+      const relative = value_ref === 0 ? '' : clean_number(100 * delta_relative);
       return [raw_value(value, m), raw_value(value_ref, m), clean_number(delta * (m.scale ?? 1)), relative];
     }),
   ]);

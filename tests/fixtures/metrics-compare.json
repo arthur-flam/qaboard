@@ -61,29 +61,29 @@
     },
     "diff": {
       "101": {"reference_id": 201, "reference_mismatch": null, "metrics": {
-        "psnr": {"delta": 1.0, "delta_relative": 0.033333322222225924},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.11111098765445816},
-        "runtime": {"delta": -0.5, "delta_relative": -0.19999920000319998}
+        "psnr": {"delta": 1.0, "delta_relative": 0.03333333333333333},
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.1111111111111111},
+        "runtime": {"delta": -0.5, "delta_relative": -0.2}
       }},
       "102": {"reference_id": 202, "reference_mismatch": {"test_input_path": null, "configurations": null, "platform": null, "extra_parameters": {}}, "metrics": {
-        "psnr": {"delta": -0.5, "delta_relative": -0.016949146796899392},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.08333326388894677},
-        "runtime": {"delta": 0.5, "delta_relative": 0.19999920000319998}
+        "psnr": {"delta": -0.5, "delta_relative": -0.01694915254237288},
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.08333333333333333},
+        "runtime": {"delta": 0.5, "delta_relative": 0.2}
       }},
       "103": {"reference_id": 204, "reference_mismatch": null, "metrics": {
         "psnr": {"delta": 0.0, "delta_relative": 0.0},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.0999999000001}
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.1}
       }},
       "104": {"reference_id": 205, "reference_mismatch": null, "metrics": {
-        "psnr": {"delta": -5.0, "delta_relative": -0.199999920000032}
+        "psnr": {"delta": -5.0, "delta_relative": -0.2}
       }},
       "105": {"reference_id": 203, "reference_mismatch": null, "metrics": {
-        "psnr": {"delta": -0.5, "delta_relative": -0.015384610650889028},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.0714285204081997}
+        "psnr": {"delta": -0.5, "delta_relative": -0.015384615384615385},
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.07142857142857142}
       }},
       "108": {"reference_id": 209, "reference_mismatch": {"test_input_path": "photos/renamed-scene.jpg", "configurations": null, "platform": null, "extra_parameters": null}, "metrics": {
-        "psnr": {"delta": 1.0, "delta_relative": 0.03448274673008733},
-        "latency_p99": {"delta": 1.0, "delta_relative": 0.12499984375019532}
+        "psnr": {"delta": 1.0, "delta_relative": 0.034482758620689655},
+        "latency_p99": {"delta": 1.0, "delta_relative": 0.125}
       }},
       "109": {"reference_id": null, "reference_mismatch": null, "metrics": {}}
     }

@@ -16,6 +16,8 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit, parse_qs, unquote
 
+from qaboard.evidence_outputs import relative_change
+
 PROJECT = 'group/repo'
 NEW = 'a1b2c3d4' + '0' * 32
 REF = 'f9e8d7c6' + '0' * 32
@@ -160,7 +162,7 @@ PROJECT_DATA = {
 def cell(new, ref):
   if new is None or ref is None:
     return {'new': new, 'ref': None, 'delta': None, 'delta_relative': None} if new is not None else None
-  return {'new': new, 'ref': ref, 'delta': new - ref, 'delta_relative': (new - ref) / (abs(ref) + 0.00001)}
+  return {'new': new, 'ref': ref, 'delta': new - ref, 'delta_relative': relative_change(new, ref)}
 
 
 def missed_count(outputs):

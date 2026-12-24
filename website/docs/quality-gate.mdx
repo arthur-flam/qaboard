@@ -98,6 +98,7 @@ worse than in the reference.
   were not declared, declared in code without `smaller_is_better`, or with `smaller_is_better: null`. In a metrics
   file, metrics without `smaller_is_better` are "smaller is better". `min` and `max` work with any metric.
 - Give regressions as percentages (`5%`) or fractions (`0.05`), relative to the magnitude of the reference's value.
+  From a reference of 0, any change for the worse fails.
 - Give `min` and `max` in the unit the runs return, like `target`: before `scale` is applied.
 - Combine limits in one rule: `{metric: psnr, max_regression: 1%, per_test_max_regression: 5%}`.
 - A metric that none of the new runs return fails its rules. A metric that the reference's runs don't have yet, like

@@ -79,13 +79,14 @@ export const summary_stats = (new_values, ref_values, metric) => {
 
 
 // A Metrics diff cell: the change between a run and its reference run.
-// delta_relative: like the backend's (diff_cell in backend/backend/compare.py), but null from a reference of 0 with a
-// change, like summary_stats: a relative change from 0 means nothing (0 to 2 isn't "+20,000,000%"). 0 from 0 to 0.
+// delta_relative: like the backend's (diff_cell in backend/backend/compare.py) and summary_stats, null from a reference
+// of 0 with a change: a relative change from 0 means nothing. 0 from 0 to 0. Nothing is added to the reference to avoid
+// dividing by 0: metrics can be tiny (a bit error rate of 1e-6), and their changes would look small.
 export const diff_cell = (metric_new, metric_ref) => {
   const delta = metric_new - metric_ref;
   return {
     delta,
-    delta_relative: metric_ref === 0 ? (delta === 0 ? 0 : null) : delta / (Math.abs(metric_ref) + 0.00001),
+    delta_relative: metric_ref === 0 ? (delta === 0 ? 0 : null) : delta / Math.abs(metric_ref),
   };
 };
 

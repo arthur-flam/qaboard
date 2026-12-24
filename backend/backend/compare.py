@@ -170,8 +170,7 @@ def diff_cell(new, ref) -> Optional[Dict]:
     'new': new,
     'ref': ref,
     'delta': delta,
-    # the web app divides by |ref| + 0.00001
-    'delta_relative': delta / (abs(ref) + 0.00001),
+    'delta_relative': finite(relative_change(new, ref)),
   }
 
 

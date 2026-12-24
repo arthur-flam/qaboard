@@ -127,6 +127,20 @@ def test_relative_change_uses_the_magnitude_of_the_reference():
   assert compare_outputs(ref, ref)['metrics']['gain']['delta_relative'] == 0
 
 
+@pytest.mark.parametrize('new, ref, expected', [
+  (2e-6, 1e-6, 1.0),        # a bit error rate that doubles
+  (2.5e-12, 5e-12, -0.5),   # a solver's residual
+  (-1.0, -2.0, 0.5),
+  (2.0, 0.0, None),
+  (0.0, 0.0, 0.0),
+])
+def test_relative_change_of_each_test(new, ref, expected):
+  # the same definition as the medians': tiny metrics' changes aren't hidden
+  comparison = compare_outputs([{'id': 1, 'test_input_path': 'a', 'metrics': {'m': new}}], [{'id': 2, 'test_input_path': 'a', 'metrics': {'m': ref}}])
+  for cell in (comparison['tests'][0]['metrics']['m'], comparison['metrics']['m']):
+    assert cell['delta_relative'] == (None if expected is None else approx(expected))
+
+
 def test_js_stringify():
   assert js_stringify(["base", {"b": 1, "a": [1.5, None, True]}]) == '["base",{"b":1,"a":[1.5,null,true]}]'
   # integer-like keys come first in JavaScript objects

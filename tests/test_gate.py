@@ -210,12 +210,32 @@ class TestGateRules(unittest.TestCase):
     psnr, latency, runtime = evaluation['checks'][1:]
     self.assertEqual(psnr['worst']['test'], 'photos/night.jpg')
     self.assertEqual((psnr['tests_compared'], psnr['over_limit']), (6, 1))
-    self.assertAlmostEqual(psnr['regression'], 0.199999920000032)
-    # 101 and 108 (labelled "Scene 7") are more than 10% slower, 103 9.99999%: the Metrics diff shows 10%
+    self.assertAlmostEqual(psnr['regression'], 0.2)
+    # 101 and 108 (labelled "Scene 7") are more than 10% slower, 103 exactly 10%
     self.assertEqual(latency['worst']['test'], 'Scene 7')
     self.assertEqual([t['test'] for t in latency['over_limit_tests']], ['Scene 7', 'charts/edge.png'])
     # the hw-model and linux runs of photos/street.jpg are told apart
     self.assertEqual(gate_module().name_of_test(fixture_comparison()['tests'][4], fixture_comparison()['tests']), 'photos/street.jpg (hw-model, base)')
+
+  def test_per_test_on_tiny_metrics(self):
+    # a bit error rate that doubles is 100% worse, as for any other metric
+    comparison = comparison_with('ber', [(1e-6, 1e-6), (2e-6, 1e-6), (4e-7, 5e-7)])
+    # older servers divide by |ref| + 0.00001: 9% worse. The gate doesn't read their number.
+    cell = comparison['tests'][1]['metrics']['ber']
+    cell['delta_relative'] = cell['delta'] / (cell['ref'] + 0.00001)
+    check = evaluate([{'metric': 'ber', 'per_test_max_regression': '10%'}], comparison)['checks'][0]
+    self.assertEqual((check['status'], check['over_limit'], check['tests_compared']), ('fail', 1, 3))
+    self.assertAlmostEqual(check['regression'], 1.0)
+    self.assertAlmostEqual(check['change'], 1.0)
+
+  def test_per_test_from_a_reference_of_zero(self):
+    # it can't be a percentage, and it's a regression whatever the limit
+    comparison = comparison_with('failures', [(0, 0), (2, 0)])
+    check = evaluate([{'metric': 'failures', 'per_test_max_regression': '1000%'}], comparison)['checks'][0]
+    self.assertEqual((check['status'], check['change'], check['regression'], check['over_limit']), ('fail', None, float('inf'), 1))
+    check = evaluate([{'metric': 'failures', 'per_test_max_regression': '0%'}], comparison_with('failures', [(0, 0), (2, 0)], smaller_is_better=False),
+                     local_metrics={'failures': {'smaller_is_better': False}})['checks'][0]
+    self.assertEqual((check['status'], check['regression']), ('pass', 0))
 
   def test_missing_values(self):
     comparison = fixture_comparison()
@@ -289,7 +309,7 @@ def comparison_with(metric, values, smaller_is_better=True):
   comparison['tests'] = comparison['tests'][:len(values)]
   for test, (new, ref) in zip(comparison['tests'], values):
     delta = None if ref is None else new - ref
-    test['metrics'][metric] = {'new': new, 'ref': ref, 'delta': delta, 'delta_relative': None if ref is None else delta / (abs(ref) + 0.00001)}
+    test['metrics'][metric] = {'new': new, 'ref': ref, 'delta': delta, 'delta_relative': None if ref is None else gate_module().relative_change(new, ref)}
   # what the server computes: medians over the runs
   new_values = [n for n, _ in values]
   ref_values = [r for _, r in values if r is not None]

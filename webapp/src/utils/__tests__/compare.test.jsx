@@ -104,7 +104,13 @@ describe('the Metrics diff', () => {
     expect(diff_cell(2, 0)).toEqual({ delta: 2, delta_relative: null });
     expect(diff_cell(-1, 0)).toEqual({ delta: -1, delta_relative: null });
     expect(diff_cell(0, 0)).toEqual({ delta: 0, delta_relative: 0 });
-    expect(diff_cell(3, 2).delta_relative).toBeCloseTo(0.5, 4);
+    expect(diff_cell(3, 2).delta_relative).toBe(0.5);
+  });
+
+  it("doesn't hide the changes of tiny metrics", () => {
+    // a bit error rate that doubles, a solver's residual that halves
+    expect(diff_cell(2e-6, 1e-6).delta_relative).toBeCloseTo(1, 12);
+    expect(diff_cell(2.5e-12, 5e-12).delta_relative).toBeCloseTo(-0.5, 12);
   });
 
   it('shows those changes', () => {
