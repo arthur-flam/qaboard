@@ -160,6 +160,20 @@ test('the contact sheet is the Sheet layout; tiles and rows, which show covers, 
   expect(screen.queryByRole('checkbox', { name: /Images as a contact sheet/ })).not.toBeInTheDocument();
 });
 
+test("plots: on the same axes or side by side, for all those of the project", () => {
+  const { unmount } = panel({}, { project: 'group/repo' });
+  expect(screen.queryByRole('radiogroup', { name: 'Plots: overlay or side by side' })).not.toBeInTheDocument();
+  unmount();
+  usePrefsStore.getState().setPlotView('group/repo', 'Loss', 'overlay');
+  panel({}, { project: 'group/repo', visualizations: [{ name: 'Loss', path: 'loss.plotly.json' }] });
+  expect(screen.getByRole('radio', { name: 'Auto' })).toBeChecked();
+  fireEvent.click(screen.getByRole('radio', { name: 'Side by side' }));
+  // it replaces the choices made plot by plot
+  expect(usePrefsStore.getState().plotViews).toEqual({ 'group/repo': { '*': 'side-by-side' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Auto' }));
+  expect(usePrefsStore.getState().plotViews).toEqual({ 'group/repo': {} });
+});
+
 test('options chosen per run are set in each run card', () => {
   const onToggleDynamicOptionSync = vi.fn();
   panel({ dynamic_options_sync: { frame: false } }, { onToggleDynamicOptionSync });

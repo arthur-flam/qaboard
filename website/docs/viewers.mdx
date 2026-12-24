@@ -17,7 +17,7 @@ outputs:
   visualizations:
     - name: Latency percentiles
       path: latency_cdf.plotly.json
-      side_by_side: false   # an option of the plot viewer
+      side_by_side: true    # an option of the plot viewer
 ```
 
 ## Images {/* #images */}
@@ -149,20 +149,38 @@ def run(context):
     (context.output_dir / "graph.plotly.json").write_text(fig.to_json())
 ```
 
-By default the new and reference plots show side by side. With `side_by_side: false`, the reference run's traces are
-drawn on the same axes as the new run's. When your traces set their colors, the reference's keep them, dashed and
-faded:
+By default the references' traces are drawn on the same axes as the new run's, dashed and faded, in the colors your traces
+set. Subplots with titles are matched by their titles, and traces by their names, even when these say a result, like
+`person (AP50 0.19)`:
 
 <Shot
   id="commit/plotly-overlay"
-  caption="With side_by_side: false, the fp32 release's precision-recall curves are dashed under the int8 model's: person drops from 0.19 to 0.06 AP50."
+  caption="The fp32 release's precision-recall curves are dashed under the int8 model's: person drops from 0.19 to 0.06 AP50."
 />
 
 | Option | What it does |
 |---|---|
-| `side_by_side` | `false` draws the reference's traces on the new run's axes. Default: `true`. |
+| `side_by_side` | `true`: a plot per result, next to each other. `false`: on the same axes. By default, on the same axes unless the plots would hide each other, see below. |
 | `layout` | Plotly layout settings that replace the figure's settings of the same name, e.g. `title` or `yaxis`. |
-| `path_groundtruth` | With `side_by_side: false`, a file of the new run's folder whose traces are drawn too, as the ground truth. |
+| `path_groundtruth` | A file of the new run's folder whose traces are drawn too, as the ground truth. |
+
+How each kind of trace shares its axes:
+
+| Traces | On the same axes |
+|---|---|
+| Lines, areas, radars, 3D lines, maps | The references' are dashed, a dash per reference, and faded. Areas become outlines. |
+| Points | The references' are hollow, with a symbol per reference. |
+| Bars, stacked bars | Next to the new run's, hatched. |
+| Histograms | The references' are outlines, with the new run's bins. |
+| Boxes, violins | Next to each other. With one reference, violins are split in two halves. |
+| Numbers (`indicator`) | The new run's, with the change from the reference. |
+| Tables with the same rows | The new run's, with what the reference had in the cells that changed. |
+
+By default, plots show side by side when:
+- they have traces that would hide each other, like heatmaps, pies or contours. Then `side_by_side: false` only works if
+  the figure also has other traces, and it draws the new run's heatmaps only
+- they have more than 10 curves in a subplot, or their own buttons or sliders
+- a reference has a subplot the new run doesn't, or axes of another type, e.g. dates and numbers.
 
 Figures saved as HTML, e.g. with `fig.write_html('graph.plotly.html')`, show side by side in frames: the reference
 can't be drawn on the same axes.

@@ -42,13 +42,15 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### Pages and viewers
+- Plots compared: heatmaps and confusion matrices are only side by side, a third plot could show their difference (like the
+  image viewer's). A table compared with several references only shows side by side. [M, feature]
 - Found by an agent integrating a new project from the docs only (November 2026):
   - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
     Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
     metrics.yaml) would cover the rest, in the gate too. [M, API]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
-  after the reference tabs, November 2026): only the image viewer and the metrics show them; every other viewer (videos,
-  plots, text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]
+  after the reference tabs, November 2026): only the image viewer, plots and the metrics show them; every other viewer (videos,
+  text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]
 - Tuning: what describes the input, not a parameter (`input_like` in `webapp/src/components/tuning/analysis.js`,
   December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
   single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a
@@ -99,6 +101,10 @@ What each section means: [README.md](README.md).
 ## Known limits
 
 ### Pages and viewers
+- **Plots compared** (`viewers/plotly/`): side by side, ranges are aligned for the traces we can read without Plotly. Not for
+  sums in histograms (`histfunc`), areas normalized with `groupnorm`, bars with a `base`, 2D histograms, or log radars and 3D
+  axes. Figures with menus or sliders are side by side by default: their buttons only know their own traces. Figures saved as
+  HTML can't be aligned nor merged. Results hidden by a click above the plot come back when the page reloads.
 - Tiles' covers (`layouts/cover.js`) read names in English: a project whose images are called otherwise gets its first
   image that isn't the reference's everywhere, or writes `cover: true`. Rows have thumbnails only when *qaboard.yaml*
   declares images, not for media that runs log. A tile shows the middle frame, its card the last one.

@@ -76,6 +76,9 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   (its cover): `layouts/cover.js` and `coverNames.js`, one choice for all the runs of the page.
 - **Server paths** (copy a folder's path, its Windows path): only through `useSharedPaths()` (`hooks.js`) and
   `components/logs/DirectoryActions.jsx`. Where people don't open the server's folders, offer links.
+- **Plots compared** (`viewers/plotly/`): on the same axes or side by side, `compare.js`; what people chose, `choice.js`; whose
+  curves are drawn how, `merge.js` and `styles.js`; side by side, the same ranges, `align.js`. `gallery.js` has a figure of
+  each kind, for the tests and `/plotly-viewer.html`: add one with a new kind.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
   elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`.
