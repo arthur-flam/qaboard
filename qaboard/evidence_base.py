@@ -283,8 +283,8 @@ def consistency(better: int, worse: int, threshold: float = 0.05) -> Tuple[str, 
 
 
 def verdict(relative: Optional[float], smaller_is_better: Optional[bool]) -> str:
-  """better, worse, same, changed (QA-Board doesn't know which way is better) or unknown"""
-  if relative is None or not math.isfinite(relative):
+  """better, worse, same, changed (QA-Board doesn't know which way is better) or unknown. Infinite: from a reference of 0"""
+  if relative is None or math.isnan(relative):
     return 'unknown'
   if abs(relative) <= EPSILON:
     return 'same'

@@ -14,6 +14,7 @@ import csv
 import difflib
 import io
 import json
+import math
 import re
 import zlib
 import datetime
@@ -175,12 +176,29 @@ def fenced(text: str, info: str = 'text') -> str:
 
 # ---------------------------------------------------------------------------- compare
 
+def change_of(new: Optional[float], ref: Optional[float]) -> Optional[float]:
+  """
+  (new - ref) / |ref|. From a reference of 0 a change has no size, but it has a direction: it's infinite.
+  Computed here: older servers divide by |ref| + 0.00001 in tests' cells, and hide what happens to tiny metrics.
+  """
+  if new is None or ref is None:
+    return None
+  if ref == 0:
+    return math.copysign(math.inf, new) if new else 0.0
+  return (new - ref) / abs(ref)
+
+
+def finite(change: Optional[float]) -> Optional[float]:
+  """A change as we answer it: null from a reference of 0, like the server's"""
+  return change if change is not None and math.isfinite(change) else None
+
+
 def improvement(cell: Dict[str, Any], smaller_is_better: bool) -> Optional[float]:
   """How much a test got better (> 0) or worse (< 0), relatively"""
-  relative = cell.get('delta_relative')
-  if relative is None or cell.get('ref') is None:
+  change = change_of(cell.get('new'), cell.get('ref'))
+  if change is None:
     return None
-  return -relative if smaller_is_better else relative
+  return -change if smaller_is_better else change
 
 
 def metric_order(metrics: Dict[str, Any], project_data: Dict[str, Any], asked: Optional[Sequence[str]] = None) -> List[str]:
@@ -317,10 +335,12 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     changes = []
     for test in tests:
       cell = (test.get('metrics') or {}).get(name)
-      if not cell or cell.get('ref') is None or cell.get('delta_relative') is None:
+      change = change_of(cell.get('new'), cell.get('ref')) if cell else None
+      if change is None:
         continue
-      changes.append(cell['delta_relative'])
-      v = verdict(cell['delta_relative'], direction if direction is not None else True)
+      if math.isfinite(change):  # as in the Metrics diff: from 0, counted, but not in the median change
+        changes.append(change)
+      v = verdict(change, direction if direction is not None else True)
       counts[v if v in counts else 'same'] += 1
     paired = median_of(changes)
     moved, p = consistency(counts['better'], counts['worse'], 0.05 / tested) if direction is not None else ('unknown direction', None)
@@ -339,7 +359,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'delta_relative': info.get('delta_relative'),
       'median': verdict(info.get('delta_relative'), direction),
       'paired_change': paired,
-      'compared': len(changes),
+      'compared': sum(counts.values()),
       'tests_total': len(tests),
       'tests': counts if direction is not None else None,
       'consistency': moved,
@@ -359,7 +379,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     def describe(entries):
       return [{
         'run_id': run_ref(t), 'reference_run_id': reference_ref(t), 'test': test_name(t, index), 'new': c.get('new'), 'ref': c.get('ref'),
-        'delta_relative': c.get('delta_relative'), 'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label),
+        'delta_relative': finite(change_of(c.get('new'), c.get('ref'))), 'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label),
       } for _, t, c in entries]
     movers.append({
       'metric': row['metric'],
@@ -1063,16 +1083,16 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     values = [(p, p['values'].get(m)) for p in points if isinstance(p['values'].get(m), (int, float))]
     changes: List[Dict[str, Any]] = []
     for (before, a), (after, b) in zip(values, values[1:]):
-      relative = (b - a) / (abs(a) + 1e-5)
-      changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': relative,
+      relative = change_of(b, a)
+      changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': finite(relative),
                       'verdict': verdict(relative, direction), 'message': after['message'], 'url': after['url'],
                       # a median over other tests: runs failed or were added
                       'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed'])})
-    by_size = sorted(changes, key=lambda c: -abs(c['delta_relative']))
+    by_size = sorted(changes, key=lambda c: -abs(change_of(c['after'], c['before']) or 0))
     adverse = [c for c in by_size if c['verdict'] == 'worse'][:steps]
     favorable = [c for c in by_size if c['verdict'] == 'better'][:steps]
     unsigned = [c for c in by_size if c['verdict'] == 'changed'][:steps]
-    typical = median_of([abs(c['delta_relative']) for c in changes])
+    typical = median_of([abs(c['delta_relative']) for c in changes if c['delta_relative'] is not None])
     series.append({
       'metric': m, 'label': (definition or {}).get('label') or m, 'suffix': (definition or {}).get('suffix') or '', 'scale': (definition or {}).get('scale') or 1.0,
       'smaller_is_better': direction, 'target': (definition or {}).get('target'), 'points': len(values),
@@ -1107,7 +1127,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       lines.append(f"\n{s['metric']}: no values.")
       continue
     better_when = {True: 'lower is better', False: 'higher is better', None: "QA-Board doesn't know which way is better"}[s['smaller_is_better']]
-    overall = (s['last'] - s['first']) / (abs(s['first']) + 1e-5)
+    overall = change_of(s['last'], s['first'])
     lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better'])}) over {s['points']} commits.")
     if s['typical_step'] is not None:
       lines.append(f"Typical step between commits: {format_change(s['typical_step']).lstrip('+')}. Steps much larger than that are worth a look; QA-Board has no noise floor per metric yet.")

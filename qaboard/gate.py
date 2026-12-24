@@ -477,19 +477,21 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     cell = (test.get('metrics') or {}).get(rule.metric) or {}
     if cell.get('delta') is None:
       continue
-    regression = regression_of(cell.get('delta_relative'), cell.get('delta'), is_smaller_better)
+    # not the cell's delta_relative: older servers divide by |ref| + 0.00001, and hide what happens to tiny metrics
+    change = relative_change(cell['new'], cell['ref'])
+    regression = regression_of(change, cell['delta'], is_smaller_better)
     if regression is not None:
-      regressions.append((regression, test, cell))
+      regressions.append((regression, change, test, cell))
   if not regressions:
     return {**check, 'status': 'skip', 'message': f"no test has values of {rule.metric} in both the new and the reference runs"}
   regressions.sort(key=lambda r: r[0], reverse=True)
-  worst_regression, worst, cell = regressions[0]
+  worst_regression, worst_change, worst, cell = regressions[0]
   over = [r for r in regressions if r[0] > rule.limit + EPSILON]
   check.update(
-    new=cell.get('new'), ref=cell.get('ref'), change=cell.get('delta_relative'), regression=worst_regression,
+    new=cell.get('new'), ref=cell.get('ref'), change=worst_change, regression=worst_regression,
     worst={'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)},
     tests_compared=len(regressions), over_limit=len(over),
-    over_limit_tests=[{'test': name_of_test(t, all_tests), 'regression': r} for r, t, _ in over[:10]],
+    over_limit_tests=[{'test': name_of_test(t, all_tests), 'regression': r} for r, _, t, _ in over[:10]],
   )
   return {**check, 'status': 'fail' if over else 'pass'}
 

@@ -168,6 +168,26 @@ class TestCompare(FakeServer):
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
 
+  def test_tiny_metrics_and_references_of_zero(self):
+    answer = fake.compare_answer()
+    answer['metrics']['psnr'] = {**answer['metrics']['psnr'], 'smaller_is_better': True}
+    # a bit error rate that doubles, one that halves, errors where there were none, and no change
+    tests = [t for t in answer['tests'] if not t['is_failed']]
+    for test, (new, ref) in zip(tests, ((2e-6, 1e-6), (5e-7, 1e-6), (3e-6, 0.0), (0.0, 0.0))):
+      # what older servers say
+      test['metrics'] = {'psnr': {'new': new, 'ref': ref, 'delta': new - ref, 'delta_relative': (new - ref) / (ref + 0.00001)}}
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      data = evidence.compare(self.api, self.selection()).data
+    row = data['metrics'][0]
+    self.assertEqual((row['tests'], row['compared']), ({'better': 1, 'worse': 2, 'same': 1}, 4))
+    self.assertAlmostEqual(row['paired_change'], 0.0)  # the median of +100%, -50% and 0%: from 0 there is no percentage
+    regressions = data['movers'][0]['regressions']
+    self.assertEqual([r['ref'] for r in regressions], [0.0, 1e-6])
+    self.assertIsNone(regressions[0]['delta_relative'])
+    self.assertAlmostEqual(regressions[1]['delta_relative'], 1.0)
+    self.assertAlmostEqual(data['movers'][0]['improvements'][0]['delta_relative'], -0.5)
+    json.dumps(data, allow_nan=False)  # infinities would break the app
+
   def test_runs_that_miss_their_targets(self):
     with fake.runs_that_miss_their_targets():
       answer = evidence.compare(self.api, self.selection())
@@ -624,6 +644,20 @@ class TestHistoryAndLists(FakeServer):
     self.assertEqual(len(evidence.metric_history(self.api, fake.PROJECT, label='nightly', limit=2).data['points']), 2)
     self.assertIn('Typical step between commits', answer.text)
     self.assertIn('(other runs: some failed or were added)', answer.text)
+
+  def test_history_of_a_tiny_metric(self):
+    commits = fake.history_answer()  # the newest first
+    for commit, value in zip(commits, (4e-6, 1e-6, 0.0)):
+      commit['batches']['nightly']['aggregated_metrics'] = {'psnr_median': value}
+    with mock.patch.object(fake, 'history_answer', return_value=commits):
+      answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+    series = answer.data['series'][0]
+    steps = series['best_steps']  # higher is better
+    self.assertEqual([s['commit'] for s in steps], [fake.REF, fake.NEW])  # from 0 first
+    self.assertIsNone(steps[0]['delta_relative'])
+    self.assertAlmostEqual(steps[1]['delta_relative'], 3.0)
+    self.assertAlmostEqual(series['typical_step'], 3.0)
+    json.dumps(answer.data, allow_nan=False)
 
   def test_runs_that_miss_their_targets(self):
     self.assertIn('| runs (failed) |', evidence.metric_history(self.api, fake.PROJECT, label='nightly').text)
