@@ -102,6 +102,7 @@ const most_common = list => {
   return [...counts].reduce((best, entry) => entry[1] > best[1] ? entry : best, [undefined, 0]);
 };
 
+const DECIMAL_COMMA = /^\s*[-+]?\d+,\d+\s*$/;
 // The separator that cuts the lines in the same number of cells, at least two
 const find_separator = (lines, path) => {
   const candidates = /\.tsv$/i.test(path ?? '') ? ['\t', ...SEPARATORS.filter(s => s !== '\t')] : SEPARATORS;
@@ -109,6 +110,17 @@ const find_separator = (lines, path) => {
   for (const separator of candidates) {
     const [width, count] = most_common(lines.map(line => split_line(line, separator).length));
     if (width >= 2 && (!best || count > best.count)) best = { separator, width, count };
+  }
+  // "M1;20,67;1,847": commas cut these lines as evenly, in the middle of the numbers
+  if (best?.separator === ',') {
+    for (const separator of SEPARATORS.filter(s => s !== ',')) {
+      const cells = lines.map(line => split_line(line, separator));
+      const [width, count] = most_common(cells.map(row => row.length));
+      if (width >= 2 && count >= best.count && cells.some(row => row.some(cell => DECIMAL_COMMA.test(cell)))) {
+        best = { separator, width, count };
+        break;
+      }
+    }
   }
   if (best && best.count >= lines.length * 0.6) return best;
   // spaces separate words too: only for numbers
@@ -171,7 +183,7 @@ const read_head = (text, { path, has_quotes }) => {
   if (unnamed) rows[0].cells = ['', ...rows[0].cells];
 
   const all = rows.flatMap(row => row.cells);
-  const decimal_comma = separator !== ',' && all.some(cell => /^\s*[-+]?\d+,\d+\s*$/.test(cell)) && !all.some(cell => /^\s*[-+]?\d+\.\d+\s*$/.test(cell));
+  const decimal_comma = separator !== ',' && all.some(cell => DECIMAL_COMMA.test(cell)) && !all.some(cell => /^\s*[-+]?\d+\.\d+\s*$/.test(cell));
   const number_at = (row, c) => is_number(row.cells[c] ?? '', decimal_comma);
   const text_at = (row, c) => !number_at(row, c) && !is_missing((row.cells[c] ?? '').trim());
   // a column of numbers from this row on

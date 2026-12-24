@@ -58,6 +58,15 @@ describe('reading tables', () => {
     expect(columns(await read_table('a, b\tc\n1, 2\t3\n', { path: 'x.tsv' }))).toEqual(['a, b: text', 'c: number']);
   });
 
+  it('decimal commas on every line, as many as there are separators', async () => {
+    for (const separator of [';', '\t']) {
+      const lines = ['part;temp;pressure', ...Array.from({ length: 12 }, (_, i) => `M${i};2${i % 10},67;1,84${i % 10}`)];
+      const table = await read_table(lines.join('\n').replaceAll(';', separator));
+      expect(columns(table)).toEqual(['part: text', 'temp: number', 'pressure: number']);
+      expect(table.columns[1].values[1]).toBe(21.67);
+    }
+  });
+
   it('keeps what the file says: zeros, precision, missing values', async () => {
     const table = await read_table('id,x\n007,6.10\n008,NaN\n009,\n010,-inf\n');
     expect(row(table, 0)).toEqual(['007', '6.10']);
