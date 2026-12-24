@@ -27,6 +27,7 @@ import { ResizeHandle } from "../ResizeHandle";
 import { RunName } from "../runNames";
 import { NonIdealState } from "../states";
 import { useRunPaneKeys } from "./keys";
+import { shrink_to_tile } from "./transition";
 
 const space_variable = '--qa-run-pane-space';
 const Kbd = ({ children }) => <kbd className={Classes.KEY} style={{ marginLeft: 6 }}>{children}</kbd>;
@@ -310,7 +311,7 @@ export const RunPane = ({
               <AnchorButton role="link" icon="media" variant="minimal" size="small" aria-label={from_visualizations ? 'Show its card' : 'Show it in Visualizations'} href={`${cards.pathname}?${cards.search}`} onClick={goToCards}/>
             </Tooltip>
             <Tooltip content={<>Close<Kbd>Esc</Kbd></>} placement="bottom-end">
-              <Button icon="cross" variant="minimal" size={layout.phone ? 'medium' : 'small'} aria-label="Close the run's outputs" onClick={() => closeRun()}/>
+              <Button icon="cross" variant="minimal" size={layout.phone ? 'medium' : 'small'} aria-label="Close the run's outputs" onClick={() => shrink_to_tile(closeRun)}/>
             </Tooltip>
           </div>
         </div>
