@@ -172,6 +172,26 @@ assert np.isnan(salinity[3]).all()
 salinity_shown = np.where(ramp <= 31, salinity, np.nan)
 expect('netcdf4.ocean.nc', [('ocean/salinity', [], salinity_shown), ('ocean/ice', [], ramp[::-1].astype('f8'))], datatype='float32')
 
+# unsigned integers in a signed type, like satellites' products: the fill value and the valid range are signed too. What netCDF4 reads
+with netCDF4.Dataset(here / 'netcdf4.unsigned.nc', 'w') as file:
+  file.createDimension('y', 2)
+  file.createDimension('x', 3)
+  raw = [100, 20000, -20000, -1, -3, -32767]
+  range_, fill = np.array([0, -6], 'i2'), np.int16(-1)
+  for name, dtype, values, attributes in [
+    ('temperature', 'i2', raw, {'_FillValue': fill, 'valid_range': range_, 'scale_factor': 0.0025, 'add_offset': 190.0}),
+    ('byte', 'i1', [1, 100, -100, -1, -2, -127], {'_FillValue': np.int8(-1)}),
+    ('limits', 'i2', raw, {'valid_min': np.int16(200), 'valid_max': np.int16(-6)}),
+    ('missing', 'i2', raw, {'missing_value': np.int16(-3)}),
+    ('default_fill', 'i2', raw, {}),
+  ]:
+    variable = file.createVariable(name, dtype, ('y', 'x'), fill_value=attributes.pop('_FillValue', None))
+    variable.set_auto_maskandscale(False)
+    variable.setncatts({'_Unsigned': 'true', **attributes})
+    variable[:] = np.array(values, dtype).reshape(2, 3)
+with netCDF4.Dataset(here / 'netcdf4.unsigned.nc') as file:
+  expect('netcdf4.unsigned.nc', [(name, [], np.ma.filled(variable[:].astype('f8'), np.nan)[::-1]) for name, variable in file.variables.items()], datatype='int16')
+
 # --- GeoTIFF: rasterio, whose arrays have the rows of the file, north up or not ---
 north_up = rasterio.transform.from_origin(500000, 4600000, 30, 30)
 

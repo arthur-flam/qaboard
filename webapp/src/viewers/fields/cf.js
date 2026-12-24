@@ -24,13 +24,17 @@ const DEFAULT_FILL = {
   int16: -32767, uint16: 65535, int32: -2147483647, uint32: 4294967295, int64: Number(-9223372036854775806n), uint64: Number(18446744073709551614n),
   float32: Math.fround(9.969209968386869e36), float64: 9.969209968386869e36,
 };
-const missing_of = (type, attributes) => {
-  const fills = [...list(attributes._FillValue), ...list(attributes.missing_value)];
-  if (!list(attributes._FillValue).length && DEFAULT_FILL[type] !== undefined) fills.push(DEFAULT_FILL[type]);
-  const [low, high] = list(attributes.valid_range).length === 2 ? list(attributes.valid_range) : [number(attributes.valid_min), number(attributes.valid_max)];
+// _Unsigned: "true": the file has unsigned integers in a signed type, and so are the attributes about the values as they're
+// written: `unsigned` gives the number meant. Like netCDF4 and xarray, no default there.
+const missing_of = (type, attributes, unsigned) => {
+  const raw = value => (unsigned ? list(value).map(unsigned) : list(value));
+  const fills = [...raw(attributes._FillValue), ...raw(attributes.missing_value)];
+  if (!unsigned && !list(attributes._FillValue).length && DEFAULT_FILL[type] !== undefined) fills.push(DEFAULT_FILL[type]);
+  const range = raw(attributes.valid_range);
+  const [low, high] = range.length === 2 ? range : [raw(attributes.valid_min)[0], raw(attributes.valid_max)[0]];
   const values = new Set(type === 'float32' ? fills.flatMap(fill => [fill, Math.fround(fill)]) : fills);
   if (!values.size && low === undefined && high === undefined) return undefined;
-  return raw => values.has(raw) || raw < low || raw > high;
+  return value => values.has(value) || value < low || value > high;
 };
 
 // entries: [{ name, type, dimensions: [{ name, size }], attributes, values() (all of them, flat), slab(at) }]
@@ -82,9 +86,9 @@ export const cf_variables = entries => {
       return found ? { name: dimensions[i].name, unit: text(found.attributes.units), calendar: text(found.attributes.calendar), values: coordinate_values(found) } : null;
     };
     const stepped = dimensions.map((_, i) => i).filter(i => i !== x && i !== y);
-    const unsigned = String(first(attributes._Unsigned)).toLowerCase() === 'true' && type.startsWith('int');
-    const bits = 2 ** Number(type.replace(/\D/g, ''));
-    const missing = missing_of(type, attributes);
+    const all_values = 2 ** Number(type.replace(/\D/g, ''));
+    const unsigned = String(first(attributes._Unsigned)).toLowerCase() === 'true' && type.startsWith('int') ? v => (v < 0 ? v + all_values : v) : null;
+    const missing = missing_of(type, attributes, unsigned);
     // like the values: xarray reads float32 for small integers, we keep float64
     const [scale, add] = [number(attributes.scale_factor) ?? 1, number(attributes.add_offset) ?? 0];
     const positions_of = () => (text(attributes.coordinates) ?? '').split(/\s+/).map(other => other && lookup(other, name))
@@ -116,7 +120,7 @@ export const cf_variables = entries => {
           layout.dy *= -1;
         }
         const { source } = entry.slab(wanted);
-        const raw = unsigned ? { at: i => { const v = Number(ArrayBuffer.isView(source) ? source[i] : source.at(i)); return v < 0 ? v + bits : v; } } : source;
+        const raw = unsigned ? { at: i => unsigned(Number(ArrayBuffer.isView(source) ? source[i] : source.at(i))) } : source;
         const Output = type === 'float32' && scale === 1 && add === 0 ? Float32Array : Float64Array;
         const turned = (axis, backwards) => (axis ? { ...axis, values: backwards ? axis.values.slice().reverse() : axis.values } : undefined);
         const positions = positions_of().map(other => {

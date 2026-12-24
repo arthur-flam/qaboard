@@ -760,7 +760,7 @@ elevations. Color images, 8-bit and 16-bit gray images stay in the [image viewer
 | | |
 |---|---|
 | NumPy | Booleans, integers, `float16`, `float32`, `float64`, both byte orders, C and Fortran order. Complex numbers: their magnitude, real or imaginary part. Not Python objects, text or named fields. The first row is at the top. |
-| NetCDF | Classic files and NetCDF-4 (HDF5), with groups, compressed with gzip. `scale_factor`, `add_offset`, `units`, `coordinates`, dates in the usual calendar. x goes right and y up, like xarray draws them; depths and pressures go down. Not CDF-5. |
+| NetCDF | Classic files and NetCDF-4 (HDF5), with groups, compressed with gzip. `scale_factor`, `add_offset`, `_Unsigned`, `units`, `coordinates`, dates in the usual calendar. x goes right and y up, like xarray draws them; depths and pressures go down. Not CDF-5. |
 | FITS | Each image of the file, `BSCALE`, `BZERO`, `BUNIT`. The first row is at the bottom. Coordinates on the sky for the `TAN` projection. Not the images compressed with fpack. |
 | TIFF | Tiled or not, compressed with deflate, LZW, ZSTD, LERC or PackBits, with predictors, scales, offsets and nodata. North is up. |
 | More dimensions | The last two are drawn, or latitude and longitude. The others have a slider. |
