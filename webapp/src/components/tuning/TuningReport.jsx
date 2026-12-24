@@ -13,12 +13,12 @@ import { format, metric_info } from "../../utils";
 import { useIsDark } from "../../theme";
 import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
-import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, as_search_space, set_filter, params_to_run } from "./analysis";
+import { analyze, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
   plot_config, num, value_text, category_labels, distinct_label, distinct_labels, hover_lines, ParamValue, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
-  ImportanceBar, useTryParameters, CopyMenu, InsightList, intents,
+  ImportanceBar, useTryParameters, CopyMenu, InsightList, intents, untried_tests_content,
 } from "./report";
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
@@ -118,12 +118,13 @@ const insight_content = (insight, { metric_name, label_of, value, onOpenLogs, on
         one value: fewer combinations to run.</>,
       learn: 'impact',
     };
+  if (kind === 'untried_tests') return untried_tests_content(insight, onRunBest);
   if (kind === 'one_test')
     return {
       icon: 'eye-open', title: 'Tuned on a single test',
       text: <>The best parameters may only be the best for this one. Run them on more tests before adopting them.</>,
       learn: 'overfitting',
-      action: onRunBest && <Button size="small" icon="play" text="Run on other tests…" onClick={onRunBest}/>,
+      action: onRunBest && <Button size="small" icon="play" text="Run on other tests…" onClick={() => onRunBest()}/>,
     };
   if (kind === 'automate')
     return {
@@ -388,7 +389,7 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
 };
 
 
-const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, selected_metrics }) => {
+const TuningReport = ({ batch, commit, outputs, project, commit_id, available_metrics, selected_metrics }) => {
   const dark = useIsDark();
   const { docs_root } = useSiteConfig();
   const { query } = useSelected();
@@ -411,8 +412,8 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
   const comparison = useMemo(() => ({ ...compare(analysis, metric, goal), parameters: analysis.parameters }), [analysis, metric, goal]);
   const second_goal = second ? goal_of(second) : null;
   const insights = useMemo(
-    () => get_insights(analysis, comparison, second ? compare(analysis, second, second_goal) : null),
-    [analysis, comparison, second, second_goal],
+    () => get_insights(analysis, comparison, second ? compare(analysis, second, second_goal) : null, untried_ci_tests(batch, commit)),
+    [analysis, comparison, second, second_goal, batch, commit],
   );
 
   const { best, baseline, importances } = comparison;
@@ -425,7 +426,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
   const best_params = best ? best.params : {};
 
   // without what describes the test it ran on (a crop, the annotation...): it would apply to every test
-  const runSet = set => tryParameters(params_to_run(set, analysis.inputs));
+  const runSet = (set, options) => tryParameters(params_to_run(set, analysis.inputs), options);
   const automate = goal ? () => {
     updateTuning(project, {
       search_type: 'optimize',
@@ -569,7 +570,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
           const content = insight_content(insight, {
             metric_name: info.label, label_of: m => info_of(m).label, value, names: analysis.names,
             onOpenLogs: () => updateSelected({ selected_views: 'logs' }),
-            onRunBest: best ? () => runSet(best) : null,
+            onRunBest: best ? options => runSet(best, options) : null,
             onAutomate: automate,
           });
           if (!content) return null;
