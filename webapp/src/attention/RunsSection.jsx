@@ -18,7 +18,7 @@ const Hint = ({ section, attention, available_metrics, reference }) => {
     if (section.kind === 'missed') return known > 0 ? `${known === of.length ? 'all' : known} in ${reference} too` : null;
     if (!largest || of.length < 2) return null;
     // with its %: that's what makes it the largest, another run may have more dB
-    const { text, detail } = attention_text({ ...largest, others: 0, missed: null }, available_metrics);
+    const { text, detail } = attention_text({ ...largest, others: [], missed: null }, available_metrics);
     return `largest: ${text}${detail && ` (${detail})`}`;
   }
   const counts = attention_order.map(kind => [kind, of.filter(a => a.kind === kind).length]).filter(([, count]) => count > 0);
