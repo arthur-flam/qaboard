@@ -445,8 +445,46 @@ class TestGateAggregates(unittest.TestCase):
     g = gate_module()
     with self.assertRaisesRegex(g.GateConfigError, r'gate\.rules\[0\]\.aggregate: per_test_max_regression checks each test'):
       g.parse_config({'gate': {'rules': [{'metric': 'psnr', 'per_test_max_regression': '5%', 'aggregate': 'max'}]}})
-    with self.assertRaisesRegex(g.GateConfigError, r'expected one of median, mean, min, max'):
-      g.parse_config({'gate': {'rules': [{'metric': 'psnr', 'min': 1, 'aggregate': 'p90'}]}})
+    with self.assertRaisesRegex(g.GateConfigError, r'expected one of median, mean, geomean, min, max, or a percentile like p99'):
+      g.parse_config({'gate': {'rules': [{'metric': 'psnr', 'min': 1, 'aggregate': 'sum'}]}})
+    # the smallest and the largest value have their names
+    for aggregate in ('p0', 'p100', 'p', 'p-1', 'P99', 'p99%', '99', 99):
+      with self.assertRaises(g.GateConfigError, msg=aggregate):
+        g.parse_config({'gate': {'rules': [{'metric': 'psnr', 'min': 1, 'aggregate': aggregate}]}})
+
+  def test_percentiles(self):
+    g = gate_module()
+    self.assertEqual([g.aggregate_of([4, 1, 3, 2, 5], p) for p in ('p25', 'p50', 'p90')], [2, 3, 4.6])
+    self.assertAlmostEqual(g.aggregate_of(list(range(1001)), 'p99.9'), 999)
+    self.assertEqual(g.aggregate_of([7], 'p99'), 7)
+    # 1 landing in 6 is too fast: the median doesn't see it
+    comparison = comparison_with('speed', [(2, 2), (2, 2), (2, 2), (2, 2), (2, 2), (9, 2)])
+    checks = evaluate([
+      {'metric': 'speed', 'max': 6},
+      {'metric': 'speed', 'max': 6, 'aggregate': 'p99'},
+      {'metric': 'speed', 'max_regression': '10%', 'aggregate': 'p99'},
+      {'metric': 'speed', 'max': 6, 'aggregate': 'p80'},
+    ], comparison)['checks']
+    self.assertEqual([c['status'] for c in checks], ['pass', 'fail', 'fail', 'pass'])
+    self.assertAlmostEqual(checks[1]['new'], 8.65)
+    self.assertEqual((checks[1]['aggregate'], g.check_label(checks[1])), ('p99', 'speed, p99'))
+
+  def test_geometric_mean(self):
+    g = gate_module()
+    rule = {'metric': 'solve_time', 'max_regression': '10%', 'aggregate': 'geomean'}
+    # one problem 4 times slower, whatever its size: twice as slow over the two
+    check = evaluate([rule], comparison_with('solve_time', [(1, 1), (4000, 1000)]))['checks'][0]
+    self.assertAlmostEqual(check['regression'], 1)
+    self.assertEqual(check['status'], 'fail')
+    # zeros and negative values have none: say where
+    check = evaluate([rule], comparison_with('solve_time', [(1, 1), (0, 1000), (-2, 3)]))['checks'][0]
+    self.assertEqual((check['status'], check['new']), ('fail', None))
+    self.assertEqual(check['message'], "the geometric mean needs values above 0: solve_time is 0 on charts/flat.png, and 1 more. Use another aggregate, like median or mean")
+    # only in the reference: the commit that fixes them can pass
+    comparison = comparison_with('solve_time', [(1, 0), (4, 2)])
+    checks = evaluate([rule, {'metric': 'solve_time', 'max': 3, 'aggregate': 'geomean'}], comparison)['checks']
+    self.assertEqual([c['status'] for c in checks], ['skip', 'pass'])
+    self.assertIn('solve_time is 0 on charts/edge.png in the reference', checks[0]['message'])
 
 
 class TestGateRun(unittest.TestCase):
@@ -620,6 +658,8 @@ class TestProjectGate(unittest.TestCase):
     g = gate_module()
     for project_gate, message in [
       ({'rules': [{'metric': 'psnr'}]}, "the project's gate settings, set in the web app: gate.rules[0]"),
+      # a rule only newer versions know
+      ({'rules': [{'metric': 'psnr', 'min': 1, 'aggregate': 'trimmed'}]}, "this version of qa doesn't: upgrade qaboard"),
       ({'rules': [], 'noise': 'auto'}, "keys this version of qa doesn't know (noise): upgrade qaboard"),
       ({'rules': [], 'on_looser_rules': 'approve'}, "on_looser_rules is 'approve'"),
     ]:

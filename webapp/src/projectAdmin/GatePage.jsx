@@ -21,7 +21,7 @@ import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { projectSettingsQuery, saveGate } from "./api";
 import {
-  rule_kinds, aggregates, is_regression_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
+  rule_kinds, aggregate_choices, is_regression_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
   form_from_gate, gate_from_form, scope_parts, expect_batches_text,
 } from "./rules";
 import { Callout, Heading } from "../components/headings";
@@ -286,7 +286,7 @@ export const GateEditor = ({ project, gate }) => {
           fill
           value={rule.aggregate}
           onChange={e => updateRule(index, { aggregate: e.target.value })}
-          options={aggregates}
+          options={aggregate_choices(rule.aggregate)}
         />
         // each test is checked: nothing to aggregate
         : <span className="qa-rule-aggregate"/>}
