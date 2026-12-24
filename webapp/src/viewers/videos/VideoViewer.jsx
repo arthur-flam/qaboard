@@ -23,9 +23,6 @@ const SIGN_IN = {
   compare: 'Sign in (in the sidebar) to compare the decoded frames of the videos',
 };
 
-// The server reads the files from their path: the URL of the run's directory, then the file's
-const filePath = (output, path) => `${output.output_dir_url}/${path}`;
-
 // The other videos to compare with: the run's input (a file under /s/, in its own folder), then the run's other videos,
 // the likeliest first. Each is a folder's URL and a path in it, like a run's file.
 // When QA-Board can't read the input (on the machines that run only, a bucket that isn't connected), the menu says so.
@@ -115,7 +112,7 @@ const VideoViewer = ({
   const animation = is_animated_image(path);
   const same = !!output_ref && is_same_data(path, manifests?.new?.[path], manifests?.reference?.[path_reference]);
   const with_reference = !!output_ref && !same;
-  const file_new = filePath(output_new, path);
+  const file_new = fileUrl(output_new, path);
 
   // What it's compared with: the reference, or another video picked in the "vs" menu, the same for every run of the
   // page (or for this run only), like the image viewer's
@@ -133,7 +130,7 @@ const VideoViewer = ({
   const comparing = with_reference || !!other;
   const pair_ref = other ? { output_dir_url: other.dir } : output_ref;
   const path_compared = other ? other.path : path_reference;
-  const file_ref = comparing ? filePath(pair_ref, path_compared) : null;
+  const file_ref = comparing ? fileUrl(pair_ref, path_compared) : null;
   const same_as_other = !!other && other.id !== INPUT && is_same_data(path, manifests?.new?.[path], manifests?.new?.[other.path]);
 
   const query_new = useQuery({ ...infoQuery(file_new), enabled: signed_in && !animation });
@@ -157,7 +154,7 @@ const VideoViewer = ({
     label: labels.reference,
     color: labels.colors.reference.hex,
     textColor: labels.colors.reference.text,
-    file: filePath(output_ref, path_reference),
+    file: fileUrl(output_ref, path_reference),
     info: other ? undefined : query_ref.data,
     size: manifests?.reference?.[path_reference]?.st_size,
   } : null;
@@ -171,7 +168,7 @@ const VideoViewer = ({
     ...(candidate.unavailable ? { unavailable: true } : {}),
     video: candidate.unavailable ? undefined : {
       url: fileUrl({ output_dir_url: candidate.dir }, candidate.path),
-      file: filePath({ output_dir_url: candidate.dir }, candidate.path),
+      file: fileUrl({ output_dir_url: candidate.dir }, candidate.path),
       info: candidate === other ? query_ref.data : undefined,
       size: candidate.size,
     },

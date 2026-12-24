@@ -14,7 +14,7 @@ const version_of = entry => entry ? entry.md5_data ?? entry.md5 ?? (entry.st_siz
 
 // - caption, caption_ref: e.g. the samples' captions in logged media
 // - height: of each track, in pixels
-// - view, difference: from qaboard.yaml, what shows at first: `view: spectrogram`, `difference: true`
+// - view, mode: from qaboard.yaml, what shows at first: `view: spectrogram`, `mode: difference` as for images
 // - audio_view, audio_difference: what people chose, for all the sounds of the page, and audio_region: the part of one
 //   sound they selected. Controls (./controls.js), so the page's link has them. Without onControlsChange, e.g. in a
 //   preview, the viewer keeps its own
@@ -33,7 +33,7 @@ const VIEWS = ['waveform', 'spectrogram'];
 const round = seconds => Math.round(seconds * 1000) / 1000;
 const AudioFileViewer = ({
   output_new, output_ref, path, path_ref, labels, height, caption, caption_ref, compact, onExpand, manifests,
-  view, difference, audio_view, audio_difference, audio_region, onControlsChange,
+  view, mode, audio_view, audio_difference, audio_region, onControlsChange,
 }) => {
   const [own, setOwn] = useState({});
   const chosen = onControlsChange ? { audio_view, audio_difference } : own;
@@ -59,7 +59,7 @@ const AudioFileViewer = ({
     live={!!output_new?.is_running || !!(has_ref && output_ref.is_running)}
     view={[chosen.audio_view, view].find(name => VIEWS.includes(name)) ?? 'waveform'}
     onViewChange={value => choose({ audio_view: value })}
-    difference={(chosen.audio_difference ?? difference) === true}
+    difference={(chosen.audio_difference ?? mode === 'difference') === true}
     onDifferenceChange={value => choose({ audio_difference: value })}
     region={isRegion(linked_region) ? linked_region : undefined}
     onRegionChange={saveRegion}
