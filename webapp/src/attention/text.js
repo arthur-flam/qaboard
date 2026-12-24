@@ -2,18 +2,12 @@
 // the tiles, the rows and the sections' headers. Numbers read like the cards' metrics: same scale, precision and unit.
 import { reads_as_percent } from "../utils/compare";
 import { attention_kinds } from "../selectors/attention";
-import { format_metric, signed } from "../components/metrics";
+import { delta_text, format_metric, signed } from "../components/metrics";
 import { metric_info } from "../utils";
 
-// "-1.8 dB". Percentages change by points: "+5% (+80%)" would be two different things.
-export const delta_text = (change, metric) => {
-  const percentage = metric.suffix?.trim() === '%';
-  return signed(format_metric(change.delta, metric, { unit: !percentage })) + (percentage ? ' pts' : '');
-};
-
-// "-5%", "-0.3%", or null from 0 or close to it, where a relative change means nothing
-export const relative_text = ({ delta_relative }) => {
-  if (!reads_as_percent(delta_relative)) return null;
+// "-5%", "-0.3%", or null where a relative change means nothing: from 0 or close to it, for metrics in dB...
+export const relative_text = ({ delta_relative }, metric) => {
+  if (!reads_as_percent(delta_relative, metric)) return null;
   const percent = 100 * delta_relative;
   if (Math.abs(percent) < 0.05) return percent === 0 ? '0%' : `${percent < 0 ? '-' : '+'}<0.1%`;
   return signed(`${Number(percent.toFixed(Math.abs(percent) < 1 ? 1 : 0)).toLocaleString('en-US')}%`);
@@ -35,11 +29,11 @@ const missed_text_of = ({ reasons, change, like_reference, fixed }, available_me
   return {
     text: missed_reason_text(first, available_metrics),
     more: [
-      change && same_metric && delta_text(change, metric),
+      change && same_metric && delta_text(change.delta, metric),
       ...rest.map(reason => missed_reason_text(reason, available_metrics)),
       like_reference && `misses ${reasons.length > 1 ? 'them' : 'it'} in ${reference} too`,
       fixed && `failed in ${reference}`,
-      change && !same_metric && `${metric.short_label} ${delta_text(change, metric)}`,
+      change && !same_metric && `${metric.short_label} ${delta_text(change.delta, metric)}`,
     ].filter(Boolean).join(' · '),
   };
 };
@@ -69,9 +63,9 @@ export const attention_text = (attention, available_metrics, reference = 'the re
   const more = [target, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
   return {
     label,
-    text: `${metric.short_label} ${delta_text(change, metric)}`,
+    text: `${metric.short_label} ${delta_text(change.delta, metric)}`,
     more,
-    detail: [relative_text(change), more].filter(Boolean).join(', '),
+    detail: [relative_text(change, metric), more].filter(Boolean).join(', '),
   };
 };
 

@@ -231,7 +231,7 @@ const make_traces = function(poses, label, data_set, style) {
     }
     //create a trace only for data that also appears in the new data set
     var filtered_columns = poses.data_set.columns.filter(c => columns.includes(c))
-    return filtered_columns.map((c) => {
+    return filtered_columns.map((c, i) => {
       var index = columns.indexOf(c);
       return {
         x: poses.t,
@@ -248,7 +248,8 @@ const make_traces = function(poses, label, data_set, style) {
         name: style.name,
         legendgroup: label,
         yaxis: `y${(index + 1)}`,
-        showlegend: index === 4
+        // once per run, whatever its columns
+        showlegend: i === 0
       };
     });
   }catch{console.log("error at make traces for ".concat(label))}  
@@ -332,22 +333,18 @@ const make_layout = (show_debug, debug_data, data_set) => {
   // 6dof+confidence and the debug info
   var n_yaxis =
     (show_debug && debug_data !== undefined) ? (n_columns + Object.keys(debug_data).length) : n_columns;
-  var frac_v = 1.0 / (n_yaxis+1);
+  const height = (show_debug ? 120 : 85) * n_yaxis + 100;
   var layout = {
     type: "scattergl", // try scatter
-    // height:Math.min(85*n_yaxis, 1200),
-    height: (show_debug ? 120 : 85) * n_yaxis,
+    height,
     width: 350,
     // autosize: false,
     // named, else Plotly forgets the zoom at each redraw, whatever the uirevision
     xaxis: { autorange: true },
-    margin: { l: 60, r: 0, b: 50, t: 50, pad: 10 },
-    legend: {
-      x: 0,
-      y: 1,
-      traceorder: "grouped",
-      tracegroupgap: 0
-    }
+    margin: { l: 60, r: 0, b: 40, t: 60, pad: 10 },
+    // under the toolbar, which would take its clicks
+    legend: { orientation: 'h', x: 0, y: 1 - 32 / height, yanchor: 'top', yref: 'container', traceorder: "grouped", tracegroupgap: 0 },
+    annotations: [],
   };
   if (show_debug && debug_data !== undefined) {
     let debug_axes = Object.values(debug_data).map(t => t.name);
@@ -355,27 +352,28 @@ const make_layout = (show_debug, debug_data, data_set) => {
   }
   axes.forEach((title, index) => {
     let yaxis = `yaxis${index === 0 ? "" : index + 1}`;
-    layout[yaxis] = {
-      domain: [index * frac_v, (index + 1) * frac_v],
-      titlefont: { size: index > 7 ? 12 : 12 },
-      // side: (index <= 6 || index % 2 === 0) ? 'left' : 'right',
-      title
-    };
+    // each has a fifth of its row above it, for its name: beside it, long names would run into the next axis'
+    const top = (index + 0.8) / axes.length;
+    layout[yaxis] = { domain: [index / axes.length, top], nticks: 4 };
+    layout.annotations.push({ text: title, xref: 'paper', x: 0, xanchor: 'left', yref: 'paper', y: top, yanchor: 'bottom', showarrow: false, font: { size: 12 }, borderpad: 0 });
   });
   return layout;
 };
 
-// The same scale on x and y: a trajectory isn't stretched. z keeps some height: robots mostly drive on a floor.
-const scene3d = traces => {
+// The same scale on x and y: a trajectory isn't stretched. z keeps some height: robots mostly drive on a floor. And what
+// climbs much higher than it moves (a rocket, a drone) keeps some width, else its path is a thin line.
+const MIN_HEIGHT = 0.25, MIN_WIDTH = 0.4;
+export const scene3d = traces => {
   const range = axis => {
     const values = traces.flatMap(t => t[axis]).filter(Number.isFinite);
     return values.length ? Math.max(...values) - Math.min(...values) : 0;
   };
   const [x, y, z] = ['x', 'y', 'z'].map(range);
   const largest = Math.max(x, y, z) || 1;
+  const wider = Math.max(1, MIN_WIDTH * largest / (Math.max(x, y) || largest));
   return {
     aspectmode: 'manual',
-    aspectratio: { x: Math.max(x / largest, 0.1), y: Math.max(y / largest, 0.1), z: Math.max(z / largest, 0.25) },
+    aspectratio: { x: Math.max(wider * x / largest, 0.1), y: Math.max(wider * y / largest, 0.1), z: Math.max(z / largest, MIN_HEIGHT) },
     camera: { eye: { x: -0.35, y: -1.15, z: 0.85 } },
   };
 };

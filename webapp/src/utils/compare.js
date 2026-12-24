@@ -76,7 +76,9 @@ export const diff_cell = (metric_new, metric_ref) => {
 // Near a reference of 0, percentages are huge and say nothing ("+520,481%" from 0.0003 to 1.5): past this change (1000%),
 // views show the two values, or the change itself, as they do from 0
 const max_relative = 10;
-export const reads_as_percent = delta_relative => is_number(delta_relative) && Math.abs(delta_relative) <= max_relative;
+// Metrics whose definition says `change: absolute` (dB, temperatures, energies) never do: "+4.7 dB", not "+12%"
+export const is_absolute = metric => metric?.change === 'absolute';
+export const reads_as_percent = (delta_relative, metric) => !is_absolute(metric) && is_number(delta_relative) && Math.abs(delta_relative) <= max_relative;
 
 // Which way a change goes: 'better' | 'worse' | 'same' | 'changed' (we don't know which way is better).
 // Changes up to 1% are the 'same', except for pass/fail metrics. From 0 a change has no relative size: any change counts.

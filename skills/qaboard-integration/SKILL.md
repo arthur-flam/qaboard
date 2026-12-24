@@ -53,8 +53,8 @@ Do the integration right rather than fast: the people reviewing results will liv
   - **Import a table** (CSV, TSV: hap.py's extended.csv, a sweep): a run per row, without code:
     `qa upload --each-row results.csv --input-from scene` (`--config-from lr,seed`, `--where Filter=PASS`; `qa --dryrun upload`
     prints what the columns become). https://samsung.github.io/qaboard/docs/upload-results#each-row
-  - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH or
-    `go test -bench`. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
+  - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH,
+    BenchmarkDotNet, Catch2 or `go test -bench`, or load tests with k6, vegeta or Locust. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
     it in `outputs.visualizations`, and returns `benchmark_metrics(path)` (`from qaboard.benchmarks import
     benchmark_metrics`). One input per suite or binary is enough. Configure the harness to repeat measurements:
     QA-Board calls changes within the reported spread noise, it doesn't repeat runs.
@@ -171,7 +171,7 @@ images (`.png`, `.jpg`, `.tif`...), videos, Plotly plots (`*.plotly.json`: `{"da
 graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, `*.cpuprofile`; `perf script` and pprof through
 `qaboard.flamegraphs.save_flame_graph`, https://samsung.github.io/qaboard/docs/flame-graphs), benchmark files
 (`*.benchmarks.json`, `*-bench.json`...), LLM conversations (`transcript.json`: `{"messages": [...]}` in OpenAI's, Anthropic's or Inspect's shape; Inspect
-JSON logs with `type: transcript`), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, `.nii.gz`; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
+JSON logs with `type: transcript`; promptfoo's `results.json`: `qa upload results.json` makes a run per test, with its pass rate and cost), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, `.nii.gz`; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
 (`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), text (diffed).
 `path: "frames/:frame.png"` makes one visualization with a slider over the files; `default_hidden: true` for debug
 files. https://samsung.github.io/qaboard/docs/visualizations

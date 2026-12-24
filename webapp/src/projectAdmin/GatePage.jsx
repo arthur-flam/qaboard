@@ -21,7 +21,7 @@ import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { projectSettingsQuery, saveGate } from "./api";
 import {
-  rule_kinds, aggregate_choices, is_relative_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
+  rule_kinds, aggregate_choices, is_change_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
   form_from_gate, gate_from_form, scope_parts, expect_batches_text,
 } from "./rules";
 import { Callout, Heading } from "../components/headings";
@@ -121,7 +121,7 @@ export const RulesTable = ({ rules, label }) => {
         {rules.map((rule, index) => <tr key={index}>
           <td><code style={{ overflowWrap: 'anywhere' }}>{rule.metric}</code></td>
           <td>{check_text(rule.kind, rule.aggregate)}</td>
-          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit)}</td>
+          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit, rule.unit)}</td>
           {scoped && <td><Scope rule={rule}/></td>}
         </tr>)}
       </tbody>
@@ -274,7 +274,7 @@ export const GateEditor = ({ project, gate }) => {
       <InputGroup
         className="qa-rule-limit"
         aria-label="Limit"
-        placeholder={is_relative_kind(rule.kind) ? "5%" : "0.42"}
+        placeholder={is_change_kind(rule.kind) ? "5% or 1 dB" : "0.42"}
         value={rule.limit}
         onChange={e => updateRule(index, { limit: e.target.value })}
       />

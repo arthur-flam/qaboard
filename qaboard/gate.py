@@ -76,9 +76,13 @@ class Rule:
   batch: list[str] | None = None
   label: list[str] | None = None
   input: list[str] | None = None
+  # of limits on changes: '%' (limit is then a fraction), the metric's unit (`1 dB`), '' for a plain number: see is_absolute
+  unit: str = ''
 
   def to_dict(self) -> dict[str, Any]:
     rule: dict[str, Any] = {'metric': self.metric, 'kind': self.kind, 'limit': self.limit}
+    if self.unit not in ('', '%'):
+      rule['unit'] = self.unit
     if self.aggregate is not None:
       rule['aggregate'] = self.aggregate
     if self.batch is not None:
@@ -224,20 +228,25 @@ def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
   return needs_metrics or (gate.needs_bit_accuracy and not asked_bit_accuracy)
 
 
-def parse_fraction(value: Any, where: str) -> float:
-  """A relative change: `5%`, or a fraction like 0.05"""
+def parse_change(value: Any, where: str) -> tuple[float, str]:
+  """How much a metric may change, and its unit (Rule.unit): `5%`, a fraction like 0.05, or `1 dB` in the metric's unit"""
   try:
     if isinstance(value, bool):
       raise ValueError
-    if isinstance(value, str) and value.strip().endswith('%'):
-      fraction = float(value.strip()[:-1]) / 100
-    else:
-      fraction = float(value)
+    number, unit = split_unit(value) if isinstance(value, str) else (float(value), '')
   except (TypeError, ValueError):
-    raise GateConfigError(f"{where}: expected a percentage like 5% (or a fraction like 0.05), got {value!r}")
-  if fraction < 0 or not math.isfinite(fraction):
-    raise GateConfigError(f"{where}: must be a positive percentage, got {value!r}")
-  return fraction
+    raise GateConfigError(f"{where}: expected a percentage like 5% (or a fraction like 0.05), or a number with the metric's unit like 1 dB, got {value!r}")
+  if number < 0 or not math.isfinite(number):
+    raise GateConfigError(f"{where}: must be a positive number, got {value!r}")
+  return (number / 100 if unit == '%' else number), unit
+
+
+def split_unit(text: str) -> tuple[float, str]:
+  """`5%` is (5, '%'), `1 dB` is (1, 'dB'), `0.05` is (0.05, '')"""
+  match = re.fullmatch(r'\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(\D.*?)?\s*', text)
+  if not match:
+    raise ValueError(text)
+  return float(match[1]), match[2] or ''
 
 
 def parse_number(value: Any, where: str) -> float:
@@ -306,11 +315,11 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
       )
     for kind in kinds:
       if kind in ('min', 'max'):
-        limit = parse_number(rule[kind], f"{where}.{kind}")
+        limit, unit = parse_number(rule[kind], f"{where}.{kind}"), ''
       else:
-        limit = parse_fraction(rule[kind], f"{where}.{kind}")
+        limit, unit = parse_change(rule[kind], f"{where}.{kind}")
       rule_aggregate = None if kind in PER_TEST_KINDS else aggregate or 'median'
-      rules.append(Rule(metric=str(rule['metric']), kind=kind, limit=limit, aggregate=rule_aggregate, **scope))
+      rules.append(Rule(metric=str(rule['metric']), kind=kind, limit=limit, aggregate=rule_aggregate, **scope, unit=unit))
 
   max_failed_runs = gate.get('max_failed_runs', 0)
   # none by default: projects had targets before the gate could check them
@@ -396,9 +405,39 @@ def smaller_is_better(metric: str, local_metrics: dict[str, Any], server_info: d
 
 # ---------------------------------------------------------------------------- evaluating the rules
 
-def regression_of(change: float | None, delta: float | None, is_smaller_better: bool) -> float | None:
-  """How much worse, as a fraction of the reference (negative: better). Infinite when the reference is 0."""
+# Percentages change by points: "2 pts" of a metric in %, since 2% is relative
+POINTS = ('pts', 'pt', 'points', 'point')
+
+def is_absolute(rule: Rule, info: dict[str, Any], definition: dict[str, Any] | None) -> bool:
+  """
+  Whether the rule limits the change in the metric's unit: it gives one (`1 dB`), or it's a plain number and the
+  metric's changes are in its unit (`change: absolute`).
+  """
+  if rule.unit:
+    return rule.unit != '%'
+  # older servers don't say it: the metrics file does
+  return (info.get('change') or (definition or {}).get('change')) == 'absolute'
+
+
+def absolute_limit(rule: Rule, info: dict[str, Any]) -> float:
+  """The limit as runs return the metric: plain numbers are, like `min`, numbers with a unit are as QA-Board shows them"""
+  if not rule.unit:
+    return rule.limit
+  unit = (info.get('suffix') or '').strip()
+  if rule.unit != unit and not (unit == '%' and rule.unit in POINTS):
+    expected = f"its unit is {'pts' if unit == '%' else unit}" if unit else 'it has no unit: declare its `suffix`'
+    raise GateConfigError(f"gate: {rule.kind}: {rule.limit:g} {rule.unit} for {rule.metric}, but {expected}")
+  return rule.limit / abs(info.get('scale') or 1)
+
+
+def regression_of(change: float | None, delta: float | None, is_smaller_better: bool, absolute: bool = False) -> float | None:
+  """
+  How much worse, as a fraction of the reference, infinite when it's 0, or in the metric's unit (absolute).
+  Negative: better.
+  """
   sign = 1 if is_smaller_better else -1
+  if absolute:
+    return sign * delta if delta is not None else None
   if change is not None:
     return sign * change
   if delta is None:
@@ -408,9 +447,9 @@ def regression_of(change: float | None, delta: float | None, is_smaller_better: 
   return math.copysign(math.inf, sign * delta)
 
 
-def size_of_change(change: float | None, delta: float | None) -> float | None:
-  """How much it moved, whatever the direction, as a fraction of the reference. Infinite from a reference of 0"""
-  moved = regression_of(change, delta, True)
+def size_of_change(change: float | None, delta: float | None, absolute: bool = False) -> float | None:
+  """How much it moved, whatever the direction: like regression_of"""
+  moved = regression_of(change, delta, True, absolute)
   return None if moved is None else abs(moved)
 
 
@@ -560,6 +599,14 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     )
   if is_smaller_better is not None:
     check['smaller_is_better'] = is_smaller_better
+  absolute = is_absolute(rule, info, local_metrics.get(rule.metric))
+  limit, tolerance = rule.limit, EPSILON
+  if absolute:
+    limit = absolute_limit(rule, info)
+    check.update(limit=limit, absolute=True)
+  if absolute or both_ways:
+    # they can be tiny
+    tolerance = EPSILON * limit
   if rule.kind not in PER_TEST_KINDS:
     if check['ref'] is None and aggregate == 'geomean' and ref_values:
       # skipped, not failed: the commit that removes the zeros must be able to pass
@@ -572,10 +619,12 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       change, delta = relative_change(check['new'], check['ref']), check['new'] - check['ref']
     check['change'] = change
     if is_smaller_better is None:
-      moved = size_of_change(change, delta)
-      return {**check, 'status': 'pass' if moved is not None and moved <= rule.limit * (1 + EPSILON) else 'fail'}
-    check['regression'] = regression_of(change, delta, is_smaller_better)
-    ok = check['regression'] is not None and check['regression'] <= rule.limit + EPSILON
+      moved = size_of_change(change, delta, absolute)
+      if absolute:
+        check['delta'] = delta
+    else:
+      moved = check['regression'] = regression_of(change, delta, is_smaller_better, absolute)
+    ok = moved is not None and moved <= limit + tolerance
     return {**check, 'status': 'pass' if ok else 'fail'}
 
   # each test in scope: how much worse it is, or with per_test_max_change how much it moved
@@ -586,19 +635,25 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       continue
     # not the cell's delta_relative: older servers divide by |ref| + 0.00001, and hide what happens to tiny metrics
     change = relative_change(cell['new'], cell['ref'])
-    regression = size_of_change(change, cell['delta']) if is_smaller_better is None else regression_of(change, cell['delta'], is_smaller_better)
+    delta = cell['delta']
+    regression = size_of_change(change, delta, absolute) if is_smaller_better is None else regression_of(change, delta, is_smaller_better, absolute)
     if regression is not None:
       regressions.append((regression, change, test, cell))
   if not regressions:
     return {**check, 'status': 'skip', 'message': f"no test has values of {rule.metric} in both the new and the reference runs"}
   regressions.sort(key=lambda r: r[0], reverse=True)
   worst_regression, worst_change, worst, cell = regressions[0]
-  over = [r for r in regressions if r[0] > (rule.limit * (1 + EPSILON) if both_ways else rule.limit + EPSILON)]
+  over = [r for r in regressions if r[0] > limit + tolerance]
+
+  def how_much(regression: float, change: float | None, cell: dict[str, Any]) -> dict[str, Any]:
+    if not both_ways:
+      return {'regression': regression}
+    return {'change': change, **({'delta': cell['delta']} if absolute else {})}
   check.update(
-    new=cell.get('new'), ref=cell.get('ref'), change=worst_change, **({} if both_ways else {'regression': worst_regression}),
+    new=cell.get('new'), ref=cell.get('ref'), **{'change': worst_change, **how_much(worst_regression, worst_change, cell)},
     worst={'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)},
     tests_compared=len(regressions), over_limit=len(over),
-    over_limit_tests=[{'test': name_of_test(t, all_tests), **({'change': c} if both_ways else {'regression': r})} for r, c, t, _ in over[:MAX_LISTED]],
+    over_limit_tests=[{'test': name_of_test(t, all_tests), **how_much(r, c, cell)} for r, c, t, cell in over[:MAX_LISTED]],
   )
   return {**check, 'status': 'fail' if over else 'pass'}
 
@@ -773,7 +828,15 @@ def rule_label(rule: Rule, with_scope: bool = True) -> str:
 
 
 def rule_limit(rule: Rule) -> str:
-  return f"{rule.limit:g}" if rule.kind in ('min', 'max') else format_percent(rule.limit)
+  if rule.kind in ('min', 'max'):
+    return f"{rule.limit:g}"
+  # a plain number can be a fraction or in the metric's unit: as written
+  return format_percent(rule.limit) if rule.unit == '%' else f"{rule.limit:g} {rule.unit}".strip()
+
+
+def same_limit(old: Rule, new: Rule) -> bool:
+  # 5% and 0.05 are the same, as far as we can tell without the metric's definition. Limits can be tiny, like 1e-11
+  return math.isclose(old.limit, new.limit, rel_tol=EPSILON) and old.unit.strip('%') == new.unit.strip('%')
 
 
 def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -804,6 +867,9 @@ def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> li
       added.remove(same_new[0])
 
   def limit_looser(old: Rule, new: Rule) -> bool:
+    # from 5% to 1 dB: we can't tell, reviewers should look
+    if old.unit.strip('%') != new.unit.strip('%'):
+      return True
     # a floor is looser when it goes down, the other limits when they go up
     return new.limit < old.limit if new.kind == 'min' else new.limit > old.limit
 
@@ -812,14 +878,14 @@ def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> li
     changes.append({'text': f"{rule_label(rule)}: removed (was {rule_limit(rule)})", 'looser': True})
   for identity, rule in new_rules.items():
     same = old_rules.get(identity)
-    if same is not None and abs(same.limit - rule.limit) > EPSILON:
+    if same is not None and not same_limit(same, rule):
       changes.append({'text': f"{rule_label(rule)}: {rule_limit(same)} → {rule_limit(rule)}", 'looser': limit_looser(same, rule)})
   for old, rule in rescoped:
     # checking fewer runs, labels or inputs is looser, checking more isn't
     narrower = any(old_scope is None and new_scope is not None or
                    (old_scope is not None and new_scope is not None and not set(old_scope) <= set(new_scope))
                    for old_scope, new_scope in ((old.batch, rule.batch), (old.label, rule.label), (old.input, rule.input)))
-    limit_changed = abs(old.limit - rule.limit) > EPSILON
+    limit_changed = not same_limit(old, rule)
     text = f"{rule_label(rule, with_scope=False)}: {scope_text(old)} → {scope_text(rule)}"
     if limit_changed:
       text += f", {rule_limit(old)} → {rule_limit(rule)}"
@@ -1436,14 +1502,22 @@ def format_value(value: float | None, check: dict[str, Any]) -> str:
   return f"{text}{check.get('suffix') or ''}"
 
 
-def format_regression(regression: float | None) -> str:
+def format_regression(regression: float | None, check: dict[str, Any]) -> str:
   if regression is None:
     return ''
+  if check.get('absolute'):
+    return f"{format_in_unit(regression, check)} {'worse' if regression > 0 else 'better'}" if regression else 'no change'
   if math.isinf(regression):
     return 'worse (reference: 0)' if regression > 0 else 'better (reference: 0)'
   if abs(regression) < 0.0005:
     return 'no change'
   return f"{abs(regression):.1%} {'worse' if regression > 0 else 'better'}"
+
+
+def format_in_unit(value: float, check: dict[str, Any]) -> str:
+  """How much it changed, in the metric's unit: `4.7 dB`, `2 pts` for percentages"""
+  suffix = ' pts' if (check.get('suffix') or '').strip() == '%' else check.get('suffix')
+  return format_value(abs(value), {**check, 'suffix': suffix})
 
 
 def format_change(change: float | None) -> str:
@@ -1456,11 +1530,15 @@ def format_change(change: float | None) -> str:
   return f"{f'{size:,.0f}' if size >= 1000 else f'{size:.3g}'}% {'higher' if change > 0 else 'lower'}"
 
 
-def check_change(check: dict[str, Any]) -> str:
-  """The Change column"""
-  if check['kind'] in CHANGE_KINDS:
-    return format_change(check['change']) if 'change' in check else ''
-  return format_regression(check.get('regression'))
+def check_change(check: dict[str, Any], test: dict[str, Any] | None = None) -> str:
+  """The Change column, or how much a test over the limit changed"""
+  changed = check if test is None else test
+  if check['kind'] not in CHANGE_KINDS:
+    return format_regression(changed.get('regression'), check)
+  delta = changed.get('delta')
+  if delta:
+    return f"{format_in_unit(delta, check)} {'higher' if delta > 0 else 'lower'}"
+  return format_change(changed['change']) if 'change' in changed else ''
 
 
 def format_percent(fraction: float) -> str:
@@ -1492,9 +1570,9 @@ def check_label(check: dict[str, Any]) -> str:
 def check_limit(check: dict[str, Any]) -> str:
   kind = check['kind']
   if kind in ('max_regression', 'per_test_max_regression'):
-    return f"{format_percent(check['limit'])} worse"
+    return f"{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])} worse"
   if kind in CHANGE_KINDS:
-    return f"±{format_percent(check['limit'])}"
+    return f"±{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])}"
   if kind == 'min':
     return f"at least {format_value(check['limit'], check)}"
   if kind == 'max':
@@ -1554,11 +1632,7 @@ def over_limit_lines(check: dict[str, Any]) -> list[str]:
   tests = check.get('over_limit_tests') or []
   if len(tests) == 1 and 'value' in tests[0]:
     return []
-  def text(test: dict[str, Any]) -> str:
-    if 'value' in test:
-      return format_value(test['value'], check)
-    return format_change(test['change']) if 'change' in test else format_regression(test['regression'])
-  lines = [f"{check['metric']} on {test['test']}: {text(test)}" for test in tests]
+  lines = [f"{check['metric']} on {test['test']}: {format_value(test['value'], check) if 'value' in test else check_change(check, test)}" for test in tests]
   more = (check.get('over_limit') or 0) - len(tests)
   return [*lines, *([f"and {more} more"] if tests and more > 0 else [])]
 

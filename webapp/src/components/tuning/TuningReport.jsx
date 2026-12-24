@@ -64,7 +64,7 @@ const ParamTags = ({ set, parameters }) => set.is_default
   : parameters.map(p => <Tag key={p.name} minimal round style={{ margin: 2 }}>{p.name}: {set.params[p.name] === undefined ? 'default' : <ParamValue value={set.params[p.name]} dimension={p}/>}</Tag>);
 
 
-const insight_content = (insight, { metric_name, value, onOpenLogs, onRunBest, onAutomate, names }) => {
+const insight_content = (insight, { metric_name, label_of, value, onOpenLogs, onRunBest, onAutomate, names }) => {
   const { kind } = insight;
   if (kind === 'failed')
     return {
@@ -114,7 +114,7 @@ const insight_content = (insight, { metric_name, value, onOpenLogs, onRunBest, o
   if (kind === 'unimportant')
     return {
       icon: 'filter', title: <>{insight.names.map((n, i) => <span key={n}>{i > 0 && (i === insight.names.length - 1 ? ' and ' : ', ')}<Code>{n}</Code></span>)} barely matter{insight.names.length === 1 ? 's' : ''}</>,
-      text: <>{insight.names.length === 1 ? 'It explains' : 'Each explains'} under 5% of how {metric_name} varies, in the range tried. Next time, leave {insight.names.length === 1 ? 'it' : 'them'} at
+      text: <>{insight.names.length === 1 ? 'It explains' : 'Each explains'} under 5% of how {insight.metrics.length > 1 ? <>{metric_name} and <strong>{label_of(insight.metrics[1])}</strong> vary</> : <>{metric_name} varies</>}, in the range tried. Next time, leave {insight.names.length === 1 ? 'it' : 'them'} at
         one value: fewer combinations to run.</>,
       learn: 'impact',
     };
@@ -128,8 +128,11 @@ const insight_content = (insight, { metric_name, value, onOpenLogs, onRunBest, o
   if (kind === 'automate')
     return {
       icon: 'predictive-analysis', title: 'Next: let QA-Board search around the best',
-      text: <>You tried {plural(insight.sets, 'parameter set')}. <strong>Automated tuning</strong> tries the values in between, and spends its runs where
-        results are good: it usually finds better parameters with fewer runs than a finer grid. It starts from the ranges of this batch.</>,
+      text: <>You tried {plural(insight.sets, 'parameter set')}. {insight.between
+        ? <><strong>Automated tuning</strong> tries the values in between, and spends its runs where
+          results are good: it usually finds better parameters with fewer runs than a finer grid. It starts from the ranges of this batch.</>
+        : <><strong>Automated tuning</strong> tries the combinations you left out, those that look good first: it usually finds the best with
+          fewer runs than all of them.</>}</>,
       learn: 'search',
       action: onAutomate && <Button size="small" intent={Intent.PRIMARY} icon="predictive-analysis" text="Set up the search…" onClick={onAutomate} data-testid="automate"/>,
     };
@@ -195,8 +198,12 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
 };
 
 
+// The dots of the trade-offs that fit with their names, and the rows of its table before "Show all"
+const MAX_NAMED = 20, MAX_ROWS = 8;
+
 // Two metrics against each other: the parameter sets nothing else beats on both are the choices worth considering
 const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, dark, onRun }) => {
+  const [all, setAll] = useState(false);
   const mx = comparison.metric, my = second;
   const gx = comparison.goal, gy = goal_of(my);
   const sets = comparison.ranked.filter(s => typeof s.metrics[my] === 'number');
@@ -204,11 +211,18 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   const front_ids = useMemo(() => gx && gy ? new Set(pareto_front(sets, [mx, my], [gx, gy])) : new Set(), [sets, mx, my, gx, gy]);
   const front = sets.filter(s => front_ids.has(s.id)).sort((a, b) => a.metrics[mx] - b.metrics[mx]);
   const primary = dark ? Colors.BLUE4 : Colors.BLUE3;
+  // the best trade-offs, then the sets they beat
+  const beaten = sets.filter(s => !front_ids.has(s.id));
+  const rows = [...front, ...beaten];
   const hover = s => `#${s.id}<br>${params_hover(s, parameters)}`;
+  // what to call the dots, while there is room for names: their value when a single parameter changes, else their number
+  const named = sets.length <= MAX_NAMED;
+  const dot_name = s => parameters.length !== 1 ? `#${s.id}` : s.params[parameters[0].name] === undefined ? 'default' : distinct_label(s.params[parameters[0].name], parameters[0]);
+  const names = list => ({ hovertext: list.map(hover), hovertemplate: '%{hovertext}<extra></extra>', ...(named ? { text: list.map(dot_name), textposition: 'top center', textfont: { size: 11 }, cliponaxis: false } : {}) });
   const direction = g => g === 'max' ? 'higher is better' : g === 'min' ? 'lower is better' : 'which way is better?';
   const traces = [
-    { type: 'scatter', mode: 'markers', name: 'Parameter set', x: sets.map(s => s.metrics[mx] * scale(mx)), y: sets.map(s => s.metrics[my] * scale(my)), text: sets.map(hover), marker: { color: Colors.GRAY3, size: 8, opacity: 0.6 }, hovertemplate: '%{text}<extra></extra>' },
-    ...(front.length ? [{ type: 'scatter', mode: 'lines+markers', name: 'Best trade-offs', x: front.map(s => s.metrics[mx] * scale(mx)), y: front.map(s => s.metrics[my] * scale(my)), text: front.map(hover), line: { color: primary, width: 2, dash: 'dot' }, marker: { color: primary, size: 11 }, hovertemplate: '%{text}<extra></extra>' }] : []),
+    { type: 'scatter', mode: named ? 'markers+text' : 'markers', name: 'Parameter set', x: beaten.map(s => s.metrics[mx] * scale(mx)), y: beaten.map(s => s.metrics[my] * scale(my)), marker: { color: Colors.GRAY3, size: 8, opacity: 0.6 }, ...names(beaten) },
+    ...(front.length ? [{ type: 'scatter', mode: named ? 'lines+markers+text' : 'lines+markers', name: 'Best trade-offs', x: front.map(s => s.metrics[mx] * scale(mx)), y: front.map(s => s.metrics[my] * scale(my)), line: { color: primary, width: 2, dash: 'dot' }, marker: { color: primary, size: 11 }, ...names(front) }] : []),
     ...(comparison.best && typeof comparison.best.metrics[my] === 'number' ? [{ type: 'scatter', mode: 'markers', name: `Best ${info_of(mx).label}`, x: [comparison.best.metrics[mx] * scale(mx)], y: [comparison.best.metrics[my] * scale(my)], marker: { symbol: 'star', size: 16, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } }, hoverinfo: 'skip' }] : []),
   ];
   const layout = {
@@ -225,7 +239,7 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
     </header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
       Each dot is a parameter set. {front.length > 0
-        ? <>The highlighted ones are the best trade-offs: nothing else is better on both metrics. If the best {info_of(mx).label} costs too much {info_of(my).label}, pick another one on the line.</>
+        ? <>The highlighted ones are the best trade-offs: nothing else is better on both metrics. If the best {info_of(mx).label} costs too much {info_of(my).label}, pick another one on the line. The table has them first, then the sets they beat, in gray.</>
         : <>Say which way is better for {info_of(gy ? mx : my).label} to highlight the best trade-offs.</>}
     </p>
     {!gy && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
@@ -233,11 +247,11 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
       <SegmentedControl size="small" aria-label={`Which way is better for ${info_of(my).label}`} options={goal_options} value={''} onValueChange={goal2 => select({ goal2 })}/>
     </div>}
     <Plot data={traces} layout={layout} config={plot_config} style={{ width: '100%' }} useResizeHandler/>
-    {front.length > 1 && <Scroll><HTMLTable compact style={{ width: '100%' }}>
+    {front.length > 0 && <Scroll><HTMLTable compact style={{ width: '100%' }}>
       <thead><tr><th>Set</th><th>{info_of(mx).label}</th><th>{info_of(my).label}</th><th>Parameters</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
       <tbody>
-        {front.slice(0, 12).map(s => <tr key={s.id}>
-          <td className="qa-optim-num">#{s.id}{s === comparison.best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/>}</td>
+        {(all ? rows : rows.slice(0, Math.max(front.length, MAX_ROWS))).map(s => <tr key={s.id} className={front_ids.has(s.id) ? undefined : Classes.TEXT_MUTED}>
+          <td className="qa-optim-num">{front_ids.has(s.id) ? <strong>#{s.id}</strong> : `#${s.id}`}{s === comparison.best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/>}</td>
           <td className="qa-optim-num">{value(mx, s.metrics[mx])}</td>
           <td className="qa-optim-num">{value(my, s.metrics[my])}</td>
           <td><ParamTags set={s} parameters={parameters}/></td>
@@ -245,6 +259,9 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
         </tr>)}
       </tbody>
     </HTMLTable></Scroll>}
+    {front.length > 0 && rows.length > Math.max(front.length, MAX_ROWS) && <Button variant="minimal" size="small" icon={all ? 'chevron-up' : 'chevron-down'} onClick={() => setAll(!all)} style={{ marginTop: 6 }}>
+      {all ? 'Show fewer' : `Show all ${rows.length}`}
+    </Button>}
   </section>;
 };
 
@@ -392,7 +409,11 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
   const goal_of = key => declared_goal(info_of(key)) ?? said(key === metric ? query.goal : key === second ? query.goal2 : null);
   const goal = metric ? goal_of(metric) : null;
   const comparison = useMemo(() => ({ ...compare(analysis, metric, goal), parameters: analysis.parameters }), [analysis, metric, goal]);
-  const insights = useMemo(() => get_insights(analysis, comparison), [analysis, comparison]);
+  const second_goal = second ? goal_of(second) : null;
+  const insights = useMemo(
+    () => get_insights(analysis, comparison, second ? compare(analysis, second, second_goal) : null),
+    [analysis, comparison, second, second_goal],
+  );
 
   const { best, baseline, importances } = comparison;
   const info = metric ? info_of(metric) : {};
@@ -546,7 +567,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       <InsightList>
         {insights.map((insight, i) => {
           const content = insight_content(insight, {
-            metric_name: info.label, value, names: analysis.names,
+            metric_name: info.label, label_of: m => info_of(m).label, value, names: analysis.names,
             onOpenLogs: () => updateSelected({ selected_views: 'logs' }),
             onRunBest: best ? () => runSet(best) : null,
             onAutomate: automate,

@@ -8958,6 +8958,7 @@ components:
         suffix: {type: string, description: "A unit, e.g. ` ms`."}
         scale: {type: number, description: Values are multiplied by it before they're shown.}
         group: {type: string, description: "Metrics shown together, levels separated by `/`, e.g. `Tests` or `Benchmarks/codec`."}
+        change: {type: string, enum: [relative, absolute], description: "How changes are shown: in percent, or in the metric's unit. Default: relative."}
         aggregation: {type: string, enum: [sum, average, median], description: "How a commit's value comes from its runs'. Default: median."}
         part_of: {type: string, description: "The key of the metric this one is a part of, e.g. `passed` of `tests`."}
         intent: {type: string, enum: [success, warning, danger, none], description: The color of a part in stacked charts.}
@@ -9363,6 +9364,7 @@ components:
               scale: {type: number}
               smaller_is_better: {type: [boolean, "null"], description: "null: QA-Board doesn't know which way is better."}
               target: {type: [number, "null"]}
+              change: {type: [string, "null"], enum: [relative, absolute, null], description: "absolute: its changes make sense in its unit, not in percent."}
               declared: {type: boolean, description: Whether the metric has a definition.}
               new: {$ref: "#/components/schemas/MetricStats"}
               ref: {$ref: "#/components/schemas/MetricStats"}
@@ -10730,9 +10732,9 @@ components:
       required: [metric]
       properties:
         metric: {type: string}
-        max_regression: {description: "e.g. `1%`, or a number.", oneOf: [{type: string}, {type: number}]}
+        max_regression: {description: "e.g. `1%`, `1 dB` in the metric's unit, or a number.", oneOf: [{type: string}, {type: number}]}
         per_test_max_regression: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
-        max_change: {description: "e.g. `0.1%`, or a number: how much it may move, up or down.", oneOf: [{type: string}, {type: number}]}
+        max_change: {description: "e.g. `0.1%` or `0.5 dB`, or a number: how much it may move, up or down.", oneOf: [{type: string}, {type: number}]}
         per_test_max_change: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
         min: {type: number}
         max: {type: number}
@@ -10852,6 +10854,7 @@ components:
                   metric: {type: string}
                   kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max]}
                   limit: {type: number}
+                  unit: {type: string, description: "Of regressions and changes limited in the metric's unit, e.g. `dB`. Without it they are fractions."}
                   aggregate: {type: [string, "null"]}
                   batch: {type: [array, "null"], items: {type: string}}
                   label: {type: [array, "null"], items: {type: string}}
