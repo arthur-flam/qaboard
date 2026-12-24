@@ -95,6 +95,19 @@ describe('OutputCardsList', () => {
     delete Element.prototype.scrollIntoView;
   });
 
+  it('says why a run failed when we know, else points to the logs', () => {
+    const outputs = {
+      1: make_output(1, { is_failed: true }),
+      2: make_output(2, { is_failed: true, data: { stopped: 'stopped by SIGTERM after 3 min 5 s (Slurm job 1234_7)' } }),
+      3: make_output(3, { is_failed: true, data: { failed_reason: 'Its batch was stopped.' } }),
+    };
+    render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1, 2, 3] } }, ref_batch: { outputs: {} } });
+    act(() => mockAllIsIntersecting(true));
+    expect(screen.getAllByRole('button', { name: /^Failed/ }).map(button => button.textContent)).toEqual([
+      'Failed: see the logs', 'Failed: stopped by SIGTERM after 3 min 5 s (Slurm job 1234_7)', 'Failed: Its batch was stopped.',
+    ]);
+  });
+
   it('renders all the cards of usual batches, so that Ctrl+F finds them', () => {
     const { container } = render_list({ ...props, ...batches(300) });
     expect(cards(container)).toHaveLength(300);

@@ -33,7 +33,7 @@ from . import input_previews
 from . import bucket_inputs
 from .utils import save_outputs_manifest, total_storage
 from .utils import redirect_std_streams, clean_output_dir, interrupted_by_sigterm, ignored_signals
-from . import attempts
+from . import attempts, stopped
 from .utils import getenvs
 from .compat import url_to_dir
 from .payloads import serialize_paths
@@ -874,6 +874,10 @@ def send_results(run_context, **kwargs):
     except Exception as e:  # the run's files are what matters, and they are there
       ui.warning(f"Could not save the run to send it later with `qa sync`: {e!r}")
 
+  # why the run failed, when it was stopped. Not when it's only the sending that was
+  if getattr(run_context, 'results', None) is None and (kwargs.get('is_failed') or (kwargs.get('metrics') or {}).get('is_failed')):
+    if why := stopped.reason(getattr(run_context, 'started_at', None)):
+      kwargs['data'] = {**(kwargs.get('data') or {}), 'stopped': why}
   # if it's interrupted, mark_aborted ends it with those
   run_context.results = kwargs
   shared = is_ci or obj.get('share')
@@ -939,7 +943,8 @@ def mark_aborted(run_context, message=None):
       send_results(run_context, **results)
       stop_system_metrics()
       return
-    ui.error(message or 'The run was aborted: marked as failed.')
+    why = stopped.reason(getattr(run_context, 'started_at', None))
+    ui.error(message or f"The run was aborted{f', {why}' if why else ''}: marked as failed.")
     metrics_path = run_context.output_dir / 'metrics.json'
     metrics = {}
     try:

@@ -407,6 +407,8 @@ const OutputCard = memo(function OutputCard(props) {
   const has_files = view => generateViewPaths(view, selected_options, manifests).some(in_new_run);
 
   // the card says why it shows nothing: it doesn't need a viewer's room
+  // why the server failed it (it stopped reporting...), or why the run says it was stopped (qaboard/stopped.py)
+  const failed_because = output_new.data?.failed_reason ?? output_new.data?.stopped;
   const shows_nothing = type !== 'bit_accuracy' && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
@@ -634,8 +636,8 @@ const OutputCard = memo(function OutputCard(props) {
       </Tooltip>}
       {/* History shows cards as hover previews, without a logs view */}
       {output_new.is_failed && (no_header
-        ? <Tag key="new-failed" intent={Intent.DANGER}>Failed</Tag>
-        : <Button key="new-failed" size="small" variant="minimal" intent={Intent.DANGER} icon="error" text="Failed: see the logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
+        ? <Tag key="new-failed" intent={Intent.DANGER} title={failed_because}>Failed</Tag>
+        : <Button key="new-failed" size="small" variant="minimal" intent={Intent.DANGER} icon="error" text={`Failed: ${failed_because ?? 'see the logs'}`} title={failed_because && 'See the logs'} style={{ textAlign: 'left' }} onClick={() => updateSelected({ selected_views: 'logs' })}/>
       )}
       {output_ref?.is_failed && <Tag key="ref-failed" intent={Intent.WARNING}>Reference failed</Tag>}
       {output_new.deleted && <Tag key="new-deleted" intent={Intent.DANGER}>Deleted</Tag>}

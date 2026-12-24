@@ -359,6 +359,14 @@ and when you split your code between `run()` and `postprocess()`, `qa` doesn't c
 If `run()` raises an exception, or doesn't return a dict, `qa` marks the run failed. If it returns metrics without
 `is_failed`, `qa` adds `"is_failed": False`.
 
+<Anchor id="stopped-runs" />
+
+**When a scheduler kills a run** (time limit, `scancel`, a preempted node), it sends SIGTERM first. `qa run`, `qa batch` and
+`start_run()` then save why: the run's card says *Failed: stopped by SIGTERM after 3 min 5 s (Slurm job 1234_7)*. The runs of a
+batch that hadn't started say that their batch was stopped. If your code handles SIGTERM, e.g. to save a checkpoint, `start_run()`
+keeps your handler: exit with an error code there, and the run fails with the reason. A run killed with SIGKILL only, e.g. when
+it's out of memory, can't say anything: the server marks it failed once it stays silent.
+
 ## Text and tags {/* #rich-metrics */}
 Metrics can also be strings: tables and run cards show them as tags. To customize a tag, return a dict:
 
