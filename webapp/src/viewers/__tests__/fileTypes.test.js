@@ -37,7 +37,7 @@ describe('robotics recordings', () => {
 });
 
 describe('volumes', () => {
-  it.each(['volume.nii', 'volume.nii.gz', 'out/labels.truth.NII.GZ', 'case-12/ct.nii'])('%s is one', name => expect(is_volume(name)).toBe(true));
+  it.each(['volume.nii', 'volume.nii.gz', 'out/labels.truth.NII.GZ', 'case-12/ct.nii', 'map.mrc', 'emd_1234.map.gz', 'density.MAP'])('%s is one', name => expect(is_volume(name)).toBe(true));
   // NIfTI pairs and other formats aren't read
-  it.each(['volume.hdr', 'volume.img', 'volume.nrrd', 'volume.nii.json', 'nii', 'scan.gz', '', undefined])("%s isn't", name => expect(is_volume(name)).toBe(false));
+  it.each(['volume.hdr', 'volume.img', 'volume.nrrd', 'volume.nii.json', 'nii', 'app.js.map', 'app.css.map', 'scan.gz', '', undefined])("%s isn't", name => expect(is_volume(name)).toBe(false));
 });

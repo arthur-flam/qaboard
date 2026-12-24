@@ -12,7 +12,7 @@
 // When several hints apply: the input's metadata first, then the configurations in order. The last wins, key by
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
-import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_volume } from "./fileTypes";
+import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_surely_volume, is_volume } from "./fileTypes";
 import { suggest_views } from "./addedViews";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -113,7 +113,7 @@ const MAX_RECOGNIZED_FILES = 4;
 // named after: case-1.seg.nii over case-1.nii, not case-2.nii. Those with no volume to go over show by themselves.
 const MAP_NAME = /^(.*?)(ground[-_. ]?truth|truth|label|seg)/i;
 const volume_views = paths => {
-  const files = paths.filter(is_volume).map(path => {
+  const files = paths.filter(is_surely_volume).map(path => {
     const at = path.lastIndexOf('/') + 1;
     const name = path.slice(at).toLowerCase();
     const map = MAP_NAME.exec(name);

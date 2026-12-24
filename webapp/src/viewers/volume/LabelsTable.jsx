@@ -12,7 +12,8 @@ const Dot = ({ color, square }) => <span style={{ display: 'inline-block', width
 // What each label takes and measures, under the slices.
 // maps: [{ key, name, css, map: a label map with its label_stats, measures: { label: { mean, std, dice } } while they're
 // computed: undefined, has_values: on the image's grid, has_dice: on the ground truth's }]
-export const LabelsTable = ({ maps, onSelect }) => {
+// unit: of the voxels' sizes, when the project says it, else the files'
+export const LabelsTable = ({ maps, unit, onSelect }) => {
   const rows = new Map();
   for (const { key, map } of maps)
     for (const entry of map.labels) {
@@ -25,7 +26,7 @@ export const LabelsTable = ({ maps, onSelect }) => {
   const with_values = maps.filter(({ has_values }) => has_values);
   const with_dice = maps.filter(({ has_dice }) => has_dice);
   const groups = [
-    { title: 'Volume', of: maps, cell: ({ key, map }, label) => (rows.get(label)[key] ? format_size(rows.get(label)[key].count, map) : <span className="bp6-text-muted">none</span>) },
+    { title: 'Volume', of: maps, cell: ({ key, map }, label) => (rows.get(label)[key] ? format_size(rows.get(label)[key].count, unit ? { ...map, unit } : map) : <span className="bp6-text-muted">none</span>) },
     { title: 'Mean ± SD', of: with_values, cell: ({ measures }, label) => (measures ? format_mean(measures[label]) : '…') },
     { title: 'Dice', of: with_dice, cell: ({ measures }, label) => (measures ? measures[label]?.dice?.toFixed(3) : '…') },
   ].filter(({ of }) => of.length > 0);

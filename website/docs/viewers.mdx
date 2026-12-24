@@ -663,9 +663,10 @@ The `pointcloud/txt` viewer was written for a time-of-flight camera's runs: `Fra
 for each frame listed in the run's metrics. Use `pointcloud/pcd` for anything else.
 
 ## Volumes {/* #volumes */}
-**Files:** NIfTI volumes, *.nii* and *.nii.gz*, or any file with `type: volume/nifti`.
+**Files:** NIfTI volumes, *.nii*, and MRC maps, *.mrc* and *.map*, gzipped or not (*.nii.gz*...), or any file of these formats with
+`type: volume`.
 
-For 3D grids of values: CT, MRI and ultrasound scans, microscopy stacks, simulation fields. The viewer shows the three
+For 3D grids of values: CT, MRI and ultrasound scans, microscopy stacks, cryo-EM and electron density maps, simulation fields. The viewer shows the three
 slices through a point (**XY**, **XZ**, **YZ**, along the file's axes), the new run's next to the reference's, at the
 same point, zoom and window. Voxels keep their shape: a 0.3 × 0.3 × 0.9 mm voxel is drawn three times as high as wide.
 
@@ -687,6 +688,7 @@ outputs:
     colormap: gray                          # or inverted, viridis, inferno, turbo
     opacity: 0.3                            # of the labels' fill; 0 for their outlines only
     plane: all                              # or xy, xz, yz: one slice, new and reference side by side
+    unit: Å                                 # optional: the unit of the voxels' sizes, when the file can't say it
 ```
 
 - The new run's labels are filled and outlined on its slices, the reference's on the reference's. When both have
@@ -695,6 +697,8 @@ outputs:
 - Under the slices, a table has for each label the volume it takes in each map, from the voxels' size, the mean and the
   standard deviation of the image inside it, and its Dice score against the ground truth, `2 |A ∩ B| / (|A| + |B|)`.
   The browser computes them on the whole volumes. To follow them over commits, save them as [metrics](/docs/computing-quantitative-metrics).
+- `unit` is for NIfTI files with sizes in ångströms or nanometers: the format only knows m, mm and µm. It names the sizes, it
+  doesn't convert them. MRC maps are in Å already.
 - A run without the labels' file shows its volume alone; so does a reference without the volume.
 
 ### Write the files from your code {/* #write-volumes */}
@@ -740,11 +744,12 @@ write_volume("volume.nii.gz", image.get_fdata(), spacing=image.header.get_zooms(
 
 | | |
 |---|---|
-| Formats | NIfTI-1 and NIfTI-2 in one file, little or big endian, gzipped or not. Not the *.hdr* + *.img* pairs. |
-| Voxels | `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`. Not RGB or complex values. |
+| Formats | NIfTI-1 and NIfTI-2 in one file, not the *.hdr* + *.img* pairs. MRC2014 and CCP4 maps. Little or big endian, gzipped or not. |
+| Voxels | `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`. MRC maps: modes 0, 1, 2, 6 and 12 (`float16`). Not RGB or complex values. |
 | Values | The header's `scl_slope` and `scl_inter` are applied: CT scans read in Hounsfield units. NaN is transparent. |
-| Voxel size | The header's `pixdim`, in its units (mm when it doesn't say) |
-| Several volumes (4D) | The first one is shown |
+| Voxel size | NIfTI: the header's `pixdim`, in its units (mm when it doesn't say). MRC: the cell's size over its number of voxels, in Å |
+| Several volumes (4D, stacks of maps) | The first one is shown |
+| Axes | MRC maps stored along other axes (`MAPC`, `MAPR`, `MAPS`) are turned back to x, y and z. Their origin isn't applied. |
 | Size | Up to 512 × 512 × 512 voxels (134 million). Beyond, the viewer says so: save a cropped or downsampled copy. |
 
 - Slices are drawn along the file's axes: x to the right and y down in **XY**, z down in **XZ** and **YZ**. The

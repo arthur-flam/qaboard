@@ -6,12 +6,16 @@ import { fileQuery } from "../../api/queries";
 import { is_running } from "../../runStatus";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
+import { loadable } from "../../utils/loadable";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { LabelsTable } from "./LabelsTable";
 import { measure_labels } from "./measures";
+import { NOT_A_VOLUME } from "./nifti";
 import { draw_pane } from "./pane";
 import { AXES, clamp_position, COLORMAPS, format_value, gradient_css, lut_of, pane_to_slice, pane_transform, PLANES, value_at } from "./slices";
 import { run_task } from "./tasks";
+
+const TextViewer = loadable(() => import('../textViewer'), { fallback: () => <ViewerLoading/> });
 
 const GROUNDTRUTH = Colors.GREEN4;
 const GAP = 8;
@@ -201,9 +205,12 @@ const Pane = ({ scene, width, height, title, onPosition, onView, onHover }) => {
   </div>;
 };
 
-const describe = volume => [
+// `unit`: the visualization's, for files that can't say theirs. It names the sizes, it doesn't convert them
+const UNIT_NAMES = { A: 'Å', angstrom: 'Å', um: 'µm' };
+const unit_of = (volume, unit) => (unit ? UNIT_NAMES[unit] ?? String(unit) : volume.unit || 'mm');
+const describe = (volume, unit) => [
   `${volume.dims.join(' × ')} voxels`,
-  `${volume.spacing.map(format_value).join(' × ')} ${volume.unit || 'mm'}`,
+  `${volume.spacing.map(format_value).join(' × ')} ${unit_of(volume, unit)}`,
   volume.datatype,
   volume.volumes > 1 && `the first of ${volume.volumes} volumes`,
 ].filter(Boolean).join(' · ');
@@ -212,12 +219,12 @@ const same_grid = (a, b) => !!a && !!b && a.dims.every((n, i) => n === b.dims[i]
 // the files of a run we know: we don't ask for files it doesn't have
 const has_file = (manifest, file) => !!file && (!manifest || !!manifest[file]);
 
-// 3D volumes (NIfTI files: medical scans, microscopy stacks, simulation fields) of the new run and its reference: the
+// 3D volumes (NIfTI files and MRC maps: medical scans, microscopy stacks, cryo-EM maps, simulation fields) of the new run and its reference: the
 // three slices through a point, the same point, zoom and window on both. Label maps (path_labels, a ground truth)
-// are drawn over them. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
+// are drawn over them. fallback_to_text: the file was picked by a name other files have. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
 const VolumeViewer = ({
   output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, manifests, style, labels: labels_,
-  window: initial_window, colormap: initial_colormap = 'gray', opacity: initial_opacity = 0.3, plane: initial_plane = 'all',
+  window: initial_window, colormap: initial_colormap = 'gray', opacity: initial_opacity = 0.3, plane: initial_plane = 'all', unit, fallback_to_text,
 }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
@@ -247,6 +254,8 @@ const VolumeViewer = ({
   const [show_groundtruth, setShowGroundtruth] = useState(true);
   const [show_reference_outlines, setShowReferenceOutlines] = useState(true);
 
+  if (fallback_to_text && query_new.error?.message === NOT_A_VOLUME)
+    return <TextViewer output_new={output_new} output_ref={output_ref} path={path} path_ref={path_ref} manifests={manifests} labels={labels_}/>;
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>;
   const volume = query_new.data;
   if (!volume || (query_ref.isPending && query_ref.isFetching)) return <div ref={attach}><ViewerLoading height={style?.height}/></div>;
@@ -309,7 +318,7 @@ const VolumeViewer = ({
   const header = side => <div key={`header-${side.key}`} style={{ display: 'flex', alignItems: 'center', minWidth: 0, fontSize: 12, gridColumn: layout === 'all' ? '1 / -1' : undefined }}>
     <Dot color={side.css}/>
     <span style={{ fontWeight: 600, marginRight: 8, whiteSpace: 'nowrap' }}>{side.label}</span>
-    <span className="bp6-text-muted bp6-text-overflow-ellipsis" title={side.volume.description || undefined}>{describe(side.volume)}</span>
+    <span className="bp6-text-muted bp6-text-overflow-ellipsis" title={side.volume.description || undefined}>{describe(side.volume, unit)}</span>
   </div>;
 
   // what is under the pointer, else at the crosshair
@@ -431,7 +440,7 @@ const VolumeViewer = ({
 
     <div className="volume-readout" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 6, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
       <span><span className="bp6-text-muted">{at === hovered ? 'Under the pointer' : 'At the crosshair'}</span> x {at[0]}, y {at[1]}, z {at[2]}</span>
-      <span className="bp6-text-muted">{at.map((p, i) => format_value(p * volume.spacing[i])).join(', ')} {volume.unit || 'mm'}</span>
+      <span className="bp6-text-muted">{at.map((p, i) => format_value(p * volume.spacing[i])).join(', ')} {unit_of(volume, unit)}</span>
       <span>
         {sides.map(side => <span key={side.key} style={{ marginRight: 12 }}><Dot color={side.css}/>{format_value(value_at(side.volume, clamp_position(side.volume, at)))}</span>)}
       </span>
@@ -441,7 +450,7 @@ const VolumeViewer = ({
       </span>}
     </div>
 
-    <LabelsTable maps={maps} onSelect={moveTo}/>
+    <LabelsTable maps={maps} unit={unit && unit_of({}, unit)} onSelect={moveTo}/>
   </div>;
 };
 
