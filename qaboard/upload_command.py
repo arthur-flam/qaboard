@@ -333,14 +333,14 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
 
   # what identifies the runs and where they go: the same for --dryrun's plan_run() and start_run()
   arguments: dict[str, Any] = dict(
-    configs=configurations, label=group.get('label'), batch=batch_name, project=project, commit=commit,
+    label=group.get('label'), batch=batch_name, project=project, commit=commit,
     platform=group.get('platform'), share=True,
     # a project that keeps its storage: from where it isn't mounted (a GitHub runner...), over HTTP
     _from_upload=True,
   )
   if each_row:
     name = input_name if input_name or input_from else default_input(found)
-    return upload_rows(found, name, arguments, metrics, metadata, failed=failed, dryrun=dryrun, input_from=input_from, config_from=config_from, metadata_from=metadata_from, where=where)
+    return upload_rows(found, name, {**arguments, 'configs': configurations}, metrics, metadata, failed=failed, dryrun=dryrun, input_from=input_from, config_from=config_from, metadata_from=metadata_from, where=where)
 
   # everything is checked before anything is sent
   runs: list[RunToSend] = []
