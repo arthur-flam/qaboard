@@ -260,9 +260,10 @@ between the reference and the file. It also works for runs without a reference.
   [data folder](/docs/backend-admin/storage#data-folders) your admins added, or a
   [bucket connected for the project's inputs](/docs/inputs-in-buckets). Inputs in your project's repository aren't listed.
 - **A run without the file** compares with its reference, with a warning: *no 0001.png here*, or *no 0001.png in main* when
-  it's the reference's file.
-- **Your pick is for the page**: another commit or batch starts from the reference again. A project can choose what its
-  tests compare with when the page opens, see [each test's own view](/docs/visualizations#per-test-views).
+  it's the reference's file. Hover it to see where the viewer looked for the file.
+- **Your pick is in the page's link**, with the mode: who opens it sees the same comparison, each run with its own file. It
+  also stays when you go to another commit from there. **Reset**, in the **View options**, starts over. A project can choose what
+  its images are [compared with](/docs/visualizations#compare-with) when the page opens: that file is the first of the menu.
 
 ### Compare both with a target {/* #compare-both-with-a-target */}
 A codec's output differs from the last release's: which one is closer to the original? Keep the reference, and make the

@@ -54,9 +54,20 @@ shows, even for the 113 MP test wall of the camera ISP example.
   caption="The detector draws its boxes, and outlines in red what it missed: the int8 model (left) misses two people that fp32 finds."
 />
 
-### Options per run {/* #image-options */}
-A run can say how its images open, with `view.images`, in its batch's configurations or its input's metadata: the
-comparison mode (`mode: difference`), the analysis panel (`analysis: profiles`), regions of interest. See
+### Options {/* #image-options */}
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Decoded
+      path: decoded.png
+      target: input                     # compare the image and its reference with the run's input
+      diff: {method: deltaE, max: 3}
+```
+
+`target` or `compare` say what the images are compared with, `mode`, `diff` and `analysis` how they open: see
+[Compare with the original, the input or a ground truth](/docs/visualizations#compare-with), and all the ways to
+[name a file](/docs/visualizations#name-a-file). A run can say the same for its own images, with `view.images`, in its
+batch's configurations or its input's metadata: see
 [Show each test what matters for it](/docs/visualizations#per-test-views).
 
 ### Regions of interest {/* #image-regions */}
@@ -114,6 +125,18 @@ colors at half resolution. Browsers play lossless VP9:
 
 ```bash
 ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p output.webm
+```
+
+`compare` and `mode` say what videos are compared with instead of the reference, and how they open. Files are named
+[like for images](/docs/visualizations#name-a-file):
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Denoised
+    path: denoised.mp4
+    compare: "{input.dir}/clean/{input.name}"
+    mode: wipe                  # side-by-side, wipe, single or difference
 ```
 
 Without the server's timestamps, QA-Board finds a video's frame rate when it plays, or when you step through its

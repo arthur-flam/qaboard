@@ -357,6 +357,35 @@ describe('VideoViewer', () => {
     expect(screen.getByLabelText('Reference video').getAttribute('src')).toBe('/s/data/clips/aisle%20drive.mp4');
   });
 
+  it('opens like the visualization says: with a file, in a mode, until people pick', () => {
+    const run = { ...output('new'), test_input_database: '/data/clips', test_input_path: 'aisle.mp4' };
+    const files = { 'video.mp4': { md5: 'a', st_size: 1 }, 'gt/video.mp4': { md5: 'c', st_size: 1 } };
+    const props = { output_new: run, output_ref: output('ref'), manifests: { new: files, reference: manifest('b') }, mode: 'wipe' };
+    const { unmount } = viewer({ ...props, compare: '{input.dir}/gt/{input.name}' });
+    expect(screen.getByLabelText('Reference video')).toHaveAttribute('src', '/s/data/clips/gt/aisle.mp4');
+    expect(screen.getByRole('radio', { name: 'Wipe' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Single' }));
+    expect(screen.getByRole('radio', { name: 'Single' })).toBeChecked();
+    unmount();
+    // a file the run doesn't have: it says so, and shows the reference
+    viewer({ ...props, compare: 'truth/{name}' });
+    expect(screen.getByLabelText('Reference video')).toHaveAttribute('src', '/s/outputs/ref/video.mp4');
+    expect(screen.getByTitle(/truth\/video\.mp4: this run doesn’t have it\. Comparing with the reference/)).toBeInTheDocument();
+  });
+
+  it("keeps what's picked in the page's link", () => {
+    const files = { 'video.mp4': { md5: 'a', st_size: 1 }, 'gt/video.mp4': { md5: 'c', st_size: 1 } };
+    const onControlsChange = vi.fn();
+    const props = { output_ref: output('ref'), manifests: { new: files, reference: manifest('b') }, onControlsChange };
+    const { unmount } = viewer(props);
+    fireEvent.click(screen.getByRole('button', { name: /vs reference/ }));
+    fireEvent.click(screen.getByRole('option', { name: /gt\/video\.mp4/ }));
+    expect(onControlsChange).toHaveBeenCalledWith({ compared: { 'video.mp4': { all: 'gt/video.mp4' } } });
+    unmount();
+    viewer({ ...props, compared: { 'video.mp4': { all: 'gt/video.mp4' } } });
+    expect(screen.getByLabelText('Reference video')).toHaveAttribute('src', '/s/outputs/new/gt/video.mp4');
+  });
+
   it('compares a run without reference with its other videos', () => {
     const files = { 'out/video.mp4': { md5: 'a', st_size: 1 }, 'in/video.mp4': { md5: 'a', st_size: 1 } };
     viewer({ path: 'out/video.mp4', manifests: { new: files } });

@@ -41,6 +41,7 @@ import {
   compute_options,
   generateViewPaths,
   optionLabel,
+  path_parts,
   resolveOptionValue,
 } from "../utils/dynamicOptions"
 import { Heading, HeadingLevel } from "../components/headings";
@@ -494,6 +495,7 @@ const OutputCard = memo(function OutputCard(props) {
           project={project}
           path={path}
           path_ref={path_ref}
+          path_parts={path_parts(view, path)}
           style={{ ...style, ...view.style }}
           config={config}
           labels={labels}

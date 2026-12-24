@@ -210,7 +210,12 @@
           "default_hidden": {"type": "boolean"},
           "cover": {"type": "boolean", "description": "The image or video that stands for each run in the Tiles and Rows layouts, instead of the one picked from the names. It can have `default_hidden: true`."},
           "display": {"enum": ["single", "all", "viewer"]},
-          "style": {"type": "object", "description": "CSS for this visualization's container."}
+          "style": {"type": "object", "description": "CSS for this visualization's container."},
+          "target": {"type": "string", "description": "Images: a file the image and its reference are both compared with, e.g. a ground truth. `input`, a file of the run (`gt/{name}`), `{input.dir}/gt/{input.stem}.png`, `s3://bucket/...` or `/a/folder/...`. Docs: https://samsung.github.io/qaboard/docs/visualizations#compare-with"},
+          "compare": {"type": "string", "description": "Images and videos: a file they are compared with instead of the reference. Named like `target`, which wins."},
+          "mode": {"type": "string", "description": "Images and videos: how they are compared when the page opens.", "examples": ["side-by-side", "wipe", "single", "difference"]},
+          "diff": {"type": ["object", "boolean"], "description": "Images: the difference's settings, e.g. `{method: deltaE, max: 3, scale: log}`. `method`: perceptual, deltaE, absolute, signed or exact."},
+          "analysis": {"type": "string", "description": "Images: opens the analysis panel.", "examples": ["histogram", "profiles", "stats"]}
         },
         "additionalProperties": true
       }

@@ -41,6 +41,7 @@ groups runs by it.
 |---|---|
 | `metrics` | A metrics file (`qa/metrics.yaml`): `default_metric`, `summary_metrics`, `main_metrics`, optional `available_metrics` with definitions. Not required: declared metrics in code are enough. |
 | `visualizations` | A list of `{name, path, type?, default_hidden?, cover?, side_by_side?, ...}`. `path` is relative to the run's output folder; `:name` parts make a slider/select. `cover: true`: the image that stands for the run in the Tiles layout; without it, the web app picks a result by its name (not an input, mask, debug image or plot). `side_by_side`, for *\*.plotly.json*: by default the references' curves are drawn dashed on the same axes, unless the plots would hide each other (heatmaps, pies...); `true` or `false` only sets the view people see first, they can switch: leave it out unless the default doesn't suit the plot. Give traces and subplots names: they are matched by them. |
+| `visualizations[]`, for images | `target`: a file the image and its reference are both compared with (an original, a ground truth; no need to save difference images), or `compare`: a file it's compared with instead of the reference. Plus `mode` (`side-by-side`, `wipe`, `single`, `difference`), `diff` (`{method, max \| gain, scale: linear \| log, aggregation: max \| rms \| mean}`) and `analysis` (`histogram`, `profiles`, `stats`). Videos take `compare` and `mode`. Files are named: `input` (the run's input), a run file (`original.png`, `gt/{name}`, `{dir}/{stem}_gt.png`, `{frame}/truth.jpg` for a `:frame/...` path), `"{input.dir}/gt/{input.stem}.png"` (next to the input), `s3://bucket/folder/{input.stem}.png` (a bucket connected for inputs) or `/data/gt/{input.stem}.png` (a folder the server reads). Not files of the repository: have the run save them. https://samsung.github.io/qaboard/docs/visualizations#compare-with |
 | `system_metrics` | What runs use of their machine is measured by default (`false` turns it off). `[peak_memory, peak_gpu_memory]` also makes those peaks metrics of each run, in MiB, for tables, Trends and `gate` rules: don't measure them again in the code. https://samsung.github.io/qaboard/docs/system-metrics#metrics |
 | `style` | CSS for the run cards, e.g. `{width: 840px}`. |
 | `controls` | Toggles the UI passes to all viewers (`{type: toggle, name: show_debug, default: false}`). |
@@ -62,10 +63,9 @@ Reuse with YAML anchors; select inputs by metadata; several files: https://samsu
 
 A `view` mapping in `configs` (or in an input's metadata) says what the run's card opens on:
 `{view: {show: [Histogram], images: {mode: difference, target: input, diff: {method: deltaE, max: 3, scale: log}}}}`.
-`show`: visualization names; `images.mode` (`side-by-side`, `wipe`, `single`, `difference`), `images.analysis`
-(`histogram`, `profiles`, `stats`), `images.roi`; `images.compare` / `images.target`: what images are compared with
-instead of the reference, or as the target both are compared with (`input`, or a run file like `gt/{name}`; no need to
-save difference images); `images.diff`: `{method, max | gain, scale: linear | log, aggregation: max | rms | mean}`.
+`show`: visualization names; `images`: the image keys of `visualizations` above (`target`, `compare`, `mode`, `diff`,
+`analysis`), for all the run's images, and `roi`. They win over the visualization's, key by key: use them for the batches or
+inputs that differ, and the visualization for what is true of all.
 Docs: https://samsung.github.io/qaboard/docs/visualizations#per-test-views
 
 ## artifacts

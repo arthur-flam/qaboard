@@ -393,6 +393,26 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   staleTime: is_running ? 0 : output_files_stale_time,
 });
 
+// Whether a file no manifest lists is there and can be read: 200, or why not (401, 403, 404). A GET of its first byte:
+// the URLs signed for files in buckets only allow GET.
+export const fileIsThereQuery = url => queryOptions({
+  queryKey: ['file-is-there', url],
+  queryFn: async ({ signal }) => {
+    try {
+      await http.get(url, { signal, headers: { Range: 'bytes=0-0' }, responseType: 'blob', background: true });
+    } catch (error) {
+      const status = errorStatus(error);
+      if ([401, 403, 404].includes(status)) return status;
+      // an empty file has no first byte
+      if (status !== 416) throw error;
+    }
+    return 200;
+  },
+  enabled: !!url,
+  staleTime: output_files_stale_time,
+  retry: false,
+});
+
 export const LISTING = 'manifest.outputs.json';
 export const manifest_url = output => is_running(output)
   ? `/api/v1/output/${run_ref(output)}/manifest/`

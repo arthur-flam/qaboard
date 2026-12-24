@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 
 import {
-  closeness, compareCandidates, comparedChoice, comparedFor, INPUT, INPUT_NOT_READ, inputChoice, inputNotRead,
-  notReadCandidate, parse_reference_file, pickCompared, pickComparedAs, REFERENCE, reference_file, resolve_reference_file, runInput, useComparedStore,
+  closeness, compareCandidates, comparedChoice, comparedFor, inputChoice, inputNotRead,
+  linked_entry, namedCandidate, notReadCandidate, parse_reference_file, pickCompared, pickComparedAs, REFERENCE, reference_file, resolve_reference_file, runInput, useComparedStore,
 } from '../compareWith';
+import { INPUT, resolve_file } from '../../namedFiles';
 import { run_image_urls } from '../utils';
 
 const manifest = paths => Object.fromEntries(paths.map(path => [path, { st_size: 1 }]));
@@ -115,8 +116,38 @@ describe("inputs QA-Board can't read", () => {
   it('lists it in the menu as a line that can’t be picked', () => {
     expect(notReadCandidate(null)).toEqual([]);
     expect(notReadCandidate({ detail: 'why', title: 'what to do' })).toEqual([
-      { id: INPUT_NOT_READ, label: 'input', group: 'Suggested', unavailable: true, detail: 'why', title: 'what to do' },
+      { id: INPUT, label: 'input', group: 'Suggested', unavailable: true, detail: 'why', title: 'what to do' },
     ]);
+  });
+});
+
+describe('the files that a visualization, a run or a link names', () => {
+  const manifest = { 'out.png': {}, 'gt/out.png': {}, 'notes.txt': {} };
+  const output = { id: 1, test_input_database: '/data', test_input_path: '1.png' };
+  const source = { id: 'new', label: 'new' };
+  const candidate = (file, options) => namedCandidate({
+    named: resolve_file(file, { output, path: 'out.png', manifest, buckets: [] }), by: 'visualization', manifest, output, source, ...options,
+  });
+
+  it('are in the menu by their name, and say where they are', () => {
+    expect(candidate('gt/{name}')).toEqual({ id: 'gt/out.png', label: 'gt/out.png', group: 'Suggested', detail: 'Set in qaboard.yaml', title: 'gt/out.png', source, output, path: 'gt/out.png' });
+    expect(candidate('{input.dir}/gt/{input.name}', { by: 'run' })).toEqual({
+      id: '{input.dir}/gt/{input.name}', label: 'gt/1.png', group: 'Suggested', detail: 'This test’s view: /data/gt/1.png', title: '/data/gt/1.png', folder: { dir_url: '/s/data/gt', name: '1.png' },
+    });
+  });
+
+  it("can't be picked when the run doesn't have them, or the viewer doesn't show them: they say why", () => {
+    expect(candidate('gt/b.png')).toMatchObject({ unavailable: true, detail: 'this run doesn’t have it', title: 'gt/b.png: this run doesn’t have it.' });
+    expect(candidate('notes.txt')).toMatchObject({ unavailable: true, detail: expect.stringContaining('isn’t an image') });
+    expect(candidate('s3://other/a.png')).toMatchObject({ unavailable: true, detail: expect.stringContaining('isn’t connected') });
+    // the run's files aren't listed yet
+    expect(candidate('gt/b.png', { manifest: undefined })).toMatchObject({ unavailable: true, loading: true });
+  });
+
+  it("leaves the input to its own line, and the reference to the menu's first", () => {
+    expect(candidate('input', { has_input: true })).toBeNull();
+    expect(candidate('reference')).toBeNull();
+    expect(candidate(undefined)).toBeNull();
   });
 });
 
@@ -148,7 +179,7 @@ describe('what the runs compare with', () => {
 
   it('keeps the role of what is picked: in the place of the reference, or the target of both', () => {
     let entry = pickCompared(undefined, 1, 'gt/a.png', 'all', 'page');
-    expect(comparedChoice(entry, 1, 'page')).toEqual({ compared: 'gt/a.png', as: 'image', alone: false, from_run: false });
+    expect(comparedChoice(entry, 1, 'page')).toEqual({ compared: 'gt/a.png', as: 'image', alone: false, is_asked: false });
     entry = pickComparedAs(entry, 1, 'target', 'all', 'page');
     expect(comparedChoice(entry, 2, 'page')).toMatchObject({ compared: 'gt/a.png', as: 'target' });
     // one run alone, the others keep theirs
@@ -161,31 +192,31 @@ describe('what the runs compare with', () => {
     entry = pickComparedAs(entry, 1, 'target', 'all', 'page');
     expect(comparedChoice(entry, 2, 'page')).toMatchObject({ as: 'target' });
     // like the pick, the role is for its page
-    expect(comparedChoice(entry, 1, 'other page')).toEqual({ compared: null, as: 'image', alone: false, from_run: false });
+    expect(comparedChoice(entry, 1, 'other page')).toEqual({ compared: null, as: 'image', alone: false, is_asked: false });
     // the videos, which have no target, read the same picks
     expect(comparedFor(entry, 1, 'page')).toEqual({ compared: 'input.png', alone: false });
   });
 
   it("starts from what the run asks for, until people pick", () => {
     const asked = { file: 'gt/a.png', as: 'target' };
-    expect(comparedChoice(undefined, 1, 'page', asked)).toEqual({ compared: 'gt/a.png', as: 'target', alone: false, from_run: true });
-    expect(comparedChoice(undefined, 1, 'page', { file: 'gt/a.png', as: 'image' })).toMatchObject({ compared: 'gt/a.png', as: 'image', from_run: true });
-    expect(comparedChoice(undefined, 1, 'page', { file: null, as: 'target' })).toMatchObject({ compared: null, from_run: false });
+    expect(comparedChoice(undefined, 1, 'page', asked)).toEqual({ compared: 'gt/a.png', as: 'target', alone: false, is_asked: true });
+    expect(comparedChoice(undefined, 1, 'page', { file: 'gt/a.png', as: 'image' })).toMatchObject({ compared: 'gt/a.png', as: 'image', is_asked: true });
+    expect(comparedChoice(undefined, 1, 'page', { file: null, as: 'target' })).toMatchObject({ compared: null, is_asked: false });
     // the role alone: the run's file stays
     let entry = pickComparedAs(undefined, 1, 'image', 'all', 'page');
-    expect(comparedChoice(entry, 1, 'page', asked)).toMatchObject({ compared: 'gt/a.png', as: 'image', from_run: true });
+    expect(comparedChoice(entry, 1, 'page', asked)).toMatchObject({ compared: 'gt/a.png', as: 'image', is_asked: true });
     // a pick wins, the reference too
     entry = pickCompared(undefined, 1, null, 'all', 'page');
-    expect(comparedChoice(entry, 1, 'page', asked)).toEqual({ compared: null, as: 'target', alone: false, from_run: false });
+    expect(comparedChoice(entry, 1, 'page', asked)).toEqual({ compared: null, as: 'target', alone: false, is_asked: false });
     entry = pickCompared(undefined, 1, 'other.png', 'all', 'page');
-    expect(comparedChoice(entry, 2, 'page', asked)).toMatchObject({ compared: 'other.png', as: 'target', from_run: false });
+    expect(comparedChoice(entry, 2, 'page', asked)).toMatchObject({ compared: 'other.png', as: 'target', is_asked: false });
     // one run picked alone: the others keep what they ask for
     entry = pickCompared(undefined, 2, null, 'run', 'page');
-    expect(comparedChoice(entry, 2, 'page', asked)).toMatchObject({ compared: null, alone: true, from_run: false });
-    expect(comparedChoice(entry, 1, 'page', asked)).toMatchObject({ compared: 'gt/a.png', alone: false, from_run: true });
+    expect(comparedChoice(entry, 2, 'page', asked)).toMatchObject({ compared: null, alone: true, is_asked: false });
+    expect(comparedChoice(entry, 1, 'page', asked)).toMatchObject({ compared: 'gt/a.png', alone: false, is_asked: true });
     expect(comparedFor(entry, 1, 'page')).toEqual({ compared: null, alone: false });
     // on another page, the run's ask again
-    expect(comparedChoice(pickCompared(undefined, 1, null, 'all', 'page'), 1, 'other page', asked)).toMatchObject({ compared: 'gt/a.png', from_run: true });
+    expect(comparedChoice(pickCompared(undefined, 1, null, 'all', 'page'), 1, 'other page', asked)).toMatchObject({ compared: 'gt/a.png', is_asked: true });
   });
 
   it("names a reference's files by the reference, not by its run", () => {
@@ -204,6 +235,18 @@ describe('what the runs compare with', () => {
     // hidden since: the viewer doesn't show another one's
     expect(resolve_reference_file(reference_file('v2', 'a.png'), ['v1', 'main'], 'main')).toBe(reference_file('v2', 'a.png'));
     for (const own of [null, INPUT, 'a.png']) expect(resolve_reference_file(own, ['main'], 'main')).toBe(own);
+  });
+
+  it('goes in links, where what makes no sense is ignored', () => {
+    // nothing picked alone, or no role: not in the link
+    expect(linked_entry(pickCompared(undefined, 1, '{input.dir}/gt/{input.name}', 'all'))).toEqual({ all: '{input.dir}/gt/{input.name}' });
+    expect(linked_entry(pickComparedAs(pickCompared(undefined, 1, null, 'run'), 1, 'target', 'all'))).toEqual({ runs: { 1: null }, as: 'target' });
+    for (const nothing of [undefined, null, 'gt/a.png', 3, [], {}, { all: 3, runs: ['a'], as: 'best', as_runs: { 1: 'worst' } }, { runs: 'a' }])
+      expect(linked_entry(nothing)).toBeUndefined();
+    // read back, a run's id is text
+    const entry = linked_entry(JSON.parse(JSON.stringify(pickCompared({ all: 'gt/a.png' }, 7, null, 'run'))));
+    expect(comparedChoice(entry, 7)).toMatchObject({ compared: null, alone: true });
+    expect(comparedChoice(entry, 8)).toMatchObject({ compared: 'gt/a.png', alone: false });
   });
 
   it('is shared by the viewers of a path, through the store', () => {

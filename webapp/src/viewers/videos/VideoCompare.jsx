@@ -16,7 +16,7 @@ import { PixelTiles } from '../../image-viewer/pixelTiles';
 import { regionAsYaml, scaleRegion } from '../../image-viewer/regions';
 import { imageColors } from '../../image-viewer/sources';
 import { formatSize, sizesDiffer } from '../../image-viewer/grid';
-import { compareTag, CompareWithMenu, pickedImage } from '../../image-viewer/compareWith';
+import { compareTag, CompareWithMenu, missingTitle, pickedImage } from '../../image-viewer/compareWith';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from '../../image-viewer/ui';
 import '../../image-viewer/image-viewer.css';
 
@@ -106,6 +106,8 @@ export const VideoCompare = ({
   onCompareScopeChange,
   // e.g. "this run", when it compares with another video than the others
   comparedNote,
+  // the mode it opens on, instead of the one people picked last
+  defaultMode,
   // when the reference is the same file: shown once, and said
   same = false,
   fps,
@@ -131,9 +133,10 @@ export const VideoCompare = ({
   animation = false,
 }) => {
   const [compared_id, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
-  const alternative = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
+  const chosen = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
+  const alternative = chosen && !chosen.unavailable ? chosen : null;
   // e.g. a file the other runs have, but not this one: we show the reference and say it
-  const missing = compared_id != null && !alternative ? compared_id : null;
+  const missing = compared_id == null || alternative || chosen?.loading ? null : chosen ? compareTag(chosen) : compared_id;
   const reference = alternative ? pickedImage(alternative, alternative.video) : reference_video;
   const reference_name = reference_video?.label ?? 'reference';
   const the_reference = reference_name === 'reference' ? 'the reference' : reference_name;
@@ -161,7 +164,13 @@ export const VideoCompare = ({
   const info_ref = useMediaInfo(comparing ? element_ref : null);
   const sizes = { new: info_new?.width ? info_new : null, reference: info_ref?.width ? info_ref : null };
 
-  const [stored_mode, setMode] = usePreference('mode', 'side-by-side');
+  const [preferred_mode, setPreferredMode] = usePreference('mode', 'side-by-side');
+  const [picked_mode, setPickedMode] = useState(null);
+  const stored_mode = picked_mode ?? defaultMode ?? preferred_mode;
+  const setMode = value => {
+    setPickedMode(value);
+    setPreferredMode(value);
+  };
   const modes = animation ? MODES.filter(m => m.value !== 'difference') : MODES;
   const mode = comparing ? (modes.some(m => m.value === stored_mode) ? stored_mode : 'side-by-side') : 'no-reference';
   const [diff_setting, setDiff] = usePreference('diff', DEFAULT_DIFF);
@@ -500,7 +509,7 @@ export const VideoCompare = ({
   };
   const toggleCompared = () => {
     if (compared_id != null) return pickCompared(null);
-    if (compareWith.some(c => c.id === last_other.current)) return pickCompared(last_other.current);
+    if (compareWith.some(c => c.id === last_other.current && !c.unavailable)) return pickCompared(last_other.current);
     setPickerOpen(true);
   };
   const toggleFullscreen = () => {
@@ -908,7 +917,7 @@ export const VideoCompare = ({
         />}
         {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} />}
         {same && !alternative && <span className="qiv-chip video-same" title="Both runs created exactly the same file"><Icon icon="duplicate" size={12} /> same video as the reference</span>}
-        {missing && <span className="qiv-warning-text" title={`${missing} isn't available here: ${reference_video ? `comparing with ${the_reference}` : 'the video shows alone'}`}>
+        {missing && <span className="qiv-warning-text" title={missingTitle(chosen, missing, reference_video ? `Comparing with ${the_reference}` : 'The video shows alone')}>
           <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} here
         </span>}
         {notice}

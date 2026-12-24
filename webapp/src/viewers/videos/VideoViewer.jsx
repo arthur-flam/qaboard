@@ -6,9 +6,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
-import { useInputBuckets, useLabels, useSelected, useServerReadsFolders, useUser } from '../../hooks';
+import { useLabels, useUser } from '../../hooks';
 import { at_most, is_same_data } from '../../utils';
-import { candidatesGroup, COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, inputChoice, isVideoFile, notReadCandidate, useComparedStore, useNewPageKey } from '../images/compareWith';
+import { asked_view } from '../images/askedView';
+import { candidatesGroup, COMPARE_SCOPES, compareCandidates, isVideoFile, notReadCandidate, useCompared, useComparedStore } from '../images/compareWith';
+import { INPUT, shown_location } from '../namedFiles';
 import { presetRegions } from '../images/regionProviders';
 import '../images/image-viewer-theme.css';
 import { VideoCompare } from './VideoCompare';
@@ -26,26 +28,33 @@ const SIGN_IN = {
 // The server reads the files from their path: the URL of the run's directory, then the file's
 const filePath = (output, path) => `${output.output_dir_url}/${path}`;
 
-// The other videos to compare with: the run's input (a file under /s/, in its own folder), then the run's other videos,
-// the likeliest first. Each is a folder's URL and a path in it, like a run's file.
+// The other videos to compare with: those the visualization names (`named`, ../images/compareWith.js), the run's input (a
+// file under /s/, in its own folder), then the run's other videos, the likeliest first. Each is a folder's URL and a
+// path in it, like a run's file.
 // When QA-Board can't read the input (on the machines that run only, a bucket that isn't connected), the menu says so.
-const otherVideos = ({ output_new, path, manifests, reads_folders, buckets, labels }) => {
-  const { input, not_read } = inputChoice(output_new, null, isVideoFile, { reads_folders, buckets });
+const otherVideos = ({ output_new, path, manifests, input, not_read, named, source }) => {
+  const named_files = named.map(({ folder, path: run_path, ...candidate }) => ({
+    ...candidate,
+    ...(candidate.unavailable ? {}
+      : folder ? { dir: folder.dir_url, path: folder.name }
+      : { dir: output_new.output_dir_url, path: run_path, size: manifests?.new?.[run_path]?.st_size }),
+  }));
   const own_input = !input ? notReadCandidate(not_read) : [{
     id: INPUT,
     label: 'input',
     group: 'Suggested',
     detail: `The run's input: ${input.name}`,
-    title: input.file,
+    title: shown_location(input.file),
     dir: input.dir_url,
     path: input.name,
   }];
-  if (output_new.deleted || !output_new.output_dir_url) return own_input;
-  return [...own_input, ...compareCandidates(path, manifests?.new, null, isVideoFile).map(({ path: other, suggested, reason }) => ({
+  if (output_new.deleted || !output_new.output_dir_url) return [...named_files, ...own_input];
+  const others = compareCandidates(path, manifests?.new, null, isVideoFile).filter(({ path: other }) => !named.some(candidate => candidate.path === other));
+  return [...named_files, ...own_input, ...others.map(({ path: other, suggested, reason }) => ({
     id: other,
     label: other,
-    source: { id: 'new', label: labels.new, color: labels.colors.new.hex, textColor: labels.colors.new.text },
-    group: candidatesGroup(suggested, labels.new),
+    source,
+    group: candidatesGroup(suggested, source.label),
     detail: reason,
     dir: output_new.output_dir_url,
     path: other,
@@ -105,6 +114,13 @@ const VideoViewer = ({
   fps,
   style,
   fullscreen,
+  // the visualization's options, in qaboard.yaml: like the image viewer's. There is no `target` for videos
+  mode,
+  compare,
+  path_parts,
+  // what people picked in the "vs" menu, in the page's link
+  compared: picks,
+  onControlsChange,
   // what to call the new and reference videos (useLabels)
   labels: labels_,
 }) => {
@@ -119,22 +135,22 @@ const VideoViewer = ({
 
   // What it's compared with: the reference, or another video picked in the "vs" menu, the same for every run of the
   // page (or for this run only), like the image viewer's
-  const reads_folders = useServerReadsFolders();
-  const input_buckets = useInputBuckets(useSelected().project, output_new?.test_input_database);
-  const others = animation ? [] : otherVideos({ output_new, path, manifests, reads_folders, buckets: input_buckets, labels });
-  const compared_entry = useComparedStore(state => state.by_path[path]);
-  const compared_page = useNewPageKey();
-  const { compared, alone } = comparedFor(compared_entry, output_new.id, compared_page);
-  const setCompared = useComparedStore(state => state.set);
+  const source = { id: 'new', label: labels.new, color: labels.colors.new.hex, textColor: labels.colors.new.text };
+  // browsers play animated images on their own: they are only compared with the reference
+  const asked = asked_view({ mode, compare: animation ? undefined : compare }, null);
+  const { compared, alone, setCompared, input, not_read, named } = useCompared({
+    output: output_new, path, parts: path_parts, manifest: manifests?.new, asked, source, image_servers: null, is: isVideoFile, noun: 'a video', picks, onControlsChange,
+  });
+  const others = animation ? [] : otherVideos({ output_new, path, manifests, input, not_read, named, source });
   const compare_scope = useComparedStore(state => state.scope);
   const setCompareScope = useComparedStore(state => state.setScope);
-  const other = others.find(candidate => candidate.id === compared) ?? null;
+  const other = others.find(candidate => candidate.id === compared && !candidate.unavailable) ?? null;
   // the pair compared: new, and the reference's file or the other video's
   const comparing = with_reference || !!other;
   const pair_ref = other ? { output_dir_url: other.dir } : output_ref;
   const path_compared = other ? other.path : path_reference;
   const file_ref = comparing ? filePath(pair_ref, path_compared) : null;
-  const same_as_other = !!other && other.id !== INPUT && is_same_data(path, manifests?.new?.[path], manifests?.new?.[other.path]);
+  const same_as_other = !!other && other.dir === output_new.output_dir_url && is_same_data(path, manifests?.new?.[path], manifests?.new?.[other.path]);
 
   const query_new = useQuery({ ...infoQuery(file_new), enabled: signed_in && !animation });
   const query_ref = useQuery({ ...infoQuery(file_ref), enabled: signed_in && !animation && comparing });
@@ -168,7 +184,7 @@ const VideoViewer = ({
     group: candidate.group,
     detail: candidate.detail,
     title: candidate.title,
-    ...(candidate.unavailable ? { unavailable: true } : {}),
+    ...(candidate.unavailable ? { unavailable: true, loading: candidate.loading } : {}),
     video: candidate.unavailable ? undefined : {
       url: fileUrl({ output_dir_url: candidate.dir }, candidate.path),
       file: filePath({ output_dir_url: candidate.dir }, candidate.path),
@@ -238,7 +254,8 @@ const VideoViewer = ({
     same={same && output_ref?.id !== output_new.id}
     compareWith={compare_with}
     compared={compared}
-    onComparedChange={value => setCompared(path, output_new.id, value, compared_page)}
+    onComparedChange={setCompared}
+    defaultMode={asked.mode}
     compareScopes={COMPARE_SCOPES}
     compareScope={compare_scope}
     onCompareScopeChange={setCompareScope}

@@ -92,17 +92,24 @@ const BUCKET_INPUTS_ROOT = '/qaboard-bucket-inputs'
 const is_bucket_url = database => typeof database === 'string' && database.startsWith('s3://')
 const join_input = (database, path) => `${String(database).replace(/\/+$/, '')}/${String(path).replace(/^\/+/, '')}`
 // Whether one of the project's buckets of inputs (their URLs, /api/v1/input-buckets) reaches an input
-const in_input_buckets = (database, path, buckets) => is_bucket_url(database)
-  && (buckets ?? []).some(url => `${join_input(database, path)}/`.startsWith(url.endsWith('/') ? url : `${url}/`))
-// The path of an input's file on the server, as /s/ serves it: null when the server doesn't read it (in the project's
-// repository, or in a bucket that isn't connected for inputs). `buckets`: the project's buckets of inputs
-const input_file_path = (database, path, buckets) => {
-  database = String(database ?? ''); path = String(path ?? '')
-  if (!path) return null
-  if (database.startsWith('/')) return join_input(database, path)
-  if (in_input_buckets(database, path, buckets)) return `${BUCKET_INPUTS_ROOT}/${join_input(database, path).slice('s3://'.length)}`
+const reaches = (url, buckets) => (buckets ?? []).some(bucket => `${url}/`.startsWith(bucket.endsWith('/') ? bucket : `${bucket}/`))
+const in_input_buckets = (database, path, buckets) => is_bucket_url(database) && reaches(join_input(database, path), buckets)
+// The path /s/ serves a file from, of its full name: an absolute path, or s3://bucket/key. null when the server doesn't
+// read it: a relative path (in the project's repository), or a bucket that isn't connected for inputs.
+// `buckets`: the project's buckets of inputs
+const server_file_path = (location, buckets) => {
+  if (location.startsWith('/')) return location
+  if (is_bucket_url(location) && reaches(location, buckets)) return `${BUCKET_INPUTS_ROOT}/${location.slice('s3://'.length)}`
   return null
 }
+// ...and of an input
+const input_file_path = (database, path, buckets) => {
+  database = String(database ?? ''); path = String(path ?? '')
+  if (!path || !(database.startsWith('/') || is_bucket_url(database))) return null
+  return server_file_path(join_input(database, path), buckets)
+}
+// The URL of a folder or a file of the server, like the server's dir_to_url: /data/a b => /s/data/a%20b
+const server_url = path => `/s${path.split('/').map(encodeURIComponent).join('/')}`
 
-export { is_bucket_url, in_input_buckets, input_file_path, readsFolders }
+export { BUCKET_INPUTS_ROOT, is_bucket_url, in_input_buckets, input_file_path, join_input, server_file_path, server_url, readsFolders }
 export { setPathMappings, hasPathMappings, sharesPaths, exportDestinations, pasted_path, is_windows_path, windows_roots, likely_windows, path_to_windows, linux_to_windows, windows_to_linux, folder_url, absolute_link, folder_link }

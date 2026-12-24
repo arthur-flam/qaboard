@@ -20,6 +20,8 @@ const LIMIT = 200;
 export const candidateLabel = candidate => candidate.label ?? normalizeImage(candidate.image)?.label ?? candidate.id;
 // What to call it out of the menu: with whose it is, e.g. "new · stages/denoise.png"
 export const compareTag = candidate => candidate.source ? `${candidate.source.label} · ${candidateLabel(candidate)}` : candidateLabel(candidate);
+// Why the image picked for all isn't shown here (`chosen`: its line in the menu, if any), and what is: `instead`
+export const missingTitle = (chosen, name, instead) => chosen?.title ? `${chosen.title.replace(/[.\s]*$/, '.')} ${instead}.` : `${name} isn't available here. ${instead}.`;
 // The image picked, as the viewers show it: its name says whose it is, and which file
 export const pickedImage = (candidate, image = candidate.image) => ({
   ...normalizeImage(image),
