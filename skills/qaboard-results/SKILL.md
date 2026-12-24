@@ -90,7 +90,8 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    pushed commit) with the reference (`gate:` in `qaboard.yaml`, else `project.reference_branch`). Exit `0` pass, `1`
    fail, `2` can't decide (reference missing, runs still running or a batch missing: the messages say which,
    https://samsung.github.io/qaboard/docs/quality-gate#undecidable). Read `batches[].checks[]` (`batches[]` has one entry per label)
-   for each rule's `status` (pass/fail/skip/unknown), new and reference values,
+   for each rule's `status` (pass/fail/skip/unknown), new and reference values, which runs broke it (`worst`, `new_run`,
+   `over_limit_tests`),
    `batches[].commit.runs.missed` for the runs that miss their targets (they worked: report them apart from failures.
    `missed_tests` says why when `max_missed_runs` fails),
    `batches[].reruns` for the runs that only passed after being done again, and `rules_changes` when the commit
