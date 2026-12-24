@@ -90,6 +90,19 @@ class TestUpload(QaTestCase):
     self.assertEqual({k: finished['metrics'][k] for k in ('throughput', 'verdict', 'coverage', 'tests', 'failed')},
                      {'throughput': 812.5, 'verdict': 'ship', 'coverage': 0.81, 'tests': 99, 'failed': 1})
 
+  def test_metadata_describes_the_input(self):
+    server = self.server()
+    metadata = ('--metadata', 'device=watch-6', '--metadata', 'age=41', '--metadata', 'tags=["night"]')
+    result = self.qa('upload', *metadata, 'junit.xml', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(server.outputs()[-1]['input_metadata'], {'device': 'watch-6', 'age': 41, 'tags': ['night']})
+    self.assertEqual(server.outputs()[-1]['configurations'], [])
+    result = self.qa('--dryrun', 'upload', *metadata, 'junit.xml', server=server)
+    self.assertIn('input\'s metadata: {"device": "watch-6", "age": 41, "tags": ["night"]}', result.stdout)
+    result = self.qa('upload', '--metadata', 'device', 'junit.xml', server=server)
+    self.assertEqual(result.returncode, 2)
+    self.assertIn('--metadata device: give metadata as name=value', result.stderr)
+
   def test_files_and_folders_keep_their_names(self):
     server = self.server()
     (self.work / 'build' / 'coverage' / 'html').mkdir(parents=True)
