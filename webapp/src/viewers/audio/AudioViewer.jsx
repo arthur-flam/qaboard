@@ -7,8 +7,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Callout, Classes, Intent, SegmentedControl, Slider, Switch, Tag, Tooltip } from '@blueprintjs/core';
 
 import './audio.css';
-import { useDark, usePlayback, useTrack, useWidth } from './hooks';
+import { useDark, useNear, usePlayback, useTrack, useWidth } from './hooks';
 import { CompactAudioViewer } from './CompactAudio';
+import { regionIn, sameRegion, stepRegion } from './regions';
 import { toTrack } from './tracks';
 import { dbfs, difference } from './dsp';
 import { drawSpectrogram, drawSplitWaveform, drawWaveform, DIFFERENCE_RANGE, SPECTROGRAM_RANGE, spectrogramTop } from './draw';
@@ -26,6 +27,7 @@ const SHORTCUTS = [
   ['0 or Home', 'Back to the start (of the loop)'],
   ['Drag', 'Select a region: it loops'],
   ['L', 'Loop the selection, or stop looping'],
+  ['[ / ]', 'Previous or next preset region'],
   ['M', 'Match loudness'],
   ['S', 'Waveform or spectrogram'],
   ['+ / −', 'Zoom in or out'],
@@ -38,13 +40,18 @@ const SHORTCUTS = [
 const NAVIGATION_KEYS = [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
 // zoomed in to 2 ms at most: a few samples per pixel at 48 kHz
 const MIN_SPAN = 0.002;
+const no_regions = [];
 
-const Lane = ({ draw, height, deps }) => {
+// near: whether it's near the screen. Many sounds on a page switch to spectrograms together: each is drawn when people get to it
+const Lane = ({ draw, height, deps, near = true }) => {
   const canvas = useRef(null);
+  const drawn = useRef(null);
   useEffect(() => {
-    if (canvas.current) draw(canvas.current);
+    if (!near || !canvas.current || drawn.current?.every((value, i) => Object.is(value, deps[i]))) return;
+    draw(canvas.current);
+    drawn.current = deps;
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- draw is a new function at each render: deps says what it draws
-  }, deps);
+  }, [...deps, near]);
   return <canvas ref={canvas} className="qa-audio-canvas" style={{ height }} aria-hidden="true"/>;
 };
 
@@ -70,21 +77,40 @@ const Shortcuts = ({ onClose }) => <div className="qa-audio-help" role="dialog" 
 // - onCollapse: shows a button that calls it (the compact row's full view)
 // - version, version_ref: what identifies the files' contents (e.g. their hash), live: they can still change. Decoded
 //   tracks are cached: a new version is decoded again, a live file without version every time (tracks.js)
-export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, height = 96, onError, onCollapse, version, version_ref, live }) => {
+// - view ('waveform' or 'spectrogram') and onViewChange, difference (whether it shows) and onDifferenceChange: the page's.
+//   Without them, the viewer's own
+// - region: { start, end, loop }, in seconds, selected when the viewer opens. loop: false when it doesn't loop.
+//   onRegionChange(region, or null): when people select one, or change whether it loops. Not while they drag or play
+// - regions: [{ label, start, end }], presets to select in a click
+export const FullAudioViewer = ({
+  src, src_ref, labels, caption, caption_ref, height = 96, onError, onCollapse, version, version_ref, live,
+  view: page_view, onViewChange, difference: page_difference, onDifferenceChange, region: first_region, onRegionChange, regions: presets = no_regions,
+}) => {
   const root = useRef(null);
   const dark = useDark(root);
   const [lanes, width, lanes_element] = useWidth();
+  const near = useNear(lanes_element);
 
   const loaded_new = useTrack(src, { onError, version, live });
   const loaded_ref = useTrack(src_ref, { version: version_ref, live });
   const track_new = loaded_new.track;
   const track_ref = loaded_ref.track;
 
-  const [view, setView] = useState('waveform');
-  const [show_difference, setShowDifference] = useState(false);
+  const [own_view, setOwnView] = useState('waveform');
+  const view = page_view ?? own_view;
+  const setView = value => {
+    setOwnView(value);
+    onViewChange?.(value);
+  };
+  const [own_difference, setOwnDifference] = useState(false);
+  const show_difference = page_difference ?? own_difference;
+  const setShowDifference = value => {
+    setOwnDifference(value);
+    onDifferenceChange?.(value);
+  };
   const [match_loudness, setMatchLoudness] = useState(true);
   const [zoom, setZoom] = useState(null);
-  const [region, setRegion] = useState(null);
+  const [selected, setRegion] = useState(first_region ? { start: first_region.start, end: first_region.end } : null);
   const [selecting, setSelecting] = useState(null);
   const [help, setHelp] = useState(false);
 
@@ -97,7 +123,7 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
   // computed when users turn it on, off the render: minutes of audio take a while
   const [computed, setComputed] = useState(null);
   useEffect(() => {
-    if (!differing) return undefined;
+    if (!differing || !near || (computed?.track_new === track_new && computed?.track_ref === track_ref)) return undefined;
     let cancelled = false;
     const compute = () => {
       if (cancelled) return;
@@ -110,12 +136,14 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
     }
     const id = setTimeout(compute, 0);
     return () => { cancelled = true; clearTimeout(id); };
-  }, [differing, track_new, track_ref]);
+  }, [differing, near, computed, track_new, track_ref]);
   const track_diff = differing && computed?.track_new === track_new && computed?.track_ref === track_ref ? computed.track : null;
   const computing_difference = differing && !track_diff;
-  const playback = usePlayback({ new: track_new, reference: track_ref, difference: track_diff }, { match_loudness });
+  const playback = usePlayback({ new: track_new, reference: track_ref, difference: track_diff }, { match_loudness, loop: first_region?.loop === false ? null : selected });
   const { duration, time, heard, playing } = playback;
-  const looping = !!playback.loop;
+  // a link's can be from a longer file
+  const region = regionIn(selected, duration);
+  const looping = !!playback.loop && !!region;
 
   // what's shown: everything, or the zoomed-in window
   const shown = zoom ?? { start: 0, end: duration || 1 };
@@ -169,8 +197,36 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
   const select = selection => {
     setRegion(selection);
     playback.setLoop(selection);
+    if (selection || region) onRegionChange?.(selection ? { ...selection, loop: true } : null);
   };
-  const toggleLoop = () => playback.setLoop(looping || !region ? null : region);
+  const toggleLoop = () => {
+    if (!region) return;
+    playback.setLoop(looping ? null : region);
+    onRegionChange?.({ ...region, loop: !looping });
+  };
+  const regions = presets.map(preset => ({ ...preset, ...regionIn(preset, duration) })).filter(preset => regionIn(preset, duration));
+  // too short to see, or out of the window: zoom on it, with some room around
+  const showRegion = ({ start, end }) => {
+    const length = end - start;
+    if (start < shown.start || end > shown.end || length < span * 0.03) setWindow(start - length, end + length);
+  };
+  const selectPreset = ({ start, end }) => {
+    select({ start, end });
+    playback.seek(start);
+    showRegion({ start, end });
+  };
+  const step = by => {
+    const next = stepRegion(regions, region, by);
+    if (next) selectPreset(next);
+  };
+  // the region of a link shows when its file is there
+  const to_show = useRef(!!first_region);
+  useEffect(() => {
+    if (!duration || !to_show.current) return;
+    to_show.current = false;
+    // oxlint-disable-next-line react/set-state-in-effect -- once, when the file's duration is known
+    if (region) showRegion(region);
+  });
 
   // click: seek, drag: select a region (and loop it), alt or middle drag: pan
   const drag = useRef(null);
@@ -210,17 +266,19 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
     const on_control = event.target !== event.currentTarget && event.target.closest?.(`button, input, select, textarea, a, .${Classes.SLIDER}`);
     if (on_control && NAVIGATION_KEYS.includes(event.key)) return;
     if (!track_new || event.ctrlKey || event.metaKey || event.altKey) return;
-    const step = event.shiftKey ? 5 : 1;
+    const seconds = event.shiftKey ? 5 : 1;
     const actions = {
       ' ': playback.toggle,
       a: () => playback.hear('new'),
       b: () => playback.hear('reference'),
       x: () => playback.hear(sides[(sides.indexOf(heard) + 1) % sides.length]),
-      ArrowLeft: () => playback.seek(time - step),
-      ArrowRight: () => playback.seek(time + step),
+      ArrowLeft: () => playback.seek(time - seconds),
+      ArrowRight: () => playback.seek(time + seconds),
       0: () => playback.seek(looping ? region.start : 0),
       Home: () => playback.seek(looping ? region.start : 0),
       l: toggleLoop,
+      '[': () => step(-1),
+      ']': () => step(1),
       m: () => setMatchLoudness(!match_loudness),
       s: () => setView(view === 'waveform' ? 'spectrogram' : 'waveform'),
       '+': () => zoomBy(0.5),
@@ -316,6 +374,18 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
       Could not play: {playback.error.message ?? String(playback.error)}
     </Callout>}
 
+    {ready && regions.length > 0 && <div className="qa-audio-regions" role="group" aria-label="Regions">
+      {regions.map((preset, i) => {
+        const active = sameRegion(preset, region);
+        const times = `${formatTime(preset.start)}–${formatTime(preset.end)}`;
+        return <Button
+          key={i} size="small" variant="minimal" active={active} aria-pressed={active} text={preset.label ?? times}
+          title={active ? `${times}: clear the selection` : `${times}: select and loop ([ and ] go from one region to the next)`}
+          onClick={() => active ? select(null) : selectPreset(preset)}
+        />;
+      })}
+    </div>}
+
     <div
       ref={lanes} className="qa-audio-lanes"
       tabIndex={ready ? 0 : -1} role="slider" aria-label="Position"
@@ -353,7 +423,7 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
             onPointerCancel={() => { drag.current = null; setSelecting(null); }}
             onDoubleClick={() => setZoom(null)}
           >
-            {track && <Lane height={height} deps={[track, track_ref, ...lane_deps, color]} draw={canvas => {
+            {track && <Lane height={height} near={near} deps={[track, track_ref, ...lane_deps, color]} draw={canvas => {
               const range = { width, height, start: shown.start, end: shown.end };
               if (view === 'spectrogram' && difference_lane) drawSpectrogram(canvas, track_new, { ...range, top_db, reference: track_ref });
               else if (view === 'spectrogram') drawSpectrogram(canvas, track, { ...range, top_db });
@@ -363,6 +433,7 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
             {loaded.status === 'error' && <div className="qa-audio-lane-message">
               Could not load {name}: {loaded.error?.message ?? String(loaded.error)}
             </div>}
+            {track && regions.filter(preset => !sameRegion(preset, region)).map((preset, i) => <div key={i} className="qa-audio-preset" style={{ left: percent(preset.start), width: `${(preset.end - preset.start) / span * 100}%` }}/>)}
             {track && shown_region && <div className="qa-audio-region" style={{ left: percent(shown_region.start), width: `${(shown_region.end - shown_region.start) / span * 100}%` }}/>}
             {track && time >= shown.start && time <= shown.end && <div className="qa-audio-playhead" style={{ left: percent(time) }}/>}
           </div>

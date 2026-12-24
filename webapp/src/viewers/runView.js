@@ -51,6 +51,9 @@ export const run_view = output => {
   return view;
 };
 
+// `roi` also has the regions of sounds, { label, start, end } in seconds, without coordinates (audio-viewer.jsx)
+export const is_time_region = ({ x, start, end }) => x === undefined && start !== undefined && end !== undefined;
+
 // The names of the visualizations the run asks to show by default, among those of qaboard.yaml: a Set, or null when
 // it doesn't say (or names none of them: we don't hide everything because of a typo).
 export const run_shown = (output, visualizations) => {

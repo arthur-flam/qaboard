@@ -84,7 +84,9 @@ def run(context):
   (`path_groundtruth: truth.pcd` for a ground truth, `color_by: groundtruth` to color by distance to it). Volumes (3D scans, stacks): NIfTI `.nii` or `.nii.gz`, e.g. with nibabel, shown slice by slice
   (`path_labels: labels.nii.gz` for the run's label map, `path_groundtruth` for the true one, same grid:
   https://samsung.github.io/qaboard/docs/viewers#volumes). Trajectories:
-  text with a `type: 6dof/txt` visualization. Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
+  text with a `type: 6dof/txt` visualization. Sounds: `.wav`, `.flac`, `.mp3`... (`view: spectrogram`, `difference: true` for
+  what shows first, moments to loop as `roi: [{label, start, end}]` in seconds in the input's metadata:
+  https://samsung.github.io/qaboard/docs/viewers#audio). Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
   the `foxglove-sdk` package) or Rerun's `.rrd`, shown in the Rerun viewer next to the reference's
   (`target_frame`, `time: end`, `camera: above`: https://samsung.github.io/qaboard/docs/viewers#recordings).
 - Formats and viewer options: https://samsung.github.io/qaboard/docs/viewers

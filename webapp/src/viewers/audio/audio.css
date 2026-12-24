@@ -147,6 +147,21 @@
   box-shadow: inset 1px 0 0 #d9822b, inset -1px 0 0 #d9822b;
   pointer-events: none;
 }
+/* the preset regions that aren't selected */
+.qa-audio-preset {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-shadow: inset 1px 0 0 rgba(217, 130, 43, 0.6), inset -1px 0 0 rgba(217, 130, 43, 0.6);
+  border-top: 2px solid rgba(217, 130, 43, 0.6);
+  pointer-events: none;
+}
+.qa-audio-regions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 4px;
+}
 .qa-audio-footer {
   display: flex;
   flex-direction: column;
