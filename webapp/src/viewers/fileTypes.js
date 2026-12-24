@@ -52,3 +52,7 @@ export const is_volume = path => /\.nii(\.gz)?$/i.test(path || '');
 // Robotics recordings, shown by the recording viewer (rerun/RecordingViewer.jsx, the Rerun viewer): MCAP (ROS 2,
 // Foxglove's schemas) and Rerun's .rrd. ROS 1 bags and ROS 2's .db3 aren't read: convert them with `mcap convert`.
 export const is_recording = path => /\.(mcap|rrd)$/i.test(path || '');
+
+// Tables saved as text, shown by the CSV viewer (csv-viewer.jsx), as curves or as a table: CSV, TSV, and GROMACS's .xvg.
+// Other names need `type: csv`. Files that aren't tables are shown as text.
+export const is_csv = path => /\.(csv|tsv|xvg)$/i.test(path || '');

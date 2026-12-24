@@ -50,6 +50,9 @@ import { ref as run_ref } from "../publicIds";
 
 
 
+// A visualization's keys are its viewer's options. React keeps `key` for itself: viewers get it as `row_key` (CSV's `key: peak`)
+const view_options_of = ({ key, ...view }) => key === undefined ? view : { ...view, row_key: key };
+
 const empty_manifest = {};
 const no_options = {};
 // The references shown together with the one compared: none with one reference, or one at a time (useComparison().together)
@@ -488,7 +491,7 @@ const OutputCard = memo(function OutputCard(props) {
           output_new={output_new}
           output_ref={(ref_available && show_ref_if_available) ? output_ref : undefined}
           manifests={manifests}
-          {...view}
+          {...view_options_of(view)}
           {...controls}
           onControlsChange={onControlsChange}
           project={project}

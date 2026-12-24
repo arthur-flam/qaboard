@@ -79,7 +79,7 @@ def declared_kind(declared: str) -> str:
   if declared == 'benchmarks' or declared.startswith('benchmarks/'):
     return 'benchmarks'
   kinds = {'plotly/json': 'plotly', 'junit/xml': 'junit', 'series': 'series', 'media': 'media',
-           'text': 'text', 'text/plain': 'text', 'text/html': 'text', 'plotly/html': 'text'}
+           'text': 'text', 'text/plain': 'text', 'text/html': 'text', 'csv': 'text', 'text/csv': 'text', 'plotly/html': 'text'}
   # audio, video, point clouds, bit-accuracy...: viewers of the web app, nothing a model reads here
   return kinds.get(declared, 'other')
 
@@ -87,7 +87,8 @@ def declared_kind(declared: str) -> str:
 # The types a visualization can have in qaboard.yaml: those OutputViewer.jsx knows, and what others can start with
 # (video/mp4, flame/folded...). Both are tested on tests/fixtures/file-types.json. `qa doctor` warns about others.
 VIEWER_TYPES = (
-  'image/*', 'video/*', 'text', 'text/plain', 'text/html', 'plotly/json', 'plotly/html', 'flame/json', 'junit/xml',
+  'image/*', 'video/*', 'text', 'text/plain', 'text/html', 'csv', 'text/csv', 'plotly/json', 'plotly/html', 'flame/json',
+  'junit/xml',
   'benchmarks', 'series', 'media', 'transcript', 'audio', 'recording', 'volume/nifti',
   'pointcloud/pcd', 'pointcloud/ply', 'pointcloud/las', 'pointcloud/txt', '6dof/txt', 'files/bit-accuracy',
 )

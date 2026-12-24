@@ -164,6 +164,8 @@
       "text",
       "text/plain",
       "text/html",
+      "csv",
+      "text/csv",
       "flame",
       "flame/folded",
       "junit/xml",

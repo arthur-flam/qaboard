@@ -42,6 +42,11 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### Pages and viewers
+- Tables, two ways: logged tables (`viewers/media/TableView.jsx`, their cells can be images) have their own table and matching
+  of rows, from before the CSV viewer's AG Grid (`viewers/csv/CsvTable.jsx`). One could show both, with the tolerance and the
+  columns' filters. [M, refactor]
+- CSV files: a band around the reference's curve for the `tolerance`, with where the new one leaves it first; and whether runs
+  started from code show their CSV files without *qaboard.yaml*, like their plots (`runView.js`). [M, feature]
 - Plots compared: heatmaps and confusion matrices are only side by side, a third plot could show their difference (like the
   image viewer's). A table compared with several references only shows side by side. [M, feature]
 - Found by an agent integrating a new project from the docs only (November 2026):
@@ -107,6 +112,9 @@ What each section means: [README.md](README.md).
 ## Known limits
 
 ### Pages and viewers
+- **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
+  steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
+  200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.
 - **Plots compared** (`viewers/plotly/`): side by side, ranges are aligned for the traces we can read without Plotly. Not for
   sums in histograms (`histfunc`), areas normalized with `groupnorm`, bars with a `base`, 2D histograms, or log radars and 3D
   axes. Figures with menus or sliders are side by side by default: their buttons only know their own traces. Figures saved as

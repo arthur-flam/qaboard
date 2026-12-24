@@ -240,6 +240,55 @@ outputs:
   `fig.update_layout(map_layers=[{"sourcetype": "geojson", "source": zones, "type": "fill", "color": "orange", "opacity": 0.3, "below": "traces"}])`.
 - `zoom` 12 shows a city, 5 a country, 16 a few streets.
 
+## CSV files and tables {/* #csv */}
+**Files:** *.csv*, *.tsv*, GROMACS's *.xvg*, or any table saved as text with `type: csv`, like OpenFOAM's residuals or a
+solver's columns of numbers.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Cell log            # opens as curves: it starts with a column of times
+      path: battery.csv
+    - name: Residuals
+      path: postProcessing/residuals/0/residuals.dat
+      type: csv
+    - name: Peaks               # opens as a table
+      path: peaks.csv
+      key: peak
+      tolerance: {rt_min: 0.05, area: 2%}
+```
+
+- **Curves** for what was logged over time, steps or a frequency: a curve per column of numbers, with the references' dashed on
+  the same axes, like [plots](#plots). Columns share a plot when they are readable on the same axis, and values above 0 that span
+  three decades or more, like residuals, get a log axis.
+- **A table** for lists of things: peaks, detections, variants, parts. Its rows are matched with the reference's by a key, so that a
+  retention time that goes from 6.01 to 6.02 isn't a peak lost and another one found.
+
+The viewer picks which one opens first, and people switch between **Curves**, **Table** and **Text**. No option is required:
+
+| Option | What it does |
+|---|---|
+| `x` | The column to plot the others by, and the file opens as curves. Default: a column named like a time, a step or a frequency, else the first one if it only goes up or down. |
+| `columns` | The columns to show, e.g. `[voltage, current]`. Default: all. |
+| `key` | The column that says which row is which, or several: `[chrom, pos, ref, alt]`. The file opens as a table. Default: a column named *id*, *name* or *key*, the times, or the first column of texts, if it has a different value on each row. Without one, rows are matched by their position. |
+| `tolerance` | How far a number can be from the reference's without being a change: `0.05`, `2%` of the reference's value, or one per column. Default: any difference is a change. It only changes what the viewer shows: to pass or fail a commit, use [metrics](/docs/computing-quantitative-metrics) and the [quality gate](/docs/quality-gate). |
+| `layout` | Plotly layout settings for the curves, e.g. `yaxis: {type: log}` for the first plot, `yaxis2` for the second. |
+| `side_by_side` | For the curves, like for [plots](#plots). |
+
+Write column names with or without their unit: `voltage` finds *Voltage (V)*.
+
+What it reads:
+- **Separators**: commas, tabs, semicolons (with decimal commas too), `|`, or spaces for columns of numbers. Cells in quotes can have
+  separators and new lines.
+- **Lines before the table**: comments (`#`, `%`, `//`) and titles are skipped. A header written as a comment, like `# Time Ux Uy p`,
+  names the columns.
+- **Units**, in the names, *Voltage (V)*, or in a row under them.
+- **Dates** like `2027-06-01T09:30:00`. Empty cells, `NaN` and `N/A` are gaps in the curves.
+- **Big files**: the first 64 MB, and the viewer says so. Curves are drawn with 4,000 points each, which keep the lowest and highest
+  value of each step.
+
+A file that isn't a table is shown as text. To always see a file as text, set `type: text`.
+
 ## Flame graphs {/* #flame-graphs */}
 <Anchor id="flame-graph-recipes" />
 
