@@ -10,10 +10,10 @@ import './audio.css';
 import { useDark, usePlayback, useTrack, useWidth } from './hooks';
 import { CompactAudioViewer } from './CompactAudio';
 import { toTrack } from './tracks';
-import { dbfs, difference } from './dsp';
+import { align, dbfs, delayOf, difference } from './dsp';
 import { drawSpectrogram, drawSplitWaveform, drawWaveform, DIFFERENCE_RANGE, SPECTROGRAM_RANGE, spectrogramTop } from './draw';
 import { diverging, gradient, magma } from './colormap';
-import { formatDb, formatGain, formatLufs, formatRate, formatTime, timeTicks } from './format';
+import { formatDb, formatDelay, formatGain, formatLufs, formatRate, formatTime, timeTicks } from './format';
 import { colorOf, describe, nameOf } from './sides';
 
 export { CompactAudioViewer };
@@ -82,6 +82,7 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
 
   const [view, setView] = useState('waveform');
   const [show_difference, setShowDifference] = useState(false);
+  const [aligns, setAligns] = useState(false);
   const [match_loudness, setMatchLoudness] = useState(true);
   const [zoom, setZoom] = useState(null);
   const [region, setRegion] = useState(null);
@@ -101,8 +102,14 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
     let cancelled = false;
     const compute = () => {
       if (cancelled) return;
-      const track = toTrack({ sample_rate: track_new.sample_rate, channels: difference(track_new.channels, track_ref.channels) });
-      setComputed({ track_new, track_ref, track });
+      const { sample_rate } = track_new;
+      // null: they have too little in common to be aligned
+      const delay = aligns ? delayOf(track_new.channels, track_ref.channels, sample_rate) : undefined;
+      const [channels, channels_ref] = delay ? align(track_new.channels, track_ref.channels, delay) : [track_new.channels, track_ref.channels];
+      const track = toTrack({ sample_rate, channels: difference(channels, channels_ref) });
+      // what the spectrograms compare
+      const compared = delay ? [{ sample_rate, channels }, { sample_rate, channels: channels_ref }] : [track_new, track_ref];
+      setComputed({ track_new, track_ref, aligns, track, delay, compared });
     };
     if (globalThis.requestIdleCallback) {
       const id = globalThis.requestIdleCallback(compute, { timeout: 100 });
@@ -110,8 +117,9 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
     }
     const id = setTimeout(compute, 0);
     return () => { cancelled = true; clearTimeout(id); };
-  }, [differing, track_new, track_ref]);
-  const track_diff = differing && computed?.track_new === track_new && computed?.track_ref === track_ref ? computed.track : null;
+  }, [differing, aligns, track_new, track_ref]);
+  const is_computed = differing && computed?.track_new === track_new && computed?.track_ref === track_ref && computed?.aligns === aligns;
+  const track_diff = is_computed ? computed.track : null;
   const computing_difference = differing && !track_diff;
   const playback = usePlayback({ new: track_new, reference: track_ref, difference: track_diff }, { match_loudness });
   const { duration, time, heard, playing } = playback;
@@ -305,6 +313,12 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
       >
         <Switch inline className="qa-audio-switch" label="Difference" checked={differing} disabled={!!no_difference} onChange={event => setShowDifference(event.target.checked)}/>
       </Tooltip>}
+      {differing && <Tooltip
+        content="Finds how late the new sound is, and aligns both before subtracting them: a delay of one sample looks like a regression"
+        placement="bottom" openOnTargetFocus={false}
+      >
+        <Switch inline className="qa-audio-switch" label="Align" checked={aligns} onChange={event => setAligns(event.target.checked)}/>
+      </Tooltip>}
       {computing_difference && <span className="qa-audio-meta" role="status">computing the difference…</span>}
       <SegmentedControl
         size="small" aria-label="View" value={view} onValueChange={setView}
@@ -338,6 +352,11 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
             <span className="qa-audio-name"><span className="qa-audio-dot"/>{name}</span>
             {text && <span className="qa-audio-caption">{text}</span>}
             {track && !difference_lane && <span className="qa-audio-meta">{describe(track)}</span>}
+            {difference_lane && computed.delay !== undefined && <span className="qa-audio-meta">{
+              computed.delay === null ? "not aligned: the sounds don't match"
+                : computed.delay === 0 ? 'already aligned'
+                : `aligned: ${nameOf(labels, 'new')} is ${formatDelay(Math.abs(computed.delay), track.sample_rate)} ${computed.delay > 0 ? 'late' : 'early'}`
+            }</span>}
             {difference_lane && <span className="qa-audio-meta">{track.levels.peak === 0 ? 'identical samples' : `peak ${formatDb(dbfs(track.levels.peak))} · ${formatLufs(track.loudness)}`}</span>}
             {loaded.status === 'loading' && <span className="qa-audio-meta">decoding…</span>}
             {match_loudness && Math.abs(gain) >= 0.05 && <Tag minimal round title={`Played ${formatGain(gain)} to sound as loud as the other track. Turn off Match loudness to hear it as it is.`}>
@@ -355,7 +374,7 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
           >
             {track && <Lane height={height} deps={[track, track_ref, ...lane_deps, color]} draw={canvas => {
               const range = { width, height, start: shown.start, end: shown.end };
-              if (view === 'spectrogram' && difference_lane) drawSpectrogram(canvas, track_new, { ...range, top_db, reference: track_ref });
+              if (view === 'spectrogram' && difference_lane) drawSpectrogram(canvas, computed.compared[0], { ...range, top_db, reference: computed.compared[1] });
               else if (view === 'spectrogram') drawSpectrogram(canvas, track, { ...range, top_db });
               else drawWaveform(canvas, track, { ...range, color, axis_color });
             }}/>}

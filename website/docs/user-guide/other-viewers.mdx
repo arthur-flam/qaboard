@@ -156,6 +156,9 @@ the same time axis.
 - **Spectrogram** (<kbd>s</kbd>) shows the frequencies, with the same color scale for both.
 - **Difference** shows, and plays, what is left once the reference is subtracted. It needs files of the same sample rate and
   length.
+- **Align** (next to Difference) finds how late or early the new sound is, says it in samples and milliseconds, and subtracts the
+  sounds once aligned. Turn it on when a codec or a filter adds a delay: one sample is enough to leave a difference that looks
+  like a regression. Delays are found up to one second, in whole samples.
 - **Loop a moment**: drag on a track to select it.
 
 Each track also gives its levels in dBFS, its loudness in LUFS (measured like broadcast loudness meters do), and how many
