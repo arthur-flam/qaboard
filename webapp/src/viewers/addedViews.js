@@ -6,7 +6,7 @@
 // the paths visualizations use (`frame_:frame.png`, `:folder/output.jpg`), and rank them by how many runs have them.
 import { matchPath } from "../router";
 import { config_visualizations } from "./controls";
-import { is_audio, is_benchmarks, is_csv, is_flame_graph, is_test_report, is_recording, is_transcript, is_volume } from "./fileTypes";
+import { is_audio, is_benchmarks, is_csv, is_flame_graph, is_test_report, is_recording, is_touchstone, is_transcript, is_volume } from "./fileTypes";
 
 // what the viewers show well, by how much people want them: images first
 const KINDS = [
@@ -18,7 +18,7 @@ const KINDS = [
   { kind: 'point cloud', is: path => /\.(pcd|ply|las)$/i.test(path) },
   { kind: 'recording', is: is_recording },
   { kind: 'volume', is: is_volume },
-  { kind: 'table', is: is_csv },
+  { kind: 'table', is: path => is_csv(path) || is_touchstone(path) },
 ];
 export const kind_of = path => KINDS.find(({ is }) => is(path))?.kind;
 const kind_rank = kind => KINDS.findIndex(k => k.kind === kind);
