@@ -42,13 +42,13 @@ it('a log opens as curves, on the axes of the reference', async () => {
   expect(data).toHaveLength(8);
   expect(layout.xaxis4.title.text).toBe('time');
   // another axis
-  fireEvent.change(screen.getByLabelText('by'), { target: { value: 'soc' } });
+  fireEvent.change(screen.getByLabelText('X axis'), { target: { value: 'soc' } });
   expect(drawn.plots.at(-1).layout.xaxis3.title.text).toBe('soc');
 });
 
 it('a list opens as a table, its rows matched with the reference', async () => {
   show('peaks.csv', fixture('peaks-new.csv'), fixture('peaks-ref.csv'), { tolerance: { rt_min: 0.02, area: '1%', height: '1%', snr: 1 } });
-  expect(await screen.findByText(/1 changed, 1 added, 1 removed from/)).toBeInTheDocument();
+  expect(await screen.findByText(/1 changed, 1 added, 1 removed, compared with/)).toBeInTheDocument();
   expect(screen.getByLabelText('Rows matched by')).toHaveValue('["peak"]');
   const table = await screen.findByRole('region', { name: 'peaks.csv' });
   expect(await within(table).findByText('impurity A')).toBeInTheDocument();
@@ -87,6 +87,11 @@ it("files that aren't tables are shown as text, with why", async () => {
   expect(screen.getByText(/this file isn't a table, its lines have no columns/)).toBeInTheDocument();
 });
 
+it('an empty file says so', async () => {
+  show('empty.csv', '');
+  expect(await screen.findByText('This file is empty.')).toBeInTheDocument();
+});
+
 it('a missing file says so', async () => {
   files = {};
   renderWithProviders(<OutputViewer path="gone.csv" output_new={output(1)}/>);
@@ -104,7 +109,7 @@ it("a card gives the viewer qaboard.yaml's `key`, which React keeps for itself",
   const config = { outputs: { visualizations: [{ name: 'Detections', path: 'detections.csv', key: ['frame', 'object'] }] } };
   renderWithProviders(<OutputCard project="p" config={config} output_new={run(1)} output_ref={run(2)} viewable controls={{}} onControlsChange={() => {}}/>);
   expect(await screen.findByLabelText('Rows matched by')).toHaveValue('["frame","object"]');
-  expect(screen.getByText(/^1 changed from/)).toBeInTheDocument();
+  expect(screen.getByText(/^1 changed, compared with/)).toBeInTheDocument();
 });
 
 it("Locust's *_stats.csv are benchmarks, unless their type says csv", async () => {

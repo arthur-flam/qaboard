@@ -19,7 +19,7 @@ import { humanFileSize } from "./bit_accuracy/utils";
 import { Callout } from "../components/headings";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { px, useRoom } from "./room";
-import { read_table } from "./csv/parse";
+import { EMPTY, read_table } from "./csv/parse";
 import { MAX_POINTS, ROWS, axis_choices, axis_column, curve_columns, curves_figure, opens_on, plan_plots } from "./csv/curves";
 import { SAME, STATUS_NAMES, compare_tables, key_columns } from "./csv/compare";
 import styles from "./csv-viewer.module.css";
@@ -172,7 +172,7 @@ const ComparedTable = ({ table, ref_table, reference, columns, row_key, toleranc
       <span className={styles.summary}>
         {!comparison ? plural(table.length, 'row')
           : nb_differences === 0 ? <Tag minimal icon="tick">{tolerance ? `Same as ${reference}, within the tolerance` : `Same values as ${reference}`}</Tag>
-          : <>{counts.join(', ')} from {reference}</>}
+          : <>{counts.join(', ')}, compared with {reference}</>}
       </span>
       {comparison && table.columns.length > 1 && <Select label="Rows matched by" value={key_value} options={key_options} onChange={e => setChosenKey(JSON.parse(e.target.value))}/>}
       {can_search && <InputGroup size="small" leftIcon="search" placeholder="Filter rows" aria-label="Filter rows" value={filter} onChange={e => setFilter(e.target.value)} style={{ width: 150 }}/>}
@@ -237,10 +237,10 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
   const as_text = <TextViewer {...props}/>;
   const { problem, partial } = query_new.data;
   if (!table) return <>
-    {/* an empty file says it by itself */}
-    {problem !== 'it has no rows' && <Callout compact icon="info-sign" style={{ marginBottom: 6 }}>
-      Shown as text: {fallback_to_text ? "this file isn't a table" : <><code>{path}</code> isn't a table the viewer reads</>}, {problem}.
-    </Callout>}
+    <Callout compact icon="info-sign" style={{ marginBottom: 6 }}>
+      {problem === EMPTY ? 'This file is empty.'
+        : <>Shown as text: {fallback_to_text ? "this file isn't a table" : <><code>{path}</code> isn't a table the viewer reads</>}, {problem}.</>}
+    </Callout>
     {as_text}
   </>;
 
@@ -263,7 +263,7 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
         options={views.map(value => ({ value, label: VIEW_NAMES[value] }))}
       />
       {view === 'curves' && <Select
-        label="by" value={axis >= 0 ? table.columns[axis].name : ROWS} onChange={e => choose({ x: e.target.value })}
+        label="X axis" value={axis >= 0 ? table.columns[axis].name : ROWS} onChange={e => choose({ x: e.target.value })}
         options={[...axis_choices(table).map(name => ({ value: name, label: name })), { value: ROWS, label: 'row number' }]}
       />}
       {is_running(output_new) && <Tag minimal intent="primary" icon="pulse">Live</Tag>}
@@ -278,7 +278,7 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
         />
       : <ComparedTable table={table} ref_table={ref_table} reference={labels.reference} columns={columns} row_key={row_key} tolerance={tolerance} height={420} path={path}/>}
     {view !== 'text' && (table.before > 0 || table.uneven > 0) && <p className={`${styles.note} ${Classes.TEXT_MUTED}`}>
-      {table.before > 0 && <>The {plural(table.before, 'line')} before the table {table.before === 1 ? "isn't" : "aren't"} shown. </>}
+      {table.before > 0 && <>{table.before === 1 ? "The line before the table isn't" : `The ${plural(table.before, 'line')} before the table aren't`} shown. </>}
       {table.uneven > 0 && <>{plural(table.uneven, "line doesn't", "lines don't")} have {table.columns.length} cells. </>}
       See the text.
     </p>}

@@ -7,6 +7,9 @@
 // what the file says ("6.10", "0007") is read again from the text for the cells on screen (cell_text): a million rows
 // don't make millions of strings.
 
+// why an empty file isn't a table: the viewer says it in its own words
+export const EMPTY = 'it is empty';
+
 const SAMPLE_LINES = 60;
 const SEPARATORS = [',', '\t', ';', '|'];
 export const SPACES = ' '; // one or more
@@ -233,6 +236,7 @@ const pause = () => new Promise(resolve => { setTimeout(resolve); });
 export const read_table = async (text_, { path, partial = false, signal } = {}) => {
   let text = text_.charCodeAt(0) === 0xFEFF ? text_.slice(1) : text_;
   if (partial) text = text.slice(0, text.lastIndexOf('\n') + 1);
+  if (!/\S/.test(text)) throw new Error(EMPTY);
   if (text.slice(0, 2000).includes('\0')) throw new Error('it is a binary file');
   // files of old Macs
   if (!text.includes('\n') && text.includes('\r')) text = text.replaceAll('\r', '\n');

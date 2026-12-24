@@ -99,7 +99,7 @@ describe('reading tables', () => {
   });
 
   it("says why a file isn't a table", async () => {
-    await expect(read_table('')).rejects.toThrow('it has no rows');
+    await expect(read_table('')).rejects.toThrow('it is empty');
     await expect(read_table('a,b\n')).rejects.toThrow('it has no rows');
     await expect(read_table('Done in 3 s\nall good\nbye\n')).rejects.toThrow('no columns');
     await expect(read_table('one, two\nthree\nfour, five, six\nseven\neight\nnine, ten\n')).rejects.toThrow('columns');
