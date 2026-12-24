@@ -173,7 +173,7 @@ jobs:
           cache: npm
           cache-dependency-path: webapp/package-lock.json
       - run: npm ci --no-audit --no-fund
-      # Vitest keeps the modules it compiled (React Compiler: about half of a cold run's work), by a hash of their content
+      # Vitest keeps the modules it compiled (React Compiler: about a fifth of a shard's work), by a hash of their content
       # and of the configuration. After npm ci, which deletes node_modules. Master writes one cache a day, that branches read
       - name: The day, for the cache's key
         id: day

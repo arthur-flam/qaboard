@@ -99,7 +99,7 @@ A test that fails in some orders only usually reads state an earlier test left: 
 ## What makes CI faster, and what to keep in mind
 
 - **Vitest's cache** (`webapp/node_modules/.vitest-cache`): the modules it compiled, by a hash of their content and of the
-  configuration. Without it, compiling is about half of a shard's work. Master saves it once a day, branches read it. If
+  configuration. Without it, compiling is about a fifth of a shard's work. Master saves it once a day, branches read it. If
   you suspect it, `npx vitest --clearCache` locally, or delete the `vitest-*` caches (Actions > Caches).
 - **The backend tests' databases don't wait for the disk** (`fsync`, `synchronous_commit` and `full_page_writes` off): the
   integration tests empty every table after each test. The `docker` job puts the server's settings back before the
