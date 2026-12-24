@@ -350,11 +350,13 @@
               "metric": {"type": "string"},
               "max_regression": {"type": ["string", "number"], "description": "e.g. 5% or 0.05, for the median (or `aggregate`) over the runs."},
               "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, for each run vs its reference."},
+              "max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, up or down, for the median (or `aggregate`) over the runs: for results that shouldn't move, whichever way is better."},
+              "per_test_max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, up or down, for each run vs its reference."},
               "min": {"type": "number"},
               "max": {"type": "number"},
               "aggregate": {
                 "type": "string",
-                "description": "How min, max and max_regression aggregate the runs: median (default), mean, geomean (the geometric mean, for values above 0), min, max, or a percentile like p99. Use max or mean for pass/fail (0/1) metrics. Not with per_test_max_regression."
+                "description": "How min, max and max_regression aggregate the runs: median (default), mean, geomean (the geometric mean, for values above 0), min, max, or a percentile like p99. Use max or mean for pass/fail (0/1) metrics. Not with per-test limits."
               },
               "batch": {"$ref": "#/$defs/gate_names", "description": "Only the runs of these batches (`qa batch <name>`): a name, a list, or patterns like perf-*."},
               "label": {"$ref": "#/$defs/gate_names", "description": "Only when checking these labels (`qa --label`): a name, a list, or patterns."}

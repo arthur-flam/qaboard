@@ -32,7 +32,11 @@ EXPERIMENTAL_NOTICE = "qa gate is experimental: its configuration and output may
 
 # `labels` was named `batches`, which reads like `qa batch <name>`: still accepted
 GATE_KEYS = {'reference', 'labels', 'batches', 'expect_batches', 'rules', 'max_failed_runs', 'max_missed_runs', 'require_bit_accuracy'}
-RULE_KINDS = ('max_regression', 'per_test_max_regression', 'min', 'max')
+RULE_KINDS = ('max_regression', 'per_test_max_regression', 'max_change', 'per_test_max_change', 'min', 'max')
+# Limits in both directions, for results that shouldn't move (a simulation's): they don't need to know which way is better
+CHANGE_KINDS = ('max_change', 'per_test_max_change')
+# Limits on each run: they don't aggregate them
+PER_TEST_KINDS = ('per_test_max_regression', 'per_test_max_change')
 # What a rule can be limited to: the runs of some `qa batch <name>`, or some labels (`qa --label`)
 RULE_SCOPES = ('batch', 'label')
 # How the rules on all the runs (min, max, max_regression) aggregate them. The server gives medians, the others are
@@ -58,7 +62,7 @@ class Rule:
   metric: str
   kind: str  # one of RULE_KINDS
   limit: float
-  aggregate: str | None = None  # one of AGGREGATES or a percentile like p99, None for per_test_max_regression
+  aggregate: str | None = None  # one of AGGREGATES or a percentile like p99, None for PER_TEST_KINDS
   # None: every run of every label checked. Else names or patterns
   batch: list[str] | None = None
   label: list[str] | None = None
@@ -274,17 +278,18 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
     aggregate = rule.get('aggregate')
     if aggregate is not None and aggregate not in AGGREGATES and parse_percentile(aggregate) is None:
       raise GateConfigError(f"{where}.aggregate: expected one of {', '.join(AGGREGATES)}, or a percentile like p99, got {aggregate!r}")
-    if aggregate is not None and 'per_test_max_regression' in rule:
+    per_test = next((k for k in kinds if k in PER_TEST_KINDS), None)
+    if aggregate is not None and per_test:
       raise GateConfigError(
-        f"{where}.aggregate: per_test_max_regression checks each test, it doesn't aggregate them. "
-        f"Give it its own rule, without aggregate, e.g. {{metric: {rule['metric']}, per_test_max_regression: 5%}}"
+        f"{where}.aggregate: {per_test} checks each test, it doesn't aggregate them. "
+        f"Give it its own rule, without aggregate, e.g. {{metric: {rule['metric']}, {per_test}: 5%}}"
       )
     for kind in kinds:
       if kind in ('min', 'max'):
         limit = parse_number(rule[kind], f"{where}.{kind}")
       else:
         limit = parse_fraction(rule[kind], f"{where}.{kind}")
-      rule_aggregate = None if kind == 'per_test_max_regression' else aggregate or 'median'
+      rule_aggregate = None if kind in PER_TEST_KINDS else aggregate or 'median'
       rules.append(Rule(metric=str(rule['metric']), kind=kind, limit=limit, aggregate=rule_aggregate, batch=scope['batch'], label=scope['label']))
 
   max_failed_runs = gate.get('max_failed_runs', 0)
@@ -374,6 +379,12 @@ def regression_of(change: float | None, delta: float | None, is_smaller_better: 
   if delta == 0:
     return 0.0
   return math.copysign(math.inf, sign * delta)
+
+
+def size_of_change(change: float | None, delta: float | None) -> float | None:
+  """How much it moved, whatever the direction, as a fraction of the reference. Infinite from a reference of 0"""
+  moved = regression_of(change, delta, True)
+  return None if moved is None else abs(moved)
 
 
 def relative_change(new: float, ref: float) -> float | None:
@@ -513,14 +524,17 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       check.update(runs_over_limit(rule, tests, all_tests))
     return {**check, 'status': 'fail'}
 
-  is_smaller_better = smaller_is_better(rule.metric, local_metrics, info)
-  if is_smaller_better is None:
+  both_ways = rule.kind in CHANGE_KINDS
+  is_smaller_better = None if both_ways else smaller_is_better(rule.metric, local_metrics, info)
+  if is_smaller_better is None and not both_ways:
     raise GateConfigError(
       f"gate: declare whether smaller values of {rule.metric} are better, so that the gate knows what a regression is: "
-      f"qaboard.Metric(value, smaller_is_better=...) where your code computes it, or `smaller_is_better` in your metrics file"
+      f"qaboard.Metric(value, smaller_is_better=...) where your code computes it, or `smaller_is_better` in your metrics file. "
+      f"If it shouldn't move either way, use {'per_test_max_change' if rule.kind in PER_TEST_KINDS else 'max_change'}"
     )
-  check['smaller_is_better'] = is_smaller_better
-  if rule.kind == 'max_regression':
+  if is_smaller_better is not None:
+    check['smaller_is_better'] = is_smaller_better
+  if rule.kind not in PER_TEST_KINDS:
     if check['ref'] is None and aggregate == 'geomean' and ref_values:
       # skipped, not failed: the commit that removes the zeros must be able to pass
       return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, tests, 'ref', all_tests)}
@@ -531,11 +545,14 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     else:
       change, delta = relative_change(check['new'], check['ref']), check['new'] - check['ref']
     check['change'] = change
+    if is_smaller_better is None:
+      moved = size_of_change(change, delta)
+      return {**check, 'status': 'pass' if moved is not None and moved <= rule.limit * (1 + EPSILON) else 'fail'}
     check['regression'] = regression_of(change, delta, is_smaller_better)
     ok = check['regression'] is not None and check['regression'] <= rule.limit + EPSILON
     return {**check, 'status': 'pass' if ok else 'fail'}
 
-  # per_test_max_regression, on the tests in scope
+  # each test in scope: how much worse it is, or with per_test_max_change how much it moved
   regressions = []
   for test in tests:
     cell = (test.get('metrics') or {}).get(rule.metric) or {}
@@ -543,19 +560,19 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       continue
     # not the cell's delta_relative: older servers divide by |ref| + 0.00001, and hide what happens to tiny metrics
     change = relative_change(cell['new'], cell['ref'])
-    regression = regression_of(change, cell['delta'], is_smaller_better)
+    regression = size_of_change(change, cell['delta']) if is_smaller_better is None else regression_of(change, cell['delta'], is_smaller_better)
     if regression is not None:
       regressions.append((regression, change, test, cell))
   if not regressions:
     return {**check, 'status': 'skip', 'message': f"no test has values of {rule.metric} in both the new and the reference runs"}
   regressions.sort(key=lambda r: r[0], reverse=True)
   worst_regression, worst_change, worst, cell = regressions[0]
-  over = [r for r in regressions if r[0] > rule.limit + EPSILON]
+  over = [r for r in regressions if r[0] > (rule.limit * (1 + EPSILON) if both_ways else rule.limit + EPSILON)]
   check.update(
-    new=cell.get('new'), ref=cell.get('ref'), change=worst_change, regression=worst_regression,
+    new=cell.get('new'), ref=cell.get('ref'), change=worst_change, **({} if both_ways else {'regression': worst_regression}),
     worst={'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)},
     tests_compared=len(regressions), over_limit=len(over),
-    over_limit_tests=[{'test': name_of_test(t, all_tests), 'regression': r} for r, _, t, _ in over[:MAX_LISTED]],
+    over_limit_tests=[{'test': name_of_test(t, all_tests), **({'change': c} if both_ways else {'regression': r})} for r, c, t, _ in over[:MAX_LISTED]],
   )
   return {**check, 'status': 'fail' if over else 'pass'}
 
@@ -714,8 +731,8 @@ def scope_marker(batch: list[str] | None, *more: str) -> str:
 
 
 def rule_label(rule: Rule, with_scope: bool = True) -> str:
-  if rule.kind == 'per_test_max_regression':
-    label = f"{rule.metric}, each test"
+  if rule.kind in PER_TEST_KINDS:
+    label = f"{rule.metric}, each test{', max change' if rule.kind in CHANGE_KINDS else ''}"
   else:
     label = f"{rule.metric}, {rule.aggregate or 'median'}, {rule.kind.replace('_', ' ')}"
   if not with_scope:
@@ -724,7 +741,7 @@ def rule_label(rule: Rule, with_scope: bool = True) -> str:
 
 
 def rule_limit(rule: Rule) -> str:
-  return format_percent(rule.limit) if rule.kind in ('max_regression', 'per_test_max_regression') else f"{rule.limit:g}"
+  return f"{rule.limit:g}" if rule.kind in ('min', 'max') else format_percent(rule.limit)
 
 
 def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -1397,6 +1414,23 @@ def format_regression(regression: float | None) -> str:
   return f"{abs(regression):.1%} {'worse' if regression > 0 else 'better'}"
 
 
+def format_change(change: float | None) -> str:
+  """A change that isn't better or worse. With its digits: limits on those can be tiny. None: from a reference of 0"""
+  if change is None:
+    return 'changed (reference: 0)'
+  if change == 0:
+    return 'no change'
+  size = abs(change) * 100
+  return f"{f'{size:,.0f}' if size >= 1000 else f'{size:.3g}'}% {'higher' if change > 0 else 'lower'}"
+
+
+def check_change(check: dict[str, Any]) -> str:
+  """The Change column"""
+  if check['kind'] in CHANGE_KINDS:
+    return format_change(check['change']) if 'change' in check else ''
+  return format_regression(check.get('regression'))
+
+
 def format_percent(fraction: float) -> str:
   return f"{fraction * 100:.6g}%"
 
@@ -1414,9 +1448,9 @@ def check_label(check: dict[str, Any]) -> str:
     label = "the gate's rules"
   elif kind == 'expect_batches':
     label = 'batches with runs'
-  elif kind == 'per_test_max_regression':
+  elif kind in PER_TEST_KINDS:
     worst = check.get('worst')
-    label = f"{check['metric']}, each test" + (f" (worst: {worst['test']})" if worst else '')
+    label = f"{check['metric']}, each test" + (f" ({'moved most' if kind in CHANGE_KINDS else 'worst'}: {worst['test']})" if worst else '')
   else:
     label = f"{check['metric']}, {check.get('aggregate') or 'median'}"
   # Rules for some labels only are in those labels' tables: they don't need saying
@@ -1427,6 +1461,8 @@ def check_limit(check: dict[str, Any]) -> str:
   kind = check['kind']
   if kind in ('max_regression', 'per_test_max_regression'):
     return f"{format_percent(check['limit'])} worse"
+  if kind in CHANGE_KINDS:
+    return f"±{format_percent(check['limit'])}"
   if kind == 'min':
     return f"at least {format_value(check['limit'], check)}"
   if kind == 'max':
@@ -1463,7 +1499,7 @@ def describe_check(check: dict[str, Any]) -> str:
   """One line, for statuses and messages"""
   if check.get('message'):
     return check['message']
-  change = format_regression(check.get('regression'))
+  change = check_change(check)
   details = f"{check_new(check)}" + (f" vs {format_value(check.get('ref'), check)}" if check.get('ref') is not None and check['kind'] not in ('max_failed_runs', 'max_missed_runs') else '')
   if change and check.get('new_run'):
     change = f"{change}, {check_new(check)}"
@@ -1477,7 +1513,7 @@ def table_rows(batch: dict[str, Any]) -> list[list[str]]:
     if check.get('message'):
       result = f"{result}: {check['message']}"
     ref = '' if check['kind'] in ('min', 'max', 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
-    rows.append([check_label(check), check_new(check), ref, format_regression(check.get('regression')), check_limit(check), result])
+    rows.append([check_label(check), check_new(check), ref, check_change(check), check_limit(check), result])
   return rows
 
 
@@ -1486,7 +1522,11 @@ def over_limit_lines(check: dict[str, Any]) -> list[str]:
   tests = check.get('over_limit_tests') or []
   if len(tests) == 1 and 'value' in tests[0]:
     return []
-  lines = [f"{check['metric']} on {test['test']}: " + (format_value(test['value'], check) if 'value' in test else format_regression(test['regression'])) for test in tests]
+  def text(test: dict[str, Any]) -> str:
+    if 'value' in test:
+      return format_value(test['value'], check)
+    return format_change(test['change']) if 'change' in test else format_regression(test['regression'])
+  lines = [f"{check['metric']} on {test['test']}: {text(test)}" for test in tests]
   more = (check.get('over_limit') or 0) - len(tests)
   return [*lines, *([f"and {more} more"] if tests and more > 0 else [])]
 

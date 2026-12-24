@@ -84,6 +84,8 @@ Each rule names a metric, and one or more limits:
 |---|---|
 | `max_regression: 5%` | The metric's median over the runs is more than 5% worse than the reference's. |
 | `per_test_max_regression: 10%` | One run is more than 10% worse than its reference run. |
+| `max_change: 0.1%` | The median moved by more than 0.1%, [up or down](#max-change). |
+| `per_test_max_change: 0.1%` | One run moved by more than 0.1% from its reference run, up or down. |
 | `min: 0.42` | The median is under 0.42. |
 | `max: 12` | The median is over 12. |
 
@@ -96,17 +98,38 @@ worse than in the reference.
   [Declaring metrics](/docs/computing-quantitative-metrics#declaring-metrics)): with `smaller_is_better: false`, a
   smaller value is worse. Regression rules need to know which way is better: they fail with an error for metrics that
   were not declared, declared in code without `smaller_is_better`, or with `smaller_is_better: null`. In a metrics
-  file, metrics without `smaller_is_better` are "smaller is better". `min` and `max` work with any metric.
-- Give regressions as percentages (`5%`) or fractions (`0.05`), relative to the magnitude of the reference's value.
-  From a reference of 0, any change for the worse fails.
+  file, metrics without `smaller_is_better` are "smaller is better". `min`, `max` and the limits on changes work with
+  any metric.
+- Give regressions and changes as percentages (`5%`) or fractions (`0.05`), relative to the magnitude of the reference's value.
+  From a reference of 0, any change for the worse fails, and any change at all for `max_change`.
 - Give `min` and `max` in the unit the runs return, like `target`: before `scale` is applied.
 - Combine limits in one rule: `{metric: psnr, max_regression: 1%, per_test_max_regression: 5%}`.
 - A metric that none of the new runs return fails its rules. A metric that the reference's runs don't have yet, like
-  a new one, skips its regression rules.
+  a new one, skips its rules on regressions and changes.
 
 Medians and per-test limits keep noisy metrics from failing the gate: one slow run moves a mean, not a median. Use
 `per_test_max_regression` for regressions that only hurt a few inputs, which a median hides. The gate doesn't measure
 your metrics' noise: set limits above the run-to-run variation you see in **Trends**.
+
+### Results that shouldn't move {/* #max-change */}
+Some results have no better direction: the highest temperature of a simulation, the drag of a known case. A refactoring,
+a new compiler or a faster solver must not move them, up or down. `max_change` and `per_test_max_change` say by how
+much they may, and don't need `smaller_is_better`:
+
+```yaml title="qaboard.yaml"
+gate:
+  rules:
+    - {metric: max_temperature, per_test_max_change: 0.1%}          # on every case
+    - {metric: drag_coefficient, max_change: 0.5%, aggregate: mean} # on average
+```
+
+```text
+  Check                                             New    Reference  Change         Limit  Result
+  max_temperature, each test (moved most: ribs-3d)  352.1  351.2      0.256% higher  ±0.1%  FAIL
+```
+
+When a change is expected, raise the limit in the same commit, and put it back in the next one: the gate says that the
+rule is looser, so reviewers see both. For outputs that must be the same to the last bit, use [`require_bit_accuracy`](#set-the-rules).
 
 ### What a rule computes over the runs {/* #aggregates */}
 Rules check the median over the runs. Choose something else with `aggregate`:
@@ -131,8 +154,8 @@ gate:
   almost the largest value.
 - **A geometric mean with a zero or a negative value** can't be computed. The rule fails, and names the run. When only the
   reference has such a value, a `max_regression` rule is skipped and says why.
-- `aggregate` applies to `max_regression`, `min` and `max`. It can't be used with `per_test_max_regression`, which
-  checks each test: give that one its own rule.
+- `aggregate` applies to `max_regression`, `max_change`, `min` and `max`. It can't be used with the per-test limits, which
+  check each test: give those their own rule.
 
 ### Pass/fail metrics {/* #passfail-metrics */}
 The median of a metric that is 0 or 1 in each test says little: `{metric: unsafe_actions, max: 0}` passes as long as
@@ -179,7 +202,7 @@ gate:
 ```
 
 - **A rule with `batch`** computes its median, mean, min or max over the runs of those batches, and the reference
-  runs they're compared with. `per_test_max_regression` looks at those runs only. The table says so:
+  runs they're compared with. Per-test limits look at those runs only. The table says so:
   `latency_p99, median [perf]`.
 - **No run of the batch yet**: the check is *unknown*, "no runs from `qa batch perf` yet", and the gate is
   undecidable. With `--wait`, it waits for them.
@@ -318,7 +341,8 @@ many runs were done again, how many passed after a failed attempt, and which. Ch
 [some batches](#scopes) have `batch`, and `expect_batches` checks list the `missing` batches.
 Checks that aggregate with `max` or `min` have `new_run`: the run whose value it is (its `id` and `test`), and how many
 `others` have the same. When a per-test limit, `max` on the maximum or `min` on the minimum breaks, `over_limit` counts
-the runs that break it and `over_limit_tests` lists the 10 worst.
+the runs that break it and `over_limit_tests` lists the 10 worst. Limits on regressions have the `regression`, those on
+changes only the signed `change`, both as fractions; `null` when the reference is 0 and the value isn't.
 A `max_missed_runs` check that fails has `missed_tests`: the first 10 runs that miss their targets, each with its `reason`.
 The count is in `commit.runs.missed` of each label's results, with or without a limit.
 

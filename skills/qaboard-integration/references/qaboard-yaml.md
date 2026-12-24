@@ -75,6 +75,7 @@ files): `{build: {glob: 'build/*.so'}}`. https://samsung.github.io/qaboard/docs/
 `reference` (branch, commit or shared milestone), `labels` (the results to check, as `qa --label` sets them; the
 CI's is `default`; `batches` is its older name), `expect_batches` (the `qa batch` names that must have runs before
 the gate decides: a list, or a list per label), `rules` (`metric` with `max_regression`, `per_test_max_regression`,
+`max_change` and `per_test_max_change` (up or down, for results that shouldn't move),
 `min`, `max`, `aggregate`: median (default), mean, geomean, min, max or a percentile like p99; and optionally `batch` and `label`: a name, a list or patterns, to check only those runs),
 `max_failed_runs` (default 0), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
 server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate

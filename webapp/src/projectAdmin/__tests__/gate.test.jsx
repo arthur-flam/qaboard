@@ -269,7 +269,8 @@ describe('Quality gate page, for owners', () => {
     expect(rule(1).getByLabelText('Metric')).toHaveAttribute('placeholder', 'metric, e.g. psnr');
     expect(rule(1).getByLabelText('Check')).toHaveValue('max_regression');
     expect(within(rule(1).getByLabelText('Check')).getAllByRole('option').map(option => option.textContent)).toEqual([
-      'median may get worse by at most', 'each test may get worse by at most', 'median is at least', 'median is at most',
+      'median may get worse by at most', 'each test may get worse by at most',
+      'median may change by at most', 'each test may change by at most', 'median is at least', 'median is at most',
     ]);
     expect(rule(1).getByLabelText('Limit')).toHaveValue('1%');
     expect(rule(1).getByLabelText('Aggregate')).toHaveValue('median');
@@ -522,6 +523,8 @@ describe('gate rules', () => {
   it('says what each limit checks', () => {
     expect(check_text('max_regression', 'mean')).toBe('mean may get worse by at most');
     expect(check_text('per_test_max_regression', null)).toBe('each test may get worse by at most');
+    expect(check_text('max_change', 'p99')).toBe('p99 may change by at most');
+    expect(check_text('per_test_max_change', null)).toBe('each test may change by at most');
     expect(check_text('min')).toBe('median is at least');
     expect(check_text('max', 'max')).toBe('max is at most');
   });
@@ -538,6 +541,7 @@ describe('gate rules', () => {
     expect(limit_text('max_regression', 0.01)).toBe('1%');
     expect(limit_text('per_test_max_regression', 0.07)).toBe('7%');
     expect(limit_text('max_regression', 0.125)).toBe('12.5%');
+    expect(limit_text('max_change', 0.001)).toBe('0.1%');
     expect(limit_text('max_regression', ' 5% ')).toBe('5%');
     expect(limit_text('max_regression', '0.05')).toBe('5%');
     expect(limit_text('min', 0.9)).toBe('0.9');
@@ -565,9 +569,10 @@ describe('gate rules', () => {
     const form = { ...form_from_gate(null), rules: [
       { metric: ' psnr ', kind: 'min', limit: ' 30 ', aggregate: 'median' },
       { metric: 'ssim', kind: 'per_test_max_regression', limit: '0.1', aggregate: 'mean' },
+      { metric: 'drag', kind: 'per_test_max_change', limit: '0.1%', aggregate: 'mean' },
       { metric: '', kind: 'max', limit: ' ', aggregate: 'median' },
     ] };
-    expect(gate_from_form(form).rules).toStrictEqual([{ metric: 'psnr', min: 30 }, { metric: 'ssim', per_test_max_regression: '0.1' }]);
+    expect(gate_from_form(form).rules).toStrictEqual([{ metric: 'psnr', min: 30 }, { metric: 'ssim', per_test_max_regression: '0.1' }, { metric: 'drag', per_test_max_change: '0.1%' }]);
   });
 
   it('writes scopes and the batches to wait for back as it read them', () => {

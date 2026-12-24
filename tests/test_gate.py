@@ -452,6 +452,52 @@ class TestGateAggregates(unittest.TestCase):
       with self.assertRaises(g.GateConfigError, msg=aggregate):
         g.parse_config({'gate': {'rules': [{'metric': 'psnr', 'min': 1, 'aggregate': aggregate}]}})
 
+  def test_max_change(self):
+    g = gate_module()
+    def gate(values, rules, **comparison_args):
+      comparison = comparison_with('drag', values, **comparison_args)
+      config = g.parse_config({'gate': {'reference': 'main', 'rules': [{'metric': 'drag', **rule} for rule in rules], 'max_failed_runs': None}})
+      result = g.run_gate(config, 'kitefin/camera-isp', SHA, lambda label: (comparison, None), {}, 'http://localhost:5151')
+      return result['batches'][0]['checks'], g.render(result, 'text'), result
+    # which way is better doesn't matter, known or not
+    for smaller_is_better in (None, True, False):
+      for new, status in ((1.002, 'fail'), (0.998, 'fail'), (1.0005, 'pass'), (0.9995, 'pass'), (1, 'pass')):
+        checks, _, _ = gate([(new, 1)], [{'max_change': '0.1%'}, {'per_test_max_change': 0.001}, {'max_change': '0.1%', 'aggregate': 'mean'}], smaller_is_better=smaller_is_better)
+        self.assertEqual([c['status'] for c in checks], [status] * 3, (smaller_is_better, new))
+    # the median doesn't move, a test does
+    checks, text, result = gate([(1, 1), (0.997, 1), (1, 1), (1.001, 1)], [{'max_change': '0.01%'}, {'per_test_max_change': '0.01%'}], smaller_is_better=None)
+    self.assertEqual([c['status'] for c in checks], ['pass', 'fail'])
+    self.assertEqual((checks[1]['worst']['test'], checks[1]['over_limit']), ('charts/flat.png', 2))
+    self.assertAlmostEqual(checks[1]['change'], -0.003)
+    self.assertNotIn('regression', checks[1])
+    self.assertRegex(text, r'drag, each test \(moved most: charts/flat\.png\) +0\.997 +1 +0\.3% lower +±0\.01% +FAIL')
+    self.assertIn('    drag on photos/night.jpg: 0.1% higher', text)
+    self.assertEqual(g.status_description(result), 'fail: drag, each test (moved most: charts/flat.png): 0.3% lower (limit: ±0.01%)')
+    # tiny limits, tiny changes: said with their digits
+    checks, text, _ = gate([(1 + 3e-11, 1)], [{'per_test_max_change': 1e-11}, {'per_test_max_change': 1e-10}, {'max_change': 0}], smaller_is_better=None)
+    self.assertEqual([c['status'] for c in checks], ['fail', 'pass', 'fail'])
+    self.assertIn('3e-09% higher', text)
+    # from 0
+    checks, text, result = gate([(1, 0)], [{'max_change': '50%'}, {'per_test_max_change': '50%'}], smaller_is_better=None)
+    self.assertEqual([(c['status'], c['change']) for c in checks], [('fail', None)] * 2)
+    self.assertIn('changed (reference: 0)', text)
+    json.loads(g.render(result, 'json'))
+    # no reference value yet
+    checks, text, _ = gate([(1, None)], [{'max_change': '5%'}, {'per_test_max_change': '5%'}], smaller_is_better=None)
+    self.assertEqual([c['status'] for c in checks], ['skip', 'skip'])
+    self.assertEqual([g.format_change(c) for c in (12.5, -0.5, 0.0)], ['1,250% higher', '50% lower', 'no change'])
+
+  def test_max_change_is_suggested_and_can_be_loosened(self):
+    g = gate_module()
+    with self.assertRaisesRegex(g.GateConfigError, "If it shouldn't move either way, use per_test_max_change"):
+      evaluate([{'metric': 'drag', 'per_test_max_regression': '1%'}], comparison_with('drag', [(1, 1)], smaller_is_better=None))
+    with self.assertRaisesRegex(g.GateConfigError, 'aggregate: per_test_max_change checks each test'):
+      g.parse_config({'gate': {'rules': [{'metric': 'drag', 'per_test_max_change': '1%', 'aggregate': 'mean'}]}})
+    config = g.parse_config({'gate': {'rules': [{'metric': 'drag', 'max_change': '1%', 'per_test_max_change': '2%'}]}})
+    changes = g.rules_changes(config, {'rules': [{'metric': 'drag', 'max_change': '0.5%', 'per_test_max_change': '5%'}]})
+    self.assertEqual([(c['text'], c['looser']) for c in changes], [
+      ('drag, median, max change: 0.5% → 1%', True), ('drag, each test, max change: 5% → 2%', False)])
+
   def test_percentiles(self):
     g = gate_module()
     self.assertEqual([g.aggregate_of([4, 1, 3, 2, 5], p) for p in ('p25', 'p50', 'p90')], [2, 3, 4.6])
