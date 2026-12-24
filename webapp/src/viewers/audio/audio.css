@@ -46,12 +46,20 @@
   margin: 4px 0;
 }
 .qa-audio-lanes {
+  position: relative;
   min-width: 0;
 }
-.qa-audio-lanes:focus {
+/* over all the tracks, to show where the keyboard is: clicks go through */
+.qa-audio-position {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.qa-audio-position:focus {
   outline: none;
 }
-.qa-audio-lanes:focus-visible {
+.qa-audio-position:focus-visible {
   outline: 2px solid var(--qa-intent-primary, #2d72d2);
   outline-offset: 2px;
   border-radius: 2px;

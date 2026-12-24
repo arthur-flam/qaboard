@@ -95,6 +95,11 @@ describe('FlameGraphViewer', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1 of 2 frames');
   });
 
+  it('names its help button', async () => {
+    render();
+    expect(await screen.findByRole('button', { name: 'About flame graphs' })).toBeInTheDocument();
+  });
+
   it('changes the layout and the order', async () => {
     render({ path: 'cpu.folded' });
     fireEvent.click(await screen.findByRole('radio', { name: /Flame/ }));

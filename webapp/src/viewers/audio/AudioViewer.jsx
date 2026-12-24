@@ -72,6 +72,7 @@ const Shortcuts = ({ onClose }) => <div className="qa-audio-help" role="dialog" 
 //   tracks are cached: a new version is decoded again, a live file without version every time (tracks.js)
 export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, height = 96, onError, onCollapse, version, version_ref, live }) => {
   const root = useRef(null);
+  const position = useRef(null);
   const dark = useDark(root);
   const [lanes, width, lanes_element] = useWidth();
 
@@ -316,12 +317,19 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
       Could not play: {playback.error.message ?? String(playback.error)}
     </Callout>}
 
+    {/* the keyboard has the slider below for what clicks do */}
+    {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- see above */}
     <div
-      ref={lanes} className="qa-audio-lanes"
-      tabIndex={ready ? 0 : -1} role="slider" aria-label="Position"
-      aria-valuemin={0} aria-valuemax={Math.round(duration * 1000) / 1000} aria-valuenow={Math.round(time * 1000) / 1000}
-      aria-valuetext={`${formatTime(time)} of ${formatTime(duration)}`} title="Press ? for the keyboard shortcuts"
+      ref={lanes} className="qa-audio-lanes" title="Press ? for the keyboard shortcuts"
+      onClick={event => !event.target.closest('button') && position.current?.focus({ preventScroll: true })}
     >
+      {/* next to the tracks, not around them: a slider can't have the tracks' buttons in it */}
+      <div
+        ref={position} className="qa-audio-position"
+        tabIndex={ready ? 0 : -1} role="slider" aria-label="Position"
+        aria-valuemin={0} aria-valuemax={Math.round(duration * 1000) / 1000} aria-valuenow={Math.round(time * 1000) / 1000}
+        aria-valuetext={`${formatTime(time)} of ${formatTime(duration)}`}
+      />
       {rows.map(({ side, loaded, track, caption: text }) => {
         const color = colorOf(labels, side, dark);
         const name = nameOf(labels, side);

@@ -72,6 +72,15 @@ describe('the audio viewer', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('has its position slider next to the buttons of the tracks, and gives it the keyboard after a click', async () => {
+    render(<AudioViewer src="/new.wav" src_ref="/ref.wav" labels={labels}/>);
+    await screen.findByText(/16 kHz/);
+    const position = screen.getByRole('slider', { name: 'Position' });
+    expect(position).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByText(/16 kHz/));
+    expect(position).toHaveFocus();
+  });
+
   it('zooms in and out', async () => {
     render(<AudioViewer src="/new.wav" labels={labels}/>);
     await screen.findByText(/8 kHz/);
