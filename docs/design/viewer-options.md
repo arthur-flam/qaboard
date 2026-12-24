@@ -1,6 +1,6 @@
 # Viewer options, and naming a second file
 
-**Status**: implemented for images. User docs: `website/docs/visualizations.mdx` (`#compare-with`, `#name-a-file`).
+**Status**: implemented for images and videos. User docs: `website/docs/visualizations.mdx` (`#compare-with`, `#name-a-file`).
 Code: `webapp/src/viewers/namedFiles.js` (what a name means), `webapp/src/viewers/images/askedView.js` (who asks for what),
 `useCompared` in `webapp/src/viewers/images/compareWith.js`. Tests on both sides: `tests/fixtures/file-references.json`.
 
@@ -40,6 +40,13 @@ What a run compares with is one option: its `compare` replaces the visualization
 
 - **A name is kept as it's written** where it applies to several runs (picks, the menu): each run opens its own file.
 - **The viewer says what it looked for**, and why it isn't there. Then it compares with the reference.
+
+**What people pick is in the page's link**, in `controls.compared`, by the path of the file shown: `all` (the file for every
+run, as it's named), `runs` (for one run, by its id), and the same for its role, `as` and `as_runs`. It follows the controls
+like the mode does: it stays from one commit to the next, and **Reset** drops it.
+
+**Videos** take `compare` and `mode`, from the visualization only: a run's `view.images` is about its images, and its files
+aren't videos. They have no `target`: the viewer compares two videos.
 
 ## Who may read the file
 Naming a file gives no right to read it. The web app writes a URL, and the server decides, like for any other file:

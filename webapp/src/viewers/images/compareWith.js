@@ -163,7 +163,8 @@ export const notReadCandidate = not_read => not_read ? [{ id: INPUT, label: 'inp
 
 // What the viewers of a visualization compare with: { page, all?: path | null, runs: { [output id]: path | null } }.
 // A pick applies to every run of the page (and undoes the runs picked alone), or to one run, e.g. to spot-check it.
-// It's for the page it was picked on (its commit and batch): on another, the images are compared with their reference.
+// In pages whose link keeps their controls, it's one of them (`compared`: { [path]: entry }, without `page`): the file is
+// kept as it's named, so that each run opens its own. Elsewhere it's for the page it was picked on (its commit and batch).
 // null is a pick too: the reference. Nothing picked (no entry, or `all` undefined) leaves what the run asks for
 // (comparedChoice).
 export const COMPARE_SCOPES = [
@@ -218,8 +219,8 @@ export const comparedChoice = (entry, output_id, page, asked) => {
 
 // The file picked to compare with is the same for the viewers of a visualization: each run's viewer compares with its
 // own file of that name, e.g. every run with its ground truth. Or users pick for one run, to spot-check it. Like the
-// adjustments, it's not saved, and it's for the page: another commit or batch compares with the reference again.
-// Images and videos share it: their paths differ.
+// mode, it's in the page's link when it has one (useCompared). This store is for the others, e.g. History's previews,
+// and for where picks apply. Images and videos share it: their paths differ.
 export const useComparedStore = create(set => ({
   // { [path]: { page, all, runs, as, as_runs } }
   by_path: {},
@@ -233,6 +234,29 @@ export const useComparedStore = create(set => ({
   })),
 }));
 
+// The picks of a link: only what the viewers understand, people can write anything there. undefined: nothing picked
+const ROLES = ['image', 'beside', 'target'];
+const is_file = value => value === null || (typeof value === 'string' && !!value);
+const kept = (values, is_valid) => {
+  if (values === null || typeof values !== 'object' || Array.isArray(values)) return undefined;
+  const valid = Object.entries(values).filter(([, value]) => is_valid(value));
+  return valid.length > 0 ? Object.fromEntries(valid) : undefined;
+};
+export const linked_entry = entry => {
+  if (entry === null || typeof entry !== 'object') return undefined;
+  const { all, runs, as, as_runs } = entry, is_role = value => ROLES.includes(value);
+  const clean = Object.entries({ all: is_file(all) ? all : undefined, runs: kept(runs, is_file), as: is_role(as) ? as : undefined, as_runs: kept(as_runs, is_role) })
+    .filter(([, value]) => value !== undefined);
+  return clean.length > 0 ? Object.fromEntries(clean) : undefined;
+};
+// ...with another entry for a file
+const linked_picks = (picks, path, entry) => {
+  const { [path]: _, ...others } = picks !== null && typeof picks === 'object' ? picks : {};
+  const clean = linked_entry(entry);
+  const next = clean ? { ...others, [path]: clean } : others;
+  return Object.keys(next).length > 0 ? next : undefined;
+};
+
 // The page a pick is for: its commit and batch. Switching references keeps it.
 export const useNewPageKey = () => {
   const comparison = useComparison();
@@ -242,12 +266,20 @@ export const useNewPageKey = () => {
 // What a run's file is compared with, in the image and video viewers: what people picked in the page, else what the
 // visualization and the run ask for (`asked`, askedView.js), each resolved for this run (../namedFiles.js).
 // `parts`: the named parts of the file's path. `source`: how the menu says its files are the run's
-// => { compared, as, alone, is_asked } (comparedChoice), and for the menu:
+// `picks`, `onControlsChange`: the page's controls.compared, and how to change it. Without them, the store
+// => { compared, as, alone, is_asked } (comparedChoice), setCompared(id), setAs(role), and for the menu:
 //    input: the run's input when the viewer can show it, else not_read: why not (inputChoice)
 //    named: the candidates of the files named, first in the menu
-export const useCompared = ({ output, path, parts, manifest, asked, source, image_servers, is = isImageFile, noun }) => {
-  const entry = useComparedStore(state => state.by_path[path]);
-  const page = useNewPageKey();
+export const useCompared = ({ output, path, parts, manifest, asked, source, image_servers, is = isImageFile, noun, picks, onControlsChange }) => {
+  const own_entry = useComparedStore(state => state.by_path[path]);
+  const own_page = useNewPageKey();
+  const [entry, page] = onControlsChange ? [linked_entry(picks?.[path]), undefined] : [own_entry, own_page];
+  const scope = useComparedStore(state => state.scope);
+  const setOwn = useComparedStore(state => state.set);
+  const setOwnAs = useComparedStore(state => state.setAs);
+  const setLinked = entry => onControlsChange({ compared: linked_picks(picks, path, entry) });
+  const setCompared = value => onControlsChange ? setLinked(pickCompared(entry, output?.id, value, scope)) : setOwn(path, output?.id, value, page);
+  const setAs = value => onControlsChange ? setLinked(pickComparedAs(entry, output?.id, value, scope)) : setOwnAs(path, output?.id, value, page);
   const reads_folders = useServerReadsFolders();
   const names = [output?.test_input_database, ...asked.files.map(({ file }) => file), comparedFor(entry, output?.id, page).compared];
   const buckets = useInputBuckets(useSelected().project, names.find(is_bucket_url));
@@ -272,5 +304,5 @@ export const useCompared = ({ output, path, parts, manifest, asked, source, imag
       : namedCandidate({ named: file.id === in_use?.id ? in_use : file, by, manifest, source, output, has_input: !!input || !!not_read, image_servers, is, noun });
     if (candidate) named.push(candidate);
   }
-  return { ...choice, page, input, not_read, named };
+  return { ...choice, setCompared, setAs, input, not_read, named };
 };

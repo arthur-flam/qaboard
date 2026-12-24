@@ -403,6 +403,8 @@ const ImageViewerForRuns = ({
   compare,
   analysis: view_analysis,
   path_parts,
+  // what people picked in the "vs" menu, in the page's link: { [path]: entry } (compareWith.js)
+  compared: picks,
   onControlsChange,
   // the regions the run logged with the image, e.g. a detector's boxes (../media/): shown outlined. boxes_ref: the
   // reference's, with its image
@@ -505,8 +507,8 @@ const ImageViewerForRuns = ({
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
   // what was picked in the page, else what is asked for: a file of the run, its input, a file somewhere else
-  const { compared: chosen_compared, as: compared_as, alone, is_asked, page: compared_page, input, not_read, named } = useCompared({
-    output: output_new, path, parts: path_parts, manifest: manifests?.new, asked, image_servers,
+  const { compared: chosen_compared, as: compared_as, alone, is_asked, setCompared, setAs: setComparedAs, input, not_read, named } = useCompared({
+    output: output_new, path, parts: path_parts, manifest: manifests?.new, asked, image_servers, picks, onControlsChange,
     source: { id: 'new', label: labels.new, color: labels.colors.new?.hex, textColor: labels.colors.new?.text },
   });
   // the references shown, whose files can be picked too
@@ -516,8 +518,6 @@ const ImageViewerForRuns = ({
     : [{ ...primary, id: REFERENCE }];
   const candidates = otherImages({ output_new, path, manifests, image_servers, input, not_read, named, labels, references });
   const compared = resolve_reference_file(chosen_compared, references.map(({ id }) => id), together ? sides.find(side => side.primary)?.id : REFERENCE);
-  const setCompared = useComparedStore(state => state.set);
-  const setComparedAs = useComparedStore(state => state.setAs);
   const compare_scope = useComparedStore(state => state.scope);
   const setCompareScope = useComparedStore(state => state.setScope);
   // when it's there: else the viewer says so, and shows the reference
@@ -620,9 +620,9 @@ const ImageViewerForRuns = ({
     quietToolbar
     compareWith={compare_with}
     compared={compared}
-    onComparedChange={value => { use('compare'); setCompared(path, output_new.id, value, compared_page); }}
+    onComparedChange={value => { use('compare'); setCompared(value); }}
     comparedAs={compared_as}
-    onComparedAsChange={value => { use('compare-target'); setComparedAs(path, output_new.id, value, compared_page); }}
+    onComparedAsChange={value => { use('compare-target'); setComparedAs(value); }}
     compareScopes={COMPARE_SCOPES}
     compareScope={compare_scope}
     onCompareScopeChange={setCompareScope}

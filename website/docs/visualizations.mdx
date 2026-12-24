@@ -143,7 +143,7 @@ outputs:
       target: "{input.dir}/gt/{input.stem}.png"   # night/0001.jpg is compared with night/gt/0001.png
 ```
 
-These keys of a visualization say how its images open. People can change all of it on the page:
+These keys of a visualization say how its images open. People can change all of it on the page, and send its link:
 
 | Key | What it does |
 |---|---|
@@ -152,6 +152,8 @@ These keys of a visualization say how its images open. People can change all of 
 | `mode` | `side-by-side`, `wipe`, `single` or `difference`. |
 | `diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference): `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). |
 | `analysis` | Opens the analysis panel, on `histogram`, `profiles` (rows and columns) or `stats`. |
+
+Videos take `compare` and `mode`.
 
 ```yaml title="qaboard.yaml: all of them"
     - name: Decoded
@@ -474,7 +476,7 @@ video's frame rate, `point_size` a point cloud's. Each viewer's options are in
 | `cover` | `true` for the image that [stands for the run](#cover) in tiles and rows. |
 | `display` | With a pattern: `single` (default) shows the file picked in the View options, `all` every matching file, `viewer` gives the pattern to the viewer. |
 | `style` | CSS for the viewer, e.g. `width`. |
-| `target`, `compare`, `mode`, `diff`, `analysis` | For images: [what they are compared with](#compare-with), and how they open. |
+| `target`, `compare`, `mode`, `diff`, `analysis` | For images: [what they are compared with](#compare-with), and how they open. Videos take `compare` and `mode`. |
 | Other keys | Options of the viewer: see [Viewers and file formats](/docs/viewers). |
 
 </details>

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import {
   closeness, compareCandidates, comparedChoice, comparedFor, inputChoice, inputNotRead,
-  namedCandidate, notReadCandidate, parse_reference_file, pickCompared, pickComparedAs, REFERENCE, reference_file, resolve_reference_file, runInput, useComparedStore,
+  linked_entry, namedCandidate, notReadCandidate, parse_reference_file, pickCompared, pickComparedAs, REFERENCE, reference_file, resolve_reference_file, runInput, useComparedStore,
 } from '../compareWith';
 import { INPUT, resolve_file } from '../../namedFiles';
 import { run_image_urls } from '../utils';
@@ -235,6 +235,18 @@ describe('what the runs compare with', () => {
     // hidden since: the viewer doesn't show another one's
     expect(resolve_reference_file(reference_file('v2', 'a.png'), ['v1', 'main'], 'main')).toBe(reference_file('v2', 'a.png'));
     for (const own of [null, INPUT, 'a.png']) expect(resolve_reference_file(own, ['main'], 'main')).toBe(own);
+  });
+
+  it('goes in links, where what makes no sense is ignored', () => {
+    // nothing picked alone, or no role: not in the link
+    expect(linked_entry(pickCompared(undefined, 1, '{input.dir}/gt/{input.name}', 'all'))).toEqual({ all: '{input.dir}/gt/{input.name}' });
+    expect(linked_entry(pickComparedAs(pickCompared(undefined, 1, null, 'run'), 1, 'target', 'all'))).toEqual({ runs: { 1: null }, as: 'target' });
+    for (const nothing of [undefined, null, 'gt/a.png', 3, [], {}, { all: 3, runs: ['a'], as: 'best', as_runs: { 1: 'worst' } }, { runs: 'a' }])
+      expect(linked_entry(nothing)).toBeUndefined();
+    // read back, a run's id is text
+    const entry = linked_entry(JSON.parse(JSON.stringify(pickCompared({ all: 'gt/a.png' }, 7, null, 'run'))));
+    expect(comparedChoice(entry, 7)).toMatchObject({ compared: null, alone: true });
+    expect(comparedChoice(entry, 8)).toMatchObject({ compared: 'gt/a.png', alone: false });
   });
 
   it('is shared by the viewers of a path, through the store', () => {
