@@ -127,6 +127,18 @@ colors at half resolution. Browsers play lossless VP9:
 ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p output.webm
 ```
 
+`compare` and `mode` say what videos are compared with instead of the reference, and how they open. Files are named
+[like for images](/docs/visualizations#name-a-file):
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Denoised
+    path: denoised.mp4
+    compare: "{input.dir}/clean/{input.name}"
+    mode: wipe                  # side-by-side, wipe, single or difference
+```
+
 Without the server's timestamps, QA-Board finds a video's frame rate when it plays, or when you step through its
 frames. If it guesses wrong, set it. You can also give an image to show before the video loads:
 

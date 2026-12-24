@@ -127,6 +127,10 @@ What each section means: [README.md](README.md).
   difference with it, without "which is further"), and there is no target per reference. A run's `view.images.diff`
   is given whole (run_view merges `images` one level deep), and the mode a target opens on (`difference`) doesn't wait
   for the run to have the file. [M, behaviour]
+- **The video viewer has no target** (`webapp/src/viewers/videos/`): it plays and compares two videos, so `target` on a
+  visualization of videos does nothing, and the "vs" menu puts the file picked in the reference's place. It needs a third
+  video in sync and a second difference. A run can't say what its videos open with either (`view.images` is for images), nor
+  a visualization their difference's settings (`diff`). [L, feature]
 - **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
   `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
   size, not in the tiles of more than two images (n-way), not in the `qa mcp` app (its tokens are refused there).

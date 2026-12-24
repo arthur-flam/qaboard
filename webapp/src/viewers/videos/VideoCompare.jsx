@@ -106,6 +106,8 @@ export const VideoCompare = ({
   onCompareScopeChange,
   // e.g. "this run", when it compares with another video than the others
   comparedNote,
+  // the mode it opens on, instead of the one people picked last
+  defaultMode,
   // when the reference is the same file: shown once, and said
   same = false,
   fps,
@@ -162,7 +164,13 @@ export const VideoCompare = ({
   const info_ref = useMediaInfo(comparing ? element_ref : null);
   const sizes = { new: info_new?.width ? info_new : null, reference: info_ref?.width ? info_ref : null };
 
-  const [stored_mode, setMode] = usePreference('mode', 'side-by-side');
+  const [preferred_mode, setPreferredMode] = usePreference('mode', 'side-by-side');
+  const [picked_mode, setPickedMode] = useState(null);
+  const stored_mode = picked_mode ?? defaultMode ?? preferred_mode;
+  const setMode = value => {
+    setPickedMode(value);
+    setPreferredMode(value);
+  };
   const modes = animation ? MODES.filter(m => m.value !== 'difference') : MODES;
   const mode = comparing ? (modes.some(m => m.value === stored_mode) ? stored_mode : 'side-by-side') : 'no-reference';
   const [diff_setting, setDiff] = usePreference('diff', DEFAULT_DIFF);

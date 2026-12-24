@@ -871,6 +871,9 @@ test("compares with each run's input", async ({ page }) => {
   await expect(first.locator('.qiv-toast')).toHaveText('Comparing with input in every run');
   // each run's own input, read by the image server from the inputs' folder
   await expect.poll(() => [...inputs].sort()).toEqual(['A.png', 'B.png']);
+  // the page's link keeps it
+  await page.reload();
+  for (const [card, name] of [[first, 'A.png'], [second, 'B.png']]) await expect.poll(() => labelsOf(card)).toEqual(['new · image.png', `input · ${name}`]);
 });
 
 test("compares with the ground truth a visualization names, next to each run's input", async ({ page }) => {
