@@ -2,7 +2,7 @@
 id: other-viewers
 title: Plots, flame graphs, 3D and more
 sidebar_label: Plots, 3D and more
-description: "Compare plots, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories, 3D volumes and robotics recordings with the reference's in the web app."
+description: "Compare plots, CSV files, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories, 3D volumes and robotics recordings with the reference's in the web app."
 ---
 Runs show more than images and videos: plots, CPU profiles, conversations with LLMs, the reports your code writes, 3D maps and
 trajectories. Each viewer puts the reference's result next to the new one, or over it, so you see what the change did.
@@ -10,13 +10,14 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | If your outputs are… | you'll see… |
 |---|---|
 | Curves, bars, heatmaps: a detector's precision-recall curves, a server's latency percentiles | [Plots](#plots), the reference's drawn over the new ones, or next to them |
+| *.csv* and *.tsv* files: a simulator's signals over time, a table of peaks or detections | [CSV files and tables](#csv): curves on the reference's axes, or a table that marks the cells that changed |
 | Values logged while a run goes on: a training's loss and learning rate at each step | [Logged series](#logged-series): one plot per series, the reference's dashed on the same axes, live |
 | Images, sounds, tables, histograms and texts a training logged at its steps | [Logged media](#logged-media): one timeline for all of them, each next to the reference run's at the same step |
 | CPU profiles of a server or a pipeline | [Flame graphs](#flame-graphs), colored by what got slower or faster |
 | Unit and integration test reports (JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure results) | [Test reports](#test-reports): each test against the reference, with what started failing, what got fixed and what disappeared |
 | Benchmark results: pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH | [Benchmarks](#benchmarks): each one against the reference, what got slower or faster beyond noise |
 | Conversations with LLMs: an agent's messages and tool calls, an eval's samples | [Transcripts](#transcripts): the conversation aligned with the reference's, with the first difference and the scores |
-| Text: logs, tables, configuration files | [Text diffs](#text), line by line |
+| Text: logs, configuration files | [Text diffs](#text), line by line |
 | Sounds: a TTS model's samples, a denoiser's outputs | [Audio](#audio): the waveform or spectrogram above the reference's; switch between them while it plays |
 | Reports your code writes as web pages | [HTML reports](#html-reports), the new one above the reference's |
 | A robot's maps and 6DoF trajectories | [Point clouds and trajectories](#point-clouds-and-trajectories), in 3D, with the ground truth |
@@ -82,6 +83,26 @@ Plots that would hide each other, like heatmaps, are always side by side:
 />
 
 Projects choose how each plot compares by default, and can add a ground truth: see [the Plot.ly viewer](/docs/viewers#plots).
+
+## CSV files and tables {/* #csv */}
+Tables that a run saved as text, like *.csv* or *.tsv* files. They open as curves or as a table, depending on what's in them. Switch with
+**Curves**, **Table** and **Text** above the file: it changes for all the runs, and the page's link keeps it.
+
+**Curves** are for what was logged over time, or step by step: a battery's voltage and current, a solver's residuals. Each column is a
+curve, and the references' are dashed on the same axes. They zoom, hide and show side by side like [plots](#plots).
+- **by** picks the column along the horizontal axis.
+- Columns with other units or ranges have their own plot, under the same axis: zoom on one to zoom on all.
+
+**A table** is for lists: peaks, detections, variants. Its rows are matched with the reference's by a key, like the peak's name:
+- **What changed is marked**: rows added (+) and removed (−), and in the others (~) the cells that changed, with what they were:
+  `98211 ← 120934`. Hover a cell for the difference. Your project can set a tolerance under which a number didn't change.
+- **Differences** hides the rows that are the same. Tables with more than 20 rows open on it.
+- **Rows matched by** picks another key when a row is matched with the wrong one.
+- Click a column's name to sort by it, or its filter button to filter by its values.
+
+With several references shown, curves have them all. A table is compared with one: the reference whose tab is selected.
+
+Formats and options: [CSV files and tables](/docs/viewers#csv) in the integration docs.
 
 ## Logged series {/* #logged-series */}
 When a run logs values as it goes, like a training's loss or its learning rate, its card plots them at the top, with nothing

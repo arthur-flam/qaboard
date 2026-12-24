@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_csv } from "./fileTypes"
 import { ViewerLoading } from "./ViewerStates"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -47,11 +47,13 @@ const LoadableRecordingViewer = viewer(() => import('./recording-viewer'));
 const LoadableSeriesViewer = viewer(() => import('./series'));
 // What runs logged at their steps besides numbers: images, audio, tables, histograms... (media.jsonl, qaboard/media.py)
 const LoadableLoggedMedia = viewer(() => import('./media/LoggedMedia'));
+// Tables saved as text (.csv, .tsv): curves on the reference's axes, or a table whose rows are matched with its rows
+const LoadableCsvViewer = viewer(() => import('./csv-viewer'));
 
 // labels: what the viewers call the new and reference results, and their colors, by default those of the page
 // (useComparison().labels): milestones' names, what users called them...
 // others: the references shown together with the one compared, with their run and its files (see OutputCard). Only the
-// image and Plotly viewers show them: the other viewers compare with the reference, and don't get them.
+// image, Plotly and CSV viewers show them: the other viewers compare with the reference, and don't get them.
 const OutputViewer = props_ => {
     const [image_viewer, setImageViewer] = useState('image')
     const { docs_root } = useSiteConfig();
@@ -110,6 +112,8 @@ const OutputViewer = props_ => {
         shown = <LoadableRecordingViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'series')
         shown = <LoadableSeriesViewer {...props} output_ref={maybe_output_ref}/>
+      else if (type === 'csv' || type === 'text/csv')
+        shown = <LoadableCsvViewer {...props} output_ref={maybe_output_ref} others={maybe_others}/>
       else if (type === 'media')
         shown = <LoadableLoggedMedia {...props} output_ref={maybe_output_ref}/>
       else if (type === 'files/bit-accuracy')
@@ -137,6 +141,8 @@ const OutputViewer = props_ => {
         shown = <LoadableRecordingViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_series(path)) {
         shown = <LoadableSeriesViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>
+      } else if (is_csv(path)) {
+        shown = <LoadableCsvViewer {...props} output_ref={maybe_output_ref} others={maybe_others} fallback_to_text/>
       } else if (path.endsWith('html')) {
         shown = <LoadableHtmlViewer {...props} type={type} output_ref={maybe_output_ref}/>
       } else if (is_audio(path)) {

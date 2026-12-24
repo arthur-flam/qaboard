@@ -56,6 +56,7 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | *.raw*, *.dng*, *.hex* | `image/*` | **Image**, if the image server reads these raw formats (not included) | [The image viewer](/docs/user-guide/image-viewer) |
 | *.mp4*, *.webm*, *.mov*, *.mkv*..., animated *.webp* and *.gif* | `video/*` | **Video**: in sync, frame by frame | [The video viewer](/docs/user-guide/video-viewer) |
 | *.plotly.json*, *.plotly.html* | `plotly/json`, `plotly/html` | **Plot**, on the same axes or side by side | [Plots](/docs/user-guide/other-viewers#plots) |
+| *.csv*, *.tsv*, *.xvg* | `csv` | **Curves or table**: signals on the reference's axes, or rows matched with its rows | [CSV files and tables](/docs/user-guide/other-viewers#csv) |
 | *.folded*, *.collapsed*, *.stacks.txt*, *.speedscope.json*, *.cpuprofile*, *.flame.json* ([from your profiler](/docs/flame-graphs)) | any `flame/...` | **Flame graph**, differential, with the top functions | [Flame graphs](/docs/user-guide/other-viewers#flame-graphs) |
 | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*... ([from your harness](/docs/benchmarks)) | `benchmarks` | **Benchmarks**, each against the reference's, beyond noise or within it | [Benchmarks](/docs/user-guide/other-viewers#benchmarks) |
 | *series.json*, *series.jsonl*, *\*.series.json* ([logged from your code](/docs/log-from-code)) | `series` | **Logged series**: one plot per series, the reference's on the same axes | [Logged series](/docs/user-guide/other-viewers#logged-series) |
