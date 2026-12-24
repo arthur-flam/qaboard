@@ -63,13 +63,14 @@ says how to send it later with `qa sync`. In a project, the copy is in its *outp
 
 ## What you can upload {/* #files */}
 Any file. The web app opens each with the viewer its name picks ([viewers and file formats](/docs/viewers)).
-These show on the run's card without anything in *qaboard.yaml*, and two give the run its metrics:
+These show on the run's card without anything in *qaboard.yaml*, and three give the run its metrics:
 
 | Files | Named like | On the card | Metrics |
 |---|---|---|---|
 | [Test reports](/docs/viewers#test-reports): JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, the *allure-results/* folder | The tests, against the reference's | The counts of tests, and their time |
 | [Benchmark files](/docs/benchmarks#harnesses), and [load tests](/docs/benchmarks#load-tests) | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*, *\*.benchmarks.xml*, *locust_stats.csv* | Each benchmark, against the reference's | One per benchmark |
 | [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.cpuprofile* | A differential flame graph | |
+| [promptfoo's results](#promptfoo) | Any *.json* name | A run per test, with its conversation | The pass rate, score, cost, latency and tokens |
 | Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.exr*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |
 | Anything else | | In **Output files**; on the card if [*qaboard.yaml* lists it](/docs/visualizations) | |
 
@@ -108,6 +109,28 @@ qa upload --input codec junit.xml pytest.benchmarks.json cpu.folded build/covera
   with `--metrics`, and save other files under another name with `--as`. A *log.txt* of yours is the run's log.
 - **A test report under another name** is saved as any file: `qa` tells you, and `--as junit.xml` (or
   `--as go-test.json`, `--as ctrf-report.json`) fixes it.
+
+## LLM evals: promptfoo's results {/* #promptfoo */}
+Give `qa upload` the JSON file that [promptfoo](https://www.promptfoo.dev/) writes. Each test is a run, so
+that you see which answers changed since the reference, not only the pass rate:
+
+```bash
+npx promptfoo eval -o results.json
+qa upload --input assistant results.json
+```
+
+- **A run is a test for a provider and a prompt.** Its name is the test's `description`, or its variables without one, after your
+  `--input`: `assistant/asks before a reboot`. With several providers or prompts in the file, they are the run's configurations.
+  Give your tests a description, and your prompts a `label`: a run whose name changes isn't compared with the reference's.
+- **Its card shows the conversation**, aligned with the reference's, and each assertion with why it failed
+  ([conversations](/docs/user-guide/other-viewers#transcripts)).
+- **Its metrics** are `pass_rate`, `score`, `cost` in dollars, `latency` in seconds, `tokens`, and your assertions' named
+  metrics (`metric: accuracy`). With `--repeat 5`, they are the means of the 5 answers: `pass_rate` says 80%.
+- **A test that couldn't run**, e.g. the provider timed out, is a failed run without metrics: it doesn't count as a wrong answer.
+- **The test's `metadata`** describes the run, to [group runs](/docs/log-from-code#metadata), e.g. by category.
+
+`--each` takes the files of several evals. `--no-read` saves the file as it is, in one run. promptfoo's other formats
+(*.jsonl*, *.csv*, *.html*) are saved like any file.
 
 ## Name the run {/* #identity */}
 A run is identified like any run: a project, a commit, a batch, an input and configurations. Runs with the same
