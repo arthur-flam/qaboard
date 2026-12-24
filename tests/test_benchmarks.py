@@ -265,6 +265,13 @@ class TestBenchmarks(unittest.TestCase):
     with self.assertRaises(ValueError):
       benchmark_metrics(fixtures / 'pytest-benchmark.json', unit='hours')
 
+  def test_metrics_of_load_tests_name_their_scenario(self):
+    shorts = [metric.definition['short_label'] for metric in benchmark_metrics(fixtures / 'k6-summary-export.json').values()]
+    self.assertEqual(len(set(shorts)), len(shorts))
+    self.assertIn('browse/p50', shorts)
+    # one scenario: the short name is enough
+    self.assertIn('p50', [metric.definition['short_label'] for metric in benchmark_metrics(fixtures / 'vegeta.json').values()])
+
   def test_metrics_options(self):
     benchmarks = read_benchmarks(fixtures / 'google-benchmark-repetitions.json')
     medians = benchmark_metrics(benchmarks, statistic='median', prefix='planner_')

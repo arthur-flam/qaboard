@@ -90,9 +90,10 @@ const ChangeCell = ({ row }) => {
   if (row.status === 'added' || row.status === 'missing' || row.status === 'unit')
     return <Tag minimal intent={STATUSES[row.status].intent} className="qa-bench-tag">{STATUSES[row.status].label}</Tag>;
   if (row.change === null) {
-    // from 0: no percentage says it
+    // from 0: no percentage says it. "+51.5 %" would read as one: a failure rate went up by 51.5 points
+    const { unit } = row.benchmark;
     return row.status === 'slower' || row.status === 'faster'
-      ? <span className={`qa-bench-change qa-bench-${row.status}`}>{row.delta > 0 ? '+' : '−'}{formatValue(Math.abs(row.delta), row.benchmark.unit)}</span>
+      ? <span className={`qa-bench-change qa-bench-${row.status}`}>{row.delta > 0 ? '+' : '−'}{formatValue(Math.abs(row.delta), unit === '%' ? 'pts' : unit)}</span>
       : null;
   }
   return <span className={`qa-bench-change qa-bench-${row.status}`}>
