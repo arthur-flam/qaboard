@@ -1,13 +1,14 @@
 # The commit page's point of view
 
 Status: proof of concept (December 2026), on a branch. Without a model it works and is measured. With one, it is built and tested
-against a scripted gateway: no real model was measured yet.
+against a scripted gateway: no real model was measured.
 
 The page says "Regressed 8, largest: Overshoot +7.14 pts". It should say what to think of it, and where to look first.
 
 ## What it does
-1. **A sentence and the runs to start with**, at the top of the page. By rules (`qaboard/point_of_view/rules.py`), always.
-2. **Details**: the ranked findings, each with the runs that show it. By rules too.
+1. **A verdict, short: a sentence or two and the one run to open first**, at the top of the page. By rules
+   (`qaboard/point_of_view/rules.py`), always. Never a list of runs: the page has them, in order, with ways to go through them.
+2. **Details**, folded: up to 4 lines the sentence doesn't say already, text only. By rules too.
 3. **The sentence by a model**, when an admin sets a gateway: one call, once per results, checked in code. Refused or failed: the
    rules' sentence stays.
 4. **Look closer**, on click: a model calls `qa mcp`'s evidence functions as read-only tools, images included, and reports findings
@@ -36,7 +37,7 @@ seen, they named what matters in 3, and said nothing false in any. They missed t
 don't say which 2 of 4 worse sequences matter. In one of the two, they found a regression the story's author never mentions.
 Too few cases to choose a model by: add real commits, with what people said of them.
 
-Models: not measured yet. A prompt is about 900 tokens (1,200 at most in these cases), estimated from its characters.
+Models: not measured, there is no gateway to try them on. The model's part is off, and can be left out. A prompt is about 900 tokens (1,200 at most in these cases), estimated from its characters.
 
 ## Known limits
 - No noise floor (`docs/quality-ledger-plan.md`): times under 10% are ignored, times that move on few runs are called noise.

@@ -14,7 +14,7 @@ import re
 from typing import Iterable, List, Optional, Set
 
 from .facts import Facts
-from .rules import View
+from .rules import MAX_START, View
 
 NUMBER = re.compile(r'(?<![\w.])([+\-−]?)(\d+(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)')
 WORDS = {word: n for n, word in enumerate('two three four five six seven eight nine ten eleven twelve'.split(), 2)}
@@ -147,7 +147,7 @@ def check_glance(facts: Facts, rules: View, answer: View) -> View:
     raise Refused("it doesn't say that runs crash")
   if answer.tone == 'fine' and answer.start and rules.tone != 'fine':
     raise Refused("fine, and runs to look at")
-  return View(answer.tone, text, list(dict.fromkeys(answer.start))[:3], rules.findings)
+  return View(answer.tone, text, answer.start[:MAX_START], rules.findings)
 
 
 def refusal_of(check, *args) -> Optional[str]:

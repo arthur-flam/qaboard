@@ -34,12 +34,6 @@
 .label {
   margin-left: auto;
 }
-.runs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-left: 4px;
-}
 .run {
   max-width: 100%;
 }

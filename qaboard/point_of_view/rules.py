@@ -14,7 +14,9 @@ from .facts import Facts, MetricFacts, SliceFacts
 
 # look: something got worse. mixed: worse and better. fine: better, or nothing moved. wait: not finished. unknown: no comparison
 TONES = ('look', 'mixed', 'fine', 'wait', 'unknown')
-MAX_START = 3
+# a verdict, not a list: the page has the runs, in order, and ways to go through them
+MAX_START = 1
+MAX_FINDINGS = 4
 
 
 @dataclass
@@ -69,18 +71,18 @@ def is_only_noise(facts: Facts, m: MetricFacts) -> bool:
 def regression_text(facts: Facts, m: MetricFacts) -> str:
   s = slice_of(facts, m)
   by = f"up to {m.worst_change}" if m.worse_runs > 1 else str(m.worst_change)
+  if m.newly_missed and m.key != 'failed':
+    by += f", past its target {m.target}"
   # QA-Board's own name for the failed tests of a test report (qaboard/junit.py)
   what = "Tests now fail" if m.key == 'failed' and m.better == 'lower' and m.newly_missed else f"{m.name} got worse"
-  if s and not (s.runs == m.worse_runs == m.compared):
-    where = ("both" if s.runs == 2 else f"all {s.runs}") if s.worse_runs == s.runs else f"{s.worse_runs} of the {s.runs}"
-    elsewhere = " and nowhere else" if s.elsewhere_worse == 0 else f" and on {s.elsewhere_worse} of the {s.elsewhere_runs} others"
-    text = f"{what} on {where} {clean(s.name)} runs{elsewhere} ({by})"
-  else:
-    text = f"{what} on {runs_of(facts, m, m.worse_runs)} ({by})"
   if m.mostly:
-    text += f", most of all on {clean(m.mostly)}{'' if any(m.mostly == r.name for r in facts.first) or '/' in m.mostly else ' runs'}"
-  if m.newly_missed and m.key != 'failed':
-    text += f", and {plural(m.newly_missed, 'run')} now {'misses' if m.newly_missed == 1 else 'miss'} its target {m.target}"
+    # the most precise: where it's much worse than on the others
+    text = f"{what} on {runs_of(facts, m, m.worse_runs)}, mostly {clean(m.mostly)} ({by})"
+  elif s and not (s.runs == m.worse_runs == m.compared):
+    text = f"{what} {'mostly' if s.elsewhere_worse else 'only'} on {clean(s.name)} runs ({s.worse_runs} of {s.runs}, {by})"
+  else:
+    better = f", better on {m.better_runs}" if m.better_runs >= m.worse_runs and not m.time else ''
+    text = f"{what} on {runs_of(facts, m, m.worse_runs)} ({by}){better}"
   return text
 
 
@@ -110,10 +112,9 @@ def names(metrics: List[MetricFacts], most: int = 2) -> str:
   return ' and '.join(shown)
 
 
-def gain_text(facts: Facts, m: MetricFacts) -> str:
-  if m.summary == 'better':
-    return f"{m.label} improved ({m.change})"
-  return f"{m.label} improved on {runs_of(facts, m, m.better_runs)} (up to {m.best_change})"
+def gains_text(facts: Facts, gains: List[MetricFacts]) -> str:
+  """PSNR (+3.6 dB) and Noise (-33%) improved"""
+  return ' and '.join(f"{m.label} ({m.change if m.summary == 'better' else f'up to {m.best_change}'})" for m in gains) + " improved"
 
 
 def capitalized(sentence: str) -> str:
@@ -178,7 +179,7 @@ def runs_with(facts: Facts, key: str) -> List[str]:
 
 
 def view_of(facts: Facts) -> View:
-  findings = findings_of(facts)
+  findings = findings_of(facts)[:MAX_FINDINGS]
   if facts.status == 'missing':
     return View('unknown', facts.notes[0] if facts.notes else "There is nothing to compare these results with.")
   if facts.status == 'running':
@@ -206,25 +207,22 @@ def view_of(facts: Facts) -> View:
     worse = [m for m in worse if m.key != 'tests']
   if facts.removed:
     sentences.append(f"{plural(facts.removed, 'run')} of {facts.reference} {'is' if facts.removed == 1 else 'are'} gone.")
-  if worse and len(sentences) < 2:
+  if worse and len(sentences) < 2 and not tests:
     first, others = worse[0], worse[1:]
     text = regression_text(facts, first)
     others = [m for m in others if m.severity >= 0.25 * first.severity]
     if others:
-      text += f"; {names(others)} too"
-    both_ways = first.better_runs >= first.worse_runs and not first.time
-    if both_ways:
-      text += f". {first.label} improved on {first.better_runs} others (up to {first.best_change})"
+      text += f". So did {names(others)}"
     if hidden(first):
-      text += f"{', and' if both_ways else '. The'}{' the' if both_ways else ''} {aggregation_name(first)} hides {'both' if both_ways else 'it'}"
+      text += f". The {aggregation_name(first)} hides it"
     sentences.append(text + '.')
     start += runs_with(facts, first.key)
   bad = bool(sentences)
   both_ways = bool(worse) and worse[0].better_runs >= worse[0].worse_runs and not worse[0].time
   # deleting the tests that fail isn't an improvement
   gains = [m for m in better if m not in worse and not (tests and m.key == 'failed')][:2]
-  if gains and len(sentences) < 3:
-    text = ' and '.join(gain_text(facts, m) for m in gains)
+  if gains and len(sentences) < 2:
+    text = gains_text(facts, gains)
     if not bad:
       sentences.append(f"{text}{'' if facts.others_worse or any(m.worse_runs for m in facts.metrics) else ', and nothing got worse'}.")
     elif not facts.new_failures and not tests and worse and gains[0].gain > 2 * worse[0].severity:
@@ -244,4 +242,6 @@ def view_of(facts: Facts) -> View:
   if facts.other_settings and facts.other_settings * 2 >= facts.runs:
     sentences.append("Careful, most runs are compared with a run of other settings.")
   text = ' '.join(capitalized(s) for s in sentences)
+  # the details are what the text doesn't say already
+  findings = [f for f in findings_of(facts) if f.text not in text][:MAX_FINDINGS]
   return View('mixed' if bad and (gains or both_ways) else 'look' if bad else 'fine', text, list(dict.fromkeys(start))[:MAX_START], findings)

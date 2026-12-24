@@ -8,7 +8,7 @@ from .gateway import Gateway, GatewayError, Reply
 from .rules import View
 
 # Part of what stored answers are keyed by: change it with the prompt, or with the checks
-PROMPT_VERSION = 'glance-1'
+PROMPT_VERSION = 'glance-2'
 # reasoning models think in it too
 MAX_TOKENS = 1500
 
@@ -17,7 +17,7 @@ SYSTEM = """You tell engineers what to think of a commit's test results, at a gl
 You get facts computed by the server. Answer with JSON only:
 {"tone": "look" | "mixed" | "fine", "text": "...", "start": ["r1"]}
 
-text: one or two short sentences, under 45 words, plain text.
+text: one or two short sentences, under 35 words, plain text.
 - Say what changed for the thing being tested, in words from its domain, using the metrics' descriptions (a higher edge overshoot: it draws halos around edges). Then where: the inputs or settings the bad runs share.
 - Lead with what the averages hide: a metric that pays for another, one kind of input that gets much worse, tests that are gone. Fewer tests with no failures is not good news.
 - Copy numbers exactly as they are written in the facts, with digits, at most two of them, next to the metric they are about. Never compute one: no ratios, no "twice", no sums.
@@ -27,7 +27,7 @@ text: one or two short sentences, under 45 words, plain text.
 - No verdict: never say whether to merge, ship, approve or block. The quality gate decides that.
 
 tone: look (something got worse), mixed (worse and better), fine (better, or nothing that matters).
-start: up to 3 of the runs listed (r1, r2...), the first to open first. Empty when nothing needs a look."""
+start: the one run listed to open first (r1, r2...). Empty when nothing needs a look. Don't list runs in the text: the page does."""
 
 
 def worth_asking(facts: Facts) -> bool:

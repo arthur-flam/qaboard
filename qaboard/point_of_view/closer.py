@@ -19,7 +19,7 @@ from .check import Refused, VERDICTS, check_numbers, names_of, without
 from .facts import Facts
 from .gateway import Gateway, GatewayError
 
-PROMPT_VERSION = 'closer-1'
+PROMPT_VERSION = 'closer-2'
 MAX_STEPS = 8
 MAX_IMAGES = 12
 MAX_TOKENS = 80_000        # read and written, over all the steps
@@ -27,7 +27,7 @@ MAX_SECONDS = 150
 MAX_REPLY_TOKENS = 3000
 MAX_TOOL_TEXT = 6000       # characters of a tool's answer
 IMAGE_SIZE = 640
-MAX_FINDINGS = 5
+MAX_FINDINGS = 3
 
 SYSTEM = """You look into a commit's test results for an engineer who asked for a deeper analysis than the page's summary. You get the facts computed by the server, and tools that read the runs. They only read.
 
@@ -201,7 +201,9 @@ def checked_report(result: Closer, report: Dict[str, Any], tools: Tools) -> None
     check_numbers(without(text, names), read, "what it read")
     return text
   findings = report.get('findings')
-  for finding in (findings if isinstance(findings, list) else [])[:MAX_FINDINGS]:
+  for finding in (findings if isinstance(findings, list) else [])[:10]:
+    if len(result.findings) == MAX_FINDINGS:
+      break
     try:
       run_id = tools.resolve(finding.get('run'))
       result.findings.append({'text': checked(finding.get('text')), 'run_id': run_id, 'name': tools.runs[run_id][1], 'seen': finding.get('seen') is True})

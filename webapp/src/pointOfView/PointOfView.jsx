@@ -1,4 +1,5 @@
-// What to think of the results, at the top of a commit's page: a sentence or two, and the runs to open first. The server
+// What to think of the results, at the top of a commit's page: a sentence or two, and the run to open first: a quick verdict, not a list, the page
+// has the runs. The server
 // writes it (backend/points_of_view.py): from rules, or with a model when an admin set one. The page never waits for it: it
 // shows when it's there, or never.
 //
@@ -38,11 +39,9 @@ const RunButton = ({ run }) => <Button
   onClick={() => open_run(run.run_id)}
 >{run.name}</Button>;
 
+// Text only: the page below has the runs, in the same order
 const Findings = ({ findings }) => <ul className={styles.findings}>
-  {findings.map(({ text, runs }) => <li key={text}>
-    {text}
-    {runs.length > 0 && <span className={styles.runs}> {runs.map(run => <RunButton key={run.run_id} run={run}/>)}</span>}
-  </li>)}
+  {findings.map(({ text }) => <li key={text}>{text}</li>)}
 </ul>;
 
 const Closer = ({ closer }) => {
