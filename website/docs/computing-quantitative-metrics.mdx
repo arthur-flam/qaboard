@@ -130,7 +130,7 @@ A run whose latency goes from 10 to 10.15 ms is no longer *Regressed*:
   are green or red, even under 1%.
 - **The [quality gate](/docs/quality-gate#rules)** passes them, whatever the limit, and says *within noise (2%)*.
 
-Percentages are of the reference's value: from 2 to 2.1 µs is 5%, and from 0.0010% to 0.0012% of errors is 20%, though
+Percentages are of the reference's value: from 0.002 to 0.0021 ms is 5%, and from 0.0010% to 0.0012% of errors is 20%, though
 nobody cares. For such small values, or when a percentage means nothing, write an amount in the metric's unit, its
 `suffix`: `noise="0.1 ms"`, `"0.1 dB"`, or `"0.1 pts"` for a metric in `%`. A plain number is a fraction, `0.02` for 2%. For metrics with
 `change="absolute"`, it's an amount like those your runs return.

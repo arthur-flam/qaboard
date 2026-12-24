@@ -401,9 +401,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   for row in [r for r in rows if r['smaller_is_better'] is not None][:3]:
     scored = []
     for test in tests:
-      cell = (test.get('metrics') or {}).get(row['metric'])
-      gain = improvement(cell, row['smaller_is_better']) if cell else None
-      if gain is not None and abs(gain) > EPSILON and not (row.get('noise') and is_noise(infos[row['metric']], cell['new'], cell['ref'])):
+      cell = (test.get('metrics') or {}).get(row['metric']) or {}
+      gain = improvement(cell, row['smaller_is_better'])
+      if gain is not None and abs(gain) > EPSILON and not (row.get('noise') and is_noise(infos[row['metric']], cell.get('new'), cell.get('ref'))):
         scored.append((gain, test, cell))
     scored.sort(key=lambda s: s[0])
     def describe(entries):
