@@ -12,11 +12,16 @@ export default defineConfig({
   testMatch: process.env.BENCH ? '**/*.bench.js' : '**/*.spec.js',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // Each test has its own page and mocks: the tests of a file run in parallel too, so a long file doesn't hold a worker
+  // (or a shard) alone. By default Playwright uses half the cores: CI's machines run nothing else meanwhile
+  fullyParallel: !process.env.BENCH,
+  workers: process.env.CI ? '100%' : undefined,
   reporter: process.env.CI ? [['list'], ['junit', { outputFile: 'e2e-junit.xml' }]] : 'list',
   use: {
     baseURL: `http://localhost:${port}`,
-    // traces snapshot the page at each action: with big pages, that's most of what the benchmark would measure
-    trace: process.env.BENCH ? 'off' : 'retain-on-failure',
+    // Traces snapshot the page at each action: with big pages, that's most of what the benchmark would measure, and a
+    // quarter of the suite's time. CI records them only when it runs a failed test again; locally there are no retries
+    trace: process.env.BENCH ? 'off' : process.env.CI ? 'on-first-retry' : 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   projects: [{

@@ -39,6 +39,7 @@ The deployed versions, for `rollback` and `status`, are kept next to ENV_FILE to
    If the new replicas are not healthy, they are removed and the old ones keep serving.
 5. Update the frontend/docs bundles (old bundles are kept, so clients with an old version keep working)
 6. Record the version for `rollback`/`status`, remove old images to keep the disk from filling up.
+It ends (even when it fails) with the time each step took.
 
 No dependencies: runs with `python3` or `uv run`.
 """
@@ -54,7 +55,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 # Bundles copied to volumes by one-shot containers, updated after the backend
@@ -164,6 +165,7 @@ class Deployment:
                 "or pass --site-dir (see website/docs/backend-admin/site-directory.mdx)")
         self.state_path = self.env_file.parent / f".deploy-state.{self.project}.json"
         self.state = self.read_state()
+        self.steps: List[Tuple[str, float]] = []  # the steps `up` started, and when
         self.version = version or os.environ.get("QABOARD_VERSION") or self.deployed_version()
         # The overlays' paths: ${QABOARD_SITE_DIR}/<site>/...
         self.env = {**os.environ, "QABOARD_SITE_DIR": str(self.site_dir)}
@@ -325,7 +327,24 @@ class Deployment:
             subprocess.run(hook, shell=True, cwd=ROOT, env=self.env, check=True)
 
     # --- deploy ---
+    def step(self, name: str) -> None:
+        self.steps.append((name, time.monotonic()))
+
+    def step_times(self) -> str:
+        """How long each step took, e.g. "312s: images 240s, migrations 12s...": why a deploy is slow"""
+        ends = [start for _, start in self.steps[1:]] + [time.monotonic()]
+        times = ", ".join(f"{name} {end - start:.0f}s" for (name, start), end in zip(self.steps, ends))
+        return f"{ends[-1] - self.steps[0][1]:.0f}s: {times}"
+
     def up(self, build: bool = False, pull: bool = True, init: bool = False) -> None:
+        self.steps = []
+        self.step("configuration")
+        try:
+            self._up(build, pull, init)
+        finally:
+            log(f"Took {self.step_times()}")
+
+    def _up(self, build: bool, pull: bool, init: bool) -> None:
         log(f"Deploying {self.project} version={self.version or '(untagged)'} with {self.env_file}")
         config = self.config()
         existing = self.docker("ps", "-aq", "--filter", f"label=com.docker.compose.project={self.project}") or \
@@ -339,9 +358,11 @@ class Deployment:
         if not backend:
             die("No backend service in the compose configuration")
         replicas = int(self.settings.get("QABOARD_BACKEND_REPLICAS") or (backend.get("deploy") or {}).get("replicas") or 1)
+        self.step("pre-deploy hook")
         self.run_hook()
 
         # 1. Images
+        self.step("images")
         built = [name for name, s in config["services"].items() if s.get("build")]
         built_images = {config["services"][name]["image"] for name in built}
         ours = [name for name, s in config["services"].items() if name in built or s.get("image") in built_images]
@@ -356,6 +377,7 @@ class Deployment:
                 self.compose("pull", *to_pull)
 
         # 2. Migrations
+        self.step("migrations")
         if "db" in services:
             self.compose("up", "-d", "--no-build", "--no-recreate", "db")
         log("Applying database migrations")
@@ -363,14 +385,17 @@ class Deployment:
                      './wait-for-it.sh "${QABOARD_DB_HOST:-db}:${QABOARD_DB_PORT:-5432}" -t 120 -- /qaboard/backend/migrate.sh')
 
         # 3. Infrastructure (only recreated if they changed)
+        self.step("infrastructure")
         infra = [s for s in services if s not in ("backend", "proxy", *STATIC_SERVICES)]
         if infra:
             self.up_services(infra, config, "--remove-orphans")
 
         # 4. Backend
+        self.step("backend")
         self.rolling_update("backend", replicas, services)
 
         # 5. Proxy (after the backend: nginx doesn't start if "backend" can't be resolved) and static bundles
+        self.step("proxy and bundles")
         last = [s for s in ("proxy", *STATIC_SERVICES) if s in services]
         if last and "proxy" not in self.up_services(last, config):
             self.reconfigure_proxy(services)  # the proxy wasn't recreated: apply nginx config changes
@@ -378,6 +403,7 @@ class Deployment:
             self.wait_proxy()
 
         # 6. Bookkeeping
+        self.step("cleanup")
         if self.version and self.version != self.state.get("current"):
             if self.state.get("current"):
                 self.state["previous"] = self.state["current"]

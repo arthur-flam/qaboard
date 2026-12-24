@@ -157,6 +157,21 @@ class TestDeploy(unittest.TestCase):
              mock.patch.object(Path, 'read_text', lambda p, legacy_path=legacy_path: json.dumps(legacy) if p == legacy_path else ''):
           self.assertEqual(deployment.read_state(), legacy)
 
+  def test_step_times(self):
+    # Printed even when a step fails (die() exits)
+    deployment = deploy.Deployment(str(self.env_file), version='abc')
+    config = {'services': {'backend': {'image': 'qaboard:backend-abc', 'build': {'context': '.'}}, 'redis': {'image': 'redis'}}}
+    logs = []
+    with mock.patch.object(deployment, 'config', lambda: config), \
+         mock.patch.object(deployment, 'docker', lambda *args, **kwargs: 'a-container'), \
+         mock.patch.object(deployment, 'image_exists', lambda image: False), \
+         mock.patch.object(deployment, 'compose', lambda *args, **kwargs: deploy.die('no registry') if args[0] == 'pull' else None), \
+         mock.patch.object(deployment, 'run_hook', lambda: None), \
+         mock.patch.object(deploy, 'log', logs.append), \
+         self.assertRaises(SystemExit):
+      deployment.up()
+    self.assertRegex(logs[-1], r'^Took \d+s: configuration \d+s, pre-deploy hook \d+s, images \d+s$')
+
   def test_missing_site_dir(self):
     with self.assertRaises(SystemExit):
       deploy.Deployment(str(example / 'production.env'), site_dir='/no/such/site/dir')

@@ -61,7 +61,7 @@ deployments/deploy.py ../qaboard-site/mysite/production.env up --build
 5. Updates the web app and docs bundles. Old bundles are kept, so clients with an old version keep working.
 6. Records the version for `rollback` and `status`, and removes old images so the disk doesn't fill up.
 
-If a deploy fails, its output says which step. The images are named `ghcr.io/samsung/qaboard:<service>-<version>`
+If a deploy fails, its output says which step. It ends with the time each step took. The images are named `ghcr.io/samsung/qaboard:<service>-<version>`
 by default: to use another registry (a mirror, a fork's `ghcr.io/<owner>/qaboard`, or where your CI pushes), set
 `QABOARD_IMAGE` in the env file. The compose files and nginx's configuration come from your checkout, the code from
 the images: check out the version you deploy.

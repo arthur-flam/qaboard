@@ -44,6 +44,8 @@ From the repository's root. The end-to-end jobs need docker, and kind, kubectl a
   (the first time: `npx playwright install chromium`). CI runs it in 3 parallel parts: the unit tests in 2 shards
   (`--shard=1/2`, `--shard=2/2`), and lint, types, build and the Playwright tests, then the app of `qa mcp` in an MCP
   Apps host (`tests/mcp_app/README.md`).
+  CI runs Playwright's tests with a worker per core, the tests of a file in parallel too (locally: half the cores), and
+  records traces only when it runs a failed test again: recording them all takes about a quarter of the time.
 
 ### While you work: the tests your change needs
 
@@ -93,6 +95,15 @@ A test that fails in some orders only usually reads state an earlier test left: 
 - **quickstart**: with images of your checkout (`QABOARD_IMAGE`, `QABOARD_VERSION`) and a demo-data image
   (`.github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"`), start
   `deployments/quickstart/compose.yml`, then `uv run .github/scripts/demo_data_e2e.py http://localhost:5151`
+
+## What makes CI faster, and what to keep in mind
+
+- **Vitest's cache** (`webapp/node_modules/.vitest-cache`): the modules it compiled, by a hash of their content and of the
+  configuration. Without it, compiling is about half of a shard's work. Master saves it once a day, branches read it. If
+  you suspect it, `npx vitest --clearCache` locally, or delete the `vitest-*` caches (Actions > Caches).
+- **The backend tests' databases don't wait for the disk** (`fsync`, `synchronous_commit` and `full_page_writes` off): the
+  integration tests empty every table after each test. The `docker` job puts the server's settings back before the
+  rolling deploy. The same settings make them faster on your computer, on a PostgreSQL with nothing to lose.
 
 ## Actions
 

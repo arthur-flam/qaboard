@@ -173,6 +173,21 @@ jobs:
           cache: npm
           cache-dependency-path: webapp/package-lock.json
       - run: npm ci --no-audit --no-fund
+      # Vitest keeps the modules it compiled (React Compiler: about half of a cold run's work), by a hash of their content
+      # and of the configuration. After npm ci, which deletes node_modules. Master writes one cache a day, that branches read
+      - name: The day, for the cache's key
+        id: day
+        if: startsWith(matrix.part, 'tests')
+        run: |
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "part=$(echo '${{ matrix.part }}' | tr -c 'a-z0-9\n' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: vitest-cache
+        if: startsWith(matrix.part, 'tests')
+        with:
+          path: webapp/node_modules/.vitest-cache
+          key: vitest-${{ steps.day.outputs.part }}-${{ hashFiles('webapp/package-lock.json') }}-${{ steps.day.outputs.day }}
+          restore-keys: vitest-${{ steps.day.outputs.part }}-${{ hashFiles('webapp/package-lock.json') }}-
       - name: npm test, in a random order
         if: startsWith(matrix.part, 'tests')
         # each file's tests in a random order, the files too: finds tests that depend on others in the PR that adds them.
@@ -184,6 +199,11 @@ jobs:
           seed=$(( GITHUB_RUN_ID % 100000 ))
           echo "vitest seed: $seed (npm test -- --run --sequence.shuffle --sequence.seed=$seed --shard=$SHARD)"
           npm test -- --run --sequence.shuffle --sequence.seed=$seed --shard=$SHARD
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: startsWith(matrix.part, 'tests') && github.ref == 'refs/heads/master' && steps.vitest-cache.outputs.cache-hit != 'true'
+        with:
+          path: webapp/node_modules/.vitest-cache
+          key: ${{ steps.vitest-cache.outputs.cache-primary-key }}
       - run: npm run lint
         if: matrix.part == 'build and e2e'
       - run: npm run typecheck
@@ -283,6 +303,14 @@ jobs:
           curl -sSf http://localhost:5151/api/v1/projects > /dev/null
           curl -sSf http://localhost:5151/api/v1/config > /dev/null
           curl -sSf --retry 5 --retry-delay 2 http://localhost:5151/docs/ > /dev/null
+      - name: The tests' database doesn't need to survive a crash
+        # The integration tests empty every table after each test: they mostly waited for the disk. Reloaded, not
+        # restarted; the settings go back to normal before the rolling deploy
+        run: |
+          for setting in fsync synchronous_commit full_page_writes; do
+            ./deployments/deploy.py deployments/production.env compose exec -T db psql -U qaboard -qc "ALTER SYSTEM SET $setting = off"
+          done
+          ./deployments/deploy.py deployments/production.env compose exec -T db psql -U qaboard -qc "SELECT pg_reload_conf()"
       - name: Backend unit tests
         # The database tests (e.g. the metrics' aggregation) use temporary tables in transactions they roll back
         run: >-
@@ -303,7 +331,8 @@ jobs:
         # Remove this step once they upgraded.
         run: |
           docker run -d --name pg12 --network qaboard_default -e POSTGRES_USER=qaboard -e POSTGRES_PASSWORD=password \
-            -e POSTGRES_DB=qaboard --health-cmd "pg_isready -U qaboard -d qaboard" --health-interval 2s postgres:12-alpine
+            -e POSTGRES_DB=qaboard --health-cmd "pg_isready -U qaboard -d qaboard" --health-interval 2s postgres:12-alpine \
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           timeout 60 sh -c 'until [ "$(docker inspect -f {{.State.Health.Status}} pg12)" = healthy ]; do sleep 1; done'
           pytest_on_pg12() {
             ./deployments/deploy.py deployments/production.env compose exec -T \
@@ -311,6 +340,10 @@ jobs:
           }
           pytest_on_pg12 backend python -m pytest -q -p no:cacheprovider -n 4 tests
           pytest_on_pg12 -e BACKEND_TEST_MODE=no-mock backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
+      - name: The database's settings are back to normal
+        run: |
+          ./deployments/deploy.py deployments/production.env compose exec -T db psql -U qaboard -qc "ALTER SYSTEM RESET ALL"
+          ./deployments/deploy.py deployments/production.env compose exec -T db psql -U qaboard -qc "SELECT pg_reload_conf()"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
