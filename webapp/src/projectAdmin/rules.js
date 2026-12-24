@@ -1,5 +1,6 @@
 // The quality gate's rules, as qaboard.yaml writes them ({metric, max_regression: "5%", aggregate}) and as the
 // Quality gate page shows and edits them: one row per limit, {metric, kind, limit, aggregate}.
+import { is_absolute } from "../utils/compare";
 
 // The limits a rule can have, in the order `qa gate` checks them
 export const rule_kinds = ['max_regression', 'per_test_max_regression', 'max_change', 'per_test_max_change', 'min', 'max'];
@@ -31,14 +32,20 @@ export const check_text = (kind, aggregate) => {
 const percent = fraction => `${Number((fraction * 100).toPrecision(10))}%`;
 
 // A limit, for people: regressions and changes as percentages ("1%" for 0.01, or as it was written) or in the metric's
-// unit ("1 dB"), the others as they are
-export const limit_text = (kind, limit, unit) => {
+// unit ("1 dB"), the others as they are. A number alone is in the metric's unit when its definition (`metric`) says
+// `change: absolute`, as `qa gate` reads it (is_absolute in qaboard/gate.py)
+export const limit_text = (kind, limit, unit, metric) => {
   if (limit === null || limit === undefined || limit === '') return '';
   if (!is_change_kind(kind)) return String(limit);
+  if (unit === '%') return percent(Number(limit));
   if (unit) return `${limit} ${unit}`;
   if (typeof limit === 'string' && limit.trim().endsWith('%')) return limit.trim();
-  const fraction = Number(limit);
-  return Number.isFinite(fraction) ? percent(fraction) : String(limit);
+  const number = Number(limit);
+  if (!Number.isFinite(number)) return String(limit);
+  if (!is_absolute(metric)) return percent(number);
+  // percentages change by points
+  const suffix = metric.suffix?.trim() === '%' ? ' pts' : metric.suffix ?? '';
+  return `${Number((number * (metric.scale ?? 1)).toPrecision(10))}${suffix}`;
 };
 
 // A rule's `batch`, `label` and `input`: a name, a list, or shell patterns ("perf-*"). null: every run, every label

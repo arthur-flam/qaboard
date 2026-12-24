@@ -10854,7 +10854,7 @@ components:
                   metric: {type: string}
                   kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max]}
                   limit: {type: number}
-                  unit: {type: string, description: "Of regressions and changes limited in the metric's unit, e.g. `dB`. Without it they are fractions."}
+                  unit: {type: string, description: "Of limits on changes: `%` (`limit` is then a fraction), or the metric's unit, e.g. `dB`. Without it, a fraction, or in the metric's unit when it has `change: absolute`."}
                   aggregate: {type: [string, "null"]}
                   batch: {type: [array, "null"], items: {type: string}}
                   label: {type: [array, "null"], items: {type: string}}

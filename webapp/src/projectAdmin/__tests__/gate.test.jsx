@@ -551,6 +551,17 @@ describe('gate rules', () => {
     expect(limit_text('min', 0.9)).toBe('0.9');
     expect(limit_text('max', 0)).toBe('0');
     expect(limit_text('max', null)).toBe('');
+    expect(limit_text('max_regression', 0.05, '%')).toBe('5%');
+  });
+
+  it('shows plain limits in the unit of the metrics that change by it', () => {
+    const slack = { suffix: ' ps', change: 'absolute' };
+    expect(limit_text('max_regression', 1, undefined, slack)).toBe('1 ps');
+    expect(limit_text('max_regression', 0.05, '%', slack)).toBe('5%');
+    expect(limit_text('max_regression', '5%', undefined, slack)).toBe('5%');
+    expect(limit_text('max_change', 0.001, undefined, { ...slack, scale: 1000 })).toBe('1 ps');
+    expect(limit_text('max_change', 0.02, undefined, { suffix: '%', scale: 100, change: 'absolute' })).toBe('2 pts');
+    expect(limit_text('max_regression', 1, undefined, { suffix: ' ps' })).toBe('100%');
   });
 
   it('gives saved rules one row per limit', () => {
