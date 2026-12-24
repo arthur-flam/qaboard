@@ -127,6 +127,10 @@ def run(context):
   `define_metric` for a metric the run doesn't return does nothing. Don't write `metrics_definitions.json` from
   Python: `qa` writes it at the end of the run. Strings become tags; `"params": {...}` adds configuration tags (e.g.
   the model evaluated), `"badges": [...]` links (model card, training run).
+- Don't write a field's usual scores yourself: `from qaboard.scoring import bd_rate, x_at, ranking_metrics, coco_metrics`
+  gives the BD-rate of a codec, where a curve reaches a value (SNR at 10% BLER), NDCG/recall/MRR with the count of
+  unjudged documents, and COCO's AP per size and class (`qaboard[coco]`). What wasn't measured is `None` or left out:
+  don't turn it into 0. https://samsung.github.io/qaboard/docs/scoring
 - Return `"is_failed": True` when the output is unusable; don't raise for expected failures. A bad result isn't a
   failure: give the metric a pass/fail target (`target=30, target_passfail=True`), or return `"missed": "why"`.
 - Code in another language: run it with `subprocess`, stream its output (it goes to the run's `log.txt`), and read

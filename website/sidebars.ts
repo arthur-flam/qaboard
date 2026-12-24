@@ -187,6 +187,8 @@ const sidebars: SidebarsConfig = {
       collapsed: false,
       items: [
         'computing-quantitative-metrics',
+        // Scores computed the same way by a whole field: codecs, search, detection
+        'scoring',
         {
           // Which files the commit page shows, then what each viewer reads, then the performance formats
           type: 'category',
