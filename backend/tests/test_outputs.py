@@ -181,6 +181,7 @@ def added_metrics_env(outputs_api, monkeypatch):
   output.batch.ci_commit.project.data = {"qatools_config": {"project": {"reference_branch": "main"}}}
   output.to_dict = lambda: {"metrics": output.metrics, "data": output.data}
   outputs_api.Output.query.filter.return_value.with_for_update.return_value.one.return_value = output
+  outputs_api.Output.query.filter.return_value.with_for_update.return_value.populate_existing.return_value.one.return_value = output
   outputs_api.Output.query.filter.return_value.one.return_value = output
   return output
 
@@ -516,6 +517,17 @@ def test_a_run_started_without_a_collection_forgets_the_one_of_before(outputs_ap
   assert output.data["collection"] == "night@2"
   notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"collection": None, "collection_version": None, "collection_id": None})
   assert not {"collection", "collection_version", "collection_id"} & set(output.data)
+
+
+def test_runs_say_which_artifacts_they_ran_from(outputs_api, dummy_app):
+  """A hash (qaboard/commit_artifacts.py folder_hash), null from a checkout"""
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": "a" * 64})
+  assert output.data["artifacts"] == "a" * 64
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": {"not": "a hash"}})
+  assert output.data["artifacts"] == "a" * 64
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": None})
+  assert "artifacts" not in output.data
 
 
 def test_progress_keeps_the_metrics_scripts_added(outputs_api, dummy_app, running_run):

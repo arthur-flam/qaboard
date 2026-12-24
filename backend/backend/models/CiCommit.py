@@ -24,6 +24,7 @@ from qaboard.api import dir_to_url
 from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs_of_batches
 from ..git_hosts import committer_avatar_url, committers
 from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
+from ..run_folders import MAX_LISTED, RunFolder, describe as describe_runs, other_runs_in
 from ..storage import check_storage_path, check_inside, shared_folders, UnsafePathError
 from ..git_utils import find_branch, named_after
 from ..reference_branch import reference_branch_of
@@ -114,10 +115,16 @@ class CiCommit(Base):
       self.data = {}
 
   def get_or_create_batch(self, label):
-    matching_batches = [b for b in self.batches if b.label == label]
-    if matching_batches: return matching_batches[0]
     session = orm.object_session(self)
-    if session is None or self.id is None:
+    is_saved = session is not None and self.id is not None
+    # Each result `qa` sends asks for its batch: we don't load the others (tunings can make hundreds, with their data)
+    if is_saved and 'batches' in orm.attributes.instance_state(self).unloaded:
+      matching_batch = session.query(Batch).filter(Batch.ci_commit_id == self.id, Batch.label == label).one_or_none()
+    else:
+      matching_batch = next((b for b in self.batches if b.label == label), None)
+    if matching_batch is not None:
+      return matching_batch
+    if not is_saved:
       return Batch(ci_commit=self, label=label)
     # Requests often create the same batch at the same time (CI jobs starting `qa batch` together, the first runs of
     # a batch): checking then inserting would fail one of them on the (ci_commit_id, label) unique constraint.
@@ -129,7 +136,7 @@ class CiCommit(Base):
       .on_conflict_do_nothing(index_elements=['ci_commit_id', 'label'])
     )
     batch = session.query(Batch).filter(Batch.ci_commit_id == self.id, Batch.label == label).one()
-    if batch not in self.batches:
+    if 'batches' not in orm.attributes.instance_state(self).unloaded and batch not in self.batches:
       self.batches.append(batch)
     return batch
 
@@ -399,10 +406,27 @@ class CiCommit(Base):
                 .filter(or_(CiCommit.project_id == id_git, CiCommit.project_id.startswith(f"{id_git}/"))))
     return [c for c in siblings if c is not self and c.project_id != self.project_id]
 
-  def delete(self, ignore=None, keep=None, dryrun=False, session=None, by=None):
+  def runs_in_artifacts(self, session, but=()):
+    """
+    The runs, of any project, whose files are in the artifacts' folder: with a single `storage`, commits have one folder
+    for both. `but`: the ids of runs being deleted.
+    """
+    runs = other_runs_in(self.artifacts_dir, but=but)
+    if runs:
+      return runs
+    # runs saved before 2020 don't say where they are: they're in their commit's folder
+    unsaved = (session.query(Output).join(Batch, Output.batch_id == Batch.id).join(CiCommit, Batch.ci_commit_id == CiCommit.id)
+               .filter(CiCommit.hexsha == self.hexsha, Output.deleted.isnot(True), Output.output_dir_override.is_(None)))
+    return [RunFolder(o.id, o.public_id, str(o.output_dir)) for o in unsaved
+            if o.id not in but and o.output_dir.is_relative_to(self.artifacts_dir)][:MAX_LISTED]
+
+  def delete(self, ignore=None, keep=None, dryrun=False, session=None, by=None, deleted_runs=()):
     """
     Delete the commit's artifacts, and mark it as deleted.
     Files that other (sub)projects of the same commit still use are kept (it needs `session` to find them).
+    Without manifests we can't tell the artifacts from the runs' files: if there are some in the folder, nothing is
+    deleted, the commit isn't marked, and `kept_for_runs` says why. `deleted_runs`: the ids of the runs the caller
+    is deleting, but hasn't saved as deleted yet.
     NOTE: We don't touch batches/outputs, you have to deal with them yourself.
           See hard_delete() in api/webhooks.py and clean.py
     Returns {nb_deleted, errors, kept, bytes}: `bytes` freed in the server's storage (or that would be, with `dryrun`)
@@ -467,6 +491,11 @@ class CiCommit(Base):
         except Exception as e:
           summary["errors"].append(f"Could not remove {manifest}: {e}")
     if not manifests and self.artifacts_dir.exists():
+      runs = self.runs_in_artifacts(session, but=deleted_runs) if session is not None else []
+      if runs:
+        summary["kept_for_runs"] = f"{self.artifacts_dir} has no artifacts' manifests, and has the files of {describe_runs(runs)}: it's kept"
+        logger.info("Not deleting the artifacts of %s: %s", self, summary["kept_for_runs"])
+        return summary
       logger.info("No artifact manifests for %s (%s): deleting everything in %s", self, self.authored_datetime, self.artifacts_dir)
       try:
         if is_protected:
@@ -696,6 +725,7 @@ class CiCommit(Base):
       cache[avatar_key] = self._get_avatar_url()
     repo_artifacts_url = self.repo_artifacts_url
     artifacts_url = self.artifacts_url
+    outputs_dir = self.outputs_dir
     out = {
         'id': self.hexsha,
         # 'type': self.commit_type,
@@ -713,14 +743,14 @@ class CiCommit(Base):
         # the former name, for older clients
         'deleted': self.artifacts_deleted,
         "data": self.data,
-        'outputs_url': dir_to_url(self.outputs_dir),
+        'outputs_url': dir_to_url(outputs_dir),
         'artifacts_url': artifacts_url,
         'repo_artifacts_url': repo_artifacts_url,
         'commit_dir_url': artifacts_url,           # backward compat for a while if projects using QA-Board rely on the API...
         'repo_commit_dir_url': repo_artifacts_url, # idem
         'batches': {
           b.label: b.to_dict(db_session, with_outputs=with_outputs, with_aggregation=with_aggregation, stats=batch_stats.get(b.id, no_stats),
-                             outputs=outputs.get(b.id, {}) if with_outputs else None)
+                             outputs=outputs.get(b.id, {}) if with_outputs else None, outputs_dir=outputs_dir)
           for b in batches
         },
     }

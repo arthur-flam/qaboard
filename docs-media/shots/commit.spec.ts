@@ -269,8 +269,8 @@ shot('commit/output-files', {
   project: IQ,
   login: 'tobias',
   url: d => compare(d, 'fxp-round-half-even', 'isp-4-1', 'photos/facade hw-model', { view: 'bit_accuracy' }),
-  alt: 'The files of the facade run on the hw-model platform that differ from the reference: metrics.json, greyed and '
-    + 'tagged "not checked", then out.png, stages 4 and 5 in raw/ and stages/, and regs.txt, whose diff below shows the '
+  alt: 'The files of the facade run on the hw-model platform that differ from the reference: manifest.outputs.json '
+    + 'and metrics.json, greyed and tagged "not checked", then out.png, stages 4 and 5 in raw/ and stages/, and regs.txt, whose diff below shows the '
     + 'ROUNDING register going from 0 to 2.',
   caption: 'Output files lists only the files that changed: a rounding change in the fixed-point model shows in its '
     + 'register dump, then in the last two stages\' buffers.',
@@ -1359,8 +1359,8 @@ shot('commit/html-report', {
 
 shot('commit/artifacts-configs', {
   project: DE,
-  url: d => d.commitUrl(DE, 'int8-per-channel', { reference: 'int8-minmax', view: 'parameters', query: { params_artifact: 'build' } }),
-  alt: 'Artifacts & Configurations of the per-channel commit against the first int8 commit: build/flags.json differs, '
+  url: d => d.commitUrl(DE, 'int8-per-channel', { reference: 'int8-minmax', view: 'artifacts', query: { params_artifact: 'build' } }),
+  alt: 'Artifacts of the per-channel commit against the first int8 commit: build/flags.json differs, '
     + 'and its diff shows quant_per_channel going from false to true.',
   caption: 'Artifacts saved by `qa save-artifacts` are diffed with the reference\'s: here the flags the model was built with.',
   actions: async ui => {
@@ -1369,7 +1369,7 @@ shot('commit/artifacts-configs', {
     await ui.settle();
     await mouseAway(ui);
   },
-  target: page => viewCard(page, 'Artifacts & configs'),
+  target: page => viewCard(page, 'Artifacts'),
   padding: 0,
 });
 

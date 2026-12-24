@@ -31,6 +31,7 @@ What each section means: [README.md](README.md).
   use. It loads in a quarter of a second anyway; pruning it by the classes the bundle names would halve it. [S, MCP]
 
 ### Performance
+- **First load, next** (December 2026, `npm run bench -- startup`): the entry is 10 files instead of 71, but the commit and commits pages still add ~15 each, half of them under 5 kB (they're asked for early, together, so they cost less). Then the API: a page starts with 6-8 requests, and over HTTP/1.1 browsers send 6 at a time. HTTP/2 needs TLS: where a proxy in front of nginx serves it, both matter less.
 - **Commit page polling**: refreshes send back the commit's ETag and keep their data on a `304` (`get_unless_unchanged` in `src/api/queries.js`): nothing is downloaded when nothing changed (2.3 MB per refresh for 5000 outputs before). The main-thread cost of a refresh didn't change measurably (55-70 ms in `npm run bench`, "commit page: refresh, nothing changed"), and the server still serializes the whole commit to hash it (`conditional_json` in `backend/backend/api/commit.py`). Next, if servers are busy: a cheap fingerprint from SQL, or the summary first (`with_outputs=false`), to answer `304` without serializing. The intervals (`pendingRefetchInterval`) could then be shorter for big commits.
 - `src/api/queryClient.js`: TanStack's persister dehydrates the whole cache on every cache event (we skip writing when nothing persisted changed, not the dehydration). Each output card adds 2 manifest queries, so it grows with the Visualizations.
 - **Blueprint's icons** (`blueprintIcons.js`): both sizes are registered for every name (`blueprint-icons` 55 kB gzip, of which ~20 kB is Blueprint's own code); only icons drawn at 20px or more need the 20px paths, about half of it.
@@ -73,6 +74,7 @@ What each section means: [README.md](README.md).
 ## To check
 
 ### Pages and viewers
+- The e2e test `command palette` (`e2e/smoke.spec.js`) fails now and then on a loaded machine: Enter closes the palette and stays on the page. Its items come from a deferred value (`palette/CommandPalette.jsx`): is it only the test, or can people who type fast and press Enter open the wrong item?
 - **Commits page**: `from=2026-09-17` showed 9/18 while `from=2026-09-10` showed 9/10: a time zone off-by-one?
   Not reproduced. The URL is read as local days (`date_range_from_query`), and the picker now reads typed dates in
   the browser's locale (`parse_local_date`, it used `new Date(str)`, US order only). If it's seen again, note the

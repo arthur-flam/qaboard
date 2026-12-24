@@ -105,6 +105,8 @@ BATCH_TOKEN_READS = {
   'get_runs', 'get_experiments',
   # files under /s/, as nginx asks (runs' files and manifests, a commit's artifacts), and the list of a commit's artifacts
   'authorize_files', 'object_location', 'get_commit_artifacts',
+  # qaboard.artifacts()
+  'get_project_artifacts',
   # qaboard.inputs(), input collections
   'list_inputs', 'get_input', 'list_collections', 'read_collection', 'collection_inputs', 'resolve_collection',
   # inputs in the buckets the project connected for them: what is there, and URLs to download a run's input (qaboard/bucket_inputs.py)
@@ -248,10 +250,11 @@ def bearer_token() -> Optional[str]:
 
 def resolve_token(token_str: str):
   """(token, None) or (None, error response)"""
+  from sqlalchemy.orm import joinedload
   from .models import Token
   if not tokens_lib.is_well_formed(token_str):
     return None, error(401, 'token_invalid', "This token is not valid.")
-  token = Token.query.filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
+  token = Token.query.options(joinedload(Token.user)).filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
   if token is None:
     return None, error(401, 'token_invalid', "This token is unknown: it was deleted, or it's mistyped.")
   token_status = tokens_lib.status(token)

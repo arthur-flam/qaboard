@@ -275,6 +275,12 @@ export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, vie
   refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
 });
 
+// Whether people ran something in a project, deleted batches included: at most one batch, any will do. It chooses what
+// lists show first, so they wait for it. Once true it stays true: queryClient.js keeps it for the next visits.
+export const anyBatchQuery = ({ project, scope, origin, viewer }) => batchesPagesQuery({ project, scope, origin, viewer, page_size: 1, with_deleted: true });
+export const found_batch = ({ queryKey: [resource, , filters], state }) =>
+  resource === 'batches' && filters?.page_size === 1 && !!filters.with_deleted && state.data?.pages?.[0]?.batches.length > 0;
+
 // Lists of commits, whether they are paginated or not. Other queries share their key, like the counts: no commits.
 export const commits_of = data => data?.pages ? data.pages.flatMap(page => page.commits ?? []) : Array.isArray(data) ? data : [];
 
@@ -320,6 +326,15 @@ export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
     const commit = query.state.data;
     return Object.values(commit?.batches ?? {}).some(is_pending) ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
   },
+});
+
+// What `qa save-artifacts` saved for a commit: { files: { path: { st_size, md5 | sha256, in_git, groups } }, groups, saved_at,
+// sent_by, problems, deleted }. See src/artifacts/artifacts.js
+export const artifactsQuery = (project, commit_id) => queryOptions({
+  queryKey: ['artifacts', project, commit_id ?? null],
+  queryFn: ({ signal }) => http.get(`/api/v1/commit/${encodeURIComponent(commit_id)}/artifacts/groups`, { params: { project }, signal }).then(r => r.data),
+  enabled: !!project && !!commit_id,
+  staleTime: 60 * 1000,
 });
 
 // A commit without its outputs: its message, branch, and batches with their counts. Commits can have thousands of
@@ -378,11 +393,14 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   staleTime: is_running ? 0 : output_files_stale_time,
 });
 
+export const LISTING = 'manifest.outputs.json';
 export const manifest_url = output => is_running(output)
   ? `/api/v1/output/${run_ref(output)}/manifest/`
-  : `${output?.output_dir_url}/manifest.outputs.json`;
+  : `${output?.output_dir_url}/${LISTING}`;
 
-// The manifest lists all the files created by a run, with their size and hash.
+// The manifest lists all the files created by a run, with their size and hash. It's written after the files are listed, so
+// it doesn't list itself: when we read it from the run's folder we know it's there, and we list it too, without a hash
+// (viewers/bit_accuracy/checked.js:withListingHash compares two of them).
 // Many components need it: the cache lets them share it, and new outputs often share the same reference.
 export const manifestQuery = output => {
   const url = manifest_url(output);
@@ -392,7 +410,7 @@ export const manifestQuery = output => {
       const saved = await http.get(url, { signal }).then(r => r.data, error => {
         if (errorStatus(error) !== 404) throw error;
       });
-      if (saved !== undefined && typeof saved !== 'string') return saved;
+      if (saved !== undefined && typeof saved !== 'string') return { [LISTING]: {}, ...saved };
       // Missing (runs that crashed before saving it) or corrupt (e.g. read while the run writes it): the server lists
       // the run's files. It saves nothing: looking at a run never replaces its manifest, the only one with hashes.
       const { data } = await http.get(`/api/v1/output/${run_ref(output)}/manifest/`, { signal });

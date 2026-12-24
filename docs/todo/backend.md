@@ -19,18 +19,14 @@ change with it.
   saying so: the charts of a project with more are empty for some. Say which ones in the answer. [S, API]
 - `POST /api/v1/output` answers 500 when metrics have a bare `NaN` (other clients than `qa`: PostgreSQL's JSON refuses it).
   Save null, like `qa` sends. [S, API]
-- **Deleting a commit's artifacts can delete its runs' files**: when `storage` is a single path, the artifacts' folder
-  holds the outputs too, and `CiCommit.delete` removes the whole folder when it has no manifests (`qa save-artifacts`
-  never ran). The runs aren't marked as deleted, and `delete_artifacts` only leaves the `job.create` event. A milestone
-  protects its own project's commit, but not when the repository's root project, on the same commit, loses its
-  artifacts after the subproject's were marked deleted (`sibling_commits` skips it). Never delete a folder with
-  runs' files there, and record an audit event per project. [M, data loss]
 - **`hard_delete` and `delete_paths` don't say in the projects' audit logs what they deleted**: only `job.create`, on no
   project, so people looking for lost files see nothing. Record an event per project, like `storage.garbage_collect`. [S]
 - **Transactions open during slow work** block the migrations of the tables they read (`end_transaction`, `backend/database.py`).
   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
   read or write files after a query. The migrations' logs now name them ("waits for a lock held by session"). [M]
+- `tests/test_input_catalog.py` alone, with `QABOARD_TEST_DATABASE_URL`: `test_added_inputs_are_those_of_their_scope` fails
+  ("cannot import name 'create_engine'"). It passes with the whole suite, thanks to what other tests import. [S]
 - An empty *manifest.outputs.json* (`{}`) as the reference makes `qa check-bit-accuracy` pass without `--strict`, with
   "0 files compared" (`is_bit_accurate`), and the server's comparison too: a missing folder fails. [S]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
@@ -38,11 +34,6 @@ change with it.
   "pending" for a build that ended, and only knows the queue item, which Jenkins forgets ~5 minutes after the build
   starts; batch tokens can't check queue items, `batch_token_jenkins_status_limits`), and `recreate_artifacts`, which
   keeps the build's page as its link. [M]
-- **Aggregated metrics are the main cost of the commit lists**: in bench_api.py, "commits: last 3 days + metrics"
-  (327 commits, 187k runs, 4 metrics) takes 1.2 s, 1.55 s on the table the migration left bloated (2-2.2 s while
-  `outputs.metrics` was JSON text, before d3f5b7c9e1a4). ~0.9 s are `batches_stats`'s query: reading the 4 keys from
-  the JSONB (~0.3 s), converting them to numbers (~0.25 s), the medians (~0.15 s). Aggregates computed once when a
-  batch's runs end, kept in the batch, would remove it. [L]
 - The analysis of image values (`backend/image_analysis.py`, `/api/v1/output/image/analysis` and `/highlight`) reads the
   whole view in the request: ~1 s and a few hundred MB of temporaries per 100 MP of 16-bit values, in a uWSGI worker,
   uncached (panning back computes it again). No cap on the view's size yet: sample rows past N pixels, or cache by
@@ -57,8 +48,9 @@ change with it.
   them as deleted. It keeps whole commits with a milestone, but not the runs outside their commit's folder. Skip the
   folders with tracked runs (`run_folders.other_runs_in`), mark them, or remove the command: scans find untracked runs?
 - **History page with outputs** is ~1.4 s and 20 MB for 25k outputs (backend/benchmarks/bench_api.py, 2.5 s before
-  outputs were serialized from SQL rows, `outputs_of_batches` in models/Output.py). What's left: aggregating 6 metrics
-  (~0.7 s, see "Aggregated metrics" in **To fix**), serializing (~0.4 s) and `ujson.dumps` (~0.15 s). Trimming what's sent, or
+  outputs were serialized from SQL rows, `outputs_of_batches` in models/Output.py). What's left: serializing
+  (~0.4 s) and `ujson.dumps` (~0.15 s), and ~0.7 s to aggregate 6 metrics the first time (then only for batches whose
+  runs changed: `_cached_aggregates` in models/Batch.py). Trimming what's sent, or
   paginating outputs, needs the web app's history to change. [M, API]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]
