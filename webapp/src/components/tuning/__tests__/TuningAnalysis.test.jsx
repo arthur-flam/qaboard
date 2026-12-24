@@ -69,6 +69,21 @@ describe('TuningAnalysis', () => {
     expect(Object.values(marks)).toEqual([{ label: 'Best' }]);
   });
 
+  it("says which of the CI's tests it didn't try, and runs the best on them", () => {
+    const batch = as_batch(grid());
+    const ci = inputs => ({ batches: { default: as_batch(inputs.map(input => run(input, {}, {}, { data: { batch: 'ci' } })), 'default') } });
+    const { unmount } = show(batch, { commit: ci(['chart.png', 'night.png', 'face.png']) });
+    expect(screen.queryByTestId('insight-untried_tests')).not.toBeInTheDocument();
+    unmount();
+    show(batch, { commit: ci(['chart.png', 'night.png', 'face.png', 'indoor.png', 'sky.png', 'sky.png']) });
+    expect(screen.getByTestId('insight-untried_tests')).toHaveTextContent('Not tried on 2 tests of your CI');
+    expect(screen.getByTestId('insight-untried_tests')).toHaveTextContent('Your CI runs 5 tests');
+    fireEvent.click(screen.getByTestId('run-best-on-ci'));
+    const { selected_group, experiment_name, parameter_search } = usePrefsStore.getState().tuning['isp/denoise'];
+    expect({ selected_group, experiment_name }).toEqual({ selected_group: 'ci', experiment_name: 'tune-denoise-best' });
+    expect(parameter_search).toContain('strength');
+  });
+
   it("names each dot of the trade-offs, and lists the sets that are beaten too", () => {
     history.replace('/isp/denoise/commit/c0ffee?selected_views=optimization&goal2=max');
     // strength 4 is worse than 2 on both

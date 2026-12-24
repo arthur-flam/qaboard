@@ -42,7 +42,7 @@ RULE_SCOPES = ('batch', 'label', 'input')
 # How the rules on all the runs (min, max, max_regression) aggregate them. The server gives medians, the others are
 # computed from each test's values: e.g. `max` for 0/1 metrics that no test may have.
 # Percentiles too: p99, p5, p99.9 (parse_percentile).
-AGGREGATES = ('median', 'mean', 'geomean', 'min', 'max')
+AGGREGATES = ('median', 'mean', 'geomean', 'sum', 'min', 'max')
 
 # Floating point noise should not decide a verdict: a 10.0000000001% regression is a 10% regression
 EPSILON = 1e-9
@@ -473,6 +473,8 @@ def aggregate_of(values: list[float], how: str) -> float | None:
     return low + (high - low) * (position - math.floor(position))
   if how == 'mean':
     return sum(values) / len(values)
+  if how == 'sum':
+    return math.fsum(values)
   if how == 'min':
     return min(values)
   if how == 'max':
@@ -496,6 +498,21 @@ def tests_values(tests: list[dict[str, Any]], metric: str) -> tuple[list[float],
     if cell.get('ref') is not None:
       ref_values[test.get('reference_id') or ('test', test.get('id'))] = cell['ref']
   return new_values, list(ref_values.values())
+
+
+def runs_counts_differ(rule: Rule, data: dict[str, Any], info: dict[str, Any], new_values: list[float], ref_values: list[float]) -> str:
+  """
+  For sums: they compare different things when a commit has more runs than the other, e.g. a new test, or a run that
+  crashed before it returned the metric. '' when the counts are the same, or without runs to compare with.
+  """
+  counts = [(len(new_values), len(ref_values))]
+  if not rule.only_some_runs:
+    # the reference runs without a new value aren't in `ref_values` (tests_values)
+    counts += [(info['new']['count'], info['ref']['count']), (run_total(data, 'commit'), run_total(data, 'reference'))]
+  for new, ref in counts:
+    if ref and new != ref:
+      return f"sum over {new} run{'s' if new > 1 else ''}, {ref} in the reference"
+  return ''
 
 
 def run_with_value(tests: list[dict[str, Any]], metric: str, value: float, all_tests: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -581,6 +598,10 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, tests, 'new', all_tests)}
     if aggregate in ('min', 'max'):
       check['new_run'] = run_with_value(tests, rule.metric, check['new'], all_tests)
+    if aggregate == 'sum':
+      note = runs_counts_differ(rule, data, info, new_values, ref_values)
+      if note:
+        check['note'] = note
 
   if rule.kind in ('min', 'max'):
     if within_limit(rule, check['new']):
@@ -1622,6 +1643,8 @@ def table_rows(batch: dict[str, Any]) -> list[list[str]]:
     result = {'pass': 'pass', 'fail': 'FAIL', 'skip': 'skipped', 'unknown': 'unknown'}[check['status']]
     if check.get('message'):
       result = f"{result}: {check['message']}"
+    if check.get('note'):
+      result = f"{result} ({check['note']})"
     ref = '' if check['kind'] in ('min', 'max', 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
     rows.append([check_label(check), check_new(check), ref, check_change(check), check_limit(check), result])
   return rows

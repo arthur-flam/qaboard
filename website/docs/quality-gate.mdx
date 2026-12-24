@@ -148,6 +148,7 @@ gate:
   rules:
     - {metric: impact_speed, max: 6, aggregate: p99}              # 99% of the simulated landings under 6 m/s
     - {metric: solve_time, max_regression: 5%, aggregate: geomean}  # over a suite of small and large problems
+    - {metric: exceedances, max: 28, aggregate: sum}              # over all the periods of a backtest
     - {metric: unsafe_actions, max: 0, aggregate: max}            # not once
 ```
 
@@ -156,6 +157,7 @@ gate:
 | `median` | The default: half of the runs are better, half are worse. |
 | `mean` | The average. For 0/1 metrics, it's a rate. |
 | `geomean` | The geometric mean: a run that takes twice as long counts the same whether it's 1 second or 1 hour. Every value must be above 0. |
+| `sum` | The total, for what adds up: counts, errors, costs. |
 | `min`, `max` | The smallest and the largest value. |
 | `p99`, `p5`, `p99.9`... | A percentile: 99% of the runs have a smaller value than `p99`. When smaller values are worse, use a low one, like `p1`. |
 
@@ -163,6 +165,9 @@ gate:
   almost the largest value.
 - **A geometric mean with a zero or a negative value** can't be computed. The rule fails, and names the run. When only the
   reference has such a value, a `max_regression` rule is skipped and says why.
+- **A sum** depends on how many runs there are. When the commit and the reference don't have as many, the result says it,
+  *pass (sum over 11 runs, 12 in the reference)*, and the verdict stays: a test was added or removed, or a run crashed
+  before it returned the metric.
 - `aggregate` applies to `max_regression`, `max_change`, `min` and `max`. It can't be used with the per-test limits, which
   check each test: give those their own rule.
 
@@ -370,7 +375,8 @@ many runs were done again, how many passed after a failed attempt, and which. Ch
 [some batches](#scopes) have `batch`, for [some inputs](#inputs) `input`, and `expect_batches` checks list the `missing` batches.
 Checks that aggregate with `max` or `min` have `new_run`: the run whose value it is (its `id` and `test`), and how many
 `others` have the same. When a per-test limit, `max` on the maximum or `min` on the minimum breaks, `over_limit` counts
-the runs that break it and `over_limit_tests` lists the 10 worst. Limits on regressions have the `regression`, those on
+the runs that break it and `over_limit_tests` lists the 10 worst. Sums over a different number of runs than the
+reference's have a `note` that says so. Limits on regressions have the `regression`, those on
 changes only the signed `change`, both as fractions; `null` when the reference is 0 and the value isn't.
 Limits in the metric's unit have `"absolute": true`: their `limit`, and the `regression` or signed `delta`, are as your
 runs return the metric, before `scale`.

@@ -38,11 +38,22 @@ const missed_text_of = ({ reasons, change, like_reference, fixed }, available_me
   };
 };
 
+// The others that changed the same way: "also worse: Halo +4 pts, Noise +2 and 3 more". Two are named: it's one line
+const max_named = 2;
+const others_text = (others, how, available_metrics) => {
+  const named = others.slice(0, max_named).map(change => {
+    const metric = metric_info(available_metrics, change.key);
+    return `${metric.short_label} ${delta_text(change.delta, metric)}`;
+  });
+  const more = others.length - named.length;
+  return `also ${how}: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+};
+
 /**
  * { label, text, more, detail }
  * - label: the kind, "Regressed"
  * - text: what decided, in a few words that fit a tile: "PSNR -1.8 dB". '' when the label says it all.
- * - more: what else there is to know, "now misses its target ≥ 30 dB, 2 other metrics worse". '' without any.
+ * - more: what else there is to know, "now misses its target ≥ 30 dB, also worse: Halo +4 pts". '' without any.
  * - detail: `more` after the relative change, "-5%, now misses...", for places that don't show the metrics themselves.
  * `reference`: what the page calls the reference compared.
  */
@@ -60,7 +71,7 @@ export const attention_text = (attention, available_metrics, reference = 'the re
   const metric = metric_info(available_metrics, change.key);
   const target = missed && `now misses its target ${metric.smaller_is_better ? '≤' : '≥'} ${format_metric(metric.target, metric)}`;
   const how = { regressed: 'worse', improved: 'better' }[kind] ?? 'changed';
-  const more = [target, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
+  const more = [target, others.length > 0 && others_text(others, how, available_metrics)].filter(Boolean).join(', ');
   return {
     label,
     text: `${metric.short_label} ${delta_text(change.delta, metric)}`,

@@ -175,7 +175,8 @@ How each kind of trace shares its axes:
 
 | Traces | On the same axes |
 |---|---|
-| Lines, areas, radars, 3D lines, maps | The references' are dashed, a dash per reference, and faded. Areas become outlines. |
+| Lines, areas, radars, 3D lines | The references' are dashed, a dash per reference, and faded. Areas become outlines. |
+| Lines and points on [maps](#maps) | The references' are faded. |
 | Points | The references' are hollow, with a symbol per reference. |
 | Bars, stacked bars | Next to the new run's, hatched. |
 | Histograms | The references' are outlines, with the new run's bins. |
@@ -191,6 +192,53 @@ By default, plots show side by side when:
 
 Figures saved as HTML, e.g. with `fig.write_html('graph.plotly.html')`, show side by side in frames: the reference
 can't be drawn on the same axes.
+
+### Routes and points on a map {/* #maps */}
+A run's track, a delivery route, detections with GPS coordinates: draw them with Plotly's `scattermap`, and the reference's
+route shows on the same map, fainter. From a GeoJSON file:
+
+```python title="qa/maps.py"
+import json
+from pathlib import Path
+import plotly.graph_objects as go
+
+
+def save_map(geojson: Path, path: Path, style="open-street-map"):
+    fig = go.Figure()
+    for feature in json.loads(geojson.read_text())["features"]:
+        kind, coordinates = feature["geometry"]["type"], feature["geometry"]["coordinates"]
+        if kind not in ("LineString", "Point"):
+            continue
+        points = coordinates if kind == "LineString" else [coordinates]
+        fig.add_scattermap(
+            name=feature["properties"]["name"],  # the reference's route is matched by name
+            lon=[point[0] for point in points],  # GeoJSON says the longitude first
+            lat=[point[1] for point in points],
+            mode="lines" if kind == "LineString" else "markers",
+            marker_size=12,
+        )
+    lons, lats = [x for trace in fig.data for x in trace.lon], [y for trace in fig.data for y in trace.lat]
+    center = {"lon": (min(lons) + max(lons)) / 2, "lat": (min(lats) + max(lats)) / 2}
+    fig.update_layout(map={"style": style, "center": center, "zoom": 12}, margin={"l": 0, "r": 0, "t": 0, "b": 0})
+    path.write_text(fig.to_json())
+```
+
+Call it with a file named *\*.plotly.json*, e.g. `save_map(context.output_dir / "route.geojson", context.output_dir / "route.plotly.json")`,
+and add it to `outputs.visualizations`:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Route
+      path: route.plotly.json
+```
+
+- **The map's background** comes from the internet: people's browsers ask *openstreetmap.org* for it, so it learns which
+  area they look at. Where browsers can't reach it, or for confidential places, use `style="white-bg"`: the routes, without a
+  background. When the background can't load, the maps show side by side.
+- **Areas**, like a no-fly zone: add the GeoJSON itself under the routes, with
+  `fig.update_layout(map_layers=[{"sourcetype": "geojson", "source": zones, "type": "fill", "color": "orange", "opacity": 0.3, "below": "traces"}])`.
+- `zoom` 12 shows a city, 5 a country, 16 a few streets.
 
 ## CSV files and tables {/* #csv */}
 **Files:** *.csv*, *.tsv*, GROMACS's *.xvg*, or any table saved as text with `type: csv`, like OpenFOAM's residuals or a
@@ -239,7 +287,7 @@ What it reads:
 - **Big files**: the first 64 MB, and the viewer says so. Curves are drawn with 4,000 points each, which keep the lowest and highest
   value of each step.
 
-A file that isn't a table is shown as text. To always see a file as text, set `type: text/plain`.
+A file that isn't a table is shown as text. To always see a file as text, set `type: text`.
 
 ## Flame graphs {/* #flame-graphs */}
 <Anchor id="flame-graph-recipes" />
@@ -481,7 +529,7 @@ differences, nor does the order of a tool call's arguments. A file picked by its
 shown as text.
 
 ## Text {/* #text */}
-**Files:** any file no other viewer opens, like *.txt*, *.json*, *.yaml* or *.log*, or `type: text/plain`.
+**Files:** any file no other viewer opens, like *.txt*, *.json*, *.yaml* or *.log*, or `type: text`.
 
 Text files are diffed with the reference's in [Monaco](https://microsoft.github.io/monaco-editor/), the editor of
 VS Code. Save what you want people to diff as text: a percentile table, the registers of a hardware model, a

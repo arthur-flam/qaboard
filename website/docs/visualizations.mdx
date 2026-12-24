@@ -67,11 +67,13 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | *.nii*, *.nii.gz* | `volume/nifti` | **Volume**: slices of a 3D scan, with the reference's, label maps and a ground truth | [Volumes](/docs/user-guide/other-viewers#volumes) |
 | any, e.g. *.tsv* | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | any | `pointcloud/txt` | A time-of-flight camera's frames: point clouds and depth maps (legacy layout) | |
-| anything else: *.txt*, *.json*, *.log*... | `text/plain` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
+| anything else: *.txt*, *.json*, *.log*... | `text` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
 
 <Anchor id="video-viewer" /><Anchor id="point-clouds-and-trajectories" />
 What each viewer reads (video codecs, point cloud formats, volumes' data types, the trajectories' columns...) and its options are in
 [Viewers and file formats](/docs/viewers).
+
+With a `type` that no viewer knows, cards say so instead of showing the file: `qa doctor` lists those, with the closest name.
 
 ## Show several files, hide the debug ones {/* #hidden-by-default */}
 Cards show the visualizations in the order of the list. Those with `default_hidden: true` start hidden: people turn

@@ -151,5 +151,54 @@
       "timeseries.csv",
       "series"
     ]
+  },
+  "viewer_type": {
+    "_": "Not names of files: the `type` of qaboard.yaml's visualizations. webapp/src/viewers/OutputViewer.jsx opens a viewer for them, qaboard/evidence_outputs.py has_viewer",
+    "yes": [
+      "image/*",
+      "image/png",
+      "video/*",
+      "video/mp4",
+      "plotly/json",
+      "plotly/html",
+      "text",
+      "text/plain",
+      "text/html",
+      "csv",
+      "text/csv",
+      "flame",
+      "flame/folded",
+      "junit/xml",
+      "benchmarks",
+      "benchmarks/jmh",
+      "series",
+      "media",
+      "transcript",
+      "transcript/inspect",
+      "audio",
+      "audio/wav",
+      "recording",
+      "recording/mcap",
+      "volume",
+      "volume/nifti",
+      "pointcloud/pcd",
+      "pointcloud/ply",
+      "pointcloud/las",
+      "pointcloud/txt",
+      "6dof/txt",
+      "files/bit-accuracy"
+    ],
+    "no": [
+      "texte",
+      "html",
+      "plotly",
+      "json",
+      "junit",
+      "serie",
+      "pointcloud",
+      "6dof",
+      "text/markdown",
+      "Text"
+    ]
   }
 }

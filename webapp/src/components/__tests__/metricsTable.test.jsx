@@ -92,6 +92,8 @@ describe('column statistics', () => {
     expect(format_fixed(-0.001, 2, fallback)).toBe('~-0.001');
     expect(format_fixed(-0.004, 1, fallback)).toBe('~-0.004');
     expect(format_fixed(-0, 2, fallback)).toBe('0.00');
+    expect(format_fixed(-1201000, 0, fallback)).toBe('-1,201,000');
+    expect(format_fixed(1234.5678, 4, fallback)).toBe('1,234.5678');
   });
 
   it('writes tab-separated values that paste into spreadsheets', () => {

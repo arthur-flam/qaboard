@@ -162,9 +162,10 @@ describe('check', () => {
     expect(with_objective({ psnr: 3 })).toEqual(['`objective.psnr` must be `max`, `min`, or a mapping (e.g. `goal: max` and `weight: 2`), not `3`.']);
     expect(with_objective({ psnr: { goal: 'max', loss: 'l2', reduce: 'mean', target: 'x' } })).toEqual([
       '`objective.psnr.loss` is `l2`, expected identity, shift or relative, optionally as relu_X, square_X or square_relu_X.',
-      '`objective.psnr.reduce` is `mean`, expected sum, relu, l1 or l2.',
+      '`objective.psnr.reduce` is `mean`, expected sum, max, relu, l1 or l2.',
       '`objective.psnr.target` must be a number, not `x`.',
     ]);
+    expect(with_objective({ psnr: { goal: 'max', reduce: 'max' } })).toEqual([]);
   });
 
   it('knows which way is better from the objective, else from the declarations', () => {

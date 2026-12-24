@@ -79,6 +79,7 @@ const OutputViewer = props_ => {
         shown =  <LoadableImageViewer {...props} output_ref={maybe_output_ref} others={others}/>
       }
     } else
+    // the types it knows: also VIEWER_TYPES in qaboard/evidence_outputs.py, for `qa doctor`
     if (!!type) {
       if (type === "6dof/txt")
         shown =  <LoadableSlamViewer {...props} output_ref={maybe_output_ref}/>
@@ -96,8 +97,8 @@ const OutputViewer = props_ => {
         shown = <LoadableVideoViewer {...props} type={type} output_ref={maybe_output_ref}/>
       else if (type.startsWith('image'))
         shown = <LoadableImageViewer {...props} type={type} output_ref={maybe_output_ref} others={others}/>
-      else if (type === 'text/plain')
-        shown = <LoadableTextViewer {...props} type={type} output_ref={output_ref}/>
+      else if (type === 'text' || type === 'text/plain')
+        shown = <LoadableTextViewer {...props} type="text/plain" output_ref={output_ref}/>
       else if (type === 'text/html')
         shown = <LoadableHtmlViewer {...props} type={type} output_ref={maybe_output_ref}/>
       else if (type.startsWith('flame'))  // flame/json, flame/folded...: the viewer reads the content
