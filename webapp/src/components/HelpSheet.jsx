@@ -96,6 +96,7 @@ const shortcuts = [
     [<><Kbd>Shift</Kbd> <Kbd>j</Kbd> <Kbd>k</Kbd></>, "Next or previous section of the run cards (Enter unfolds it)"],
     [<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "Metrics tables: open the previous or next run's outputs, once one is open (click a row)"],
     [<><Kbd>Enter</Kbd> <Kbd>Esc</Kbd></>, "Metrics tables: open the outputs of the run with the focus, close them"],
+    [<Kbd key="space">Space</Kbd>, "Tiles: hold it to see the reference's image, on the tile under the pointer or with the focus"],
     [<><Kbd>r</Kbd> <Kbd>Shift</Kbd> <Kbd>r</Kbd></>, "Compare with the next or previous reference, when you stacked several"],
     [<><Kbd>Shift</Kbd> <Kbd>Enter</Kbd></>, "In a row's commits or batches: put it in the other row (new's: the reference)"],
     [<><Kbd>{is_mac ? '⌥' : 'Alt'}</Kbd> <Kbd>Enter</Kbd></>, "In new's commits or batches: show it as new, keep the current one as the reference"],
