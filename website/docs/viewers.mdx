@@ -22,7 +22,7 @@ outputs:
 
 ## Images {/* #images */}
 **Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
-(*.raw*, *.dng*, *.hex*) need an image server that reads them.
+(*.raw*, *.dng*, *.hex*) need an image server that reads them. *.raw* files can also be [circuit simulations](#signals).
 
 :::note[OpenEXR]
 The image server that comes with QA-Board doesn't read *.exr* files. Save a PNG next to them, always with the same exposure, e.g. with
@@ -289,6 +289,35 @@ What it reads:
 
 A file that isn't a table is shown as text. To always see a file as text, set `type: text`.
 
+## S-parameters and circuit simulations {/* #signals */}
+**Files:** Touchstone files, *.s1p*, *.s2p*... *.sNp*, and the raw files of ngspice and LTspice, *.raw*. They are recognized
+by their names: there is no `type` for them.
+
+The viewer draws them as curves, the references' dashed on the same axes: S-parameters in dB over frequency, or a simulation's
+signals over time or frequency.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Filter
+      path: filter.s2p
+      columns: [S11, S21]          # the parameters shown at first
+    - name: Step response
+      path: tran.raw
+      columns: [V(out), I(L1)]     # the signals shown at first. Default: the first 16
+```
+
+- **Touchstone**: versions 1 and 2, with values as magnitude and angle (`MA`), dB and angle (`DB`) or real and imaginary (`RI`), and
+  the frequency unit of the option line. From 3 ports, there is a plot for each port the signal goes in. The noise parameters
+  after a 2-port's aren't shown.
+- **SPICE**: binary or ASCII, in UTF-8 or UTF-16, with 32 or 64 bits, LTspice's *fast access* too. When a file has several
+  simulations, a menu picks one. The steps of a `.step` are drawn one after the other, as one curve. Save the signals people look at
+  (`.save V(out)`): files over 256 MB aren't read.
+- Results with a magnitude and a phase (S-parameters, AC analyses) show in dB, or their phase in degrees from -180 to 180.
+- Cameras' images are *.raw* files too: only those whose header starts with `Title:` are read as SPICE's. With `type: image/raw`,
+  the viewer doesn't look.
+- `layout` and `side_by_side` are the [plot viewer's](#plots).
+
 ## Flame graphs {/* #flame-graphs */}
 <Anchor id="flame-graph-recipes" />
 
@@ -545,6 +574,23 @@ transcript.
 | `max_lines` | How many lines show before the editor scrolls. Default: 40. |
 | `language` | The editor's highlighting, e.g. `json`, `yaml`, `python`. Default: from the extension. |
 | `renderSideBySide` | `false` shows the diff inline. Default: `true`. |
+| `path_groundtruth` | A file of the new run's folder, the text as it should be: see below. |
+
+### Texts with a ground truth {/* #text-ground-truth */}
+For transcripts, texts read in scans, or translations, give the right text with `path_groundtruth`:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Transcript
+    path: transcript.txt
+    path_groundtruth: truth.txt   # in the new run's folder
+```
+
+The viewer then compares both the new text and the reference's with it, word by word, and marks the errors that only one of
+them makes. It counts errors like the usual word error rate: words are what's between spaces, with their case and
+punctuation, and errors are the fewest words to change, add or remove. If your metric ignores case or punctuation, save
+both files without them. Chinese, Japanese, Thai, Lao, Khmer and Burmese are compared character by character.
 
 ## HTML reports {/* #html-reports */}
 **Files:** *.html*, e.g. reports your code renders.
@@ -663,9 +709,10 @@ The `pointcloud/txt` viewer was written for a time-of-flight camera's runs: `Fra
 for each frame listed in the run's metrics. Use `pointcloud/pcd` for anything else.
 
 ## Volumes {/* #volumes */}
-**Files:** NIfTI volumes, *.nii* and *.nii.gz*, or any file with `type: volume/nifti`.
+**Files:** NIfTI volumes, *.nii*, and MRC maps, *.mrc* and *.map*, gzipped or not (*.nii.gz*...), or any file of these formats with
+`type: volume`.
 
-For 3D grids of values: CT, MRI and ultrasound scans, microscopy stacks, simulation fields. The viewer shows the three
+For 3D grids of values: CT, MRI and ultrasound scans, microscopy stacks, cryo-EM and electron density maps, simulation fields. The viewer shows the three
 slices through a point (**XY**, **XZ**, **YZ**, along the file's axes), the new run's next to the reference's, at the
 same point, zoom and window. Voxels keep their shape: a 0.3 × 0.3 × 0.9 mm voxel is drawn three times as high as wide.
 
@@ -683,10 +730,12 @@ outputs:
     path: volume.nii.gz
     path_labels: labels.nii.gz              # optional: a label map, in each run's folder
     path_groundtruth: labels.truth.nii.gz   # optional: another, in the new run's folder, outlined in green
+    label_names: {1: Lesion, 2: Liver}      # optional: the labels' names, else their numbers
     window: [-160, 240]                     # the values from black to white at first; default: 1st and 99th percentiles
     colormap: gray                          # or inverted, viridis, inferno, turbo
     opacity: 0.3                            # of the labels' fill; 0 for their outlines only
     plane: all                              # or xy, xz, yz: one slice, new and reference side by side
+    unit: Å                                 # optional: the unit of the voxels' sizes, when the file can't say it
 ```
 
 - The new run's labels are filled and outlined on its slices, the reference's on the reference's. When both have
@@ -695,6 +744,8 @@ outputs:
 - Under the slices, a table has for each label the volume it takes in each map, from the voxels' size, the mean and the
   standard deviation of the image inside it, and its Dice score against the ground truth, `2 |A ∩ B| / (|A| + |B|)`.
   The browser computes them on the whole volumes. To follow them over commits, save them as [metrics](/docs/computing-quantitative-metrics).
+- `unit` is for NIfTI files with sizes in ångströms or nanometers: the format only knows m, mm and µm. It names the sizes, it
+  doesn't convert them. MRC maps are in Å already.
 - A run without the labels' file shows its volume alone; so does a reference without the volume.
 
 ### Write the files from your code {/* #write-volumes */}
@@ -740,11 +791,12 @@ write_volume("volume.nii.gz", image.get_fdata(), spacing=image.header.get_zooms(
 
 | | |
 |---|---|
-| Formats | NIfTI-1 and NIfTI-2 in one file, little or big endian, gzipped or not. Not the *.hdr* + *.img* pairs. |
-| Voxels | `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`. Not RGB or complex values. |
+| Formats | NIfTI-1 and NIfTI-2 in one file, not the *.hdr* + *.img* pairs. MRC2014 and CCP4 maps. Little or big endian, gzipped or not. |
+| Voxels | `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`. MRC maps: modes 0, 1, 2, 6 and 12 (`float16`). Not RGB or complex values. |
 | Values | The header's `scl_slope` and `scl_inter` are applied: CT scans read in Hounsfield units. NaN is transparent. |
-| Voxel size | The header's `pixdim`, in its units (mm when it doesn't say) |
-| Several volumes (4D) | The first one is shown |
+| Voxel size | NIfTI: the header's `pixdim`, in its units (mm when it doesn't say). MRC: the cell's size over its number of voxels, in Å |
+| Several volumes (4D, stacks of maps) | The first one is shown |
+| Axes | MRC maps stored along other axes (`MAPC`, `MAPR`, `MAPS`) are turned back to x, y and z. Their origin isn't applied. |
 | Size | Up to 512 × 512 × 512 voxels (134 million). Beyond, the viewer says so: save a cropped or downsampled copy. |
 
 - Slices are drawn along the file's axes: x to the right and y down in **XY**, z down in **XZ** and **YZ**. The

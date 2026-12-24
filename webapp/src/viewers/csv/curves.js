@@ -89,8 +89,8 @@ const can_share = (a, b) => {
 };
 const MAX_CURVES = 8; // per plot
 
-// The plots: [{ names, unit, log, range }]. tables: the new run's first, a column's range is from the first that has it.
-export const plan_plots = (tables, names) => {
+// The plots: [{ names, unit, log, range, title? }]. log: false to never use a log axis. tables: the new run's first, a column's range is from the first that has it.
+export const plan_plots = (tables, names, { log = true } = {}) => {
   const plots = [];
   for (const name of names) {
     const ranges = tables.map(table => table.columns[column_index(table, name)]).filter(column => column?.kind === 'number')
@@ -98,7 +98,7 @@ export const plan_plots = (tables, names) => {
     if (ranges.length === 0) continue;
     const [{ unit, range }] = ranges;
     // a reference with a 0 or less: a log axis would hide it
-    const curve = { unit, range, log: is_log(range) && ranges.every(other => other.range.min > 0) };
+    const curve = { unit, range, log: log && is_log(range) && ranges.every(other => other.range.min > 0) };
     const same = plots.find(plot => plot.names.length < MAX_CURVES && can_share(plot, curve));
     if (same) {
       same.names.push(name);
@@ -142,8 +142,8 @@ const MARGIN = { t: 26, b: 42 };
 const GAP = 40; // between plots: the title of the one below
 const TWO_COLUMNS_FROM = 640;
 
-// The Plotly figure of a table. width: decides how many plots are next to each other
-export const curves_figure = (table, plots, { x, width }) => {
+// The Plotly figure of a table. width: decides how many plots are next to each other. x_axis: Plotly's settings of the axis
+export const curves_figure = (table, plots, { x, width, x_axis }) => {
   const axis = axis_column(table, x);
   const axis_title = axis >= 0 ? table.columns[axis].name : 'Row';
   const x_values = axis >= 0 ? table.columns[axis].values : Float64Array.from({ length: table.length }, (_, r) => r + 1);
@@ -168,7 +168,7 @@ export const curves_figure = (table, plots, { x, width }) => {
     const x_domain = columns === 1 ? [0, 1] : column === 0 ? [0, 0.46] : [0.54, 1];
     const is_last = i + columns >= plots.length;
     layout[`xaxis${n}`] = {
-      domain: x_domain, anchor: `y${n}`, showticklabels: is_last,
+      ...x_axis, domain: x_domain, anchor: `y${n}`, showticklabels: is_last,
       ...(i > 0 ? { matches: 'x' } : {}),
       ...(is_last ? { title: { text: escape_html(axis_title), font: { size: 11 }, standoff: 6 } } : {}),
     };
@@ -179,7 +179,7 @@ export const curves_figure = (table, plots, { x, width }) => {
     };
     // a name often says its unit already
     const [name] = plot.names;
-    const title = plot.names.length > 1 ? '' : plot.unit && !name.includes(plot.unit) ? `${name} (${plot.unit})` : name;
+    const title = plot.title ?? (plot.names.length > 1 ? '' : plot.unit && !name.includes(plot.unit) ? `${name} (${plot.unit})` : name);
     if (title) layout.annotations.push({
       text: escape_html(title), showarrow: false, font: { size: 12 },
       xref: 'paper', yref: 'paper', x: (x_domain[0] + x_domain[1]) / 2, y: y_domain[1], xanchor: 'center', yanchor: 'bottom',

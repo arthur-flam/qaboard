@@ -45,9 +45,13 @@ export const is_patch = path => /\.(patch|diff)$/i.test(path || '');
 // Audio files, shown by the audio viewer (audio/AudioViewer.jsx). Ogg and WebM videos (.ogv, .webm) are videos.
 export const is_audio = path => /\.(wav|mp3|flac|ogg|oga|opus|m4a|aac)$/i.test(path || '');
 
-// 3D volumes, shown by the volume viewer (volume/VolumeViewer.jsx): NIfTI files, gzipped or not. Other names need
-// `type: volume/nifti`
-export const is_volume = path => /\.nii(\.gz)?$/i.test(path || '');
+// 3D volumes, shown by the volume viewer (volume/VolumeViewer.jsx): NIfTI files and MRC maps, gzipped or not. Other names
+// need `type: volume`. Linkers write .map files too: the viewer shows as text those that aren't volumes. JavaScript's
+// source maps have names of their own.
+export const is_volume = path => /\.(nii|mrc|map)(\.gz)?$/i.test(path || '') && !/\.([cm]?[jt]s|css)\.map(\.gz)?$/i.test(path);
+export const is_maybe_volume = path => /\.map$/i.test(path || '');
+// What we show without being asked: not a linker's .map
+export const is_surely_volume = path => is_volume(path) && !is_maybe_volume(path);
 
 // Robotics recordings, shown by the recording viewer (rerun/RecordingViewer.jsx, the Rerun viewer): MCAP (ROS 2,
 // Foxglove's schemas) and Rerun's .rrd. ROS 1 bags and ROS 2's .db3 aren't read: convert them with `mcap convert`.
@@ -56,3 +60,10 @@ export const is_recording = path => /\.(mcap|rrd)$/i.test(path || '');
 // Tables saved as text, shown by the CSV viewer (csv-viewer.jsx), as curves or as a table: CSV, TSV, and GROMACS's .xvg.
 // Other names need `type: csv`. Files that aren't tables are shown as text.
 export const is_csv = path => /\.(csv|tsv|xvg)$/i.test(path || '');
+
+// S-parameters over frequency (.s1p, .s2p...), shown by the signals' viewer (signals-viewer.jsx). Version 1 only
+// says the number of ports in the name
+export const is_touchstone = path => /\.s\d+p$/i.test(path || '');
+
+// SPICE simulators' raw files, or cameras' images: the header says which (raw-viewer.jsx)
+export const is_maybe_spice = path => /\.raw$/i.test(path || '');

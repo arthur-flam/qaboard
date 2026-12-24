@@ -11,6 +11,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 |---|---|
 | Curves, bars, heatmaps: a detector's precision-recall curves, a server's latency percentiles | [Plots](#plots), the reference's drawn over the new ones, or next to them |
 | *.csv* and *.tsv* files: a simulator's signals over time, a table of peaks or detections | [CSV files and tables](#csv): curves on the reference's axes, or a table that marks the cells that changed |
+| S-parameters of a filter or an antenna, a circuit's simulation in SPICE | [S-parameters and circuit simulations](#signals): curves on the reference's axes |
 | Values logged while a run goes on: a training's loss and learning rate at each step | [Logged series](#logged-series): one plot per series, the reference's dashed on the same axes, live |
 | Images, sounds, tables, histograms and texts a training logged at its steps | [Logged media](#logged-media): one timeline for all of them, each next to the reference run's at the same step |
 | CPU profiles of a server or a pipeline | [Flame graphs](#flame-graphs), colored by what got slower or faster |
@@ -21,7 +22,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | Sounds: a TTS model's samples, a denoiser's outputs | [Audio](#audio): the waveform or spectrogram above the reference's; switch between them while it plays |
 | Reports your code writes as web pages | [HTML reports](#html-reports), the new one above the reference's |
 | A robot's maps and 6DoF trajectories | [Point clouds and trajectories](#point-clouds-and-trajectories), in 3D, with the ground truth |
-| 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
+| 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, cryo-EM maps, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
 | Robotics recordings: MCAP files with ROS 2 or Foxglove messages, Rerun's *.rrd* | [Recordings](#recordings), replayed in the Rerun viewer next to the reference's, at the same time |
 | Many files per run: an ISP's stages, the frames of a sequence, the images of a test set | [A slider](#pipeline-stages-and-frames) that picks the file every card shows |
 | Images and videos | The [image viewer](/docs/user-guide/image-viewer) and the [video viewer](/docs/user-guide/video-viewer) |
@@ -104,6 +105,16 @@ With several references shown, curves have them all. A table is compared with on
 
 Formats and options: [CSV files and tables](/docs/viewers#csv) in the integration docs.
 
+## S-parameters and circuit simulations {/* #signals */}
+Touchstone files (*.s2p*...) and the raw files of ngspice and LTspice show as curves, new solid and the reference's dashed on the same
+axes, like other [plots](#plots).
+
+- **Choose what's drawn** with the menu above the plot: *4 parameters*, or *16 of 40 signals*. The page's link keeps it.
+- **Magnitude** is in dB. Click **Phase** for the angle in degrees: a jump from -180 to 180 is only the angle going around.
+- **S21** is what comes out of port 2 when the signal goes in port 1. From 3 ports, each plot has one port the signal goes in.
+
+Formats and options: [S-parameters and circuit simulations](/docs/viewers#signals) in the integration docs.
+
 ## Logged series {/* #logged-series */}
 When a run logs values as it goes, like a training's loss or its learning rate, its card plots them at the top, with nothing
 to set up: the new run's curves solid, the reference's dashed. A run that is still running says **Live**: its plots follow it.
@@ -177,6 +188,11 @@ the same time axis.
 - **Spectrogram** (<kbd>s</kbd>) shows the frequencies, with the same color scale for both.
 - **Difference** shows, and plays, what is left once the reference is subtracted. It needs files of the same sample rate and
   length.
+- **Align** (next to Difference) finds how late or early the new sound is, says it in samples and milliseconds, and subtracts the
+  sounds once aligned. Turn it on when a codec or a filter adds a delay: one sample is enough to leave a difference that looks
+  like a regression. Delays are found up to one second, in whole samples.
+- **dB scale** draws the waveform's height in decibels, down to -60 dBFS: a voice that became 18 dB quieter, or lost its ends, still
+  shows. Your browser remembers it.
 - **Loop a moment**: drag on a track to select it. When your project named the moments to listen to, they are buttons
   above the tracks: click one, or go from one to the next with <kbd>[</kbd> and <kbd>]</kbd>.
 - **Send what you hear**: the page's link keeps the view, the difference and the last moment you selected. The view and the
@@ -303,6 +319,9 @@ VS Code. The reference is on the left: press <kbd>t</kbd> to swap.
 - **In a narrow card**, click **Side-by-side** to switch to an inline diff.
 - **Long lines** wrap in notes and logs (*.txt*, *.md*, *.log*...), so you read a tool's error to its end. In code and tables they
   don't: click **Wrap lines** to change it. QA-Board remembers your choice for each of the two kinds.
+- **When the project gives the right text** (a transcript, a translation), the card compares both texts with it, word by word. The
+  errors that only one of them makes are in color, those that both make are gray. **Next new error** goes through those the
+  reference doesn't have, and **Diff with** the reference's name goes back to the diff.
 - **To search**, click in the text and press <kbd>Ctrl</kbd>+<kbd>F</kbd> (<kbd>⌘</kbd>+<kbd>F</kbd> on a Mac).
 - **To diff any file a run wrote**, not only those your project shows, use
   [Output files](/docs/user-guide/commit-page#output-files).
@@ -397,7 +416,7 @@ medical viewer.
 :::
 
 The values are the file's: Hounsfield units for CT scans. Integrators: see [Volumes](/docs/viewers#volumes) for the files it
-reads (NIfTI) and their largest size.
+reads (NIfTI, MRC) and their largest size.
 
 ## Robotics recordings {/* #recordings */}
 A run can save what the robot saw and did, as an MCAP or a Rerun *.rrd* file. Its card then replays the recording in the
@@ -430,6 +449,9 @@ changes for every run at once.
   caption="One slider over the ISP's stages, from the raw mosaic to the tone-mapped image: new and reference change together, in every run's card."
 />
 
+- **Find the first stage that changed**: under the slider, each step has a dot, filled when its file differs from the reference's,
+  hollow when it's identical. **First difference** goes to the first one that differs. When stages have names, the menu says
+  *(differs)*. A step without a dot has no file in the reference, or QA-Board doesn't know its hash.
 - **Follow one spot stage after stage**: zoom in on an image first. The image viewers keep their zoom as you change files.
 - **To choose it run by run**, turn off **Same for all runs** on a card.
 - **Until you pick a value**, each run shows its last one when the values are numbers (its last frame, for instance), else its

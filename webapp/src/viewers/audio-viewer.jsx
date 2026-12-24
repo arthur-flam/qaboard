@@ -6,8 +6,15 @@ import { useLabels } from "../hooks";
 import { AudioViewer } from "./audio/AudioViewer";
 import { isRegion } from "./audio/regions";
 import { file_state, state_of_file } from "./fileState";
+import { usePrefsStore } from "../stores/prefs";
 import { run_file_url } from "./media/context";
 import { is_time_region, run_view } from "./runView";
+
+// what people chose, for all the sounds
+const useAudioPrefs = () => ({
+  waveform_db: usePrefsStore(state => state.audioWaveformDb),
+  onWaveformDb: usePrefsStore(state => state.setAudioWaveformDb),
+});
 
 // what identifies a file's contents, from its run's manifest: decoded tracks are cached by it
 const version_of = entry => entry ? entry.md5_data ?? entry.md5 ?? (entry.st_size !== undefined ? `${entry.st_size}:${entry.st_mtime ?? ''}` : undefined) : undefined;
@@ -47,12 +54,14 @@ const AudioFileViewer = ({
     });
   };
   const resolved_labels = useLabels(labels);
+  const prefs = useAudioPrefs();
   const src = run_file_url(output_new, path);
   // without the reference's file, we show the new one alone
   const has_ref = !!src && !!output_ref && !output_ref.deleted && output_ref.id !== output_new.id;
   const src_ref = has_ref ? run_file_url(output_ref, path_ref ?? path) : undefined;
   if (!src) return null;
   return <AudioViewer
+    {...prefs}
     src={src} src_ref={src_ref} labels={resolved_labels} caption={caption} caption_ref={caption_ref}
     height={height ? parseInt(height, 10) || undefined : undefined} compact={compact} onExpand={onExpand}
     version={version_of(manifests?.new?.[path])} version_ref={has_ref ? version_of(manifests?.reference?.[path_ref ?? path]) : undefined}
@@ -68,6 +77,6 @@ const AudioFileViewer = ({
 };
 
 // A file that isn't a run's, by its URL: an input (src/inputs/InputViewer.jsx)
-export const AudioUrlViewer = ({ src, name, height }) => <AudioViewer src={src} labels={useLabels({ new: name })} height={height}/>;
+export const AudioUrlViewer = ({ src, name, height }) => <AudioViewer {...useAudioPrefs()} src={src} labels={useLabels({ new: name })} height={height}/>;
 
 export default AudioFileViewer;
