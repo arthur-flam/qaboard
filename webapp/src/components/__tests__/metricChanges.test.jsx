@@ -12,6 +12,8 @@ const available_metrics = metrics_fill_defaults({
   drift: { label: 'Drift', smaller_is_better: true },
   memory: { label: 'Memory', suffix: ' MB', smaller_is_better: true, precision: 0 },
   failures: { label: 'Failures', smaller_is_better: true, target: 0, aggregation: 'sum' },
+  sdr: { label: 'SDR', suffix: ' dB', smaller_is_better: false, change: 'absolute' },
+  accuracy: { label: 'Accuracy', suffix: '%', scale: 100, smaller_is_better: false, change: 'absolute' },
   passed: { label: 'Passed', suffix: '%', scale: 100, smaller_is_better: false },
 });
 
@@ -34,6 +36,12 @@ describe('run cards', () => {
     expect(card('drift', 1.5, 0.0003)).toEqual(['from 3e-4', 'red']);
     expect(card('failures', 2, 0)).toEqual(['from 0', 'red']);
     expect(card('slack', 0, 3)).toEqual(['-100%', 'red']);
+  });
+
+  it("give the change in the metric's unit when it asks for it", () => {
+    expect(card('sdr', 21.9, 26.6)).toEqual(['-4.7 dB', 'red']);
+    expect(card('sdr', 1, 0)).toEqual(['+1 dB', 'green']);
+    expect(card('accuracy', 0.87, 0.9)).toEqual(['-3 pts', 'red']);
   });
 
   it('say nothing without a change, or without numbers', () => {
@@ -81,6 +89,15 @@ it('the Metrics diff rounds like the metric says, and gives no percentage near 0
     new_batch={batch([{ memory: 347.0859375, drift: 1.5003 }], 'n')} ref_batch={batch([{ memory: 267, drift: 0.0003 }], 'r')}/>);
   const row = screen.getAllByRole('row').at(-1);
   expect(texts(within(row).getAllByRole('cell'))).toEqual(['1.5 (from 3e-4)', '80 (30%)']);
+});
+
+it("shows changes in the metric's unit in the Summary and in the Metrics diff", () => {
+  const [new_batch, ref_batch] = [batch([{ sdr: 21.9 }], 'n'), batch([{ sdr: 26.6 }], 'r')];
+  const { unmount } = renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['sdr'] }} new_batch={new_batch} ref_batch={ref_batch}/>);
+  expect(texts(screen.getAllByRole('cell')).slice(0, 3)).toEqual(['21.9 dB', '-4.7 dB', '26.6 dB']);
+  unmount();
+  renderWithProviders(<TableCompare metrics={[]} available_metrics={available_metrics} new_batch={new_batch} ref_batch={ref_batch}/>);
+  expect(texts(within(screen.getAllByRole('row').at(-1)).getAllByRole('cell'))).toEqual(['-4.7 dB']);
 });
 
 it('a precision of 0 gives whole numbers', () => {

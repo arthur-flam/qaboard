@@ -9,7 +9,7 @@ import { Button, HTMLSelect, Icon, InputGroup, ProgressBar, Switch, Tag } from '
 
 import {
   findGroup, movers, countDirections, groupIndex, groupDirection, changeOf,
-  formatNumber, formatValue, formatRatio, formatDelta, plural, samplePoints, trendsOf, hasTrends, anchorOf, MIN_CHANGE,
+  formatNumber, formatValue, formatRatio, formatChange, formatDelta, plural, samplePoints, trendsOf, hasTrends, anchorOf, MIN_CHANGE,
   byConfiguration, formatConfigurations,
 } from './model';
 import { buildTestHistory, mergeReports, VIEWS, STATUS_NAMES, packagesOf, inPackage, commonPackage } from './testHistory';
@@ -81,9 +81,9 @@ const CommitLink = ({ point }) => {
 };
 
 // better, worse or only different, with an arrow: never color alone
-// `delta`, with its unit, when there is no ratio to speak of (from or to zero, negative values)
+// `delta`, with its unit, when there is no ratio to speak of (from or to zero, negative values, dB...)
 const Change = ({ ratio, direction, delta, definition }) => {
-  const text = ratio === null || ratio === undefined ? `${delta > 0 ? '+' : '−'}${formatValue(Math.abs(delta), definition)}` : formatRatio(ratio);
+  const text = ratio === null || ratio === undefined ? formatChange(delta, definition) : formatRatio(ratio);
   if (direction === 'same' || !direction) return <span className="qa-trends-muted">{text}</span>;
   const up = ratio === null || ratio === undefined ? delta > 0 : ratio >= 1;
   return <span className={`qa-trends-change qa-trends-${direction}`}>
@@ -524,7 +524,7 @@ function GroupSection({ node, points, onSelect }) {
             {/* a commit to look at only when one move stands out: a drift has no culprit */}
             {whole_range && <td className="qa-trends-fact">
               {change.stepped
-                ? <>{change.step.ratio === null ? `${change.step.delta > 0 ? '+' : '−'}${formatValue(Math.abs(change.step.delta), series.definition)}` : formatRatio(change.step.ratio)} at <CommitLink point={points[change.step.index]}/></>
+                ? <>{change.step.ratio === null ? formatChange(change.step.delta, series.definition) : formatRatio(change.step.ratio)} at <CommitLink point={points[change.step.index]}/></>
                 : <span className="qa-trends-muted" title="No single commit stands out: the change built up over several.">over {plural(change.points, 'commit')}</span>}
             </td>}
           </> : <>

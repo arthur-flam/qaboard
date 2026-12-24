@@ -21,7 +21,7 @@ import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
 import {
   summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, changed_metrics, is_number,
-  diff_cell, change_direction, reads_as_percent,
+  diff_cell, change_direction, reads_as_percent, is_absolute,
 } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
@@ -50,6 +50,12 @@ const format_metric = (value, metric, { decimals, unit = true } = {}) => {
   const scaled = value * (metric.scale ?? 1);
   const text = decimals === undefined ? metric_formatter(scaled, metric) : format_fixed(scaled, decimals, v => metric_formatter(v, metric));
   return unit ? `${text}${metric.suffix ?? ''}` : text;
+};
+// A change in the metric's unit: "-1.8 dB". Percentages change by points: "+5% (+80%)" would be two different things.
+export const signed = text => text.startsWith('-') ? text : `+${text}`;
+export const delta_text = (delta, metric) => {
+  const percentage = metric.suffix?.trim() === '%';
+  return signed(format_metric(delta, metric, { unit: !percentage })) + (percentage ? ' pts' : '');
 };
 const percent_formatter = new Intl.NumberFormat("en-US", {
   style: "decimal",
@@ -93,7 +99,8 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
   const value_ref = metrics_ref?.[metric_info.key];
   if (is_number(value) && is_number(value_ref) && value_ref !== value) {
     const change = diff_cell(value, value_ref);
-    const text = reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
+    const text = is_absolute(metric_info) ? delta_text(change.delta, metric_info)
+      : reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
     compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle="vs the reference run">{text}</Tag>;
   }
 
@@ -605,7 +612,6 @@ const MetricSelect = ({ available_metrics = {}, used_metrics, selected, onChange
   />;
 };
 
-export const signed = text => text.startsWith('-') ? text : `+${text}`;
 // e.g. "+3%", and "0%" for tiny changes, not "-0%"
 const format_delta = delta_relative => {
   const percent = 100 * delta_relative;
@@ -618,7 +624,7 @@ const format_delta = delta_relative => {
 // From an anchor's 0, or close to it, the change itself: "+2"
 const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' }) => {
   if (cell.delta_relative === undefined) return null;
-  if (!reads_as_percent(cell.delta_relative)) {
+  if (!reads_as_percent(cell.delta_relative, metric)) {
     const words = `${label} is ${format_metric(Math.abs(cell.delta), metric)} ${cell.delta > 0 ? 'higher' : 'lower'} than ${anchor_label}, the anchor, which is ${format_metric(cell.value - cell.delta, metric)}`;
     return <span className={`${className} ${cell.change}`} title={words}>
       {cell.delta > 0 ? '+' : ''}{format_metric(cell.delta, metric, { unit: false })}
@@ -665,12 +671,12 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
         <td className="change">
           {/* near 0 a relative change means nothing (0.5 failed tests vs 0): the difference then */}
           {delta !== null && <Tooltip content={[
-            `Change of the ${aggregation} vs ${sides.reference}: ${delta === 0 ? 'none' : signed(format_metric(delta, m))}${delta !== 0 && reads_as_percent(delta_relative) ? ` (${signed(metric_formatter(100 * delta_relative))}%)` : ''}.`,
+            `Change of the ${aggregation} vs ${sides.reference}: ${delta === 0 ? 'none' : delta_text(delta, m)}${delta !== 0 && reads_as_percent(delta_relative, m) ? ` (${signed(metric_formatter(100 * delta_relative))}%)` : ''}.`,
             direction ?? direction_unknown,
             other_runs && `They don't have the same number of runs: ${new_values.length} and ${ref_values.length}.`,
           ].filter(Boolean).join(' ')}>
             <Tag intent={other_runs ? Intent.DEFAULT : change_intent({ delta, delta_relative }, m)} minimal round>
-              {reads_as_percent(delta_relative) ? format_delta(delta_relative) : signed(format_metric(delta, m))}
+              {reads_as_percent(delta_relative, m) ? format_delta(delta_relative) : delta_text(delta, m)}
             </Tag>
           </Tooltip>}
         </td>

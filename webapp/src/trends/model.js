@@ -235,8 +235,11 @@ export function scopeOf(series_list, count) {
 }
 
 const median = values => AGGREGATIONS.median(values);
-// how far b is from a: a log ratio for positive values (2x and 0.5x are as far), else a difference
-const distance = (a, b) => a > 0 && b > 0 ? Math.log(b / a) : b - a;
+// a ratio only means something between positive values, and not for metrics in dB, temperatures...: their definition says
+// `change: absolute`. Their changes are differences.
+const has_ratio = (a, b, definition) => a > 0 && b > 0 && definition.change !== 'absolute';
+// how far b is from a: a log ratio (2x and 0.5x are as far), else a difference
+const distance = (a, b, definition) => has_ratio(a, b, definition) ? Math.log(b / a) : b - a;
 
 // How a series changed over the commits: {first, last, ratio, direction, step, usual, beyond}
 // - baseline: 'first' compares the last value with the first, 'previous' with the one before,
@@ -256,20 +259,20 @@ export function changeOf(series, { baseline = 'first', from = 0, to = series.val
   const last_index = present[present.length - 1];
   const first_index = baseline === 'previous' ? present[present.length - 2] : present[0];
   const first = series.values[first_index], last = series.values[last_index];
-  // a ratio only means something between positive values: otherwise the change is shown as a difference
-  const ratio_of = (a, b) => a > 0 && b > 0 ? b / a : (a === b ? 1 : null);
+  const { definition } = series;
+  const ratio_of = (a, b) => has_ratio(a, b, definition) ? b / a : (a === b ? 1 : null);
   const ratio = ratio_of(first, last);
   const moves = [];
   let step = null;
   for (let k = 1; k < present.length; k++) {
     const a = series.values[present[k - 1]], b = series.values[present[k]];
-    const move = Math.abs(distance(a, b));
+    const move = Math.abs(distance(a, b, definition));
     moves.push(move);
     if (!step || move > step.move)
       step = { move, index: present[k], previous_index: present[k - 1], from: a, to: b, ratio: ratio_of(a, b), delta: b - a };
   }
   const usual = median(moves);
-  const total = Math.abs(distance(first, last));
+  const total = Math.abs(distance(first, last, definition));
   const relative = first !== 0 ? Math.abs((last - first) / first) : (last === 0 ? 0 : Infinity);
   let direction = 'same';
   if (relative >= MIN_CHANGE) {
@@ -369,6 +372,11 @@ export function formatRatio(ratio) {
   // a real minus sign, as wide as the plus
   return `${percent > 0 ? '+' : '−'}${text.replace('-', '')}%`;
 }
+// a change in the metric's unit: "+4.7 dB". Percentages change by points.
+export const formatChange = (delta, definition = {}) => {
+  const percentage = definition.suffix?.trim() === '%';
+  return `${delta > 0 ? '+' : '−'}${formatValue(Math.abs(delta), percentage ? { ...definition, suffix: ' pts' } : definition)}`;
+};
 export const formatDelta = delta => `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${formatNumber(Math.abs(delta))}`;
 export const plural = (n, word, words = `${word}s`) => `${n.toLocaleString('en')} ${n === 1 ? word : words}`;
 

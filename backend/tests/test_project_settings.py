@@ -54,6 +54,9 @@ def test_describe_yaml_gate():
                                            "rules": [{"metric": "latency", "max_regression": "10%", "batch": "perf", "label": "default", "input": "night/*"}]}})
   assert described["rules"] == [{"metric": "latency", "kind": "max_regression", "limit": 0.1, "aggregate": "median", "batch": ["perf"], "label": ["default"], "input": ["night/*"]}]
   assert (described["labels"], described["batches"], described["expect_batches"]) == (["default", "nightly"], ["default", "nightly"], {"*": ["ci", "perf"]})
+  # in the metric's unit
+  described = describe_yaml_gate({"gate": {"rules": [{"metric": "sdr", "max_regression": "1 dB", "per_test_max_change": "2dB"}]}})
+  assert [(r["kind"], r["limit"], r["unit"]) for r in described["rules"]] == [("max_regression", 1.0, "dB"), ("per_test_max_change", 2.0, "dB")]
   # what `qa gate` would say of a broken section
   described = describe_yaml_gate({"gate": {"rules": "all of them"}})
   assert described["rules"] == [] and "gate.rules: expected a list" in described["error"]

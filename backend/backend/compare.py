@@ -228,6 +228,8 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
       'smaller_is_better': smaller_is_better(m) if declared else None,
       'target': m.get('target'),
       'aggregation': m.get('aggregation'),
+      # 'absolute': changes make sense in the metric's unit, not in percent. For the gate and `qa mcp`
+      'change': m.get('change'),
       'declared': declared,
     }
   return info

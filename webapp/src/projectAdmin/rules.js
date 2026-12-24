@@ -9,8 +9,8 @@ export const aggregates = ['median', 'mean', 'geomean', 'min', 'max', 'p1', 'p5'
 export const aggregate_choices = aggregate => !aggregate || aggregates.includes(aggregate) ? aggregates : [...aggregates, aggregate];
 export const default_aggregate = 'median';
 
-// Relative limits ("5%"), the others are values of the metric
-export const is_relative_kind = kind => ['max_regression', 'per_test_max_regression', 'max_change', 'per_test_max_change'].includes(kind);
+// Limits on how much it changes ("5%", "1 dB"), the others are values of the metric
+export const is_change_kind = kind => ['max_regression', 'per_test_max_regression', 'max_change', 'per_test_max_change'].includes(kind);
 // Limits on each test: they don't aggregate them
 export const has_aggregate = kind => kind !== 'per_test_max_regression' && kind !== 'per_test_max_change';
 
@@ -30,10 +30,12 @@ export const check_text = (kind, aggregate) => {
 // 0.07 * 100 is 7.000000000000001
 const percent = fraction => `${Number((fraction * 100).toPrecision(10))}%`;
 
-// A limit, for people: regressions and changes as percentages ("1%" for 0.01, or as it was written), the others as they are
-export const limit_text = (kind, limit) => {
+// A limit, for people: regressions and changes as percentages ("1%" for 0.01, or as it was written) or in the metric's
+// unit ("1 dB"), the others as they are
+export const limit_text = (kind, limit, unit) => {
   if (limit === null || limit === undefined || limit === '') return '';
-  if (!is_relative_kind(kind)) return String(limit);
+  if (!is_change_kind(kind)) return String(limit);
+  if (unit) return `${limit} ${unit}`;
   if (typeof limit === 'string' && limit.trim().endsWith('%')) return limit.trim();
   const fraction = Number(limit);
   return Number.isFinite(fraction) ? percent(fraction) : String(limit);
@@ -156,7 +158,7 @@ export const gate_from_form = form => {
         const inputs = names_value(input);
         return {
           metric,
-          [kind]: is_relative_kind(kind) ? limit : number_or_text(limit),
+          [kind]: is_change_kind(kind) ? limit : number_or_text(limit),
           // the median is the default
           ...(has_aggregate(kind) && aggregate && aggregate !== default_aggregate ? { aggregate } : {}),
           ...(batches ? { batch: batches } : {}),

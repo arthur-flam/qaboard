@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildSeries, compositions, findGroup, scopeOf, changeOf, movers, groupIndex, trendsOf, hasTrends,
-  samplePoints, formatRatio, formatValue, valueAt, configurationsOf, byConfiguration, formatConfigurations,
+  samplePoints, formatRatio, formatChange, formatValue, valueAt, configurationsOf, byConfiguration, formatConfigurations,
 } from '../model';
 import { buildTestHistory, mergeReports, VIEWS, packagesOf, commonPackage } from '../testHistory';
 import { generate, TEST_DEFINITIONS } from '../generate';
@@ -162,6 +162,13 @@ describe('changes', () => {
     expect(drift.notable).toBe(true);
     expect(drift.stepped).toBe(false);
   });
+  it("shows a difference for metrics whose changes are in their unit", () => {
+    const change = changeOf({ values: [26.6, 26.6, 21.9], definition: { smaller_is_better: false, suffix: ' dB', change: 'absolute' } });
+    expect(change).toMatchObject({ ratio: null, direction: 'worse' });
+    expect(formatChange(change.delta, { suffix: ' dB' })).toBe('−4.7 dB');
+    expect(formatChange(0.02, { suffix: '%', scale: 100 })).toBe('+2 pts');
+  });
+
   it('shows a difference, not a ratio, from zero or below', () => {
     const below = changeOf(series([-10, -20]));
     expect(below).toMatchObject({ ratio: null, delta: -10, direction: 'better' });
