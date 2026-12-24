@@ -48,17 +48,28 @@ class TestBdRate(unittest.TestCase):
       warnings.simplefilter('error')
       bd_rate(ANCHOR, TEST)
 
+  def test_saturated_quality(self):
+    rate, quality = max(TEST)
+    with warnings.catch_warnings():
+      warnings.simplefilter('error')
+      self.assertEqual(bd_rate(ANCHOR, [*TEST, (rate * 2, quality)]), bd_rate(ANCHOR, TEST))
+      self.assertEqual(bd_rate(ANCHOR, [(rate * 2, quality), *TEST]), bd_rate(ANCHOR, TEST))
+
+  def test_curves_that_are_not_monotonic(self):
+    with self.assertWarnsRegex(UserWarning, 'new_points: a higher rate gives a worse quality'):
+      bd_rate([(100, 30), (200, 33), (400, 36)], [(90, 30), (180, 33.5), (360, 33), (700, 37)])
+
   def test_wrong_points(self):
     for points, message in [
-      ([(1, 30)], 'at least 2 points, got 1'),
+      ([(1, 30)], 'at least 2 points of different qualities, got 1'),
       ([(1, 30), (0, 33)], 'rates must be positive'),
-      ([(1, 30), (2, 33), (3, 33)], 'the same quality, 33'),
+      ([(1, 33), (2, 33)], 'at least 2 points of different qualities, got 1'),
       ([(1, 30), (2, math.inf)], "isn't a point of a curve"),
       ([(1, 30, 2), (2, 33, 2)], r'expected \(rate, quality\) pairs'),
     ]:
       with self.subTest(points), self.assertRaisesRegex(ValueError, message):
         bd_rate(ANCHOR, points)
-    with self.assertRaisesRegex(ValueError, 'cubic needs at least 4 points, got 3'):
+    with self.assertRaisesRegex(ValueError, 'cubic needs at least 4 points of different qualities, got 3'):
       bd_rate(ANCHOR, TEST[:3], method='cubic')
     with self.assertRaisesRegex(ValueError, 'unknown method'):
       bd_rate(ANCHOR, TEST, method='akima')
