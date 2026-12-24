@@ -121,6 +121,11 @@ describe('the viewer of fields', () => {
     expect(screen.getByLabelText('Values: value of the last color')).toHaveValue('20');
   });
 
+  it('starts with the colormap the project asks for', async () => {
+    render('t.npy', 'ref', { colormap: 'diverging' });
+    expect(await screen.findByLabelText('Colormap')).toHaveValue('diverging');
+  });
+
   it("says why it can't show a file, and waits for a click before downloading a large one", async () => {
     const { unmount } = render('objects.npy');
     expect(await screen.findByText(/Python objects \(pickle\)/)).toBeInTheDocument();
