@@ -2,7 +2,7 @@
  * What the web app understands of a batch whose runs differ by their parameters.
  * Run with: cd webapp && npm test -- analysis
  */
-import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, can_log, log_by_default, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
+import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, can_log, log_by_default, best_within, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
 import { filter_batch } from '../../../utils';
 
 let next_id = 1;
@@ -251,6 +251,19 @@ describe('helpers', () => {
     const filter = set_filter(analysis.sets[0]);
     const batch = { outputs: Object.fromEntries(outputs.map(o => [o.id, { ...o, configurations_str: '["base"]' }])) };
     expect(filter_batch(batch, filter).outputs).toEqual([String(outputs[0].id)]);
+  });
+
+  it('finds the best set within a limit on another metric', () => {
+    const sets = [[1, 9000], [2, 4000], [2, 3000], [3, 100]].map(([error, nodes], i) => ({ id: i + 1, metrics: { error, nodes } }));
+    const best = (goal, limit) => best_within(sets, 'error', { metric: 'nodes', goal, limit })?.id;
+    expect(best('min', 10000)).toBe(1);
+    // as good on the error: the smaller one
+    expect(best('min', 5000)).toBe(3);
+    // the limit itself is within it
+    expect(best('min', 100)).toBe(4);
+    expect(best('min', 50)).toBeUndefined();
+    // at least, when higher is better
+    expect(best('max', 9000)).toBe(1);
   });
 
   it('reads values over orders of magnitude on a log scale', () => {

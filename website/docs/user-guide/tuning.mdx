@@ -120,12 +120,12 @@ For the inference gateway, a sweep tried the batching settings of the sharded ca
 | **Every parameter set at a glance** | Parallel coordinates: an axis per metric and per parameter, a line per set, colored by the metric compared. Lines that share a value are spread around it, so you can follow them. Drag along an axis to filter, click a category to keep it; the table follows. From an axis's menu: color by it, flip it, use a log scale, hide it. Drag a title to reorder. |
 | **How each parameter affects** | A dot per set, and the average at each value. The star is the best set. |
 | Long values | Command lines, paths or JSON show what tells them apart (`…/scene_0001/…`), the same everywhere on the page and in **By parameters**. Hover one to read it in full. |
-| **Trade-offs with another metric** | The metric compared against another one. The highlighted sets are the best trade-offs, the Pareto front: nothing else is better on both. Up to 20 dots are named, by their value when a single parameter changes, else by their set's number. **Log scale** switches each axis: it's on by default when a metric's values are all above 0 and span more than a factor of 50, like sizes from 153 to 21,940. |
+| **Trade-offs with another metric** | The metric compared against another one. The highlighted sets are the best trade-offs, the Pareto front: nothing else is better on both. Up to 20 dots are named, by their value when a single parameter changes, else by their set's number. **Log scale** switches each axis: it's on by default when a metric's values are all above 0 and span more than a factor of 50, like sizes from 153 to 21,940. **Limit on** the other metric answers questions like "the best error under 5,000 nodes": it draws the limit, and the star goes to the best set within it. |
 
 - In **Test by test**, you see the 8 best sets. A cell is darker the further it is from that test's best, and the tests
   where the best set loses the most come first.
 - The view uses the runs that match the filter, and leaves out failed and pending runs.
-- The metrics, the aggregation, which way is better and the trade-offs' scales are in the link: share it, and others see the same page.
+- The metrics, the aggregation, which way is better and the trade-offs' scales and limit are in the link: share it, and others see the same page.
 
 </details>
 

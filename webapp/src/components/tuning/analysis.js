@@ -295,6 +295,16 @@ export const pareto_front = (sets, [mx, my], [gx, gy]) => {
 export const can_log = values => values.length > 0 && values.every(v => v > 0);
 export const log_by_default = values => can_log(values) && Math.max(...values) / Math.min(...values) > 50;
 
+// The best set on the metric compared, among those that respect a limit on another metric: "the best error under 5,000 nodes".
+// - ranked: compare()'s, the best first. limit: the most `metric` can be, or the least when higher is better (goal 'max')
+// Of sets as good as each other, the one that is best on the other metric: it's on the Pareto front.
+export const best_within = (ranked, compared, { metric, goal, limit }) => {
+  const within = ranked.filter(s => is_number(s.metrics[metric]) && (goal === 'max' ? s.metrics[metric] >= limit : s.metrics[metric] <= limit));
+  const better = better_than(goal);
+  return within.filter(s => s.metrics[compared] === within[0].metrics[compared])
+    .reduce((best, s) => best && !better(s.metrics[metric], best.metrics[metric]) ? best : s, null);
+};
+
 // The parameter sets compared on a metric. goal: 'min', 'max', or null when we don't know which way is better: then
 // there is no best.
 // - ranked: the sets that have the metric on as many tests as the most complete one, the best first. The others are

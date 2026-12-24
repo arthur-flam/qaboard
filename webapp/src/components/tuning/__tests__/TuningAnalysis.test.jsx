@@ -111,6 +111,32 @@ describe('TuningAnalysis', () => {
     expect(in_link('scale')).toBeNull();
   });
 
+  it('gives the star to the best set within a limit on the other metric', async () => {
+    show_trees();
+    const star = () => tradeoffs_plot().data.find(({ marker }) => marker.symbol === 'star');
+    expect(star()).toMatchObject({ name: 'Best Error', x: [7] });
+    expect(tradeoffs_plot().layout.shapes).toEqual([]);
+    const limit = value => act(async () => {
+      const input = screen.getByRole('textbox', { name: 'Limit on Nodes: at most' });
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    await limit('5,000');
+    expect(star()).toMatchObject({ name: 'Best Error within the limit', x: [8], y: [4800] });
+    expect(tradeoffs_plot().layout.shapes).toMatchObject([{ y0: 5000, y1: 5000 }]);
+    expect(screen.getByTestId('tradeoffs-picked')).toHaveTextContent('Best Error within it: #3, 8');
+    expect(['limit2', 'selected_metric', 'selected_metric2'].map(in_link)).toEqual(['5000', 'error', 'nodes']);
+    // not a number: nothing changes
+    await limit('5k');
+    expect(in_link('limit2')).toBe('5000');
+    await limit('100');
+    expect(star()).toBeUndefined();
+    expect(screen.getByTestId('tradeoffs-picked')).toHaveTextContent('No parameter set is within it');
+    await limit('');
+    expect(in_link('limit2')).toBeNull();
+    expect(star()).toMatchObject({ x: [7] });
+  });
+
   it('runs the best parameters, and sets up a search from the ranges tried', () => {
     show(as_batch(grid()));
     fireEvent.click(screen.getByTestId('run-best'));
