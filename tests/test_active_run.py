@@ -391,6 +391,45 @@ run.missed("too late")
 assert len(run.run.missed) == 3
 """
 
+  def test_a_program_wrote_the_metrics(self):
+    """metrics.json, written while the run runs, as with `qa run`: it was replaced without a word"""
+    server = self.server()
+    result = self.python(code="""
+import json
+import qaboard as qb
+qb.define_metric("ap/*", smaller_is_better=False)
+with qb.start_run(input="eval") as run:
+  run.log({"frames": 3})
+  run.log_metrics({"status": {"text": "unstable", "icon": "warning-sign"}})
+  (run.output_dir / "metrics.json").write_text(json.dumps({
+    "psnr": {"value": 31.2, "suffix": " dB"}, "ap": {"cat": 0.5}, "frames": 1, "missed": "too dark",
+    "params": {"model": "v2"}, "compute_time": 1000, "is_failed": False,
+  }))
+""", server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    finished = server.outputs()[-1]
+    metrics = {k: v for k, v in finished['metrics'].items() if k != 'compute_time'}
+    self.assertEqual(metrics, {"psnr": 31.2, "ap/cat": 0.5, "frames": 3, "status": {"text": "unstable", "icon": "warning-sign"}, "missed": ["too dark"], "is_failed": False})
+    self.assertLess(finished['metrics']['compute_time'], 100)
+    self.assertEqual(finished['data']['params']['model'], "v2")
+    self.assertEqual({k: v for k, v in finished['metrics_definitions'].items() if k in ('psnr', 'ap/cat')},
+                     {"psnr": {"suffix": " dB", "smaller_is_better": None}, "ap/cat": {"smaller_is_better": False}})
+    # one from before the run is an earlier attempt's
+    result = self.python(QA_OFFLINE='1', code="""
+import json, pathlib
+import qaboard as qb
+folder = pathlib.Path("again"); folder.mkdir()
+(folder / "metrics.json").write_text('{"old": 1}')
+with qb.start_run(input="eval", output_dir=folder) as run:
+  run.log_metrics({"new": 2})
+assert "old" not in json.loads((folder / "metrics.json").read_text())
+with qb.start_run(input="eval", output_dir=folder, resume=True) as run:
+  (folder / "metrics.json").write_text('{"half": ')
+assert json.loads((folder / "metrics.json").read_text())["new"] == 2
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("could not read", result.stderr)
+
   def test_the_run_says_why(self):
     server = self.server()
     result = self.python(code=self.CODE, server=server)
@@ -1155,8 +1194,13 @@ run.log_metrics({"mAP": 0.41, "verdict": "good", "nan": math.nan, "loss": 0.2})
 run.log_params({"model": {"depth": 50}})
 run.log_params({"model": {"width": 2}, "lr": 0.2})
 run.log_metrics({"long": "x" * 600})
-assert dict(run.metrics) == {"loss": 0.2, "ok": 2.0, "mAP": 0.41, "verdict": "good", "long": "x" * 500}, run.metrics
+assert dict(run.metrics) == {"loss": 0.2, "ok": 2.0, "mAP": 0.41, "verdict": "good", "nan": None, "long": "x" * 500}, run.metrics
 assert run.params == {"lr": 0.2, "model": {"depth": 50, "width": 2}}, run.params
+# with the rules of what run() returns: badges stay whole, params are the run's
+badge = {"text": "unstable", "icon": "warning-sign"}
+run.log_metrics({"status": badge, "latency": {"p99": {"value": 12, "suffix": " ms"}}, "params": {"lr": 0.3}})
+assert (run.metrics["status"], run.metrics["latency/p99"], run.params["lr"]) == (badge, 12, 0.3), run.metrics
+run.log_params({"lr": 0.2})
 # links: the same text replaces the link, they show as the run's badges
 run.log_link("Model card", "https://hub/v1")
 run.log_link("Dataset", "https://data/coco", icon="database")

@@ -175,10 +175,12 @@ from qaboard import Metric
 run.log_metrics({"mAP": Metric(0.41, smaller_is_better=False, target=0.4), "verdict": "ship"})
 ```
 
-Metrics are the run's results: numbers, booleans, short texts. Declare how to show them with `Metric(...)`,
+Metrics are the run's results: numbers, booleans, short texts, or dicts of them, with
+[the rules of `run()`](/docs/computing-quantitative-metrics#values). Declare how to show them with `Metric(...)`,
 `define_metric()` or your metrics file, as for `qa run`
 ([Metrics](/docs/computing-quantitative-metrics#declaring-metrics)). `Metric(...)` works in `run.log()` too, for the
-metric a series gives.
+metric a series gives. A program you start can write its own in the run's folder, `run.output_dir / "metrics.json"`:
+they're read when the run ends, and what you log wins.
 
 When the run works and its result isn't good enough, say why: `run.missed("no face found")`. It isn't a failure, and
 the run goes on. For a threshold on a metric, give it a pass/fail target

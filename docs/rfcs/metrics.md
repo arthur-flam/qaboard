@@ -81,6 +81,15 @@ definitions, as it does for `Metric`: what is stored doesn't change.
   rules in the docs: nested dicts become `a/b`, NaN becomes null, long texts are refused with a message that says to
   save a file.
 
+As built in step 4 (`normalize` in `qaboard/metrics.py`):
+- Long texts are cut to 500 characters, with that message, not refused: `log_metrics()` did it already, and losing the end
+  of a text is better than losing it.
+- Lists stay in what `run()` returns, as JSON that no chart shows: projects may read them back. `log_metrics()` and `qa upload`
+  refuse them, as before.
+- A dict with a `value` and none of the fields, `{"value": 3, "std": 0.1}`, is a dict of metrics: nothing is lost.
+- Patterns also work in *metrics_definitions.json*. Only `*` is special: benchmarks have names like `BM_sort[8]`.
+- `run.log()` keeps NaN in the series, where it shows as a gap.
+
 ### 2. Key metrics
 One ordered list. The first ones show where there is little room: the number of a row of commits is the first key
 metric, and wider rows show up to 3.
@@ -214,7 +223,7 @@ the metrics file move to a "Projects with a metrics file" page.
 | 1 | Direction of owners' rules from the reference (**done**, for the targets of their limit on missed targets too: `direction_changes`, `target_changes` in `qaboard/gate.py`) | S |
 | 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input (**done**: `webapp/src/keyMetrics.js`, `qaboard/key_metrics.py`) | M |
 | 3 | `project_settings.metrics`, the recap endpoint, the Quality page, `key=True` (**done**: `backend/backend/metrics_recap.py`, `webapp/src/projectAdmin/MetricsTable.jsx`) | L |
-| 4 | *metrics.json* with fields, patterns, one normalization; the docs page | M |
+| 4 | *metrics.json* with fields, patterns, one normalization; the docs page (**done**: `normalize` in `qaboard/metrics.py`, `website/docs/metrics-file.mdx`) | M |
 | 5 | `tolerance`, in the web app, the compare API and the gate, set in code or on the Quality page, with what the metric usually moves by next to it (**done**: `qaboard/tolerance.py`, `webapp/src/utils/tolerance.js`) | M |
 | 6 | Labels and checks | L |
 | 7 | Families, `details=` | M |

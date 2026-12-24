@@ -1,22 +1,29 @@
 """
 How QA-Board shows a run's metrics (label, unit, target, which way is better), declared in code.
 
-Three ways, for the metrics a run returns:
+For the metrics a run returns, in Python:
     from qaboard import Metric, define_metric
     return {"latency": Metric(12.3, suffix=" ms", smaller_is_better=True)}   # with the value
     define_metric("psnr", label="PSNR", suffix=" dB", smaller_is_better=False)  # once, e.g. at a module's top
-    output_dir/metrics_definitions.json, written by a program in any language: {"latency": {"suffix": " ms"}}
+    define_metric("ap/*", suffix="%", scale=100)                             # every metric named ap/...
+Or in files that a program in any language writes in the run's folder:
+    metrics.json: {"latency": {"value": 12.3, "suffix": " ms", "smaller_is_better": true}, "frames": 240}
+    metrics_definitions.json: {"latency": {"suffix": " ms"}, "ap/*": {"suffix": "%"}}
 
 When things happen:
 1. `define_metric` only records, in memory, how to show a metric *if a run returns it*. It writes and sends nothing:
    a metric that no run returns has no definition anywhere, so declaring more than a run returns is harmless.
 2. run() and postprocess() return values, plain or as `Metric`.
 3. At the end of the run, `qa` keeps the metrics the run returned and their definitions, field by field:
-   metrics_definitions.json < define_metric < Metric (like metrics.json, which run()'s values override: code wins).
+   metrics_definitions.json < metrics.json < define_metric < Metric (run()'s values override metrics.json's: code wins).
+   In each, a metric's name wins over the patterns that match it. The server doesn't know about patterns.
    It writes the values in metrics.json and the definitions in metrics_definitions.json, and sends both to QA-Board.
 
 The run's folder then says how to show its metrics, even those declared with `Metric`: `qa sync`, and `qa postprocess`
 which doesn't call run(), read the definitions from it.
+
+What a metric's value can be is the same however it comes in (run(), run.log(), log_metrics(), metrics.json, `qa upload`):
+see `normalize`.
 The fields are those of the metrics file (qaboard/schemas/metrics.schema.json), checked by `clean_definition`, which
 the server uses too. Besides how to show a value, `group`, `aggregation`, `part_of` and `intent` say how to chart
 metrics over commits without configuration, e.g. a test report's counts (qaboard/junit.py):
@@ -24,13 +31,17 @@ metrics over commits without configuration, e.g. a test report's counts (qaboard
 `key` marks the metrics to show first (qaboard/key_metrics.py): the project's owners can choose others in the web app.
 Docs: /docs/computing-quantitative-metrics
 """
+import decimal
 import json
 import math
+from collections.abc import Callable, Iterable, Mapping
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal, get_args
 
 from .tolerance import clean_tolerance
 
+METRICS_FILE = 'metrics.json'
 DEFINITIONS_FILE = 'metrics_definitions.json'
 
 FIELDS = (
@@ -48,10 +59,16 @@ INTENTS = get_args(Intent)
 # Definitions are small: longer texts are likely mistakes
 MAX_TEXT_LENGTH = 200
 MAX_DESCRIPTION_LENGTH = 2000
+# A metric's value, when it's a text: like the server's MAX_ADDED_TEXT
+MAX_TEXT_VALUE_LENGTH = 500
+# What a run returns with its metrics that isn't one: `params` (its parameters), `missed` (qaboard/targets.py)
+NOT_METRICS = ('params', 'missed')
 
 
 def _plain(value: Any) -> Any:
-  """numpy scalars as Python numbers"""
+  """numpy scalars (and arrays of one number) as Python numbers, decimals too"""
+  if isinstance(value, decimal.Decimal):
+    return float(value)
   if not isinstance(value, (str, bytes, bool, int, float)) and hasattr(value, 'item'):
     try:
       return value.item()
@@ -149,6 +166,8 @@ def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str 
   Says how QA-Board shows a metric, for the runs that return it. Call it anywhere before the run ends, usually at the
   top of the module that computes the metric. It only records the definition: nothing is written or sent for metrics
   a run doesn't return.
+  - name: the metric's, or a pattern: "ap/*" is for all those that start with "ap/". A metric's own name wins over
+    patterns, and later patterns over earlier ones, field by field.
   - smaller_is_better: which way is better (True, False). Leave it out, or None, when neither is.
   - target: the value to reach. Results are colored by how they compare to it.
   - tolerance: how much it may change before it matters: "2%" of the reference's value, or 0.05 in the metric's unit.
@@ -214,28 +233,72 @@ def _metric(value, definition):
   return Metric(value, **definition)
 
 
-def _has_metric(value: Any) -> bool:
-  """Whether it's a dict with a Metric in it, at any depth"""
-  return isinstance(value, dict) and any(isinstance(v, Metric) or _has_metric(v) for v in value.values())
+def _with_fields(value: Mapping) -> bool:
+  """
+  Whether it's a metric with its fields, {"value": 31.2, "suffix": " dB"}, as in metrics.json: keys that aren't fields
+  are left out, with a warning, like in any definition. When none is, {"value": 3, "std": 1}, it's a dict of metrics
+  like any other: nothing is lost.
+  """
+  if 'value' not in value or isinstance(value['value'], Mapping):
+    return False
+  return len(value) == 1 or any(field in value for field in FIELDS)
 
 
-def split_metrics(metrics: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+def is_badge(value: Any) -> bool:
+  """A text shown as a tag, with a link, an icon or a color: {"text": "unstable", "icon": "warning-sign"}"""
+  return isinstance(value, Mapping) and isinstance(value.get('text'), str)
+
+
+def _warn(message: str) -> None:
+  from .ui import warning
+  warning(message)
+
+
+def normalize(metrics: Mapping[str, Any], warn: Callable[[str], None] = _warn, *, series: bool = False) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
   """
-  The metrics as plain values, and the definitions of those returned as Metric. Definitions are by name: a Metric in a
-  nested dict, {"latency": {"p99": Metric(12)}}, is the metric latency/p99, like with run.log() (series.flatten).
-  Nested dicts of plain values stay as they are, e.g. rich metrics.
+  The metrics as they are saved, and the definitions that came with their values. The same rules for every way in,
+  told in the docs (/docs/computing-quantitative-metrics#values):
+  - Metric(12, suffix=" ms") and {"value": 12, "suffix": " ms"} are 12, and a definition
+  - dicts are metrics named with "/": {"latency": {"p99": 12}} is latency/p99. Not badges ({"text": ...})
+  - numpy's and PyTorch's numbers are numbers. NaN and infinity are null: JSON doesn't have them
+  - texts are cut to 500 characters, with a warning: long ones belong in files
+  Lists and other objects stay as they are: callers decide. `params` and `missed` aren't metrics, and stay too.
+  `series`: for a point of run.log(). NaN stays, plots show gaps; every name is a series' (e.g. the mean of the "params").
   """
-  values, definitions = {}, {}
-  for key, value in metrics.items():
-    if _has_metric(value):
-      nested_values, nested_definitions = split_metrics({f'{key}/{name}': nested for name, nested in value.items()})
-      values.update(nested_values)
-      definitions.update(nested_definitions)
-      continue
+  values: dict[str, Any] = {}
+  definitions: dict[str, dict[str, Any]] = {}
+
+  def add(name: str, value: Any, definition: Mapping[str, Any] | None = None) -> None:
     if isinstance(value, Metric):
-      definitions[key] = dict(value.definition)
+      definition = {**(definition or {}), **value.definition}
       value = float(value)
-    values[key] = value
+    value = _plain(value)
+    if isinstance(value, float) and not math.isfinite(value) and not series:
+      value = None
+    if isinstance(value, str) and len(value) > MAX_TEXT_VALUE_LENGTH:
+      warn(f"The metric {name} is cut to {MAX_TEXT_VALUE_LENGTH} characters, of {len(value)}: save long texts as files in the run's folder.")
+      value = value[:MAX_TEXT_VALUE_LENGTH]
+    values[name] = value
+    # the last value of a name wins, with its own definition
+    definitions.pop(name, None)
+    if definition:
+      definitions[name] = dict(definition)
+
+  def walk(items: Mapping[str, Any], prefix: str) -> None:
+    for key, value in items.items():
+      name = f'{prefix}{key}'
+      if name in NOT_METRICS and not prefix and not series and isinstance(value, (Mapping, str, list, tuple)):
+        values[name] = value
+      elif not isinstance(value, Mapping):
+        add(name, value)
+      elif _with_fields(value):
+        add(name, value['value'], {field: v for field, v in value.items() if field != 'value'})
+      elif is_badge(value):
+        values[name] = dict(value)
+      else:
+        walk(value, f'{name}/')
+
+  walk(metrics, '')
   return values, definitions
 
 
@@ -255,21 +318,64 @@ def read_definitions_file(output_dir: Path) -> dict[str, dict[str, Any]]:
   return {str(k): v for k, v in definitions.items() if isinstance(v, dict)}
 
 
-def resolve_definitions(metrics: dict[str, Any], inline: dict[str, dict[str, Any]], output_dir: Path) -> dict[str, dict[str, Any]]:
-  """
-  The definitions of the metrics a run returned, field by field: metrics_definitions.json < define_metric < Metric
-  (`inline`). Metrics the run didn't return are left out, whoever declared them. Invalid fields too, with a warning.
-  """
-  from_file = read_definitions_file(output_dir)
-  definitions = {}
-  for key in metrics:
-    definition, invalid = clean_definition({**from_file.get(key, {}), **_declared.get(key, {}), **inline.get(key, {})})
-    if invalid:
-      from .ui import warning
-      warning(f'Invalid or unknown fields in the definition of the metric {key}, ignored: {", ".join(sorted(invalid))}')
+def _is_pattern(name: str) -> bool:
+  return '*' in name
+
+
+def _matches(name: str, pattern: str) -> bool:
+  """Only * is special: benchmarks are named like BM_sort[8]"""
+  return fnmatchcase(name, pattern.replace('[', '[[]').replace('?', '[?]'))
+
+
+def definitions_for(names: Iterable[str], definitions: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+  """The definitions of these metrics, field by field: patterns' ("ap/*"), the latest first, then the metric's own"""
+  names = list(names)
+  # a metric can have a * in its name, like the benchmark BM_deref<int*>: it's not a pattern
+  returned = set(names)
+  patterns = {pattern: definition for pattern, definition in definitions.items() if _is_pattern(pattern) and pattern not in returned}
+  found = {}
+  for name in names:
+    definition: dict[str, Any] = {}
+    for pattern, fields in patterns.items():
+      if _matches(name, pattern):
+        definition.update(fields)
+    definition.update(definitions.get(name) or {})
     if definition:
-      definitions[key] = definition
+      found[name] = definition
+  return found
+
+
+def merge_definitions(names: Iterable[str], *sources: Mapping[str, Mapping[str, Any]], warn: Callable[[str], None] = _warn) -> dict[str, dict[str, Any]]:
+  """
+  The definitions of these metrics, field by field, the last sources win. Metrics that aren't in `names` are left out,
+  whoever declared them. Invalid fields too, with a warning.
+  """
+  names = list(names)
+  resolved = [definitions_for(names, source) for source in sources]
+  definitions = {}
+  for name in names:
+    definition, invalid = clean_definition({field: value for source in resolved for field, value in source.get(name, {}).items()})
+    if invalid:
+      warn(f'Invalid or unknown fields in the definition of the metric {name}, ignored: {", ".join(sorted(invalid))}')
+    if definition:
+      definitions[name] = definition
   return definitions
+
+
+def resolve_definitions(metrics: Mapping[str, Any], inline: Mapping[str, dict[str, Any]], output_dir: Path, in_metrics_file: Mapping[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+  """
+  The definitions of the metrics a run returned, field by field: metrics_definitions.json < metrics.json
+  (`in_metrics_file`) < define_metric < Metric (`inline`).
+  """
+  return merge_definitions(metrics, read_definitions_file(output_dir), in_metrics_file or {}, _declared, inline)
+
+
+def read_metrics_file(path: Path, warn: Callable[[str], None] = _warn) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+  """The metrics in a metrics.json, and their definitions. Raises OSError and ValueError when it can't be read."""
+  content = json.loads(Path(path).read_text(encoding='utf-8'))
+  if not isinstance(content, dict):
+    raise ValueError('expected a JSON object, like {"accuracy": 0.93}')
+  return normalize(content, warn)
 
 
 def write_definitions_file(output_dir: Path, definitions: dict[str, dict[str, Any]]) -> None:

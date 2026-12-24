@@ -371,6 +371,45 @@ class TestQaCli(unittest.TestCase):
       metrics = json.loads((output_dir / 'metrics.json').read_text(), parse_constant=self.fail)
       self.assertEqual({k: metrics[k] for k in ('loss', 'frames', 'curve', 'ratio', 'is_failed')}, {"loss": 0.5, "frames": 3, "curve": [0, 1], "ratio": None, "is_failed": False})
 
+  def test_metrics_written_by_a_program(self):
+    """metrics.json says the values with how to show them, in any language. What run() returns wins, value by value"""
+    import tempfile
+    from types import SimpleNamespace
+    from unittest import mock
+    from qaboard.metrics import Metric, define_metric
+    from qaboard._testing import reset_process_state
+    self.addCleanup(reset_process_state)
+    qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
+    def run(context):
+      (context.output_dir / 'metrics.json').write_text(json.dumps({
+        "psnr": {"value": 31.2, "label": "PSNR", "suffix": " dB", "smaller_is_better": False, "key": True},
+        "latency": {"p50": 3, "p99": {"value": 12, "suffix": " ms"}},
+        "ap": {"cat": 0.5}, "frames": 1, "params": {"model": "v2"},
+      }))
+      define_metric("ap/*", suffix="%", scale=100)
+      return {"frames": Metric(240, label="Frames"), "ap": {"dog": 0.7}, "is_failed": False}
+    with tempfile.TemporaryDirectory() as tmp, \
+         mock.patch.object(qa_module, 'entrypoint_module', return_value=SimpleNamespace(run=run)), \
+         mock.patch.object(qa_module, 'notify_qa_database') as notify:
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp)
+      assert result.exit_code == 0, result.output
+      saved, definitions = (json.loads((Path(tmp) / name).read_text()) for name in ('metrics.json', 'metrics_definitions.json'))
+      self.assertEqual({k: v for k, v in saved.items() if k not in ('compute_time', 'is_failed')}, {
+        "psnr": 31.2, "latency/p50": 3, "latency/p99": 12, "ap/cat": 0.5, "ap/dog": 0.7, "frames": 240, "params": {"model": "v2"},
+      })
+      self.assertEqual({k: v for k, v in definitions.items() if k != 'compute_time'}, {
+        "psnr": {"label": "PSNR", "suffix": " dB", "smaller_is_better": False, "key": True},
+        "latency/p99": {"suffix": " ms"}, "ap/cat": {"suffix": "%", "scale": 100}, "ap/dog": {"suffix": "%", "scale": 100},
+        "frames": {"label": "Frames"},
+      })
+      # people edit the file, then send it again: with the same rules
+      (Path(tmp) / 'metrics.json').write_text(json.dumps({**saved, "psnr": {"value": 32, "label": "PSNR (Y)"}}))
+      result = self.qa('sync', '-i', 'cli_tests/a.jpg', '-o', tmp)
+      assert result.exit_code == 0, result.output
+      sent = notify.call_args.kwargs
+      self.assertEqual((sent['metrics']['psnr'], 'params' in sent['metrics']), (32, False))
+      self.assertEqual(sent['metrics_definitions']['psnr'], {"label": "PSNR (Y)", "suffix": " dB", "smaller_is_better": False, "key": True})
+
   def test_runs_end_when_qa_fails_to_save_their_results(self):
     import tempfile
     from types import SimpleNamespace
@@ -379,7 +418,7 @@ class TestQaCli(unittest.TestCase):
     entrypoint = SimpleNamespace(run=lambda context: {"is_failed": False})
     with tempfile.TemporaryDirectory() as tmp, \
          mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
-         mock.patch.object(qa_module, 'split_metrics', side_effect=RuntimeError("a bug")), \
+         mock.patch.object(qa_module, 'normalize', side_effect=RuntimeError("a bug")), \
          mock.patch.object(qa_module, 'mark_aborted') as mark_aborted:
       result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp)
       self.assertNotEqual(result.exit_code, 0)

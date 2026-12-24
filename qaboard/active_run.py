@@ -46,13 +46,13 @@ from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes,
 from .commit_artifacts import folder_hash
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
-from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
+from .metrics import DEFINITIONS_FILE, METRICS_FILE, declared_metrics, is_badge, merge_definitions, normalize, read_definitions_file, read_metrics_file, with_default_direction
 from .payloads import results_payload, serialize_path
 from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .results import ResultsError, Run, outcome_text, _request, _script_source
 from .targets import KEY as MISSED, as_reasons, describe, misses, split_reasons
-from .series import NOT_AXES, Point, SeriesWriter, as_number, flatten, read_series
+from .series import NOT_AXES, Point, SeriesWriter, as_number, read_series
 from . import media as media_module
 from .reporting import RunReporter
 
@@ -68,7 +68,6 @@ SUMMARIES = ('last', 'min', 'max', 'mean', 'none')
 RESERVED_METRICS = ('is_failed', 'compute_time')
 # What the server accepts (backend/api/outputs.py): longer names and texts would be refused with everything sent with them
 MAX_NAME_LENGTH = 200
-MAX_TEXT_LENGTH = 500
 OFFLINE_VALUES = ('1', 'true', 'yes', 'on')
 
 def _same(value: Any) -> Any:
@@ -138,14 +137,33 @@ _jsonable = jsonable
 
 
 def metric_value(key: str, value: Any) -> Any:
-  """A metric as the server saves it: a finite number, a boolean, a short text or None"""
+  """A metric's value (after qaboard.metrics.normalize): a finite number, a boolean, a short text, a badge or None"""
   if value is None or isinstance(value, (str, bool)):
     return value
+  if is_badge(value):
+    return jsonable(value)
   try:
     number = as_number(value)
   except TypeError:
-    raise TypeError(f"{key}: metrics are numbers, booleans, texts or None, not {type(value).__name__}") from None
+    raise TypeError(f"{key}: metrics are numbers, booleans, texts or None, not {type(value).__name__}: save other data as files in the run's folder") from None
   return number
+
+
+def checked_metrics(values: Mapping[str, Any]) -> dict[str, Any]:
+  """
+  The metrics log_metrics() saves, after qaboard.metrics.normalize. Raises ValueError and TypeError for names and values
+  that can't be metrics.
+  """
+  cleaned: dict[str, Any] = {}
+  for key, value in values.items():
+    if not key:
+      raise ValueError("run.log_metrics(): metrics' names are not empty")
+    if key in RESERVED_METRICS:
+      raise ValueError(f"run.log_metrics(): the run sets {key} itself: use run.fail() to say it failed")
+    if len(key) > MAX_NAME_LENGTH:
+      raise ValueError(f"run.log_metrics(): metrics' names have at most {MAX_NAME_LENGTH} characters: {key[:40]!r}...")
+    cleaned[key] = metric_value(key, value)
+  return cleaned
 
 
 def _open(path: Path, mode: int) -> None:
@@ -758,6 +776,10 @@ class ActiveRun:
     self._series: SeriesWriter | None = None
     self._media: media_module.MediaLog | None = None  # thread-safe
     self._metrics: dict[str, Any] = {}             # log_metrics()
+    # the metrics.json that the run's code wrote, read when the run ends, and what the file was when it started
+    self._metrics_in_file: dict[str, Any] = {}
+    self._definitions_in_file: dict[str, dict[str, Any]] = {}
+    self._metrics_file_before: tuple[int, int] | None = None
     self._missed: list[str] = []                   # missed()
     self._params: dict[str, Any] = {}              # log_params()
     self._definitions: dict[str, dict[str, Any]] = {}
@@ -852,7 +874,8 @@ class ActiveRun:
     if not isinstance(values, Mapping):
       raise TypeError("run.log() takes a mapping, e.g. run.log({'loss': 0.3}, step=10)")
     step = _parse_step(step, 'log')
-    flat, definitions = split_metrics(flatten(values))
+    # texts aren't logged: we say so below, no need to say that they're long too
+    flat, definitions = normalize(values, lambda _: None, series=True)
     numbers: dict[str, float] = {}
     media: dict[str, Any] = {}
     for key, value in flat.items():
@@ -1013,31 +1036,21 @@ class ActiveRun:
     """
     Sets metrics of the run, e.g. its evaluation at the end: `run.log_metrics({"mAP": 0.41})`. Values are numbers,
     booleans, short texts or None; wrap them in `Metric(...)` to say their unit, target and which way is better.
-    They replace a series' summary of the same name.
+    Nested mappings are flattened: {"latency": {"p99": 12}} is "latency/p99". They replace a series' summary of the
+    same name. The rules for values are those of the metrics `run()` returns.
     """
     if not isinstance(metrics, Mapping) or not metrics:
       raise TypeError("run.log_metrics() takes a mapping of metrics, e.g. run.log_metrics({'mAP': 0.41})")
-    values, definitions = split_metrics(flatten(metrics))
+    values, definitions = normalize(metrics, lambda message: self._warn_once(message, f"WARNING: {message}"))
+    # like in what run() returns: the run's parameters
+    params = values.pop('params') if isinstance(values.get('params'), Mapping) else None
     # like in what run() returns: reasons, unless it's a number
     values, reasons = split_reasons(values)
     if reasons:
       self.missed(reasons)
-    cleaned: dict[str, Any] = {}
-    for key, value in values.items():
-      if not key:
-        raise ValueError("run.log_metrics(): metrics' names are not empty")
-      if key in RESERVED_METRICS:
-        raise ValueError(f"run.log_metrics(): the run sets {key} itself: use run.fail() to say it failed")
-      if len(key) > MAX_NAME_LENGTH:
-        raise ValueError(f"run.log_metrics(): metrics' names have at most {MAX_NAME_LENGTH} characters: {key[:40]!r}...")
-      value = metric_value(key, value)
-      if isinstance(value, str) and len(value) > MAX_TEXT_LENGTH:
-        self._warn_once(f"text:{key}", f"WARNING: the metric {key} is cut to {MAX_TEXT_LENGTH} characters: save long texts as files, with log_artifact()")
-        value = value[:MAX_TEXT_LENGTH]
-      if isinstance(value, float) and not math.isfinite(value):
-        _say(f"WARNING: not saving the metric {key}: NaN and infinity can't be saved")
-        continue
-      cleaned[key] = value
+    cleaned = checked_metrics(values)
+    if params:
+      self.log_params(params)
     if not self._can_log('log_metrics'):
       return
     with self._lock:
@@ -1184,8 +1197,40 @@ class ActiveRun:
         return how
     return self._summaries.get('*', 'last')
 
+  def _metrics_file_state(self) -> tuple[int, int] | None:
+    try:
+      stat = (self.output_dir / METRICS_FILE).stat()
+    except OSError:
+      return None
+    return stat.st_mtime_ns, stat.st_size
+
+  def _read_metrics_file(self) -> None:
+    """
+    The metrics that a program wrote in the run's metrics.json while it ran, as `qa run` takes them: what the code logs
+    wins. Not a file from before, e.g. an earlier attempt's: start_run() replaces it, as it always did.
+    """
+    state = self._metrics_file_state()
+    if state is None or state == self._metrics_file_before:
+      return
+    try:
+      metrics, definitions = read_metrics_file(self.output_dir / METRICS_FILE, lambda message: _say(f"WARNING: {message}"))
+    except (OSError, ValueError) as e:
+      _say(f"WARNING: could not read {self.output_dir / METRICS_FILE}, the run's code wrote it: {e}. It's replaced by the metrics the run logged.")
+      return
+    if metrics.get('is_failed') is True and not self.is_failed:
+      _say("WARNING: the run's metrics.json says is_failed, but the run ends without an error: use run.fail() to say it failed")
+    params = metrics.pop('params', None)
+    metrics, reasons = split_reasons(metrics)
+    with self._lock:
+      if isinstance(params, Mapping):
+        self._params = {**params, **self._params}
+      if reasons:
+        self._missed = as_reasons([*self._missed, *reasons]) or []
+      self._metrics_in_file.update({key: jsonable(value) for key, value in metrics.items() if key not in RESERVED_METRICS})
+      self._definitions_in_file.update(definitions)
+
   def _current_metrics(self, final: bool = False) -> dict[str, Any]:
-    metrics: dict[str, Any] = {}
+    metrics: dict[str, Any] = dict(self._metrics_in_file)
     if self._series is not None:
       for key in self._series.series:
         how = self._summary_of(key)
@@ -1213,16 +1258,11 @@ class ActiveRun:
 
   def _metrics_definitions(self, metrics: Mapping[str, Any], from_file: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """
-    Like at the end of a `qa run`: metrics_definitions.json (`from_file`, read before taking the lock) < define_metric
-    < Metric(...), for the run's metrics only
+    Like at the end of a `qa run`: metrics_definitions.json (`from_file`, read before taking the lock) < metrics.json
+    < define_metric < Metric(...), for the run's metrics only
     """
-    declared = declared_metrics()
-    definitions = {}
-    for key in metrics:
-      definition, _ = clean_definition({**from_file.get(key, {}), **declared.get(key, {}), **self._definitions.get(key, {})})
-      if definition:
-        definitions[key] = definition
-    return definitions
+    return merge_definitions(metrics, from_file, self._definitions_in_file, declared_metrics(), self._definitions,
+                             warn=lambda message: self._warn_once(message, f"WARNING: {message}"))
 
   def _resources(self) -> dict[str, Any]:
     """What the server keeps as data.resources (qaboard/system_metrics.py)"""
@@ -1230,6 +1270,7 @@ class ActiveRun:
 
   def _start(self) -> None:
     setup = self._setup
+    self._metrics_file_before = self._metrics_file_state()
     if not self._resume and self._started_here_before():
       # QA-Board empties its own folders, not the one start_run(output_dir=) gave: its old media would be uploaded
       media_module.remove_logged(self.output_dir)
@@ -1314,7 +1355,7 @@ class ActiveRun:
         'commit': self.commit,
         'batch': self.batch,
         'started_with': STARTED_WITH,
-        'logged': {'metrics': jsonable(self._metrics), 'params': jsonable(self._params), 'compute_time': round(self._elapsed(), 3)},
+        'logged': {'metrics': jsonable(self._metrics), 'metrics_file': jsonable(self._metrics_in_file), 'params': jsonable(self._params), 'compute_time': round(self._elapsed(), 3)},
       }
       self._saved_logged = (dict(self._metrics), json.dumps(jsonable(self._params), sort_keys=True))
     path = self.output_dir / 'run.json'
@@ -1344,6 +1385,8 @@ class ActiveRun:
       return
     if isinstance(logged.get('metrics'), dict):
       self._metrics.update(logged['metrics'])
+    if isinstance(logged.get('metrics_file'), dict):
+      self._metrics_in_file.update(logged['metrics_file'])
     if isinstance(logged.get('params'), dict):
       self._params.update(logged['params'])
     if isinstance(logged.get('compute_time'), (int, float)):
@@ -1523,7 +1566,8 @@ class ActiveRun:
           # run's metrics with what each request says (qaboard/heartbeat.py)
           from_file = read_definitions_file(self.output_dir)
           with self._lock:
-            metrics = self._current_metrics()
+            # the server takes badges when the run ends only
+            metrics = {key: value for key, value in self._current_metrics().items() if not is_badge(value)}
             body: dict[str, Any] = {'metrics': jsonable(metrics), 'params': jsonable(self._params)}
             definitions = with_default_direction(self._metrics_definitions(metrics, from_file), self._setup.available_metrics)
             self._changed = False
@@ -1648,12 +1692,13 @@ class ActiveRun:
     try:
       if self._series is not None:
         self._series.close(self._lock)
+      self._read_metrics_file()
       from_file = read_definitions_file(self.output_dir)
       with self._lock:
         metrics = self._current_metrics(final=True)
         definitions = self._metrics_definitions(metrics, from_file)
       self._write_run_json()
-      (self.output_dir / 'metrics.json').write_text(json.dumps(jsonable(metrics), sort_keys=True, indent=2, separators=(',', ': ')))
+      (self.output_dir / METRICS_FILE).write_text(json.dumps(jsonable(metrics), sort_keys=True, indent=2, separators=(',', ': ')))
       if definitions or (self.output_dir / DEFINITIONS_FILE).exists():
         (self.output_dir / DEFINITIONS_FILE).write_text(json.dumps(definitions, sort_keys=True, indent=2, separators=(',', ': ')))
       from .utils import save_outputs_manifest, total_storage

@@ -187,6 +187,7 @@ const sidebars: SidebarsConfig = {
       collapsed: false,
       items: [
         'computing-quantitative-metrics',
+        'metrics-file',
         {
           // Which files the commit page shows, then what each viewer reads, then the performance formats
           type: 'category',
