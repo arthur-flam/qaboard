@@ -54,6 +54,9 @@ What each section means: [README.md](README.md).
 - **A `%`, `#` or `?` in the name of a run's file** (inputs, ground truths, images and videos are fine): plots, point clouds,
   volumes and the text viewers build its URL without encoding it (`${output_dir_url}/${path}`), and don't find it. One helper
   should write these URLs, like `fileUrl` of the videos. [S]
+- **The image viewer's analysis panel can open partly out of the window** on a slow machine: `useRevealAnalysis` (`ImageViewer.jsx`) decides whether to
+  scroll 60 ms after the panel opens, and it may not have its height yet. Seen in e2e tests under load, about 1 time in 20: the histogram stayed below
+  the window. Decide again when the panel's height changes, until people scroll. [S, behaviour]
 
 ## To decide
 
