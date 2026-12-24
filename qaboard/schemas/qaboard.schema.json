@@ -205,7 +205,7 @@
           "type": {
             "type": "string",
             "description": "The viewer. Default: guessed from the extension.",
-            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text/plain", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "files/bit-accuracy"]
+            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "files/bit-accuracy"]
           },
           "default_hidden": {"type": "boolean"},
           "cover": {"type": "boolean", "description": "The image or video that stands for each run in the Tiles and Rows layouts, instead of the one picked from the names. It can have `default_hidden: true`."},
@@ -356,7 +356,7 @@
               "max": {"type": "number"},
               "aggregate": {
                 "type": "string",
-                "description": "How min, max and max_regression aggregate the runs: median (default), mean, geomean (the geometric mean, for values above 0), min, max, or a percentile like p99. Use max or mean for pass/fail (0/1) metrics. Not with per-test limits."
+                "description": "How min, max and max_regression aggregate the runs: median (default), mean, geomean (the geometric mean, for values above 0), sum, min, max, or a percentile like p99. Use max or mean for pass/fail (0/1) metrics. Not with per-test limits."
               },
               "batch": {"$ref": "#/$defs/gate_names", "description": "Only the runs of these batches (`qa batch <name>`): a name, a list, or patterns like perf-*."},
               "label": {"$ref": "#/$defs/gate_names", "description": "Only when checking these labels (`qa --label`): a name, a list, or patterns."},

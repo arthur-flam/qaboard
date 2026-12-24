@@ -96,7 +96,7 @@ All the fields are optional:
 | `description` | Shown when hovering the metric's name. |
 | `suffix` | Shown after the values, e.g. `"%"` or `" ms"`. |
 | `scale` | Values are multiplied by it when shown, e.g. `100` to show a fraction in percent. |
-| `precision` | The number of significant digits shown. `0` shows whole numbers. Default: 3. |
+| `precision` | The number of significant digits shown. `0` shows whole numbers. Default: 3. Values that are whole numbers, like counts, are always shown in full: *1,001,542*. |
 | `change` | `"absolute"` shows changes in the metric's unit, `"relative"` in percent. Default: relative. See [below](#changes-in-the-metrics-unit). |
 | `plot_scale` | `"log"` or `"linear"`, for the axis of the plots. Default: log in the Summary's box plots, linear on the Trends page. The box plots are linear when some values are 0 or negative. |
 | `group` | Metrics shown together, as a path with `/` between levels, e.g. `"Tests"` or `"Benchmarks/codec/encode"`. |

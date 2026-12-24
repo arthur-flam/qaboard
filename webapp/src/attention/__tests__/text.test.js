@@ -13,8 +13,11 @@ const text = (values, ref_values, rest, ref_rest) =>
 test('the change that decided, then its size, the target and the other metrics', () => {
   expect(text({ psnr: 34.2 }, { psnr: 36 })).toMatchObject({ label: 'Regressed', text: 'PSNR -1.8 dB', detail: '-5%' });
   expect(text({ psnr: 29, halo: 0.2 }, { psnr: 31, halo: 0.1 })).toMatchObject({
-    label: 'Regressed', text: 'PSNR -2 dB', detail: '-6%, now misses its target ≥ 30 dB, 1 other metric worse',
+    label: 'Regressed', text: 'PSNR -2 dB', detail: '-6%, now misses its target ≥ 30 dB, also worse: Halo +10 pts',
   });
+  // from 0 too, and the largest two when there are more
+  expect(text({ psnr: 29, halo: 0.5 }, { psnr: 31, halo: 0 }).detail).toBe('-6%, now misses its target ≥ 30 dB, also worse: Halo +50 pts');
+  expect(attention_text(attention_of(run({ a: 9, b: 3, c: 4, d: 5 }), run({ a: 1, b: 2, c: 2, d: 2 }), ['a', 'b', 'c', 'd'], {}), {}).more).toBe('also changed: d +3, c +2 and 1 more');
   expect(text({ psnr: 40.04 }, { psnr: 40 })).toMatchObject({ label: 'Small changes', text: 'PSNR +0.04 dB', detail: '+0.1%' });
 });
 

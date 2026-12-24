@@ -339,10 +339,31 @@ export const compare = (analysis, metric, goal) => {
   };
 };
 
+// The tests of the commit's CI that a tuning's batch didn't run on: the best parameters may be worse there.
+// { untried, tests, batches }: how many, of how many, and the names of the batches they come from (`qa batch <name>`).
+// null when it ran on all of them, or when we can't tell. Tests are inputs, whatever their configurations.
+const is_test = output => !!output.test_input_path && output.test_input_path !== 'PIPELINE' && !['batch', 'pipeline', 'optim_iteration'].includes(output.output_type);
+export const untried_ci_tests = (batch, commit) => {
+  const ci = commit?.batches?.default;
+  if (!batch || !ci || batch.label === ci.label) return null;
+  // all its runs: a filter doesn't change what it tried
+  const tried = new Set(Object.values(batch.outputs ?? {}).filter(is_test).map(o => o.test_input_path));
+  const ci_runs = Object.values(ci.outputs ?? {}).filter(is_test);
+  const tests = new Set(ci_runs.map(o => o.test_input_path));
+  const runs = ci_runs.filter(o => !tried.has(o.test_input_path));
+  if (tried.size === 0 || runs.length === 0) return null;
+  return {
+    untried: new Set(runs.map(o => o.test_input_path)).size,
+    tests: tests.size,
+    batches: [...new Set(runs.map(o => o.data?.batch).filter(Boolean))].sort(),
+  };
+};
+
 // What the comparison tells users, and what they could do next, most important first: [{kind, intent, ...details}].
 // TuningReport.jsx writes the sentences.
 // - second: the comparison on the metric of the trade-offs: what matters there matters, even when `comparison`'s metric doesn't move
-export const insights = (analysis, comparison, second = null) => {
+// - untried: the CI's tests it didn't run on (untried_ci_tests)
+export const insights = (analysis, comparison, second = null, untried = null) => {
   const found = [];
   const { best, ranked, importances } = comparison;
   if (analysis.runs.failed > 0)
@@ -380,8 +401,10 @@ export const insights = (analysis, comparison, second = null) => {
   if (ranked.length >= 8 && weak.length > 0 && weak.length < Object.keys(importances).length)
     found.push({ kind: 'unimportant', intent: 'none', names: weak, metrics: [comparison.metric, ...(second ? [second.metric] : [])] });
 
-  // tuned on one test: the best parameters may only be the best there
-  if (analysis.tests.length === 1)
+  // tuned on some of the CI's tests, or on one: the best parameters may only be the best there
+  if (untried)
+    found.push({ kind: 'untried_tests', intent: 'none', ...untried });
+  else if (analysis.tests.length === 1)
     found.push({ kind: 'one_test', intent: 'none' });
 
   // a search would try more values than a grid, where it matters. Choices have nothing between them: only the combinations left

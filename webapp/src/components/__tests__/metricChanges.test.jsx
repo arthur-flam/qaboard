@@ -101,5 +101,5 @@ it("shows changes in the metric's unit in the Summary and in the Metrics diff", 
 });
 
 it('a precision of 0 gives whole numbers', () => {
-  expect([80.0859375, 0.96, 0.02, -3.6, 0, 1234567].map(value => format(value, { precision: 0 }))).toEqual(['80', '1', '0.02', '-4', '0', '1234567']);
+  expect([80.0859375, 0.96, 0.02, -3.6, 0, 1234567].map(value => format(value, { precision: 0 }))).toEqual(['80', '1', '0.02', '-4', '0', '1,234,567']);
 });

@@ -37,12 +37,6 @@ const metric_formatter = (value, metric) => {
   }
   // 3 significant digits by default
   return format(value, {precision: metric?.precision ?? 3})
-  // This doesn't support scientific notation.. but above there
-  // are not thousant separators... ^^
-  // return value.toLocaleString({
-  //   minimumSignificantDigits: metric?.precision ?? 3,
-  //   maximumSignificantDigits: metric?.precision ?? 3,
-  // })
 }
 // A metric's value as cards and tables show it: scaled, with the metric's precision, or the `decimals` of its column
 // so that numbers line up, and its unit unless `unit` is false

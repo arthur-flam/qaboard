@@ -603,6 +603,15 @@ class TestOutputTypes(unittest.TestCase):
     self.assertEqual(self.kind('a.png', [{'path': 'a.png', 'type': 'text/plain'}]), 'image')
     self.assertEqual(evidence_outputs.output_type('timings.json', [{'path': 'timings.json', 'type': 'benchmarks/jmh'}]).declared, 'benchmarks/jmh')
 
+  def test_types_with_a_viewer_like_the_web_app(self):
+    types = json.loads((Path(__file__).parent / 'fixtures' / 'file-types.json').read_text(encoding='utf-8'))['viewer_type']
+    self.assertEqual([t for t in types['yes'] if not evidence_outputs.has_viewer(t)], [])
+    self.assertEqual([t for t in types['no'] if evidence_outputs.has_viewer(t)], [])
+    self.assertEqual([t for t in evidence_outputs.VIEWER_TYPES if t not in types['yes'] and t != 'flame/json'], [])
+    self.assertEqual({t: evidence_outputs.closest_viewer_type(t) for t in ('Text', 'plotly', 'json', 'serie', 'xyz')},
+                     {'Text': 'text', 'plotly': 'plotly/json', 'json': 'plotly/json', 'serie': 'series', 'xyz': None})
+    self.assertEqual(self.kind('notes', [{'path': 'notes', 'type': 'text'}]), 'text')
+
   def test_visualization_paths_like_the_web_app(self):
     # path-to-regexp 1.x, not exact, not case sensitive
     matches = evidence_outputs.path_matches

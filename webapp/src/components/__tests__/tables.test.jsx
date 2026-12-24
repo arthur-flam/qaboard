@@ -373,7 +373,7 @@ describe('MetricsSummary', () => {
     expect(close.map(([label]) => label)).toEqual(['35.12', '35.125', '35.13']);
     expect(close.every(([, x]) => x >= 20 && x <= 340)).toBe(true);
     // they were rounded: 1000, 1010, 1010
-    expect(ticks([1000, 1004, 1010], { plot_scale: 'linear' }).map(([label]) => label)).toEqual(['1000', '1005', '1010']);
+    expect(ticks([1000, 1004, 1010], { plot_scale: 'linear' }).map(([label]) => label)).toEqual(['1,000', '1,005', '1,010']);
   });
 
   it('says which metrics not shown changed, and shows them on demand', () => {

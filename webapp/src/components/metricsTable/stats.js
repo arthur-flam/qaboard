@@ -1,6 +1,7 @@
 // The numbers of the metrics tables' column summaries, and how their cells format values.
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
 import { is_number, diff_cell, is_absolute } from "../../utils/compare";
+import { with_thousands } from "../../utils";
 
 
 // The numbers among values, sorted. Typed arrays sort numbers natively: much faster than with a comparator.
@@ -200,7 +201,8 @@ export const format_fixed = (value, decimals, fallback) => {
   if (decimals === null || decimals === undefined || !Number.isFinite(value)) return fallback(value);
   const abs = Math.abs(value);
   if ((abs > 0 && abs < 10 ** -decimals) || abs >= 1e12) return fallback(value);
-  const text = value.toFixed(decimals);
+  const [whole, fraction] = value.toFixed(decimals).split('.');
+  const text = `${with_thousands(whole)}${fraction ? `.${fraction}` : ''}`;
   // not "-0.00"
   return /^-0\.?0*$/.test(text) ? text.slice(1) : text;
 };

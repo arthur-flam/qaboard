@@ -484,8 +484,8 @@ class TestGateAggregates(unittest.TestCase):
     g = gate_module()
     with self.assertRaisesRegex(g.GateConfigError, r'gate\.rules\[0\]\.aggregate: per_test_max_regression checks each test'):
       g.parse_config({'gate': {'rules': [{'metric': 'psnr', 'per_test_max_regression': '5%', 'aggregate': 'max'}]}})
-    with self.assertRaisesRegex(g.GateConfigError, r'expected one of median, mean, geomean, min, max, or a percentile like p99'):
-      g.parse_config({'gate': {'rules': [{'metric': 'psnr', 'min': 1, 'aggregate': 'sum'}]}})
+    with self.assertRaisesRegex(g.GateConfigError, r'expected one of median, mean, geomean, sum, min, max, or a percentile like p99'):
+      g.parse_config({'gate': {'rules': [{'metric': 'psnr', 'min': 1, 'aggregate': 'total'}]}})
     # the smallest and the largest value have their names
     for aggregate in ('p0', 'p100', 'p', 'p-1', 'P99', 'p99%', '99', 99):
       with self.assertRaises(g.GateConfigError, msg=aggregate):
@@ -614,6 +614,28 @@ class TestGateAggregates(unittest.TestCase):
     checks = evaluate([rule, {'metric': 'solve_time', 'max': 3, 'aggregate': 'geomean'}], comparison)['checks']
     self.assertEqual([c['status'] for c in checks], ['skip', 'pass'])
     self.assertIn('solve_time is 0 on charts/edge.png in the reference', checks[0]['message'])
+
+  def test_sum(self):
+    g = gate_module()
+    rules = [{'metric': 'exceedances', 'max': 28, 'aggregate': 'sum'}, {'metric': 'exceedances', 'max_regression': '10%', 'aggregate': 'sum'}]
+    def checks(values, runs=None):
+      comparison = comparison_with('exceedances', values)
+      comparison['commit']['runs']['total'], comparison['reference']['runs']['total'] = runs or (len(values), len(values))
+      result = evaluate(rules, comparison)
+      return result['checks'][:2], [row[-1] for row in g.table_rows(result)][:2]
+    found, results = checks([(10, 9), (18, 19), (0, 0)])
+    self.assertEqual([(c['new'], c['ref'], c['status']) for c in found], [(28, 28, 'pass')] * 2)
+    self.assertEqual(results, ['pass', 'pass'])
+    found, _ = checks([(10, 9), (22, 19), (0, 0)])
+    self.assertEqual([c['status'] for c in found], ['fail', 'fail'])
+    self.assertEqual(g.describe_check(found[0]), 'exceedances, sum: 32 vs 28 (limit: at most 28)')
+    # floats that add up to the limit
+    self.assertEqual(g.aggregate_of([0.1] * 10, 'sum'), 1)
+    # a new test, then a test that is gone: the sums compare different things
+    self.assertEqual(checks([(10, 9), (18, 19), (5, None)])[1], ['FAIL (sum over 3 runs, 2 in the reference)'] * 2)
+    self.assertEqual(checks([(10, 9), (18, 19)], runs=(2, 3))[1], ['pass (sum over 2 runs, 3 in the reference)'] * 2)
+    # without a reference there is nothing to compare
+    self.assertNotIn('note', checks([(10, None), (18, None)], runs=(2, 0))[0][0])
 
 
 class TestGateRun(unittest.TestCase):
