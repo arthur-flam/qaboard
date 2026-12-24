@@ -315,12 +315,15 @@ export function countDirections(rows) {
 }
 
 // A group's summary over the commits: the geometric mean of each series against its first value (1 = no change),
-// oriented so that above 1 is always more of the metric. Only series with positive values, all present at each point
-// they are averaged at: with `same_scope`, only those in every measured commit, so the mean always covers the same
-// metrics. Returns {values, counts}: `counts[i]` series behind `values[i]`.
+// oriented so that above 1 is always more of the metric. Only series with ratios to average (has_ratios), all present at
+// each point they are averaged at: with `same_scope`, only those in every measured commit, so the mean always covers the
+// same metrics. Returns {values, counts, members, left_out}: `counts[i]` series behind `values[i]`, `left_out` how many
+// have no ratios.
+const has_ratios = s => s.definition.change !== 'absolute' && !/^\s*dB/.test(s.definition.suffix ?? '') && s.values.every(v => v === null || v > 0);
 export function groupIndex(series_list, count, { same_scope = true } = {}) {
   const scope = scopeOf(series_list, count);
-  const members = (same_scope ? scope.common : series_list).filter(s => s.values.every(v => v === null || v > 0));
+  const in_scope = same_scope ? scope.common : series_list;
+  const members = in_scope.filter(has_ratios);
   const values = Array.from({ length: count }, () => null);
   const counts = Array.from({ length: count }, () => 0);
   const firsts = members.map(s => s.values.find(v => v !== null));
@@ -336,7 +339,7 @@ export function groupIndex(series_list, count, { same_scope = true } = {}) {
       counts[i] = n;
     }
   }
-  return { values, counts, scope, members };
+  return { values, counts, scope, members, left_out: in_scope.length - members.length };
 }
 
 // Whether a group's metrics all go the same way: its summary is then better or worse, not only different

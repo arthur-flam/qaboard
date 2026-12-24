@@ -1325,7 +1325,8 @@ class ActiveRun:
     with self._lock:
       self._series = SeriesWriter(self.output_dir, resume=self._resume, axes=self._axes)
       self._media = media_module.MediaLog(self.output_dir, resume=self._resume, save=self._save_file)
-    if system_metrics.enabled(setup.config):
+    # what an upload uses says nothing of what made its files
+    if system_metrics.enabled(setup.config) and not setup.from_upload:
       try:
         self._system_metrics = system_metrics.SystemMetrics(self.output_dir, interval=system_metrics.interval(), resume=self._resume).start()
       except Exception as e:

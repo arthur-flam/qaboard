@@ -54,7 +54,8 @@ It reads at most 100 commits, spread over the dates you picked, and the first 20
 ### Benchmarks {/* #benchmarks */}
 **Benchmarks** answers "what got slower, and at which commit?". The chart is the geometric mean of the benchmarks against the first
 commit, with a small one per group. The table lists the benchmarks that moved, worst first, and **Where** names the commit when one
-move stands out. **Latest vs. the commit before** compares the last two commits instead of the whole period.
+move stands out. **Latest vs. the commit before** compares the last two commits instead of the whole period. The mean leaves out metrics
+in dB, with zero or negative values, or with `change: absolute`: a ratio means nothing for them.
 
 <Shot
   id="history/trends-benchmarks"

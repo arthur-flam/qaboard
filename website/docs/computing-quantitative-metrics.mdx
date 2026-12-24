@@ -223,7 +223,7 @@ QA-Board writes a commit's definitions only when they're new or changed: give al
 e.g. don't compute a different `target` for each input.
 
 Definitions in a [metrics file](#declaring-metrics-in-a-metrics-file) apply too: for a metric declared in both, the
-fields from your code win.
+fields from your code win. For the metrics that `qa upload` reads from files (tests, benchmarks, evals), your metrics file wins.
 
 </details>
 

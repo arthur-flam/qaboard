@@ -52,7 +52,7 @@ def test_describe_yaml_gate():
   # rules have their scope, and the page shows which batches the gate waits for
   described = describe_yaml_gate({"gate": {"labels": ["default", "nightly"], "expect_batches": ["ci", "perf"],
                                            "rules": [{"metric": "latency", "max_regression": "10%", "batch": "perf", "label": "default", "input": "night/*"}]}})
-  assert described["rules"] == [{"metric": "latency", "kind": "max_regression", "limit": 0.1, "aggregate": "median", "batch": ["perf"], "label": ["default"], "input": ["night/*"]}]
+  assert described["rules"] == [{"metric": "latency", "kind": "max_regression", "limit": 0.1, "unit": "%", "aggregate": "median", "batch": ["perf"], "label": ["default"], "input": ["night/*"]}]
   assert (described["labels"], described["batches"], described["expect_batches"]) == (["default", "nightly"], ["default", "nightly"], {"*": ["ci", "perf"]})
   # in the metric's unit
   described = describe_yaml_gate({"gate": {"rules": [{"metric": "sdr", "max_regression": "1 dB", "per_test_max_change": "2dB"}]}})

@@ -130,6 +130,8 @@ qa upload --input assistant results.json
   ([conversations](/docs/user-guide/other-viewers#transcripts)).
 - **Its metrics** are `pass_rate`, `score`, `cost` in dollars, `latency` in seconds, `tokens`, and your assertions' named
   metrics (`metric: accuracy`). With `--repeat 5`, they are the means of the 5 answers: `pass_rate` says 80%.
+  If your [metrics file](/docs/computing-quantitative-metrics#declaring-metrics-in-a-metrics-file) declares one of them, its label, unit, target... win:
+  mind that its unit is the one above.
 - **A test that couldn't run**, e.g. the provider timed out, is a failed run without metrics: it doesn't count as a wrong answer.
 - **The test's `metadata`** describes the run, to [group runs](/docs/log-from-code#metadata), e.g. by category.
 

@@ -720,15 +720,15 @@ export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, c
       className="qiv-warning-text qiv-legend-warning"
       title={`The difference compares the displayed values, in 8 bits. ${what} ${deeper.length > 1 ? 'have' : 'has'} more: changes smaller than a displayed step (1/256 of the range) don't show, not even in "Any change". Hover a pixel for the difference of the image values.${failed}`}
     ><Icon icon="warning-sign" size={12} /> 8-bit display</span>}
-    <span>{DIFF_METHODS[method].label}{legend.log ? ', log' : ''}{method === 'absolute' && status === 'shown' && aggregation !== DEFAULT_AGGREGATION && !versus ? `, ${AGGREGATIONS[aggregation].label}` : ''}</span>
+    <span className="qiv-legend-name">{DIFF_METHODS[method].label}{legend.log ? ', log' : ''}{method === 'absolute' && status === 'shown' && aggregation !== DEFAULT_AGGREGATION && !versus ? `, ${AGGREGATIONS[aggregation].label}` : ''}</span>
     {legend.colormap && <>
       <span>{legend.from}</span>
       <span className="qiv-legend-bar" style={{ background: cssGradient(legend.colormap, { reverse: legend.reverse, skip: legend.skip }) }} />
       <span>{legend.to}</span>
     </>}
-    {versus && <span className="qiv-muted" title={`Red: ${names[0]} is further from ${versus} than ${names[1]} is. Blue: it is closer.`}>red: {names[0]} further · blue: closer</span>}
-    {!versus && method === 'absolute' && <span>black: identical · {legend.to}: full color</span>}
-    {!versus && method === 'signed' && <span className="qiv-muted">red: {names[0]} brighter · blue: darker</span>}
+    {versus && <span className="qiv-muted qiv-legend-note" title={`Red: ${names[0]} is further from ${versus} than ${names[1]} is. Blue: it is closer.`}>red: {names[0]} further · blue: closer</span>}
+    {!versus && method === 'absolute' && <span className="qiv-legend-note">black: identical · {legend.to}: full color</span>}
+    {!versus && method === 'signed' && <span className="qiv-muted qiv-legend-note">red: {names[0]} brighter · blue: darker</span>}
     {!versus && method === 'exact' && <span><span className="qiv-swatch" style={{ background: 'rgb(230,30,30)' }} /> differs</span>}
   </div>;
 };
