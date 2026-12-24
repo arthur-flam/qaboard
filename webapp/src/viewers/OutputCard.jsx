@@ -43,6 +43,7 @@ import {
   optionLabel,
   resolveOptionValue,
 } from "../utils/dynamicOptions"
+import { option_changes } from "../utils/optionChanges";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
 import { useIsCurrentRun } from "../currentRun";
@@ -135,6 +136,25 @@ const condensed_header_style = {
   fontSize: 13,
   fontWeight: 600,
   lineHeight: 1.6,
+};
+
+// The option's input, that marks which values' files differ from the reference's, and which one is the first
+const ComparedOptionControl = ({ name, option, views, selected, manifests, ...props }) => {
+  const changes = useMemo(() => option_changes(option, name, { views, selected, manifests }), [option, name, views, selected, manifests]);
+  return <>
+    <div className="qa-option-input">
+      <DynamicOptionControl name={name} option={option} changes={changes} {...props}/>
+    </div>
+    <OptionChangesNote option={option} changes={changes} onChange={props.onChange}/>
+  </>;
+};
+const note_style = { flex: 'none', fontSize: 12 };
+const OptionChangesNote = ({ option, changes, onChange }) => {
+  // names aren't in the pipeline's order: only numbers have a first one
+  if (option.type !== 'slider' || Object.keys(changes).length === 0) return null;
+  const first = option.values.find(value => changes[value] === 'different');
+  if (first === undefined) return <span className={Classes.TEXT_MUTED} style={note_style}>No difference</span>;
+  return <Button size="small" variant="minimal" title="The first whose file differs from the reference's" onClick={() => onChange(first)}>First difference: {first}</Button>;
 };
 
 // one line: the option's name, its input, and whether it's the same for all runs
@@ -439,9 +459,10 @@ const OutputCard = memo(function OutputCard(props) {
       return <Fragment key={option_key}>
         <OptionRow>
           <span className="qa-option-name" aria-hidden="true">{option_label}</span>
-          <div className="qa-option-input">
-            <DynamicOptionControl name={name} label={option_label} option={option} selectedValue={option.value} onChange={value => setOption(name, value)}/>
-          </div>
+          <ComparedOptionControl
+            name={name} label={option_label} option={option} selectedValue={option.value} onChange={value => setOption(name, value)}
+            views={views} selected={selected_options} manifests={output_ref && output_ref.id !== output_new.id ? manifests : undefined}
+          />
           {onToggleDynamicOptionSync && (
             <Tooltip content={<span style={{ display: 'block', maxWidth: 300 }}>{option.synced
               ? `Changing ${option_label} here changes it for all runs. Click to choose it for each run instead.`
