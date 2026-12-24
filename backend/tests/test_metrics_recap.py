@@ -1,5 +1,5 @@
 """What the Quality page says about a project's metrics: backend/metrics_recap.py"""
-from backend.metrics_recap import MAX_METRICS, describe_metric, describe_metrics
+from backend.metrics_recap import MAX_METRICS, describe_metric, describe_metrics, usual_change
 
 
 def test_a_metric_over_the_runs():
@@ -34,3 +34,14 @@ def test_who_chose_the_metrics_shown_first():
 def test_projects_with_thousands_of_metrics():
   recap = describe_metrics([{f'bench/{i}': i for i in range(MAX_METRICS + 10)}], {})
   assert len(recap['metrics']) == MAX_METRICS and recap['total'] == MAX_METRICS + 10
+
+
+def test_how_much_a_metric_usually_moves():
+  # one commit really changed it: the others say what's usual
+  usual = usual_change([100, 101, 100, 101, 150, 149])
+  assert usual['changes'] == 5 and usual['absolute'] == 1 and usual['relative'] == 0.01
+  # too few commits to say
+  assert usual_change([100, 101, 100, 101]) is None and usual_change([]) is None
+  # a None is where the runs changed: nothing is compared across it
+  assert usual_change([1, 1, 1, None, 5, 5, 5]) == {'relative': 0, 'absolute': 0, 'changes': 4}
+  assert usual_change([0, 1, 0, 1, 0]) == {'relative': None, 'absolute': 1, 'changes': 4}

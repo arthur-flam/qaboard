@@ -5,6 +5,7 @@
 // and matrices and the Metrics table all read it, and each side's run from side_runs(): nothing else decides who is
 // shown, which is the anchor, or which run of a reference a new run is compared with.
 import { diff_cell, is_number } from "../utils/compare";
+import { is_notable, within_tolerance } from "../utils/tolerance";
 import { format_value, is_hidden } from "../configurations/tokens";
 
 
@@ -79,8 +80,8 @@ export const side_warning = run => {
 
 // A metric's cells, one per side: [{ value, is_best, delta, delta_relative, change }]
 //   is_best: the best value, by the metric's direction. None when we don't know it, or when all values are the same.
-//   delta, delta_relative, change ('better' | 'worse' | 'same' | 'changed'): vs the base's value, undefined on the base
-//   and without both numbers; delta_relative is null from a base of 0 with a change. Changes under 1% are 'same',
+//   delta, delta_relative, tolerated, change ('better' | 'worse' | 'same' | 'changed'): vs the base's value, undefined on the base
+//   and without both numbers; delta_relative is null from a base of 0 with a change. Changes within the metric's tolerance, else under 1%, are 'same',
 //   like the cards' tags; 'changed' without a known direction.
 export const metric_cells = (runs, metric) => {
   const values = runs.map(run => run.output?.metrics?.[metric.key]);
@@ -96,11 +97,9 @@ export const metric_cells = (runs, metric) => {
     const cell = { value, is_best: best !== undefined && value === best };
     if (index === base_index || !is_number(value) || !is_number(base_value)) return cell;
     const { delta, delta_relative } = diff_cell(value, base_value);
-    // from 0, a change has no relative size (null): any change counts, the way it went
-    const size = delta_relative ?? Math.sign(delta);
-    const improved = metric.smaller_is_better ? size < -threshold : size > threshold;
-    const change = Math.abs(size) <= threshold ? 'same' : !known ? 'changed' : improved ? 'better' : 'worse';
-    return { ...cell, delta, delta_relative, change };
+    const notable = is_notable(value, base_value, delta_relative, metric, threshold);
+    const change = !notable ? 'same' : !known ? 'changed' : (delta < 0) === metric.smaller_is_better ? 'better' : 'worse';
+    return { ...cell, delta, delta_relative, change, tolerated: within_tolerance(value, base_value, metric) };
   });
 };
 

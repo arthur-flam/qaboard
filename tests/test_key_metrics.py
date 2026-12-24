@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-from qaboard.key_metrics import chosen_metrics, key_metrics, with_directions, with_key_metrics
+from qaboard.key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
 
 CASES = json.loads((Path(__file__).parent / 'fixtures/key-metrics.json').read_text())['cases']
 
@@ -30,6 +30,10 @@ class TestKeyMetrics(unittest.TestCase):
   def test_the_owners_direction_wins(self):
     declared = {'psnr': {'label': 'PSNR', 'smaller_is_better': True}}
     owners = {'definitions': {'psnr': {'smaller_is_better': False}, 'new': {'smaller_is_better': None}, 'bad': 3}}
-    self.assertEqual(with_directions(declared, owners), {'psnr': {'label': 'PSNR', 'smaller_is_better': False}, 'new': {'smaller_is_better': None}})
+    self.assertEqual(with_owners_definitions(declared, owners), {'psnr': {'label': 'PSNR', 'smaller_is_better': False}, 'new': {'smaller_is_better': None}})
     self.assertEqual(declared['psnr']['smaller_is_better'], True)
-    self.assertEqual(with_directions(None, None), {})
+    # a tolerance doesn't say which way is better
+    self.assertEqual(with_owners_definitions({**declared, 'loss': {}}, {'definitions': {name: {'tolerance': '1%'} for name in ('psnr', 'loss', 'new')}}), {
+      'psnr': {'label': 'PSNR', 'smaller_is_better': True, 'tolerance': '1%'}, 'loss': {'tolerance': '1%'}, 'new': {'smaller_is_better': None, 'tolerance': '1%'},
+    })
+    self.assertEqual(with_owners_definitions(None, None), {})

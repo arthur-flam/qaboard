@@ -57,12 +57,18 @@ const ordered = (keys, available_metrics, changes) => {
     || compare_names(group(a), group(b)) || compare_names(a, b));
 };
 
-// The project's owners say which way is better: it wins over the code
-const with_directions = (available_metrics, definitions) => {
-  const owners = Object.entries(definitions ?? {}).filter(([, definition]) => definition?.smaller_is_better !== undefined);
+// The project's owners say which way is better and how much change they tolerate: it wins over the code.
+// A tolerance alone doesn't say which way is better: metric_info of metrics nobody declared says null
+const with_owners_definitions = (available_metrics, definitions) => {
+  const owners = Object.entries(definitions ?? {}).filter(([, definition]) => definition?.smaller_is_better !== undefined || definition?.tolerance !== undefined);
   if (owners.length === 0) return available_metrics;
-  return { ...available_metrics, ...Object.fromEntries(owners.map(([key, { smaller_is_better }]) =>
-    [key, { ...metric_info(available_metrics, key), smaller_is_better, declared: true }])) };
+  return { ...available_metrics, ...Object.fromEntries(owners.map(([key, { smaller_is_better, tolerance }]) =>
+    [key, {
+      ...metric_info(available_metrics, key),
+      ...(smaller_is_better === undefined ? {} : { smaller_is_better }),
+      ...(tolerance === undefined ? {} : { tolerance }),
+      declared: true,
+    }])) };
 };
 
 // Those the code marks, in the automatic order: the server doesn't keep the code's
@@ -71,12 +77,12 @@ const marked_metrics = available_metrics => ordered(Object.keys(available_metric
 /**
  * The metrics file with those declared in code (normalize_metrics in api/normalize.js), as the project's owners set it:
  * the metrics they chose, else those the code marks, replace all the file's lists, so that pages need no other rule.
- * - settings: { key: [metrics, in order], definitions: { metric: { smaller_is_better } } }, the project's data.metrics_settings
+ * - settings: { key: [metrics, in order], definitions: { metric: { smaller_is_better, tolerance } } }, the project's data.metrics_settings
  * - project_metrics: the project's, for the pages of a commit. Metrics that only the commit marks come after those the
  *   owners chose, in new_key_metrics: people see them before owners decide.
  */
 export const with_key_metrics = (metrics, settings, project_metrics) => {
-  const available_metrics = with_directions(metrics?.available_metrics ?? no_metrics, settings?.definitions);
+  const available_metrics = with_owners_definitions(metrics?.available_metrics ?? no_metrics, settings?.definitions);
   const chosen = names(settings?.key);
   const marked = marked_metrics(available_metrics);
   const new_key_metrics = chosen.length > 0 && project_metrics

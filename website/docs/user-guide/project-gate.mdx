@@ -22,7 +22,13 @@ one their runs have. As an owner:
 2. **Drag the rows** to order them, or select the handle next to the star and press <kbd>↑</kbd> or <kbd>↓</kbd>.
 3. Under **Better**, choose *higher*, *lower* or *neither* when the code doesn't say it, or is wrong. Your choice then
    replaces the code's everywhere: colors, comparisons, targets and the gate, also for the rules of *qaboard.yaml*.
-4. **Save the metrics.**
+4. Under **Tolerance**, say how much a metric may change before it matters: `2%` of the reference's value, or a number in
+   the metric's own unit, before its scale. Smaller changes are neither better nor worse, and don't make a run regress.
+5. **Save the metrics.**
+
+To help you choose a tolerance, the page says how much each metric usually **moves by** between commits: the median of
+its changes over the reference branch's last 20 finished commits. It includes real changes, so it's a hint and not a measure of
+noise. It needs 5 commits with as many runs, and covers the first 20 metrics.
 
 Until you choose, key metrics are those [the code marks](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default)
 with `key=True`, else the lists of the metrics file, else QA-Board picks. The button under the table goes back to that.
@@ -32,7 +38,9 @@ The page points out what looks wrong:
 - a key metric or a rule about a metric that no run returned;
 - a key metric, or a rule on regressions, that doesn't know which way is better;
 - a direction that differs from the code's;
-- a limit looser than the target: the gate then passes medians that miss it.
+- a limit looser than the target: the gate then passes medians that miss it;
+- a tolerance under what the metric usually moves by: it reports changes that may mean nothing;
+- a rule that blocks changes that are within the tolerance.
 
 **Add a rule** in a row starts a [project rule](#project-rules) on its metric.
 

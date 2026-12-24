@@ -27,9 +27,10 @@ from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES,
                             code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
-from .key_metrics import chosen_metrics, key_metrics, with_directions, with_key_metrics
+from .key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from .targets import count_text, describe as describe_missed, missed_targets
+from .tolerance import tolerance_of, within_tolerance
 
 
 # How much of a log we read to find why a run failed
@@ -176,6 +177,15 @@ def fenced(text: str, info: str = 'text') -> str:
 
 # ---------------------------------------------------------------------------- compare
 
+def tolerance_text(info: Dict[str, Any]) -> str:
+  """A metric's tolerance: "2%", or "0.05 dB" in its unit"""
+  tolerance, suffix = info.get('tolerance'), info.get('suffix') or ''
+  if isinstance(tolerance, str):
+    return tolerance
+  # "0.5%" would read as relative
+  return format_number(tolerance, ' points' if suffix.strip() == '%' else suffix, info.get('scale') or 1.0)
+
+
 def improvement(cell: Dict[str, Any], smaller_is_better: bool) -> Optional[float]:
   """How much a test got better (> 0) or worse (< 0), relatively"""
   relative = cell.get('delta_relative')
@@ -315,7 +325,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       if not cell or cell.get('ref') is None or cell.get('delta_relative') is None:
         continue
       changes.append(cell['delta_relative'])
-      v = verdict(cell['delta_relative'], direction if direction is not None else True)
+      v = verdict(cell['delta_relative'], direction if direction is not None else True, cell.get('within_tolerance') is True)
       counts[v if v in counts else 'same'] += 1
     paired = median_of(changes)
     moved, p = consistency(counts['better'], counts['worse'], 0.05 / tested) if direction is not None else ('unknown direction', None)
@@ -326,13 +336,14 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'scale': info.get('scale') or 1.0,
       'smaller_is_better': direction,
       'target': info.get('target'),
+      'tolerance': info.get('tolerance'),
       'new': (info.get('new') or {}).get('median'),
       'ref': (info.get('ref') or {}).get('median'),
       'new_pass_rate': (info.get('new') or {}).get('pass_rate'),
       'ref_pass_rate': (info.get('ref') or {}).get('pass_rate'),
       # the medians of the two sets of runs (the Summary's), and the median of each test's change (paired)
       'delta_relative': info.get('delta_relative'),
-      'median': verdict(info.get('delta_relative'), direction),
+      'median': verdict(info.get('delta_relative'), direction, info.get('within_tolerance') is True),
       'paired_change': paired,
       'compared': len(changes),
       'tests_total': len(tests),
@@ -348,7 +359,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     for test in tests:
       cell = (test.get('metrics') or {}).get(row['metric'])
       gain = improvement(cell, row['smaller_is_better']) if cell else None
-      if gain is not None and abs(gain) > EPSILON:
+      if cell and gain is not None and abs(gain) > EPSILON and cell.get('within_tolerance') is not True:
         scored.append((gain, test, cell))
     scored.sort(key=lambda s: s[0])
     def describe(entries):
@@ -440,10 +451,13 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       tests_text = ('{better}/{worse}/{same}'.format(**row['tests']) + f" of {row['tests_total']}") if row['tests'] else '-'
       moved = row['consistency'] + (f" (p={row['sign_test_p']:.2g})" if row['sign_test_p'] is not None else '')
       fmt = lambda v: format_number(v, row['suffix'], row['scale'])  # noqa: E731
-      median_text = format_change(row['delta_relative']) + (f" {row['median']}" if row['median'] in ('better', 'worse') else '')
+      median_text = format_change(row['delta_relative']) + (f" {row['median']}" if row['median'] in ('better', 'worse', 'within tolerance') else '')
       lines.append(f"| {code(row['metric'])} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {format_change(row['paired_change'])} | {tests_text} | {moved} |")
     if len(rows) > max_metrics:
       lines.append(f"({len(rows) - max_metrics} more metrics: {', '.join(r['metric'] for r in rows[max_metrics:max_metrics + 15])}{'…' if len(rows) > max_metrics + 15 else ''}; ask for them with `metrics`.)")
+    tolerances = [f"{r['metric']} {tolerance_text(infos[r['metric']])}" for r in rows[:max_metrics] if r['tolerance'] is not None]
+    if tolerances:
+      lines.append(f"The project tolerates small changes ({', '.join(tolerances)}): tests within them count as the same. The quality gate only uses its own limits.")
     unknown = [r['metric'] for r in rows[:max_metrics] if r['smaller_is_better'] is None]
     if unknown:
       lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
@@ -483,7 +497,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   if mismatched:
     lines.append(f"{len(mismatched)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
   lines.append('')
-  lines.append("QA-Board has no noise floor per metric yet: don't call a small change of a noisy metric (latency...) an improvement "
+  lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")
   return Answer('\n'.join(lines), answer_data)
 
@@ -998,8 +1012,8 @@ def metric_definitions(project_data: Dict[str, Any]) -> Dict[str, Dict[str, Any]
   definitions = dict(qatools_metrics.get('available_metrics') or {})
   for key, definition in (project_data.get('metrics_definitions') or {}).items():
     definitions[key] = {**(definitions.get(key) or {}), **(definition or {})}
-  # servers from before May 2027 don't send metrics_settings: what the project's owners set
-  return with_directions(definitions, project_data.get('metrics_settings'))
+  # servers from before June 2027 don't send metrics_settings: what the project's owners set
+  return with_owners_definitions(definitions, project_data.get('metrics_settings'))
 
 
 def direction_of(definition: Optional[Dict[str, Any]]) -> Optional[bool]:
@@ -1064,7 +1078,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     for (before, a), (after, b) in zip(values, values[1:]):
       relative = (b - a) / (abs(a) + 1e-5)
       changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': relative,
-                      'verdict': verdict(relative, direction), 'message': after['message'], 'url': after['url'],
+                      'verdict': verdict(relative, direction, within_tolerance(b, a, definition)), 'message': after['message'], 'url': after['url'],
                       # a median over other tests: runs failed or were added
                       'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed'])})
     by_size = sorted(changes, key=lambda c: -abs(c['delta_relative']))
@@ -1074,7 +1088,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     typical = median_of([abs(c['delta_relative']) for c in changes])
     series.append({
       'metric': m, 'label': (definition or {}).get('label') or m, 'suffix': (definition or {}).get('suffix') or '', 'scale': (definition or {}).get('scale') or 1.0,
-      'smaller_is_better': direction, 'target': (definition or {}).get('target'), 'points': len(values),
+      'smaller_is_better': direction, 'target': (definition or {}).get('target'), 'tolerance': tolerance_of(definition), 'points': len(values),
       'first': values[0][1] if values else None, 'last': values[-1][1] if values else None,
       'worst_steps': adverse, 'best_steps': favorable, 'biggest_steps': unsigned, 'typical_step': typical,
     })
@@ -1107,9 +1121,10 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       continue
     better_when = {True: 'lower is better', False: 'higher is better', None: "QA-Board doesn't know which way is better"}[s['smaller_is_better']]
     overall = (s['last'] - s['first']) / (abs(s['first']) + 1e-5)
-    lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better'])}) over {s['points']} commits.")
+    lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better'], within_tolerance(s['last'], s['first'], definitions.get(s['metric'])))}) over {s['points']} commits.")
     if s['typical_step'] is not None:
-      lines.append(f"Typical step between commits: {format_change(s['typical_step']).lstrip('+')}. Steps much larger than that are worth a look; QA-Board has no noise floor per metric yet.")
+      lines.append(f"Typical step between commits: {format_change(s['typical_step']).lstrip('+')}. Steps much larger than that are worth a look."
+                   + (f" The project tolerates changes up to {tolerance_text(definitions.get(s['metric']) or {})}." if s['tolerance'] is not None else ''))
     for title, steps_list in (('Biggest steps the wrong way', s['worst_steps']), ('Biggest improvements', s['best_steps']), ('Biggest changes', s['biggest_steps'])):
       if steps_list:
         lines.append(f"{title}: " + '; '.join(

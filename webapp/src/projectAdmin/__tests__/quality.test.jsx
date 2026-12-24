@@ -11,7 +11,7 @@ import { routes } from '../../routes';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
 import { GatePage } from '../GatePage';
-import { blocks_text, form_from_metrics, latest_text, metrics_from_form, move_star, quality_rows, set_direction, starred, toggle_star } from '../quality';
+import { blocks_text, form_from_metrics, latest_text, metrics_from_form, move_star, quality_rows, set_direction, set_tolerance, starred, toggle_star, usual_change_text } from '../quality';
 
 const project = 'group/repo';
 const number = (metric, value, definition = null, rest) => ({ metric, kind: 'number', runs: 18, aggregation: 'median', value, definition, ...rest });
@@ -35,7 +35,7 @@ describe('the rows', () => {
 
   test('metrics with a star first, in their order', () => {
     expect(rows().map(r => [r.metric, r.rank])).toEqual([['psnr', null], ['runtime', null], ['verdict', null], ['frames', null]]);
-    expect(rows({}, { key: ['frames', 'psnr'], directions: {} }).map(r => [r.metric, r.rank])).toEqual([['frames', 0], ['psnr', 1], ['runtime', null], ['verdict', null]]);
+    expect(rows({}, { key: ['frames', 'psnr'], directions: {}, tolerances: {} }).map(r => [r.metric, r.rank])).toEqual([['frames', 0], ['psnr', 1], ['runtime', null], ['verdict', null]]);
     expect(rows({}, undefined, recap({ default_key: { source: 'code', metrics: ['runtime'] } })).map(r => r.metric)[0]).toBe('runtime');
   });
 
@@ -48,9 +48,9 @@ describe('the rows', () => {
     expect(gone({ batch: 'perf' })).toEqual([]);
     expect(row('gone', { gate: { rules: [{ metric: 'gone', max: 3 }] } }, none, recap({ batch: null, metrics: [], total: 0 })).problems).toEqual([]);
     // directions
-    expect(row('frames', {}, { key: ['frames'], directions: {} }).problems[0]).toMatch(/^Say which way is better/);
-    expect(row('frames', {}, { key: ['frames'], directions: { frames: null } }).problems).toEqual([]);
-    expect(row('verdict', {}, { key: ['verdict'], directions: {} }).problems).toEqual([]);
+    expect(row('frames', {}, { key: ['frames'], directions: {}, tolerances: {} }).problems[0]).toMatch(/^Say which way is better/);
+    expect(row('frames', {}, { key: ['frames'], directions: { frames: null }, tolerances: {} }).problems).toEqual([]);
+    expect(row('verdict', {}, { key: ['verdict'], directions: {}, tolerances: {} }).problems).toEqual([]);
     expect(row('frames', { gate: { rules: [{ metric: 'frames', max_regression: '1%' }] } }).problems[0]).toMatch(/the gate fails until then/);
     expect(row('psnr', {}, set_direction(none, 'psnr', true)).problems).toEqual(['The code says higher is better.']);
     // a floor under the target
@@ -58,8 +58,30 @@ describe('the rows', () => {
     expect(row('psnr', { gate: { rules: [{ metric: 'psnr', min: 30 }] } }).problems).toEqual([]);
     // the code disagrees with the owners
     const marked = recap({ metrics: [number('psnr', 1, { key: true, smaller_is_better: false }), number('runtime', 1, {})], total: 2 });
-    expect(row('psnr', {}, { key: ['runtime'], directions: {} }, marked).problems).toEqual(["The code marks it as a key metric, the project doesn't."]);
+    expect(row('psnr', {}, { key: ['runtime'], directions: {}, tolerances: {} }, marked).problems).toEqual(["The code marks it as a key metric, the project doesn't."]);
     expect(row('psnr', {}, none, { ...marked, default_key: { source: 'code', metrics: ['psnr'] } }).problems).toEqual([]);
+  });
+
+  test('tolerances', () => {
+    const none = form_from_metrics(null);
+    const code = recap({ metrics: [number('psnr', 31.2, { suffix: ' dB', smaller_is_better: false, tolerance: 0.05 }, { usual_change: { relative: 0.004, absolute: 0.12, changes: 9 } })] });
+    expect(row('psnr', {}, none, code)).toMatchObject({ tolerance: 0.05, code_tolerance: 0.05, info: { tolerance: 0.05 } });
+    expect(row('psnr', {}, none, code).problems).toEqual(['It usually moves by 0.12 dB between commits, more than its tolerance.']);
+    // the owners' wins
+    expect(row('psnr', {}, set_tolerance(none, 'psnr', '1%'), code)).toMatchObject({ tolerance: '1%', problems: [] });
+    expect(row('psnr', {}, set_tolerance(none, 'psnr', '0.1%'), code).problems).toEqual(['It usually moves by 0.4% between commits, more than its tolerance.']);
+    // 0: every change counts, on purpose
+    expect(row('psnr', {}, set_tolerance(none, 'psnr', '0'), code).problems).toEqual([]);
+    expect(row('psnr', {}, set_tolerance(none, 'psnr', 'a lot'))).toMatchObject({ tolerance: null, problems: [expect.stringMatching(/^Its tolerance is a percentage/)] });
+    // a rule that blocks what the project tolerates
+    const rule = { gate: { rules: [{ metric: 'psnr', max_regression: '1%' }] } };
+    expect(row('psnr', rule, set_tolerance(none, 'psnr', '2%')).problems).toEqual(['A rule blocks changes that are within its tolerance.']);
+    expect(row('psnr', rule, set_tolerance(none, 'psnr', '1%')).problems).toEqual([]);
+    const saved = { key: [], definitions: { psnr: { tolerance: 0.05 }, runtime: { smaller_is_better: true, tolerance: '2%' } } };
+    expect(form_from_metrics(saved)).toEqual({ key: null, directions: { runtime: true }, tolerances: { psnr: '0.05', runtime: '2%' } });
+    expect(metrics_from_form(form_from_metrics(saved))).toEqual(saved);
+    expect(metrics_from_form(set_tolerance(form_from_metrics(saved), 'psnr', ' '))).toEqual({ key: [], definitions: { runtime: saved.definitions.runtime } });
+    expect(usual_change_text({ relative: 0.00837, absolute: 0.1 }, {})).toBe('0.84%');
   });
 
   test('stars', () => {
@@ -69,9 +91,9 @@ describe('the rows', () => {
     // starting from what the code marks
     expect(toggle_star(none, code, 'c').key).toEqual(['a', 'b', 'c']);
     expect(toggle_star(none, { source: 'automatic', metrics: ['a'] }, 'c').key).toEqual(['c']);
-    expect(toggle_star({ key: ['c'], directions: {} }, code, 'c').key).toBeNull();
+    expect(toggle_star({ key: ['c'], directions: {}, tolerances: {} }, code, 'c').key).toBeNull();
     expect(move_star(none, code, 'b', 0).key).toEqual(['b', 'a']);
-    expect(move_star({ key: ['a', 'b', 'c'], directions: {} }, code, 'a', 9).key).toEqual(['b', 'c', 'a']);
+    expect(move_star({ key: ['a', 'b', 'c'], directions: {}, tolerances: {} }, code, 'a', 9).key).toEqual(['b', 'c', 'a']);
     const saved = { key: ['a'], definitions: { b: { smaller_is_better: null } } };
     expect(metrics_from_form(form_from_metrics(saved))).toEqual(saved);
   });
@@ -116,8 +138,8 @@ describe('the table', () => {
   it('shows what the project measures, read-only for those who are not owners', async () => {
     renderPage(settings({ can_manage: false, metrics: { key: ['psnr'], definitions: {} }, gate: { rules: [{ metric: 'psnr', max_regression: '1%' }] } }));
     expect(await names()).toEqual(['PSNR psnr', 'runtime', 'verdict', 'frames']);
-    expect(await cells('PSNR psnr')).toEqual(['★ 1', 'higher', '31.2 dB median, 18 runs', '≥ 30 dB', 'if worse by over 1%']);
-    expect(await cells('verdict')).toEqual(['', '–', 'ship 16 · hold 2 18 runs', '–', '–']);
+    expect(await cells('PSNR psnr')).toEqual(['★ 1', 'higher', '–', '31.2 dB median, 18 runs', '≥ 30 dB', 'if worse by over 1%']);
+    expect(await cells('verdict')).toEqual(['', '–', '–', 'ship 16 · hold 2 18 runs', '–', '–']);
     expect((await cells('frames'))[1]).toBe('not declared');
     expect(screen.getByRole('link', { name: 'Faster denoiser' })).toHaveAttribute('href', `/${project}/commit/${'a'.repeat(40)}?batch=default`);
     expect(within(await table()).queryByRole('button')).not.toBeInTheDocument();
@@ -144,6 +166,22 @@ describe('the table', () => {
     await waitFor(() => expect(sent).toEqual([['/api/v1/project/settings/metrics', { project, metrics: { key: ['psnr', 'frames'], definitions: { frames: { smaller_is_better: false } } } }]]));
     await waitFor(() => expect(toaster.show).toHaveBeenCalled());
     expect(save).toBeDisabled();
+  });
+
+  it('owners choose how much change is tolerated', async () => {
+    const sent = renderPage(settings());
+    const input = await screen.findByRole('textbox', { name: 'Tolerance of psnr' });
+    const save = screen.getByRole('button', { name: 'Save the metrics' });
+    fireEvent.change(input, { target: { value: '2 percent' } });
+    expect(input).toBeInvalid();
+    expect(save).toBeDisabled();
+    fireEvent.change(input, { target: { value: ' 2 %' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tolerance of runtime' }), { target: { value: '0.1' } });
+    expect(screen.getByText('± 0.1 s')).toBeInTheDocument();
+    // labels have no size
+    expect(screen.queryByRole('textbox', { name: 'Tolerance of verdict' })).not.toBeInTheDocument();
+    fireEvent.click(save);
+    await waitFor(() => expect(sent).toEqual([['/api/v1/project/settings/metrics', { project, metrics: { key: [], definitions: { psnr: { tolerance: '2%' }, runtime: { tolerance: 0.1 } } } }]]));
   });
 
   it('starts a gate rule from a metric', async () => {

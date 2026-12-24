@@ -1,6 +1,6 @@
 // The metrics of the project's Quality page: what it measures, how its reference branch does, what blocks a change.
 // Everyone who sees the project reads it. Owners star the metrics shown first on every page, order them, say which way
-// is better, and start a gate rule from a row.
+// is better and how much change is tolerated, and start a gate rule from a row.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent } from "@blueprintjs/core";
@@ -14,10 +14,13 @@ import { toaster } from "../toaster";
 import { toRelative } from "../utils/dates";
 import { Loading, QueryError } from "../components/states";
 import { Callout, Heading } from "../components/headings";
-import { format_metric } from "../components/metrics";
+import { format_metric, tolerance_text } from "../components/metrics";
 import { projectMetricsQuery, saveMetrics } from "./api";
 import { useUnsavedWarning } from "./useUnsavedWarning";
-import { blocks_text, direction_text, form_from_metrics, latest_text, metrics_from_form, move_star, quality_rows, set_direction, toggle_star } from "./quality";
+import {
+  blocks_text, direction_text, form_from_metrics, invalid_tolerances, latest_text, metrics_from_form, move_star, quality_rows,
+  set_direction, set_tolerance, toggle_star, usual_change_text,
+} from "./quality";
 import styles from "./MetricsTable.module.css";
 
 
@@ -75,6 +78,27 @@ const Direction = ({ row, onChange }) => {
   />;
 };
 
+// Changes within the tolerance are neither better nor worse. What the metric usually moves by helps to choose it
+const Tolerance = ({ row, text, onChange }) => {
+  const { metric, measured, tolerance, code_tolerance, info } = row;
+  if (measured && measured.kind !== 'number') return <span className={styles.muted}>–</span>;
+  const usual = usual_change_text(measured?.usual_change, info);
+  // 0.05 of a metric shown as a percentage is 5 points
+  const in_unit = typeof tolerance === 'number' && tolerance_text(info);
+  return <>
+    {onChange
+      ? <InputGroup
+        size="small" className={styles.tolerance} aria-label={`Tolerance of ${metric}`}
+        placeholder={code_tolerance === null ? 'none' : `${code_tolerance} (the code)`}
+        value={text ?? ''} onChange={e => onChange(e.target.value)}
+        intent={tolerance === null ? Intent.DANGER : undefined} aria-invalid={tolerance === null}
+      />
+      : tolerance === undefined ? <span className={styles.muted}>–</span> : tolerance_text(info)}
+    {onChange && in_unit && in_unit !== String(tolerance) && <span className={styles.hint}>± {in_unit}</span>}
+    {usual && <span className={styles.hint} title={`The median of its last ${measured.usual_change.changes} changes between commits of the reference branch, real changes included`}>moves by {usual}</span>}
+  </>;
+};
+
 // The star, the rank, and for owners what moves the metric: dragged, or with the arrow keys
 const Star = ({ row, can_manage, toggle, move }) => {
   const { metric, rank } = row;
@@ -93,7 +117,7 @@ const Star = ({ row, can_manage, toggle, move }) => {
   </>;
 };
 
-const Row = ({ row, can_manage, onAddRule, toggle, move, setDirection, drag }) => {
+const Row = ({ row, can_manage, onAddRule, toggle, move, setDirection, tolerance_typed, setTolerance, drag }) => {
   const { metric, info, measured, rules, problems, rank, direction } = row;
   const latest = latest_text(measured, info);
   const draggable = can_manage && rank !== null;
@@ -112,6 +136,7 @@ const Row = ({ row, can_manage, onAddRule, toggle, move, setDirection, drag }) =
       {problems.map(problem => <span key={problem} className={styles.problem}>{problem}</span>)}
     </th>
     <td><Direction row={row} onChange={can_manage ? setDirection : undefined}/></td>
+    <td><Tolerance row={row} text={tolerance_typed} onChange={can_manage ? setTolerance : undefined}/></td>
     <td>
       {latest === null ? <span className={styles.muted}>–</span> : <>
         {latest}{' '}
@@ -154,12 +179,13 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
     if (same(form, form_from_metrics(base))) setForm(saved);
   }
   const changed = !same(form, saved);
+  const invalid = invalid_tolerances(form).length > 0;
   useUnsavedWarning(changed);
   const { default_key } = recap;
 
   const submit = event => {
     event.preventDefault();
-    if (!changed || saving) return;
+    if (!changed || invalid || saving) return;
     setSaving(true);
     setError(null);
     saveMetrics(queryClient, project, metrics_from_form(form))
@@ -198,7 +224,7 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
       <HTMLTable compact className={styles.table} aria-label="Metrics">
         <thead>
           <tr>
-            <th scope="col">Key</th><th scope="col">Metric</th><th scope="col">Better</th>
+            <th scope="col">Key</th><th scope="col">Metric</th><th scope="col">Better</th><th scope="col">Tolerance</th>
             <th scope="col">{recap.batch?.is_reference === false ? 'Latest' : <>Latest on {recap.branch}</>}</th>
             <th scope="col">Target</th><th scope="col">Blocks a change</th>
           </tr>
@@ -209,6 +235,8 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
             {...{ row, can_manage, onAddRule, drag }}
             toggle={() => setForm(toggle_star(form, default_key, row.metric))}
             move={index => setForm(move_star(form, default_key, row.metric, index))}
+            tolerance_typed={form.tolerances[row.metric]}
+            setTolerance={text => setForm(set_tolerance(form, row.metric, text))}
             setDirection={direction => setForm(set_direction(form, row.metric, direction))}
           />)}
         </tbody>
@@ -222,7 +250,7 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
     </p>
     {error && <Callout intent={Intent.DANGER} role="alert" compact style={{ marginTop: 12, maxWidth: 720 }}>{error}</Callout>}
     {can_manage && <div className={styles.actions}>
-      <Button type="submit" intent={Intent.PRIMARY} text="Save the metrics" loading={saving} disabled={!changed}/>
+      <Button type="submit" intent={Intent.PRIMARY} text="Save the metrics" loading={saving} disabled={!changed || invalid}/>
       <Button text="Undo" disabled={saving || !changed} onClick={() => { setForm(saved); setError(null); }}/>
     </div>}
   </form>;
@@ -237,7 +265,7 @@ export const ProjectMetrics = ({ settings, onAddRule }) => {
   return <section aria-label="Metrics">
     <Heading look={4}>Metrics</Heading>
     <p className="qa-muted-line">
-      Key metrics come first on every page, and decide whether a run regressed.{' '}
+      Key metrics come first on every page, and decide whether a run regressed. Changes within a metric's tolerance are neither better nor worse.{' '}
       <a href={`${docs_root}docs/user-guide/project-gate#metrics`} target="_blank" rel="noopener noreferrer">Learn more</a>
     </p>
     {isPending ? <Loading label="Loading the metrics"/>

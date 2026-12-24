@@ -1,7 +1,7 @@
 // Why a run is where it is, in words: what attention_of (selectors/attention.js) found, for the cards, the run pane,
 // the tiles, the rows and the sections' headers. Numbers read like the cards' metrics: same scale, precision and unit.
 import { attention_kinds } from "../selectors/attention";
-import { format_metric } from "../components/metrics";
+import { format_metric, tolerance_text } from "../components/metrics";
 import { metric_info } from "../utils";
 
 const signed = text => text.startsWith('-') ? text : `+${text}`;
@@ -67,7 +67,8 @@ export const attention_text = (attention, available_metrics, reference = 'the re
   const metric = metric_info(available_metrics, change.key);
   const target = missed && `now misses its target ${metric.smaller_is_better ? '≤' : '≥'} ${format_metric(metric.target, metric)}`;
   const how = { regressed: 'worse', improved: 'better' }[kind] ?? 'changed';
-  const more = [target, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
+  const tolerated = kind === 'small' && change.tolerated && `within the tolerance of ${tolerance_text(metric)}`;
+  const more = [target, tolerated, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
   return {
     label,
     text: `${metric.short_label} ${delta_text(change, metric)}`,

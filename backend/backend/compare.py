@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from qaboard.matching import config_distance
 from qaboard.same_content import same_content
+from qaboard.tolerance import tolerance_of, within_tolerance
 
 
 # ---------------------------------------------------------------------------- matching runs, like the web app
@@ -210,6 +211,7 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
       'scale': m.get('scale') or 1.0,
       'smaller_is_better': smaller_is_better(m) if declared else None,
       'target': m.get('target'),
+      'tolerance': tolerance_of(m),
       'declared': declared,
     }
   return info
@@ -255,6 +257,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'ref': {'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(ref_values, m)},
       'delta': finite(new_median - ref_median) if new_median is not None and ref_median is not None else None,
       'delta_relative': finite(relative_change(new_median, ref_median)),
+      # neither better nor worse: too small to matter to the project. The gate's limits don't depend on it
+      'within_tolerance': within_tolerance(new_median, ref_median, m),
     }
 
   tests = []
@@ -267,7 +271,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       new_value = (o.get('metrics') or {}).get(key)
       cell = diff_cell(new_value, ref_metrics.get(key))
       if cell:
-        cells[key] = cell
+        # only where there's a tolerance: comparisons can have thousands of cells
+        cells[key] = {**cell, 'within_tolerance': within_tolerance(new_value, cell['ref'], info[key])} if info[key]['tolerance'] is not None else cell
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
     tests.append({

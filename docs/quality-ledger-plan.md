@@ -44,7 +44,7 @@ instructions as a metric covers it.
 ## Performance track, by value over effort
 | # | Item | Status |
 |---|---|---|
-| 1 | **Tolerance in the gate and the Metrics diff, with the noise measured next to it.** First a `tolerance` per metric, chosen by owners (`docs/rfcs/metrics.md`, step 5), to gray out changes within it. Then the noise, measured to help choose it, from the metric's history on the reference branch (robust spread: MAD or IQR, same input, configuration and platform). A test on samples only once runs can carry them. | Not started. Waits for the design of what runs return (see principles). The static floor can go first. |
+| 1 | **Tolerance in the gate and the Metrics diff, with the noise measured next to it.** First a `tolerance` per metric, chosen by owners (`docs/rfcs/metrics.md`, step 5), to gray out changes within it. Then the noise, measured to help choose it, from the metric's history on the reference branch (robust spread: MAD or IQR, same input, configuration and platform). A test on samples only once runs can carry them. | The tolerance is done, with the median change between commits next to it. The noise waits for the design of what runs return (see principles). |
 | 2 | **Benchmark files: viewers and metrics.** pytest-benchmark and Google Benchmark JSON first, then Criterion and hyperfine: a table against the reference, each benchmark a metric. An "import a benchmark suite" shape in the integration skill. Still inside `run()`; the HTTP API will later make "upload one file" easy. | Done: `qaboard/benchmarks.py` (`benchmark_metrics`, `read_benchmarks`, `write_benchmarks` and a `*.benchmarks.json` format) and the benchmark viewer (`webapp/src/viewers/benchmarks/`), for pytest-benchmark, Google Benchmark, hyperfine, Criterion (messages and `target/criterion`), JMH and `go test -bench`. "Within noise" uses the files' own spread; item 1's floors can refine it. |
 | 3 | **The gate's table as a pull request comment**, updated in place, saying when runs passed after being done again. | Done: `qa gate --post-comment github\|gitlab`. Experimental, like the gate. |
 | 4 | **Regression alerts.** After each CI batch of the reference branch, flag metrics that stepped against their trailing window, mark them in History, list them per project, notify (Slack, Teams, email). | Not started. Needs the project admin page to configure it. |
@@ -106,12 +106,14 @@ Designed in `docs/rfcs/project-admin.md` (step 2).
 
 ### 3. Tolerance decides, noise informs
 Item 1 of the performance track, cut so that QA-Board still computes nothing across runs.
-- **A tolerance per metric**, the owners' decision: `Metric(value, tolerance="2%")` in code, or on the Quality page. The
+- **A tolerance per metric** (**done**, `qaboard/tolerance.py`), the owners' decision: `Metric(value, tolerance="2%")` in code, or on the Quality page. The
   Metrics diff grays changes within it, runs don't regress for them, and the gate says "within tolerance". There is no
   `noise` setting: noise is a fact to measure, tolerance a choice. Why: "Tolerance, not noise" in `docs/rfcs/metrics.md`.
-- **The noise the harness reports, for free**: `benchmark_metrics()` knows the spread in its file. Show it next to the
-  tolerance, and say when the tolerance is below it. The benchmark viewer keeps its "within noise", from the files.
-- Not yet: the noise from the metric's history on the reference branch, and tests on samples. They wait for what
+- **What the metric usually moves by** (**done**, `usual_changes` in `backend/backend/metrics_recap.py`): the median change
+  between the reference branch's commits, next to the tolerance on the Quality page. It includes real changes: a hint.
+- **The noise the harness reports, for free**: `benchmark_metrics()` knows the spread in its file. Not shown next to the
+  tolerance yet (`docs/todo/webapp.md`). The benchmark viewer keeps its "within noise", from the files.
+- Not yet: a robust noise per test from the reference branch's history, and tests on samples. They wait for what
   runs can carry (`docs/rfcs/python-sdk-runs.md`).
 
 ### 4. The ledger, for people who review at scale

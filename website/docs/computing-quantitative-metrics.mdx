@@ -101,6 +101,7 @@ All the fields are optional:
 | `smaller_is_better` | `True` if smaller values are better (an error, a run time), `False` if larger values are (PSNR, accuracy). Without it, changes stay neutral, e.g. for a count of frames. In a metrics file, leaving it out means `True`: write `null` when neither is better. |
 | `target` | The value to reach. Table cells are colored by how far they are from it, and the Summary shows the share of runs that meet it. Needs `smaller_is_better`. |
 | `target_passfail` | With `True`, the target is a requirement: runs that don't reach it [miss their targets](#missed-targets). In tables, values that meet it are green, the others red, without shades. |
+| `tolerance` | How much it may change before it matters, see [below](#tolerance): `"2%"`, or `0.05` in the metric's own unit. |
 | `key` | With `True`, one of the [key metrics](#choosing-the-metrics-shown-by-default): shown first, and they decide whether a run regressed. |
 | `label` | A readable name. Default: the metric's key. |
 | `short_label` | For tables and small spaces. Default: the label. |
@@ -247,7 +248,27 @@ regression. Mark the few you'd put in a pull request's description. They follow 
 
 The project's owners can choose others, and their order, in **Admin → Quality**
 ([choose the key metrics](/docs/user-guide/project-gate#metrics)). Their choice wins over the code's, without a commit.
-Marking metrics needs `qa` and a server from May 2027.
+Marking metrics needs `qa` and a server from June 2027.
+
+### Say which changes are too small to matter {/* #tolerance */}
+A run time that moves by 1% isn't a regression. Give a metric a `tolerance`, and smaller changes are neither better nor
+worse: gray in tables and on cards, and they don't make a run regress.
+
+```python
+"psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, key=True, tolerance=0.05),
+"runtime": Metric(runtime_s, suffix=" s", smaller_is_better=True, key=True, tolerance="5%"),
+```
+
+- `"5%"` is relative to the reference's value.
+- A number is in the unit your code returns, before `scale`, like `target`: here 0.05 dB. Use it for decibels, and for
+  values that can be 0: no change from 0 is within a percentage. With `scale=100` and `suffix="%"`, `0.05` is 5 points.
+- `0` makes every change count. Without a tolerance, cards and the Summary color changes over 1%, and a run regresses from 0.2%.
+- It applies to each test's change, and to the change of the median.
+- **It never makes a [quality gate](/docs/quality-gate) pass**: only the gate's own limits decide, or a commit could
+  raise its tolerance to be merged.
+
+The project's owners can set it in **Admin → Quality**, which also shows how much each metric usually moves between
+commits. Theirs wins over the code's. It needs `qa` and a server from June 2027.
 
 ### In a metrics file {/* #lists-in-a-metrics-file */}
 Older projects list them in a metrics file, whose path is in *qaboard.yaml*. It keeps working, until the code or the

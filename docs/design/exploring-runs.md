@@ -2,7 +2,7 @@
 
 Status: being built, December 2026, in four pull requests (below). It implements steps 1, 2 and 4 of the proposal
 "Sorting and exploring runs" (order and sections, navigation, densities). Not in this round: facet chips (3), similar
-inputs (5), a tolerance per metric (`docs/rfcs/metrics.md`).
+inputs (5). A tolerance per metric came later (`docs/rfcs/metrics.md`, step 5).
 
 People open a commit's page with three questions: what broke, what moved, what can I skip. The page answered none: on
 `dev/photo-suite` (70 runs, `scripts/dev.py seed`) it is 31,000 px tall and starts with the *best* PSNR, on an image
@@ -18,7 +18,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 - **Hide nothing silently.** Folded sections keep a header with their count and, for small changes, the largest one.
   When nothing needs a look, the page says so, and shows the runs.
 - **Say only what we know.** "Same metrics" is not "identical": the page knows the files of the cards that loaded theirs.
-  Nor do we say "within noise": we don't measure it. Metrics will have a tolerance (`docs/rfcs/metrics.md`).
+  Nor do we say "within noise": we don't measure it. We say "within the tolerance", which the project chose (`docs/rfcs/metrics.md`).
 - **Red is worse, green is better**, as in the Metrics diff and the cards' tags. Amber is for runs that miss their targets
   (`webapp/src/missed.js`), with a triangle: they worked. Failed runs differ by their icon and a
   darker red, not by another hue. Colors never speak alone: a word, a sign or an icon says the same.
@@ -93,4 +93,3 @@ nor when a viewer uses the key.
   the position. With the default order it would show one color per section.
 - **Runs looked at**: what counts as "looked at" is a guess (scrolled past? open for a second?), and people would read it
   as "reviewed". Reviews are a decision people record: `docs/evals-and-reviews-plan.md`.
-- **A tolerance per metric**: see `docs/rfcs/metrics.md`, step 5.

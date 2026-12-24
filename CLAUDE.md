@@ -76,6 +76,8 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   | the file names they read metrics from | `fileTypes.js` | `file-types.json` |
 - **The metrics shown first**: `qaboard/key_metrics.py` (emails, lists of batches, `qa mcp`) / `webapp/src/keyMetrics.js`,
   tested on `tests/fixtures/key-metrics.json`. What owners choose (`project_settings.metrics`) wins: `with_key_metrics` in both.
+- **Which changes are too small to matter**: `qaboard/tolerance.py` (comparisons, the gate's words, `qa mcp`) /
+  `webapp/src/utils/tolerance.js`, tested on `tests/fixtures/tolerance.json`.
 - **Reference branch** (`project.reference_branch`, else the repo's default branch sent as `git.default_branch`, else
   `main`): `backend/backend/reference_branch.py`, `reference_branch_of` in `webapp/src/defaults.js`,
   `reference_branch()` in `qaboard/config.py`.

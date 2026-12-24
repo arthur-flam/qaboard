@@ -25,6 +25,7 @@ import click
 
 from .http_client import LOG_HOOKS, credentials_stay_on_host
 from .targets import count_text, describe
+from .tolerance import within_tolerance
 
 
 EXIT_CODES = {'pass': 0, 'fail': 1, 'undecidable': 2}
@@ -469,6 +470,8 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
     check['scope_label'] = rule.label
   if info:
     check.update(label=info.get('label') or rule.metric, scale=info.get('scale') or 1, suffix=info.get('suffix') or '')
+    if info.get('tolerance') is not None:
+      check['tolerance'] = info['tolerance']
   all_tests = data.get('tests') or []
   tests = all_tests
   scoped = rule.batch is not None
@@ -519,6 +522,8 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
       change, delta = relative_change(check['new'], check['ref']), check['new'] - check['ref']
     check['change'] = change
     check['regression'] = regression_of(change, delta, is_smaller_better)
+    # said in the table, and that's all: a commit could raise its tolerance, only the limit decides
+    check['within_tolerance'] = within_tolerance(check['new'], check['ref'], info)
     ok = check['regression'] is not None and check['regression'] <= rule.limit + EPSILON
     return {**check, 'status': 'pass' if ok else 'fail'}
 
@@ -539,6 +544,7 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
   check.update(
     new=cell.get('new'), ref=cell.get('ref'), change=cell.get('delta_relative'), regression=worst_regression,
     worst={'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)},
+    within_tolerance=within_tolerance(cell.get('new'), cell.get('ref'), info),
     tests_compared=len(regressions), over_limit=len(over),
     over_limit_tests=[{'test': name_of_test(t, all_tests), 'regression': r} for r, t, _ in over[:10]],
   )
@@ -1409,6 +1415,11 @@ def format_regression(regression: float | None) -> str:
   return f"{abs(regression):.1%} {'worse' if regression > 0 else 'better'}"
 
 
+def check_change(check: dict[str, Any]) -> str:
+  text = format_regression(check.get('regression'))
+  return f"{text}, within tolerance" if check.get('within_tolerance') and check.get('regression') and text != 'no change' else text
+
+
 def format_percent(fraction: float) -> str:
   return f"{fraction * 100:.6g}%"
 
@@ -1469,7 +1480,7 @@ def describe_check(check: dict[str, Any]) -> str:
   """One line, for statuses and messages"""
   if check.get('message'):
     return check['message']
-  change = format_regression(check.get('regression'))
+  change = check_change(check)
   details = f"{check_new(check)}" + (f" vs {format_value(check.get('ref'), check)}" if check.get('ref') is not None and check['kind'] not in ('max_failed_runs', 'max_missed_runs') else '')
   return f"{check_label(check)}: {change or details} (limit: {check_limit(check)})"
 
@@ -1481,7 +1492,7 @@ def table_rows(batch: dict[str, Any]) -> list[list[str]]:
     if check.get('message'):
       result = f"{result}: {check['message']}"
     ref = '' if check['kind'] in ('min', 'max', 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
-    rows.append([check_label(check), check_new(check), ref, format_regression(check.get('regression')), check_limit(check), result])
+    rows.append([check_label(check), check_new(check), ref, check_change(check), check_limit(check), result])
   return rows
 
 

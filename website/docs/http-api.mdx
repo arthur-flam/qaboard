@@ -251,6 +251,8 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   else the project's `reference_branch`.
 - Whether a change is better depends on `smaller_is_better`. When it's `null`, QA-Board doesn't know which way is
   better: don't call the change an improvement or a regression.
+- `within_tolerance` says that a change is too small to matter to the project: neither better nor worse. It's in each
+  metric, and in the tests' for metrics with a [`tolerance`](/docs/computing-quantitative-metrics#tolerance) (servers from June 2027).
 - `reference_mismatch` isn't `null` when the reference run isn't the same test (another input, configuration or
   platform): it says what differs.
 
@@ -552,7 +554,7 @@ project's admin pages is a few endpoints (`qa api --describe <path>` for their f
 | Tab | Endpoints |
 |---|---|
 | **Access** | `GET project/access`, `POST project/access/visibility`, `POST project/access/grants`, `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` (approve or deny) |
-| **Quality** | `GET project/metrics` (its metrics and their latest values), `GET project/settings`, `POST project/settings/metrics` (key metrics, which way is better), `POST project/settings/gate` (`null` removes it) |
+| **Quality** | `GET project/metrics` (its metrics and their latest values), `GET project/settings`, `POST project/settings/metrics` (key metrics, which way is better, tolerances), `POST project/settings/gate` (`null` removes it) |
 | **Retention** | `GET project/settings`, `POST project/settings/retention` (`null` to inherit), `POST project/settings/retention/preview` (what it would delete); admins: `POST project/settings/retention/override` |
 | **Storage** | `GET project/storage?scope=<project>`, `POST project/storage` (connect a bucket, `dry_run` first), `GET storage/quotas/project`, `POST storage/quotas/requests` |
 | **Audit log** | `GET project/audit` |

@@ -18,6 +18,15 @@ test('the change that decided, then its size, the target and the other metrics',
   expect(text({ psnr: 40.04 }, { psnr: 40 })).toMatchObject({ label: 'Small changes', text: 'PSNR +0.04 dB', detail: '+0.1%' });
 });
 
+test('says what the project tolerates', () => {
+  const tolerant = tolerance => {
+    const definitions = { ...metrics, psnr: { ...metrics.psnr, tolerance } };
+    return attention_text(attention_of(run({ psnr: 39.8 }), run({ psnr: 40 }), ['psnr'], definitions), definitions, 'main');
+  };
+  expect(tolerant('1%')).toMatchObject({ label: 'Small changes', text: 'PSNR -0.2 dB', detail: '-0.5%, within the tolerance of 1%' });
+  expect(tolerant(0.25).detail).toBe('-0.5%, within the tolerance of 0.25 dB');
+});
+
 test('percentages change by points', () => {
   expect(text({ halo: 0.09 }, { halo: 0.05 })).toMatchObject({ text: 'Halo +4 pts', detail: '+80%' });
 });

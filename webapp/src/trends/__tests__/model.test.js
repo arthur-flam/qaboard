@@ -135,6 +135,10 @@ describe('changes', () => {
     expect(change.stepped).toBe(true);
     expect(changeOf(series([10, 10.1, 9.9, 10, 13, 13.1, 12.9], false)).direction).toBe('better');
     expect(changeOf(series([10, 10.1, 9.9, 10, 13, 13.1, 12.9], null)).direction).toBe('changed');
+    // the project tolerates it
+    const tolerant = series([10, 10.1, 9.9, 10, 13, 13.1, 12.9]);
+    tolerant.definition = { ...tolerant.definition, tolerates: (value, ref) => Math.abs(value - ref) <= 3 };
+    expect(changeOf(tolerant)).toMatchObject({ direction: 'same', notable: false });
   });
   it('compares with the commit before when asked', () => {
     const change = changeOf(series([10, 20, 20, null]), { baseline: 'previous' });

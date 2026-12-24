@@ -10,9 +10,10 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
-- **Metrics**: the same fields in *metrics.json* as in code, tolerance, labels as real values, metrics of several numbers.
-  Accepted: steps 4 to 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. Tolerance (step 5) first: a noisy
-  key metric makes runs regress. [L, behaviour]
+- **Metrics**: the same fields in *metrics.json* as in code, labels as real values, metrics of several numbers.
+  Accepted: steps 4, 6 and 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
+- The Quality page shows how much metrics move between commits, not the spread that benchmark files report for the same
+  code, a better hint for a tolerance: `benchmark_metrics()` knows it and doesn't send it. [M, format]
 - The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it
   (`target_line`, CommitsEvolution.jsx), though only the tests' lines are relative. [S, behaviour]
 - **The Summary shows medians of metrics that add up** (`aggregation: sum`, e.g. failed tests): Trends and the lists of commits
@@ -49,13 +50,11 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### Pages and viewers
-- Found by an agent integrating a new project from the docs only (November 2026):
-  - Metrics without a tolerance: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
-    Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance will cover the rest, in the gate
-    too: step 5 of [docs/rfcs/metrics.md](../rfcs/metrics.md). [M, API]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
   after the reference tabs, November 2026): only the image viewer and the metrics show them; every other viewer (videos,
   plots, text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]
+- **A gate rule limited to the tolerance** (`max_regression: tolerance`): the gate only says "within tolerance" today, because a
+  commit can declare its own. Such a rule would read the owners' only (`project_settings.metrics`). Worth it? [S, behaviour]
 - Tuning: what describes the input, not a parameter (`input_like` in `webapp/src/components/tuning/analysis.js`,
   December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
   single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a

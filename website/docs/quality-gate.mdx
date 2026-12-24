@@ -104,8 +104,12 @@ worse than in the reference.
   a new one, skips its regression rules.
 
 Medians and per-test limits keep noisy metrics from failing the gate: one slow run moves a mean, not a median. Use
-`per_test_max_regression` for regressions that only hurt a few inputs, which a median hides. The gate doesn't measure
-your metrics' noise: set limits above the run-to-run variation you see in **Trends**.
+`per_test_max_regression` for regressions that only hurt a few inputs, which a median hides. Set limits above what your
+metrics usually move by: **[Admin → Quality](/docs/user-guide/project-gate#metrics)** says it.
+
+A metric's [tolerance](/docs/computing-quantitative-metrics#tolerance) doesn't change the verdict: a commit could raise it to
+pass. The gate only says that a change is *within tolerance*. Between the tolerance and the limit, a change is worse
+and passes.
 
 ### Pass/fail metrics {/* #passfail-metrics */}
 The median of a metric that is 0 or 1 in each test says little: `{metric: unsafe_actions, max: 0}` passes as long as

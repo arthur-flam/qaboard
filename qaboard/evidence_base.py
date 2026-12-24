@@ -282,12 +282,14 @@ def consistency(better: int, worse: int, threshold: float = 0.05) -> Tuple[str, 
   return ('consistently better' if better > worse else 'consistently worse'), p
 
 
-def verdict(relative: Optional[float], smaller_is_better: Optional[bool]) -> str:
-  """better, worse, same, changed (QA-Board doesn't know which way is better) or unknown"""
+def verdict(relative: Optional[float], smaller_is_better: Optional[bool], within_tolerance: bool = False) -> str:
+  """better, worse, same, within tolerance (too small to matter), changed (QA-Board doesn't know which way is better) or unknown"""
   if relative is None or not math.isfinite(relative):
     return 'unknown'
   if abs(relative) <= EPSILON:
     return 'same'
+  if within_tolerance:
+    return 'within tolerance'
   if smaller_is_better is None:
     return 'changed'
   return 'better' if (relative < 0) == smaller_is_better else 'worse'

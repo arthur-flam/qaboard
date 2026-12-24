@@ -29,11 +29,13 @@ import math
 from pathlib import Path
 from typing import Any, Literal, get_args
 
+from .tolerance import clean_tolerance
+
 DEFINITIONS_FILE = 'metrics_definitions.json'
 
 FIELDS = (
   'label', 'short_label', 'description', 'smaller_is_better', 'target', 'target_passfail',
-  'scale', 'suffix', 'precision', 'plot_scale',
+  'tolerance', 'scale', 'suffix', 'precision', 'plot_scale',
   'group', 'aggregation', 'part_of', 'intent',
   'key',
 )
@@ -84,6 +86,9 @@ def _clean_field(field: str, value: Any) -> tuple[bool, Any]:
     return False, None
   if field in ('target', 'scale'):
     return _is_number(value), value
+  if field == 'tolerance':
+    tolerance = clean_tolerance(value)
+    return tolerance is not None, tolerance
   if field == 'precision':
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20, value
   if field in ('target_passfail', 'key'):
@@ -137,7 +142,7 @@ _declared: dict[str, dict[str, Any]] = {}
 
 def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
                   smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
-                  scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET,
+                  tolerance: float | str = UNSET, scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET,
                   group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET,
                   key: bool = UNSET) -> None:
   """
@@ -146,6 +151,8 @@ def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str 
   a run doesn't return.
   - smaller_is_better: which way is better (True, False). Leave it out, or None, when neither is.
   - target: the value to reach. Results are colored by how they compare to it.
+  - tolerance: how much it may change before it matters: "2%" of the reference's value, or 0.05 in the metric's unit.
+    Smaller changes are neither better nor worse. It never makes the quality gate pass.
   - suffix, scale, precision: how values are shown, e.g. suffix="%", scale=100.
   - key: True for the few metrics to look at first. Pages show them first, and they decide whether a run regressed.
   How the web app charts the metric over commits, without configuration:
@@ -156,13 +163,13 @@ def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str 
   - intent: the color of a part in those stacks: "success", "warning", "danger" or "none".
   """
   if name is UNSET:
-    # until May 2027 the metric's name was the argument `key`
+    # until June 2027 the metric's name was the argument `key`
     if not isinstance(key, str):
       raise TypeError("define_metric() needs the metric's name first, e.g. define_metric(\"psnr\", key=True)")
     name, key = key, UNSET
   _declared[name] = {**_declared.get(name, {}), **_definition(
     label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
-    target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale,
+    target=target, target_passfail=target_passfail, tolerance=tolerance, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale,
     group=group, aggregation=aggregation, part_of=part_of, intent=intent, key=key,
   )}
 
@@ -183,13 +190,13 @@ class Metric(float):
 
   def __new__(cls, value: float, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
               smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
-              scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET,
+              tolerance: float | str = UNSET, scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET,
               group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET,
               key: bool = UNSET):
     metric = super().__new__(cls, value)
     metric.definition = _definition(
       label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
-      target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale,
+      target=target, target_passfail=target_passfail, tolerance=tolerance, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale,
       group=group, aggregation=aggregation, part_of=part_of, intent=intent, key=key,
     )
     return metric

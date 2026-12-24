@@ -1,6 +1,6 @@
 # RFC: metrics that are easy to define, and the few that matter
 
-Status: **accepted**, December 2026. Steps 1 to 3 of "Order of work" are done, the others aren't started. The bugs found by the
+Status: **accepted**, December 2026. Steps 1 to 3 and 5 of "Order of work" are done, the others aren't started. The bugs found by the
 audit that needed no design decision are fixed; the others are in `docs/todo/`.
 
 ## Summary
@@ -111,7 +111,7 @@ be worse without making the run a regression, and are listed as "also changed".
 
 One thing a single list loses: today a noisy run time can be in the tables but not in the summary, so that it doesn't
 make every run a regression. A **`tolerance`** field (`tolerance="5%"`: smaller changes aren't changes) says it better,
-and the Metrics diff and the gate need it too (`docs/todo/webapp.md`).
+and the Metrics diff and the gate need it too.
 
 ### Tolerance, not noise {/* #tolerance */}
 The two answer different questions:
@@ -131,6 +131,16 @@ moves by 0.8%: a tolerance of 0.5% will report changes that aren't".
 - What it doesn't do: a tolerance against a moving reference lets quality drift, ten commits at −0.9% each. `min` and
   `max` rules catch it, or a milestone as the reference. Knowing the noise wouldn't help either.
 - The noise of one test isn't the noise of the median over the tests: say which one a number is about.
+
+As built in step 5:
+- `"2%"` is relative to the reference, a number is in the metric's own unit (like `target`): −0.05 dB is how people think
+  of a PSNR, and percentages mean nothing around 0. The gate's `max_regression: 0.05` still means 5%.
+- **The gate never uses it**, it only says "within tolerance". Tolerances come from the commit too: one that raised its own
+  would pass. A rule limited to the tolerance would need the owners' only (`docs/todo/webapp.md`).
+- The same tolerance judges each test and the median over the tests.
+- A goal (`target`) newly missed by less than the tolerance isn't a regression. Pass/fail targets are still missed.
+- Next to it, the Quality page shows the median change between the reference branch's commits, not the spread that
+  benchmark files report: every project has a history. It includes real changes, so it reads "moves by", not "noise".
 
 ### 3. The Quality page
 **Admin → Quality gate** becomes **Quality**. Everyone who can read the project sees it, owners edit.
@@ -205,7 +215,7 @@ the metrics file move to a "Projects with a metrics file" page.
 | 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input (**done**: `webapp/src/keyMetrics.js`, `qaboard/key_metrics.py`) | M |
 | 3 | `project_settings.metrics`, the recap endpoint, the Quality page, `key=True` (**done**: `backend/backend/metrics_recap.py`, `webapp/src/projectAdmin/MetricsTable.jsx`) | L |
 | 4 | *metrics.json* with fields, patterns, one normalization; the docs page | M |
-| 5 | `tolerance`, in the web app, the compare API and the gate, set in code or on the Quality page; the measured noise next to it where files report it. More useful since step 3: a noisy key metric makes runs regress | M |
+| 5 | `tolerance`, in the web app, the compare API and the gate, set in code or on the Quality page, with what the metric usually moves by next to it (**done**: `qaboard/tolerance.py`, `webapp/src/utils/tolerance.js`) | M |
 | 6 | Labels and checks | L |
 | 7 | Families, `details=` | M |
 

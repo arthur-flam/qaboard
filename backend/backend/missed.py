@@ -9,7 +9,7 @@ The rules are `qa`'s too: qaboard/targets.py. Design: docs/rfcs/missed-targets.m
 """
 from typing import Any, Dict, List, Optional
 
-from qaboard.key_metrics import with_directions
+from qaboard.key_metrics import with_owners_definitions
 from qaboard.targets import as_reasons, missed_targets, split_reasons, MAX_REASONS
 
 from .metrics_definitions import available_metrics, clean_definitions
@@ -34,7 +34,7 @@ def _owners_settings(ci_commit) -> Optional[Dict]:
 
 def definitions_of(batch, ci_commit) -> Dict[str, Dict]:
   """How the metrics of a batch's runs are defined, with the directions the project's owners set: a commit can't change these"""
-  return with_directions(declared_definitions(batch, ci_commit), _owners_settings(ci_commit))
+  return with_owners_definitions(declared_definitions(batch, ci_commit), _owners_settings(ci_commit))
 
 
 def declared_definitions(batch, ci_commit) -> Dict[str, Dict]:
@@ -65,7 +65,7 @@ def save_missed(output, batch, ci_commit, declared: Any = None, keep_reasons: bo
   if keep_reasons:
     reasons = as_reasons([*reasons_of(output.missed), *reasons]) or []
   definitions = available_metrics({'available_metrics': declared_definitions(batch, ci_commit)}, clean_definitions(declared))
-  definitions = with_directions(definitions, _owners_settings(ci_commit))
+  definitions = with_owners_definitions(definitions, _owners_settings(ci_commit))
   missed: List[Dict] = [*({'reason': reason} for reason in reasons[:MAX_REASONS]), *missed_targets(metrics, definitions)]
   output.missed = missed or None
 

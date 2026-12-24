@@ -6290,7 +6290,7 @@ paths:
                     type: [object, "null"]
                     description: "`null` when it can't be known: `error` says why, and the cleanups skip the project."
                     properties:
-                      commits: {type: integer}
+                      changes: {type: integer, description: How many changes this is the median of.}
                       runs: {type: integer}
                       bytes: {type: integer, description: The recorded sizes of the runs.}
                       runs_unmeasured: {type: integer, description: The runs of unknown size.}
@@ -7045,7 +7045,7 @@ paths:
                             bytes: {type: integer}
                             runs: {type: integer}
                             batches: {type: integer}
-                            commits: {type: integer}
+                            changes: {type: integer, description: How many changes this is the median of.}
                             last_run_at: {type: [string, "null"], format: date-time}
                             deleted: {type: object, properties: {runs: {type: integer}, bytes: {type: integer}}}
                       top_folders:
@@ -9429,6 +9429,8 @@ components:
               scale: {type: number}
               smaller_is_better: {type: [boolean, "null"], description: "null: QA-Board doesn't know which way is better."}
               target: {type: [number, "null"]}
+              tolerance: {type: [number, string, "null"], description: "How much the metric may change before it matters: `2%` of the reference's value, or a number in its unit."}
+              within_tolerance: {type: boolean, description: "The change of the medians is within `tolerance`: neither better nor worse. The gate's limits don't use it."}
               declared: {type: boolean, description: Whether the metric has a definition.}
               new: {$ref: "#/components/schemas/MetricStats"}
               ref: {$ref: "#/components/schemas/MetricStats"}
@@ -9505,6 +9507,7 @@ components:
                     ref: {type: [number, "null"]}
                     delta: {type: [number, "null"]}
                     delta_relative: {type: [number, "null"]}
+                    within_tolerance: {type: boolean, description: Only for metrics with a `tolerance`.}
               bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared."}
               bit_accuracy_mismatch: {type: array, items: {type: string}, description: The files that differ.}
               bit_accuracy_unknown:
@@ -10851,9 +10854,9 @@ components:
           description: What the owners decide about metrics, by name.
           additionalProperties:
             type: object
-            required: [smaller_is_better]
             properties:
               smaller_is_better: {type: [boolean, "null"], description: "`null`: neither way is better."}
+              tolerance: {type: [number, string], description: "How much it may change before it matters: `2%` of the reference's value, or a number in the metric's unit. The gate only uses its own limits."}
     ProjectMetrics:
       type: object
       properties:
@@ -10883,6 +10886,13 @@ components:
               runs: {type: integer, description: How many runs have it.}
               aggregation: {type: string, enum: [median, average, sum]}
               value: {type: [number, "null"], description: "Numbers: over the runs, by `aggregation`. Checks: the share of the runs that pass."}
+              usual_change:
+                type: [object, "null"]
+                description: "Numbers, for the first 20: how much it usually moves between two commits of the reference branch, over at most 20 commits. `null`: too few commits."
+                properties:
+                  relative: {type: [number, "null"], description: "0.01 is 1%. `null`: from 0."}
+                  absolute: {type: number}
+                  changes: {type: integer, description: How many changes this is the median of.}
               distinct: {type: integer, description: "Labels: how many different values."}
               values: {type: [array, "null"], items: {type: object}, description: "Labels: `{value, runs}`, the most common first. `null` over 20 values."}
         total: {type: integer, description: How many metrics the runs have.}

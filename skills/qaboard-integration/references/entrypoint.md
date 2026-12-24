@@ -60,9 +60,12 @@ def run(context):
 ## Metrics
 - A flat dict. Numbers are plotted and compared; strings are tags; `is_failed` is a boolean.
 - Declare with `Metric(value, label=, short_label=, description=, suffix=, scale=, precision=, smaller_is_better=,
-  target=, target_passfail=, key=, plot_scale=)`, or once with `define_metric(key, ...)` at module level, or in the metrics
+  target=, target_passfail=, tolerance=, key=, plot_scale=)`, or once with `define_metric(key, ...)` at module level, or in the metrics
   file under `available_metrics`, or from another language with `metrics_definitions.json`. Without
   `smaller_is_better`, changes show in neutral colors and gate regression rules fail.
+- `tolerance="2%"` (of the reference's value) or `tolerance=0.05` (in the metric's unit, before `scale`): smaller changes are
+  neither better nor worse. Give one to noisy metrics (run times). It never makes `qa gate` pass, its limits decide:
+  https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#tolerance
 - `key=True` marks the few metrics that matter (a quality metric, a run time): shown first everywhere, and only they
   decide whether a run regressed. The project's owners can choose others in **Admin → Quality**:
   https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default

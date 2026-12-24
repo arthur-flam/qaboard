@@ -153,6 +153,20 @@ class TestGateRules(unittest.TestCase):
     self.assertAlmostEqual(latency['regression'], -0.041666666666666664)
     self.assertEqual((psnr['new'], psnr['ref']), (30.5, 29.75))
 
+  def test_the_tolerance_is_said_and_never_loosens_a_limit(self):
+    g = gate_module()
+    comparison = comparison_with('loss', [(1.03, 1)] * 5)
+    rules = [{'metric': 'loss', 'max_regression': '2%'}, {'metric': 'loss', 'max_regression': '5%'}, {'metric': 'loss', 'per_test_max_regression': '2%'}]
+    without = evaluate(rules, comparison)
+    comparison['metrics']['loss']['tolerance'] = '4%'
+    evaluation = evaluate(rules, comparison)
+    # a commit could raise its tolerance to pass
+    self.assertEqual([c['status'] for c in evaluation['checks']], ['fail', 'pass', 'fail'])
+    self.assertEqual([c['status'] for c in without['checks']], ['fail', 'pass', 'fail'])
+    self.assertEqual([c['within_tolerance'] for c in evaluation['checks']], [True] * 3)
+    self.assertEqual([g.check_change(c) for c in evaluation['checks']][:2], ['3.0% worse, within tolerance'] * 2)
+    self.assertEqual(g.check_change(without['checks'][0]), '3.0% worse')
+
   def test_direction_comes_from_the_metrics_definitions(self):
     # if a bigger latency were better, the 4.2% drop of the median would be a regression
     comparison = fixture_comparison()

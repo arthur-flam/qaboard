@@ -3,7 +3,7 @@
 }
 .table {
   width: 100%;
-  min-width: 760px;
+  min-width: 860px;
 }
 .table.table :is(th, td) {
   vertical-align: baseline;
@@ -11,6 +11,9 @@
 .star {
   width: 92px;
   white-space: nowrap;
+}
+.table.table select {
+  min-width: 142px;
 }
 .rank {
   display: inline-block;
@@ -32,6 +35,16 @@
   margin-top: 2px;
   font-size: 12px;
   color: var(--qa-text-warning);
+}
+.tolerance {
+  width: 104px;
+}
+.hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--qa-text-muted);
+  white-space: nowrap;
 }
 .rules {
   list-style: none;

@@ -1,6 +1,7 @@
 // The numbers of the metrics tables' column summaries, and how their cells format values.
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
 import { is_number, is_same_value, diff_cell } from "../../utils/compare";
+import { within_tolerance } from "../../utils/tolerance";
 
 
 // The numbers among values, sorted. Typed arrays sort numbers natively: much faster than with a comparator.
@@ -54,13 +55,14 @@ export const distribution = (values, metric) => {
   };
 };
 
-// How runs changed vs their reference run: { better, worse, changed, unchanged, missing, median_change }.
+// How runs changed vs their reference run: { better, worse, tolerated, changed, unchanged, missing, median_change }.
 // better and worse are null when we don't know which way is better: then only `changed` counts.
 // A change is any difference, like the cells, that show "=" only for the same value.
+// tolerated: those of the changes within the metric's tolerance, neither better nor worse.
 // values, values_ref: the runs' values, and their reference runs', in the same order
 export const changes = (values, values_ref, metric) => {
   const known = metric.smaller_is_better !== null && metric.smaller_is_better !== undefined;
-  let better = 0, worse = 0, changed = 0, unchanged = 0, missing = 0;
+  let better = 0, worse = 0, tolerated = 0, changed = 0, unchanged = 0, missing = 0;
   const relative = new Float64Array(values.length);
   let n = 0;
   for (let i = 0; i < values.length; i++) {
@@ -76,7 +78,8 @@ export const changes = (values, values_ref, metric) => {
       changed++;
       // from 0, a change has no relative size: counted, but not in the median change
       if (delta_relative !== null) relative[n++] = delta_relative;
-      if (known && (metric.smaller_is_better ? delta < 0 : delta > 0)) better++;
+      if (within_tolerance(value, value_ref, metric)) tolerated++;
+      else if (known && (metric.smaller_is_better ? delta < 0 : delta > 0)) better++;
       else if (known) worse++;
     } else if (is_same_value(value, value_ref)) {
       unchanged++;
@@ -88,6 +91,7 @@ export const changes = (values, values_ref, metric) => {
   return {
     better: known ? better : null,
     worse: known ? worse : null,
+    tolerated,
     changed,
     unchanged,
     missing,
@@ -97,7 +101,8 @@ export const changes = (values, values_ref, metric) => {
 
 
 // The metrics a view doesn't show whose runs changed vs their reference runs, counted like the Metrics diff's
-// columns (`changes`): those with runs worse, and those whose median change is over 1%, better or not.
+// columns (`changes`): those with runs worse, and those whose median change is over 1%, better or not. Changes within a metric's tolerance
+// don't count.
 // Most runs worse first. [{ metric, better, worse, changed, ... }]
 // outputs: the runs, refs: their reference runs, in the same order (undefined without one), metrics: those not shown
 export const unshown_changes = (outputs, refs, metrics) => metrics
@@ -105,7 +110,7 @@ export const unshown_changes = (outputs, refs, metrics) => metrics
     metric,
     ...changes(outputs.map(o => o.metrics?.[metric.key]), refs.map(o => o?.metrics?.[metric.key]), metric),
   }))
-  .filter(c => c.worse > 0 || (c.changed > 0 && Math.abs(c.median_change ?? 0) > 0.01))
+  .filter(c => c.worse > 0 || (c.changed > c.tolerated && Math.abs(c.median_change ?? 0) > 0.01))
   .sort((a, b) => (b.worse ?? 0) - (a.worse ?? 0) || Math.abs(b.median_change ?? 0) - Math.abs(a.median_change ?? 0));
 
 // Each column's summary, once per runs, reference and metric definition: switching metrics only computes the new ones.

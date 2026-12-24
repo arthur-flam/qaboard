@@ -115,6 +115,19 @@ def test_undeclared_metrics_are_compared():
   assert (psnr['declared'], psnr['smaller_is_better'], psnr['new']['pass_rate']) == (True, None, None)
 
 
+def test_changes_within_the_tolerance():
+  definitions = {**FIXTURE['available_metrics'], 'psnr': {**FIXTURE['available_metrics']['psnr'], 'tolerance': '5%'}}
+  comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), definitions)
+  psnr = comparison['metrics']['psnr']
+  assert (psnr['tolerance'], psnr['within_tolerance']) == ('5%', True)
+  cells = [t['metrics']['psnr'] for t in comparison['tests'] if 'psnr' in t['metrics']]
+  assert {c['within_tolerance'] for c in cells} == {True, False}
+  assert all(c['within_tolerance'] == (c['ref'] is not None and abs(c['new'] - c['ref']) <= 0.05 * abs(c['ref'])) for c in cells)
+  # without a tolerance, cells don't say
+  assert (comparison['metrics']['runtime']['tolerance'], comparison['metrics']['runtime']['within_tolerance']) == (None, False)
+  assert all('within_tolerance' not in t['metrics'].get('runtime', {}) for t in comparison['tests'])
+
+
 def test_relative_change_uses_the_magnitude_of_the_reference():
   # a metric that is negative: going from -2 to -1 is +50%, not -50%
   new = [{'id': 1, 'test_input_path': 'a', 'metrics': {'gain': -1.0}}]

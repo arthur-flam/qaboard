@@ -2,20 +2,28 @@
 // and how its reference branch does (GET /api/v1/project/metrics), and the gate's rules about it. Pure.
 // Design: docs/rfcs/metrics.md
 import { metrics_fill_defaults, metric_info } from "../utils";
-import { format_metric } from "../components/metrics";
+import { format_metric, tolerance_text } from "../components/metrics";
+import { clean_tolerance } from "../utils/tolerance";
 import { default_aggregate, is_regression_kind, limit_text, rule_rows, scope_text } from "./rules";
 
 
 // What owners edit. key: the metrics shown first, in order, null when they leave it to the code.
-// directions: { metric: true | false | null (neither is better) } for those they decide
+// directions: { metric: true | false | null (neither is better) }, tolerances: { metric: "2%" or "0.05", as typed },
+// for those they decide
+const set_by_owners = (metrics, field) => Object.entries(metrics?.definitions ?? {}).filter(([, definition]) => definition?.[field] !== undefined);
 export const form_from_metrics = metrics => ({
   key: metrics?.key?.length > 0 ? metrics.key : null,
-  directions: Object.fromEntries(Object.entries(metrics?.definitions ?? {}).map(([key, definition]) => [key, definition?.smaller_is_better ?? null])),
+  directions: Object.fromEntries(set_by_owners(metrics, 'smaller_is_better').map(([key, { smaller_is_better }]) => [key, smaller_is_better])),
+  tolerances: Object.fromEntries(set_by_owners(metrics, 'tolerance').map(([key, { tolerance }]) => [key, String(tolerance)])),
 });
-export const metrics_from_form = ({ key, directions }) => ({
-  key: key ?? [],
-  definitions: Object.fromEntries(Object.entries(directions).map(([metric, smaller_is_better]) => [metric, { smaller_is_better }])),
-});
+export const metrics_from_form = ({ key, directions, tolerances }) => {
+  const definitions = Object.fromEntries(Object.entries(directions).map(([metric, smaller_is_better]) => [metric, { smaller_is_better }]));
+  for (const [metric, text] of Object.entries(tolerances))
+    definitions[metric] = { ...definitions[metric], tolerance: clean_tolerance(text) };
+  return { key: key ?? [], definitions };
+};
+// The metrics whose tolerance doesn't read: nothing is saved until they are fixed
+export const invalid_tolerances = ({ tolerances }) => Object.keys(tolerances).filter(metric => clean_tolerance(tolerances[metric]) === null);
 
 // The metrics with a star: the owners', else those the code or the metrics file choose. Those QA-Board picks have none
 export const starred = (form, default_key) => form.key ?? (default_key.source === 'automatic' ? [] : default_key.metrics);
@@ -37,6 +45,12 @@ export const move_star = (form, default_key, metric, index) => {
 export const set_direction = (form, metric, smaller_is_better) => {
   const { [metric]: _previous, ...others } = form.directions;
   return { ...form, directions: smaller_is_better === undefined ? others : { ...others, [metric]: smaller_is_better } };
+};
+
+// text: '' follows the code
+export const set_tolerance = (form, metric, text) => {
+  const { [metric]: _previous, ...others } = form.tolerances;
+  return { ...form, tolerances: text.trim() === '' ? others : { ...others, [metric]: text } };
 };
 
 export const direction_text = smaller_is_better => smaller_is_better === true ? 'lower' : smaller_is_better === false ? 'higher' : 'not declared';
@@ -67,9 +81,27 @@ export const blocks_text = (rule, info) => {
   return scope ? `${text}, ${scope}` : text;
 };
 
+const percent_text = fraction => `${Number((100 * fraction).toPrecision(2))}%`;
+
+// How much the metric usually moves between two commits: "0.8%", or "0.05 dB" next to a tolerance in its unit. null when unknown
+export const usual_change_text = (usual, info) => {
+  if (!usual) return null;
+  if (typeof info.tolerance !== 'number' && usual.relative !== null) return percent_text(usual.relative);
+  return tolerance_text({ ...info, tolerance: usual.absolute });
+};
+const is_under_usual = (tolerance, usual) => {
+  if (!usual || tolerance === null || parseFloat(tolerance) === 0) return false;
+  return typeof tolerance === 'number' ? usual.absolute > tolerance : usual.relative !== null && 100 * usual.relative > parseFloat(tolerance);
+};
+// The rules about getting worse that block changes the tolerance calls too small to matter: only percentages compare
+const is_under_tolerance = ({ kind, limit }, tolerance) => {
+  if (!is_regression_kind(kind) || typeof tolerance !== 'string') return false;
+  return parseFloat(limit_text(kind, limit)) < parseFloat(tolerance);
+};
+
 const has_number = value => typeof value === 'number' && Number.isFinite(value);
 
-const problems_of = ({ measured, complete, starred_by, rank, code, direction, is_set, info, rules }) => {
+const problems_of = ({ measured, complete, starred_by, rank, code, direction, is_set, tolerance, info, rules }) => {
   const problems = [];
   // the runs looked at are those of one batch: rules about others may well be right
   if (!measured && complete && (rank !== null || rules.some(rule => !scope_text(rule))))
@@ -80,6 +112,13 @@ const problems_of = ({ measured, complete, starred_by, rank, code, direction, is
     problems.push('Its rule about getting worse needs to know which way is better: the gate fails until then.');
   else if (direction === null && !is_set && rank !== null && (measured?.kind ?? 'number') === 'number')
     problems.push('Say which way is better: until then no change counts as a regression.');
+  if (tolerance === null) {
+    problems.push('Its tolerance is a percentage, like 2%, or a number in its unit, like 0.05.');
+  } else {
+    if (rules.some(rule => is_under_tolerance(rule, tolerance))) problems.push('A rule blocks changes that are within its tolerance.');
+    if (is_under_usual(tolerance ?? null, measured?.usual_change))
+      problems.push(`It usually moves by ${usual_change_text(measured.usual_change, info)} between commits, more than its tolerance.`);
+  }
   if (has_number(info.target)) {
     const looser = rules.find(({ kind, limit }) => (kind === 'min' && direction === false && Number(limit) < info.target) || (kind === 'max' && direction === true && Number(limit) > info.target));
     if (looser) problems.push('Its limit is looser than its target.');
@@ -92,6 +131,8 @@ const problems_of = ({ measured, complete, starred_by, rank, code, direction, is
 /**
  * [{ metric, info, rank, measured, code, direction, is_set, rules, problems }], the metrics with a star first, then the server's order
  * - rank: the position among those with a star, or null. info: its definition, with the owners' direction.
+ * - tolerance: the owners', else the code's: undefined without one, null when what they typed isn't one.
+ *   code_tolerance: the code's, or null
  * - code: the direction the code says (true: lower is better), null when it doesn't. is_set: the owners decide it.
  * - rules: the gate's about it, as in rule_rows, with their `source`: 'project' or 'yaml'
  */
@@ -103,16 +144,19 @@ export const quality_rows = ({ recap, form, gate, reference }) => {
     ...(reference?.rules ?? []).map(rule => ({ ...rule, source: 'yaml' })),
   ];
   const definitions = metrics_fill_defaults(Object.fromEntries(recap.metrics.filter(m => m.definition).map(m => [m.metric, m.definition])));
-  const names = new Set([...stars, ...measured.keys(), ...rules.map(rule => rule.metric), ...Object.keys(form.directions)]);
+  const names = new Set([...stars, ...measured.keys(), ...rules.map(rule => rule.metric), ...Object.keys(form.directions), ...Object.keys(form.tolerances)]);
   // without results, or with more metrics than the server lists, we don't know which are missing
   const complete = !!recap.batch && recap.total <= recap.metrics.length;
   return [...names].filter(metric => metric !== '').map(metric => {
     const code = metric_info(definitions, metric).smaller_is_better;
     const is_set = form.directions[metric] !== undefined;
     const direction = is_set ? form.directions[metric] : code;
+    const code_tolerance = clean_tolerance(metric_info(definitions, metric).tolerance);
+    const typed = form.tolerances[metric];
+    const tolerance = typed === undefined ? code_tolerance ?? undefined : clean_tolerance(typed);
     const row = {
-      metric, code, is_set, direction,
-      info: { ...metric_info(definitions, metric), smaller_is_better: direction },
+      metric, code, is_set, direction, tolerance, code_tolerance,
+      info: { ...metric_info(definitions, metric), smaller_is_better: direction, tolerance: tolerance ?? undefined },
       rank: stars.includes(metric) ? stars.indexOf(metric) : null,
       measured: measured.get(metric) ?? null,
       rules: rules.filter(rule => rule.metric === metric),

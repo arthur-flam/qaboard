@@ -6,13 +6,15 @@ one vocabulary, one validation. `qa gate` gets them with the numbers it compares
 project's rules on top of the commit's own: a commit can't change them.
 
 The metrics' settings (the Quality page's table, docs/rfcs/metrics.md) say which metrics come first on every page, and
-which way is better where the owners decide it rather than the code: {"key": ["psnr", "runtime"], "definitions":
-{"psnr": {"smaller_is_better": false}}}. They win over what commits declare: qaboard/key_metrics.py applies them.
+which way is better and how much change is tolerated where the owners decide it rather than the code: {"key": ["psnr",
+"runtime"], "definitions": {"psnr": {"smaller_is_better": false, "tolerance": "1%"}}}. They win over what commits declare: qaboard/key_metrics.py applies them.
 """
 import json
 from typing import Any, Dict, Optional, Tuple
 
 from qaboard.gate import parse_config, GateConfigError, Rule, ON_LOOSER_RULES, PROJECT_GATE_KEYS as GATE_KEYS
+from qaboard.key_metrics import OWNERS_FIELDS
+from qaboard.tolerance import clean_tolerance
 
 # GATE_KEYS: what a project's gate settings can have, as `qa gate` reads them. `expect_batches`: the batches that
 # must have runs, on top of those the commit's qaboard.yaml expects. ON_LOOSER_RULES: when a commit's own rules
@@ -127,16 +129,21 @@ def clean_metrics(metrics: Any) -> Optional[Dict[str, Any]]:
   if len(key) > MAX_KEY_METRICS:
     raise SettingsError(f"metrics.key: at most {MAX_KEY_METRICS} key metrics")
   if not isinstance(definitions, dict):
-    raise SettingsError("metrics.definitions: expected an object, {metric: {smaller_is_better: true, false or null}}")
+    raise SettingsError("metrics.definitions: expected an object, {metric: {smaller_is_better, tolerance}}")
   if len(definitions) > MAX_METRIC_DEFINITIONS:
     raise SettingsError(f"metrics.definitions: at most {MAX_METRIC_DEFINITIONS} metrics")
   cleaned = {}
   for name, definition in definitions.items():
     _metric_name(name, 'metrics.definitions')
-    if not isinstance(definition, dict) or set(definition) != {'smaller_is_better'} or definition['smaller_is_better'] not in (True, False, None) \
-       or isinstance(definition['smaller_is_better'], (int, float)) and not isinstance(definition['smaller_is_better'], bool):
-      raise SettingsError(f"metrics.definitions.{name}: expected {{smaller_is_better: true, false or null}}")
-    cleaned[name] = definition
+    if not isinstance(definition, dict) or not definition or set(definition) - set(OWNERS_FIELDS):
+      raise SettingsError(f"metrics.definitions.{name}: expected {{smaller_is_better, tolerance}}")
+    cleaned[name] = dict(definition)
+    if 'smaller_is_better' in definition and not isinstance(definition['smaller_is_better'], (bool, type(None))):
+      raise SettingsError(f"metrics.definitions.{name}.smaller_is_better: expected true, false or null")
+    if 'tolerance' in definition:
+      cleaned[name]['tolerance'] = clean_tolerance(definition['tolerance'])
+      if cleaned[name]['tolerance'] is None:
+        raise SettingsError(f"metrics.definitions.{name}.tolerance: expected a percentage of the reference's value, like \"2%\", or a number in the metric's unit, got {str(definition['tolerance'])[:50]!r}")
   if not key and not cleaned:
     return None
   return {'key': key, 'definitions': cleaned}

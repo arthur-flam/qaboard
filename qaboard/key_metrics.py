@@ -75,13 +75,20 @@ def _order(tiers: Mapping[str, int]):
   return lambda key: (tiers.get(key, UNDECLARED), _interest(key), key.split('/')[0] if '/' in key else '', key)
 
 
-def with_directions(definitions: Mapping[str, Any] | None, settings: Mapping[str, Any] | None) -> dict[str, Any]:
-  """The definitions of metrics, with the directions the project's owners set (`settings`): they win over the code's"""
+# What the project's owners decide about a metric, on its Quality page
+OWNERS_FIELDS = ('smaller_is_better', 'tolerance')
+
+
+def with_owners_definitions(definitions: Mapping[str, Any] | None, settings: Mapping[str, Any] | None) -> dict[str, Any]:
+  """The definitions of metrics, with the directions and tolerances the project's owners set (`settings`): they win over the code's"""
   definitions = dict(definitions or {})
   owners = settings.get('definitions') if isinstance(settings, Mapping) else None
   for key, definition in (owners if isinstance(owners, Mapping) else {}).items():
-    if isinstance(definition, Mapping) and 'smaller_is_better' in definition:
-      definitions[key] = {**(definitions.get(key) or {}), 'smaller_is_better': definition['smaller_is_better']}
+    decided = {field: definition[field] for field in OWNERS_FIELDS if field in definition} if isinstance(definition, Mapping) else {}
+    if decided:
+      # leaving the direction out would say "smaller is better": a tolerance alone doesn't
+      known = {'smaller_is_better': None} if definitions.get(key) is None else definitions[key]
+      definitions[key] = {**known, **decided}
   return definitions
 
 
@@ -98,11 +105,11 @@ def with_key_metrics(metrics: Mapping[str, Any] | None, settings: Mapping[str, A
   """
   The metrics file with those declared in code, as the project's owners set it: the metrics they chose, else those the
   code marks, replace all the file's lists, so that what reads these needs no other rule.
-  - settings: {key: [metrics, in order], definitions: {metric: {smaller_is_better}}}, None when they set nothing
+  - settings: {key: [metrics, in order], definitions: {metric: {smaller_is_better, tolerance}}}, None when they set nothing
   """
   metrics = dict(metrics) if isinstance(metrics, Mapping) else {}
   available = metrics.get('available_metrics')
-  metrics['available_metrics'] = with_directions(available if isinstance(available, Mapping) else {}, settings)
+  metrics['available_metrics'] = with_owners_definitions(available if isinstance(available, Mapping) else {}, settings)
   keys = _names(settings.get('key')) if isinstance(settings, Mapping) else []
   keys = keys or marked_metrics(metrics['available_metrics'])
   if keys:

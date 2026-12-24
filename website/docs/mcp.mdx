@@ -123,9 +123,10 @@ The numbers are the server's, the same as the web app's. With each answer, the a
 pages that show it: give them to the people who review the change.
 
 Tests that moved in the same direction say more than a median: `compare` counts them and says whether they moved
-consistently (a sign test, which needs at least 6 tests). QA-Board doesn't know yet how much a metric moves between
-identical runs, so an agent shouldn't call a small change of a noisy metric, such as a latency, an improvement
-without repeated runs.
+consistently (a sign test, which needs at least 6 tests). Changes within a metric's
+[tolerance](/docs/computing-quantitative-metrics#tolerance) count as the same. QA-Board doesn't measure how much a metric
+moves between identical runs: without a tolerance, an agent shouldn't call a small change of a noisy metric, such as a
+latency, an improvement without repeated runs.
 
 ### Your work, and new tunings {/* #your-work */}
 Agents in a chat client don't know what you work on: `my_work` tells them, from what you started yourself. Ask

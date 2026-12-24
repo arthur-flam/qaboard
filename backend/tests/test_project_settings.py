@@ -75,6 +75,8 @@ def test_clean_metrics():
   metrics = {"key": ["runtime", "psnr", "runtime"], "definitions": {"psnr": {"smaller_is_better": False}, "frames": {"smaller_is_better": None}}}
   assert clean_metrics(metrics) == {**metrics, "key": ["runtime", "psnr"]}
   assert clean_metrics({"key": ["psnr"]}) == {"key": ["psnr"], "definitions": {}}
+  tolerances = {"psnr": {"tolerance": 0.05}, "runtime": {"tolerance": " 2.0 %", "smaller_is_better": True}}
+  assert clean_metrics({"definitions": tolerances})["definitions"] == {"psnr": {"tolerance": 0.05}, "runtime": {"tolerance": "2%", "smaller_is_better": True}}
   for bad, message in [
     ([], "expected an object"),
     ({"keys": ["psnr"]}, "unknown keys keys"),
@@ -83,9 +85,12 @@ def test_clean_metrics():
     ({"key": ["__proto__"]}, "metrics.key: expected the name"),
     ({"key": [f"m{i}" for i in range(21)]}, "at most 20"),
     ({"definitions": ["psnr"]}, "metrics.definitions: expected an object"),
-    ({"definitions": {"psnr": {"smaller_is_better": "no"}}}, "metrics.definitions.psnr: expected"),
-    ({"definitions": {"psnr": {"smaller_is_better": 1}}}, "metrics.definitions.psnr: expected"),
-    ({"definitions": {"psnr": {"smaller_is_better": True, "tolerance": "1%"}}}, "metrics.definitions.psnr: expected"),
+    ({"definitions": {"psnr": {"smaller_is_better": "no"}}}, "metrics.definitions.psnr.smaller_is_better: expected"),
+    ({"definitions": {"psnr": {"smaller_is_better": 1}}}, "metrics.definitions.psnr.smaller_is_better: expected"),
+    ({"definitions": {"psnr": {"smaller_is_better": True, "target": 3}}}, "metrics.definitions.psnr: expected"),
+    ({"definitions": {"psnr": {}}}, "metrics.definitions.psnr: expected"),
+    ({"definitions": {"psnr": {"tolerance": "a lot"}}}, "metrics.definitions.psnr.tolerance: expected"),
+    ({"definitions": {"psnr": {"tolerance": None}}}, "metrics.definitions.psnr.tolerance: expected"),
   ]:
     with pytest.raises(SettingsError) as error:
       clean_metrics(bad)

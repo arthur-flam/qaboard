@@ -130,6 +130,16 @@ class TestMetrics(unittest.TestCase):
     m.define_metric("loss", group="Training", aggregation="average")
     self.assertEqual(self.sent({"loss": 1.0}, metrics_file={}), {"loss": {"group": "Training", "aggregation": "average", "smaller_is_better": None}})
 
+  def test_tolerance(self):
+    m = metrics_module()
+    self.assertEqual(m.Metric(31.2, tolerance="2%").definition, {"tolerance": "2%"})
+    self.assertEqual(m.clean_definition({"tolerance": " 2.0 %"}), ({"tolerance": "2%"}, []))
+    self.assertEqual(m.Metric(31.2, tolerance=0.05).definition, {"tolerance": 0.05})
+    m.define_metric("psnr", tolerance=0)
+    self.assertEqual(m.declared_metrics(), {"psnr": {"tolerance": 0}})
+    for value in ("a lot", -1, True, None):
+      self.assertEqual(m.clean_definition({"tolerance": value}), ({}, ["tolerance"]), value)
+
   def test_key_metrics(self):
     from qaboard import Metric, define_metric
     self.assertEqual(Metric(1, key=True).definition, {'key': True})

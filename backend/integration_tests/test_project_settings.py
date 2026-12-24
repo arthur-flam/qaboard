@@ -143,7 +143,7 @@ def test_owners_script_their_projects_settings_with_their_cli_token(team, make_c
   assert response.status_code == 403 and response.get_json()["reason"] == "missing_scope"
 
 
-METRICS = {"key": ["psnr", "loss"], "definitions": {"psnr": {"smaller_is_better": False}}}
+METRICS = {"key": ["psnr", "loss"], "definitions": {"psnr": {"smaller_is_better": False}, "loss": {"tolerance": "5%"}}}
 
 def save_metrics(client, metrics):
   return client.post('/api/v1/project/settings/metrics', json={"project": PROJECT, "metrics": metrics})
@@ -168,6 +168,7 @@ def test_owners_choose_the_metrics(team):
   # `qa gate` judges with the owners' direction, whatever the commit says
   compare = bob.get(f'/api/v1/commit/{SHA}/compare?project={PROJECT}').get_json()
   assert compare["metrics"]["psnr"]["smaller_is_better"] is False
+  assert (compare["metrics"]["loss"]["tolerance"], compare["metrics"]["loss"]["smaller_is_better"]) == ("5%", None)
   # so do the targets of runs that come after: 30 dB doesn't reach 40
   assert ingest(bob, rel_input_path="inputs/c.txt", metrics={"psnr": 30}, metrics_definitions={"psnr": {"smaller_is_better": True, "target": 40, "target_passfail": True}}).status_code == 200
   tests = {t["test_input_path"]: t["missed"] for t in bob.get(f'/api/v1/commit/{SHA}/compare?project={PROJECT}').get_json()["tests"]}
@@ -209,3 +210,13 @@ def test_what_the_project_measures(team):
   assert (metrics["loss"]["value"], metrics["loss"]["definition"]["suffix"]) == (2, " %")
   assert metrics["verdict"]["kind"] == "label"
   assert answer["default_key"] == {"source": "code", "metrics": ["loss"]}
+  assert metrics["loss"]["usual_change"] is None
+
+
+def test_how_much_the_metrics_usually_move(team):
+  bob, carol = team['bob'], team['carol']
+  for i, loss in enumerate([1, 1.1, 1, 1.1, 5]):
+    assert ingest(bob, commit_sha=str(i) * 40, commit_branch="main", commit_authored_datetime=f"2026-10-0{i + 2}T12:00:00+00:00",
+                  metrics={"loss": loss, "verdict": "ship"}).status_code == 200
+  usual = {m["metric"]: m["usual_change"] for m in recap(carol)["metrics"]}
+  assert usual["loss"]["changes"] == 4 and round(usual["loss"]["absolute"], 6) == 0.1 and usual["verdict"] is None

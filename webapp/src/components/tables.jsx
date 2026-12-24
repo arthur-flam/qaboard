@@ -12,9 +12,10 @@ import {
 import { VirtualTbody } from "./VirtualTbody";
 import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } from './tags'
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
-import { metric_formatter, percent_formatter, format_metric, AnchorDelta } from "./metrics"
+import { metric_formatter, percent_formatter, format_metric, tolerance_text, AnchorDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
 import { diff_cell, is_number, is_same_value } from "../utils/compare"
+import { within_tolerance } from "../utils/tolerance"
 import { metric_info } from "../utils"
 import { useLabels, useSides, updateSelected } from "../hooks"
 import { metric_cells, several_shown, side_runs } from "../comparison/sides"
@@ -100,14 +101,16 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
         <span className="same">=</span>
         <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
       </td>;
+    const tolerated = within_tolerance(Number(metric_new), Number(metric_ref), metric);
     // from 0, the change has no relative size (delta_relative is null): colored like a change of 100%, the way it went
     const strength = delta_relative ?? Math.sign(delta);
-    const colors = is_direction_unknown(metric)
+    // too small to matter to the project: said, not colored
+    const colors = tolerated ? { className: 'tolerated' } : is_direction_unknown(metric)
       ? (Number.isFinite(strength) ? neutral_cell(change_strength(strength)) : {})
       : quality_cell(improvement_quality(strength, metric.smaller_is_better));
     const change = delta_relative === null ? 'from 0' : `${format_percent(100 * delta_relative)}%`;
     // native tooltips: tables can have thousands of cells
-    return <td {...colors} title={title}>
+    return <td {...colors} title={tolerated ? `${title}\nWithin the tolerance of ${tolerance_text(metric)}` : title}>
       <span>{metric_formatter(delta * (metric.scale ?? 1), metric)} ({change})</span>
       <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
     </td>

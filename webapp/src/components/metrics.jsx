@@ -20,6 +20,7 @@ import { RunBadge, badge_text } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info } from "../utils";
 import { summary_outputs, metric_values, summary_stats, mixed_parameters, metric_changes, is_number, is_same_value } from "../utils/compare";
+import { has_tolerance, is_notable, within_tolerance } from "../utils/tolerance";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
@@ -49,6 +50,12 @@ const format_metric = (value, metric, { decimals, unit = true } = {}) => {
   const text = decimals === undefined ? metric_formatter(scaled, metric) : format_fixed(scaled, decimals, v => metric_formatter(v, metric));
   return unit ? `${text}${metric.suffix ?? ''}` : text;
 };
+// A metric's tolerance: "2%" of the reference's value, "0.05 dB". In percentages, points: "0.5%" would be relative
+const tolerance_text = metric => {
+  if (typeof metric.tolerance === 'string' && metric.tolerance.endsWith('%')) return metric.tolerance;
+  const is_percentage = metric.suffix?.trim() === '%';
+  return format_metric(Number(metric.tolerance), metric, { unit: !is_percentage }) + (is_percentage ? ' pts' : '');
+};
 const percent_formatter = new Intl.NumberFormat("en-US", {
   style: "decimal",
   minimumFractionDigits: 0,
@@ -73,6 +80,11 @@ const MetricHeader = ({short_label, label, description, condensed=false, suffix,
     </Tooltip>
 }
 
+const change_intent = (delta, smaller_is_better) => {
+  if (smaller_is_better === null || delta === 0) return Intent.DEFAULT;
+  return (delta < 0) === smaller_is_better ? Intent.SUCCESS : Intent.DANGER;
+};
+
 // `added_metrics`: the run's metrics that scripts added after it ran (normalize_output)
 const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => {
   if (metric_info.key === 'is_failed')
@@ -93,15 +105,10 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
   } else if (value_ref && value_ref !== value) {
     const delta_relative = (value - value_ref) / value_ref;
     const neutral_threshold = metric_info.target_passfail ? 0 : 0.01
-    let intent_compare;
-    if (is_direction_unknown(metric_info))
-      intent_compare = Intent.DEFAULT;
-    else if (delta_relative > neutral_threshold)
-      intent_compare = metric_info.smaller_is_better ? Intent.DANGER : Intent.SUCCESS;
-    else if (delta_relative < -neutral_threshold)
-      intent_compare = metric_info.smaller_is_better ? Intent.SUCCESS : Intent.DANGER;
-    else intent_compare = Intent.DEFAULT;
-    compare_tag = <Tag round minimal intent={intent_compare} htmlTitle="vs the reference run">{format_delta(delta_relative)}</Tag>;
+    const notable = is_notable(value, value_ref, delta_relative, metric_info, neutral_threshold);
+    const intent_compare = notable ? change_intent(value - value_ref, metric_info.smaller_is_better) : Intent.DEFAULT;
+    const title = `vs the reference run${within_tolerance(value, value_ref, metric_info) ? `, within the tolerance of ${tolerance_text(metric_info)}` : ''}`;
+    compare_tag = <Tag round minimal intent={intent_compare} htmlTitle={title}>{format_delta(delta_relative)}</Tag>;
   }
 
   // Colors are for what needs a look: a metric that misses its target is red, one that meets it stays neutral (it's
@@ -637,16 +644,10 @@ const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' })
       {cell.delta > 0 ? '+' : ''}{format_metric(cell.delta, metric, { unit: false })}
     </span>;
   }
-  return <span className={`${className} ${cell.change}`} title={delta_words(label, cell.delta_relative, anchor_label)}>
+  const tolerated = cell.tolerated && cell.delta !== 0 ? `, within the tolerance of ${tolerance_text(metric)}` : '';
+  return <span className={`${className} ${cell.change}`} title={`${delta_words(label, cell.delta_relative, anchor_label)}${tolerated}`}>
     {cell.delta_relative === 0 ? '=' : format_delta(cell.delta_relative)}
   </span>;
-};
-
-const delta_intent = (delta_relative, smaller_is_better) => {
-  if (smaller_is_better === null) return Intent.DEFAULT;
-  if (delta_relative > 0.01) return smaller_is_better ? Intent.DANGER : Intent.SUCCESS;
-  if (delta_relative < -0.01) return smaller_is_better ? Intent.SUCCESS : Intent.DANGER;
-  return Intent.DEFAULT;
 };
 
 // A side's color in the plots, next to its numbers
@@ -665,6 +666,8 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
   const { key: _key, ...header } = m;
   const direction = is_direction_unknown(m) ? undefined : `${m.smaller_is_better ? 'Lower' : 'Higher'} is better.`;
+  const intent = is_notable(new_med, ref_med, delta_relative, m, 0.01) ? change_intent(delta_absolute, m.smaller_is_better) : Intent.DEFAULT;
+  const tolerance = !has_tolerance(m) || delta_absolute === 0 ? '' : ` ${within_tolerance(new_med, ref_med, m) ? 'Within' : 'Over'} the tolerance of ${tolerance_text(m)}.`;
 
   return (
     <tr>
@@ -682,12 +685,12 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
       </td>
       {columns.reference && <>
         <td className="change">
-          {Number.isFinite(delta_relative) && <Tooltip content={`Change of the median vs ${sides.reference}: ${delta_relative > 0 ? '+' : ''}${metric_formatter(100 * delta_relative)}%. ${direction ?? direction_unknown}`}>
-            <Tag intent={delta_intent(delta_relative, m.smaller_is_better)} minimal round>{format_delta(delta_relative)}</Tag>
+          {Number.isFinite(delta_relative) && <Tooltip content={`Change of the median vs ${sides.reference}: ${delta_relative > 0 ? '+' : ''}${metric_formatter(100 * delta_relative)}%.${tolerance} ${direction ?? direction_unknown}`}>
+            <Tag intent={intent} minimal round>{format_delta(delta_relative)}</Tag>
           </Tooltip>}
           {/* from 0 a relative change means nothing (0.5 failed tests vs 0): the difference then */}
-          {!Number.isFinite(delta_relative) && Number.isFinite(delta_absolute) && <Tooltip content={`Change of the median vs ${sides.reference}, from 0: ${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}. ${direction ?? direction_unknown}`}>
-            <Tag intent={delta_intent(Math.sign(delta_absolute), m.smaller_is_better)} minimal round>{delta_absolute === 0 ? '=' : `${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}`}</Tag>
+          {!Number.isFinite(delta_relative) && Number.isFinite(delta_absolute) && <Tooltip content={`Change of the median vs ${sides.reference}, from 0: ${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}.${tolerance} ${direction ?? direction_unknown}`}>
+            <Tag intent={intent} minimal round>{delta_absolute === 0 ? '=' : `${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}`}</Tag>
           </Tooltip>}
         </td>
         <td className="reference number">
@@ -738,5 +741,6 @@ export {
   MetricHeader,
   metric_formatter,
   format_metric,
+  tolerance_text,
   percent_formatter,
 };
