@@ -5974,6 +5974,130 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
+  /project/settings/retention:
+    post:
+      tags: [Project settings]
+      operationId: setProjectRetention
+      summary: Set how long a project keeps its results
+      description: >-
+        Replaces how long the project keeps its results and its commits' artifacts, or with `retention: null`, inherits it
+        from its closest parent project that sets it, else from the server's `retention.default`. The cleanups admins
+        schedule follow it. At most the server's `retention.max`. Owners (the `project.access` permission) and admins.
+        Recorded in the audit log (`project_settings.update`, when something changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, retention]
+              properties:
+                project: {type: string}
+                retention:
+                  oneOf:
+                    - {$ref: "#/components/schemas/RetentionSettings"}
+                    - {type: "null"}
+            example: {project: kitefin/detector, retention: {results: 6months, artifacts: results, keep_artifacts: [coverage_report]}}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`retention` is missing or invalid, or longer than the server's maximum: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/retention/override:
+    post:
+      tags: [Project settings]
+      operationId: overrideProjectRetention
+      summary: Override how long a project keeps its results
+      description: >-
+        Imposes how long the project and its subprojects keep their results, their artifacts or both, over what their
+        owners set and over the server's `retention.max`. `override: null` removes it. Everyone who reads the project
+        sees it, with its reason. Admins only. Recorded in the audit log (`project_settings.update`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, override]
+              properties:
+                project: {type: string}
+                override:
+                  type: [object, "null"]
+                  properties:
+                    results: {type: [string, "null"], description: "A duration like `1year`, or `forever`."}
+                    artifacts: {type: [string, "null"], description: "A duration, `forever`, or `results`: deleted with the results."}
+                    reason: {type: string, maxLength: 500}
+            example: {project: kitefin/detector, override: {results: forever, reason: Audit until June}}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`override` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/retention/preview:
+    post:
+      tags: [Project settings]
+      operationId: previewProjectRetention
+      summary: What a cleanup would delete in a project
+      description: >-
+        Counts what the next cleanup would delete in the project, with its settings or with those of `retention` (`null`:
+        inherited). Nothing is saved nor deleted. The size of artifacts isn't known. Anyone signed in who can read the project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project]
+              properties:
+                project: {type: string}
+                retention:
+                  oneOf:
+                    - {$ref: "#/components/schemas/RetentionSettings"}
+                    - {type: "null"}
+            example: {project: kitefin/detector, retention: {results: 3months}}
+      responses:
+        "200":
+          description: What would be deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: {type: string}
+                  applies: {$ref: "#/components/schemas/AppliedRetention"}
+                  cleanup:
+                    type: [object, "null"]
+                    description: "The next scheduled cleanup, `null` if none is: nothing is deleted then."
+                    properties:
+                      when: {type: string}
+                      next_run_at: {type: [string, "null"], format: date-time}
+                      schedule: {type: string}
+                  deletes:
+                    type: [object, "null"]
+                    description: "`null` when it can't be known: `error` says why, and the cleanups skip the project."
+                    properties:
+                      commits: {type: integer}
+                      runs: {type: integer}
+                      bytes: {type: integer, description: The recorded sizes of the runs.}
+                      runs_unmeasured: {type: integer, description: The runs of unknown size.}
+                      artifacts: {type: integer, description: The commits whose artifacts would be deleted.}
+                      milestone_batches_kept: {type: integer}
+                      newest: {type: [string, "null"], format: date-time, description: The last run of the most recent of these commits.}
+                  error: {type: [string, "null"]}
+        "400": {description: "`retention` is invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /project/secrets:
     get:
       tags: [Project settings]
@@ -10440,9 +10564,61 @@ components:
             - {type: array, items: {type: string}}
             - {type: object, additionalProperties: {type: array, items: {type: string}}}
 
+    RetentionSettings:
+      type: object
+      properties:
+        results: {type: [string, "null"], description: "How long after a commit's last run the files of its runs are kept: `2weeks`, `1month`, `1year`... or `forever`. `null`: the server's default."}
+        artifacts: {type: string, default: forever, description: "The same for the commit's artifacts, or `results`: deleted with the results."}
+        keep_artifacts: {type: array, items: {type: string}, description: "Artifacts never deleted: groups, paths or patterns."}
+        reference_branch: {type: boolean, default: false, description: "Also delete old results on the reference branch. Its latest commit is always kept."}
+    AppliedRetention:
+      type: object
+      description: What applies to a project.
+      properties:
+        results: {type: string}
+        artifacts: {type: string}
+        keep_artifacts: {type: array, items: {type: string}}
+        reference_branch: {type: boolean}
+        source: {type: string, enum: [project, parent, server, qaboard.yaml], description: "Who says so, overrides aside. `qaboard.yaml`: its older `storage.garbage`, until a cleanup or an owner saves the settings."}
+        source_project: {type: [string, "null"]}
+        capped: {type: boolean, description: "The server's `retention.max` shortened it."}
+        error: {type: [string, "null"], description: "Why it can't be known: nothing is deleted."}
     ProjectSettings:
       type: object
       properties:
+        retention:
+          type: object
+          description: How long the project's results and artifacts are kept.
+          properties:
+            own:
+              description: "What its owners set, `null` if it inherits."
+              oneOf:
+                - {$ref: "#/components/schemas/RetentionSettings"}
+                - {type: "null"}
+            own_updated:
+              type: [object, "null"]
+              properties:
+                at: {type: [string, "null"], format: date-time}
+                by: {type: [string, "null"], description: A user name.}
+            applies: {$ref: "#/components/schemas/AppliedRetention"}
+            inherited:
+              description: What would apply if its owners set nothing, overrides aside.
+              allOf: [{$ref: "#/components/schemas/AppliedRetention"}]
+            override:
+              type: [object, "null"]
+              description: What the server's admins impose, on this project or one of its parents.
+              properties:
+                results: {type: [string, "null"]}
+                artifacts: {type: [string, "null"]}
+                reason: {type: string}
+                project: {type: string}
+                at: {type: [string, "null"], format: date-time}
+                by: {type: [string, "null"]}
+            server:
+              type: object
+              properties:
+                default: {type: string}
+                max: {type: string, description: "`forever`: no maximum."}
         project: {type: string}
         can_manage: {type: boolean}
         gate:

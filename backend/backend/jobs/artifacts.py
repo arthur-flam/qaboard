@@ -4,7 +4,7 @@ Deletes the artifacts of old commits (what `qa save-artifacts` saved: builds, co
   qaboard.yaml protects (the latest commit of `project.reference_branch`, and `project.milestones`),
 - the other commits on the reference branch, unless `can_delete_reference_branch`,
 - the commits with runs in progress,
-- what `keep` lists (artifact groups, paths, globs), and what each project's `storage.garbage.artifacts.keep` lists,
+- what `keep` lists (artifact groups, paths, globs), and what each project's retention settings always keep,
 - the files that other subprojects of the same commit still use,
 - the folders without manifests that have runs' files (a single `storage` for both).
 
@@ -17,6 +17,7 @@ import datetime
 from sqlalchemy import func, or_, and_, text
 from sqlalchemy.orm.attributes import flag_modified
 
+from .. import retention
 from ..database import db_session, end_transaction
 from ..models import Project, CiCommit, Batch, Output
 from ..durations import parse_time
@@ -69,13 +70,12 @@ def artifacts_to_delete(query):
   return query.filter(artifacts_left())
 
 
-def project_keep(project: Project) -> list:
-  """storage.garbage.artifacts.keep in qaboard.yaml"""
-  try:
-    keep = project.data.get("qatools_config", {}).get("storage", {}).get('garbage', {}).get('artifacts', {}).get('keep') or []
-  except AttributeError:  # e.g. storage is a string
-    return []
-  return [keep] if isinstance(keep, str) else [str(k) for k in keep if k]
+def project_keep(project_id: str) -> list:
+  """The artifacts the project's retention settings always keep"""
+  keeps = retention.of_project(db_session, project_id)
+  if keeps.error:
+    raise retention.RetentionError(keeps.error)
+  return keeps.keep_artifacts
 
 
 def job_ref(job_id):
@@ -128,7 +128,12 @@ class DeleteArtifacts:
       report.error('git', f"{project_id} was skipped: {e}", project_id=project_id)
       report.add(projects_skipped=1)
       return True
-    keep = [*self.params['keep'], *project_keep(project)]
+    try:
+      keep = [*self.params['keep'], *project_keep(project_id)]
+    except retention.RetentionError as e:
+      report.error('config', f"{project_id} was skipped: {e}", project_id=project_id)
+      report.add(projects_skipped=1)
+      return True
     folders = Folders()
     from ..clean import GarbageEvent
     self.event = GarbageEvent(project_id, {
