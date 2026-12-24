@@ -1,6 +1,6 @@
 # Viewer options, and naming a second file
 
-**Status**: implemented for images and videos. User docs: `website/docs/visualizations.mdx` (`#compare-with`, `#name-a-file`).
+**Status**: implemented for images, videos, plots, point clouds and volumes. User docs: `website/docs/visualizations.mdx` (`#compare-with`, `#name-a-file`).
 Code: `webapp/src/viewers/namedFiles.js` (what a name means), `webapp/src/viewers/images/askedView.js` (who asks for what),
 `useCompared` in `webapp/src/viewers/images/compareWith.js`. Tests on both sides: `tests/fixtures/file-references.json`.
 
@@ -26,7 +26,8 @@ Who wins, option by option: the visualization, then the run's `view.images` (its
 configurations), then what people pick on the page. "Each test's own view", when off, goes back to the visualization's.
 What a run compares with is one option: its `compare` replaces the visualization's `target`. In one place, `target` wins.
 
-**One way to name a file**, one resolver (`resolve_file`) for every option that takes a second file:
+**One way to name a file**, one resolver (`resolve_file`) for every option that takes a second file, `path_groundtruth` and
+`path_labels` too. Those named files of the run only: they mean the same.
 
 | Written | Is |
 |---|---|

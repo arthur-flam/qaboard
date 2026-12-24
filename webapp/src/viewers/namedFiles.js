@@ -15,6 +15,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { fileIsThereQuery } from '../api/queries';
+import { useInputBuckets, useServerReadsFolders } from '../hooks';
 import { BUCKET_INPUTS_ROOT, is_bucket_url, join_input, server_file_path, server_url } from '../utils/paths';
 
 export const INPUT = 'input';
@@ -132,13 +133,31 @@ const REFUSED = {
   403: () => ({ detail: 'QA-Board can’t read it for you', advice: ' It reads its storage and the data folders admins add (Admin → Storage), and shows people the files of projects they can open.' }),
   401: () => ({ detail: 'sign in to see it', advice: '' }),
 };
-export const with_answer = (named, status) => {
-  if (!named?.file || !REFUSED[status]) return named;
-  const { detail, advice } = REFUSED[status](named.file);
-  return { ...named, problem: { detail, title: `${shown_location(named.file)}: ${detail}.${advice}` } };
+const refused = (file, status) => {
+  const { detail, advice } = REFUSED[status](file);
+  return { detail, title: `${shown_location(file)}: ${detail}.${advice}` };
 };
+export const with_answer = (named, status) => named?.file && REFUSED[status] ? { ...named, problem: refused(named.file, status) } : named;
 // Until the server answers, the file is there: nearly all are, and the viewers don't show the reference for a moment first
 export const useNamedFile = named => {
   const { data } = useQuery(fileIsThereQuery(named?.file && !named.problem ? `${named.dir_url}/${encodeURIComponent(named.name)}` : undefined));
   return with_answer(named, data);
+};
+
+// The file named by an option of the viewers that download theirs (`path_groundtruth`, `path_labels`): what to download,
+// or why there is nothing to (NamedFileNote.jsx says it). {} when nothing is named, or not known yet
+// => { url, path: how people know it, file? } or { path, missing }
+export const option_file = (named, output, manifest) => {
+  if (!named || named.is_reference || named.loading) return {};
+  const { problem, run_path, file, dir_url, name } = named;
+  if (problem) return { path: named.label, missing: problem.title };
+  if (file) return { url: `${dir_url}/${encodeURIComponent(name)}`, path: shown_location(file), file };
+  if (manifest && manifest[run_path] === undefined) return { path: run_path, missing: `${run_path}: this run doesn’t have it.` };
+  return { url: output?.output_dir_url ? `${output.output_dir_url}/${run_path.split('/').map(encodeURIComponent).join('/')}` : undefined, path: run_path };
+};
+export const refusal = ({ file }, status) => file && REFUSED[status] ? refused(file, status).title : undefined;
+export const useOptionFile = (reference, { project, output, path, parts, manifest }) => {
+  const reads_folders = useServerReadsFolders();
+  const buckets = useInputBuckets(project, [reference, output?.test_input_database].find(is_bucket_url));
+  return option_file(resolve_file(reference, { output, path, parts, manifest, buckets, reads_folders }), output, manifest);
 };
