@@ -362,6 +362,19 @@ export const compare = (analysis, metric, goal) => {
   };
 };
 
+// Two parameter sets, test by test: on how many `a` gets a better, a worse value than `b`
+export const against = (a, b, metric, goal) => {
+  const better = better_than(goal);
+  let wins = 0, losses = 0;
+  for (const [test, output] of a.tests) {
+    const value = output.metrics?.[metric], other = b.tests.get(test)?.metrics?.[metric];
+    if (!is_number(value) || !is_number(other)) continue;
+    if (better(value, other)) wins += 1;
+    else if (better(other, value)) losses += 1;
+  }
+  return { better: wins, worse: losses };
+};
+
 // What the comparison tells users, and what they could do next, most important first: [{kind, intent, ...details}].
 // TuningReport.jsx writes the sentences.
 // - second: the comparison on the metric of the trade-offs: what matters there matters, even when `comparison`'s metric doesn't move

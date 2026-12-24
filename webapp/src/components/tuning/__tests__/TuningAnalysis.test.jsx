@@ -146,6 +146,20 @@ describe('TuningAnalysis', () => {
     expect(within(section).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Test', '#1', '#10', '#2', '#3', '#4', '#5', '#6', '#7']);
   });
 
+  it('says when the gain over the defaults could be chance', () => {
+    // a pass/fail metric on 10 tests: the defaults fail `fixed` of them, the other prompt fails the last `broken`
+    const prompts = (fixed, broken) => as_batch(Array.from({ length: 10 }, (_, i) => [
+      run(`${i}.txt`, {}, { passed: i < fixed ? 0 : 1 }), run(`${i}.txt`, { prompt: 'v2' }, { passed: i >= 10 - broken ? 0 : 1 }),
+    ]).flat());
+    const props = { selected_metrics: ['passed'], available_metrics: { passed: { key: 'passed', label: 'Passed', smaller_is_better: false } } };
+    const { unmount } = show(prompts(4, 3), props);
+    expect(within(screen.getByTestId('tile-baseline')).getByTestId('tests-agree')).toHaveTextContent('4 better, 3 worse: could be chance');
+    expect(screen.getByText('could be chance')).toHaveAttribute('title', expect.stringContaining('toss 7 coins, and every time they split at least as unevenly as 4 to 3'));
+    unmount();
+    show(prompts(8, 0), props);
+    expect(screen.queryByTestId('tests-agree')).toBeNull();
+  });
+
   it('runs the best parameters, and sets up a search from the ranges tried', () => {
     show(as_batch(grid()));
     fireEvent.click(screen.getByTestId('run-best'));

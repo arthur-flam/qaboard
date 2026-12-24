@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 
 import { TableCompare, TableKpi } from '../tables';
 import { distribution, changes, column_decimals, format_fixed, to_tsv, unshown_changes } from '../metricsTable/stats';
+import { ChangesSummary } from '../metricsTable/columns';
 import { sides_tsv } from '../metricsTable/tsv';
 import { renderWithProviders } from '../../test-utils';
 import { copyWithToast } from '../../utils/clipboard';
@@ -115,6 +116,23 @@ describe('column statistics', () => {
     const missed = [{ reason: 'too dark' }];
     const tsv = sides_tsv({ rows: [run('a.png', { missed }), run('b.png', { missed, is_failed: true }), run('c.png')], metrics: [], sides: [], name: o => o.test_input_path });
     expect(tsv.split('\n')).toEqual(['Run\tFailed\tMisses its targets', 'a.png\t\tyes', 'b.png\tyes\t', 'c.png\t\t']);
+  });
+});
+
+
+describe('ChangesSummary', () => {
+  const summary = counts => {
+    const { container, unmount } = renderWithProviders(<table><tbody><tr><ChangesSummary changes={{ missing: 0, median_change: 0, median_delta: null, ...counts }} metric={metric('passed')}/></tr></tbody></table>);
+    const text = container.textContent;
+    unmount();
+    return text;
+  };
+
+  it("says when a split could be chance, not when nothing changed or when we don't know which way is better", () => {
+    expect(summary({ better: 4, worse: 3, changed: 7, unchanged: 9 })).toBe('4 better · 3 worsecould be chance');
+    expect(summary({ better: 9, worse: 1, changed: 10, unchanged: 0 })).toBe('9 better · 1 worse');
+    expect(summary({ better: 0, worse: 0, changed: 0, unchanged: 16 })).toBe('all the same');
+    expect(summary({ better: null, worse: null, changed: 7, unchanged: 0 })).toBe('7 changed');
   });
 });
 

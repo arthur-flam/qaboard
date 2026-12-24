@@ -13,7 +13,7 @@ import { format, metric_info } from "../../utils";
 import { useIsDark } from "../../theme";
 import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
-import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, params_to_run } from "./analysis";
+import { analyze, against, compare, insights as get_insights, varying_metrics, pareto_front, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
@@ -24,6 +24,8 @@ import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
 import { Callout } from "../headings";
+import CouldBeChance from "../CouldBeChance";
+import { could_be_chance } from "../../utils/signTest";
 
 const goal_options = [
   { value: 'max', label: 'Higher is better' },
@@ -221,6 +223,15 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
     <h5><Code>{parameter.name}</Code>{typeof importance === 'number' && <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>{Math.round(importance * 100)}% impact</span>}</h5>
     <Plot data={traces} layout={layout} config={plot_config} style={{ width: '100%' }} useResizeHandler/>
   </Card>;
+};
+
+
+// Under a gain: how many tests agree, when it's too few to rule out luck
+const TestsAgree = ({ best, other, metric, goal }) => {
+  const { better, worse } = against(best, other, metric, goal);
+  return could_be_chance(better, worse) && <div className={`detail ${Classes.TEXT_MUTED}`} data-testid="tests-agree">
+    {better} better, {worse} worse: <CouldBeChance better={better} worse={worse}/>
+  </div>;
 };
 
 
@@ -615,11 +626,13 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
             <div className={`label ${Classes.TEXT_MUTED}`}>Compared with the defaults</div>
             <div className="value">{delta(baseline.metrics[metric], best.metrics[metric])}</div>
             <div className={`detail ${Classes.TEXT_MUTED}`}>the runs without these parameters get {value(baseline.metrics[metric])}</div>
+            <TestsAgree best={best} other={baseline} metric={metric} goal={goal}/>
           </Card>
         : comparison.worst && comparison.worst !== best && <Card compact data-testid="tile-spread">
             <div className={`label ${Classes.TEXT_MUTED}`}>From worst to best</div>
             <div className="value">{delta(comparison.worst.metrics[metric], best.metrics[metric])}</div>
             <div className={`detail ${Classes.TEXT_MUTED}`}>the worst parameter set gets {value(comparison.worst.metrics[metric])}</div>
+            <TestsAgree best={best} other={comparison.worst} metric={metric} goal={goal}/>
           </Card>}
       {comparison.wins !== null && <Card compact data-testid="tile-wins">
         <div className={`label ${Classes.TEXT_MUTED}`}>Best on</div>
