@@ -212,11 +212,15 @@ def view_of(facts: Facts) -> View:
     others = [m for m in others if m.severity >= 0.25 * first.severity]
     if others:
       text += f"; {names(others)} too"
+    both_ways = first.better_runs >= first.worse_runs and not first.time
+    if both_ways:
+      text += f". {first.label} improved on {first.better_runs} others (up to {first.best_change})"
     if hidden(first):
-      text += f". The {aggregation_name(first)} hides it"
+      text += f"{', and' if both_ways else '. The'}{' the' if both_ways else ''} {aggregation_name(first)} hides {'both' if both_ways else 'it'}"
     sentences.append(text + '.')
     start += runs_with(facts, first.key)
   bad = bool(sentences)
+  both_ways = bool(worse) and worse[0].better_runs >= worse[0].worse_runs and not worse[0].time
   # deleting the tests that fail isn't an improvement
   gains = [m for m in better if m not in worse and not (tests and m.key == 'failed')][:2]
   if gains and len(sentences) < 3:
@@ -240,4 +244,4 @@ def view_of(facts: Facts) -> View:
   if facts.other_settings and facts.other_settings * 2 >= facts.runs:
     sentences.append("Careful, most runs are compared with a run of other settings.")
   text = ' '.join(capitalized(s) for s in sentences)
-  return View('mixed' if bad and gains else 'look' if bad else 'fine', text, list(dict.fromkeys(start))[:MAX_START], findings)
+  return View('mixed' if bad and (gains or both_ways) else 'look' if bad else 'fine', text, list(dict.fromkeys(start))[:MAX_START], findings)

@@ -105,15 +105,15 @@ slam-false-loop-closures:
   false: ['nothing got worse', 'no regression']
   tone: [look, mixed]
   start: figure8
+# These two were held out: the rules missed both at first (3 right of 5). They then learned to say that a metric moves both
+# ways, so they no longer count as held out. The story forgets that the revert makes long-corridor 134% worse
 slam-trusts-icp:
-  held_out: true
   why: Trusting ICP over the IMU makes the figure-8s drift, the other sequences don't move much.
   names: ['figure8', 'ate|trajectory|error|drift|position']
   false: ['nothing got worse']
   tone: [look, mixed]
   start: figure8
 slam-imu-revert:
-  held_out: true
   why: The revert brings the figure-8s back.
   names: ['ate|trajectory|error|drift|position', 'improv|better|lower|less|drop|reduc|back']
   false: ['figure8[^.;]{0,30} worse']

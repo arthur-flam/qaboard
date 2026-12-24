@@ -31,7 +31,12 @@ The page says "Regressed 8, largest: Overshoot +7.14 pts". It should say what to
 `scripts/point_of_view/evaluate.py` on the cases of `scripts/point_of_view/cases/`: recorded from real runs of the stories in `examples/`
 (`record_stories.py`, `record_cases.py`), or constructed where they can't run or are quicker to write (`construct_cases.py`: the
 detector, a message with orders, a running batch, runs removed, nothing moved). The right answers are in `expected.yaml`.
-The rules were written while looking at the first set, so their score there says little: the held-out set counts.
+The rules were written while looking at the first set, so their score there (17 of 17) says little. On 5 cases they had never
+seen, they named what matters in 3, and said nothing false in any. They missed that a metric went both ways (fixed since), and
+don't say which 2 of 4 worse sequences matter. In one of the two, they found a regression the story's author never mentions.
+Too few cases to choose a model by: add real commits, with what people said of them.
+
+Models: not measured yet. A prompt is about 900 tokens (1,200 at most in these cases), estimated from its characters.
 
 ## Known limits
 - No noise floor (`docs/quality-ledger-plan.md`): times under 10% are ignored, times that move on few runs are called noise.
