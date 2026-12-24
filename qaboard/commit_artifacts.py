@@ -150,12 +150,14 @@ def listing(server: str, project: str, commit: str, token: str | None = None, sh
 
 # --- sending -----------------------------------------------------------------------------------------------------
 def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, list[str]]], known: dict[str, Any] | None,
-         token: str | None = None) -> dict[str, int]:
+         token: str | None = None, in_git: set[str] | None = None) -> dict[str, int]:
   """
   Sends a commit's artifacts. `groups`: {group: (manifest path in the repository, [file paths in the repository])},
   paths relative to the current directory, the repository's root as `qa save-artifacts` sees it. `known`: what the
   server has (`listing`). Each file the server doesn't have, once, then the groups' manifests
   ({path: {"sha256", "st_size", "executable"}}), so that manifests only list files the server has.
+  `in_git`: the files that are the commit's own (git.files_in_git): the manifests say it, so that people see what the
+  build made.
   The commit must exist on the server. Returns {"sent", "skipped", "bytes", "to_bucket"} (files, not manifests).
   Raises ArtifactsError.
   """
@@ -175,7 +177,8 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
   for _, paths in groups.values():
     for path in paths:
       if path not in files:
-        files[path] = {"sha256": sha256_of(Path(path)), "st_size": Path(path).stat().st_size, "executable": is_executable(Path(path))}
+        files[path] = {"sha256": sha256_of(Path(path)), "st_size": Path(path).stat().st_size, "executable": is_executable(Path(path)),
+                       **({"in_git": path in in_git} if in_git is not None else {})}
   missing = [(path, info) for path, info in files.items() if has.get(path) != info['sha256']]
   plans = _plan(server, project, commit, missing, token)
 

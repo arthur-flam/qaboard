@@ -1188,6 +1188,58 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 
+  /commit/{commit}/artifacts/groups:
+    get:
+      tags: [Commits]
+      operationId: getCommitArtifactGroups
+      summary: Show what was saved as a commit's artifacts
+      description: |
+        The files `qa save-artifacts` saved for a commit, wherever they are (a storage shared with the server too), with
+        the groups of `artifacts` in *qaboard.yaml* they belong to. As the lists saved with them say: the files
+        themselves aren't read. Groups that start with `__` are those `qa` always saves (*qaboard.yaml*, batch files...).
+        A commit without artifacts, or whose artifacts were deleted (`deleted`), has no files.
+      parameters:
+        - name: commit
+          in: path
+          required: true
+          description: The commit's full sha.
+          schema: {type: string}
+        - $ref: "#/components/parameters/project"
+      responses:
+        "200":
+          description: The files, by their path in the repository.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  files:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        st_size: {type: integer}
+                        md5: {type: string, description: "For artifacts in a shared storage."}
+                        sha256: {type: string, description: "For artifacts sent to the server."}
+                        in_git: {type: boolean, description: "Whether the file is the commit's own, unchanged. Missing when an older `qa` saved it."}
+                        groups: {type: array, items: {type: string}}
+                  groups: {type: array, items: {type: string}}
+                  saved_at: {type: [string, "null"], format: date-time}
+                  sent_by:
+                    type: object
+                    description: Who sent them, for artifacts sent to the server.
+                    properties:
+                      user_name: {type: [string, "null"]}
+                      trusted: {type: boolean, description: "Whether they came from the project's CI or an owner."}
+                  problems: {type: array, items: {type: string}, description: "Why some of them can't be listed."}
+                  deleted: {type: boolean}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The server doesn't know the commit."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
   /commit/{commit}/artifacts/upload-plan:
     post:
       tags: [Commits]

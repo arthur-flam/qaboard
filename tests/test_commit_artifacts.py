@@ -2,10 +2,12 @@
 Tests for qaboard/commit_artifacts.py: a commit's artifacts sent to the server by `qa save-artifacts`, and fetched
 by the pods that run from them. The fake server answers like backend/api/commit_artifacts.py: change them together.
 """
+import contextlib
 import hashlib
 import json
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -219,6 +221,31 @@ class TestSend(ArtifactsTestCase):
     self.assertEqual(self.server.files['build/tool'], b'\x7fELF')
     manifest = json.loads(self.server.files['sub/manifests/binaries.json'])
     self.assertEqual(manifest, {'build/tool': {'sha256': hashlib.sha256(b'\x7fELF').hexdigest(), 'st_size': 4, 'executable': True}})
+
+  def test_manifests_say_which_files_are_the_commits_own(self):
+    self.write('run.py', b'code')
+    self.write('build/tool', b'binary')
+    known = listing(self.server.url, PROJECT, COMMIT, token='token')
+    send(self.server.url, PROJECT, COMMIT, {'all': (Path('sub/manifests/all.json'), ['run.py', 'build/tool'])}, known, token='token', in_git={'run.py'})
+    manifest = json.loads(self.server.files['sub/manifests/all.json'])
+    self.assertEqual({path: info['in_git'] for path, info in manifest.items()}, {'run.py': True, 'build/tool': False})
+
+  def test_files_in_git(self):
+    from qaboard.git import files_in_git
+    git = lambda *args: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', *args], check=True, capture_output=True)
+    with mock.patch.dict(os.environ, {'GIT_CEILING_DIRECTORIES': str(self.repo.parent)}):
+      self.assertIsNone(files_in_git())
+      git('init')
+      for path in ('run.py', 'é.txt', 'changed.py', 'sub/a.py'):
+        self.write(path, b'1')
+      git('add', '.')
+      self.assertIsNone(files_in_git())
+      git('commit', '-m', 'first')
+      self.write('changed.py', b'22')
+      self.write('build/tool', b'binary')
+      self.assertEqual(files_in_git(), {'run.py', 'é.txt', 'sub/a.py'})
+      with contextlib.chdir('sub'):
+        self.assertEqual(files_in_git(), {'a.py'})
 
   def test_files_the_server_has_arent_sent_again(self):
     self.write('qaboard.yaml', b'a')

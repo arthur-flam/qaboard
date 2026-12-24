@@ -2179,6 +2179,9 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
     send_artifacts(ctx, {name: artifact_globs(artifact_config) for name, artifact_config in artifacts.items()})
     return
 
+  # the manifests say which files are the commit's own: people see what the build made
+  from .git import files_in_git
+  in_git = files_in_git()
   for artifact_name, artifact_config in artifacts.items():
     click.secho(f'Saving artifacts: {artifact_name}', bold=True)
     # without a storage, the commit's folder is --out's
@@ -2211,6 +2214,8 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
           # but manifests are saved per-subproject
           if path.as_posix() not in manifest:
             manifest[path.as_posix()] = file_info(path, config=config)
+          if in_git is not None:
+            manifest[path.as_posix()]['in_git'] = path.as_posix() in in_git
           continue
         if ctx.obj['dryrun']:
           click.secho(str(path), dim=True)
@@ -2219,6 +2224,8 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
         if not ctx.obj['dryrun']:
           copy(path, destination)
           manifest[path.as_posix()] = file_info(path, config=config)
+          if in_git is not None:
+            manifest[path.as_posix()]['in_git'] = path.as_posix() in in_git
         nb_files += 1
 
     if not ctx.obj['dryrun']:
@@ -2283,7 +2290,8 @@ def send_artifacts(ctx, groups):
     exit_if_results_refused()
     ui.fail("QA-Board didn't save the commit (see above): the artifacts were not sent.")
   try:
-    sent = send(qaboard_url, project.as_posix(), str(commit_id), files, known)
+    from .git import files_in_git
+    sent = send(qaboard_url, project.as_posix(), str(commit_id), files, known, in_git=files_in_git())
   except ArtifactsError as e:
     ui.fail(str(e))
   plural = lambda n: f"{n} file{'s' if n != 1 else ''}"
