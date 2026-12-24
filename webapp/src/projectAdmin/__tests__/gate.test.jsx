@@ -411,16 +411,6 @@ describe('Quality gate page, for owners', () => {
     expect(body(calls(fetch, 'POST', gate_api)[1]).gate).toStrictEqual(project_gate());
   });
 
-  it("limits the reference's runs without a match, only when asked", async () => {
-    const label = "The reference's runs that may have no match";
-    const { fetch } = renderPage({ [`GET ${settings_api}`]: manager({ reference: reference({ max_dropped_runs: 2 }) }), [`POST ${gate_api}`]: manager({ gate: project_gate({ max_dropped_runs: 0 }) }) });
-    fireEvent.change(await screen.findByLabelText(label), { target: { value: '0' } });
-    expect(screen.getByRole('region', { name: 'Rules in qaboard.yaml' })).toHaveTextContent(`${label}: 2`);
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(calls(fetch, 'POST', gate_api)).toHaveLength(1));
-    expect(body(calls(fetch, 'POST', gate_api)[0]).gate).toStrictEqual(project_gate({ max_dropped_runs: 0 }));
-  });
-
   it('shows the limits on missed targets to everyone, when there is one', async () => {
     renderPage({ [`GET ${settings_api}`]: settings({ gate: project_gate({ max_missed_runs: 0 }), reference: reference({ max_missed_runs: 5 }) }) });
     expect(await screen.findByRole('region', { name: 'Project rules' })).toHaveTextContent('Runs that may miss their targets: 0');

@@ -9435,27 +9435,6 @@ components:
                 items: {type: string}
                 description: >-
                   The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed.
-        dropped:
-          type: object
-          description: >-
-            The reference's finished runs that no run of the commit is compared with, e.g. because a job was cancelled in the
-            queue or a test removed from the list. For `max_dropped_runs` in `qa gate`.
-          properties:
-            count: {type: integer}
-            runs:
-              type: array
-              description: The first 100.
-              items:
-                type: object
-                properties:
-                  id: {type: integer}
-                  public_id: {type: [string, "null"]}
-                  test_input_path: {type: string}
-                  test_input_database: {type: string}
-                  label: {type: [string, "null"], description: "The input's label."}
-                  platform: {type: string}
-                  configurations: {type: array, items: {}}
-                  extra_parameters: {type: object, additionalProperties: true}
         bit_accuracy:
           type: [object, "null"]
           description: >-
@@ -9469,7 +9448,7 @@ components:
           type: [object, "null"]
           description: >-
             The gate settings the project's owners set in the web app (**Admin → Quality gate**), `null` if they set
-            none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `max_missed_runs` and `max_dropped_runs` (only when
+            none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `max_missed_runs` (only when
             set), `require_bit_accuracy`, and `on_looser_rules` (`warn` or `fail`). `qa gate` checks them on top of the commit's own rules.
           additionalProperties: true
 
@@ -10774,7 +10753,6 @@ components:
         rules: {type: array, maxItems: 200, items: {$ref: "#/components/schemas/GateRule"}}
         max_failed_runs: {type: [integer, "null"], description: "`null`: the commit's own limit applies."}
         max_missed_runs: {type: [integer, "null"], minimum: 0, description: "How many runs may miss their targets. Absent or `null`: the commit's own limit applies, if it has one."}
-        max_dropped_runs: {type: [integer, "null"], minimum: 0, description: "How many of the reference's runs may have no match in the new results. Absent or `null`: the commit's own limit applies, if it has one."}
         require_bit_accuracy: {type: boolean, default: false}
         on_looser_rules:
           type: string
@@ -10885,7 +10863,6 @@ components:
                   input: {type: [array, "null"], items: {type: string}}
             max_failed_runs: {type: [integer, "null"]}
             max_missed_runs: {type: [integer, "null"], description: "How many runs may miss their targets, `null`: not checked."}
-            max_dropped_runs: {type: [integer, "null"], description: "How many of the reference's runs may have no match, `null`: not checked."}
             require_bit_accuracy: {type: boolean}
             reference: {type: [string, "null"]}
             labels: {type: array, items: {type: string}}

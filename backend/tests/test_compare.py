@@ -213,21 +213,6 @@ def test_only_the_runs_that_can_match_are_looked_at():
   assert [o['id'] for o in ReferenceRuns(references).candidates(run)] == [7]
 
 
-def test_which_runs_of_the_reference_have_no_match():
-  def run(id, path, configurations=(), **extra):
-    return {'id': id, 'test_input_path': path, 'test_input_database': '/db', 'configurations': list(configurations), 'extra_parameters': {}, 'platform': 'linux', 'metrics': {}, **extra}
-  reference = [run(1, 'a'), run(2, 'b', ['fast']), run(3, 'b', ['slow']), run(4, 'c', is_failed=True), run(5, 'd', is_pending=True), run(6, 'e', output_type='optim_iteration')]
-  dropped = lambda new, ref=reference: compare_outputs(new, ref)['dropped']
-  # `b` ran with one of its two configurations. Runs that failed were there too, those still running or of a tuning weren't
-  result = dropped([run(11, 'a'), run(12, 'b', ['slow'])])
-  assert (result['count'], [(r['id'], r['test_input_path'], r['configurations']) for r in result['runs']]) == (2, [(2, 'b', ['fast']), (4, 'c', [])])
-  # new runs that failed, or wait, are there
-  assert dropped([run(11, 'a', is_pending=True), run(12, 'b', ['slow']), run(13, 'b', ['fast']), run(14, 'c', is_failed=True), run(15, 'new')]) == {'count': 0, 'runs': []}
-  # the list is short, the count isn't
-  result = dropped([], [run(i, f'{i}.raw') for i in range(300)])
-  assert (result['count'], len(result['runs'])) == (300, 100)
-
-
 # ==========================================
 # The endpoint
 # ==========================================

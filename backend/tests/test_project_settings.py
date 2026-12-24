@@ -19,10 +19,7 @@ def test_clean_gate():
   # only when set: an older `qa gate` would refuse a key it doesn't know
   assert clean_gate({"max_missed_runs": 0})["max_missed_runs"] == 0
   assert "max_missed_runs" not in clean_gate({"max_missed_runs": None})
-  assert clean_gate({"max_dropped_runs": 0})["max_dropped_runs"] == 0
-  assert "max_dropped_runs" not in clean_gate({})
   for bad, message in [
-    ({"max_dropped_runs": -1}, "gate.max_dropped_runs"),
     ({"max_missed_runs": -1}, "gate.max_missed_runs"),
     ({"max_missed_runs": "a few"}, "gate.max_missed_runs"),
     ([], "expected an object"),
@@ -52,7 +49,6 @@ def test_describe_yaml_gate():
   assert (described["labels"], described["expect_batches"]) == (["ci"], {})
   assert described["max_missed_runs"] is None
   assert describe_yaml_gate({"gate": {"max_missed_runs": 4}})["max_missed_runs"] == 4
-  assert describe_yaml_gate({"gate": {"max_dropped_runs": 1}})["max_dropped_runs"] == 1
   # rules have their scope, and the page shows which batches the gate waits for
   described = describe_yaml_gate({"gate": {"labels": ["default", "nightly"], "expect_batches": ["ci", "perf"],
                                            "rules": [{"metric": "latency", "max_regression": "10%", "batch": "perf", "label": "default", "input": "night/*"}]}})

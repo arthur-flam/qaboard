@@ -237,36 +237,6 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
 
 # ---------------------------------------------------------------------------- the comparison
 
-# How many of the reference's runs without a match the API lists: a few inputs compared with a whole suite leave thousands
-MAX_DROPPED = 100
-
-def dropped_runs(new_outputs: List[Dict], ref_outputs: List[Dict], matched: set) -> Dict[str, Any]:
-  """
-  The runs the reference has and the new results don't: those that are the reference of no new run (`matched`: ids).
-  E.g. a job cancelled in the queue, a line removed from the tests. New runs that still wait or run count as there.
-  Outputs from prepare_output(), sorted by id.
-  """
-  reference_runs = ReferenceRuns(ref_outputs)
-  for o in new_outputs:
-    if o.get('is_pending') and o.get('output_type') != 'optim_iteration':
-      output_ref, _ = matching_output(o, reference_runs.candidates(o))
-      matched = matched | {output_ref['id']} if output_ref else matched
-  dropped = [o for o in ref_outputs if o['id'] not in matched and not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
-  return {
-    'count': len(dropped),
-    'runs': [{
-      'id': o['id'],
-      'public_id': o.get('public_id'),
-      'test_input_path': o.get('test_input_path'),
-      'test_input_database': o.get('test_input_database'),
-      'label': o['test_input_metadata'].get('label'),
-      'platform': o.get('platform'),
-      'configurations': o.get('configurations'),
-      'extra_parameters': o.get('extra_parameters'),
-    } for o in dropped[:MAX_DROPPED]],
-  }
-
-
 def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
   """The runs the Summary aggregates: finished runs, and the reference's runs on the same inputs"""
   new = [o for o in new_outputs if not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
@@ -280,7 +250,6 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   Per metric, the Summary's numbers: {value, median, count, pass_rate} of the new and reference runs. `value` is what the
   Summary shows, `aggregation` says how it's computed. `delta` and `delta_relative` are the medians', for `qa gate`.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
-  `dropped`: the reference's runs that no new run is compared with (dropped_runs), for `qa gate`.
   `metrics` restricts the metrics, by default all those with numbers in the new runs.
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
@@ -349,8 +318,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       # filled in by compare_bit_accuracy()
       'bit_accurate': None,
     })
-  dropped = dropped_runs(new_all, ref_all, {t['reference_id'] for t in tests})
-  return {'metrics': summary, 'tests': tests, 'dropped': dropped}
+  return {'metrics': summary, 'tests': tests}
 
 
 def run_counts(outputs: List[Dict]) -> Dict[str, int]:

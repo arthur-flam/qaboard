@@ -79,8 +79,7 @@ the gate decides: a list, or a list per label), `rules` (`metric` with `max_regr
 `max_change` and `per_test_max_change` (up or down, for results that shouldn't move), each as `5%`, or `1 dB` in the metric's unit,
 `min`, `max`, `aggregate`: median (default), mean, geomean, min, max or a percentile like p99; and optionally `batch`, `label` and `input`: a name, a list or patterns, to check only those runs),
 `max_failed_runs` (default 0), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
-server from December 2026), `max_dropped_runs` (the reference's runs that the new results don't have, e.g. a cancelled
-job: not checked by default, and needs a server as recent as this `qa`), `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate
+server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate
 
 ## bit_accuracy
 Which output files `qa check-bit-accuracy` compares byte for byte with the reference's: `patterns`, `ignore`,

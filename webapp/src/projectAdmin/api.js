@@ -9,7 +9,7 @@ import { path_segment } from "../selection";
 
 const no_reference = {
   exists: false, branch: null, has_config: false, has_gate: false, error: null,
-  reference: null, labels: [], batches: [], expect_batches: {}, rules: [], max_failed_runs: null, max_missed_runs: null, max_dropped_runs: null, require_bit_accuracy: false,
+  reference: null, labels: [], batches: [], expect_batches: {}, rules: [], max_failed_runs: null, max_missed_runs: null, require_bit_accuracy: false,
 };
 
 // What both calls answer, with defaults for what the server doesn't say
@@ -29,14 +29,14 @@ const settingsKey = project => ['project-settings', project];
 // {project, can_manage, gate, gate_updated: {at, by}, agents, reference}
 // - gate: the project rules, as qaboard.yaml writes them: {rules: [{metric, max_regression, per_test_max_regression,
 //   min, max, aggregate, batch, label}], max_failed_runs, require_bit_accuracy, on_looser_rules: warn | fail, and only
-//   when set max_missed_runs, max_dropped_runs, expect_batches: [batches] or {label: [batches]}}, or null
+//   when set max_missed_runs, expect_batches: [batches] or {label: [batches]}}, or null
 // - agents: {wait_minutes, server_wait_minutes}: how long a batch waits when no agent can take it, null for the
 //   server's, 0 until one comes. null from servers that don't say.
 // - retention: how long results are kept, null from servers that don't say: {own, own_updated, applies, inherited,
 //   override, server: {default, max}}, see backend/retention.py serialize
 // - reference: the gate: section of the reference branch's qaboard.yaml, as `qa gate` reads it:
 //   {exists, branch, has_config, has_gate, error, rules: [{metric, kind, limit, aggregate, batch, label}],
-//   max_failed_runs, max_missed_runs, max_dropped_runs, require_bit_accuracy, labels, expect_batches: {label or '*' for all: [batches]}}
+//   max_failed_runs, max_missed_runs, require_bit_accuracy, labels, expect_batches: {label or '*' for all: [batches]}}
 export const projectSettingsQuery = project => queryOptions({
   queryKey: settingsKey(project),
   queryFn: async ({ signal }) => {
