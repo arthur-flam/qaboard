@@ -189,9 +189,9 @@ can't be drawn on the same axes.
 <Anchor id="flame-graph-recipes" />
 
 **Files:** what profilers write, as they are: folded stacks (*\*.folded*, *\*.collapsed*, *\*.stacks.txt*, gzipped
-too), speedscope files (*\*.speedscope.json*), Chrome/V8 CPU profiles (*\*.cpuprofile*), d3-flame-graph trees
-(*\*flame.json*), or any file with `type: flame/...`. `qaboard.flamegraphs` converts `perf script`'s output and pprof
-files.
+too), speedscope files (*\*.speedscope.json*), pprof files (*\*.pb.gz*, *\*.pprof*), Chrome/V8 CPU profiles
+(*\*.cpuprofile*), d3-flame-graph trees (*\*flame.json*), or any file with `type: flame/...`. `qaboard.flamegraphs`
+converts `perf script`'s output.
 
 The viewer draws the new run's profile as a differential flame graph against the reference's. How to record a profile
 with perf, py-spy, async-profiler, Go or Node.js, the formats and the `unit` option:

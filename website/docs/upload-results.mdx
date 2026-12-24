@@ -69,7 +69,7 @@ These show on the run's card without anything in *qaboard.yaml*, and three give 
 |---|---|---|---|
 | [Test reports](/docs/viewers#test-reports): JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, the *allure-results/* folder | The tests, against the reference's | The counts of tests, and their time |
 | [Benchmark files](/docs/benchmarks#harnesses), and [load tests](/docs/benchmarks#load-tests) | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*, *\*.benchmarks.xml*, *locust_stats.csv* | Each benchmark, against the reference's | One per benchmark |
-| [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.cpuprofile* | A differential flame graph | |
+| [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.pb.gz*, *\*.cpuprofile* | A differential flame graph | |
 | [promptfoo's results](#promptfoo) | Any *.json* name | A run per test, with its conversation | The pass rate, score, cost, latency and tokens |
 | Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.exr*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |
 | Anything else | | In **Output files**; on the card if [*qaboard.yaml* lists it](/docs/visualizations) | |
@@ -267,7 +267,7 @@ with qb.start_run(input="codec", label="nightly", batch="unit-tests") as run:
 - **Start the runs again from the web app.** QA-Board doesn't know how the files were made. For runs it can redo
   and tune, wrap your code with [`qa run`](/docs/running-your-code).
 - **Add files to a run that ended.** Upload everything a run has at once, or make it two runs.
-- **Convert files.** The web app reads `perf script` output and pprof files once converted to folded stacks, and a
+- **Convert files.** The web app reads `perf script` output once converted to folded stacks, and a
   Criterion directory once written as one file: see [profiles](/docs/flame-graphs#flame-graph-recipes) and
   [benchmark suites](/docs/benchmarks#benchmarks-format).
 

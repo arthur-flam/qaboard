@@ -168,7 +168,7 @@ into `context.params`). Check with `qa --dryrun batch ci`, then run `qa batch ci
 ## 4. Visualizations
 List the files `run()` writes that people should see, in `outputs.visualizations`. The extension picks the viewer:
 images (`.png`, `.jpg`, `.tif`...), videos, Plotly plots (`*.plotly.json`: `{"data": [...], "layout": {...}}`), flame
-graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, `*.cpuprofile`; `perf script` and pprof through
+graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, pprof's `*.pb.gz`, `*.cpuprofile`; `perf script` through
 `qaboard.flamegraphs.save_flame_graph`, https://samsung.github.io/qaboard/docs/flame-graphs), benchmark files
 (`*.benchmarks.json`, `*-bench.json`...), LLM conversations (`transcript.json`: `{"messages": [...]}` in OpenAI's, Anthropic's or Inspect's shape; Inspect
 JSON logs with `type: transcript`; promptfoo's `results.json`: `qa upload results.json` makes a run per test, with its pass rate and cost), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, `.nii.gz`; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
