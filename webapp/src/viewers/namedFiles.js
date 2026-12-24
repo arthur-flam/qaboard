@@ -70,7 +70,7 @@ export const resolve_file = (reference, { output, path = '', parts, manifest, bu
   const id = reference.trim();
   if (id === THE_REFERENCE) return { id, label: id, is_reference: true };
   const problem = (looked_for, detail, advice = '') => ({
-    id, label: id, problem: { detail, title: `${looked_for}: ${detail}.${advice ? ` ${advice}` : ''}` },
+    id, label: label_of(id, looked_for), problem: { detail, title: `${looked_for}: ${detail}.${advice ? ` ${advice}` : ''}` },
   });
 
   const input = input_of(output);
@@ -115,10 +115,11 @@ export const resolve_file = (reference, { output, path = '', parts, manifest, bu
 
 // The run's files are called by their path, unless it depends on the input: then each run has its own
 const run_file = (id, run_path, uses_input, path) => run_path === path ? null : { id: uses_input ? id : run_path, label: run_path, run_path };
+// with its folder: the file shown often has the same name
+const label_of = (id, location) => id === INPUT ? INPUT : location.split('/').slice(-2).filter(Boolean).join('/');
 const server_file = (id, file) => {
   const { dir, name } = split(file);
-  // with its folder: the file shown often has the same name
-  return { id, label: id === INPUT ? INPUT : file.split('/').slice(-2).filter(Boolean).join('/'), file, dir_url: server_url(dir), name };
+  return { id, label: label_of(id, file), file, dir_url: server_url(dir), name };
 };
 
 // How people know a file of the server: s3://bucket/key, not the path that stands for it
