@@ -363,7 +363,7 @@ const TestByTest = ({ analysis, comparison, second, second_goal, info_of, value,
         : <>The {count === comparison.ranked.length ? '' : `${count} best `}parameter sets on each test, the best on average first.</>} A cell is darker the further it is from
       that test's best, and the tests where the best set loses the most come first{onSee ? '. Click a cell to see its outputs' : ''}.
     </p>
-    <Scroll><TestTable compact striped>
+    <Scroll><TestTable compact>
       <thead><tr>
         <th>Test</th>
         {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- headers: their text is in the tooltip's target */}
