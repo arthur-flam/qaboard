@@ -463,7 +463,8 @@ def upload_rows(files: list[Path], name: str | None, arguments: dict[str, Any], 
   setup, plans = None, []
   try:
     for row in rows:
-      plan = plan_run(row.input or name, **{**arguments, 'configs': [*arguments['configs'], *([row.config] if row.config else [])]}, _setup=setup)
+      of_row: dict[str, Any] = {**arguments, 'configs': [*arguments['configs'], *([row.config] if row.config else [])]}
+      plan = plan_run(row.input or name, **of_row, _setup=setup)
       setup = plan.setup
       plans.append(plan)
   except RunArgumentError as e:
