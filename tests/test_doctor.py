@@ -287,6 +287,19 @@ class TestStorageChecks(TempDirTestCase):
     self.assertEqual(check.status, WARNING)
     self.assertIn('Admin → Retention', check.fix)
 
+  def test_types_no_viewer_knows(self):
+    from qaboard.doctor import check_visualizations
+    def check(*views, key='visualizations'):
+      return check_visualizations({'outputs': {key: list(views)}})
+    self.assertIsNone(check_visualizations({}))
+    self.assertIsNone(check({'path': 'a.png'}, {'path': 'notes', 'type': 'text'}, {'path': 'a.dat', 'type': None}))
+    found = check({'name': 'Report', 'path': 'r.dat', 'type': 'texte'}, {'path': 'p.dat', 'type': 'plotly'}, {'path': 'b.dat', 'type': 'spreadsheet'}, {'path': 'c.dat', 'type': 3})
+    self.assertEqual(found.status, WARNING)
+    self.assertIn('Report: type: texte, did you mean text?', found.message)
+    self.assertIn('p.dat: type: plotly, did you mean plotly/json?', found.message)
+    self.assertRegex(found.message, r'b\.dat: type: spreadsheet\n')
+    self.assertIn('did you mean text/html?', check({'path': 'r', 'type': 'html'}, key='detailed_views').message)
+
   def test_storage_setting(self):
     from qaboard.doctor import check_storage_setting
     with mock.patch.dict(os.environ):
