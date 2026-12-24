@@ -12,18 +12,19 @@ import { compareTag } from '../../image-viewer/compareWith';
 import { run_view } from '../runView';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { track } from '../../analytics';
-import { updateSelected, useComparison, useInputBuckets, useLabels, useSelected, useServerReadsFolders, useSiteConfig, useUser } from '../../hooks';
+import { updateSelected, useComparison, useLabels, useSelected, useSiteConfig, useUser } from '../../hooks';
 import { resolved_selection, set_base } from '../../selection';
 import { usePrefsStore } from '../../stores/prefs';
 import { setRunsLayout, useContactSheet } from '../../layouts/layout';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
-import { asked_file, asked_images } from './askedView';
+import { asked_view } from './askedView';
 import {
-  candidatesGroup, COMPARE_SCOPES, comparedChoice, compareCandidates, INPUT, inputChoice, notReadCandidate, parse_reference_file, REFERENCE,
-  reference_file, resolve_reference_file, useComparedStore, useNewPageKey,
+  candidatesGroup, COMPARE_SCOPES, compareCandidates, notReadCandidate, parse_reference_file, REFERENCE,
+  reference_file, resolve_reference_file, useCompared, useComparedStore,
 } from './compareWith';
+import { INPUT, shown_location, THE_REFERENCE } from '../namedFiles';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
@@ -90,20 +91,31 @@ const reference_path = (path, manifest) => {
 };
 
 // ...or another image, picked in the viewer's "vs" menu: of the run, e.g. its ground truth, or of the reference runs shown.
-// The run's input comes first. When QA-Board can't read it (`not_read`: on the machines that run only, a bucket that
-// isn't connected), the menu says so.
+// The files the visualization or the run's test names come first (`named`, namedCandidate), then the run's input. When
+// QA-Board can't read it (`not_read`: on the machines that run only, a bucket that isn't connected), the menu says so.
 // `references`: [{ id, label, color, output, path, manifest }], path: the file the viewer shows of theirs already
-// => candidates, with `output` and `path`: the run and the file they are
-export const otherImages = ({ output_new, path, manifests, image_servers, input, not_read, labels, references }) => {
+// => candidates, with `output` and `path`: the run and the file they are, or `folder`: { dir_url, name } outside of the runs
+export const otherImages = ({ output_new, path, manifests, image_servers, input, not_read, named = [], labels, references }) => {
+  const named_files = named.map(candidate => ({
+    ...candidate,
+    ...(candidate.unavailable ? {} : {
+      image: candidate.folder
+        // its label says its folder and its name
+        ? { ...runImage({ output_dir_url: candidate.folder.dir_url }, candidate.folder.name, null, image_servers, candidate.label), name: undefined }
+        : runImage(output_new, candidate.path, manifests?.new, image_servers, candidate.label),
+    }),
+  }));
+  const is_named = path => named.some(candidate => candidate.path === path);
   const own_input = !input ? notReadCandidate(not_read) : [{
     id: INPUT,
     image: runImage({ output_dir_url: input.dir_url }, input.name, null, image_servers, 'input'),
     group: 'Suggested',
     detail: `The run's input: ${input.name}`,
-    title: input.file,
+    title: shown_location(input.file),
+    folder: input,
   }];
   const files_of = ({ id, label, color, output, path: shown, manifest, is_new = false }) => !output || output.deleted || !output.output_dir_url ? []
-    : compareCandidates(shown, manifest, image_servers).map(({ path: other, suggested, reason }) => ({
+    : compareCandidates(shown, manifest, image_servers).filter(({ path: other }) => !is_new || !is_named(other)).map(({ path: other, suggested, reason }) => ({
       id: is_new ? other : reference_file(id, other),
       label: other,
       source: { id, label, color: color?.hex, textColor: color?.text },
@@ -114,6 +126,7 @@ export const otherImages = ({ output_new, path, manifests, image_servers, input,
       path: other,
     }));
   return [
+    ...named_files,
     ...own_input,
     ...files_of({ id: 'new', label: labels.new, color: labels.colors.new, output: output_new, path, manifest: manifests?.new, is_new: true }),
     // a run compared with itself has the same files
@@ -383,6 +396,13 @@ const ImageViewerForRuns = ({
   diff,
   // false: users turned off what runs ask to show
   run_views,
+  // the visualization's options, in qaboard.yaml: like a run's view.images, for this visualization only (askedView.js).
+  // Its `diff` too, above: a mapping. path_parts: the named parts of its path, e.g. { frame: '12' }
+  mode: view_mode,
+  target,
+  compare,
+  analysis: view_analysis,
+  path_parts,
   onControlsChange,
   // the regions the run logged with the image, e.g. a detector's boxes (../media/): shown outlined. boxes_ref: the
   // reference's, with its image
@@ -390,11 +410,11 @@ const ImageViewerForRuns = ({
   boxes_ref,
 }) => {
   const labels = useLabels(labels_);
-  // What the run asks for its images (its `view.images`, askedView.js): the comparison mode, the analysis panel, what
-  // to compare with and how the difference shows. It's where the viewer starts: what people pick wins.
-  const asked = asked_images(run_views !== false ? run_view(output_new).images : null);
+  // What the visualization and the run (its `view.images`) ask for (askedView.js): the comparison mode, the analysis
+  // panel, what to compare with and how the difference shows. It's where the viewer starts: what people pick wins.
+  const asked = asked_view({ mode: view_mode, target, compare, diff, analysis: view_analysis }, run_views !== false ? run_view(output_new).images : null);
   const { mode: asked_mode, analysis: asked_analysis } = asked;
-  // the panel's view is a preference shared by the viewers: this viewer keeps its own when the run asked for one
+  // the panel's view is a preference shared by the viewers: this viewer keeps its own when one was asked for
   const [own_analysis, setOwnAnalysis] = useState(asked_analysis);
   const { image_servers } = useSiteConfig();
   const pixel_values = usePrefsStore(state => state.imagePixelValues);
@@ -420,9 +440,10 @@ const ImageViewerForRuns = ({
   // Without onControlsChange (e.g. in History's previews), each viewer has its own mode
   const [local_mode, setLocalMode] = useState(undefined);
   const [local_diff, setLocalDiff] = useState(undefined);
-  // `diff` is how the URL said "difference mode" before there were modes
-  // A target shows in the difference: a run that asks for one opens on it
-  const mode = (onControlsChange ? image_mode : local_mode) ?? (diff ? 'difference' : asked_mode ?? (asked.as === 'target' ? 'difference' : 'side-by-side'));
+  // `diff: true` is how the URL said "difference mode" before there were modes
+  // A target shows in the difference: what asks for one opens on it
+  const is_target_asked = asked.as === 'target' && asked.file !== THE_REFERENCE;
+  const mode = (onControlsChange ? image_mode : local_mode) ?? (diff === true ? 'difference' : asked_mode ?? (is_target_asked ? 'difference' : 'side-by-side'));
   const diff_settings = (onControlsChange ? image_diff : local_diff) ?? asked.diff;
 
   const image = runImage(output_new, path, manifests?.new, image_servers, labels.new, labels.colors.new);
@@ -483,26 +504,23 @@ const ImageViewerForRuns = ({
   const contact_sheet = useContactSheet();
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
-  const reads_folders = useServerReadsFolders();
-  const input_buckets = useInputBuckets(project, output_new?.test_input_database);
-  const { input, not_read } = inputChoice(output_new, image_servers, undefined, { reads_folders, buckets: input_buckets });
+  // what was picked in the page, else what is asked for: a file of the run, its input, a file somewhere else
+  const { compared: chosen_compared, as: compared_as, alone, is_asked, page: compared_page, input, not_read, named } = useCompared({
+    output: output_new, path, parts: path_parts, manifest: manifests?.new, asked, image_servers,
+    source: { id: 'new', label: labels.new, color: labels.colors.new?.hex, textColor: labels.colors.new?.text },
+  });
   // the references shown, whose files can be picked too
   const primary = { label: labels.reference, color: labels.colors.reference, output: output_ref, path: path_ref, manifest: manifests?.reference };
   const references = together
     ? sides.map(({ id, other }) => other ? { ...other, id, path: reference_path(path, other.manifest) ?? path } : { ...primary, id })
     : [{ ...primary, id: REFERENCE }];
-  const candidates = otherImages({ output_new, path, manifests, image_servers, input, not_read, labels, references });
-  const compared_entry = useComparedStore(state => state.by_path[path]);
-  const compared_page = useNewPageKey();
-  // what was picked in the page, else what the run asks for: a file, or its input
-  const asked_compared = asked.file ? { file: asked_file(asked.file, path, !!input), as: asked.as } : null;
-  const { compared: chosen_compared, as: compared_as, alone, from_run } = comparedChoice(compared_entry, output_new.id, compared_page, asked_compared);
+  const candidates = otherImages({ output_new, path, manifests, image_servers, input, not_read, named, labels, references });
   const compared = resolve_reference_file(chosen_compared, references.map(({ id }) => id), together ? sides.find(side => side.primary)?.id : REFERENCE);
   const setCompared = useComparedStore(state => state.set);
   const setComparedAs = useComparedStore(state => state.setAs);
   const compare_scope = useComparedStore(state => state.scope);
   const setCompareScope = useComparedStore(state => state.setScope);
-  // when the run has it: else the viewer says so, and shows the reference
+  // when it's there: else the viewer says so, and shows the reference
   const picked = candidates.find(candidate => candidate.id === compared && !candidate.unavailable) ?? null;
   // As the target, it replaces nothing: the image and its reference are both compared with it (the viewer's
   // comparedAs, which needs a reference). The pair compared stays the image and its reference, for all that follows.
@@ -523,9 +541,9 @@ const ImageViewerForRuns = ({
   // the regions where the images differ: of the image and the other image of the run, or its reference
   const [diff_size, setDiffSize] = useDiffSize();
   const names = { new: labels?.new ?? 'new', reference: labels?.reference ?? 'reference' };
-  // the input is in its own folder: the server compares the files of two folders
-  const region_context = instead?.id === INPUT
-    ? { output_new, output_ref: { id: INPUT, output_dir_url: input.dir_url }, path, path_ref: input.name, diff_size, boxes, names }
+  // files outside of the runs, like the input, are in their own folder: the server compares the files of two folders
+  const region_context = instead?.folder
+    ? { output_new, output_ref: { id: instead.id, output_dir_url: instead.folder.dir_url }, path, path_ref: instead.folder.name, diff_size, boxes, names }
     : instead
     ? { output_new, output_ref: instead.output, path, path_ref: instead.path, diff_size, boxes, names }
     : { output_new, output_ref: has_reference ? output_ref : null, path, path_ref, diff_size, boxes, boxes_ref: has_reference ? boxes_ref : undefined, names };
@@ -608,7 +626,7 @@ const ImageViewerForRuns = ({
     compareScopes={COMPARE_SCOPES}
     compareScope={compare_scope}
     onCompareScopeChange={setCompareScope}
-    comparedNote={alone ? 'this run' : from_run && picked ? "the test's view" : undefined}
+    comparedNote={alone ? 'this run' : is_asked && asked.by === 'run' && picked ? "the test's view" : undefined}
     mode={mode}
     onModeChange={value => onControlsChange ? onControlsChange({ image_mode: value, diff: undefined }) : setLocalMode(value)}
     diff={diff_settings}

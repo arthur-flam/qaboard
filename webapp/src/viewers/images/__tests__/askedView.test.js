@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { asked_file, asked_images } from '../askedView';
-import { INPUT } from '../compareWith';
+import { asked_images, asked_view } from '../askedView';
 import { diffTileParams } from '../QaboardImageViewer';
 import { normalizeDiff } from '../../../image-viewer/metrics';
 import { run_view } from '../../runView';
@@ -25,22 +24,6 @@ describe("what a run asks of its images (view.images)", () => {
     }
   });
 
-  it("names the run's input, or a file from the shown image's name", () => {
-    expect(asked_file('input', 'out/0001.png', true)).toBe(INPUT);
-    // an input the server doesn't read: a file the run doesn't have, the viewer says so
-    expect(asked_file('input', 'out/0001.png', false)).toBe('input');
-    expect(asked_file('gt/{name}', 'out/0001.png')).toBe('gt/0001.png');
-    expect(asked_file('{dir}/{stem}_gt.tiff', 'out/night/0001.png')).toBe('out/night/0001_gt.tiff');
-    expect(asked_file('{dir}/{stem}_gt.tiff', '0001.png')).toBe('0001_gt.tiff');
-    expect(asked_file('./reference.png', 'out/0001.png')).toBe('reference.png');
-    expect(asked_file('/gt//{name}', 'a.b.png')).toBe('gt/a.b.png');
-    // the image itself: nothing to compare with
-    expect(asked_file('{dir}/{name}', 'out/0001.png')).toBeNull();
-    expect(asked_file('gt/{name}', 'gt/0001.png')).toBeNull();
-    expect(asked_file(undefined, 'out/0001.png')).toBeNull();
-    expect(asked_file(['gt/a.png'], 'out/0001.png')).toBeNull();
-  });
-
   it("reads the difference's settings, and ignores what it doesn't know", () => {
     const diff = { method: 'deltaE', max: 3, scale: 'log', aggregation: 'rms' };
     expect(asked_images({ diff }).diff).toEqual(diff);
@@ -56,11 +39,38 @@ describe("what a run asks of its images (view.images)", () => {
     expect(normalizeDiff(asked_images({ diff: { method: 'exact', max: 3, scale: 'log' } }).diff)).toEqual({ method: 'exact' });
   });
 
-  it('answers the same object for a run, so the viewer keeps its settings', () => {
+  it('answers the same difference for a run, so the viewer keeps its settings', () => {
     const run = { configurations: ['base', { view: { images: { mode: 'difference', target: 'input', diff: { method: 'deltaE', max: 3, scale: 'log' } } } }] };
     const asked = asked_images(run_view(run).images);
     expect(asked).toEqual({ mode: 'difference', analysis: undefined, file: 'input', as: 'target', diff: { method: 'deltaE', max: 3, scale: 'log' } });
-    expect(asked_images(run_view(run).images)).toBe(asked);
+    expect(asked_images(run_view(run).images).diff).toBe(asked.diff);
+  });
+});
+
+describe("a visualization's options, and the run's own", () => {
+  const visualization = { mode: 'difference', target: 'input', diff: { method: 'deltaE', max: 3 }, analysis: 'profiles' };
+
+  it('are the same: the visualization gives the defaults', () => {
+    for (const run of [null, undefined, { roi: [] }])
+      expect(asked_view(visualization, run)).toEqual({
+        mode: 'difference', analysis: 'profiles', diff: { method: 'deltaE', max: 3 }, file: 'input', as: 'target', by: 'visualization', files: [{ file: 'input', by: 'visualization' }],
+      });
+    expect(asked_view({}, null)).toEqual({ mode: undefined, analysis: undefined, diff: undefined, files: [] });
+    // how links said "difference" before there were modes: not settings
+    expect(asked_view({ diff: true }, null).diff).toBeUndefined();
+  });
+
+  it("the run's win, option by option", () => {
+    expect(asked_view(visualization, { mode: 'wipe', diff: { scale: 'log' } })).toMatchObject({ mode: 'wipe', analysis: 'profiles', diff: { scale: 'log' }, file: 'input', by: 'visualization' });
+    expect(asked_view(visualization, { mode: 'nonsense', target: 3 })).toMatchObject({ mode: 'difference', file: 'input' });
+  });
+
+  it("what the run compares with wins whole: its `compare` over the visualization's `target`", () => {
+    const asked = asked_view(visualization, { compare: 'gt/{name}' });
+    expect(asked).toMatchObject({ file: 'gt/{name}', as: 'image', by: 'run' });
+    // both are in the menu
+    expect(asked.files).toEqual([{ file: 'gt/{name}', by: 'run' }, { file: 'input', by: 'visualization' }]);
+    expect(asked_view({ compare: 'a.png', target: 'b.png' }, null)).toMatchObject({ file: 'b.png', as: 'target' });
   });
 });
 

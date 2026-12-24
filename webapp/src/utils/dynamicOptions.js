@@ -220,6 +220,17 @@ export const generateViewPaths = (view, selectedOptions, manifests) => {
   return [];
 };
 
+// The parts of a file's path its visualization names, by their name: { frame: '12' } for :frame/out.png and 12/out.png.
+// {} for paths without any
+export const path_parts = (view, path) => {
+  if (typeof view.path !== 'string' || typeof path !== 'string' || !/[:(*]/.test(view.path)) return {};
+  try {
+    return matchPath(path, { path: view.path })?.params ?? {};
+  } catch {
+    return {};
+  }
+};
+
 // The options of all output cards, as one: what the controls panel shows.
 // Runs often have different values (e.g. a different number of frames): we take them all,
 // and each card shows the value closest to the one selected (see resolveOptionValue).

@@ -125,6 +125,8 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     const hexsha = hexshaOf(pathname.split('/')[4]);
     if (pathname.endsWith('/manifest.outputs.json'))
       return route.fulfill({ json: manifests?.[hexsha] ?? { 'image.png': { st_size: 1000, md5: hexsha } } });
+    // the files outside of the runs: the viewer asks whether they are there
+    if (pathname.startsWith('/s/mnt/database/')) return route.fulfill({ status: 206, body: 'x' });
     return route.fulfill({ status: 404 });
   });
   await page.route('**/iiif/2/**', route => {
@@ -869,6 +871,25 @@ test("compares with each run's input", async ({ page }) => {
   await expect(first.locator('.qiv-toast')).toHaveText('Comparing with input in every run');
   // each run's own input, read by the image server from the inputs' folder
   await expect.poll(() => [...inputs].sort()).toEqual(['A.png', 'B.png']);
+});
+
+test("compares with the ground truth a visualization names, next to each run's input", async ({ page }) => {
+  const asked = new Set();
+  page.on('request', request => {
+    const path = decodeURIComponent(new URL(request.url()).pathname);
+    if (path.startsWith('/iiif/2/mnt/database/') && path.endsWith('/info.json')) asked.add(path.slice('/iiif/2/mnt/database/'.length, -'/info.json'.length));
+  });
+  const visualization = { name: 'Output', path: 'image.png', target: '{input.dir}/gt/{input.name}', diff: { method: 'deltaE' } };
+  await setup(page, { runs: ['A', 'B'], qatools_config: { outputs: { visualizations: [visualization] } } });
+  const [first, second] = [100, 101].map(id => page.locator(`.output-card[data-output-id="${id}"]`));
+  // a target shows in the difference: how far both images are from it
+  await expect(first.getByRole('radio', { name: 'Difference' })).toHaveAttribute('aria-checked', 'true');
+  await expect(first.getByRole('button', { name: /gt\/A\.png/ }).first()).toBeVisible();
+  await expect(second.getByRole('button', { name: /gt\/B\.png/ }).first()).toBeVisible();
+  await expect.poll(() => [...asked].sort()).toEqual(['images/gt/A.png', 'images/gt/B.png']);
+  // first in the menu, which says who asked for it
+  await first.getByRole('button', { name: /gt\/A\.png/ }).first().click();
+  await expect(first.getByRole('listbox', { name: 'Compare with' }).getByRole('option')).toHaveText([/ref/, /gt\/A\.png.*Set in qaboard\.yaml: \/mnt\/database\/images\/gt\/A\.png/, /^input/]);
 });
 
 test('runs a blind test: shuffled, called A and B, then revealed', async ({ page }) => {
