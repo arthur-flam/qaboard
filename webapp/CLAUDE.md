@@ -68,7 +68,8 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "anchor", never "base".
 - **The current run** (`?run=`) and the runs' order: `src/currentRun.js`. Views say which runs they show (`useShownRuns`) and
   mark their elements with `data-run`; rows open their run through `OpensRunsContext` (`metricsTable/openRuns.jsx`). The run
-  pane's keys are in `components/runPane/keys.js`, `j` and `k` in `src/attention/runKeys.js` and `viewers/runCards.js`.
+  pane's keys are in `components/runPane/keys.js`, `j` and `k` in `src/attention/runKeys.js` and `viewers/runCards.js`. Opening it from
+  a tile, and closing it, is animated: wrap them like `components/runPane/transition.js` says.
   Design: `docs/design/exploring-runs.md`.
 - **Layouts of the runs** in Visualizations (Cards, Sheet, Tiles, Rows): `src/layouts/layout.js` says which one shows
   (`?layout=`, else the preference `runsLayout`) and where each makes sense; images ask `useContactSheet()`. Tiles and rows

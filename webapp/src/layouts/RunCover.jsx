@@ -108,7 +108,7 @@ export const RunCover = ({ output, className, ...props }) => {
     const timer = setTimeout(() => setSeen(true), settle_ms);
     return () => clearTimeout(timer);
   }, [inView, seen]);
-  return <div ref={ref} className={className}>
+  return <div ref={ref} className={className} data-run-cover>
     {!output.output_dir_url ? props.fallback : seen && <LoadedCover output={output} {...props}/>}
   </div>;
 };
