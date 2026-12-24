@@ -24,6 +24,13 @@ outputs:
 **Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
 (*.raw*, *.dng*, *.hex*) need an image server that reads them.
 
+:::note[OpenEXR]
+The image server that comes with QA-Board doesn't read *.exr* files. Save a PNG next to them, always with the same exposure, e.g. with
+[OpenImageIO](https://openimageio.readthedocs.io/en/latest/oiiotool.html):
+`oiiotool render.exr --mulc 2 --colorconvert lin_srgb srgb -d uint8 -o render.png`. The *.exr* stays in **Output files**, to
+download. If your site has its own image server that reads them, set `type: image/exr` in *qaboard.yaml*.
+:::
+
 An [IIIF](https://iiif.io) image server decodes the images and sends them tile by tile: the viewer only loads what it
 shows, even for the 113 MP test wall of the camera ISP example.
 

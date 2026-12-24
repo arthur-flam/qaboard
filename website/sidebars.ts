@@ -174,11 +174,18 @@ const sidebars: SidebarsConfig = {
             'deep-learning',
             'from-wandb',
             'from-mlflow',
+            'from-dvc',
             {type: 'link', label: 'The Runs page (user guide)', href: '/docs/user-guide/runs'},
           ],
         },
         // Results other tools already wrote: test reports, benchmarks, profiles, then following them on Trends
-        'upload-results',
+        {
+          // then from tools that write files of their own
+          type: 'category',
+          label: 'Upload results',
+          link: {type: 'doc', id: 'upload-results'},
+          items: ['from-matlab', 'from-openroad'],
+        },
       ],
     },
     {

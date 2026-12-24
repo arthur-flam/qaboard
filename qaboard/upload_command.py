@@ -365,7 +365,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   if dryrun:
     # what start_run() would do: the project, the commit, the batch, where the files go
     try:
-      plans = [plan_run(run.name, **{**arguments, 'configs': [*configurations, *run.configurations]}) for run in runs]
+      plans = [plan_run(run.name, configs=[*configurations, *run.configurations], **arguments) for run in runs]
     except RunArgumentError as e:
       raise click.UsageError(e.cli)
     plan = plans[0]
@@ -394,7 +394,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   shown_trends = None
   for name, files, run_metrics, own, own_metadata, error in runs:
     try:
-      run = start_run(name, **{**arguments, 'configs': [*configurations, *own]}, metadata={**own_metadata, **metadata}, capture_output=False)
+      run = start_run(name, configs=[*configurations, *own], **arguments, metadata={**own_metadata, **metadata}, capture_output=False)
     except RunArgumentError as e:
       # in the words of qa upload's options rather than start_run()'s arguments
       raise click.UsageError(e.cli)
