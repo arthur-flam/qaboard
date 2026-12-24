@@ -743,6 +743,7 @@ outputs:
   - name: Temperature
     path: temperature.npy
     window: [280, 360]         # the values of the first and last colors; default: from the lowest to the highest
+    unit: °C                   # optional: the values' unit, when the file can't say it
     colormap: diverging        # or viridis (the default), gray, inverted, inferno, turbo
 ```
 

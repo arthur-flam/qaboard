@@ -106,9 +106,10 @@ const Difference = ({ controller, stats, plane, names, order, unit, onlyColors }
 
 export const FieldHeader = ({
   controller, tiles, images, sizes, names, order, comparing, mode, neutral,
-  variables, variable, at, onVariable, onStep, planes, difference, window, onWindow, is_auto, colormap, onColormap, reach, onReach, is_auto_reach, notes,
+  variables, variable, at, onVariable, onStep, planes, difference, window, onWindow, is_auto, colormap, onColormap, reach, onReach, is_auto_reach, notes, unit: given_unit,
 }) => {
-  const unit = planes.a.unit ?? planes.b?.unit;
+  // the project's names the values, it doesn't convert them
+  const unit = given_unit ?? planes.a.unit ?? planes.b?.unit;
   const all = [planes.a.stats, planes.b?.stats].filter(stats => stats?.count);
   const min = all.length ? Math.min(...all.map(stats => stats.min)) : null;
   const max = all.length ? Math.max(...all.map(stats => stats.max)) : null;

@@ -35,6 +35,7 @@ const FieldViewer = ({
   fallback_to_text,
   window: initial_window,
   colormap: initial_colormap = DEFAULT_COLORMAP,
+  unit,
 }) => {
   const labels = useLabels(labels_);
   const [accepted, setAccepted] = useState(false);
@@ -137,6 +138,7 @@ const FieldViewer = ({
           onReach={setReach}
           is_auto_reach={reach_chosen === null}
           notes={notes}
+          unit={unit ? String(unit) : undefined}
         />,
       }}
     />

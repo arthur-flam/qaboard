@@ -126,6 +126,11 @@ describe('the viewer of fields', () => {
     expect(await screen.findByLabelText('Colormap')).toHaveValue('diverging');
   });
 
+  it('writes the unit the project says', async () => {
+    render('t.npy', 'ref', { unit: 'K' });
+    expect(await screen.findByTestId('field-difference')).toHaveTextContent('largest −3 K');
+  });
+
   it("says why it can't show a file, and waits for a click before downloading a large one", async () => {
     const { unmount } = render('objects.npy');
     expect(await screen.findByText(/Python objects \(pickle\)/)).toBeInTheDocument();
