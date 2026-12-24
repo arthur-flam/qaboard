@@ -171,3 +171,7 @@
 @container (max-width: 560px) {
   .qa-bench-col-bar, .qa-bench-col-spread { display: none; }
 }
+/* phones: the change says more than the reference's value, which the selected benchmark's details have */
+@container (max-width: 420px) {
+  .qa-bench-col-ref { display: none; }
+}
