@@ -21,7 +21,7 @@ import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { projectSettingsQuery, saveGate } from "./api";
 import {
-  rule_kinds, aggregates, is_regression_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
+  rule_kinds, aggregate_choices, is_change_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
   form_from_gate, gate_from_form, scope_parts, expect_batches_text,
 } from "./rules";
 import { Callout, Heading } from "../components/headings";
@@ -62,7 +62,7 @@ const Checks = styled.ul`
 `;
 
 // One rule per line: the metric, what is checked, the limit, how tests are aggregated, then "Only for…" opens a
-// second line with the batches and labels it checks
+// second line with the batches, labels and inputs it checks
 const RuleRow = styled.div`
   display: grid;
   grid-template-columns: minmax(140px, 1.5fr) minmax(200px, 1.5fr) minmax(80px, 0.6fr) minmax(100px, 0.6fr) 30px 30px;
@@ -80,7 +80,7 @@ const RuleRow = styled.div`
   > .qa-rule-scopes {
     grid-area: scopes;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 4px;
   }
@@ -108,7 +108,7 @@ const Scope = ({ rule }) => {
   </span>);
 };
 
-// Rules, one per limit: {metric, kind, limit, aggregate, batch, label}. Limits are fractions, or as qaboard.yaml
+// Rules, one per limit: {metric, kind, limit, aggregate, batch, label, input}. Limits are fractions, or as qaboard.yaml
 // writes them ("5%"). Which runs they check only when a rule doesn't check them all.
 export const RulesTable = ({ rules, label }) => {
   const scoped = rules.some(rule => scope_parts(rule).length > 0);
@@ -121,7 +121,7 @@ export const RulesTable = ({ rules, label }) => {
         {rules.map((rule, index) => <tr key={index}>
           <td><code style={{ overflowWrap: 'anywhere' }}>{rule.metric}</code></td>
           <td>{check_text(rule.kind, rule.aggregate)}</td>
-          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit)}</td>
+          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit, rule.unit)}</td>
           {scoped && <td><Scope rule={rule}/></td>}
         </tr>)}
       </tbody>
@@ -251,8 +251,8 @@ export const GateEditor = ({ project, gate }) => {
   };
 
   // The "Only for…" line is open for rules with a scope, and those owners opened. Closing it checks every run again.
-  const scope_shown = rule => !!rule.scope_open || rule.batch.trim() !== '' || rule.label.trim() !== '';
-  const toggleScope = (rule, index) => updateRule(index, scope_shown(rule) ? { scope_open: false, batch: '', label: '' } : { scope_open: true });
+  const scope_shown = rule => !!rule.scope_open || [rule.batch, rule.label, rule.input].some(names => names.trim() !== '');
+  const toggleScope = (rule, index) => updateRule(index, scope_shown(rule) ? { scope_open: false, batch: '', label: '', input: '' } : { scope_open: true });
 
   return <form onSubmit={submit} aria-label="Project rules">
     {form.rules.map((rule, index) => <RuleRow key={index} role="group" aria-label={`Rule ${index + 1}`}>
@@ -274,7 +274,7 @@ export const GateEditor = ({ project, gate }) => {
       <InputGroup
         className="qa-rule-limit"
         aria-label="Limit"
-        placeholder={is_regression_kind(rule.kind) ? "5%" : "0.42"}
+        placeholder={is_change_kind(rule.kind) ? "5% or 1 dB" : "0.42"}
         value={rule.limit}
         onChange={e => updateRule(index, { limit: e.target.value })}
       />
@@ -286,7 +286,7 @@ export const GateEditor = ({ project, gate }) => {
           fill
           value={rule.aggregate}
           onChange={e => updateRule(index, { aggregate: e.target.value })}
-          options={aggregates}
+          options={aggregate_choices(rule.aggregate)}
         />
         // each test is checked: nothing to aggregate
         : <span className="qa-rule-aggregate"/>}
@@ -297,22 +297,28 @@ export const GateEditor = ({ project, gate }) => {
         active={scope_shown(rule)}
         aria-expanded={scope_shown(rule)}
         aria-label="Only for…"
-        title={scope_shown(rule) ? "Check every run again" : "Only for some batches or labels"}
+        title={scope_shown(rule) ? "Check every run again" : "Only for some batches, labels or inputs"}
         onClick={() => toggleScope(rule, index)}
       />
       <Button className="qa-rule-remove" variant="minimal" icon="cross" aria-label="Remove the rule" onClick={() => removeRule(index)}/>
       {scope_shown(rule) && <div className="qa-rule-scopes">
         <InputGroup
           aria-label="Only the batches"
-          placeholder="only the runs of qa batch…, e.g. perf, unit-*"
+          placeholder="only qa batch…, e.g. perf, unit-*"
           value={rule.batch}
           onChange={e => updateRule(index, { batch: e.target.value })}
         />
         <InputGroup
           aria-label="Only the labels"
-          placeholder="only when checking the labels…, e.g. nightly"
+          placeholder="only the labels…, e.g. nightly"
           value={rule.label}
           onChange={e => updateRule(index, { label: e.target.value })}
+        />
+        <InputGroup
+          aria-label="Only the inputs"
+          placeholder="only the inputs…, e.g. metals/*"
+          value={rule.input}
+          onChange={e => updateRule(index, { input: e.target.value })}
         />
       </div>}
     </RuleRow>)}

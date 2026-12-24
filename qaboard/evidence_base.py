@@ -238,6 +238,14 @@ def format_change(relative: Optional[float]) -> str:
   return f"{relative * 100:+.2f}%" if abs(relative) < 10 else f"{relative:+.1f}x"
 
 
+def format_delta(delta: Optional[float], suffix: str = '', scale: float = 1.0) -> str:
+  """A change in the metric's unit, for metrics whose changes are (`change: absolute`): +4.7 dB, or +2 pts for percentages"""
+  if delta is None or not math.isfinite(delta):
+    return '-'
+  text = format_number(delta, ' pts' if suffix.strip() == '%' else suffix, scale)
+  return text if text.startswith('-') else f"+{text}"
+
+
 def format_bytes(size: Optional[float]) -> str:
   if size is None:
     return '?'

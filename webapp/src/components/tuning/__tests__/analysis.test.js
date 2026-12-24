@@ -186,6 +186,34 @@ describe('insights', () => {
   });
 });
 
+describe('what to try next', () => {
+  const found = outputs => {
+    const analysis = analyze(outputs);
+    return insights(analysis, compare(analysis, 'loss', 'min')).find(i => i.kind === 'automate');
+  };
+
+  it('has values in between for numbers, only the combinations left for choices', () => {
+    expect(found(grid())).toMatchObject({ between: true });
+    // three prompts, all tried: nothing is left to search
+    const prompts = ['v2', 'v3', 'v4'].flatMap((prompt, i) => ['a', 'b'].map(input => run(input, { prompt }, { loss: 1 + i })));
+    expect(found(prompts)).toBeUndefined();
+    const choices = (prompt, model, loss) => ['a', 'b'].map(input => run(input, { prompt, model }, { loss }));
+    const all = [choices('v2', 's', 1), choices('v2', 'm', 2), choices('v3', 's', 3), choices('v3', 'm', 4)];
+    expect(found(all.flat())).toBeUndefined();
+    expect(found(all.slice(0, 3).flat())).toMatchObject({ between: false });
+  });
+
+  it("doesn't say that a parameter barely matters when the trade-offs' metric moves with it", () => {
+    // the batch size drives the CPU, the delay only the latency
+    const outputs = [1, 2, 3, 4].flatMap(batch => [0, 1, 2].flatMap(delay => ['a', 'b'].map(input => run(input, { batch, delay }, { loss: 10 / batch, latency: 3 + 4 * delay, other: 10 / batch }))));
+    const analysis = analyze(outputs);
+    const unimportant = second => insights(analysis, compare(analysis, 'loss', 'min'), second && compare(analysis, second, null)).find(i => i.kind === 'unimportant');
+    expect(unimportant()).toMatchObject({ names: ['delay'], metrics: ['loss'] });
+    expect(unimportant('latency')).toBeUndefined();
+    expect(unimportant('other')).toMatchObject({ names: ['delay'], metrics: ['loss', 'other'] });
+  });
+});
+
 describe('helpers', () => {
   it('lists the metrics that change between sets, the preferred first', () => {
     const outputs = [...grid()].map(o => ({ ...o, metrics: { ...o.metrics, constant: 1 } }));

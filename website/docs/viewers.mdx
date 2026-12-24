@@ -292,9 +292,9 @@ outputs:
 ## Benchmarks {/* #benchmarks */}
 <Anchor id="benchmark-metrics" /><Anchor id="benchmarks-format" />
 
-**Files:** what pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH and `go test -bench` write, named like
-*benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* or *\*_benchmark.json* (or *.jsonl*), or any file
-with `type: benchmarks`.
+**Files:** what pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, `go test -bench`, BenchmarkDotNet and
+Catch2 write, and the load tests k6, vegeta and Locust, named like *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* or
+*\*_benchmark.json* (or *.jsonl*, *.xml*), or any file with `type: benchmarks`.
 
 The viewer shows each benchmark next to the reference run's, with the change and the spread the harness measured.
 The harnesses' commands, `benchmark_metrics` to make each benchmark a metric, and QA-Board's own format:
@@ -390,7 +390,7 @@ duration, sample rate, channels and levels. Formats the browser can't decode pla
 
 ## Transcripts {/* #transcripts */}
 **Files:** *transcript.json*, *\*.transcript.json* (or *.jsonl*), or any file with `type: transcript`, like the
-logs of [Inspect](https://inspect.aisi.org.uk/).
+logs of [Inspect](https://inspect.aisi.org.uk/) and the results of [promptfoo](https://www.promptfoo.dev/).
 
 The viewer shows a conversation with an LLM next to the reference run's: messages, tool calls and their results,
 reasoning, scores. How people read it: [Conversations with LLMs](/docs/user-guide/other-viewers#transcripts).
@@ -400,6 +400,8 @@ It reads:
   explanations, the tools the model was given, and the tokens and time of each model call. Write them with
   `inspect eval --log-format json`, or convert with `inspect log convert --to json`. The default *.eval* files aren't
   read yet.
+- **promptfoo's results** (`promptfoo eval -o results.json`): a sample per test, provider, prompt and repeat, with its
+  assertions as scores, its tokens and time. [`qa upload results.json`](/docs/upload-results#promptfoo) makes a run of each test.
 - **Chat messages**, as `{"messages": [...]}`, a list of messages, or one message per line, in the shapes of Inspect,
   OpenAI (chat completions and responses) or Anthropic. Optional keys next to `messages`: `tools` (their definitions),
   `scores` (`{"name": {"value": ..., "explanation": "..."}}`, with Inspect's values: `"C"` correct, `"I"` incorrect,
@@ -535,8 +537,8 @@ needs, they are colored by cloud.
 
 **6DoF trajectories** are tab-separated values with a header row: a `t` column (seconds), then one column per pose
 value, for instance `x y z yaw pitch roll` or `x y z q_w q_x q_y q_z`. Give them `type: 6dof/txt`. The viewer plots
-each column over time, and the path in 3D, at the same scale on every axis. It draws the reference's trajectory, and
-the ground truth from *GT_final.txt* in the run's folder, in the same format:
+each column over time, and the path in 3D, with x and y at the same scale. A flat path keeps some height, and a tall one, like
+a rocket's, some width. It draws the reference's trajectory, and the ground truth from *GT_final.txt* in the run's folder, in the same format:
 
 ```yaml title="qaboard.yaml"
 outputs:
@@ -583,18 +585,43 @@ outputs:
   at a glance. Under the slices, each label has the volume it takes in each map, from the voxels' size.
 - A run without the labels' file shows its volume alone; so does a reference without the volume.
 
-Write the files with your usual library, for instance [nibabel](https://nipy.org/nibabel/):
+### Write the files from your code {/* #write-volumes */}
+From arrays, with only numpy. `spacing` is the size of a voxel along each axis of the array:
 
-```python
-import nibabel as nib
-import numpy as np
+```python title="qa/main.py"
+from qaboard.volumes import write_volume
 
-spacing = (0.3, 0.3, 0.9)  # mm
-nib.save(nib.Nifti1Image(volume.astype(np.float32), np.diag([*spacing, 1])), context.output_dir / "volume.nii.gz")
-nib.save(nib.Nifti1Image(labels.astype(np.uint8), np.diag([*spacing, 1])), context.output_dir / "labels.nii.gz")
+def run(context):
+    # --snip-- volume and labels are arrays of slices, rows and columns
+    write_volume(context.output_dir / "volume.nii.gz", volume, spacing=(0.9, 0.3, 0.3))   # mm
+    write_volume(context.output_dir / "labels.nii.gz", labels, spacing=(0.9, 0.3, 0.3))
 ```
 
-With SimpleITK: `sitk.WriteImage(image, "volume.nii.gz")`.
+In code that calls `start_run()`, it's `run.log_volume("volume", volume, spacing=(0.9, 0.3, 0.3))`
+([log volumes](/docs/log-from-code#volumes)).
+
+Your scans are DICOM files, TIFF stacks or another format? Read them with your usual library:
+
+```python
+import SimpleITK as sitk          # a DICOM series, .mha, .nrrd...
+files = sitk.ImageSeriesReader.GetGDCMSeriesFileNames("scans/patient-3")
+image = sitk.ReadImage(files)
+write_volume("volume.nii.gz", sitk.GetArrayFromImage(image), spacing=image.GetSpacing()[::-1])
+
+import tifffile                   # a microscopy stack, in micrometers
+write_volume("volume.nii.gz", tifffile.imread("stack.tif"), spacing=(0.5, 0.108, 0.108), unit="um")
+
+import nibabel as nib             # its arrays are x, y, z
+image = nib.load("scan.nii")
+write_volume("volume.nii.gz", image.get_fdata(), spacing=image.header.get_zooms()[:3], axes="xyz")
+```
+
+- **Axes**: slices, rows and columns by default, `axes="xyz"` for the others. `spacing` follows the array's axes. One number
+  is enough when voxels are cubes.
+- **Types**: floats are saved with 32 bits. Integers and booleans stay integers: label maps need nothing else. CT scans
+  in Hounsfield units are smaller as integers: `volume.astype("int16")`.
+- **The patient's orientation isn't saved**, and the viewer doesn't use it. For files that other software opens too, save them
+  with nibabel or SimpleITK (`sitk.WriteImage(image, "volume.nii.gz")`): the viewer reads them as well.
 
 <details>
 <summary>What the viewer reads, and large volumes</summary>

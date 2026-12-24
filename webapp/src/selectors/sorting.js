@@ -7,7 +7,7 @@ import { get as _get } from "es-toolkit/compat";
 
 import { runName } from "../utils/runName";
 import { configurationSummary } from "../configurations/tokens";
-import { diff_cell } from "../utils/compare";
+import { diff_cell, is_absolute } from "../utils/compare";
 import { misses_targets } from "../missed";
 import { compare_attention } from "./attention";
 
@@ -37,10 +37,12 @@ export const change_key = metric => `${change_prefix}${metric}`;
 // the metric of a change key, else null
 export const changed_metric = sort_by => typeof sort_by === 'string' && sort_by.startsWith(change_prefix) ? sort_by.slice(change_prefix.length) : null;
 // How much a run's metric changed vs its reference run's: the size of the relative change the Metrics diff shows,
-// whichever way; from 0, any change is larger than all others (Infinity). Nothing without both values.
-export const change_size = (value, ref_value) => {
+// whichever way; from 0, any change is larger than all others (Infinity). In the metric's unit for those whose changes
+// are (`metric`: its definition). Nothing without both values.
+export const change_size = (value, ref_value, metric) => {
   if (typeof value !== 'number' || typeof ref_value !== 'number' || !Number.isFinite(value) || !Number.isFinite(ref_value)) return undefined;
-  const { delta_relative } = diff_cell(value, ref_value);
+  const { delta, delta_relative } = diff_cell(value, ref_value);
+  if (is_absolute(metric)) return Math.abs(delta);
   return delta_relative === null ? Infinity : Math.abs(delta_relative);
 };
 
@@ -95,11 +97,11 @@ export const default_sort_by = (outputs, default_metric, has_attention = false) 
 
 // ref_outputs: the reference's runs, by id: runs' `reference_id` says which they're compared with
 // spread(output, output_ref, metric): with it, a change is how far apart the results shown are (src/comparison/sides.js)
-export const sort_value = (output, id, sort_by, ref_outputs, spread) => {
+export const sort_value = (output, id, sort_by, ref_outputs, spread, available_metrics) => {
   const changed = changed_metric(sort_by);
   if (changed !== null) {
     const output_ref = ref_outputs?.[output.reference_id];
-    return spread ? spread(output, output_ref, changed) : change_size(output.metrics?.[changed], output_ref?.metrics?.[changed]);
+    return spread ? spread(output, output_ref, changed) : change_size(output.metrics?.[changed], output_ref?.metrics?.[changed], available_metrics?.[changed]);
   }
   const metric = output.metrics?.[sort_by];
   if (metric !== undefined && metric !== null) return metric;
@@ -118,7 +120,7 @@ export const compare_values = (a, b) => typeof a === 'number' && typeof b === 'n
 // available_metrics: the metrics' definitions, for the default order.
 export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, spread, available_metrics) => {
   const order = effective_sort_order(sort_by, sort_order, available_metrics);
-  const values = new Map(ids.map(id => [id, sort_value(outputs[id], id, sort_by, ref_outputs, spread)]));
+  const values = new Map(ids.map(id => [id, sort_value(outputs[id], id, sort_by, ref_outputs, spread, available_metrics)]));
   const names = new Map(ids.map(id => [id, runName(outputs[id])]));
   return [...ids].sort((ka, kb) => {
     const a = values.get(ka);

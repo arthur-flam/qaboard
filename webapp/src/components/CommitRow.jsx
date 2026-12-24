@@ -228,11 +228,11 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         </div>
       );
 
-    const formatter = v => format(v, {precision: 3})
     let tuning_batches_labels = Object.keys(commit.batches).filter(label => label !== ci_batch_label);
 
     const { available_metrics={}, default_metric } = project_data.data?.qatools_metrics || {};
     const default_metric_info = default_metric ? metric_info(available_metrics, default_metric) : {};
+    const formatter = v => format(v, { precision: default_metric_info.precision ?? 3 });
     // metrics that add up (e.g. test counts) show the batch's total, not a median and an average per run
     const headline = headlineAggregate(default_metric_info, ci_batch.aggregated_metrics);
     const sum_headline = headline?.sum ? headline : null;
@@ -334,7 +334,7 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
                 <ul className={Classes.LIST}>
                   {Object.entries(ci_batch.aggregated_metrics || {}).map(([k, v]) => (
                     <li key={k}>
-                      <strong>{k}:</strong> {formatter(v)}
+                      <strong>{k}:</strong> {format(v, { precision: 3 })}
                     </li>
                   ))}
                 </ul>
@@ -785,11 +785,11 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
           <LinkButton to={page} className={Classes.TEXT_MUTED} variant="minimal" size="small" text="No results"/>
         </LazyTooltip>;
 
-  const formatter = v => format(v, {precision: 3})
   const waiting_outputs = ci_batch.pending_outputs - ci_batch.running_outputs;
   const other_batches = Object.keys(commit.batches).filter(label => label !== ci_batch_label);
   const { available_metrics={}, default_metric } = project_data.data?.qatools_metrics || {};
   const metric = default_metric ? metric_info(available_metrics, default_metric) : {};
+  const formatter = v => format(v, { precision: metric.precision ?? 3 });
   const aggregated_metrics = ci_batch.aggregated_metrics ?? {};
   const median = aggregated_metrics[`${metric.key}_median`];
   const average = aggregated_metrics[`${metric.key}_average`];
@@ -807,7 +807,7 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
     {nb_aggregated_metrics > 2 && <>
       <strong>All aggregated metrics</strong>
       <ul className={Classes.LIST}>
-        {Object.entries(aggregated_metrics).map(([k, v]) => <li key={k}><strong>{k}:</strong> {formatter(v)}</li>)}
+        {Object.entries(aggregated_metrics).map(([k, v]) => <li key={k}><strong>{k}:</strong> {format(v, { precision: 3 })}</li>)}
       </ul>
     </>}
   </>;

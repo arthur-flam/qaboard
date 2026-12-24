@@ -100,7 +100,8 @@ row's runs by configuration. See [choose another reference](/docs/user-guide/com
 [`examples/detection-eval`](https://github.com/Samsung/qaboard/tree/master/examples/detection-eval) runs an
 off-the-shelf detector (torchvision's SSDlite) on CPU with ONNX Runtime, in fp32 and int8, at several input sizes, on
 four slices of images: indoor, outdoor, warehouse, and small objects. Each run measures COCO-style AP, AP per object
-size and per class, model size and latency.
+size and per class, model size and latency. Your evaluation writes COCO files?
+[`coco_metrics`](/docs/scoring#coco) turns them into these metrics.
 
 <details>
 <summary>The story the pictures tell, and how the demo is built</summary>
