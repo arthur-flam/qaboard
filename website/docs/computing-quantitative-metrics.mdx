@@ -34,15 +34,27 @@ for the same key). It can declare the metrics in a
 :::
 
 ### What QA-Board shows by default {/* #what-qa-board-shows-by-default */}
-Until you declare them, QA-Board doesn't know whether higher or lower values of a metric are better, so it shows them
-**in neutral colors**:
-- the **Summary** shows up to 8 metrics: those whose median changed the most vs the reference (without reference runs,
-  the first ones). Their changes are gray, neither green nor red. `compute_time` is left out: pick it if you need it;
-- the **Metrics diff** shades cells in blue: the darker, the larger the change;
-- the **Metrics table** shades cells in blue: the darker, the larger the value compared with the other runs;
+Every page, the emails and [`qa mcp`](/docs/mcp) pick metrics in the same order, and show as many as they have room for:
+1. those with a pass/fail target, then those with a goal;
+2. those that say which way is better, then the other ones you declared;
+3. those you didn't declare: `val/...` first, then `train/...`, learning rates and the machine's load last.
+
+`compute_time` is never picked: pick it yourself if you need it. [Declare your metrics](#declaring-metrics) to change the
+order, or [list those that matter](#choosing-the-metrics-shown-by-default).
+
+- **Rows of commits and batches**, the home page and people's pages show the first one you declared;
+- the **chart** of a branch's commits offers the first 6 you declared, and the totals of [test reports](/docs/upload-results);
+- the **Summary** shows up to 8. Among metrics as important, those whose median changed the most vs the reference come first;
+- each **run card** shows the run's first 6;
 - both tables show the declared metrics, and others up to 20 columns: pick more above them;
-- each **run card** shows the run's first 6 metrics;
+- the **emails** about batches show up to 6 that you declared and all the runs have;
 - the **Trends** page lets you plot any metric of its commits.
+
+Until you declare a metric, QA-Board doesn't know whether higher or lower values are better, so it shows it **in neutral
+colors**:
+- in the **Summary**, its changes are gray, neither green nor red;
+- the **Metrics diff** shades cells in blue: the darker, the larger the change;
+- the **Metrics table** shades cells in blue: the darker, the larger the value compared with the other runs.
 
 Hovering a metric's name says when QA-Board doesn't know which way is better, and the Summary lists those metrics with
 a link to this page. How people read the metrics: [Reading metrics](/docs/user-guide/metrics).
@@ -225,11 +237,11 @@ outputs:
 ```
 
 ```yaml title="qa/metrics.yaml"
-# the main metric: it sorts runs that have no reference, and is shown in lists of commits and plotted over time on their page
+# the main metric: shown first everywhere, the one in lists of commits, and it sorts runs that have no reference
 default_metric: psnr
-# shown in the Summary
+# shown in the Summary (default: main_metrics), and those that decide which runs regressed
 summary_metrics: [psnr, ssim, overshoot]
-# shown in the tables and on the run cards, and offered in the plot over time of the lists of commits
+# shown in the tables, on the run cards and in emails, and offered in the plot over time of the lists of commits (default: summary_metrics)
 main_metrics: [psnr, overshoot, runtime]
 
 # Optional, for the Trends page: the metrics in its summary and tables (default: main_metrics, else QA-Board picks),
@@ -240,8 +252,9 @@ main_metrics: [psnr, overshoot, runtime]
 # dashboard_breakdown_by_tag: true
 ```
 
-People pick other metrics in the Summary and the tables. Run cards always show the `main_metrics`. Lists of commits
-only show metrics over time with a `default_metric` or `main_metrics`.
+People pick other metrics in the Summary and the tables. Run cards always show the `default_metric` and the `main_metrics`.
+With only a `default_metric`, QA-Board picks those that follow it. When the runs have none of the metrics listed, it picks
+others.
 
 <Shot
   id="commit/metrics-table"

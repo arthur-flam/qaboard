@@ -294,11 +294,17 @@ describe('MetricsSummary', () => {
     expect([...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual(['1.5', '-25%', '2']);
   });
 
-  it("shows the metrics that changed the most when projects don't choose", () => {
+  it("shows the first metrics, then those that changed the most, when projects don't choose", () => {
     // loss changed, time has no reference, status is not a number
     renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: [] }} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });
     expect(screen.getAllByRole('rowheader').map(th => th.textContent)).toEqual(['loss', 'time']);
-    expect(screen.getByText(/The 2 metrics that changed the most vs the reference/)).toBeInTheDocument();
+    expect(screen.getByText(/The 2 metrics to look at first: .* those that changed the most/)).toBeInTheDocument();
+  });
+
+  it("shows the project's main metrics when it doesn't say what to summarize", () => {
+    renderWithProviders(<MetricsSummary metrics={{ available_metrics, main_metrics: ['time', 'missing'] }} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });
+    expect(screen.getAllByRole('rowheader').map(th => th.textContent)).toEqual(['time']);
+    expect(screen.queryByText(/metrics to look at first/)).not.toBeInTheDocument();
   });
 
   it('keeps the metrics users pick while runs finish, and when nothing is configured', () => {
@@ -453,7 +459,7 @@ describe('MetricsTags', () => {
     const metrics_new = { is_failed: false, zoom: 2, loss: 1, alpha: 3, compute_time: 4 };
     const { container, unmount } = renderWithProviders(<MetricsTags metrics_new={metrics_new} available_metrics={available_metrics}/>);
     const labels = () => [...container.querySelectorAll(`.${Classes.COMPOUND_TAG_LEFT}`)].map(tag => tag.textContent);
-    expect(labels()).toEqual(['loss', 'alpha', 'compute_time', 'zoom']);
+    expect(labels()).toEqual(['loss', 'alpha', 'zoom']);
     unmount();
     renderWithProviders(<MetricsTags metrics_new={metrics_new} available_metrics={available_metrics} selected_metrics={['zoom', 'missing']}/>);
     expect(screen.getByText('zoom')).toBeInTheDocument();

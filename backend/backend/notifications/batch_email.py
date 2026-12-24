@@ -12,14 +12,13 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from qaboard.key_metrics import chosen_metrics, key_metrics
 
 
 MAX_FAILED_RUNS = 8
 MAX_MISSED_RUNS = 8
 MAX_COMBINATIONS = 5
 MAX_METRICS = 6
-# every run has them, they say nothing about its results
-AUTOMATIC_METRICS = ('is_failed', 'compute_time')
 
 # Blueprint's palette, like the web app
 colors = {
@@ -119,13 +118,11 @@ def summarize(runs, metrics_config=None) -> dict:
   """
   runs: [{id, input, platform, batch, params, is_failed, missed, metrics}], the runs of the command. `missed`: why the run
   misses its targets, as text (None if it doesn't). Those runs succeeded: they count in `succeeded`, not in `failed`.
-  metrics_config: the project's metrics ({available_metrics, main_metrics}): its metrics file, and those declared in code
+  metrics_config: the project's metrics (see qaboard/key_metrics.py): its metrics file, and those declared in code
   """
   metrics_config = metrics_config if isinstance(metrics_config, dict) else {}
   available = metrics_config.get('available_metrics') or {}
   available = available if isinstance(available, dict) else {}
-  main_metrics = metrics_config.get('main_metrics') or []
-  main_metrics = [m for m in main_metrics if isinstance(m, str)] if isinstance(main_metrics, list) else []
 
   failed = [r for r in runs if r.get('is_failed')]
   succeeded = [r for r in runs if not r.get('is_failed')]
@@ -133,11 +130,12 @@ def summarize(runs, metrics_config=None) -> dict:
 
   def values(name, of=succeeded):
     return [r['metrics'].get(name) for r in of if isinstance(r.get('metrics'), dict)]
-  # the main metrics, else those declared that all the runs have: the others may not be about quality
+  # those the project chose, else those declared that all the runs have: the others may not be about quality
   def has_all(name):
     return bool(succeeded) and all(median([value]) is not None for value in values(name)) and len(values(name)) == len(succeeded)
-  chosen = main_metrics or [m for m in available if m not in AUTOMATIC_METRICS and has_all(m)]
-  shown_metrics = [m for m in chosen if median(values(m)) is not None][:MAX_METRICS]
+  with_values = {m for m in {*available, *chosen_metrics(metrics_config)} if median(values(m)) is not None}
+  used = with_values if with_values.intersection(chosen_metrics(metrics_config)) else {m for m in with_values if has_all(m)}
+  shown_metrics = key_metrics({**metrics_config, 'available_metrics': available}, used)[:MAX_METRICS]
   metrics = []
   for name in shown_metrics:
     info = available.get(name) if isinstance(available.get(name), dict) else {}

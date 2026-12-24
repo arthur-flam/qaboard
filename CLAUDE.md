@@ -74,6 +74,8 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   | `qaboard/media.py` | `media/media.js` | `media/` |
   | `qaboard/junit.py`, `test_reports.py` | `junit/parse.js`, `formats.js` | `junit/`, `test-reports/` |
   | the file names they read metrics from | `fileTypes.js` | `file-types.json` |
+- **The metrics shown first**: `qaboard/key_metrics.py` (emails, lists of batches, `qa mcp`) / `webapp/src/keyMetrics.js`,
+  tested on `tests/fixtures/key-metrics.json`.
 - **Reference branch** (`project.reference_branch`, else the repo's default branch sent as `git.default_branch`, else
   `main`): `backend/backend/reference_branch.py`, `reference_branch_of` in `webapp/src/defaults.js`,
   `reference_branch()` in `qaboard/config.py`.

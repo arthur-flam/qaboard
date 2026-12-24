@@ -30,7 +30,8 @@ new ones first, then those that got worse), `regressed` (targets newly missed fi
 `small` (up to 0.2%) and `same`.
 
 - The metrics that decide are the project's `summary_metrics`, else `main_metrics`, else `default_metric`, else all. A
-  noisy runtime that a project lists among its main metrics only doesn't make every run a regression.
+  noisy runtime that a project lists among its main metrics only doesn't make every run a regression. The toolbar says
+  which: "judged on 3 metrics".
 - One regression is enough: a run whose PSNR improves and whose halos get worse needs a look.
 - 0.2% is low on purpose, as small changes start folded: 1% of a 40 dB PSNR is 0.4 dB, a loss people want to see.
 - Several references: the kinds are about the reference compared, like the Summary and the Diff.

@@ -18,13 +18,14 @@ import { logTickValues } from "./logTicks";
 import { box_stats, linear_ticks, jittered_points, spaced_ticks } from "./boxPlots";
 import { RunBadge, badge_text } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
-import { format, plotly_palette, match_query, metric_info, is_run_status, with_undeclared_metrics } from "../utils";
-import { summary_outputs, metric_values, summary_stats, mixed_parameters, changed_metrics, is_number, is_same_value } from "../utils/compare";
+import { format, plotly_palette, match_query, metric_info } from "../utils";
+import { summary_outputs, metric_values, summary_stats, mixed_parameters, metric_changes, is_number, is_same_value } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
 import { NonIdealState } from "./states";
 import { Callout } from "./headings";
+import { chosen_metrics, key_metrics, shown_metric_keys } from "../keyMetrics";
 
 
 
@@ -126,15 +127,12 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
 // null: the run could not compute it, e.g. NaN
 const has_value = (metrics, key) => metrics[key] !== undefined && metrics[key] !== null;
 
-// The metrics run cards show: those picked, else the run's first few, declared or not
-const card_metric_keys = (selected_metrics, available_metrics, metrics_new) => selected_metrics?.length > 0
-  ? selected_metrics
-  : Object.keys(with_undeclared_metrics(available_metrics, Object.keys(metrics_new)))
-    .filter(key => has_value(metrics_new, key) && !is_run_status(key)).slice(0, 6);
+// The metrics run cards show: those the project chose, else the run's first few, declared or not
+const card_metric_keys = (metrics, metrics_new) => shown_metric_keys(metrics, new Set(Object.keys(metrics_new).filter(key => has_value(metrics_new, key))), 6);
 
 // The run's metrics, with how they changed vs the reference run's
 const MetricsTags = memo(({ metrics_new, metrics_ref, available_metrics = {}, selected_metrics, added_metrics }) => {
-  const keys = card_metric_keys(selected_metrics, available_metrics, metrics_new);
+  const keys = selected_metrics ?? card_metric_keys({ available_metrics }, metrics_new);
   return keys
     .filter(key => has_value(metrics_new, key))
     .map(key =>
@@ -369,10 +367,23 @@ const tags_breakdown = outputs => {
 
 const no_runs = { outputs: {}, filtered: { outputs: [] } };
 
+// The metrics picked, or null when the project didn't choose any that the runs have
+const configured_summary = (selected_metrics, metrics, used_metrics) => {
+  if (selected_metrics) return selected_metrics.map(m => m.key);
+  if (Array.isArray(metrics?.summary_metrics) && metrics.summary_metrics.length > 0) return metrics.summary_metrics;
+  const chosen = chosen_metrics(metrics).filter(key => used_metrics?.has(key));
+  return chosen.length > 0 ? chosen : null;
+};
+const max_automatic_summary = 8;
+const automatic_summary = (metrics, outputs_new, outputs_ref, used_metrics) => {
+  const changes = metric_changes(outputs_new, outputs_ref, used_metrics ?? []);
+  return key_metrics(metrics, { used: new Set(changes.keys()), changes }).slice(0, max_automatic_summary);
+};
+
 // labels: what the commit page calls the new and reference results, and their colors (useComparison().labels)
 const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_ }) => {
   const labels = useLabels(labels_);
-  const { available_metrics = {}, summary_metrics = [] } = metrics ?? {};
+  const { available_metrics = {} } = metrics ?? {};
   const used_metrics = new_batch?.used_metrics;
 
   // The same runs as GET /api/v1/commit/<sha>/compare, see utils/compare.js
@@ -380,13 +391,13 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     () => new_batch?.filtered ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : { outputs_new: [], outputs_ref: [] },
     [new_batch, ref_batch],
   );
-  // By default we show the metrics we were given, or the project's summary metrics,
-  // else those that changed the most vs the reference.
-  const configured_keys = selected_metrics_?.map(m => m.key) ?? (Array.isArray(summary_metrics) && summary_metrics.length > 0 ? summary_metrics : null);
+  // By default we show the metrics we were given, or the project's: its summary metrics, else those it chose elsewhere.
+  // Else the first ones (keyMetrics.js), and among those as important, those that changed the most vs the reference.
+  const configured_keys = configured_summary(selected_metrics_, metrics, used_metrics);
   const is_automatic = configured_keys === null;
   const changed_keys = useMemo(
-    () => is_automatic ? changed_metrics(outputs_new, outputs_ref, Object.keys(available_metrics).filter(k => used_metrics?.has(k))) : [],
-    [is_automatic, outputs_new, outputs_ref, available_metrics, used_metrics],
+    () => is_automatic ? automatic_summary(metrics, outputs_new, outputs_ref, used_metrics) : [],
+    [is_automatic, outputs_new, outputs_ref, metrics, used_metrics],
   );
   const default_keys = is_automatic ? changed_keys : configured_keys;
   // Users can change the selection, until the configuration changes: not when runs finish or are filtered.
@@ -504,9 +515,9 @@ const AutomaticSummaryNote = ({ count, has_reference }) => {
   const { docs_root } = useSiteConfig();
   return <p className={Classes.TEXT_MUTED} style={note_style}>
     {has_reference
-      ? `The ${count} metrics that changed the most vs the reference.`
+      ? `The ${count} metrics to look at first: those with targets, those that say which way is better, then those that changed the most.`
       : `The first ${count} metrics.`}{" "}
-    Pick others above, or choose those shown by default with <code>summary_metrics</code> in your metrics file.{" "}
+    Pick others above, or choose those shown by default in your metrics file.{" "}
     <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default`}>Learn more</a>
   </p>;
 };

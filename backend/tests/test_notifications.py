@@ -116,7 +116,7 @@ def test_summary_with_metrics_declared_in_code_only():
     r['metrics'].update(frames=3, compute_time=1.5, other=7)
   summary = summarize(runs, {'available_metrics': available})
   # those all the runs that worked have
-  assert [m['label'] for m in summary['metrics']] == ['frames', 'PSNR']
+  assert [m['label'] for m in summary['metrics']] == ['PSNR', 'frames']
   # the best is the highest PSNR: nobody said which way is better for frames
   assert summary['ranking']['metric'] == 'PSNR' and summary['ranking']['direction'] == 'higher is better'
   assert [row['value'] for row in summary['ranking']['rows']] == ['32', '29']

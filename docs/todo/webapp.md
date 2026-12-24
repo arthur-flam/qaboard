@@ -12,7 +12,7 @@ What each section means: [README.md](README.md).
 ### Pages and viewers
 - **Which metrics a project highlights**: one ordered list of key metrics instead of `default_metric`, `main_metrics`,
   `summary_metrics` and `dashboard_*`, set on a Quality page with the gate, labels as real values, and more. Accepted:
-  steps 2 to 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
+  steps 3 to 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
 - The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it
   (`target_line`, CommitsEvolution.jsx), though only the tests' lines are relative. [S, behaviour]
 - **The Summary shows medians of metrics that add up** (`aggregation: sum`, e.g. failed tests): Trends and the lists of commits

@@ -8971,7 +8971,7 @@ components:
                 message: {type: string}
                 committer_name: {type: string}
                 authored_datetime: {type: [string, "null"], format: date-time}
-            default_metric: {type: [string, "null"], description: "With `metrics=default`: the project's default metric."}
+            default_metric: {type: [string, "null"], description: "With `metrics=default`: the project's `default_metric`, else its first main or summary metric, else the first that QA-Board picks: with a target, then a direction."}
             default_metric_info:
               description: "With `metrics=default`: how to show it."
               oneOf:

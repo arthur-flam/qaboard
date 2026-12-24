@@ -94,27 +94,18 @@ export const diff_cell = (metric_new, metric_ref) => {
 
 
 // Not worth summarizing by default: it changes a lot between runs and says little about the results
-const not_summarized_by_default = new Set(['compute_time']);
 
-// The metrics the Summary shows when projects don't choose: those that changed the most vs the reference
-// (the change of their median, relative to the larger median), else the first ones. `keys` are in the order to show them by default.
-// Only for the web app.
-export const changed_metrics = (outputs_new, outputs_ref, keys, max = 8) => {
-  const change = key => {
+// How much the median of each metric changed vs the reference, relative to the larger median: from 0 to 2.
+// Map(key => change), -1 without reference values, only for metrics with values. Orders those the Summary picks (keyMetrics.js).
+export const metric_changes = (outputs_new, outputs_ref, keys) => {
+  const changes = new Map();
+  for (const key of keys) {
     const new_values = metric_values(outputs_new, key);
-    if (new_values.length === 0) return null;
+    if (new_values.length === 0) continue;
     const ref_values = metric_values(outputs_ref, key);
-    if (ref_values.length === 0) return -1;
-    const { new_med, ref_med, delta } = summary_stats(new_values, ref_values, {});
-    if (delta === 0) return 0;
-    // relative to the larger of both: from 0 to 2, also when the reference is 0
-    return Math.abs(delta) / Math.max(Math.abs(new_med), Math.abs(ref_med));
-  };
-  return keys
-    .filter(key => !not_summarized_by_default.has(key))
-    .map((key, index) => ({ key, index, change: change(key) }))
-    .filter(({ change }) => change !== null)
-    .sort((a, b) => b.change - a.change || a.index - b.index)
-    .slice(0, max)
-    .map(({ key }) => key);
+    const { new_med, ref_med, delta } = ref_values.length > 0 ? summary_stats(new_values, ref_values, {}) : {};
+    // relative to the larger of both: also when the reference is 0
+    changes.set(key, ref_values.length === 0 ? -1 : delta === 0 ? 0 : Math.abs(delta) / Math.max(Math.abs(new_med), Math.abs(ref_med)));
+  }
+  return changes;
 };

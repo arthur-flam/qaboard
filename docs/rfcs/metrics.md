@@ -91,6 +91,11 @@ Where it comes from, the first that exists:
 3. the old lists, for projects that have them;
 4. one automatic choice, the same on every page: declared metrics with a direction, then those that changed most.
 
+As built in step 2, the automatic order is: pass/fail targets, goals, a direction, declared, undeclared. Only the Summary,
+which has the numbers, puts first those that changed most among metrics as important. The old lists make one:
+`default_metric`, then `main_metrics`, else `summary_metrics`. Two keep a role until later steps: `summary_metrics` alone
+decides verdicts until `tolerance` exists (step 5), and the `dashboard_*` lists are Trends' until the setting (step 3).
+
 Why both a setting and code: code alone gives each branch its own list, and Trends needs the same one over time. A
 setting alone means that a new project shows nothing until someone opens a settings page. On a commit's page, key
 metrics that only its code declares show after the project's, tagged **new**.
@@ -167,7 +172,7 @@ the metrics file move to a "Projects with a metrics file" page.
 | Step | What | Size |
 |---|---|---|
 | 1 | Direction of owners' rules from the reference (**done**, for the targets of their limit on missed targets too: `direction_changes`, `target_changes` in `qaboard/gate.py`) | S |
-| 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input | M |
+| 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input (**done**: `webapp/src/keyMetrics.js`, `qaboard/key_metrics.py`) | M |
 | 3 | `project_settings.metrics`, the recap endpoint, the Quality page, `key=True` | L |
 | 4 | *metrics.json* with fields, patterns, one normalization; the docs page | M |
 | 5 | `tolerance`, in the web app, the compare API and the gate | M |

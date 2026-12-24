@@ -15,7 +15,7 @@ import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
 import { metric_formatter, percent_formatter, format_metric, AnchorDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
 import { diff_cell, is_number, is_same_value } from "../utils/compare"
-import { metric_info, is_run_status } from "../utils"
+import { metric_info } from "../utils"
 import { useLabels, useSides, updateSelected } from "../hooks"
 import { metric_cells, several_shown, side_runs } from "../comparison/sides"
 import { copyWithToast } from "../utils/clipboard"
@@ -31,6 +31,7 @@ import { Callout } from "./headings";
 import { OpenRunButton, useOpenRuns, useRunRow } from "./metricsTable/openRuns";
 import { misses_targets, missed_text } from "../missed";
 import { MissedTag } from "./MissedTags";
+import { key_metrics } from "../keyMetrics";
 
 
 // How values rank among those of a column: 0 for the smallest, 1 for the largest. null if they're all the same.
@@ -167,7 +168,7 @@ const useTableData = ({ new_batch, metrics, available_metrics, with_refs_only })
   const used_metrics = new_batch?.used_metrics;
   const metrics_with_refs = new_batch?.metrics_with_refs;
   const { metrics_, hidden_count } = useMemo(() => {
-    const keys = metrics_key ? metrics_key.split('\n') : Object.keys(available_metrics).filter(key => !is_run_status(key));
+    const keys = metrics_key ? metrics_key.split('\n') : key_metrics({ available_metrics }, { used: used_metrics ?? new Set() });
     const shown = keys
       .filter(m => used_metrics?.has(m) && (!with_refs_only || metrics_with_refs?.has(m)))
       .map(m => metric_info(available_metrics, m));

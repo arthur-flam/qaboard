@@ -2,17 +2,15 @@
 import { format_metric } from "../components/metrics";
 import { relative_text } from "../attention/text";
 import { metric_change, misses_target } from "../selectors/attention";
-import { metric_info, with_undeclared_metrics } from "../utils";
+import { shown_metric_keys } from "../keyMetrics";
+import { metric_info } from "../utils";
 import { is_number } from "../utils/compare";
 
-// The metrics worth a column: the project's main ones, else the first few, that these runs have
+// The metrics worth a column: those the project chose, else the first few, that these runs have
 const max_metrics = 6;
 export const list_metrics = ({ metrics, outputs }) => {
   const used = new Set(outputs.flatMap(output => Object.keys(output.metrics ?? {}).filter(key => key !== 'is_failed' && is_number(output.metrics[key]))));
-  const { main_metrics, available_metrics = {} } = metrics ?? {};
-  const has_main = main_metrics?.length > 0;
-  const keys = (has_main ? main_metrics : Object.keys(with_undeclared_metrics(available_metrics, [...used]))).filter(key => used.has(key));
-  return (has_main ? keys : keys.slice(0, max_metrics)).map(key => metric_info(available_metrics, key));
+  return shown_metric_keys(metrics, used, max_metrics).map(key => metric_info(metrics?.available_metrics, key));
 };
 
 // Changes up to 1% aren't colored, as in the cards' tags. Metrics with a pass/fail target: any change is

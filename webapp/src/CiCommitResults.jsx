@@ -70,6 +70,7 @@ import { usePrefsStore } from "./stores/prefs";
 import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
 import { HeadingLevel } from "./components/headings";
 import { project_url } from "./selection";
+import { chosen_metrics } from "./keyMetrics";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
 const SeriesComparison = lazy(() => import("./viewers/SeriesComparison"));
@@ -232,7 +233,7 @@ const CiCommitResults = () => {
     available_metrics={available_metrics}
     used_metrics={new_batch.used_metrics}
     selected={selected_metrics_keys}
-    onChange={keys => updateSelected({ selected_metrics: keys }, { defaults: { selected_metrics: metrics.main_metrics } })}
+    onChange={keys => updateSelected({ selected_metrics: keys }, { defaults: { selected_metrics: chosen_metrics(metrics) } })}
   />;
 
   const warning_messages = <CommitWarningMessages project={new_project} commit={new_commit} />;
