@@ -261,6 +261,29 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   return {'metrics': summary, 'tests': tests}
 
 
+def pass_fail_target(definition: Any) -> Optional[Dict]:
+  """{target, smaller_is_better} when runs can miss it (`missed_targets` in qaboard/targets.py), else None"""
+  if not isinstance(definition, dict) or definition.get('target_passfail') is not True or not is_number(definition.get('target')):
+    return None
+  direction = definition.get('smaller_is_better', True)
+  return {'target': definition['target'], 'smaller_is_better': direction} if isinstance(direction, bool) else None
+
+
+def target_changes(new_outputs: List[Dict], available_metrics: Optional[Dict], ref_available_metrics: Optional[Dict]) -> List[Dict]:
+  """
+  The pass/fail targets of the reference that the commit changes or drops, for the metrics its runs return:
+  [{metric, label, suffix, scale, reference: {target, smaller_is_better}, commit: the same, or None}]
+  """
+  returned = {key for o in new_outputs for key, value in (o.get('metrics') or {}).items() if is_number(value)}
+  changes = []
+  for key, definition in sorted((ref_available_metrics or {}).items()):
+    before, now = pass_fail_target(definition), pass_fail_target((available_metrics or {}).get(key))
+    if key in returned and before and now != before:
+      info = metrics_info(ref_available_metrics, [key])[key]
+      changes.append({'metric': key, **{k: info[k] for k in ('label', 'suffix', 'scale')}, 'reference': before, 'commit': now})
+  return changes
+
+
 def run_counts(outputs: List[Dict]) -> Dict[str, int]:
   # missed: among the valid ones, those that miss their targets (backend/missed.py)
   counts = {'total': 0, 'valid': 0, 'failed': 0, 'missed': 0, 'pending': 0, 'running': 0}

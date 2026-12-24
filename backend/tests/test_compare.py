@@ -250,6 +250,30 @@ def test_compare_says_which_way_was_better_at_the_reference(compare_api, dummy_a
   assert metrics['psnr']['reference_smaller_is_better'] is None
 
 
+def test_compare_says_what_misses_the_references_targets(compare_api, dummy_app):
+  """For `qa gate`: `missed` was saved with the commit's own targets, that it can lower"""
+  target = lambda value, **kwargs: {'metrics_definitions': {'psnr': {'label': 'PSNR', 'smaller_is_better': False, 'target': value, 'target_passfail': True, **kwargs}}}
+  outputs = fixture_outputs('new')
+  def compared(commit_data, ref_data, **query):
+    new = make_commit(HEXSHA, {'default': outputs}, branch='feature', data=commit_data)
+    ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data=ref_data)
+    # the metrics asked for don't matter
+    return call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main&metrics=runtime', branch_commit=ref).get_json()
+  data = compared(target(1), target(1000))
+  assert data['target_changes'] == [{'metric': 'psnr', 'label': 'PSNR', 'suffix': '', 'scale': 1.0,
+                                     'reference': {'target': 1000, 'smaller_is_better': False}, 'commit': {'target': 1, 'smaller_is_better': False}}]
+  values = {o['id']: o['metrics'].get('psnr') for o in outputs}
+  found = {t['id']: t['missed_by_reference'] for t in data['tests']}
+  assert any(found.values())
+  assert found == {id: [{'metric': 'psnr', 'value': values[id], 'target': 1000, 'smaller_is_better': False}] if isinstance(values[id], (int, float)) else None for id in found}
+  # a goal isn't a target that runs miss; nor are the same targets a change
+  assert compared(target(1000, target_passfail=False), target(1000))['target_changes'][0]['commit'] is None
+  assert compared({}, target(1000))['target_changes'][0]['commit'] is None
+  assert compared(target(1000), target(1000))['target_changes'] == []
+  data = compared(target(1), {})
+  assert data['target_changes'] == [] and not any(t['missed_by_reference'] for t in data['tests'])
+
+
 def test_pass_rate_needs_a_numeric_target():
   # e.g. `target: "30"` in a metrics file
   comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), {'psnr': {'smaller_is_better': False, 'target': '30'}}, metrics=['psnr'])

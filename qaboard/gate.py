@@ -383,6 +383,25 @@ def direction_changes(data: dict[str, Any], gate: GateConfig, local_metrics: dic
   return changes
 
 
+def target_changes(data: dict[str, Any], gate: GateConfig) -> list[dict[str, Any]]:
+  """
+  The reference's pass/fail targets that the commit changes, like rules_changes, when a limit on missed targets
+  depends on them. The project's limit doesn't follow (check_missed_runs). Older servers don't say.
+  """
+  if gate.missed_runs_limit[0] is None:
+    return []
+  kept = ", project rules keep the reference's" if gate.project and gate.project.max_missed_runs is not None else ''
+  changes = []
+  for change in data.get('target_changes') or []:
+    before, now = change['reference'], change.get('commit')
+    def text(target: dict[str, Any] | None) -> str:
+      return f"{'≤' if target['smaller_is_better'] else '≥'} {format_value(target['target'], change)}" if target else 'none that runs can miss'
+    looser = not now or now['smaller_is_better'] != before['smaller_is_better'] or \
+             (now['target'] > before['target'] if before['smaller_is_better'] else now['target'] < before['target'])
+    changes.append({'text': f"{change['metric']}, target: {text(before)} → {text(now)}{kept if looser else ''}", 'looser': looser})
+  return changes
+
+
 # ---------------------------------------------------------------------------- evaluating the rules
 
 def regression_of(change: float | None, delta: float | None, is_smaller_better: bool) -> float | None:
@@ -539,27 +558,48 @@ def check_expected_batches(expected: list[str], tests: list[dict[str, Any]]) -> 
   return {**check, 'status': 'pass'}
 
 
-def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, Any]) -> dict[str, Any]:
-  """`max_missed_runs`: the runs that worked and miss their targets. Failed runs are max_failed_runs' only."""
+def missed_by_reference_only(test: dict[str, Any]) -> list[dict[str, Any]]:
+  """The targets of the reference that a run misses, for metrics whose target it meets in this commit"""
+  own = {miss.get('metric') for miss in test.get('missed') or []}
+  return [miss for miss in test.get('missed_by_reference') or [] if miss['metric'] not in own]
+
+
+def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, Any], from_project: bool = False) -> dict[str, Any]:
+  """
+  `max_missed_runs`: the runs that worked and miss their targets. Failed runs are max_failed_runs' only.
+  `from_project`: the owners' limit also counts those that miss the reference's targets: the commit can lower its own.
+  """
   missed = ((data.get('commit') or {}).get('runs') or {}).get('missed')
   check: dict[str, Any] = {'kind': 'max_missed_runs', 'metric': None, 'limit': limit, 'new': missed,
                            'ref': ((data.get('reference') or {}).get('runs') or {}).get('missed'), 'message': ''}
   if missed is None:
     return {**check, 'status': 'unknown', 'message': "QA-Board's server doesn't say which runs miss their targets: upgrade it to check max_missed_runs"}
+  tests = data.get('tests') or []
+  valid = [t for t in tests if not t.get('is_failed')]
+  if from_project:
+    # `missed` counts the runs with misses of their own
+    by_reference = sum(1 for t in valid if not t.get('missed') and missed_by_reference_only(t))
+    if by_reference:
+      missed += by_reference
+      check.update(new=missed, by_reference=by_reference)
   if missed <= limit:
     return {**check, 'status': 'pass'}
-  tests = data.get('tests') or []
-  return {**check, 'status': 'fail', 'missed_tests': [
-    {'test': name_of_test(t, tests), 'missed': t['missed'], 'reason': describe(t['missed'], definitions)}
-    for t in tests if t.get('missed') and not t.get('is_failed')][:MAX_LISTED]}
+  missed_tests = []
+  for test in valid:
+    own, theirs = test.get('missed') or [], missed_by_reference_only(test) if from_project else []
+    if own or theirs:
+      reasons = [*([describe(own, definitions)] if own else []), *([f"by the reference's targets: {describe(theirs, definitions)}"] if theirs else [])]
+      missed_tests.append({'test': name_of_test(test, tests), 'missed': own, 'reason': ', '.join(reasons), **({'missed_by_reference': theirs} if theirs else {})})
+  return {**check, 'status': 'fail', 'missed_tests': missed_tests[:MAX_LISTED]}
 
 
 def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[str, Any], changes: list[dict[str, Any]] | None = None,
-                   label: str | None = None, directions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                   label: str | None = None, definition_changes: list[dict[str, Any]] | None = None) -> dict[str, Any]:
   """
   The checks of one label's results, and their verdict: pass, fail or undecidable.
   `changes`: how our rules differ from the reference's (rules_changes), None when we can't tell.
-  `directions`: the metrics whose direction isn't the reference's (direction_changes), known even when `changes` isn't.
+  `definition_changes`: the metrics whose direction or target isn't the reference's (direction_changes, target_changes),
+  known even when `changes` isn't.
   `label`: the label as the gate was asked to check it. Rules for other labels are left out.
   """
   names = names_of_label(label, (data.get('commit') or {}).get('batch'))
@@ -581,12 +621,17 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
       **({'source': max_failed_runs_source} if max_failed_runs_source else {}),
     })
   max_missed_runs, max_missed_runs_source = gate.missed_runs_limit
-  if max_missed_runs is not None:
-    checks.append({**check_missed_runs(max_missed_runs, data, {**local_metrics, **(data.get('metrics') or {})}),
-                   **({'source': max_missed_runs_source} if max_missed_runs_source else {})})
+  definitions = {**local_metrics, **(data.get('metrics') or {})}
+  if max_missed_runs is not None and not max_missed_runs_source:
+    checks.append(check_missed_runs(max_missed_runs, data, definitions))
+  if gate.project and gate.project.max_missed_runs is not None:
+    check = check_missed_runs(gate.project.max_missed_runs, data, definitions, from_project=True)
+    # when ours is stricter, the project's only says more if it counts more runs
+    if max_missed_runs_source or check.get('by_reference'):
+      checks.append({**check, 'source': 'project'})
   if gate.on_looser_rules == 'fail':
     # the project doesn't let a commit loosen its own rules: its owners change the reference's
-    looser = [change['text'] for change in [*(changes or []), *(directions or [])] if change.get('looser')]
+    looser = [change['text'] for change in [*(changes or []), *(definition_changes or [])] if change.get('looser')]
     check: dict[str, Any] = {'kind': 'rules', 'metric': None, 'limit': None, 'looser': looser, 'source': 'project', 'message': ''}
     if changes is None and not looser:
       check.update(status='unknown', message="QA-Board doesn't have the reference's qaboard.yaml to compare the rules with")
@@ -1628,8 +1673,8 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[[str],
       continue
     reference = data.get('reference') or {}
     changes = rules_changes(gate, reference.get('gate')) if reference_rules_known(reference.get('gate')) else None
-    directions = direction_changes(data, gate, local_metrics, label)
-    evaluation = evaluate_batch(data, gate, local_metrics, changes, label=label, directions=directions)
+    definition_changes = [*direction_changes(data, gate, local_metrics, label), *target_changes(data, gate)]
+    evaluation = evaluate_batch(data, gate, local_metrics, changes, label=label, definition_changes=definition_changes)
     messages = data.get('messages') or []
     # a PASS without rules on metrics is easy to read as "nothing regressed"
     if evaluation['verdict'] == 'pass' and not any(c.get('metric') or c['kind'] == 'require_bit_accuracy' for c in evaluation['checks']):
@@ -1651,7 +1696,7 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[[str],
       'url': url,
     })
     # the reference is the same for every batch, but each has its metrics
-    result['rules_changes'] += [change for change in [*(changes or []), *directions] if change not in result['rules_changes']]
+    result['rules_changes'] += [change for change in [*(changes or []), *definition_changes] if change not in result['rules_changes']]
   if gate.project is not None:
     result['project_rules'] = [r.to_dict() for r in gate.project.rules]
     result['on_looser_rules'] = gate.on_looser_rules

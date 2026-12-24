@@ -501,6 +501,47 @@ class TestProjectGate(unittest.TestCase):
     self.assertEqual((result['verdict'], result['batches'][0]['checks'][1].get('source')), ('pass', None))
     self.assertIn('only the failed runs and those that miss their targets were checked.', g.render(result, 'text'))
 
+  def test_commits_that_lower_their_targets(self):
+    g = gate_module()
+    comparison = with_missed()
+    # new-scene.jpg's PSNR met the commit's target, not the reference's; edge.png misses both
+    scene = next(t for t in comparison['tests'] if t['test_input_path'] == 'photos/new-scene.jpg')
+    edge = next(t for t in comparison['tests'] if t['test_input_path'] == 'charts/edge.png')
+    miss = {'metric': 'psnr', 'value': 30, 'target': 35, 'smaller_is_better': False}
+    scene.update(missed=None, missed_by_reference=[miss])
+    edge['missed_by_reference'] = [{**miss, 'value': 28.1}]
+    comparison['target_changes'] = [{'metric': 'psnr', 'label': 'PSNR', 'suffix': ' dB', 'scale': 1,
+                                     'reference': {'target': 35, 'smaller_is_better': False}, 'commit': {'target': 30, 'smaller_is_better': False}}]
+    options = dict(max_failed_runs=1, reference_gate={'rules': [], 'max_failed_runs': 1})
+    # the owners' limit counts it
+    result = self.run_gate(comparison, [], {'rules': [], 'max_missed_runs': 2}, **options)
+    check = result['batches'][0]['checks'][1]
+    self.assertEqual((check['source'], check['new'], check['by_reference'], check['status']), ('project', 3, 1, 'fail'))
+    text = g.render(result, 'text')
+    self.assertIn("    Scene 7: by the reference's targets: PSNR 30", text)
+    self.assertEqual(sum('edge.png' in line and 'reference' in line for line in text.splitlines()), 0)
+    self.assertIn("  psnr, target: ≥ 35 dB → ≥ 30 dB, project rules keep the reference's (looser)", text)
+    # next to the commit's own limit, stricter and met
+    result = self.run_gate(comparison, [], {'rules': [], 'max_missed_runs': 2}, max_failed_runs=1, max_missed_runs=2, reference_gate=None)
+    self.assertEqual([(c.get('source'), c['new'], c['status']) for c in result['batches'][0]['checks'][1:]], [(None, 2, 'pass'), ('project', 3, 'fail')])
+    # the commit's own limit follows the commit: said, and refused where the owners chose that
+    options['max_missed_runs'] = 2
+    result = self.run_gate(comparison, [], {'rules': []}, **options)
+    self.assertEqual((result['verdict'], result['rules_changes'][-1]), ('pass', {'text': 'psnr, target: ≥ 35 dB → ≥ 30 dB', 'looser': True}))
+    self.assertEqual(self.run_gate(comparison, [], {'rules': [], 'on_looser_rules': 'fail'}, **options)['verdict'], 'fail')
+
+    def change(before, now):
+      targets = [{'target': t[0], 'smaller_is_better': t[1]} if t else None for t in (before, now)]
+      config = g.parse_config({'gate': {'max_missed_runs': 0}})
+      [found] = g.target_changes({'target_changes': [{'metric': 'errors', 'reference': targets[0], 'commit': targets[1]}]}, config)
+      return found['text'], found['looser']
+    self.assertEqual(change((0, True), (3, True)), ('errors, target: ≤ 0 → ≤ 3', True))
+    self.assertEqual(change((3, True), (0, True)), ('errors, target: ≤ 3 → ≤ 0', False))
+    self.assertEqual(change((3, True), (3, False)), ('errors, target: ≤ 3 → ≥ 3', True))
+    self.assertEqual(change((3, True), None), ('errors, target: ≤ 3 → none that runs can miss', True))
+    # without a limit on missed targets, nothing depends on them
+    self.assertEqual(self.run_gate(comparison, [], None, max_failed_runs=1)['rules_changes'], [])
+
   def test_the_stricter_limit_on_failed_runs_applies(self):
     # the commit's own is stricter: not a project rule
     result = self.run_gate(fixture_comparison(), [], {'rules': [], 'max_failed_runs': 5}, max_failed_runs=0)

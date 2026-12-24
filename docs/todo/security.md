@@ -4,9 +4,6 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## To fix
 
-- **A commit chooses its targets, also for the owners' `max_missed_runs`**: lowering a target in the code, or turning its
-  metric's direction around, makes runs meet it, and the gate says nothing (it does for the directions of rules on
-  regressions, `direction_changes` in qaboard/gate.py). Compare the targets with the reference's in the same way. [S, behaviour]
 - SIRC's `metabase.yml` (its site repository, qaboard-site-sirc) has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on port 5434 of the production server. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]
@@ -80,9 +77,11 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## Known limits
 
-- The gate takes which way is better from the reference commit. Whoever runs that commit with other definitions in their
+- The gate takes which way is better, and the targets of the project's limit, from the reference commit. Whoever runs that commit with other definitions in their
   code, e.g. local changes, changes them (`save_metrics_definitions`: a commit has the last definitions sent), until its
   runs are sent again. The project's own settings will say it: step 3 of [docs/rfcs/metrics.md](../rfcs/metrics.md).
+- A commit can stop returning a metric, or the reason in `missed`: its runs then miss nothing, and `max_missed_runs` can't
+  tell. A `min` or `max` rule on the metric fails without values.
 - **What outsiders can still tell with `projects.hide_from_outsiders`** (`integration_tests/test_access_matrix.py` lists them):
   where `projects.create` lets outsiders create the name, results sent to it can't be refused like a missing
   project. [S]

@@ -164,10 +164,10 @@ the project's sidebar (see [Set a project's gate rules](/docs/user-guide/project
 - **Project rules** use the same limits as *qaboard.yaml*'s, and can be for [some batches or labels](#scopes) too.
   `qa gate` checks them on every commit, after the commit's own rules, and marks them `[project rule]` in its
   table. A metric can have a rule in both: each is checked with its own limit.
-- **Which way is better** comes from the reference for project rules, not from the commit: a change that turns
-  `smaller_is_better` around in its code is still checked the reference's way. When a metric with a rule on regressions,
-  the project's or the commit's, isn't declared like in the reference, the gate says so with the
-  [loosened rules](/docs/user-guide/project-gate#looser-rules).
+- **Which way is better, and the targets,** come from the reference for project rules, not only from the commit. A
+  change that turns `smaller_is_better` around in its code is still checked the reference's way, and a run counts as
+  missing its targets when it misses the commit's or the reference's. The gate lists what the commit changed with the
+  [loosened rules](/docs/user-guide/project-gate#looser-rules), also when only the commit's own rules use it.
 - **Batches to wait for**: the project's are added to those of the commit's `expect_batches`.
 - **Failed runs, runs that miss their targets and bit accuracy**: the stricter of the commit's and the project's settings applies.
 - **When a commit loosens its own rules**, compared with the rules of the reference's *qaboard.yaml*, the gate says
@@ -280,12 +280,13 @@ them up, and check them with `qa --dryrun gate`: see [The gate on pull requests]
 ## From scripts and agents
 `qa gate --json` prints the verdict, each check with its values, and the link to the Metrics diff. `labels` lists
 the labels checked, and `batches` has each label's results (its name from before `labels`). It also has
-`rules_changes`, how the rules, and which way is better for their metrics, differ from the reference's (each with `looser`), and for each label `reruns`: how
+`rules_changes`, how the rules, and the directions and targets they use, differ from the reference's (each with `looser`), and for each label `reruns`: how
 many runs were done again, how many passed after a failed attempt, and which. Checks that come from the
 [project's rules](#project-rules) have `"source": "project"`, and `project_rules` lists them. Checks of rules for
 [some batches](#scopes) have `batch`, and `expect_batches` checks list the `missing` batches.
 A `max_missed_runs` check that fails has `missed_tests`: the first 10 runs that miss their targets, each with its `reason`.
-The count is in `commit.runs.missed` of each label's results, with or without a limit.
+The count is in `commit.runs.missed` of each label's results, with or without a limit. For the project's limit, `by_reference`
+is how many more miss only the reference's targets.
 
 The numbers come from the server's comparison, `/api/v1/commit/<sha>/compare`, that scripts can read too: see
 [Compare with the reference](/docs/http-api#compare).

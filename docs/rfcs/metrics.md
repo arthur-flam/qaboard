@@ -166,7 +166,7 @@ the metrics file move to a "Projects with a metrics file" page.
 ## Order of work
 | Step | What | Size |
 |---|---|---|
-| 1 | Direction of owners' rules from the reference (**done**: `direction_changes` in `qaboard/gate.py`) | S |
+| 1 | Direction of owners' rules from the reference (**done**, for the targets of their limit on missed targets too: `direction_changes`, `target_changes` in `qaboard/gate.py`) | S |
 | 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input | M |
 | 3 | `project_settings.metrics`, the recap endpoint, the Quality page, `key=True` | L |
 | 4 | *metrics.json* with fields, patterns, one normalization; the docs page | M |

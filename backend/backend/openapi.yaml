@@ -9148,6 +9148,21 @@ components:
               ref: {$ref: "#/components/schemas/MetricStats"}
               delta: {type: [number, "null"], description: New median minus reference median.}
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
+        target_changes:
+          type: array
+          description: The pass/fail targets of the reference that the commit changes, among the metrics its runs return.
+          items:
+            type: object
+            properties:
+              metric: {type: string}
+              label: {type: string}
+              suffix: {type: string}
+              scale: {type: number}
+              reference: {type: object, properties: {target: {type: number}, smaller_is_better: {type: boolean}}}
+              commit:
+                type: [object, "null"]
+                description: "`null` when its runs can't miss a target for this metric anymore."
+                properties: {target: {type: number}, smaller_is_better: {type: boolean}}
         tests:
           type: array
           description: The **Metrics diff**'s rows, one per run of the commit.
@@ -9177,6 +9192,12 @@ components:
                 type: [array, "null"]
                 items: {type: object, additionalProperties: true}
                 description: The same for its reference run.
+              missed_by_reference:
+                type: [array, "null"]
+                items: {type: object, additionalProperties: true}
+                description: >-
+                  The pass/fail targets the reference declares that the run misses, whatever the commit's own are. `qa gate`
+                  counts them for the project's limit on missed targets.
               batch:
                 type: [string, "null"]
                 description: >-
