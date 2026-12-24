@@ -85,8 +85,8 @@ const Select = ({ label, ...props }) => <label className={styles.select}>{label}
 // Plots are drawn one after the other: files with hundreds of columns show the first ones, and the others on demand
 const SHOWN_AT_FIRST = 12;
 
-// plan: which columns share a plot. x_axis: Plotly's settings of the axis. The signals' viewer gives them (signals-viewer.jsx)
-export const Curves = ({ sides, missing, x, x_axis, columns, plan = plan_plots, shown_at_first = SHOWN_AT_FIRST, width, room, fit, layout, side_by_side, project, name, path, config, is_dark }) => {
+// plan: which columns share a plot, by default those with close values. log: whether plots can have a log axis. x_axis: Plotly's settings of the axis. The signals' viewer gives them (signals-viewer.jsx)
+export const Curves = ({ sides, missing, x, x_axis, columns, plan, log = true, shown_at_first = SHOWN_AT_FIRST, width, room, fit, layout, side_by_side, project, name, path, config, is_dark }) => {
   const together = usePrefsStore(state => state.plotsZoomTogether !== false);
   const [show_all, setShowAll] = useState(false);
   const { table } = sides[0];
@@ -98,9 +98,10 @@ export const Curves = ({ sides, missing, x, x_axis, columns, plan = plan_plots, 
   const shown = show_all ? names : names.slice(0, shown_at_first);
   const nb_shown = shown.length;
   const figures = useMemo(() => {
-    const plots = plan(sides.map(side => side.table), names.slice(0, nb_shown));
+    const tables = sides.map(side => side.table), drawn = names.slice(0, nb_shown);
+    const plots = plan ? plan(drawn) : plan_plots(tables, drawn, { log });
     return sides.map(({ table, ...side }) => ({ ...side, figure: curves_figure(table, plots, { x, x_axis, width }) }));
-  }, [sides, names, nb_shown, plan, x, x_axis, width]);
+  }, [sides, names, nb_shown, plan, log, x, x_axis, width]);
   const axis = axis_column(table, x);
   const nb_points = Math.max(...sides.map(side => side.table.length));
   return <>
