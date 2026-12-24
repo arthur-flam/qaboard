@@ -51,6 +51,10 @@ What each section means: [README.md](README.md).
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
   after the reference tabs, November 2026): only the image viewer, plots and the metrics show them; every other viewer (videos,
   text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]
+- Image viewer: the tags with the sides' names ("new", "main") cover the image's top-left corner, at the default zoom too
+  (December 2026): a defect there is hidden until you pan. Either a strip of names above the images (about 22 px per card, and
+  side by side, wipe, difference, several references and full screen each place their images from the stage's top), or tags
+  that fade when the pointer comes near (nothing on touch screens, nor in screenshots). [S-M, behaviour]
 - Tuning: what describes the input, not a parameter (`input_like` in `webapp/src/components/tuning/analysis.js`,
   December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
   single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a

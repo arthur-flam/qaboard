@@ -2,8 +2,9 @@
 // and a summary of the column (its distribution, or how runs changed).
 import { Classes, Colors, Tooltip } from "@blueprintjs/core";
 
-import { metric_formatter } from "../metrics";
+import { metric_formatter, delta_text } from "../metrics";
 import { default_sort_order, order_labels } from "../../selectors/sorting";
+import { is_number, reads_as_percent } from "../../utils/compare";
 import { format_fixed } from "./stats";
 
 
@@ -157,7 +158,8 @@ export const ChangesSummary = ({ changes: c, metric }) => {
     `${metric.label}: ${plural(total, 'run')} compared with their reference run`,
     known ? `${c.better} better, ${c.worse} worse, ${c.unchanged} the same` : `${c.changed} changed, ${c.unchanged} the same`,
     c.missing > 0 && `${c.missing} without a value on both sides`,
-    c.median_change !== null && c.changed > 0 && `median change ${c.median_change > 0 ? '+' : ''}${metric_formatter(100 * c.median_change)}%`,
+    is_number(c.median_delta) && c.changed > 0 && `median change ${delta_text(c.median_delta, metric)}`,
+    !is_number(c.median_delta) && c.median_change !== null && c.changed > 0 && `median change ${c.median_change > 0 ? '+' : ''}${reads_as_percent(c.median_change) ? `${metric_formatter(100 * c.median_change)}%` : `${metric_formatter(c.median_change)}×`}`,
     !known && "QA-Board doesn't know if higher or lower is better",
   ].filter(Boolean).join('\n');
   // with a known direction, badges can still change: neither better nor worse

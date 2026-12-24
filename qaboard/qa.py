@@ -496,6 +496,8 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           runtime_metrics['compute_time'] = time.time() - start
           # we measure run(): postprocess() comes after, and system.series.json is final when the outputs' manifest is made
           stop_system_metrics()
+          # those the project wants as metrics. What run() returns wins
+          runtime_metrics = {**measured_metrics(), **runtime_metrics}
 
           # avoid issues if code in run() changes cwd
           if os.getcwd() != cwd:
@@ -579,6 +581,18 @@ def stop_system_metrics():
   """The last sample: the summary stays the same after"""
   if _system_metrics is not None:
     _system_metrics.stop()
+
+
+def measured_metrics() -> dict:
+  """What qa measured that is a metric of the run: `outputs: {system_metrics: [peak_memory]}`, none by default"""
+  if _system_metrics is None:
+    return {}
+  from . import system_metrics
+  from .config import config
+  names, unknown = system_metrics.metrics_asked(config)
+  if unknown:
+    ui.warning(f"outputs.system_metrics in qaboard.yaml: {', '.join(unknown)} can't be a metric. Use: {', '.join(system_metrics.METRICS)}")
+  return system_metrics.run_metrics(_system_metrics.summary(), names)
 
 
 def resources_report() -> dict:
@@ -981,6 +995,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
   `print_summary`: print the metrics, and whether the run failed, before the results are sent: runs that send their
   files to the server send their log with them, and a finished run's files don't change.
   """
+  from . import system_metrics
   from .config import config, project, commit_id, available_metrics
   from .utils import file_info
   from .compat import windows_to_linux_path
@@ -1038,6 +1053,10 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
     # qa measures it: say how to show it, unless the project did
     if 'compute_time' in metrics and 'compute_time' not in definitions and 'compute_time' not in (available_metrics or {}):
       definitions['compute_time'] = {'label': 'Run time', 'short_label': 'Run time', 'suffix': ' s', 'smaller_is_better': True}
+    for key, definition in system_metrics.METRICS.items():
+      # only when the project asked for them: else a metric of this name is its own
+      if key in metrics and key in system_metrics.metrics_asked(config)[0] and key not in definitions and key not in (available_metrics or {}):
+        definitions[key] = dict(definition)
     write_definitions_file(run_context.output_dir, definitions)
     metrics_definitions = with_default_direction(definitions, available_metrics)
   except Exception as e:

@@ -69,6 +69,19 @@ describe('TuningAnalysis', () => {
     expect(Object.values(marks)).toEqual([{ label: 'Best' }]);
   });
 
+  it("names each dot of the trade-offs, and lists the sets that are beaten too", () => {
+    history.replace('/isp/denoise/commit/c0ffee?selected_views=optimization&goal2=max');
+    // strength 4 is worse than 2 on both
+    show(as_batch(grid()));
+    const { data } = plots.find(({ layout }) => layout.yaxis?.title?.text?.startsWith('Sharpness') && layout.xaxis?.title?.text?.startsWith('Noise'));
+    expect(data.find(trace => trace.name === 'Parameter set')).toMatchObject({ mode: 'markers+text', text: ['4'] });
+    expect(data.find(trace => trace.name === 'Best trade-offs').text.toSorted()).toEqual(['0.5', '1', '2']);
+    const [, ...rows] = within(screen.getByTestId('tradeoffs')).getAllByRole('row');
+    expect(rows).toHaveLength(4);
+    expect(rows.at(-1)).toHaveClass('bp6-text-muted');
+    expect(rows.at(-1)).toHaveTextContent('#4');
+  });
+
   it('runs the best parameters, and sets up a search from the ranges tried', () => {
     show(as_batch(grid()));
     fireEvent.click(screen.getByTestId('run-best'));

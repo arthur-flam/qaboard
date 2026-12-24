@@ -76,6 +76,11 @@ describe("the x axis of a metric over commits", () => {
     expect(commitTicks(sorted)).toEqual({ tickvals: [0, 1, 2, 3], ticktext: ["Dec 7", "Dec 8", "ccccccc", "ddddddd"] });
   });
 
+  it("says the year when the commits cover several", () => {
+    const years = [commit("aaaaaaa1", "2024-11-07T12:00:00"), commit("bbbbbbb2", "2025-01-08T09:00:00")];
+    expect(commitTicks(years).ticktext).toEqual(["Nov 7, 2024", "Jan 8, 2025"]);
+  });
+
   it("has few ticks for many commits, the latest always", () => {
     const many = Array.from({ length: 95 }, (_, i) => commit(`c${String(i).padStart(7, "0")}`, new Date(2026, 0, 1 + i).toISOString()));
     const { tickvals } = commitTicks(many, 10);
@@ -84,7 +89,7 @@ describe("the x axis of a metric over commits", () => {
   });
 
   it("says which commit a point is, as text", () => {
-    expect(commitHoverText({ id: "abcdef123", authored_datetime: "2026-12-08T10:00:00", message: "fix <b>\nmore" })).toBe("abcdef1 · Dec 8 · fix &lt;b&gt;");
+    expect(commitHoverText({ id: "abcdef123", authored_datetime: "2026-12-08T10:00:00", message: "fix <b>\nmore" })).toBe("abcdef1 · Dec 8, 2026 · fix &lt;b&gt;");
   });
 
   it("names tests by their input and configuration", () => {
