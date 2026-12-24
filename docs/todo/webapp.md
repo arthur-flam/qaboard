@@ -10,6 +10,14 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
+- **Metrics**: labels as real values, metrics of several numbers.
+  Accepted: steps 6 and 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
+- The Quality page shows how much metrics move between commits, not the spread that benchmark files report for the same
+  code, a better hint for a tolerance: `benchmark_metrics()` knows it and doesn't send it. [M, format]
+- The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it
+  (`target_line`, CommitsEvolution.jsx), though only the tests' lines are relative. [S, behaviour]
+- **The Summary shows medians of metrics that add up** (`aggregation: sum`, e.g. failed tests): Trends and the lists of commits
+  sum them. Its picks, and Trends', are lost on reload, unlike the tables' (`?selected_metrics=`). [M, behaviour]
 - Since Together is the default, each stacked reference that stays ticked loads all its runs (slow for commits with
   thousands of runs), and adds one or two tiled image viewers per run card: past a handful of references, the page gets
   slow. Loading only the runs matched to the cards shown would help. [M, no change]
@@ -57,10 +65,6 @@ What each section means: [README.md](README.md).
   started from code show their CSV files without *qaboard.yaml*, like their plots (`runView.js`). [M, feature]
 - Plots compared: heatmaps and confusion matrices are only side by side, a third plot could show their difference (like the
   image viewer's). A table compared with several references only shows side by side. [M, feature]
-- Found by an agent integrating a new project from the docs only (November 2026):
-  - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
-    Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
-    metrics.yaml) would cover the rest, in the gate too. [M, API]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
   after the reference tabs, November 2026): only the image viewer, plots and the metrics show them; every other viewer (videos,
   text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]
@@ -68,6 +72,8 @@ What each section means: [README.md](README.md).
   (December 2026): a defect there is hidden until you pan. Either a strip of names above the images (about 22 px per card, and
   side by side, wipe, difference, several references and full screen each place their images from the stage's top), or tags
   that fade when the pointer comes near (nothing on touch screens, nor in screenshots). [S-M, behaviour]
+- **A gate rule limited to the tolerance** (`max_regression: tolerance`): the gate only says "within tolerance" today, because a
+  commit can declare its own. Such a rule would read the owners' only (`project_settings.metrics`). Worth it? [S, behaviour]
 - Tuning: what describes the input, not a parameter (`input_like` in `webapp/src/components/tuning/analysis.js`,
   December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
   single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a
@@ -89,6 +95,10 @@ What each section means: [README.md](README.md).
 
 ### Pages and viewers
 - The e2e test `command palette` (`e2e/smoke.spec.js`) fails now and then on a loaded machine: Enter closes the palette and stays on the page. Its items come from a deferred value (`palette/CommandPalette.jsx`): is it only the test, or can people who type fast and press Enter open the wrong item?
+- **A link to a run (`&run=1`) can lose its run on a loaded machine**: the card is marked as the current one, then no card is. The
+  e2e test `j and k go from run to run` (`e2e/attention.spec.js`) fails there about 1 time in 20 with 5 workers
+  (`--repeat-each=40 --workers=5`), never alone. Something clears `run` in `src/currentRun.js` after the page loads, or the test's
+  earlier typing in the filter reaches the next page: not found yet. [S]
 - **Commits page**: `from=2026-09-17` showed 9/18 while `from=2026-09-10` showed 9/10: a time zone off-by-one?
   Not reproduced. The URL is read as local days (`date_range_from_query`), and the picker now reads typed dates in
   the browser's locale (`parse_local_date`, it used `new Date(str)`, US order only). If it's seen again, note the

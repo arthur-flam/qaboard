@@ -1,8 +1,9 @@
-// /<project>/admin/gate: the rules the project's quality gate holds every commit to (docs/rfcs/project-admin.md).
+// /<project>/admin/gate, "Quality": what the project measures (MetricsTable.jsx, docs/rfcs/metrics.md), and the rules its
+// quality gate holds every commit to (docs/rfcs/project-admin.md).
 // Everyone who sees the project reads them: the gate: section of the reference branch's qaboard.yaml, and the project
 // rules. Owners (and admins) edit the project rules: `qa gate` checks them on top of the commit's own, and no commit
 // can change them.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Switch,
@@ -20,7 +21,9 @@ import { parseDate } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
+import { ProjectMetrics } from "./MetricsTable";
 import { projectSettingsQuery, saveGate } from "./api";
+import { useUnsavedWarning } from "./useUnsavedWarning";
 import {
   rule_kinds, aggregate_choices, is_change_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
   form_from_gate, gate_from_form, scope_parts, expect_batches_text,
@@ -109,8 +112,8 @@ const Scope = ({ rule }) => {
   </span>);
 };
 
-// Rules, one per limit: {metric, kind, limit, aggregate, batch, label, input}. Limits are fractions, or as qaboard.yaml
-// writes them ("5%"). Which runs they check only when a rule doesn't check them all.
+// Rules, one per limit: {metric, kind, limit, aggregate, batch, label, input}. Limits have a `unit` ("%": they're
+// fractions), or are as qaboard.yaml writes them ("5%"). Which runs they check only when a rule doesn't check them all.
 export const RulesTable = ({ rules, label }) => {
   const { project } = useSelected();
   const { data } = useQuery(projectQuery(project));
@@ -206,7 +209,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Owners edit the project rules. Limits are kept as typed: the server validates them like `qa gate` reads them,
 // and says what to fix.
-export const GateEditor = ({ project, gate }) => {
+// asked: { metric }, a rule to start, from the table of metrics. A new object each time.
+export const GateEditor = ({ project, gate, asked }) => {
   const queryClient = useQueryClient();
   const [form, setForm] = useState(() => form_from_gate(gate));
   const [saving, setSaving] = useState(false);
@@ -219,17 +223,23 @@ export const GateEditor = ({ project, gate }) => {
     setBase(gate);
     if (same(form, form_from_gate(base))) setForm(saved);
   }
+  const [answered, setAnswered] = useState(asked);
+  if (asked && asked !== answered) {
+    setAnswered(asked);
+    setForm({ ...form, rules: [...form.rules, { ...new_rule(), metric: asked.metric }] });
+  }
+  // then its limit is what's left to type
+  const formRef = useRef(null);
+  useEffect(() => {
+    if (!asked) return;
+    const limits = formRef.current?.querySelectorAll('.qa-rule-limit input') ?? [];
+    limits[limits.length - 1]?.focus();
+  }, [asked]);
   const to_save = gate_from_form(form);
   // rows left empty aren't a change
   const changed = !same(to_save, gate_from_form(saved));
 
-  // Warn before closing or reloading the page with unsaved rules, like the tuning page's editor
-  useEffect(() => {
-    if (!changed) return;
-    const onBeforeUnload = e => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [changed]);
+  useUnsavedWarning(changed);
 
   const update = changes => setForm(form => ({ ...form, ...changes }));
   const updateRule = (index, changes) => setForm(form => ({ ...form, rules: form.rules.map((rule, i) => i === index ? { ...rule, ...changes } : rule) }));
@@ -258,7 +268,7 @@ export const GateEditor = ({ project, gate }) => {
   const scope_shown = rule => !!rule.scope_open || [rule.batch, rule.label, rule.input].some(names => names.trim() !== '');
   const toggleScope = (rule, index) => updateRule(index, scope_shown(rule) ? { scope_open: false, batch: '', label: '', input: '' } : { scope_open: true });
 
-  return <form onSubmit={submit} aria-label="Project rules">
+  return <form ref={formRef} onSubmit={submit} aria-label="Project rules">
     {form.rules.map((rule, index) => <RuleRow key={index} role="group" aria-label={`Rule ${index + 1}`}>
       <InputGroup
         className="qa-rule-metric"
@@ -410,14 +420,14 @@ const LastChanged = ({ gate_updated }) => {
 };
 
 // `settings`: what the server answers, see projectSettingsQuery
-export const ProjectRules = ({ settings }) => <section aria-label="Project rules">
+export const ProjectRules = ({ settings, asked }) => <section aria-label="Project rules">
   <Heading look={4}>Project rules</Heading>
   <p className={`${Classes.TEXT_MUTED} qa-muted-line`}>
     Checked on every commit, on top of the commit's own rules. No commit can change them.
   </p>
   {settings.can_manage
     // another project: its own rules
-    ? <GateEditor key={settings.project} project={settings.project} gate={settings.gate}/>
+    ? <GateEditor key={settings.project} project={settings.project} gate={settings.gate} asked={asked}/>
     : <ProjectRulesSummary gate={settings.gate}/>}
   <LastChanged gate_updated={settings.gate_updated}/>
   <p className={`${Classes.TEXT_MUTED} qa-note`}>
@@ -428,13 +438,15 @@ export const ProjectRules = ({ settings }) => <section aria-label="Project rules
 
 const ProjectGate = ({ project }) => {
   const { data, isPending, error, refetch } = useQuery(projectSettingsQuery(project));
+  const [asked, setAsked] = useState(null);
   if (isPending) return <Loading label="Loading the gate's rules"/>;
   // projects users can't see are handled around the page (ProjectAccessGate). Once loaded, the page stays: a
   // failed refresh doesn't throw away what owners are editing.
   if (!data) return <QueryError error={error} refetch={refetch} what="the gate's rules"/>;
   return <>
+    <ProjectMetrics settings={data} onAddRule={metric => setAsked({ metric })}/>
     <YamlRules reference={data.reference}/>
-    <ProjectRules settings={data}/>
+    <ProjectRules settings={data} asked={asked}/>
   </>;
 };
 
@@ -442,13 +454,13 @@ const ProjectGate = ({ project }) => {
 export const GatePage = () => {
   const { project } = useSelected();
   const { docs_root } = useSiteConfig();
-  usePageTitle(join_title('Quality gate', project_name(project)));
+  usePageTitle(join_title('Quality', project_name(project)));
   return <Page>
     <ProjectAdminTabs project={project} current="gate"/>
-    <Heading look={2} level={1} style={{ marginBottom: 4 }}>Quality gate</Heading>
+    <Heading look={2} level={1} style={{ marginBottom: 4 }}>Quality</Heading>
     <p style={{ margin: '0 0 20px', maxWidth: 720, overflowWrap: 'anywhere' }}>
-      The gate (<code>qa gate</code>, in your CI) fails a commit of <strong>{project}</strong> whose results regress
-      against the reference.{' '}
+      What <strong>{project}</strong> measures, and what its quality gate requires: in your CI, <code>qa gate</code> fails
+      a commit whose results regress against the reference.{' '}
       <a href={`${docs_root}docs/quality-gate`} target="_blank" rel="noopener noreferrer">Quality gate docs</a>
     </p>
     <ProjectGate project={project}/>

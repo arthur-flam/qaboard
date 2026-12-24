@@ -10,7 +10,7 @@ import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../
 import { normalize_commit } from '../../api/normalize';
 import { compute_batches } from '../../selectors/batches';
 import { rules_from_query } from '../../matching/rules';
-import { summary_outputs, metric_values, summary_stats, diff_cell, change_direction, reads_as_percent, mixed_parameters, pass_rate, changed_metrics } from '../compare';
+import { summary_outputs, metric_values, summary_stats, diff_cell, change_direction, reads_as_percent, mixed_parameters, pass_rate, metric_changes } from '../compare';
 import { TableCompare } from '../../components/tables';
 import fixture from '../../../../tests/fixtures/metrics-compare.json';
 
@@ -195,14 +195,18 @@ describe('metrics that were not declared', () => {
 
   it('are summarized by how much they changed vs the reference', () => {
     const outputs = values => values.map(metrics => ({ metrics }));
-    const outputs_new = outputs([{ a: 1, b: 10, c: 5, d: 'x', compute_time: 9 }, { a: 1, b: 12, c: 5 }]);
-    const outputs_ref = outputs([{ a: 2, b: 10, c: 5, compute_time: 1 }]);
-    // a: -50%, b: +10%, c: 0%, d is not a number, e has no reference, compute_time changes too much to be informative
-    expect(changed_metrics(outputs_new, outputs_ref, ['c', 'e', 'b', 'a', 'd', 'compute_time'])).toEqual(['a', 'b', 'c']);
-    expect(changed_metrics(outputs([{ e: 1 }]), outputs_ref, ['c', 'e', 'b', 'a'])).toEqual(['e']);
-    // without reference, in the order we're given
-    expect(changed_metrics(outputs_new, [], ['c', 'b', 'a'], {}, 2)).toEqual(['c', 'b']);
+    const outputs_new = outputs([{ a: 1, b: 10, c: 5, d: 'x' }, { a: 1, b: 12, c: 5 }]);
+    const outputs_ref = outputs([{ a: 2, b: 10, c: 5 }]);
+    const by_change = changes => [...changes].sort((a, b) => b[1] - a[1]).map(([key]) => key);
+    // a: -50%, b: +10%, c: 0%, d is not a number, e has no values
+    const changes = metric_changes(outputs_new, outputs_ref, ['c', 'e', 'b', 'a', 'd']);
+    expect(by_change(changes)).toEqual(['a', 'b', 'c']);
+    expect(changes.get('c')).toBe(0);
+    // without values in the reference
+    expect([...metric_changes(outputs([{ e: 1 }]), outputs_ref, ['e', 'a'])]).toEqual([['e', -1]]);
+    // of the number the Summary shows: the total goes from 2 to 3, the median doesn't change
+    expect(metric_changes(outputs([{ n: 1 }, { n: 1 }, { n: 1 }]), outputs([{ n: 1 }, { n: 1 }]), ['n'], { n: { aggregation: 'sum' } }).get('n')).toBeCloseTo(1 / 3);
     // a reference at 0 doesn't make the change infinite: 0 → 1 (1) is ranked with 1 → 4 (0.75) and 10 → 20 (0.5)
-    expect(changed_metrics(outputs([{ x: 1, y: 4, z: 20 }]), outputs([{ x: 0, y: 1, z: 10 }]), ['z', 'y', 'x'])).toEqual(['x', 'y', 'z']);
+    expect(by_change(metric_changes(outputs([{ x: 1, y: 4, z: 20 }]), outputs([{ x: 0, y: 1, z: 10 }]), ['z', 'y', 'x']))).toEqual(['x', 'y', 'z']);
   });
 });

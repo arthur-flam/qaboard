@@ -127,7 +127,7 @@ left out.
 Without a `goal`, `qa optimize` uses what your code says where it computes the metric
 (`qaboard.Metric(value, smaller_is_better=...)` or `define_metric`, see
 [declaring metrics](/docs/computing-quantitative-metrics#declaring-metrics)), else the `smaller_is_better` of your
-[metrics file](/docs/computing-quantitative-metrics#declaring-metrics-in-a-metrics-file). Your code declares metrics
+[metrics file](/docs/metrics-file#declaring-metrics). Your code declares metrics
 when it runs: `qa optimize` asks QA-Board again after the first evaluation. When nothing says which way is better, it
 stops and says what to write: before the first evaluation if it can tell, else after it.
 

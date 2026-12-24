@@ -23,6 +23,7 @@ import { Callout } from "./components/headings";
 import { toRelative, formatDateTime } from './utils/dates';
 import { missed_text, nb_missed } from "./missed";
 import { MissedCount } from "./components/MissedTags";
+import { headline_metric_key } from "./keyMetrics";
 
 
 export const origins = {
@@ -152,12 +153,12 @@ const DeletedStatus = ({ project, batch, small }) => <Tooltip content={`${delete
   </span>
 </Tooltip>;
 
-// The project's default metric, averaged over the batch's finished runs (aggregated by the server, see useBatchesList)
+// The project's first key metric, averaged over the batch's finished runs (aggregated by the server, see useBatchesList)
 // quiet: as text, without a tag
 export const DefaultMetric = ({ batch, qatools_metrics, quiet = false }) => {
-  const { available_metrics = {}, default_metric } = qatools_metrics ?? {};
-  if (!default_metric || !batch.valid_outputs) return null;
-  const info = metric_info(available_metrics, default_metric);
+  const key = headline_metric_key(qatools_metrics, batch.aggregated_metrics);
+  if (!key || !batch.valid_outputs) return null;
+  const info = metric_info(qatools_metrics.available_metrics, key);
   const headline = headlineAggregate(info, batch.aggregated_metrics);
   if (!headline) return null;
   const title = `${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs`;

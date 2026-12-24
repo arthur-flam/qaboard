@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from qaboard.matching import config_distance
 from qaboard.same_content import same_content
+from qaboard.tolerance import tolerance_of, within_tolerance
 
 
 # ---------------------------------------------------------------------------- matching runs, like the web app
@@ -227,6 +228,7 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
       'scale': m.get('scale') or 1.0,
       'smaller_is_better': smaller_is_better(m) if declared else None,
       'target': m.get('target'),
+      'tolerance': tolerance_of(m),
       'aggregation': m.get('aggregation'),
       # 'absolute': changes make sense in the metric's unit, not in percent. For the gate and `qa mcp`
       'change': m.get('change'),
@@ -279,6 +281,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'ref': {'value': finite(aggregate(ref_values)) if ref_values else None, 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(ref_values, m)},
       'delta': finite(new_median - ref_median) if new_median is not None and ref_median is not None else None,
       'delta_relative': finite(relative_change(new_median, ref_median)),
+      # neither better nor worse: too small to matter to the project. The gate's limits don't depend on it
+      'within_tolerance': within_tolerance(new_median, ref_median, m),
     }
 
   tests = []
@@ -291,7 +295,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       new_value = (o.get('metrics') or {}).get(key)
       cell = diff_cell(new_value, ref_metrics.get(key))
       if cell:
-        cells[key] = cell
+        # only where there's a tolerance: comparisons can have thousands of cells
+        cells[key] = {**cell, 'within_tolerance': within_tolerance(new_value, cell['ref'], info[key])} if info[key]['tolerance'] is not None else cell
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
     tests.append({
@@ -319,6 +324,29 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'bit_accurate': None,
     })
   return {'metrics': summary, 'tests': tests}
+
+
+def pass_fail_target(definition: Any) -> Optional[Dict]:
+  """{target, smaller_is_better} when runs can miss it (`missed_targets` in qaboard/targets.py), else None"""
+  if not isinstance(definition, dict) or definition.get('target_passfail') is not True or not is_number(definition.get('target')):
+    return None
+  direction = definition.get('smaller_is_better', True)
+  return {'target': definition['target'], 'smaller_is_better': direction} if isinstance(direction, bool) else None
+
+
+def target_changes(new_outputs: List[Dict], available_metrics: Optional[Dict], ref_available_metrics: Optional[Dict]) -> List[Dict]:
+  """
+  The pass/fail targets of the reference that the commit changes or drops, for the metrics its runs return:
+  [{metric, label, suffix, scale, reference: {target, smaller_is_better}, commit: the same, or None}]
+  """
+  returned = {key for o in new_outputs for key, value in (o.get('metrics') or {}).items() if is_number(value)}
+  changes = []
+  for key, definition in sorted((ref_available_metrics or {}).items()):
+    before, now = pass_fail_target(definition), pass_fail_target((available_metrics or {}).get(key))
+    if key in returned and before and now != before:
+      info = metrics_info(ref_available_metrics, [key])[key]
+      changes.append({'metric': key, **{k: info[k] for k in ('label', 'suffix', 'scale')}, 'reference': before, 'commit': now})
+  return changes
 
 
 def run_counts(outputs: List[Dict]) -> Dict[str, int]:

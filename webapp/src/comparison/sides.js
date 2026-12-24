@@ -79,8 +79,8 @@ export const side_warning = run => {
 
 // A metric's cells, one per side: [{ value, is_best, delta, delta_relative, change }]
 //   is_best: the best value, by the metric's direction. None when we don't know it, or when all values are the same.
-//   delta, delta_relative, change ('better' | 'worse' | 'same' | 'changed'): vs the base's value, undefined on the base
-//   and without both numbers; delta_relative is null from a base of 0 with a change. Changes under 1% are 'same',
+//   delta, delta_relative, tolerated, change ('better' | 'worse' | 'same' | 'changed'): vs the base's value, undefined on the base
+//   and without both numbers; delta_relative is null from a base of 0 with a change. Changes within the metric's tolerance, else under 1%, are 'same',
 //   like the cards' tags; 'changed' without a known direction.
 export const metric_cells = (runs, metric) => {
   const values = runs.map(run => run.output?.metrics?.[metric.key]);
@@ -94,8 +94,8 @@ export const metric_cells = (runs, metric) => {
   return values.map((value, index) => {
     const cell = { value, is_best: best !== undefined && value === best };
     if (index === base_index || !is_number(value) || !is_number(base_value)) return cell;
-    const { delta, delta_relative } = diff_cell(value, base_value);
-    return { ...cell, delta, delta_relative, change: change_direction({ delta, delta_relative }, metric) };
+    const change = diff_cell(value, base_value, metric);
+    return { ...cell, ...change, change: change_direction(change, metric) };
   });
 };
 

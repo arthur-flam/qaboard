@@ -34,6 +34,7 @@ import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
 import { toRelative, formatDateTime } from '../utils/dates';
 import { missed_text, nb_missed } from "../missed";
+import { headline_metric_key } from "../keyMetrics";
 
 // The results go under the message when they don't fit next to it (phones)
 const CommitDetails = styled.div`
@@ -230,8 +231,9 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
 
     let tuning_batches_labels = Object.keys(commit.batches).filter(label => label !== ci_batch_label);
 
-    const { available_metrics={}, default_metric } = project_data.data?.qatools_metrics || {};
-    const default_metric_info = default_metric ? metric_info(available_metrics, default_metric) : {};
+    const { available_metrics={} } = project_data.data?.qatools_metrics || {};
+    const headline_metric = headline_metric_key(project_data.data?.qatools_metrics, ci_batch.aggregated_metrics);
+    const default_metric_info = headline_metric ? metric_info(available_metrics, headline_metric) : {};
     const formatter = v => format(v, { precision: default_metric_info.precision ?? 3 });
     // metrics that add up (e.g. test counts) show the batch's total, not a median and an average per run
     const headline = headlineAggregate(default_metric_info, ci_batch.aggregated_metrics);
@@ -787,8 +789,9 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
 
   const waiting_outputs = ci_batch.pending_outputs - ci_batch.running_outputs;
   const other_batches = Object.keys(commit.batches).filter(label => label !== ci_batch_label);
-  const { available_metrics={}, default_metric } = project_data.data?.qatools_metrics || {};
-  const metric = default_metric ? metric_info(available_metrics, default_metric) : {};
+  const { available_metrics={} } = project_data.data?.qatools_metrics || {};
+  const headline_metric = headline_metric_key(project_data.data?.qatools_metrics, ci_batch.aggregated_metrics);
+  const metric = headline_metric ? metric_info(available_metrics, headline_metric) : {};
   const formatter = v => format(v, { precision: metric.precision ?? 3 });
   const aggregated_metrics = ci_batch.aggregated_metrics ?? {};
   const median = aggregated_metrics[`${metric.key}_median`];

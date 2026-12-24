@@ -112,7 +112,6 @@ a change, not as a different test. No downloads, no licenses to track.
 | `lock_wait_p99` | Cache lock wait p99 | ` ms` | true | |
 | `cache_hit` | Cache hit rate | `%`, scale 100 | false | |
 | `batch_mean` | Mean batch size | | false | |
-| `is_failed` | Crashed | `%`, scale 100 | true | 0 |
 
 `default_metric: latency_p99`; `summary_metrics: [latency_p99, latency_p50, throughput, cpu_per_req]`;
 `main_metrics: [latency_p50, latency_p99, latency_p999, throughput, slo_miss]`. Latencies are stored in ms.

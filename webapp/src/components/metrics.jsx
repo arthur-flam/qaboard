@@ -16,11 +16,11 @@ import { MultiSelect } from "@blueprintjs/select";
 
 import { logTickValues } from "./logTicks";
 import { box_stats, linear_ticks, jittered_points, spaced_ticks } from "./boxPlots";
-import { RunBadge } from "./tags";
+import { RunBadge, badge_text } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
-import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
+import { format, plotly_palette, match_query, metric_info } from "../utils";
 import {
-  summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, changed_metrics, is_number,
+  summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, metric_changes, is_number, is_same_value,
   diff_cell, change_direction, reads_as_percent, is_absolute,
 } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
@@ -28,6 +28,7 @@ import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
 import { NonIdealState } from "./states";
 import { Callout } from "./headings";
+import { chosen_metrics, key_metrics, shown_metric_keys } from "../keyMetrics";
 
 
 
@@ -50,6 +51,12 @@ export const signed = text => text.startsWith('-') ? text : `+${text}`;
 export const delta_text = (delta, metric) => {
   const percentage = metric.suffix?.trim() === '%';
   return signed(format_metric(delta, metric, { unit: !percentage })) + (percentage ? ' pts' : '');
+};
+// A metric's tolerance: "2%" of the reference's value, "0.05 dB". In percentages, points: "0.5%" would be relative
+const tolerance_text = metric => {
+  if (typeof metric.tolerance === 'string' && !Number.isFinite(Number(metric.tolerance))) return metric.tolerance;
+  const is_percentage = metric.suffix?.trim() === '%';
+  return format_metric(Number(metric.tolerance), metric, { unit: !is_percentage }) + (is_percentage ? ' pts' : '');
 };
 const percent_formatter = new Intl.NumberFormat("en-US", {
   style: "decimal",
@@ -91,11 +98,17 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
   // compare tag
   let compare_tag = <span/>;
   const value_ref = metrics_ref?.[metric_info.key];
-  if (is_number(value) && is_number(value_ref) && value_ref !== value) {
-    const change = diff_cell(value, value_ref);
-    const text = is_absolute(metric_info) ? delta_text(change.delta, metric_info)
-      : reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
-    compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle="vs the reference run">{text}</Tag>;
+  if (is_number(value) && is_number(value_ref)) {
+    if (value_ref !== value) {
+      const change = diff_cell(value, value_ref, metric_info);
+      const text = is_absolute(metric_info) ? delta_text(change.delta, metric_info)
+        : reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
+      const title = `vs the reference run${change.tolerated ? `, within the tolerance of ${tolerance_text(metric_info)}` : ''}`;
+      compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle={title}>{text}</Tag>;
+    }
+  } else if (value_ref && !is_same_value(value, value_ref)) {
+    // strings, badges... changed: we can't say by how much, nor if it's for the better
+    compare_tag = <Tag round minimal htmlTitle="The reference run's value">was {badge_text(value_ref)}</Tag>;
   }
 
   // Colors are for what needs a look: a metric that misses its target is red, one that meets it stays neutral (it's
@@ -117,16 +130,17 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
 };
 
 
-// The metrics run cards show: those picked, else the run's first few, declared or not
-const card_metric_keys = (selected_metrics, available_metrics, metrics_new) => selected_metrics?.length > 0
-  ? selected_metrics
-  : Object.keys(with_undeclared_metrics(available_metrics, Object.keys(metrics_new))).filter(key => metrics_new[key] !== undefined).slice(0, 6);
+// null: the run could not compute it, e.g. NaN
+const has_value = (metrics, key) => metrics[key] !== undefined && metrics[key] !== null;
+
+// The metrics run cards show: those the project chose, else the run's first few, declared or not
+const card_metric_keys = (metrics, metrics_new) => shown_metric_keys(metrics, new Set(Object.keys(metrics_new).filter(key => has_value(metrics_new, key))), 6);
 
 // The run's metrics, with how they changed vs the reference run's
 const MetricsTags = memo(({ metrics_new, metrics_ref, available_metrics = {}, selected_metrics, added_metrics }) => {
-  const keys = card_metric_keys(selected_metrics, available_metrics, metrics_new);
+  const keys = selected_metrics ?? card_metric_keys({ available_metrics }, metrics_new);
   return keys
-    .filter(key => metrics_new[key] !== undefined)
+    .filter(key => has_value(metrics_new, key))
     .map(key =>
       <MetricTag key={key}
         metrics_new={metrics_new}
@@ -361,10 +375,24 @@ const tags_breakdown = outputs => {
 
 const no_runs = { outputs: {}, filtered: { outputs: [] } };
 
+// The metrics picked, or null when the project didn't choose any that the runs have
+const configured_summary = (selected_metrics, metrics, used_metrics) => {
+  if (selected_metrics) return selected_metrics.map(m => m.key);
+  // key metrics are the project's: the runs of some batches don't have them all
+  if (!metrics?.has_key_metrics && Array.isArray(metrics?.summary_metrics) && metrics.summary_metrics.length > 0) return metrics.summary_metrics;
+  const chosen = chosen_metrics(metrics).filter(key => used_metrics?.has(key));
+  return chosen.length > 0 ? chosen : null;
+};
+const max_automatic_summary = 8;
+const automatic_summary = (metrics, outputs_new, outputs_ref, used_metrics) => {
+  const changes = metric_changes(outputs_new, outputs_ref, used_metrics ?? [], metrics?.available_metrics);
+  return key_metrics(metrics, { used: new Set(changes.keys()), changes }).slice(0, max_automatic_summary);
+};
+
 // labels: what the commit page calls the new and reference results, and their colors (useComparison().labels)
 const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_ }) => {
   const labels = useLabels(labels_);
-  const { available_metrics = {}, summary_metrics = [] } = metrics ?? {};
+  const { available_metrics = {} } = metrics ?? {};
   const used_metrics = new_batch?.used_metrics;
 
   // The same runs as GET /api/v1/commit/<sha>/compare, see utils/compare.js
@@ -372,13 +400,13 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     () => new_batch?.filtered ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : { outputs_new: [], outputs_ref: [] },
     [new_batch, ref_batch],
   );
-  // By default we show the metrics we were given, or the project's summary metrics,
-  // else those that changed the most vs the reference.
-  const configured_keys = selected_metrics_?.map(m => m.key) ?? (Array.isArray(summary_metrics) && summary_metrics.length > 0 ? summary_metrics : null);
+  // By default we show the metrics we were given, or the project's: its summary metrics, else those it chose elsewhere.
+  // Else the first ones (keyMetrics.js), and among those as important, those that changed the most vs the reference.
+  const configured_keys = configured_summary(selected_metrics_, metrics, used_metrics);
   const is_automatic = configured_keys === null;
   const changed_keys = useMemo(
-    () => is_automatic ? changed_metrics(outputs_new, outputs_ref, Object.keys(available_metrics).filter(k => used_metrics?.has(k)), available_metrics) : [],
-    [is_automatic, outputs_new, outputs_ref, available_metrics, used_metrics],
+    () => is_automatic ? automatic_summary(metrics, outputs_new, outputs_ref, used_metrics) : [],
+    [is_automatic, outputs_new, outputs_ref, metrics, used_metrics],
   );
   const default_keys = is_automatic ? changed_keys : configured_keys;
   // Users can change the selection, until the configuration changes: not when runs finish or are filtered.
@@ -475,6 +503,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
               outputs_by_tag={breakdown_by_tag ? outputs_by_tag : undefined}
               columns={columns}
               sides={labels}
+              is_new={!!metrics?.new_key_metrics?.includes(m.key)}
             />
           )}
         </tbody>
@@ -504,9 +533,9 @@ const AutomaticSummaryNote = ({ count, has_reference }) => {
   const { docs_root } = useSiteConfig();
   return <p className={Classes.TEXT_MUTED} style={note_style}>
     {has_reference
-      ? `The ${count} metrics that changed the most vs the reference.`
+      ? `The ${count} metrics to look at first: those with targets, those that say which way is better, then those that changed the most.`
       : `The first ${count} metrics.`}{" "}
-    Pick others above, or choose those shown by default with <code>summary_metrics</code> in your metrics file.{" "}
+    Pick others above. To choose those shown by default, mark them with <code>key=True</code>, or star them in Admin → Quality.{" "}
     <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default`}>Learn more</a>
   </p>;
 };
@@ -624,7 +653,8 @@ const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' })
       {cell.delta > 0 ? '+' : ''}{format_metric(cell.delta, metric, { unit: false })}
     </span>;
   }
-  return <span className={`${className} ${cell.change}`} title={delta_words(label, cell.delta_relative, anchor_label)}>
+  const tolerated = cell.tolerated && cell.delta !== 0 ? `, within the tolerance of ${tolerance_text(metric)}` : '';
+  return <span className={`${className} ${cell.change}`} title={`${delta_words(label, cell.delta_relative, anchor_label)}${tolerated}`}>
     {cell.delta_relative === 0 ? '=' : format_delta(cell.delta_relative)}
   </span>;
 };
@@ -636,13 +666,13 @@ const swatch = color => ({ display: 'inline-block', width: 8, height: 8, borderR
 
 // sides: the names and colors of what we compare (useComparison().labels). columns: those of the table, the same on
 // every row
-const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, columns, sides }) => {
+const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, columns, sides, is_new }) => {
   const breakdown_by_tag = outputs_by_tag !== undefined;
   // The same numbers as GET /api/v1/commit/<sha>/compare, see utils/compare.js
   const new_values = metric_values(outputs_new, m.key);
   if (new_values.length === 0) return null;
   const ref_values = breakdown_by_tag ? [] : metric_values(outputs_ref, m.key);
-  const { aggregation, new_value, ref_value, delta, delta_relative, new_pc_good, ref_pc_good } = summary_stats(new_values, ref_values, m);
+  const { aggregation, new_value, ref_value, delta, delta_relative, tolerated, new_pc_good, ref_pc_good } = summary_stats(new_values, ref_values, m);
   // e.g. 100 tests in 10 runs against 80 in 8: more, neither better nor worse
   const other_runs = aggregation === 'sum' && new_values.length !== ref_values.length;
   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
@@ -653,6 +683,9 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
     <tr>
       <th scope="row" className="metric-name">
         <MetricHeader condensed {...header} hint={direction}/>
+        {is_new && <Tooltip content="This commit's code marks it as a key metric. The project's owners haven't chosen it.">
+          <Tag minimal round intent={Intent.PRIMARY} style={{ marginLeft: 6 }}>new</Tag>
+        </Tooltip>}
       </th>
       {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the value is in the tooltip's target */}
       <td className="new number">
@@ -666,10 +699,11 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
           {/* near 0 a relative change means nothing (0.5 failed tests vs 0): the difference then */}
           {delta !== null && <Tooltip content={[
             `Change of the ${aggregation} vs ${sides.reference}: ${delta === 0 ? 'none' : delta_text(delta, m)}${delta !== 0 && reads_as_percent(delta_relative, m) ? ` (${signed(metric_formatter(100 * delta_relative))}%)` : ''}.`,
+            tolerated !== undefined && delta !== 0 && `${tolerated ? 'Within' : 'Over'} the tolerance of ${tolerance_text(m)}.`,
             direction ?? direction_unknown,
             other_runs && `They don't have the same number of runs: ${new_values.length} and ${ref_values.length}.`,
           ].filter(Boolean).join(' ')}>
-            <Tag intent={other_runs ? Intent.DEFAULT : change_intent({ delta, delta_relative }, m)} minimal round>
+            <Tag intent={other_runs ? Intent.DEFAULT : change_intent({ delta, delta_relative, tolerated }, m)} minimal round>
               {reads_as_percent(delta_relative, m) ? format_delta(delta_relative) : delta_text(delta, m)}
             </Tag>
           </Tooltip>}
@@ -723,6 +757,7 @@ export {
   MetricHeader,
   metric_formatter,
   format_metric,
+  tolerance_text,
   from_text,
   percent_formatter,
 };

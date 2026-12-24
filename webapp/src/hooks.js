@@ -24,8 +24,8 @@ import { milestonesQuery, milestones_of, milestone_name, no_milestones } from ".
 import { side_color } from "./sideColors";
 import { sharesPaths, exportDestinations, readsFolders, is_bucket_url } from "./utils/paths";
 import { with_undeclared_metrics } from "./utils";
-import { listMetricKeys } from "./metricGroups";
 import { automatic_default_view, batch_facts, default_views_of } from "./defaultViews";
+import { chosen_metrics, list_metric_keys, with_key_metrics } from "./keyMetrics";
 
 // The keys of a Set of metrics, as a string that only changes when they do
 export const used_metrics_signature = used_metrics => [...(used_metrics ?? [])].sort().join('\n');
@@ -171,16 +171,13 @@ export function useRefreshCommit() {
 
 
 // The metrics the commits endpoint aggregates per batch (median, average), with their targets:
-// The Trends page's (dashboard_metrics), else the default and main metrics, which the commit list and the branch's chart show.
+// The Trends page's (dashboard_metrics), else those that rows of commits and the branch's chart show (keyMetrics.js).
 // Metrics without a target need one: JSON leaves out undefined values, and the server would not aggregate them.
 // They don't need to be declared.
 export const aggregation_metrics = (qatools_metrics, { dashboard = false } = {}) => {
-  const { available_metrics = {}, default_metric, main_metrics = [], dashboard_metrics } = qatools_metrics ?? {};
-  // lists, see normalize_metrics: but the cache may have metrics files from before it
-  const main = Array.isArray(main_metrics) ? main_metrics : [];
-  // lists also get totals and their parts (the tests of `qa upload`), for the numbers above a branch's commits.
-  // After the project's own: the server aggregates a limited number of metrics (max_aggregated_metrics).
-  const keys = dashboard ? (Array.isArray(dashboard_metrics) ? dashboard_metrics : main) : [default_metric, ...main, ...listMetricKeys(available_metrics)];
+  const { available_metrics = {}, dashboard_metrics } = qatools_metrics ?? {};
+  // The server aggregates a limited number of metrics (max_aggregated_metrics): the most important ones are first
+  const keys = dashboard ? (Array.isArray(dashboard_metrics) ? dashboard_metrics : chosen_metrics(qatools_metrics)) : list_metric_keys(qatools_metrics);
   return Object.fromEntries(keys
     .filter(m => !!m)
     .map(m => [m, available_metrics[m]?.target ?? 0]));
@@ -314,7 +311,9 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   const default_branch = reference_branch_of(project_data, null) ?? undefined;
   const { data: query_data, isPlaceholderData } = query;
   const data = useMemo(() => paginated ? unique_commits(commits_of(query_data)) : query_data, [paginated, query_data]);
-  const latest_metrics = branch && !search && !isPlaceholderData ? data?.[0]?.data?.qatools_metrics : undefined;
+  const commit_metrics = branch && !search && !isPlaceholderData ? data?.[0]?.data?.qatools_metrics : undefined;
+  const metrics_settings = project_data.data?.metrics_settings;
+  const latest_metrics = useMemo(() => commit_metrics && with_key_metrics(commit_metrics, metrics_settings), [commit_metrics, metrics_settings]);
   // once per branch, even if its latest commit's metrics keep changing
   if (latest_metrics && branch_metrics.key !== list_key)
     setBranchMetrics({ key: list_key, qatools_metrics: latest_metrics });

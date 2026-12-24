@@ -2,10 +2,14 @@
 // The backend computes the same for GET /api/v1/commit/<sha>/compare, that `qa gate` uses (backend/backend/compare.py):
 // both are tested against tests/fixtures/metrics-compare.json. Change one, change the other.
 import { median } from "../utils";
+import { has_tolerance, within_tolerance } from "./tolerance";
 
 
 // Metric values that are numbers: not strings like badges, nor missing values, nor booleans like is_failed
 export const is_number = x => typeof x === 'number' && Number.isFinite(x);
+
+// Whether two runs have the same value: also for rich metrics, objects like {text: "ok", icon: "tick"}
+export const is_same_value = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 export const metric_values = (outputs, key) => outputs.map(o => o.metrics?.[key]).filter(is_number);
 
@@ -65,11 +69,13 @@ export const pass_rate = (values, metric) => {
 // so that its sign says if the metric went up or down, also for negative values (dB, slack, energies). null from a reference
 // of 0 with a change: a relative change from 0 means nothing. 0 from 0 to 0. Nothing is added to the reference to avoid
 // dividing by 0: metrics can be tiny (a bit error rate of 1e-6), and their changes would look small.
-export const diff_cell = (metric_new, metric_ref) => {
+// tolerated: whether it's within the metric's tolerance. Only with its definition, `metric`, and if it has one.
+export const diff_cell = (metric_new, metric_ref, metric) => {
   const delta = metric_new - metric_ref;
   return {
     delta,
     delta_relative: metric_ref === 0 ? (delta === 0 ? 0 : null) : delta / Math.abs(metric_ref),
+    ...(has_tolerance(metric) ? { tolerated: within_tolerance(metric_new, metric_ref, metric) } : {}),
   };
 };
 
@@ -81,10 +87,11 @@ export const is_absolute = metric => metric?.change === 'absolute';
 export const reads_as_percent = (delta_relative, metric) => !is_absolute(metric) && is_number(delta_relative) && Math.abs(delta_relative) <= max_relative;
 
 // Which way a change goes: 'better' | 'worse' | 'same' | 'changed' (we don't know which way is better).
-// Changes up to 1% are the 'same', except for pass/fail metrics. From 0 a change has no relative size: any change counts.
-export const change_direction = ({ delta, delta_relative }, metric) => {
+// Too small to matter is the 'same': within the metric's tolerance (diff_cell needs its definition), else up to `threshold`,
+// 1% except for pass/fail metrics. From 0 a change has no relative size: any change counts.
+export const change_direction = ({ delta, delta_relative, tolerated }, metric, threshold = metric.target_passfail ? 0 : 0.01) => {
   const size = delta_relative ?? Math.sign(delta);
-  if (Math.abs(size) <= (metric.target_passfail ? 0 : 0.01)) return 'same';
+  if (size === 0 || (tolerated ?? Math.abs(size) <= threshold)) return 'same';
   if (metric.smaller_is_better === null || metric.smaller_is_better === undefined) return 'changed';
   return (size < 0) === metric.smaller_is_better ? 'better' : 'worse';
 };
@@ -113,35 +120,25 @@ export const summary_stats = (new_values, ref_values, metric) => {
     aggregation,
     new_value,
     ref_value,
-    ...(new_value === null || ref_value === null ? { delta: null, delta_relative: null } : diff_cell(new_value, ref_value)),
+    ...(new_value === null || ref_value === null ? { delta: null, delta_relative: null } : diff_cell(new_value, ref_value, metric)),
     new_pc_good: pass_rate(new_values, metric),
     ref_pc_good: pass_rate(ref_values, metric),
   };
 };
 
 
-// Not worth summarizing by default: it changes a lot between runs and says little about the results
-const not_summarized_by_default = new Set(['compute_time']);
-
-// The metrics the Summary shows when projects don't choose: those that changed the most vs the reference
-// (the change of the Summary's number, relative to the larger one), else the first ones. `keys` are in the order to show them by default.
-// metrics: their definitions. Only for the web app.
-export const changed_metrics = (outputs_new, outputs_ref, keys, metrics = {}, max = 8) => {
-  const change = key => {
+// How much the Summary's number of each metric changed vs the reference, relative to the larger one: from 0 to 2.
+// Map(key => change), -1 without reference values, only for metrics with values. Orders those the Summary picks (keyMetrics.js).
+// metrics: their definitions
+export const metric_changes = (outputs_new, outputs_ref, keys, metrics = {}) => {
+  const changes = new Map();
+  for (const key of keys) {
     const new_values = metric_values(outputs_new, key);
-    if (new_values.length === 0) return null;
+    if (new_values.length === 0) continue;
     const ref_values = metric_values(outputs_ref, key);
-    if (ref_values.length === 0) return -1;
-    const { new_value, ref_value, delta } = summary_stats(new_values, ref_values, metrics[key] ?? {});
-    if (delta === 0) return 0;
-    // relative to the larger of both: from 0 to 2, also when the reference is 0
-    return Math.abs(delta) / Math.max(Math.abs(new_value), Math.abs(ref_value));
-  };
-  return keys
-    .filter(key => !not_summarized_by_default.has(key))
-    .map((key, index) => ({ key, index, change: change(key) }))
-    .filter(({ change }) => change !== null)
-    .sort((a, b) => b.change - a.change || a.index - b.index)
-    .slice(0, max)
-    .map(({ key }) => key);
+    const { new_value, ref_value, delta } = ref_values.length > 0 ? summary_stats(new_values, ref_values, metrics[key] ?? {}) : {};
+    // relative to the larger of both: also when the reference is 0
+    changes.set(key, ref_values.length === 0 ? -1 : delta === 0 ? 0 : Math.abs(delta) / Math.max(Math.abs(new_value), Math.abs(ref_value)));
+  }
+  return changes;
 };
