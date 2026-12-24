@@ -50,6 +50,9 @@ Do the integration right rather than fast: the people reviewing results will liv
     pipelines, simulators, benchmarks: anything that processes an input and writes files.
   - **Import**: results already exist (a benchmark, a vendor's outputs): `run()` copies or links them and computes
     metrics. See https://samsung.github.io/qaboard/docs/running-your-code#import-existing-results
+  - **Import a table** (CSV, TSV: hap.py's extended.csv, a sweep): a run per row, without code:
+    `qa upload --each-row results.csv --input-from scene` (`--config-from lr,seed`, `--where Filter=PASS`; `qa --dryrun upload`
+    prints what the columns become). https://samsung.github.io/qaboard/docs/upload-results#each-row
   - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH or
     `go test -bench`. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
     it in `outputs.visualizations`, and returns `benchmark_metrics(path)` (`from qaboard.benchmarks import
