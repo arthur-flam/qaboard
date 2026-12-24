@@ -444,7 +444,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
               # The collection of the run's input: `qa batch` says it (or that there's none) when it creates the run
               # (run_context.obj). Runs send nothing about it, not to erase it, whatever the runner forwards.
               qa_run_data = notify_qa_database(**{k: v for k, v in ctx.obj.items() if k not in RUN_DATA_FIELDS}, is_pending=True, is_running=True, keep_previous=keep_previous, heartbeat=True,
-                                               data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data(), **input_git})
+                                               data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data(), **input_git, **saved_artifacts()})
               if qa_run_data:
                 run_context.id = qa_run_data["id"]
                 run_context.server_started_at = qa_run_data.get("started_at")
@@ -724,6 +724,20 @@ def input_in_git(database, run_context) -> dict:
   if state:
     ui.warning(input_git_warning(state, run_context.rel_input_path))
   return {"input_git": state}
+
+
+def saved_artifacts() -> dict:
+  """
+  What the server keeps as data.artifacts: the hash of the saved artifacts the run runs from (a batch the server
+  started, a redo), null from a checkout. They can be saved again for the same commit: runs then differ, and say it.
+  """
+  from .commit_artifacts import folder_hash
+  from .config import current
+  try:
+    return {"artifacts": folder_hash(current().project_dir)}
+  except (OSError, TypeError) as e:
+    logger.debug("could not read the artifacts' manifests: %s", e)
+    return {}
 
 
 def local_changes_data() -> dict:

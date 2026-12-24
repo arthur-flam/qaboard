@@ -1224,6 +1224,7 @@ paths:
                         in_git: {type: boolean, description: "Whether the file is the commit's own, unchanged. Missing when an older `qa` saved it."}
                         groups: {type: array, items: {type: string}}
                   groups: {type: array, items: {type: string}}
+                  hash: {type: [string, "null"], description: "Changes when any file does. Runs that ran from saved artifacts have theirs in `data.artifacts`."}
                   saved_at: {type: [string, "null"], format: date-time}
                   sent_by:
                     type: object
@@ -5973,6 +5974,54 @@ paths:
         "400": {description: "`wait_minutes` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/artifacts:
+    get:
+      tags: [Commits]
+      operationId: getProjectArtifacts
+      summary: Find the artifacts of a branch, a milestone or a commit
+      description: |
+        What `qaboard.artifacts()` and `qa fetch-artifacts` ask: the files `qa save-artifacts` saved, as `getCommitArtifactGroups`
+        lists them, and which commit they are of. Download each from `<server><url>/<path>`. Those in the project's bucket
+        aren't there: `GET /commit/{commit}/artifacts` gives their URLs.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - name: commit
+          in: query
+          description: "A commit's sha (or its start, from 7 characters), a branch (its latest commit with artifacts) or a shared milestone (its label, or `#12`). Default: the project's reference branch."
+          schema: {type: string}
+          example: main
+      responses:
+        "200":
+          description: The commit found and its artifacts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: {type: string, description: "The commit's project: a milestone's can be another."}
+                  commit: {type: string, description: "The commit's full sha."}
+                  branch: {type: [string, "null"]}
+                  subproject: {type: string, description: "Where the project is in the repository, empty at its root."}
+                  url: {type: string}
+                  hash: {type: [string, "null"]}
+                  saved_at: {type: [string, "null"], format: date-time}
+                  groups: {type: array, items: {type: string}}
+                  files:
+                    type: object
+                    description: "By their path in the repository."
+                    additionalProperties: {type: object}
+        "400":
+          description: "Several commits start with this sha."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The server doesn't know the commit (`unknown_commit`), or has no artifacts for it (`not_uploaded`, `deleted`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
 
   /project/settings/retention:
     post:

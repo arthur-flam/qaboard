@@ -19,6 +19,8 @@ files and the binaries the CI built.
   Design: docs/design/bring-your-own-bucket.md.
 - The web app shows people what was saved, wherever it is (a shared storage too), group by group: GET
   /api/v1/commit/<commit>/artifacts/groups?project=<project>.
+- Scripts find those of a branch, a milestone or a commit with `qaboard.artifacts()` (qaboard/commit_artifacts.py): GET
+  /api/v1/project/artifacts?project=<project>&commit=<any of them>. Nothing is hashed: they download a file or two.
 """
 import datetime
 import fnmatch
@@ -42,7 +44,7 @@ from .. import sender_trust
 from .. import buckets, locations, quotas, uploads, tokens
 from ..uploads import FULL_COMMIT_ID
 from qaboard.api import dir_to_url
-from qaboard.commit_artifacts import bundle_hash, sha256_of
+from qaboard.commit_artifacts import bundle_hash, listed_hash, sha256_of
 from qaboard.conventions import Reason
 
 logger = logging.getLogger(__name__)
@@ -519,18 +521,95 @@ def get_commit_artifact_groups(commit_id):
   ci_commit = find_commit(project_id, commit_id)
   if ci_commit is None:
     return jsonify({"error": f"QA-Board doesn't know the commit {commit_id} of {project_id}.", "reason": Reason.UNKNOWN_COMMIT}), 404
+  return jsonify(artifact_groups(ci_commit))
+
+
+def artifact_groups(ci_commit) -> dict:
   empty = {"files": {}, "groups": [], "saved_at": None, "problems": []}
   if ci_commit.artifacts_deleted:
-    return jsonify({**empty, "deleted": True})
+    return {**empty, "deleted": True}
   try:
     if not ci_commit.artifacts_dir.is_dir():
-      return jsonify(empty)
+      return empty
     # commits say where their artifacts are: only our storage is read
     ci_commit.check_artifacts_dir()
     saved = saved_files(ci_commit.artifacts_dir)
   except Exception as e:
-    logger.warning("Could not list the artifacts of %s %s: %s", project_id, commit_id, e)
-    return jsonify({**empty, "problems": [f"Could not read the artifacts: {e}"]})
+    logger.warning("Could not list the artifacts of %s %s: %s", ci_commit.project_id, ci_commit.hexsha, e)
+    return {**empty, "problems": [f"Could not read the artifacts: {e}"]}
   if saved["saved_at"] is not None:
     saved["saved_at"] = datetime.datetime.fromtimestamp(saved["saved_at"], datetime.timezone.utc).isoformat()
-  return jsonify({**saved, **(sent_by(ci_commit) if saved["files"] else {})})
+  # what the runs that ran from them say (data.artifacts)
+  return {**saved, "hash": listed_hash(saved["files"]), **(sent_by(ci_commit) if saved["files"] else {})}
+
+
+# How many of a branch's latest commits we look at to find one with artifacts: the CI of the latest may still be building
+MAX_BRANCH_COMMITS = 50
+
+
+def usable_artifacts(ci_commit) -> dict:
+  saved = artifact_groups(ci_commit)
+  return saved if saved["files"] else {}
+
+
+@app.route("/api/v1/project/artifacts", methods=['GET'])
+def get_project_artifacts():
+  """
+  The artifacts of a commit named like people do, `commit`: a sha (or its start), a branch (its latest commit with
+  artifacts) or a shared milestone (its label, `#<number>` for any). Default: the project's reference branch.
+  {"project", "commit", "branch", "subproject", "url", "hash", "files", "groups", "saved_at", "sent_by"}: files as in
+  .../artifacts/groups, each at <server><url>/<path>, but those in a project's bucket (GET /commit/<commit>/artifacts).
+  """
+  from ..models import Project
+  from ..reference_branch import reference_branch_of
+  from .compare import find_milestone
+  project_id = request.args.get('project')
+  if error := invalid_project(project_id):
+    return error
+  if not is_authorized_user(None, project_id):
+    return forbidden_project(project_id)
+
+  def absent(message, reason=Reason.NOT_UPLOADED):
+    return jsonify({"error": message, "reason": reason}), 404
+  project = Project.query.filter(Project.id == project_id).one_or_none()
+  if project is None:
+    return absent(f"QA-Board doesn't know the project {project_id}.", Reason.UNKNOWN_COMMIT)
+  name = (request.args.get('commit') or '').strip() or reference_branch_of(project.data)
+
+  ci_commit, saved = None, {}
+  milestone = find_milestone(project_id, name)
+  if milestone is not None:
+    # it can be another project's commit
+    commit_project = milestone.commit_project_id or project_id
+    if commit_project != project_id and not is_authorized_user(None, commit_project):
+      return forbidden_project(commit_project)
+    ci_commit = find_commit(commit_project, milestone.commit_hexsha)
+  elif re.fullmatch(r'[0-9a-fA-F]{7,40}', name):
+    matches = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(name.lower())).limit(2).all()
+    if len(matches) > 1:
+      return jsonify({"error": f"Several commits of {project_id} start with {name}: give more of its id."}), 400
+    ci_commit = matches[0] if matches else None
+  if ci_commit is not None:
+    saved = usable_artifacts(ci_commit)
+    if not saved:
+      what = "were deleted" if ci_commit.artifacts_deleted else "weren't saved"
+      return absent(f"The artifacts of {ci_commit.hexsha[:8]} of {ci_commit.project_id} {what}: run `qa save-artifacts` on this commit (the CI usually does).",
+                    Reason.DELETED if ci_commit.artifacts_deleted else Reason.NOT_UPLOADED)
+  else:
+    on_branch = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.branch.in_([name, f'origin/{name}']))
+    commits = on_branch.order_by(CiCommit.authored_datetime.desc()).limit(MAX_BRANCH_COMMITS).all()
+    if not commits:
+      return absent(f"{project_id} has no commit, branch or shared milestone named {name} on QA-Board.", Reason.UNKNOWN_COMMIT)
+    for ci_commit in commits:
+      if saved := usable_artifacts(ci_commit):
+        break
+    else:
+      return absent(f"None of the latest commits of {name} in {project_id} has artifacts: run `qa save-artifacts` in its CI.")
+  return jsonify({
+    **saved,
+    "project": ci_commit.project_id,
+    "commit": ci_commit.hexsha,
+    "branch": re.sub('^origin/', '', ci_commit.branch) if ci_commit.branch else None,
+    "subproject": ci_commit.project.id_relative or "",
+    "url": dir_to_url(ci_commit.repo_artifacts_dir),
+  })
