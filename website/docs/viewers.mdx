@@ -560,18 +560,43 @@ outputs:
   at a glance. Under the slices, each label has the volume it takes in each map, from the voxels' size.
 - A run without the labels' file shows its volume alone; so does a reference without the volume.
 
-Write the files with your usual library, for instance [nibabel](https://nipy.org/nibabel/):
+### Write the files from your code {/* #write-volumes */}
+From arrays, with only numpy. `spacing` is the size of a voxel along each axis of the array:
 
-```python
-import nibabel as nib
-import numpy as np
+```python title="qa/main.py"
+from qaboard.volumes import write_volume
 
-spacing = (0.3, 0.3, 0.9)  # mm
-nib.save(nib.Nifti1Image(volume.astype(np.float32), np.diag([*spacing, 1])), context.output_dir / "volume.nii.gz")
-nib.save(nib.Nifti1Image(labels.astype(np.uint8), np.diag([*spacing, 1])), context.output_dir / "labels.nii.gz")
+def run(context):
+    # --snip-- volume and labels are arrays of slices, rows and columns
+    write_volume(context.output_dir / "volume.nii.gz", volume, spacing=(0.9, 0.3, 0.3))   # mm
+    write_volume(context.output_dir / "labels.nii.gz", labels, spacing=(0.9, 0.3, 0.3))
 ```
 
-With SimpleITK: `sitk.WriteImage(image, "volume.nii.gz")`.
+In code that calls `start_run()`, it's `run.log_volume("volume", volume, spacing=(0.9, 0.3, 0.3))`
+([log volumes](/docs/log-from-code#volumes)).
+
+Your scans are DICOM files, TIFF stacks or another format? Read them with your usual library:
+
+```python
+import SimpleITK as sitk          # a DICOM series, .mha, .nrrd...
+files = sitk.ImageSeriesReader.GetGDCMSeriesFileNames("scans/patient-3")
+image = sitk.ReadImage(files)
+write_volume("volume.nii.gz", sitk.GetArrayFromImage(image), spacing=image.GetSpacing()[::-1])
+
+import tifffile                   # a microscopy stack, in micrometers
+write_volume("volume.nii.gz", tifffile.imread("stack.tif"), spacing=(0.5, 0.108, 0.108), unit="um")
+
+import nibabel as nib             # its arrays are x, y, z
+image = nib.load("scan.nii")
+write_volume("volume.nii.gz", image.get_fdata(), spacing=image.header.get_zooms()[:3], axes="xyz")
+```
+
+- **Axes**: slices, rows and columns by default, `axes="xyz"` for the others. `spacing` follows the array's axes. One number
+  is enough when voxels are cubes.
+- **Types**: floats are saved with 32 bits. Integers and booleans stay integers: label maps need nothing else. CT scans
+  in Hounsfield units are smaller as integers: `volume.astype("int16")`.
+- **The patient's orientation isn't saved**, and the viewer doesn't use it. For files that other software opens too, save them
+  with nibabel or SimpleITK (`sitk.WriteImage(image, "volume.nii.gz")`): the viewer reads them as well.
 
 <details>
 <summary>What the viewer reads, and large volumes</summary>

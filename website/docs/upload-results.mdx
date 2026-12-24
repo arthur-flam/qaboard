@@ -126,9 +126,63 @@ input and configurations are compared from a commit to the next, and with the re
 - **Name runs yourself for a history that lasts:** the default names change when a job is renamed, or uploads another
   file. `--input` doesn't.
 - **One run per file:** `qa upload --each 'build/test-results/*.xml'` names each run after its file.
+- **One run per row of a table:** `qa upload --each-row results.csv --input-from scene` ([below](#each-row)).
 - **Uploading the same run again replaces it**: the web app shows the latest, and remembers the earlier attempts.
 - **`--failed`** says that what made the files couldn't finish, e.g. the test runner crashed. Failing tests don't
   fail the run: the run measured them.
+
+## A table of results: a run per row {/* #each-row */}
+Many tools write one table: a benchmark with a row per scene, a sweep with a row per configuration. `--each-row` makes a run
+of each row, so that you compare them with the reference one by one, filter them, and gate them.
+
+Try it with a file of three rows:
+
+```bash
+cat > results.csv <<'EOF'
+scene,sensor,PSNR (dB),Latency (ms)
+night-street,imx766,30.5,12.1
+harbor,imx766,38.2,11.8
+portrait,imx800,41.0,
+EOF
+qa upload --each-row results.csv --input-from scene
+```
+
+This makes the runs `night-street`, `harbor` and `portrait`, each with its `PSNR` and `Latency`. `portrait` has no latency:
+empty cells, `NA`, `NaN`, `null`, `-` and `.` are missing values, never 0.
+
+| Columns | Become |
+|---|---|
+| Those of `--input-from Subset,Type` | The run's input, joined with `/`: `GC>70/SNP` |
+| Those of `--config-from lr,seed` | The run's configuration: `{"lr": 0.1, "seed": 3}`. Without `--input-from`, the input is the file's name, or `--input` |
+| Numbers, `true` and `false` | A metric. A unit in the header, like `Latency (ms)` or `size [MB]`, or the `%` of the values, shows after the metric's value |
+| Texts | [Metadata of the input](/docs/log-from-code#metadata), to group runs by. A text that changes between two rows of the same input is a parameter of the run instead |
+| Those of `--metadata-from age` | Metadata too, for numbers that describe the input |
+
+- **Two rows can't be the same run.** When they have the same input and configuration, `qa` stops before it sends anything,
+  and says which columns tell them apart.
+- **Keep some of the rows** with `--where Filter=PASS`. Repeat it for other columns, or for other values of a column.
+- **Check first** with `qa --dryrun upload --each-row ...`: it prints what the columns become, and the first runs.
+- **Thousands of rows are fine**: each is one small request, and `qa` sends several at a time. Uploading the table again
+  replaces the runs. They have no files: to keep the table, upload it as a run of its own, with `qa upload results.csv`.
+- CSV, TSV, and what spreadsheets save (semicolons, `0,93`). A column `compute_time`, in seconds, or `is_failed`, is the
+  run's own.
+
+**Variant calling, one run per stratum.** hap.py's *extended.csv* has a row per variant type, stratum, filter and genotype.
+This keeps the rows of the calls that pass the filters, and names the runs like `GC>70/SNP`:
+
+```bash
+qa upload --each-row happy.extended.csv --input-from Subset,Type \
+  --where Filter=PASS --where 'Subtype=*' --where 'Genotype=*'
+```
+
+**A sweep, one run per configuration:**
+
+```bash
+qa --label lr-sweep upload --each-row sweep.csv --input coco-mini --config-from lr,seed
+```
+
+Metrics are neither better up nor down until you say it, in the project's
+[metrics file](/docs/computing-quantitative-metrics#declaring-metrics).
 
 ## In your CI {/* #ci */}
 Upload the files after the tests, also when tests fail. `<your-qaboard>` is your server's address, like

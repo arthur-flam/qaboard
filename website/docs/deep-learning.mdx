@@ -122,7 +122,8 @@ Write a `run()` function that:
    ([results in scripts](/docs/apis#local-path));
 3. runs the model on `context.input_path`, and saves what you want to look at: detections drawn on the images, a
    per-class report, precision-recall curves;
-4. computes the evaluation metrics, and returns them with the model's details as `params`.
+4. computes the evaluation metrics, and returns them with the model's details as `params`. For a detector,
+   [`coco_metrics`](/docs/scoring#coco) gives AP and recall per object size and class from your COCO files.
 
 Then evaluate any model on your test set, from a terminal or from the web app, with the model's id as a tuning
 parameter:

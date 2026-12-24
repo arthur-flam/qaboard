@@ -23,8 +23,12 @@ def run(context):
     }
 ```
 
-That's all QA-Board needs. `qa run` prints the metrics, `qa` sends them to QA-Board with the run, and the web app shows every metric with a number. `qa` adds `compute_time`, the run's duration in seconds (shown as *Run time*, smaller is better, unless you declare it),
+That's all QA-Board needs. `qa run` prints the metrics, `qa` sends them to QA-Board with the run, and the web app shows every metric with a number. `qa` adds `compute_time`, the run's duration in seconds (shown as *Run time*, smaller is better, unless you declare it), and [its peak memory](/docs/system-metrics#metrics) if you ask for it,
 and `is_failed` says whether the run [failed](#failed-runs).
+
+:::tip[BD-rate, NDCG, COCO AP]
+Codec, search and detection teams don't have to write their scores: see [ready-made scores](/docs/scoring).
+:::
 
 :::tip[Code in another language or process]
 It can write a *metrics.json* file in `context.output_dir`: `qa` merges it with what `run()` returns (`run()` wins
