@@ -121,6 +121,8 @@ input and configurations are compared from a commit to the next, and with the re
 | The group of tests, on the run's card | `--batch unit-tests` | None |
 | The project and the commit | `--project group/repo`, `--commit <id>` | The *qaboard.yaml*'s or the CI's repository; the git `HEAD` or the CI's commit |
 
+- **Describe the input** with `--metadata device=watch-6 --metadata activity=running`: the web app groups the runs by it, and
+  it doesn't identify the run ([what metadata is](/docs/log-from-code#metadata)).
 - **Name runs yourself for a history that lasts:** the default names change when a job is renamed, or uploads another
   file. `--input` doesn't.
 - **One run per file:** `qa upload --each 'build/test-results/*.xml'` names each run after its file.

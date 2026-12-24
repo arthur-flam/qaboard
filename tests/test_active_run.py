@@ -465,6 +465,36 @@ class TestSharedRuns(ActiveRunTestCase):
       self.assertEqual(run_dir.stat().st_mode & 0o777, 0o777)
       self.assertEqual((run_dir / 'checkpoints').stat().st_mode & 0o777, 0o777)
 
+  def test_what_describes_the_input_is_its_metadata(self):
+    server = self.server()
+    result = self.python(server=server, code="""
+import qaboard as qb
+metadata = {"device": "watch-6", "age": 41, "_cache": "/tmp/x", "labels": ("a", "b")}
+with qb.start_run(input="wrist/017", configs=["v2"], metadata=metadata) as run:
+  run.log_metrics({"mae": 3.1})
+  described = run.output_dir
+print('metadata', dict(run.input_metadata) == dict(run.run.input_metadata) == {"device": "watch-6", "age": 41, "labels": ["a", "b"]})
+with qb.start_run(input="wrist/017", configs=["v2"]) as run:
+  pass
+from qaboard import attempts
+print('same run', attempts.split(run.output_dir)[0] == attempts.split(described)[0])
+try:
+  qb.start_run(input="x", metadata="watch-6")
+except TypeError as e:
+  print(e)
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('metadata True', result.stdout)
+    self.assertIn('same run True', result.stdout)
+    self.assertIn("start_run(metadata=...) is a mapping that describes the input", result.stdout)
+    started, finished, started_again, finished_again = server.outputs()
+    for sent in (started, finished):
+      self.assertEqual(sent['input_metadata'], {'device': 'watch-6', 'age': 41, 'labels': ['a', 'b']})
+      self.assertEqual(sent['configurations'], ['v2'])
+    # not given: the server keeps what the input has
+    for sent in (started_again, finished_again):
+      self.assertNotIn('input_metadata', sent)
+
   def test_servers_from_before_public_ids(self):
     # they answer the integer id only, and ignore the one the run chose: links filter on the integer id, at the end of
     # the text searched, never on an id the server doesn't know

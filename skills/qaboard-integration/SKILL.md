@@ -61,7 +61,9 @@ Do the integration right rather than fast: the people reviewing results will liv
     `start_run(x={"val/*": "epoch"})` to plot validation metrics by it), `run.log_metrics()` at the end
     (https://samsung.github.io/qaboard/docs/log-from-code). Name experiments `<area>/<question>`
     (`experiment="backbone/lr-sweep"`), seeds in `configs`, and save checkpoints under
-    `run.output_dir / "checkpoints"`: the web app's Runs page lists them. Evaluate the trained model with a `run()`
+    `run.output_dir / "checkpoints"`: the web app's Runs page lists them. What describes the input (device, scene, activity)
+    goes in `metadata={...}`: the web app groups runs by it, and it doesn't identify the run
+    (https://samsung.github.io/qaboard/docs/log-from-code#metadata). Evaluate the trained model with a `run()`
     that takes the model id as a tuning parameter (https://samsung.github.io/qaboard/docs/deep-learning).
     Trainings on machines without network: `start_run(share="later")`, then `qa sync <run folder>` from a machine
     that reaches the server; runs whose server was away are kept to send the same way
