@@ -1,5 +1,5 @@
 // Dynamic options: values found in each output's files (e.g. :frame/out.png), merged for the controls panel
-import { calculateOptionValues, compute_options, configureOption, defaultRule, mergeOptions, optionLabel, parseVisualizationOptions, resolveOptionValue } from '../utils/dynamicOptions';
+import { calculateOptionValues, compute_options, configureOption, defaultRule, mergeOptions, optionLabel, parseVisualizationOptions, resolveOptionValue, path_parts } from '../utils/dynamicOptions';
 
 const options_for = (path, files) => {
   const { options } = parseVisualizationOptions([{ name: 'Out', path }]);
@@ -93,5 +93,14 @@ describe("an option is only for the visualizations that use it", () => {
     expect(compute_options([{ ...stages, display: 'all' }], manifest).options).toEqual({});
     expect(compute_options([{ ...stages, display: 'viewer' }], manifest).options).toEqual({});
     expect(compute_options([{ ...stages, display: 'single' }], manifest).options.stage.views).toEqual(['Stage']);
+  });
+});
+
+describe("the named parts of a file's path", () => {
+  it('are those of the visualization, none for other paths', () => {
+    expect(path_parts({ path: ':frame/output.jpg' }, '12/output.jpg')).toEqual({ frame: '12' });
+    expect(path_parts({ path: 'output.jpg' }, 'output.jpg')).toEqual({});
+    expect(path_parts({ path: ':frame/output.jpg' }, 'elsewhere.jpg')).toEqual({});
+    expect(path_parts({}, 'output.jpg')).toEqual({});
   });
 });

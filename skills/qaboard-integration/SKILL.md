@@ -165,7 +165,9 @@ graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, `*.cpupro
 JSON logs with `type: transcript`), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, `.nii.gz`; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
 (`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), text (diffed).
 `path: "frames/:frame.png"` makes one visualization with a slider over the files; `default_hidden: true` for debug
-files. https://samsung.github.io/qaboard/docs/visualizations
+files. When there is a right answer, name it: `target: input`, `target: original.png` (a file of the run) or
+`target: "{input.dir}/gt/{input.stem}.png"` compares the image and its reference with it.
+https://samsung.github.io/qaboard/docs/visualizations
 
 Write the files people need to judge a run next to the reference's: the output, the input, an error map or a plot.
 Don't write hundreds of MB per run by default.

@@ -117,8 +117,8 @@ What each section means: [README.md](README.md).
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
-- **The image viewer's target and aggregations** (December 2026; `comparedAs`, `diff.aggregation`, a run's
-  `view.images.compare` / `target` / `diff`: `webapp/src/viewers/images/askedView.js`). Knowingly left:
+- **The image viewer's target and aggregations** (December 2026; `comparedAs`, `diff.aggregation`, `compare` /
+  `target` / `diff` of a visualization or a run's `view.images`: `docs/design/viewer-options.md`). Knowingly left:
   the aggregation (largest, RMS, mean) only applies to the Absolute method, from the server's tiles: the other methods
   compare the displayed 8-bit colors, which average when zoomed out. With a target, the side panes are tiles
   (`tiles.jsx`): no values written on their pixels, no levels from the server, and none of the three panes uses the

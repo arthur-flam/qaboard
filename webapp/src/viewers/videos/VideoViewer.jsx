@@ -8,7 +8,8 @@ import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
 import { useInputBuckets, useLabels, useSelected, useServerReadsFolders, useUser } from '../../hooks';
 import { at_most, is_same_data } from '../../utils';
-import { candidatesGroup, COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, inputChoice, isVideoFile, notReadCandidate, useComparedStore, useNewPageKey } from '../images/compareWith';
+import { candidatesGroup, COMPARE_SCOPES, comparedFor, compareCandidates, inputChoice, isVideoFile, notReadCandidate, useComparedStore, useNewPageKey } from '../images/compareWith';
+import { INPUT } from '../namedFiles';
 import { presetRegions } from '../images/regionProviders';
 import '../images/image-viewer-theme.css';
 import { VideoCompare } from './VideoCompare';
@@ -128,7 +129,7 @@ const VideoViewer = ({
   const setCompared = useComparedStore(state => state.set);
   const compare_scope = useComparedStore(state => state.scope);
   const setCompareScope = useComparedStore(state => state.setScope);
-  const other = others.find(candidate => candidate.id === compared) ?? null;
+  const other = others.find(candidate => candidate.id === compared && !candidate.unavailable) ?? null;
   // the pair compared: new, and the reference's file or the other video's
   const comparing = with_reference || !!other;
   const pair_ref = other ? { output_dir_url: other.dir } : output_ref;

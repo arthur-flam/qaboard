@@ -2,7 +2,8 @@
 
 **Status**: implemented (experimental). User docs: `website/docs/inputs-in-buckets.mdx`.
 Code: `backend/backend/bucket_inputs.py`, `backend/backend/api/input_buckets.py`, `qaboard/bucket_inputs.py`,
-`webapp/src/utils/paths.js` (`input_file_path`), `webapp/src/viewers/images/compareWith.js`.
+`webapp/src/utils/paths.js` (`input_file_path`), `webapp/src/viewers/images/compareWith.js`,
+`webapp/src/viewers/namedFiles.js` (other files of these buckets, named in options: [viewer-options.md](viewer-options.md)).
 
 ## The problem
 Where the server doesn't mount the disks runs read (a hosted QA-Board, CI, laptops), an input is only a name to it:

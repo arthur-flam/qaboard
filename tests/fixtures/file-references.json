@@ -1,0 +1,34 @@
+{
+  "about": "How the web app reads the files named in qaboard.yaml, in a run's view and in links (webapp/src/viewers/namedFiles.js), and what the server makes of them (backend/tests/test_named_files.py). server: the path of the file /s/ is asked for. bucket: its name, for files in buckets. problem: why it can't be read.",
+  "buckets": ["s3://team-datasets/camera/"],
+  "cases": [
+    {"file": "gt/{name}", "shown": "out/0001.png", "run": "gt/0001.png"},
+    {"file": "{dir}/{stem}_gt.tiff", "shown": "out/night/0001.png", "run": "out/night/0001_gt.tiff"},
+    {"file": "{dir}/../gt/{name}", "shown": "out/0001.png", "run": "gt/0001.png"},
+    {"file": "{frame}/truth.jpg", "shown": "12/output.jpg", "parts": {"frame": "12"}, "run": "12/truth.jpg"},
+    {"file": "gt/{input.stem}.png", "shown": "out.png", "database": "/data/photos", "input": "night/0001.raw", "run": "gt/0001.png"},
+    {"file": "../other-run/out.png", "shown": "out.png", "problem": "outside of the run’s folder"},
+
+    {"file": "input", "shown": "out.png", "database": "/data/photos", "input": "night/0001.png", "server": "/data/photos/night/0001.png"},
+    {"file": "{input.dir}/gt/{input.stem}.png", "shown": "out.png", "database": "/data/photos", "input": "night/0001.raw", "server": "/data/photos/night/gt/0001.png"},
+    {"file": "{input.dir}/../labels/{input.name}", "shown": "out.png", "database": "/data/photos/", "input": "images/0001.png", "server": "/data/photos/labels/0001.png"},
+    {"file": "{input.dir}/{input.name}/truth.png", "shown": "out.png", "database": "/data/scenes", "input": "kitchen/", "server": "/data/scenes/kitchen/truth.png"},
+    {"file": "{input.dir}/{input.stem}.seg.nii.gz", "shown": "volume.nii.gz", "database": "/data/ct", "input": "scan 1.nii.gz", "server": "/data/ct/scan 1.seg.nii.gz"},
+    {"file": "/data/gt/{input.stem}.png", "shown": "out.png", "database": "/data/photos", "input": "0001.png", "server": "/data/gt/0001.png"},
+    {"file": "/data/gt/../../etc/passwd", "shown": "out.png", "server": "/etc/passwd"},
+    {"file": "/data/../../etc/passwd", "shown": "out.png", "problem": "above the root"},
+
+    {"file": "input", "shown": "out.png", "database": "s3://team-datasets/camera", "input": "night/0001.png", "server": "/qaboard-bucket-inputs/team-datasets/camera/night/0001.png", "bucket": "s3://team-datasets/camera/night/0001.png"},
+    {"file": "{input.dir}/gt/{input.stem}.png", "shown": "out.png", "database": "s3://team-datasets/camera", "input": "night/0001.raw", "server": "/qaboard-bucket-inputs/team-datasets/camera/night/gt/0001.png", "bucket": "s3://team-datasets/camera/night/gt/0001.png"},
+    {"file": "{input.dir}/../gt/{input.name}", "shown": "out.png", "database": "s3://team-datasets/camera", "input": "night/0001.png", "server": "/qaboard-bucket-inputs/team-datasets/camera/gt/0001.png", "bucket": "s3://team-datasets/camera/gt/0001.png"},
+    {"file": "s3://team-datasets/camera/gt/{input.stem}.png", "shown": "out.png", "database": "/data/photos", "input": "0001.raw", "server": "/qaboard-bucket-inputs/team-datasets/camera/gt/0001.png", "bucket": "s3://team-datasets/camera/gt/0001.png"},
+    {"file": "s3://team-datasets/payroll/0001.png", "shown": "out.png", "problem": "bucket isn’t connected"},
+    {"file": "{input.dir}/../../payroll/{input.name}", "shown": "out.png", "database": "s3://team-datasets/camera", "input": "night/0001.png", "problem": "bucket isn’t connected"},
+    {"file": "s3://team-datasets/camera/../camera-private/0001.png", "shown": "out.png", "problem": "bucket isn’t connected"},
+    {"file": "s3://team-datasets/camera/../../other/0001.png", "shown": "out.png", "problem": "leave the bucket"},
+
+    {"file": "input", "shown": "out.png", "database": "tests/data", "input": "0001.png", "problem": "in the project’s repository"},
+    {"file": "{input.dir}/gt/{input.name}", "shown": "out.png", "database": ".", "input": "0001.png", "problem": "in the project’s repository"},
+    {"file": "{input.dir}/gt.png", "shown": "out.png", "problem": "no input"}
+  ]
+}

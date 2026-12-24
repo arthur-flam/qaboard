@@ -2,7 +2,7 @@
 id: visualizations
 title: Visualizations
 sidebar_label: Visualizations
-description: Show your runs' output files on the commit page, next to the reference's. List them in qaboard.yaml, hide the debug ones, offer a file per frame or stage, and preset regions of interest.
+description: Show your runs' output files on the commit page, next to the reference's. List them in qaboard.yaml, hide the debug ones, compare with a ground truth, offer a file per frame or stage, and preset regions of interest.
 ---
 
 Your runs write files in `context.output_dir`. List the ones people should look at in *qaboard.yaml*: the commit
@@ -115,6 +115,84 @@ outputs:
 It can be an image, a video or a [pattern](#dynamic-visualizations). To make an image for the tiles only, e.g. a crop of what
 matters, give it `default_hidden: true` too: it stays out of the cards.
 
+## Compare with the original, the input or a ground truth {/* #compare-with */}
+A run's images are shown next to the reference run's. When there is a right answer, name it with `target`:
+
+```yaml title="qaboard.yaml" {5}
+outputs:
+  visualizations:
+    - name: Decoded
+      path: decoded.png
+      target: original.png
+```
+
+The image and its reference are now both compared with *original.png*, a file of the same run, and the card opens on
+their **Difference** with it: how far each is, and
+[which is further](/docs/user-guide/image-viewer#compare-both-with-a-target). You don't need to save difference images.
+
+The file can be the run's input, or be next to it:
+
+```yaml title="qaboard.yaml" {5,8}
+outputs:
+  visualizations:
+    - name: Decoded
+      path: decoded.png
+      target: input
+    - name: Mask
+      path: mask.png
+      target: "{input.dir}/gt/{input.stem}.png"   # night/0001.jpg is compared with night/gt/0001.png
+```
+
+These keys of a visualization say how its images open. People can change all of it on the page:
+
+| Key | What it does |
+|---|---|
+| `target` | The image and its reference are both compared with this file. The images open on their **Difference**, unless `mode` says otherwise. |
+| `compare` | The image is compared with this file instead of the reference. `target` wins when both are there. |
+| `mode` | `side-by-side`, `wipe`, `single` or `difference`. |
+| `diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference): `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). |
+| `analysis` | Opens the analysis panel, on `histogram`, `profiles` (rows and columns) or `stats`. |
+
+```yaml title="qaboard.yaml: all of them"
+    - name: Decoded
+      path: decoded.png
+      target: input
+      mode: wipe
+      diff: {method: deltaE, max: 3, scale: log}
+      analysis: profiles
+```
+
+### Name a file {/* #name-a-file */}
+Wherever you name a second file, you can write:
+
+| You write | The file |
+|---|---|
+| `input` | The run's input. |
+| `gt/mask.png` | A file of the run, relative to its output directory. |
+| `gt/{name}`, `{dir}/{stem}_gt.png` | The same, from the file shown: `{name}` is its file name, `{stem}` its name without extension, `{dir}` its folder. |
+| `{frame}/truth.jpg` | The same, for a visualization with a [pattern](#dynamic-visualizations): `{frame}` is the `:frame` of its `path`. |
+| `{input.dir}/gt/{input.stem}.png` | A file next to the run's input. `{input.dir}` is the input's full folder, database included, `{input.name}` its file name and `{input.stem}` its name without extension. |
+| `s3://bucket/truth/{input.stem}.png` | A file in a [bucket connected for the project's inputs](/docs/inputs-in-buckets). |
+| `/data/truth/{input.stem}.png` | A file of the server, in its storage or a [data folder](/docs/backend-admin/storage#data-folders). |
+| `reference` | The reference, for a test that wants none of the above. |
+
+- **In YAML, quote** names that start with `{`.
+- **The server must read the file.** Files of the run always work. The input and the files elsewhere must be in the storage,
+  a data folder or a connected bucket: not in your project's repository, nor only on the machine that ran. People see the
+  files they are allowed to open, like anywhere in QA-Board.
+- **When the file isn't there**, the viewer says which one it looked for, and compares with the reference.
+- `..` works from `{input.dir}` (`{input.dir}/../labels/{input.name}`), but doesn't leave the run's directory, or a bucket.
+
+### For everyone, a batch or one input {/* #where-to-say-it */}
+- **On the visualization**, in *qaboard.yaml*, when it's true for all your tests. It's only for that visualization.
+- **In a batch's configurations**, when one batch needs something else: [`view.images`](#per-test-views) takes the same
+  keys, for all the run's images.
+- **In an input's metadata**, when one input does.
+
+The input's metadata wins over the visualization, a batch's configurations win over both, and what people pick on the page
+wins over all. It goes key by key: a batch that only sets `mode` keeps the visualization's `target`. What a test compares
+with is one choice: its `compare` replaces the visualization's `target`.
+
 ## Show each test what matters for it {/* #per-test-views */}
 A batch often mixes tests that each have their own thing to look at: a histogram for one, a debug image for another,
 the profile across an edge for a third. A run can say what its card opens on, with a `view` mapping. It goes in the
@@ -146,9 +224,7 @@ view:
   show: [Output, Edge profile]
 ```
 
-A codec's tests care about what each output lost of its input. There is no need to save difference images: ask
-the viewer to compare the output and its reference with the input, and it shows each one's difference with it, and
-[which is further](/docs/user-guide/image-viewer#compare-both-with-a-target):
+A test can also say what its images are [compared with](#compare-with), with the same keys as a visualization:
 
 ```yaml title="qa/batches.yaml"
 codec:
@@ -156,7 +232,7 @@ codec:
   - photos/
   configs:
   - base
-  - view: {images: {mode: difference, target: input, diff: {method: deltaE, max: 3, scale: log}}}
+  - view: {images: {target: input, diff: {method: deltaE, max: 3, scale: log}}}
 ```
 
 *qaboard.yaml* still lists the visualizations: a run picks among them. Runs that say nothing show the project's
@@ -165,23 +241,16 @@ defaults, like before.
 | Key of `view` | What it does |
 |---|---|
 | `show` | The names of the visualizations the run's card shows by default, instead of the project's (those without `default_hidden`). Names that aren't in *qaboard.yaml* are ignored. |
-| `images.mode` | How the run's images are compared until people pick a mode: `side-by-side`, `wipe`, `single` or `difference`. |
-| `images.compare` | What the run's images are compared with instead of the reference, until people pick in the **vs** menu: `input` (the run's input), or a file of the run by its path, like `gt/{name}`. In the path, `{name}`, `{stem}` and `{dir}` stand for the shown image's file name, its name without extension and its folder. |
-| `images.target` | The same values, as the [target](/docs/user-guide/image-viewer#compare-both-with-a-target): the image and its reference are both compared with it, and the images open on their **Difference** unless `mode` says otherwise. It wins over `compare`. |
-| `images.diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference) until people change them: `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). Given whole: the last `diff` replaces the others. |
-| `images.analysis` | Opens the analysis panel under the run's images, on `histogram`, `profiles` (rows and columns) or `stats`. |
+| `images.target`, `images.compare`, `images.mode`, `images.diff`, `images.analysis` | How the run's images open: [the keys of a visualization](#compare-with), with [the same names for files](#name-a-file). They win over the visualization's. `diff` is given whole: the last one replaces the others. |
 | `images.roi` | [Regions of interest](#regions-of-interest). A `roi` key next to `view` does the same. |
 
 - **Image options are for all the run's images**, not for one visualization: they also apply to an image opened from
   the **Output files**.
-- **`input` needs an input the server reads**: an image (or a format your image servers open) in the storage or a
-  [data folder](/docs/backend-admin/storage#data-folders), like in the viewer's
-  [**vs** menu](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run). When a run doesn't have the file
-  asked for, its viewer says so and compares with the reference. Values the viewer doesn't know are ignored.
 - **When several apply**, the input's metadata comes first, then the configurations in order: the last one wins, key
   by key, and lists of regions add up.
 - **People keep the last word.** What they turn on or off in the **View options** applies to all runs, and
-  **Each test's own view**, there, turns off what runs ask for: every run then shows the project's defaults.
+  **Each test's own view**, there, turns off what runs ask for: every run then shows the project's defaults, with the
+  visualizations' own options.
 - **In a configuration, `view` is part of the run's configuration**, like any mapping: your code gets it as
   `context.params['view']`, and a batch with another `view` makes new runs. The web app doesn't show it in the
   runs' configuration tags, and ignores it when it matches runs with the reference's. A `view` that isn't a mapping,
@@ -405,6 +474,7 @@ video's frame rate, `point_size` a point cloud's. Each viewer's options are in
 | `cover` | `true` for the image that [stands for the run](#cover) in tiles and rows. |
 | `display` | With a pattern: `single` (default) shows the file picked in the View options, `all` every matching file, `viewer` gives the pattern to the viewer. |
 | `style` | CSS for the viewer, e.g. `width`. |
+| `target`, `compare`, `mode`, `diff`, `analysis` | For images: [what they are compared with](#compare-with), and how they open. |
 | Other keys | Options of the viewer: see [Viewers and file formats](/docs/viewers). |
 
 </details>

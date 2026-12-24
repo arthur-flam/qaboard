@@ -16,7 +16,7 @@ import { PixelTiles } from '../../image-viewer/pixelTiles';
 import { regionAsYaml, scaleRegion } from '../../image-viewer/regions';
 import { imageColors } from '../../image-viewer/sources';
 import { formatSize, sizesDiffer } from '../../image-viewer/grid';
-import { compareTag, CompareWithMenu, pickedImage } from '../../image-viewer/compareWith';
+import { compareTag, CompareWithMenu, missingTitle, pickedImage } from '../../image-viewer/compareWith';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from '../../image-viewer/ui';
 import '../../image-viewer/image-viewer.css';
 
@@ -131,9 +131,10 @@ export const VideoCompare = ({
   animation = false,
 }) => {
   const [compared_id, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
-  const alternative = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
+  const chosen = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
+  const alternative = chosen && !chosen.unavailable ? chosen : null;
   // e.g. a file the other runs have, but not this one: we show the reference and say it
-  const missing = compared_id != null && !alternative ? compared_id : null;
+  const missing = compared_id == null || alternative || chosen?.loading ? null : chosen ? compareTag(chosen) : compared_id;
   const reference = alternative ? pickedImage(alternative, alternative.video) : reference_video;
   const reference_name = reference_video?.label ?? 'reference';
   const the_reference = reference_name === 'reference' ? 'the reference' : reference_name;
@@ -500,7 +501,7 @@ export const VideoCompare = ({
   };
   const toggleCompared = () => {
     if (compared_id != null) return pickCompared(null);
-    if (compareWith.some(c => c.id === last_other.current)) return pickCompared(last_other.current);
+    if (compareWith.some(c => c.id === last_other.current && !c.unavailable)) return pickCompared(last_other.current);
     setPickerOpen(true);
   };
   const toggleFullscreen = () => {
@@ -908,7 +909,7 @@ export const VideoCompare = ({
         />}
         {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} />}
         {same && !alternative && <span className="qiv-chip video-same" title="Both runs created exactly the same file"><Icon icon="duplicate" size={12} /> same video as the reference</span>}
-        {missing && <span className="qiv-warning-text" title={`${missing} isn't available here: ${reference_video ? `comparing with ${the_reference}` : 'the video shows alone'}`}>
+        {missing && <span className="qiv-warning-text" title={missingTitle(chosen, missing, reference_video ? `Comparing with ${the_reference}` : 'The video shows alone')}>
           <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} here
         </span>}
         {notice}

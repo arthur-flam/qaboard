@@ -53,6 +53,21 @@ describe('the other files to compare with', () => {
     ]);
   });
 
+  it('start with the files that are named, of the run or elsewhere, each once', () => {
+    const named = [
+      { id: '{input.dir}/gt/{input.name}', label: 'gt/A.png', group: 'Suggested', folder: { dir_url: '/s/data/gt', name: 'A.png' } },
+      { id: 'stages/a.png', label: 'stages/a.png', group: 'Suggested', output: output_new, path: 'stages/a.png' },
+      { id: 'gt/b.png', label: 'gt/b.png', group: 'Suggested', unavailable: true, detail: 'this run doesn’t have it' },
+    ];
+    const candidates = otherImages({ output_new, path: 'out.png', manifests: { new: files }, labels, references: [reference], named });
+    expect(candidates.map(({ id, image }) => [id, image?.file])).toEqual([
+      ['{input.dir}/gt/{input.name}', '/s/data/gt/A.png'],
+      ['stages/a.png', '/s/runs/1/stages/a.png'],
+      ['gt/b.png', undefined],
+      [reference_file('reference', 'stages/a.png'), '/s/runs/7/stages/a.png'],
+    ]);
+  });
+
   it("aren't listed twice for a run compared with itself, nor for references without files", () => {
     for (const fields of [{ output: output_new }, { output: undefined }, { output: { ...output, deleted: true } }, { manifest: undefined }])
       expect(list([{ ...reference, ...fields }]).map(({ id }) => id)).toEqual(['stages/a.png']);

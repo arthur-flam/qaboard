@@ -160,6 +160,10 @@ class TestSchemas(unittest.TestCase):
       'runners': {'default': 'lsf', 'lsf': {'queue': 'normal'}, 'local': {'concurrency': -1}},
       'storage': {'outputs': '/mnt/qaboard', 'garbage': {'after': '1month'}},
     }), [])
+    # what images are compared with, and how they open
+    asked = {'path': 'out.jpg', 'target': '{input.dir}/gt/{input.stem}.png', 'mode': 'difference', 'diff': {'method': 'deltaE', 'max': 3}, 'analysis': 'profiles'}
+    self.assertEqual(self.errors('qaboard.schema.json', {'outputs': {'visualizations': [asked, {'path': 'out.jpg', 'compare': 'input'}]}}), [])
+    self.assertNotEqual(self.errors('qaboard.schema.json', {'outputs': {'visualizations': [{'path': 'out.jpg', 'target': {'path': 'gt.png'}}]}}), [])
     # the quality gate: labels, the batches it waits for, and rules for some batches or labels
     self.assertEqual(self.errors('qaboard.schema.json', {'gate': {
       'labels': ['default', 'nightly'], 'expect_batches': {'default': ['ci', 'perf'], 'nightly': 'all'},
