@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_maybe_volume, is_field, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
 import { ViewerLoading } from "./ViewerStates"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -55,6 +55,8 @@ const LoadableCsvViewer = viewer(() => import('./csv-viewer'));
 const LoadableSignalsViewer = viewer(() => import('./signals-viewer'));
 // Files named .raw: SPICE's, else `other`
 const LoadableRawViewer = viewer(() => import('./raw-viewer'));
+// Files named .tif: fields of numbers, else `other`
+const LoadableTiffViewer = viewer(() => import('./tiff-viewer'));
 
 // labels: what the viewers call the new and reference results, and their colors, by default those of the page
 // (useComparison().labels): milestones' names, what users called them...
@@ -139,7 +141,7 @@ const OutputViewer = props_ => {
       } else if (is_volume(path)) {
         shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref} fallback_to_text={is_maybe_volume(path)}/>
       } else if (is_field(path)) {
-        shown = <LoadableFieldViewer {...props} output_ref={maybe_output_ref}/>
+        shown = <LoadableFieldViewer {...props} output_ref={maybe_output_ref} fallback_to_text={is_maybe_field(path)}/>
       } else if (is_flame_graph(path)) {
         shown = <LoadableFlameGraphViewer {...props} type={type} output_ref={maybe_output_ref}/>
       } else if (is_test_report(path) || is_allure_result(path)) {
@@ -166,6 +168,8 @@ const OutputViewer = props_ => {
     }
   if (!type && is_maybe_spice(props_.path))
     shown = <LoadableRawViewer {...props} output_ref={maybe_output_ref} others={maybe_others} other={shown}/>;
+  if (!type && is_tiff(props_.path))
+    shown = <LoadableTiffViewer {...props} output_ref={maybe_output_ref} other={shown}/>;
   // a viewer that crashes, e.g. on a file it doesn't expect, doesn't take the run's card or the page with it.
   // It renders again when it shows another file.
   return (

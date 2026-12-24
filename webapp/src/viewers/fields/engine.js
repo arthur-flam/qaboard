@@ -74,7 +74,9 @@ export const tasks = {
     return { format, refused, variables: variables.map(variable => ({ ...variable, read: undefined })) };
   },
   close: async ({ file }) => {
+    const closing = files.get(file);
     files.delete(file);
+    closing?.then(({ close }) => close?.(), () => {});
     for (const [key, { of }] of kept) if (of.includes(file)) kept.delete(key);
   },
   describe: async ref => {

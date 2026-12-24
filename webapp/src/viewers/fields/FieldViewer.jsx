@@ -12,13 +12,17 @@ import "../images/image-viewer-theme.css";
 import { useLabels } from "../../hooks";
 import { is_running } from "../../runStatus";
 import { at_most, is_same_data } from "../../utils";
+import { loadable } from "../../utils/loadable";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { get_values, load_tile, useFieldFile, usePlanes } from "./client";
 import { DEFAULT_COLORMAP, DIVERGING, known_colormap } from "./colors";
 import { FieldHeader } from "./FieldHeader";
 import { default_window } from "./plane";
 import { matching_plane } from "./select";
+import { NOT_A_FIELD } from "./not_a_field";
 import styles from "./fields.module.css";
+
+const TextViewer = loadable(() => import('../textViewer'), { fallback: () => <ViewerLoading/> });
 
 // Larger files wait for a click: they're downloaded whole
 const ASK_ABOVE = 300 * 1e6;
@@ -27,6 +31,8 @@ const has_file = (manifest, file) => !!file && (!manifest || !!manifest[file]);
 
 const FieldViewer = ({
   output_new, output_ref, path, path_ref = path, manifests, style, labels: labels_, fullscreen, image_mode, onControlsChange,
+  // the file was picked by a name that other files have
+  fallback_to_text,
 }) => {
   const labels = useLabels(labels_);
   const [accepted, setAccepted] = useState(false);
@@ -65,6 +71,8 @@ const FieldViewer = ({
     <code>{path}</code> is large ({Math.round(size / 1e6)} MB): the browser downloads it whole to show it.
     <Button size="small" icon="eye-open" text="Show it" onClick={() => setAccepted(true)}/>
   </div>;
+  if (fallback_to_text && file_new.error?.message === NOT_A_FIELD)
+    return <TextViewer output_new={output_new} output_ref={output_ref} path={path} path_ref={path_ref} manifests={manifests} labels={labels_}/>;
   if (file_new.isError) return <ViewerError path={path} error={file_new.error}/>;
   if (planes.isError) return <ViewerError path={path} error={planes.error}/>;
   if (!planes.data) return <ViewerLoading height={style?.height}/>;

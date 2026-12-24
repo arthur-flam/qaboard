@@ -30,7 +30,7 @@ const float16 = bits => {
 };
 
 // A function that reads the value at a byte offset
-const getter = (view, type, little_endian, part) => {
+export const getter = (view, type, little_endian, part) => {
   switch (type) {
     case 'bool': return at => (view.getUint8(at) ? 1 : 0);
     case 'int8': return at => view.getInt8(at);

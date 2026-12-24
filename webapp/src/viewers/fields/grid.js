@@ -8,6 +8,7 @@
 //   { affine: [a, b, c, d, e, f], crs?, unit? }      x = a * column + b * row + c, y = d * column + e * row + f, at the
 //                                             values' centers (GeoTIFF)
 //   { wcs, rows }                             the header's WCS, of a FITS image of that many rows (wcs.js)
+// from_right, from_bottom: the first column of the file is on the right of the screen, its first row at the bottom.
 // `steps`: where it is along the other dimensions: [{ name, unit?, index, value? }]
 import { sky_position } from './wcs';
 
@@ -44,6 +45,9 @@ export const format_step = ({ value, unit, calendar, index }) => {
   if (time !== null) return new Date(time).toISOString().replace('T', ' ').replace(/(:00)?\.000Z$/, '');
   return `${format_value(value)}${unit ? ` ${unit}` : ''}`;
 };
+
+// The column and row people know a value by: their indices in the file. x, y: from the top left of the screen
+export const file_index = ({ width, height, grid }, x, y) => [grid?.from_right ? width - 1 - x : x, grid?.from_bottom ? height - 1 - y : y];
 
 // The coordinates of the value at column x, row y: [{ name, text }]
 export const position_at = (grid, x, y) => {

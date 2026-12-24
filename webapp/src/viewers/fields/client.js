@@ -3,7 +3,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { fileQuery } from '../../api/queries';
-import { tasks } from './engine';
 
 let worker;
 let next_id = 0;
@@ -33,7 +32,7 @@ const start_worker = () => {
 // Runs a task of engine.js, in the worker if there is one. transfer: buffers of the payload we don't need anymore
 export const run_task = (task, payload, transfer = []) => {
   const w = start_worker();
-  if (!w) return Promise.resolve().then(() => tasks[task](payload));
+  if (!w) return import('./engine').then(({ tasks }) => tasks[task](payload));
   const id = next_id++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });

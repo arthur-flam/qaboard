@@ -6,7 +6,7 @@ import { Button, HTMLSelect, Slider } from "@blueprintjs/core";
 import { useImageValue } from "../../image-viewer/panels";
 import { LevelInput } from "../LevelInput";
 import { COLORMAPS, DIVERGING, gradient_of } from "./colors";
-import { format_signed, format_step, format_tick, format_value, position_at } from "./grid";
+import { file_index, format_signed, format_step, format_tick, format_value, position_at } from "./grid";
 import { MISSING, ONLY_FIRST_COLOR, ONLY_SECOND_COLOR } from "./plane";
 import styles from "./fields.module.css";
 
@@ -57,6 +57,7 @@ const Readout = ({ controller, tiles, images, sizes, order, names, comparing, pl
   const [first, second] = order;
   const where = pixel[first] ? first : second;
   if (!pixel.a && !pixel.b) return <div className={`${styles.readout} ${styles.muted}`}>Point at a value to read it</div>;
+  const [column, row] = file_index(planes[where], pixel[where].x, pixel[where].y);
   const same_place = pixel.a && pixel.b && pixel.a.x === pixel.b.x && pixel.a.y === pixel.b.y;
   const side = name => <span key={name} data-side={name}>
     <span style={{ color: `var(--qiv-${name}, ${name === 'a' ? 'var(--qiv-primary)' : 'var(--qiv-reference)'})` }}>{names[name]}</span>{' '}
@@ -66,9 +67,9 @@ const Readout = ({ controller, tiles, images, sizes, order, names, comparing, pl
   const both = Number.isFinite(v) && Number.isFinite(w);
   return <div className={`${styles.readout} ${hovering ? '' : styles.stale}`}>
     {pointer?.pinned && <Button size="small" variant="minimal" icon="pin" text="Pinned" title="Follow the pointer again (Esc)" onClick={() => controller.unpin()}/>}
-    <span className={styles.muted}>x {pixel[where].x} y {pixel[where].y}</span>
+    <span className={styles.muted}>x {column} y {row}</span>
     {position_at(planes[where].grid, pixel[where].x, pixel[where].y).map(({ name, text }) => <span key={name} className={styles.muted}>{name} {text}</span>)}
-    {comparing && !same_place && pixel[second] && pixel[first] && <span className={styles.muted}>({names[second]}: x {pixel[second].x} y {pixel[second].y})</span>}
+    {comparing && !same_place && pixel[second] && pixel[first] && <span className={styles.muted}>({names[second]}: x {file_index(planes[second], pixel[second].x, pixel[second].y).join(' y ')})</span>}
     {(comparing ? order : ['a']).map(side)}
     {comparing && !refused && same_place && v !== undefined && w !== undefined && <span data-side="difference" title={`${names[first]} − ${names[second]}`}>
       <strong>Δ</strong> {both ? with_unit(format_signed(v - w, 5), unit) : 'none'}
@@ -77,7 +78,7 @@ const Readout = ({ controller, tiles, images, sizes, order, names, comparing, pl
 };
 
 // How far apart they are: the numbers people report
-const Difference = ({ controller, stats, names, order, unit, onlyColors }) => {
+const Difference = ({ controller, stats, plane, names, order, unit, onlyColors }) => {
   // the engine subtracts b from a: swapped, the signs change
   const sign = order[0] === 'a' ? 1 : -1;
   const one_side = [[stats.only_first, 'a', ONLY_FIRST_COLOR], [stats.only_second, 'b', ONLY_SECOND_COLOR]].filter(([n]) => n > 0);
@@ -93,7 +94,7 @@ const Difference = ({ controller, stats, names, order, unit, onlyColors }) => {
       : <>
         <span>
           largest <strong>{with_unit(format_signed(sign * stats.largest), unit)}</strong>
-          {' '}<Button size="small" variant="minimal" className={styles.at} text={`at x ${x} y ${y}`} title="Zoom in on the largest difference" onClick={show}/>
+          {' '}<Button size="small" variant="minimal" className={styles.at} text={`at x ${file_index(plane, x, y).join(' y ')}`} title="Zoom in on the largest difference" onClick={show}/>
         </span>
         <span>mean <strong>{with_unit(format_signed(sign * stats.mean), unit)}</strong></span>
         <span>RMS <strong>{with_unit(format_value(stats.rms), unit)}</strong></span>
@@ -140,7 +141,7 @@ export const FieldHeader = ({
             handleHtmlProps={{ 'aria-label': step.name }}
           />
         </span>
-        <span className={styles.step}>{format_step({ value: step.values?.[at[i]], unit: step.unit, calendar: step.calendar, index: at[i] })}{step.values ? '' : ` of ${step.size - 1}`}</span>
+        <span className={styles.step}>{format_step({ value: step.values?.[at[i]], unit: step.unit, calendar: step.calendar, index: at[i] })}{step.labels?.[at[i]] ? ` ${step.labels[at[i]]}` : step.values ? '' : ` of ${step.size - 1}`}</span>
       </label>)}
     </div>}
     <div className={styles.row}>
@@ -182,7 +183,7 @@ export const FieldHeader = ({
     </div>
     {comparing && !neutral && (refused
       ? <div className={styles.summary} data-testid="field-difference"><span className={styles.warning}>Not subtracted. {refused}.</span></div>
-      : difference && <Difference controller={controller} stats={difference.stats} names={names} order={order} unit={unit} onlyColors={mode === 'difference'}/>)}
+      : difference && <Difference plane={planes.a} controller={controller} stats={difference.stats} names={names} order={order} unit={unit} onlyColors={mode === 'difference'}/>)}
     {notes.map(note => <div key={note} className={styles.warning}>{note}</div>)}
     <Readout controller={controller} tiles={tiles} images={images} sizes={sizes} order={order} names={names} comparing={comparing} planes={planes} unit={unit} refused={refused}/>
   </div>;

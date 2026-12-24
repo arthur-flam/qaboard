@@ -8,6 +8,13 @@ import { screen, within } from '@testing-library/react';
 import { OutputViewer } from '../../OutputViewer';
 import { renderWithProviders } from '../../../test-utils';
 
+vi.mock('../../../components/MonacoEditor', () => ({
+  default: ({ value }) => <pre data-testid="editor">{value}</pre>,
+  MonacoDiffEditor: () => null,
+  preloadMonaco: () => {},
+}));
+vi.mock('web-worker', () => ({ default: class {} }));
+
 const fixture = name => fs.readFileSync(path.join(import.meta.dirname, '../../../../../tests/fixtures/fields', name));
 const npy = (width, height, value_at) => {
   const text = `{'descr': '<f4', 'fortran_order': False, 'shape': (${height}, ${width}), }`;
@@ -23,6 +30,7 @@ const fakeContext = () => new Proxy({}, {
     if (key in target) return target[key];
     if (key === 'getImageData') return (...args) => ({ data: new Uint8ClampedArray(4 * args[2] * args[3]), width: args[2], height: args[3] });
     if (key === 'measureText') return () => ({ width: 10 });
+    if (key === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
     return () => {};
   },
   set: (target, key, value) => (target[key] = value, true),
@@ -32,10 +40,16 @@ const files = {
   '/ref/t.npy': npy(6, 5, (x, y) => x + 10 * y),
   '/same/t.npy': npy(6, 5, (x, y) => (x === 1 && y === 1 ? NaN : x + 10 * y + (x === 4 && y === 2 ? -3 : 0))),
   '/wide/t.npy': npy(7, 5, () => 1),
+  '/new/part.nc': 'G21 G90\nG1 X10 Y20 F300',
+  '/new/dem.tif': fixture('rasterio.tiled.tif'),
+  '/new/weather.nc': fixture('xarray.classic.nc'),
+  '/ref/weather.nc': fixture('xarray.records.nc'),
   '/new/objects.npy': fixture('refused.objects.npy'),
   '/new/stack.npy': fixture('numpy.stack.npy'),
   '/new/both.npz': fixture('numpy.npz'),
 };
+// loaded when it's first shown: not in the first test's time
+beforeAll(() => import('../FieldViewer'), 30_000);
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeContext);
   vi.stubGlobal('ImageData', class {});
@@ -79,6 +93,26 @@ describe('the viewer of fields', () => {
     unmount();
     render('both.npz');
     expect(await screen.findByLabelText('Variable')).toHaveDisplayValue('pressure');
+  });
+
+  it("shows a machine's .nc program as text", async () => {
+    render('part.nc');
+    expect(await screen.findByTestId('editor')).toHaveTextContent('G1 X10 Y20 F300');
+  });
+
+  it('opens NetCDF files, with their steps as dates and their units', async () => {
+    render('weather.nc', 'ref');
+    expect(await screen.findByText('2024-01-01 00:00')).toBeInTheDocument();
+    expect(screen.getByText('t2m: 2 metre temperature')).toBeInTheDocument();
+    // written in another order, packed in integers: the same grid, and values as close as the packing allows
+    expect(await screen.findByTestId('field-difference')).toHaveTextContent(/new − reference/);
+    expect(screen.queryByText(/Not subtracted/)).not.toBeInTheDocument();
+  });
+
+  it('opens elevations saved as .tif as numbers, and as an image when people ask', async () => {
+    render('dem.tif');
+    expect(await screen.findByText('1 missing')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show as image' })).toBeInTheDocument();
   });
 
   it("says why it can't show a file, and waits for a click before downloading a large one", async () => {
