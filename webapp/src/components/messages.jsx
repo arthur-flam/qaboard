@@ -147,7 +147,9 @@ const FilesMissingCallout = ({ runs }) => {
 // Runs started from the commit's saved artifacts say which (data.artifacts, a hash): saved again in between, its runs
 // don't run the same files, and their differences may come from there
 const MixedArtifactsCallout = ({ runs }) => {
-  const groups = Map.groupBy(runs.filter(run => run.data?.artifacts && !run.deleted), run => run.data.artifacts);
+  const groups = new Map();
+  for (const run of runs)
+    if (run.data?.artifacts && !run.deleted) groups.set(run.data.artifacts, [...(groups.get(run.data.artifacts) ?? []), run]);
   if (groups.size < 2) return null;
   return <Callout icon="box" intent={Intent.WARNING} title="These runs used different artifacts">
     The commit's artifacts were saved again between them. Redo the older ones to compare like with like:{' '}
