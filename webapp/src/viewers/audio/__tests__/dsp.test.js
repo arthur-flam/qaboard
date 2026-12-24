@@ -2,6 +2,7 @@
 import { align, CLIP, dbfs, delayOf, difference, fft, frequencyRow, levels, loudness, matchingGains, mixdown, peaks, rowFrequency, stft, summarize } from '../dsp';
 import { formatDb, formatRate, formatTime, timeTicks } from '../format';
 import { magma } from '../colormap';
+import { waveformLevel } from '../draw';
 
 const sine = (frequency, rate, seconds, amplitude = 1) =>
   Float32Array.from({ length: Math.round(rate * seconds) }, (_, i) => amplitude * Math.sin(2 * Math.PI * frequency * i / rate));
@@ -58,6 +59,16 @@ describe('levels', () => {
     expect(Array.from(diff)).toEqual([0, 0.25, 0.25]);
     // different channel counts: the mixdowns
     expect(difference([Float32Array.from([1]), Float32Array.from([0])], [Float32Array.from([0.5])])).toHaveLength(1);
+  });
+});
+
+describe('the height of waveforms', () => {
+  it('is the samples, or their level in dB down to -60', () => {
+    expect([0, 0.5, -0.25, 1.5].map(v => waveformLevel(v, false))).toEqual([0, 0.5, -0.25, 1]);
+    // 18 dB lower: 70% of the lane instead of 13%
+    expect(waveformLevel(10 ** (-18 / 20), true)).toBeCloseTo(0.7, 6);
+    expect(waveformLevel(-0.1, true)).toBeCloseTo(-2 / 3, 6);
+    expect([0, 0.0005, 1, -2].map(v => waveformLevel(v, true))).toEqual([0, 0, 1, -1]);
   });
 });
 

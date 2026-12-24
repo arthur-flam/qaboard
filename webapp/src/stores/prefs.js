@@ -67,6 +67,8 @@ export const usePrefsStore = create()(persist(
     // { prose, code: boolean }: whether the text viewers wrap long lines, per kind of file. Those people didn't choose: prose
     // wraps, code doesn't (viewers/text.jsx)
     textWrap: {},
+    // the audio viewers draw waveforms in dB (viewers/audio/)
+    audioWaveformDb: false,
     // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
     cardsFullWidth: {},
     // the width of the run pane (components/runPane/), in px. null: about half of the page
@@ -155,6 +157,7 @@ export const usePrefsStore = create()(persist(
       const { [plot]: _previous, ...others } = plot === '*' ? {} : state.plotViews?.[project ?? ''] ?? {};
       return { plotViews: { ...state.plotViews, [project ?? '']: view ? { ...others, [plot]: view } : others } };
     }),
+    setAudioWaveformDb: on => set({ audioWaveformDb: !!on }),
     setTextWrap: (kind, on) => set(state => ({ textWrap: { ...state.textWrap, [kind]: !!on } })),
     setCardsFullWidth: (project, on) => set(state => {
       const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};
