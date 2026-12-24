@@ -61,8 +61,8 @@ export const is_recording = path => /\.(mcap|rrd)$/i.test(path || '');
 // Other names need `type: csv`. Files that aren't tables are shown as text.
 export const is_csv = path => /\.(csv|tsv|xvg)$/i.test(path || '');
 
-// S-parameters over frequency (.s1p, .s2p...), shown by the signals' viewer (signals-viewer.jsx). Other names need
-// `type: touchstone`, with the number of ports in the file (version 2)
+// S-parameters over frequency (.s1p, .s2p...), shown by the signals' viewer (signals-viewer.jsx). Version 1 only
+// says the number of ports in the name
 export const is_touchstone = path => /\.s\d+p$/i.test(path || '');
 
 // SPICE simulators' raw files, or cameras' images: the header says which (raw-viewer.jsx)

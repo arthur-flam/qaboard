@@ -68,8 +68,8 @@ const OutputViewer = props_ => {
     const maybe_output_ref = (props_.show_reference === undefined || props_.show_reference) ? output_ref : undefined;
     const maybe_others = props_.show_reference === undefined || props_.show_reference ? others : undefined;
     let shown;
-    if (type === 'touchstone' || type === 'spice' || (!type && is_touchstone(props_.path))) {
-      shown = <LoadableSignalsViewer {...props} format={type ?? 'touchstone'} output_ref={maybe_output_ref} others={maybe_others}/>;
+    if (!type && is_touchstone(props_.path)) {
+      shown = <LoadableSignalsViewer {...props} format="touchstone" output_ref={maybe_output_ref} others={maybe_others}/>;
     } else if (is_image(props_)) {
       if (props_.path.endsWith('hex')) {
         shown = <>

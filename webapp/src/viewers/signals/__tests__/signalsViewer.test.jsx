@@ -66,9 +66,9 @@ describe("the signals' viewer", () => {
   });
 
   it("doesn't download files too large for the browser", async () => {
-    render('tran.raw', { type: 'spice', manifests: { new: { 'tran.raw': { st_size: 2 ** 30 } } } });
+    render('filter.s2p', { manifests: { new: { 'filter.s2p': { st_size: 2 ** 30 } } } });
     expect(await screen.findByText(/the viewer reads up to/)).toBeInTheDocument();
-    expect(fetch).not.toHaveBeenCalledWith('/new/tran.raw', expect.anything());
+    expect(fetch).not.toHaveBeenCalledWith('/new/filter.s2p', expect.anything());
   });
 
   it("says why it can't read a file", async () => {
