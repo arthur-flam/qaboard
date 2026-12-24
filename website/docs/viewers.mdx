@@ -293,9 +293,9 @@ A file that isn't a table is shown as text. To always see a file as text, set `t
 <Anchor id="flame-graph-recipes" />
 
 **Files:** what profilers write, as they are: folded stacks (*\*.folded*, *\*.collapsed*, *\*.stacks.txt*, gzipped
-too), speedscope files (*\*.speedscope.json*), Chrome/V8 CPU profiles (*\*.cpuprofile*), d3-flame-graph trees
-(*\*flame.json*), or any file with `type: flame/...`. `qaboard.flamegraphs` converts `perf script`'s output and pprof
-files.
+too), speedscope files (*\*.speedscope.json*), pprof files (*\*.pb.gz*, *\*.pprof*), Chrome/V8 CPU profiles
+(*\*.cpuprofile*), d3-flame-graph trees (*\*flame.json*), or any file with `type: flame/...`. `qaboard.flamegraphs`
+converts `perf script`'s output.
 
 The viewer draws the new run's profile as a differential flame graph against the reference's. How to record a profile
 with perf, py-spy, async-profiler, Go or Node.js, the formats and the `unit` option:
@@ -672,6 +672,10 @@ same point, zoom and window. Voxels keep their shape: a 0.3 × 0.3 × 0.9 mm vox
 Label maps, volumes of integers on the same grid where 0 is the background, are drawn over the slices, a color per
 label: the run's segmentation with `path_labels`, and a ground truth with `path_groundtruth`.
 
+Runs created with [`start_run()`](/docs/log-from-code#volumes) or [`qa upload`](/docs/upload-results#files) show their
+volumes without a *qaboard.yaml*, with the files named *\*label\**, *\*seg\** and *\*truth\** next to them drawn over.
+List them to choose the files and the options:
+
 ```yaml title="qaboard.yaml"
 outputs:
   visualizations:
@@ -687,7 +691,10 @@ outputs:
 
 - The new run's labels are filled and outlined on its slices, the reference's on the reference's. When both have
   labels, the reference's outlines are also drawn dashed on the new slices: a segmentation that shrank or moved shows
-  at a glance. Under the slices, each label has the volume it takes in each map, from the voxels' size.
+  at a glance.
+- Under the slices, a table has for each label the volume it takes in each map, from the voxels' size, the mean and the
+  standard deviation of the image inside it, and its Dice score against the ground truth, `2 |A ∩ B| / (|A| + |B|)`.
+  The browser computes them on the whole volumes. To follow them over commits, save them as [metrics](/docs/computing-quantitative-metrics).
 - A run without the labels' file shows its volume alone; so does a reference without the volume.
 
 ### Write the files from your code {/* #write-volumes */}
