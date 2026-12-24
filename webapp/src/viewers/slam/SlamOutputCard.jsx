@@ -333,15 +333,17 @@ const make_layout = (show_debug, debug_data, data_set) => {
   // 6dof+confidence and the debug info
   var n_yaxis =
     (show_debug && debug_data !== undefined) ? (n_columns + Object.keys(debug_data).length) : n_columns;
+  const height = (show_debug ? 120 : 85) * n_yaxis + 100;
   var layout = {
     type: "scattergl", // try scatter
-    height: (show_debug ? 120 : 85) * n_yaxis + 80,
+    height,
     width: 350,
     // autosize: false,
     // named, else Plotly forgets the zoom at each redraw, whatever the uirevision
     xaxis: { autorange: true },
-    margin: { l: 60, r: 0, b: 40, t: 40, pad: 10 },
-    legend: { orientation: 'h', x: 0, y: 1, yanchor: 'top', yref: 'container', traceorder: "grouped", tracegroupgap: 0 },
+    margin: { l: 60, r: 0, b: 40, t: 60, pad: 10 },
+    // under the toolbar, which would take its clicks
+    legend: { orientation: 'h', x: 0, y: 1 - 32 / height, yanchor: 'top', yref: 'container', traceorder: "grouped", tracegroupgap: 0 },
     annotations: [],
   };
   if (show_debug && debug_data !== undefined) {
