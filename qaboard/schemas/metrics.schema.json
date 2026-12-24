@@ -39,7 +39,8 @@
         "group": {"type": "string", "pattern": "^[^/]*[^/\\s][^/]*(/[^/]*[^/\\s][^/]*)*$", "maxLength": 200, "description": "Metrics shown together, a path of levels separated by `/`, e.g. `Tests` or `Benchmarks/codec/encode`."},
         "aggregation": {"enum": ["sum", "average", "median"], "description": "How a commit's value is computed from its runs' values: `sum` for counts like tests. Default: median."},
         "part_of": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The key of the metric this one is a part of, e.g. `passed` is part of `tests`: charts stack the parts."},
-        "intent": {"enum": ["success", "warning", "danger", "none"], "description": "The color of a part (see part_of) in charts."}
+        "intent": {"enum": ["success", "warning", "danger", "none"], "description": "The color of a part (see part_of) in charts."},
+        "key": {"type": "boolean", "description": "One of the few metrics to look at first: pages show them first, and they decide whether a run regressed. They replace `main_metrics` and the other lists; the project's owners can choose others on its Quality page."}
       },
       "additionalProperties": false
     },

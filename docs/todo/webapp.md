@@ -10,9 +10,9 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
-- **Which metrics a project highlights**: one ordered list of key metrics instead of `default_metric`, `main_metrics`,
-  `summary_metrics` and `dashboard_*`, set on a Quality page with the gate, labels as real values, and more. Accepted:
-  steps 3 to 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
+- **Metrics**: the same fields in *metrics.json* as in code, tolerance, labels as real values, metrics of several numbers.
+  Accepted: steps 4 to 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. Tolerance (step 5) first: a noisy
+  key metric makes runs regress. [L, behaviour]
 - The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it
   (`target_line`, CommitsEvolution.jsx), though only the tests' lines are relative. [S, behaviour]
 - **The Summary shows medians of metrics that add up** (`aggregation: sum`, e.g. failed tests): Trends and the lists of commits
@@ -49,9 +49,9 @@ What each section means: [README.md](README.md).
 
 ### Pages and viewers
 - Found by an agent integrating a new project from the docs only (November 2026):
-  - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
-    Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
-    metrics.yaml) would cover the rest, in the gate too. [M, API]
+  - Metrics without a tolerance: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
+    Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance will cover the rest, in the gate
+    too: step 5 of [docs/rfcs/metrics.md](../rfcs/metrics.md). [M, API]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
   after the reference tabs, November 2026): only the image viewer and the metrics show them; every other viewer (videos,
   plots, text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]

@@ -1,9 +1,10 @@
-// A project's settings, from its Admin pages (docs/rfcs/project-admin.md): the quality gate's project rules, how long
+// A project's settings, from its Admin pages (docs/rfcs/project-admin.md): its metrics and the quality gate's project rules, how long
 // batches wait for an agent, its audit log.
 // Everyone who sees the project reads them, its owners (and admins) change them.
 import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 
 import { http, buildUrl } from "../api/http";
+import { projectQuery } from "../api/queries";
 import { path_segment } from "../selection";
 
 
@@ -19,13 +20,15 @@ const asSettings = (data, project) => ({
   can_manage: !!data?.can_manage,
   gate: data?.gate ?? null,
   gate_updated: data?.gate_updated ?? null,
+  metrics: data?.metrics ?? null,
   agents: data?.agents ?? null,
   reference: { ...no_reference, ...data?.reference, rules: data?.reference?.rules ?? [] },
 });
 
 const settingsKey = project => ['project-settings', project];
 
-// {project, can_manage, gate, gate_updated: {at, by}, agents, reference}
+// {project, can_manage, gate, gate_updated: {at, by}, metrics, agents, reference}
+// - metrics: {key: [the metrics shown first], definitions: {metric: {smaller_is_better}}}, or null: see with_key_metrics
 // - gate: the project rules, as qaboard.yaml writes them: {rules: [{metric, max_regression, per_test_max_regression,
 //   min, max, aggregate, batch, label}], max_failed_runs, require_bit_accuracy, on_looser_rules: warn | fail, and only
 //   when set max_missed_runs, expect_batches: [batches] or {label: [batches]}}, or null
@@ -52,6 +55,33 @@ export const saveGate = async (queryClient, project, gate) => {
   queryClient.setQueryData(settingsKey(project), settings);
   return settings;
 };
+
+// `metrics`: { key, definitions }, empty to leave it to the code => the settings, as the server saved them
+export const saveMetrics = async (queryClient, project, metrics) => {
+  const { data } = await http.post('/api/v1/project/settings/metrics', { project, metrics });
+  const settings = asSettings(data, project);
+  queryClient.setQueryData(settingsKey(project), settings);
+  // every page shows them in that order
+  queryClient.invalidateQueries({ queryKey: projectQuery(project).queryKey });
+  return settings;
+};
+
+// What the project measures, computed by the server from the latest results of its reference branch:
+// {branch, batch: {label, commit, message, authored_datetime, is_reference, runs, more_runs} or null, total,
+//  metrics: [{metric, definition, kind: number|check|label, runs, aggregation, value, values, distinct}],
+//  default_key: {source: code|file|automatic, metrics}}: those shown first when the owners don't choose
+export const projectMetricsQuery = project => queryOptions({
+  queryKey: ['project-metrics', project],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/project/metrics', { params: { project }, signal });
+    return {
+      branch: data?.branch ?? null, batch: data?.batch ?? null, metrics: data?.metrics ?? [], total: data?.total ?? 0,
+      default_key: data?.default_key ?? { source: 'automatic', metrics: [] },
+    };
+  },
+  enabled: !!project,
+  staleTime: 60 * 1000,
+});
 
 // `wait_minutes`: null for the server's => the settings, as the server saved them
 export const saveAgentsWait = async (queryClient, project, wait_minutes) => {

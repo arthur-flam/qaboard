@@ -132,7 +132,7 @@ class Api:
     return self._config
 
   def project(self, project: str) -> Dict[str, Any]:
-    """The project's data: its qaboard.yaml (qatools_config), metrics (qatools_metrics, metrics_definitions)"""
+    """The project's data: its qaboard.yaml (qatools_config), metrics (qatools_metrics, metrics_definitions, metrics_settings)"""
     if project not in self._projects:
       try:
         self._projects[project] = self.get('project', {'project': project}) or {}

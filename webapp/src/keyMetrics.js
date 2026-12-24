@@ -1,8 +1,10 @@
 // The metrics to show where there isn't room for all of them: one order for every page. The server's emails and lists,
 // and `qa mcp`, have the same rule: qaboard/key_metrics.py, tested on tests/fixtures/key-metrics.json.
-// What isn't here: the metrics that decide which runs regressed (attention_metrics in selectors/attention.js), and the
-// Trends page's own lists (dashboard_metrics, dashboard_evolution_metrics). Design: docs/rfcs/metrics.md
+// The project's owners choose them on its Quality page, else the code marks them (Metric(..., key=True)), else the metrics
+// file lists them: with_key_metrics applies the first two. What isn't here: which of them decide whether a run regressed
+// (attention_metrics in selectors/attention.js). Design: docs/rfcs/metrics.md
 import { compositionKeys } from "./metricGroups";
+import { metric_info } from "./utils";
 
 // Every run has them: they say nothing about its results
 export const automatic_metrics = new Set(['is_failed', 'compute_time']);
@@ -55,6 +57,36 @@ const ordered = (keys, available_metrics, changes) => {
     || compare_names(group(a), group(b)) || compare_names(a, b));
 };
 
+// The project's owners say which way is better: it wins over the code
+const with_directions = (available_metrics, definitions) => {
+  const owners = Object.entries(definitions ?? {}).filter(([, definition]) => definition?.smaller_is_better !== undefined);
+  if (owners.length === 0) return available_metrics;
+  return { ...available_metrics, ...Object.fromEntries(owners.map(([key, { smaller_is_better }]) =>
+    [key, { ...metric_info(available_metrics, key), smaller_is_better, declared: true }])) };
+};
+
+// Those the code marks, in the automatic order: the server doesn't keep the code's
+const marked_metrics = available_metrics => ordered(Object.keys(available_metrics).filter(key => available_metrics[key]?.is_key), available_metrics);
+
+/**
+ * The metrics file with those declared in code (normalize_metrics in api/normalize.js), as the project's owners set it:
+ * the metrics they chose, else those the code marks, replace all the file's lists, so that pages need no other rule.
+ * - settings: { key: [metrics, in order], definitions: { metric: { smaller_is_better } } }, the project's data.metrics_settings
+ * - project_metrics: the project's, for the pages of a commit. Metrics that only the commit marks come after those the
+ *   owners chose, in new_key_metrics: people see them before owners decide.
+ */
+export const with_key_metrics = (metrics, settings, project_metrics) => {
+  const available_metrics = with_directions(metrics?.available_metrics ?? no_metrics, settings?.definitions);
+  const chosen = names(settings?.key);
+  const marked = marked_metrics(available_metrics);
+  const new_key_metrics = chosen.length > 0 && project_metrics
+    ? marked.filter(key => !chosen.includes(key) && !project_metrics.available_metrics?.[key]?.is_key) : [];
+  const keys = chosen.length > 0 ? [...chosen, ...new_key_metrics] : marked;
+  if (keys.length === 0) return available_metrics === metrics?.available_metrics || (!metrics && available_metrics === no_metrics) ? metrics : { ...metrics, available_metrics };
+  const { dashboard_metrics: _metrics, dashboard_evolution_metrics: _evolution, ...rest } = metrics ?? {};
+  return { ...rest, available_metrics, default_metric: keys[0], main_metrics: keys, summary_metrics: keys, has_key_metrics: true, new_key_metrics };
+};
+
 /**
  * The metrics to show, the most important first. Places take the first ones they have room for, and show all those the
  * project chose (chosen_metrics) unless they only have room for a few.
@@ -96,4 +128,11 @@ export const list_metric_keys = metrics => {
     ])]);
   }
   return list_cache.get(metrics);
+};
+
+// The one number of a row of commits or batches: the first of those metrics that its runs have. Batches can have other
+// metrics than the project's first (another `qa batch`, an older commit). aggregated: the batch's aggregated_metrics
+export const headline_metric_key = (metrics, aggregated) => {
+  const keys = list_metric_keys(metrics);
+  return keys.find(key => is_number(aggregated?.[`${key}_average`])) ?? keys[0];
 };

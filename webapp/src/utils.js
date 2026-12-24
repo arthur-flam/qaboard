@@ -442,6 +442,8 @@ const metrics_fill_defaults = available_metrics => {
       suffix: m.suffix || '',
       smaller_is_better: parse_smaller_is_better(m),
       declared: true,
+      // `key` is the metric's name here. In definitions it marks the metrics shown first: Metric(..., key=True)
+      ...(m.key === true ? { is_key: true } : {}),
     };
   });
   return filled;

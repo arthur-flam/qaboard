@@ -370,7 +370,8 @@ const no_runs = { outputs: {}, filtered: { outputs: [] } };
 // The metrics picked, or null when the project didn't choose any that the runs have
 const configured_summary = (selected_metrics, metrics, used_metrics) => {
   if (selected_metrics) return selected_metrics.map(m => m.key);
-  if (Array.isArray(metrics?.summary_metrics) && metrics.summary_metrics.length > 0) return metrics.summary_metrics;
+  // key metrics are the project's: the runs of some batches don't have them all
+  if (!metrics?.has_key_metrics && Array.isArray(metrics?.summary_metrics) && metrics.summary_metrics.length > 0) return metrics.summary_metrics;
   const chosen = chosen_metrics(metrics).filter(key => used_metrics?.has(key));
   return chosen.length > 0 ? chosen : null;
 };
@@ -486,6 +487,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
               outputs_by_tag={breakdown_by_tag ? outputs_by_tag : undefined}
               columns={columns}
               sides={labels}
+              is_new={!!metrics?.new_key_metrics?.includes(m.key)}
             />
           )}
         </tbody>
@@ -517,7 +519,7 @@ const AutomaticSummaryNote = ({ count, has_reference }) => {
     {has_reference
       ? `The ${count} metrics to look at first: those with targets, those that say which way is better, then those that changed the most.`
       : `The first ${count} metrics.`}{" "}
-    Pick others above, or choose those shown by default in your metrics file.{" "}
+    Pick others above. To choose those shown by default, mark them with <code>key=True</code>, or star them in Admin → Quality.{" "}
     <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default`}>Learn more</a>
   </p>;
 };
@@ -652,7 +654,7 @@ const swatch = color => ({ display: 'inline-block', width: 8, height: 8, borderR
 
 // sides: the names and colors of what we compare (useComparison().labels). columns: those of the table, the same on
 // every row
-const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, columns, sides }) => {
+const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, columns, sides, is_new }) => {
   const breakdown_by_tag = outputs_by_tag !== undefined;
   // The same numbers as GET /api/v1/commit/<sha>/compare, see utils/compare.js
   const new_values = metric_values(outputs_new, m.key);
@@ -668,6 +670,9 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
     <tr>
       <th scope="row" className="metric-name">
         <MetricHeader condensed {...header} hint={direction}/>
+        {is_new && <Tooltip content="This commit's code marks it as a key metric. The project's owners haven't chosen it.">
+          <Tag minimal round intent={Intent.PRIMARY} style={{ marginLeft: 6 }}>new</Tag>
+        </Tooltip>}
       </th>
       {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the value is in the tooltip's target */}
       <td className="new number">

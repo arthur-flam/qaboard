@@ -1491,7 +1491,7 @@ shots:
   - id: project-admin/gate
     kind: still
     project: serving-latency
-    shows: 'Admin → Quality gate of the inference gateway, as its owner: the rules of the reference''s qaboard.yaml, then the project rules (p99 for every run, throughput only for `qa batch capacity`), the batches the gate waits for, and "Fail the gate" when a commit loosens its own rules.'
+    shows: 'Admin → Quality of the inference gateway, as its owner: the table of its metrics with their latest values and rules, the rules of the reference''s qaboard.yaml, then the project rules (p99 for every run, throughput only for `qa batch capacity`), the batches the gate waits for, and "Fail the gate" when a commit loosens its own rules.'
     pages: [use-cases/software-quality, user-guide/project-gate]
     needs: the demo stack's admin; project-admin.spec.ts saves the project rules before the shot and removes them after
     phase: 3

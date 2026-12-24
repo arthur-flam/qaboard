@@ -4,6 +4,10 @@ What a project's owners set from its Admin pages (docs/rfcs/project-admin.md), k
 The quality gate's settings are stored as written, in qaboard.yaml's format, and validated with the CLI's parser:
 one vocabulary, one validation. `qa gate` gets them with the numbers it compares (api/compare.py), and checks the
 project's rules on top of the commit's own: a commit can't change them.
+
+The metrics' settings (the Quality page's table, docs/rfcs/metrics.md) say which metrics come first on every page, and
+which way is better where the owners decide it rather than the code: {"key": ["psnr", "runtime"], "definitions":
+{"psnr": {"smaller_is_better": false}}}. They win over what commits declare: qaboard/key_metrics.py applies them.
 """
 import json
 from typing import Any, Dict, Optional, Tuple
@@ -16,6 +20,10 @@ from qaboard.gate import parse_config, GateConfigError, Rule, ON_LOOSER_RULES, P
 MAX_RULES = 200
 # `qa gate` gets them with each comparison, the page with the project's settings: they stay small
 MAX_GATE_BYTES = 64 * 1024
+# "Key" metrics are the few people look at first. The server aggregates 20 at once in lists (max_aggregated_metrics)
+MAX_KEY_METRICS = 20
+MAX_METRIC_DEFINITIONS = 500
+METRICS_KEYS = ('key', 'definitions')
 
 
 class SettingsError(ValueError):
@@ -97,6 +105,43 @@ def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
   return described
 
 
+def _metric_name(name: Any, where: str) -> str:
+  from .metrics_definitions import FORBIDDEN_KEYS, MAX_KEY_LENGTH
+  if not isinstance(name, str) or not name.strip() or len(name) > MAX_KEY_LENGTH or name in FORBIDDEN_KEYS or name.startswith('.'):
+    raise SettingsError(f"{where}: expected the name of a metric, got {str(name)[:50]!r}")
+  return name
+
+
+def clean_metrics(metrics: Any) -> Optional[Dict[str, Any]]:
+  """The metrics' settings to save. None, or nothing set, removes them. Raises SettingsError with what to fix."""
+  if metrics is None:
+    return None
+  if not isinstance(metrics, dict):
+    raise SettingsError("metrics: expected an object with `key` and `definitions`")
+  if unknown := set(metrics) - set(METRICS_KEYS):
+    raise SettingsError(f"metrics: unknown keys {', '.join(sorted(map(str, unknown)))}. Use: {', '.join(METRICS_KEYS)}")
+  key, definitions = metrics.get('key') or [], metrics.get('definitions') or {}
+  if not isinstance(key, list):
+    raise SettingsError("metrics.key: expected a list of metrics, the most important first")
+  key = list(dict.fromkeys(_metric_name(name, 'metrics.key') for name in key))
+  if len(key) > MAX_KEY_METRICS:
+    raise SettingsError(f"metrics.key: at most {MAX_KEY_METRICS} key metrics")
+  if not isinstance(definitions, dict):
+    raise SettingsError("metrics.definitions: expected an object, {metric: {smaller_is_better: true, false or null}}")
+  if len(definitions) > MAX_METRIC_DEFINITIONS:
+    raise SettingsError(f"metrics.definitions: at most {MAX_METRIC_DEFINITIONS} metrics")
+  cleaned = {}
+  for name, definition in definitions.items():
+    _metric_name(name, 'metrics.definitions')
+    if not isinstance(definition, dict) or set(definition) != {'smaller_is_better'} or definition['smaller_is_better'] not in (True, False, None) \
+       or isinstance(definition['smaller_is_better'], (int, float)) and not isinstance(definition['smaller_is_better'], bool):
+      raise SettingsError(f"metrics.definitions.{name}: expected {{smaller_is_better: true, false or null}}")
+    cleaned[name] = definition
+  if not key and not cleaned:
+    return None
+  return {'key': key, 'definitions': cleaned}
+
+
 def get_settings(session, project_id: str):
   from .models import ProjectSettings
   return session.get(ProjectSettings, project_id)
@@ -107,6 +152,13 @@ def gate_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
   settings = get_settings(session, project_id)
   gate = (settings.data or {}).get('gate') if settings is not None else None
   return gate if isinstance(gate, dict) else None
+
+
+def metrics_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
+  """What the project's owners set about its metrics, {key, definitions}, None if nothing"""
+  settings = get_settings(session, project_id)
+  metrics = (settings.data or {}).get('metrics') if settings is not None else None
+  return metrics if isinstance(metrics, dict) else None
 
 
 def agents_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
@@ -128,7 +180,7 @@ def clean_agents(wait_minutes: Any) -> Optional[Dict[str, Any]]:
 
 def save_section(session, project_id: str, section: str, value: Optional[Dict[str, Any]], user=None, now=None) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
   """
-  Saves the cleaned settings of a section, "gate" or "agents" (None removes them). Returns (before, after). The caller
+  Saves the cleaned settings of a section, "gate", "metrics" or "agents" (None removes them). Returns (before, after). The caller
   audits and commits.
   """
   from sqlalchemy.orm.attributes import flag_modified
@@ -154,7 +206,7 @@ def save_section(session, project_id: str, section: str, value: Optional[Dict[st
   return before, value
 
 
-def gate_changes(before: Optional[Dict[str, Any]], after: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-  """For the audit log: {field: {from, to}} for what changed"""
+def gate_changes(before: Optional[Dict[str, Any]], after: Optional[Dict[str, Any]], keys=GATE_KEYS) -> Dict[str, Any]:
+  """For the audit log: {field: {from, to}} for what changed. `keys`: the section's"""
   before, after = before or {}, after or {}
-  return {key: {'from': before.get(key), 'to': after.get(key)} for key in GATE_KEYS if before.get(key) != after.get(key)}
+  return {key: {'from': before.get(key), 'to': after.get(key)} for key in keys if before.get(key) != after.get(key)}

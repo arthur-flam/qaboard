@@ -1,6 +1,8 @@
 """
 The metrics to show where there isn't room for all of them: one order for the web app's pages (webapp/src/keyMetrics.js),
 the server's emails and lists of batches, and `qa mcp`. Tested on the same cases: tests/fixtures/key-metrics.json.
+The project's owners choose them on its Quality page (`metrics` in backend/backend/project_settings.py), else the code
+marks them (`Metric(..., key=True)`), else the metrics file lists them. `with_key_metrics` applies the first two.
 Design: docs/rfcs/metrics.md
 """
 import math
@@ -69,6 +71,46 @@ def _interest(key: str) -> int:
   return 2
 
 
+def _order(tiers: Mapping[str, int]):
+  return lambda key: (tiers.get(key, UNDECLARED), _interest(key), key.split('/')[0] if '/' in key else '', key)
+
+
+def with_directions(definitions: Mapping[str, Any] | None, settings: Mapping[str, Any] | None) -> dict[str, Any]:
+  """The definitions of metrics, with the directions the project's owners set (`settings`): they win over the code's"""
+  definitions = dict(definitions or {})
+  owners = settings.get('definitions') if isinstance(settings, Mapping) else None
+  for key, definition in (owners if isinstance(owners, Mapping) else {}).items():
+    if isinstance(definition, Mapping) and 'smaller_is_better' in definition:
+      definitions[key] = {**(definitions.get(key) or {}), 'smaller_is_better': definition['smaller_is_better']}
+  return definitions
+
+
+def marked_metrics(definitions: Mapping[str, Any]) -> list[str]:
+  """
+  Those the code marks, `Metric(..., key=True)`. In the automatic order, not the code's: the server keeps definitions
+  in JSONB, that loses it. The owners' choice has an order.
+  """
+  definitions = _definitions({'available_metrics': definitions})
+  return sorted(_names([key for key, definition in definitions.items() if definition.get('key') is True]), key=_order(_tiers(definitions)))
+
+
+def with_key_metrics(metrics: Mapping[str, Any] | None, settings: Mapping[str, Any] | None = None) -> dict[str, Any]:
+  """
+  The metrics file with those declared in code, as the project's owners set it: the metrics they chose, else those the
+  code marks, replace all the file's lists, so that what reads these needs no other rule.
+  - settings: {key: [metrics, in order], definitions: {metric: {smaller_is_better}}}, None when they set nothing
+  """
+  metrics = dict(metrics) if isinstance(metrics, Mapping) else {}
+  available = metrics.get('available_metrics')
+  metrics['available_metrics'] = with_directions(available if isinstance(available, Mapping) else {}, settings)
+  keys = _names(settings.get('key')) if isinstance(settings, Mapping) else []
+  keys = keys or marked_metrics(metrics['available_metrics'])
+  if keys:
+    metrics = {name: value for name, value in metrics.items() if name not in ('dashboard_metrics', 'dashboard_evolution_metrics')}
+    metrics.update(default_metric=keys[0], main_metrics=keys, summary_metrics=keys)
+  return metrics
+
+
 def key_metrics(metrics: Mapping[str, Any] | None, used: Collection[str] | None = None) -> list[str]:
   """
   The metrics to show, the most important first: take the first ones there is room for.
@@ -85,5 +127,5 @@ def key_metrics(metrics: Mapping[str, Any] | None, used: Collection[str] | None 
   tiers = _tiers(definitions)
   others = [key for key in _names([*dict.fromkeys([*definitions, *(used or [])])])
             if key not in AUTOMATIC_METRICS and key not in first and has(key) and (used is not None or tiers[key] != GROUPED)]
-  others.sort(key=lambda key: (tiers.get(key, UNDECLARED), _interest(key), key.split('/')[0] if '/' in key else '', key))
+  others.sort(key=_order(tiers))
   return [*first, *others]

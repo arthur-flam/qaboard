@@ -48,7 +48,7 @@ a whole body. Fields go in the query string of GET and DELETE, else in a JSON bo
 | Groups and roles | `POST admin/groups`, `POST admin/groups/<id>/members`, `POST admin/groups/<id>/rules` (from sign-in attributes), `POST admin/grants` (a role on all projects) |
 | **A project** (owners) | `POST projects` (or `qa project create`); then its admin pages' tabs, below |
 | Project → Access | `GET project/access?project=<id>`, `POST project/access/visibility` (`public`, `internal`, `private`), `POST project/access/grants` (`{project, subject: {type: user\|group, id}, role: viewer\|developer\|owner}`), `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` |
-| Project → Quality gate | `GET project/settings?project=<id>`, `qa api project/settings/gate -f project=<id> -F 'gate={"rules": [...]}'` (`null` removes it) |
+| Project → Quality | `GET project/metrics?project=<id>` (its metrics, their latest values), `GET project/settings?project=<id>`, `qa api project/settings/metrics -f project=<id> -F 'metrics={"key": ["psnr", "runtime"], "definitions": {"psnr": {"smaller_is_better": false}}}'` (key metrics in order, and directions that win over the code's), `qa api project/settings/gate -f project=<id> -F 'gate={"rules": [...]}'` (`null` removes it) |
 | Project → Storage | `GET project/storage?scope=<id>`, `POST project/storage` with `scope: <id>` (a bucket, below), `GET storage/quotas/project?project=<id>`, `POST storage/quotas/requests` (ask admins for more) |
 | Project → Audit log | `GET project/audit?project=<id>` |
 | Project → milestones (saved references) | `POST milestones` (`{project, commit, batch, filter, label, shared}`), `POST milestones/<id>`, `DELETE milestones/<id>` |

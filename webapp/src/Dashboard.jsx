@@ -22,6 +22,8 @@ import { TableCompare, TableKpi } from "./components/tables";
 
 import { useCommitsList, useComparison, updateSelected, used_metrics_signature, with_used_metrics } from "./hooks";
 import { order_labels, run_sort_keys } from "./selectors/sorting";
+import { Link } from "./router";
+import { path_segment } from "./selection";
 import { metric_info } from "./utils";
 import { usePageTitle, history_title, history_heading } from "./pageTitle";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
@@ -104,7 +106,8 @@ const Dashboard = () => {
       Trends{' '}<span className="qa-sr-only">{history_heading({ project, branch: selected.branch }).replace(/^Trends /, '')}</span>
     </h1>
     <p className={Classes.TEXT_MUTED}>
-      {selected.branch ? <>The commits of <code>{selected.branch}</code></> : 'The commits'} in these dates, oldest on the left.
+      {selected.branch ? <>The commits of <code>{selected.branch}</code></> : 'The commits'} in these dates, oldest on the left.{' '}
+      <Link to={`/${path_segment(project)}/admin/gate`}>Key metrics and limits</Link>
     </p>
   </PageHeader>;
 
@@ -121,11 +124,14 @@ const Dashboard = () => {
   const has_trends = describesTrends(available_metrics);
   const listed_metrics = useMemo(() => chosen_metrics(metrics), [metrics]);
   // Without configuration, the plot over time offers the metrics of all the commits shown (the latest may still be running)
-  const evolution_metrics = useMemo(
-    () => Array.isArray(dashboard_evolution_metrics) ? dashboard_evolution_metrics : (listed_metrics.length ? listed_metrics
-      : history_metrics(commits, selected_batch_new, qatools_metrics?.available_metrics).filter(key => !has_trends || !isGrouped(available_metrics, key))),
-    [dashboard_evolution_metrics, listed_metrics, commits, selected_batch_new, qatools_metrics, has_trends, available_metrics],
-  );
+  // Key metrics come first, they don't hide the others like the lists of metrics files do
+  const has_key_metrics = !!metrics.has_key_metrics;
+  const evolution_metrics = useMemo(() => {
+    if (Array.isArray(dashboard_evolution_metrics)) return dashboard_evolution_metrics;
+    if (listed_metrics.length > 0 && !has_key_metrics) return listed_metrics;
+    const all = history_metrics(commits, selected_batch_new, qatools_metrics?.available_metrics).filter(key => !has_trends || !isGrouped(available_metrics, key));
+    return [...new Set([...listed_metrics, ...all])];
+  }, [dashboard_evolution_metrics, listed_metrics, has_key_metrics, commits, selected_batch_new, qatools_metrics, has_trends, available_metrics]);
 
   // null: the project's default metrics, else the summary chooses
   const [user_selected_metrics, setSelectedMetrics] = useState(null);

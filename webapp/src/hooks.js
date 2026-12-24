@@ -25,7 +25,7 @@ import { side_color } from "./sideColors";
 import { sharesPaths, exportDestinations, readsFolders, is_bucket_url } from "./utils/paths";
 import { with_undeclared_metrics } from "./utils";
 import { automatic_default_view, batch_facts, default_views_of } from "./defaultViews";
-import { chosen_metrics, list_metric_keys } from "./keyMetrics";
+import { chosen_metrics, list_metric_keys, with_key_metrics } from "./keyMetrics";
 
 // The keys of a Set of metrics, as a string that only changes when they do
 export const used_metrics_signature = used_metrics => [...(used_metrics ?? [])].sort().join('\n');
@@ -311,7 +311,9 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   const default_branch = reference_branch_of(project_data, null) ?? undefined;
   const { data: query_data, isPlaceholderData } = query;
   const data = useMemo(() => paginated ? unique_commits(commits_of(query_data)) : query_data, [paginated, query_data]);
-  const latest_metrics = branch && !search && !isPlaceholderData ? data?.[0]?.data?.qatools_metrics : undefined;
+  const commit_metrics = branch && !search && !isPlaceholderData ? data?.[0]?.data?.qatools_metrics : undefined;
+  const metrics_settings = project_data.data?.metrics_settings;
+  const latest_metrics = useMemo(() => commit_metrics && with_key_metrics(commit_metrics, metrics_settings), [commit_metrics, metrics_settings]);
   // once per branch, even if its latest commit's metrics keep changing
   if (latest_metrics && branch_metrics.key !== list_key)
     setBranchMetrics({ key: list_key, qatools_metrics: latest_metrics });

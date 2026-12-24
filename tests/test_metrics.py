@@ -130,6 +130,17 @@ class TestMetrics(unittest.TestCase):
     m.define_metric("loss", group="Training", aggregation="average")
     self.assertEqual(self.sent({"loss": 1.0}, metrics_file={}), {"loss": {"group": "Training", "aggregation": "average", "smaller_is_better": None}})
 
+  def test_key_metrics(self):
+    from qaboard import Metric, define_metric
+    self.assertEqual(Metric(1, key=True).definition, {'key': True})
+    define_metric("psnr", key=True, suffix=" dB")
+    # its first argument was named `key` before
+    define_metric(key="ssim", label="SSIM")
+    self.assertEqual(metrics_module().declared_metrics(), {"psnr": {"key": True, "suffix": " dB"}, "ssim": {"label": "SSIM"}})
+    with self.assertRaises(TypeError):
+      define_metric(key=True)
+    self.assertEqual(metrics_module().clean_definition({"key": "yes"}), ({}, ["key"]))
+
   def test_numpy_values(self):
     try:
       import numpy as np

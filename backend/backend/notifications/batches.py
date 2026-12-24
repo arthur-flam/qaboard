@@ -18,9 +18,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from backend.config import qaboard_url
+from qaboard.key_metrics import with_key_metrics
 from qaboard.targets import describe
 from backend.models import BatchNotification, Output, Batch
 from backend.missed import definitions_of
+from backend.project_settings import metrics_settings
 from .mail import email_settings, recipient_for, send_email
 from ..settings import app_name
 from .batch_email import NO_AGENT, render_batch_email, summarize, tuning_params
@@ -238,7 +240,8 @@ def send_batch_notification(session, notification):
                      or (ci_commit.data or {}).get('qatools_metrics') \
                      or (project.data or {}).get('qatools_metrics')
     # with the metrics declared in code, like the web app
-    metrics_config = {**(metrics_config if isinstance(metrics_config, dict) else {}), 'available_metrics': definitions_of(batch, ci_commit)}
+    metrics_config = with_key_metrics({**(metrics_config if isinstance(metrics_config, dict) else {}), 'available_metrics': definitions_of(batch, ci_commit)},
+                                      metrics_settings(session, ci_commit.project_id))
     runs = command_runs(session, notification)
     summary = summarize(runs, metrics_config)
     finished_at = notification.finished_at or clock.utcnow()

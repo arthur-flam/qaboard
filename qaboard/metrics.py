@@ -21,6 +21,7 @@ The fields are those of the metrics file (qaboard/schemas/metrics.schema.json), 
 the server uses too. Besides how to show a value, `group`, `aggregation`, `part_of` and `intent` say how to chart
 metrics over commits without configuration, e.g. a test report's counts (qaboard/junit.py):
     Metric(12, group="Tests", aggregation="sum", part_of="tests", intent="danger")
+`key` marks the metrics to show first (qaboard/key_metrics.py): the project's owners can choose others in the web app.
 Docs: /docs/computing-quantitative-metrics
 """
 import json
@@ -34,6 +35,7 @@ FIELDS = (
   'label', 'short_label', 'description', 'smaller_is_better', 'target', 'target_passfail',
   'scale', 'suffix', 'precision', 'plot_scale',
   'group', 'aggregation', 'part_of', 'intent',
+  'key',
 )
 Aggregation = Literal['sum', 'average', 'median']
 Intent = Literal['success', 'warning', 'danger', 'none']
@@ -84,7 +86,7 @@ def _clean_field(field: str, value: Any) -> tuple[bool, Any]:
     return _is_number(value), value
   if field == 'precision':
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20, value
-  if field == 'target_passfail':
+  if field in ('target_passfail', 'key'):
     return isinstance(value, bool), value
   if field == 'plot_scale':
     return value in ('log', 'linear'), value
@@ -133,10 +135,11 @@ def _definition(**fields) -> dict[str, Any]:
 _declared: dict[str, dict[str, Any]] = {}
 
 
-def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
+def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
                   smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
                   scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET,
-                  group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET) -> None:
+                  group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET,
+                  key: bool = UNSET) -> None:
   """
   Says how QA-Board shows a metric, for the runs that return it. Call it anywhere before the run ends, usually at the
   top of the module that computes the metric. It only records the definition: nothing is written or sent for metrics
@@ -144,6 +147,7 @@ def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, des
   - smaller_is_better: which way is better (True, False). Leave it out, or None, when neither is.
   - target: the value to reach. Results are colored by how they compare to it.
   - suffix, scale, precision: how values are shown, e.g. suffix="%", scale=100.
+  - key: True for the few metrics to look at first. Pages show them first, and they decide whether a run regressed.
   How the web app charts the metric over commits, without configuration:
   - group: metrics shown together, a path of levels separated by "/", e.g. "Tests" or "Benchmarks/codec/encode".
   - aggregation: how a commit's value comes from its runs' values: "sum" (counts, e.g. tests), "average" or
@@ -151,10 +155,15 @@ def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, des
   - part_of: the key of the metric this one is a part of, e.g. "passed" is part of "tests": parts are stacked.
   - intent: the color of a part in those stacks: "success", "warning", "danger" or "none".
   """
-  _declared[key] = {**_declared.get(key, {}), **_definition(
+  if name is UNSET:
+    # until May 2027 the metric's name was the argument `key`
+    if not isinstance(key, str):
+      raise TypeError("define_metric() needs the metric's name first, e.g. define_metric(\"psnr\", key=True)")
+    name, key = key, UNSET
+  _declared[name] = {**_declared.get(name, {}), **_definition(
     label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
     target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale,
-    group=group, aggregation=aggregation, part_of=part_of, intent=intent,
+    group=group, aggregation=aggregation, part_of=part_of, intent=intent, key=key,
   )}
 
 
@@ -175,12 +184,13 @@ class Metric(float):
   def __new__(cls, value: float, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
               smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
               scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET,
-              group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET):
+              group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET,
+              key: bool = UNSET):
     metric = super().__new__(cls, value)
     metric.definition = _definition(
       label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
       target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale,
-      group=group, aggregation=aggregation, part_of=part_of, intent=intent,
+      group=group, aggregation=aggregation, part_of=part_of, intent=intent, key=key,
     )
     return metric
 

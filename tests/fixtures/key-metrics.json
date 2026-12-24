@@ -1,5 +1,5 @@
 {
-  "about": "Which metrics are shown first: qaboard/key_metrics.py and webapp/src/keyMetrics.js. `used`: the metrics of the runs, null when they aren't known.",
+  "about": "Which metrics are shown first: qaboard/key_metrics.py and webapp/src/keyMetrics.js. `used`: the metrics of the runs, null when they aren't known. `settings`: what the project's owners set.",
   "cases": [
     {
       "name": "the project's lists, its default metric first",
@@ -61,6 +61,31 @@
       "used": ["bench/a", "psnr", "undeclared"], "expected": ["psnr", "undeclared", "bench/a"]
     },
     {"name": "nothing known", "metrics": null, "used": null, "expected": []},
-    {"name": "lists that aren't lists", "metrics": {"main_metrics": "psnr", "default_metric": 3, "available_metrics": {"psnr": null}}, "used": null, "expected": ["psnr"]}
+    {"name": "lists that aren't lists", "metrics": {"main_metrics": "psnr", "default_metric": 3, "available_metrics": {"psnr": null}}, "used": null, "expected": ["psnr"]},
+    {
+      "name": "those the code marks replace the metrics file's lists, in the automatic order",
+      "metrics": {"default_metric": "size", "main_metrics": ["size"], "summary_metrics": ["halo"], "available_metrics": {
+        "size": {}, "halo": {"target": 1}, "note": {"smaller_is_better": null, "key": true}, "psnr": {"key": true, "target": 30}, "runtime": {"key": false}
+      }},
+      "used": null, "expected": ["psnr", "note"]
+    },
+    {
+      "name": "those the project's owners choose, before those the code marks, in their order",
+      "metrics": {"main_metrics": ["size"], "available_metrics": {"psnr": {"key": true}, "runtime": {}}},
+      "settings": {"key": ["runtime", "undeclared", "size"], "definitions": {}},
+      "used": null, "expected": ["runtime", "undeclared", "size"]
+    },
+    {
+      "name": "owners who only set directions leave the choice to the code, and a direction makes a metric matter more",
+      "metrics": {"available_metrics": {"a": {"smaller_is_better": null}, "b": {"smaller_is_better": null}}},
+      "settings": {"key": [], "definitions": {"b": {"smaller_is_better": false}, "c": {"smaller_is_better": true}}},
+      "used": null, "expected": ["b", "c", "a"]
+    },
+    {
+      "name": "what the owners chose and the runs don't have says nothing",
+      "metrics": {"available_metrics": {"psnr": {"smaller_is_better": false}}},
+      "settings": {"key": ["gone"]},
+      "used": ["ssim", "psnr"], "expected": ["psnr", "ssim"]
+    }
   ]
 }

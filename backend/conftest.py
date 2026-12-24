@@ -99,6 +99,7 @@ def pytest_configure():
     models_mod.latest_successful_commit = MagicMock()
     models_mod.Batch = MagicMock()
     models_mod.ProjectView = MagicMock()
+    models_mod.ProjectSettings = MagicMock()
     models_mod.DeletedBatch = MagicMock()
     models_mod.Milestone = MagicMock()
     models_mod.MilestoneFavorite = MagicMock()
@@ -124,6 +125,8 @@ def pytest_configure():
     sa_mod = sys.modules.setdefault('sqlalchemy', types.ModuleType('sqlalchemy'))
     sa_orm = sys.modules.setdefault('sqlalchemy.orm', types.ModuleType('sqlalchemy.orm'))
     sa_orm.selectinload = MagicMock()
+    if not hasattr(sa_orm, 'object_session'):
+        sa_orm.object_session = MagicMock(return_value=None)
     if not hasattr(sa_mod, 'or_'):
         sa_mod.or_ = MagicMock()
     if not hasattr(sa_mod, 'insert'):
@@ -145,6 +148,7 @@ def pytest_configure():
 
     sa_exc = types.ModuleType('sqlalchemy.orm.exc')
     sa_exc.NoResultFound = MockNoResultFound
+    sa_exc.UnmappedInstanceError = type('UnmappedInstanceError', (Exception,), {})
     sys.modules['sqlalchemy.orm.exc'] = sa_exc
 
     # used by backend/notifications/batches.py

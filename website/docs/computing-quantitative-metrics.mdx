@@ -34,13 +34,14 @@ for the same key). It can declare the metrics in a
 :::
 
 ### What QA-Board shows by default {/* #what-qa-board-shows-by-default */}
-Every page, the emails and [`qa mcp`](/docs/mcp) pick metrics in the same order, and show as many as they have room for:
+Every page, the emails and [`qa mcp`](/docs/mcp) show the project's [key metrics](#choosing-the-metrics-shown-by-default)
+first. When nobody chose them, they pick metrics in the same order, and show as many as they have room for:
 1. those with a pass/fail target, then those with a goal;
 2. those that say which way is better, then the other ones you declared;
 3. those you didn't declare: `val/...` first, then `train/...`, learning rates and the machine's load last.
 
 `compute_time` is never picked: pick it yourself if you need it. [Declare your metrics](#declaring-metrics) to change the
-order, or [list those that matter](#choosing-the-metrics-shown-by-default).
+order, or [choose the key metrics](#choosing-the-metrics-shown-by-default).
 
 - **Rows of commits and batches**, the home page and people's pages show the first one you declared;
 - the **chart** of a branch's commits offers the first 6 you declared, and the totals of [test reports](/docs/upload-results);
@@ -100,6 +101,7 @@ All the fields are optional:
 | `smaller_is_better` | `True` if smaller values are better (an error, a run time), `False` if larger values are (PSNR, accuracy). Without it, changes stay neutral, e.g. for a count of frames. In a metrics file, leaving it out means `True`: write `null` when neither is better. |
 | `target` | The value to reach. Table cells are colored by how far they are from it, and the Summary shows the share of runs that meet it. Needs `smaller_is_better`. |
 | `target_passfail` | With `True`, the target is a requirement: runs that don't reach it [miss their targets](#missed-targets). In tables, values that meet it are green, the others red, without shades. |
+| `key` | With `True`, one of the [key metrics](#choosing-the-metrics-shown-by-default): shown first, and they decide whether a run regressed. |
 | `label` | A readable name. Default: the metric's key. |
 | `short_label` | For tables and small spaces. Default: the label. |
 | `description` | Shown when hovering the metric's name. |
@@ -227,9 +229,29 @@ fields from your code win.
 
 </details>
 
-## Choose the metrics shown by default {/* #choosing-the-metrics-shown-by-default */}
+## Choose the key metrics {/* #choosing-the-metrics-shown-by-default */}
 Without configuration, QA-Board picks the metrics it shows, see [above](#what-qa-board-shows-by-default). To choose
-them, list them in a metrics file, and give its path in *qaboard.yaml*. The metrics you list don't have to be declared:
+them, mark them in your code:
+
+```python
+return {
+    "psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, key=True),
+    "runtime": Metric(runtime_s, suffix=" s", smaller_is_better=True, key=True),
+    "overshoot": Metric(overshoot, smaller_is_better=True),
+}
+```
+
+They come first on every page, and **they decide which runs regressed**: a run whose other metrics got worse isn't a
+regression. Mark the few you'd put in a pull request's description. They follow the
+[order above](#what-qa-board-shows-by-default): pass/fail targets first, then goals.
+
+The project's owners can choose others, and their order, in **Admin → Quality**
+([choose the key metrics](/docs/user-guide/project-gate#metrics)). Their choice wins over the code's, without a commit.
+Marking metrics needs `qa` and a server from May 2027.
+
+### In a metrics file {/* #lists-in-a-metrics-file */}
+Older projects list them in a metrics file, whose path is in *qaboard.yaml*. It keeps working, until the code or the
+owners choose key metrics: those replace all these lists.
 
 ```yaml title="qaboard.yaml"
 outputs:
@@ -301,8 +323,8 @@ as the code changes. You don't have to move everything at once:
 2. Delete the definitions of metrics your runs don't return anymore: search your code for their names.
 3. Declare new metrics in your code, and move the others when you change the code that computes them: once your code
    declares a metric, delete it from the metrics file.
-4. Keep in the metrics file the lists of metrics to show by default (`summary_metrics`, `main_metrics`...). Once
-   QA-Board's choices suit you, delete the file and `outputs.metrics` in *qaboard.yaml*.
+4. Replace its lists (`summary_metrics`, `main_metrics`...) by [key metrics](#choosing-the-metrics-shown-by-default),
+   with `key=True` or in **Admin → Quality**. Then delete the file and `outputs.metrics` in *qaboard.yaml*.
 
 A definition in a metrics file without `smaller_is_better` means "smaller is better". When you move it to your code,
 write `smaller_is_better=True`, else QA-Board shows the metric in neutral colors, and quality gate rules about its

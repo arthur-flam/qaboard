@@ -60,9 +60,12 @@ def run(context):
 ## Metrics
 - A flat dict. Numbers are plotted and compared; strings are tags; `is_failed` is a boolean.
 - Declare with `Metric(value, label=, short_label=, description=, suffix=, scale=, precision=, smaller_is_better=,
-  target=, target_passfail=, plot_scale=)`, or once with `define_metric(key, ...)` at module level, or in the metrics
+  target=, target_passfail=, key=, plot_scale=)`, or once with `define_metric(key, ...)` at module level, or in the metrics
   file under `available_metrics`, or from another language with `metrics_definitions.json`. Without
   `smaller_is_better`, changes show in neutral colors and gate regression rules fail.
+- `key=True` marks the few metrics that matter (a quality metric, a run time): shown first everywhere, and only they
+  decide whether a run regressed. The project's owners can choose others in **Admin → Quality**:
+  https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default
 - Definitions only apply to the metrics the run returns: `define_metric` records how to show a metric *if* it's
   returned, and declaring more is harmless. At the end of the run (after `postprocess()`), `qa` merges them
   (`metrics_definitions.json` < `define_metric` < `Metric`) and writes them to `output_dir/metrics_definitions.json`,

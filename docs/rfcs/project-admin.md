@@ -16,6 +16,8 @@ judges a project is in *qaboard.yaml*, which is right for what belongs with the 
    repository.
 
 ## What owners get
+*Since December 2026 the Quality gate page is **Quality**: it starts with the project's metrics (`metrics.md`).*
+
 A project's sidebar has **Admin** where it had **Access**, with three pages. Each page starts with the same tabs, so
 they also work as one place: *Access*, *Quality gate*, *Alerts*.
 

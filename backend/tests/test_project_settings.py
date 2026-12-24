@@ -1,7 +1,7 @@
 """Tests for backend/project_settings.py: what owners set from a project's Admin pages"""
 import pytest
 
-from backend.project_settings import SettingsError, clean_gate, describe_yaml_gate, gate_changes
+from backend.project_settings import METRICS_KEYS, SettingsError, clean_gate, clean_metrics, describe_yaml_gate, gate_changes
 
 
 def test_clean_gate():
@@ -66,3 +66,28 @@ def test_gate_changes():
   assert gate_changes(before, {**before, "max_failed_runs": None}) == {"max_failed_runs": {"from": 0, "to": None}}
   assert gate_changes(before, {**before, "max_missed_runs": 2}) == {"max_missed_runs": {"from": None, "to": 2}}
   assert set(gate_changes(before, None)) == {"rules", "max_failed_runs", "require_bit_accuracy", "on_looser_rules"}
+
+
+def test_clean_metrics():
+  assert clean_metrics(None) is None
+  # nothing set: as if the owners never opened the page
+  assert clean_metrics({}) is None and clean_metrics({"key": [], "definitions": {}}) is None
+  metrics = {"key": ["runtime", "psnr", "runtime"], "definitions": {"psnr": {"smaller_is_better": False}, "frames": {"smaller_is_better": None}}}
+  assert clean_metrics(metrics) == {**metrics, "key": ["runtime", "psnr"]}
+  assert clean_metrics({"key": ["psnr"]}) == {"key": ["psnr"], "definitions": {}}
+  for bad, message in [
+    ([], "expected an object"),
+    ({"keys": ["psnr"]}, "unknown keys keys"),
+    ({"key": "psnr"}, "metrics.key: expected a list"),
+    ({"key": ["psnr", 3]}, "metrics.key: expected the name of a metric"),
+    ({"key": ["__proto__"]}, "metrics.key: expected the name"),
+    ({"key": [f"m{i}" for i in range(21)]}, "at most 20"),
+    ({"definitions": ["psnr"]}, "metrics.definitions: expected an object"),
+    ({"definitions": {"psnr": {"smaller_is_better": "no"}}}, "metrics.definitions.psnr: expected"),
+    ({"definitions": {"psnr": {"smaller_is_better": 1}}}, "metrics.definitions.psnr: expected"),
+    ({"definitions": {"psnr": {"smaller_is_better": True, "tolerance": "1%"}}}, "metrics.definitions.psnr: expected"),
+  ]:
+    with pytest.raises(SettingsError) as error:
+      clean_metrics(bad)
+    assert message in str(error.value), bad
+  assert gate_changes(None, clean_metrics({"key": ["psnr"]}), METRICS_KEYS) == {"key": {"from": None, "to": ["psnr"]}, "definitions": {"from": None, "to": {}}}

@@ -1,5 +1,5 @@
 // The quality gate's rules, as qaboard.yaml writes them ({metric, max_regression: "5%", aggregate}) and as the
-// Quality gate page shows and edits them: one row per limit, {metric, kind, limit, aggregate}.
+// Quality page shows and edits them: one row per limit, {metric, kind, limit, aggregate}.
 
 // The limits a rule can have, in the order `qa gate` checks them
 export const rule_kinds = ['max_regression', 'per_test_max_regression', 'min', 'max'];

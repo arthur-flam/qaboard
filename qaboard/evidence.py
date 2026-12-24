@@ -27,7 +27,7 @@ from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES,
                             code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
-from .key_metrics import chosen_metrics, key_metrics
+from .key_metrics import chosen_metrics, key_metrics, with_directions, with_key_metrics
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from .targets import count_text, describe as describe_missed, missed_targets
 
@@ -188,10 +188,10 @@ def metric_order(metrics: Dict[str, Any], project_data: Dict[str, Any], asked: O
   """The metrics to show first: those asked, the project's key metrics (qaboard/key_metrics.py), the others"""
   if asked:
     return [m for m in asked if m in metrics]
-  qatools_metrics = project_data.get('qatools_metrics') or {}
+  chosen = with_key_metrics({**(project_data.get('qatools_metrics') or {}), 'available_metrics': metric_definitions(project_data)}, project_data.get('metrics_settings'))
   unlisted = key_metrics({'available_metrics': metrics}, metrics)
   # with those every run has, last
-  return list(dict.fromkeys([*key_metrics({**qatools_metrics, 'available_metrics': metrics}, metrics), *unlisted, *metrics]))
+  return list(dict.fromkeys([*key_metrics({**chosen, 'available_metrics': metrics}, metrics), *unlisted, *metrics]))
 
 
 def fetch_comparison(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = None) -> Tuple[Dict[str, Any], List[str]]:
@@ -998,7 +998,8 @@ def metric_definitions(project_data: Dict[str, Any]) -> Dict[str, Dict[str, Any]
   definitions = dict(qatools_metrics.get('available_metrics') or {})
   for key, definition in (project_data.get('metrics_definitions') or {}).items():
     definitions[key] = {**(definitions.get(key) or {}), **(definition or {})}
-  return definitions
+  # servers from before May 2027 don't send metrics_settings: what the project's owners set
+  return with_directions(definitions, project_data.get('metrics_settings'))
 
 
 def direction_of(definition: Optional[Dict[str, Any]]) -> Optional[bool]:
@@ -1018,7 +1019,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   project_data = api.project(project)
   definitions = metric_definitions(project_data)
   if not metrics:
-    qatools_metrics = project_data.get('qatools_metrics') or {}
+    qatools_metrics = with_key_metrics({**(project_data.get('qatools_metrics') or {}), 'available_metrics': definitions}, project_data.get('metrics_settings'))
     metrics = chosen_metrics(qatools_metrics)[:4]
     if not metrics:
       # those that say which way is better, as this looks for what got worse

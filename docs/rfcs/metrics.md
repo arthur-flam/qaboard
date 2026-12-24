@@ -1,6 +1,6 @@
 # RFC: metrics that are easy to define, and the few that matter
 
-Status: **accepted**, December 2026. Step 1 of "Order of work" is done, the others aren't started. The bugs found by the
+Status: **accepted**, December 2026. Steps 1 to 3 of "Order of work" are done, the others aren't started. The bugs found by the
 audit that needed no design decision are fixed; the others are in `docs/todo/`.
 
 ## Summary
@@ -96,6 +96,12 @@ which has the numbers, puts first those that changed most among metrics as impor
 `default_metric`, then `main_metrics`, else `summary_metrics`. Two keep a role until later steps: `summary_metrics` alone
 decides verdicts until `tolerance` exists (step 5), and the `dashboard_*` lists are Trends' until the setting (step 3).
 
+As built in step 3, key metrics (the owners', else the code's) replace every old list, verdicts and Trends included. Two
+things differ from the above:
+- `key=True` metrics are in the automatic order, not `run()`'s: JSONB doesn't keep it, and a rank stored per run would
+  have commits rewrite the project's definitions in turn.
+- A key metric that a batch doesn't have is skipped: rows show the first one their runs have, not an empty number.
+
 Why both a setting and code: code alone gives each branch its own list, and Trends needs the same one over time. A
 setting alone means that a new project shows nothing until someone opens a settings page. On a commit's page, key
 metrics that only its code declares show after the project's, tagged **new**.
@@ -106,6 +112,25 @@ be worse without making the run a regression, and are listed as "also changed".
 One thing a single list loses: today a noisy run time can be in the tables but not in the summary, so that it doesn't
 make every run a regression. A **`tolerance`** field (`tolerance="5%"`: smaller changes aren't changes) says it better,
 and the Metrics diff and the gate need it too (`docs/todo/webapp.md`).
+
+### Tolerance, not noise {/* #tolerance */}
+The two answer different questions:
+- **Noise is a fact, measured**: would this change appear with the same code? It depends on the machine, the inputs and
+  the number of runs.
+- **Tolerance is a decision, by owners**: how much worse do we accept? It depends on the product. A deterministic PSNR
+  has no noise, and −0.01 dB still isn't worth a review. A run time can have 8% of noise and a tolerance of 2%: then
+  it needs more runs, not a looser limit.
+
+So **`tolerance` is the only setting, and it decides**: smaller changes are "within tolerance", not better nor worse, in
+colors, verdicts and lists. **Noise is never a setting.** Where we can measure it (the spread benchmark files report,
+the reference branch's history, repeated runs), it's shown next to the tolerance to help choose it: "the same code
+moves by 0.8%: a tolerance of 0.5% will report changes that aren't".
+
+- `max_regression` stays: it's what blocks. Between the tolerance and the limit, a change is worse and passes. The Quality
+  page points out a limit below the tolerance.
+- What it doesn't do: a tolerance against a moving reference lets quality drift, ten commits at −0.9% each. `min` and
+  `max` rules catch it, or a milestone as the reference. Knowing the noise wouldn't help either.
+- The noise of one test isn't the noise of the median over the tests: say which one a number is about.
 
 ### 3. The Quality page
 **Admin → Quality gate** becomes **Quality**. Everyone who can read the project sees it, owners edit.
@@ -136,7 +161,12 @@ runs. Over 1000 runs, it takes 1000 and says so.
 the commit under review. This closes the hole above. Done with the reference commit's; the section comes with step 3.
 The commit's own rules follow the commit, and the gate reports the change like a looser rule.
 
-**Definitions of the project** become those of that latest batch, instead of a merge of everything ever sent.
+As built, the owners' direction wins for the commit's own rules too, and in colors, comparisons and targets: one answer
+to "which way is better" everywhere.
+
+**Definitions of the project** stay a merge of what the reference branch sent: with only the latest batch's, the metrics
+of a nightly batch would lose theirs after each CI run. The Quality page reads the latest batch's, so removed metrics
+aren't in it.
 
 ### 4. Kinds of values
 | Kind | Example | Over the runs of a commit | A change |
@@ -173,9 +203,9 @@ the metrics file move to a "Projects with a metrics file" page.
 |---|---|---|
 | 1 | Direction of owners' rules from the reference (**done**, for the targets of their limit on missed targets too: `direction_changes`, `target_changes` in `qaboard/gate.py`) | S |
 | 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input (**done**: `webapp/src/keyMetrics.js`, `qaboard/key_metrics.py`) | M |
-| 3 | `project_settings.metrics`, the recap endpoint, the Quality page, `key=True` | L |
+| 3 | `project_settings.metrics`, the recap endpoint, the Quality page, `key=True` (**done**: `backend/backend/metrics_recap.py`, `webapp/src/projectAdmin/MetricsTable.jsx`) | L |
 | 4 | *metrics.json* with fields, patterns, one normalization; the docs page | M |
-| 5 | `tolerance`, in the web app, the compare API and the gate | M |
+| 5 | `tolerance`, in the web app, the compare API and the gate, set in code or on the Quality page; the measured noise next to it where files report it. More useful since step 3: a noisy key metric makes runs regress | M |
 | 6 | Labels and checks | L |
 | 7 | Families, `details=` | M |
 
@@ -189,7 +219,9 @@ them. Metrics files keep working throughout: `qa doctor` suggests the move once 
 - **A table of metrics in the database** (one row per run and metric). Faster aggregates, but it makes storing
   thousands of metrics look fine. The JSONB column is fast enough for what we show.
 - **A value with its bounds** (`{"value": 12, "low": 11, "high": 13}`). Useful to tell noise from change, but every
-  reader of `outputs.metrics` expects a number. To design with noise in `docs/quality-ledger-plan.md`.
+  reader of `outputs.metrics` expects a number. To design with measured noise in `docs/quality-ledger-plan.md`.
+- **A `noise` field next to `tolerance`.** Two thresholds for one verdict, and people would type a tolerance in it: see
+  "Tolerance, not noise".
 - **Removing the metrics file.** Projects have used it for years, and it costs little to read.
 
 ## Decisions

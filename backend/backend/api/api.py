@@ -19,17 +19,18 @@ from sqlalchemy.sql import label
 
 # Like the CLI: ENV > secrets > site package (e.g. qaboard-site-sirc) > default
 from qaboard.compat import mappings as _path_mappings
-from qaboard.key_metrics import key_metrics
+from qaboard.key_metrics import key_metrics, with_key_metrics
 from qaboard.sentry_utils import traces_sample_rate
 
 from backend import app, db_session
-from ..models import Project, CiCommit, Batch, Output, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
+from ..models import Project, CiCommit, Batch, Output, ProjectSettings, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
 from ..metrics_aggregation import parse_metrics_arg
 from ..metrics_definitions import available_metrics
 from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
+from ..project_settings import metrics_settings
 from ..settings import app_name, setting, sandbox_html, source as settings_source
 from .. import data_folders, uploads, server_actions, server_runner, maintenance, storage, export_destinations, embeddings
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
@@ -595,14 +596,16 @@ def get_batches():
     projects = {b.ci_commit.project_id for b in batches if not b.ci_commit.project_id.startswith(skipped)}
     metrics = Project.data['qatools_metrics']
     rows = (db_session
-            .query(Project.id, metrics, Project.data['metrics_definitions'])
+            .query(Project.id, metrics, Project.data['metrics_definitions'], ProjectSettings.data['metrics'])
+            .outerjoin(ProjectSettings, ProjectSettings.project_id == Project.id)
             .filter(Project.id.in_(projects))) if projects else []
     names, definitions = {}, {}
-    for id, config, declared in rows:
+    for id, config, declared, settings in rows:
       # how to show it: its label, unit, scale, whether it adds up... from the metrics file and from the code
       config = config if isinstance(config, dict) else {}
-      known = available_metrics(config, declared)
-      names[id] = next(iter(key_metrics({**config, 'available_metrics': known})), None)
+      config = with_key_metrics({**config, 'available_metrics': available_metrics(config, declared)}, settings)
+      known = config['available_metrics']
+      names[id] = next(iter(key_metrics(config)), None)
       definitions[id] = known.get(names[id]) if names[id] else None
     default_metric = {b.id: names[b.ci_commit.project_id] for b in batches if names.get(b.ci_commit.project_id)}
     stats = {}
@@ -909,7 +912,11 @@ def get_project():
 
   # Milestones from older versions, kept for rollbacks: they are in their own table, see /api/v1/milestones
   # (data.has_runs_from_code: the project's code creates runs, the sidebar shows the Runs page, see backend/runs_list.py)
-  return jsonify({k: v for k, v in project.data.items() if k != 'milestones'})
+  data = {k: v for k, v in project.data.items() if k not in ('milestones', 'metrics_settings')}
+  # what its owners set about its metrics: every page needs it, to show them in that order
+  if settings := metrics_settings(db_session, project_id):
+    data['metrics_settings'] = settings
+  return jsonify(data)
 
 
 # Views are counted at most once an hour per user and project: enough to tell projects people look at

@@ -23,7 +23,7 @@ import { Callout } from "./components/headings";
 import { toRelative, formatDateTime } from './utils/dates';
 import { nb_missed } from "./missed";
 import { MissedCount } from "./components/MissedTags";
-import { list_metric_keys } from "./keyMetrics";
+import { headline_metric_key } from "./keyMetrics";
 
 
 export const origins = {
@@ -122,7 +122,7 @@ const DeletedStatus = ({ project, batch, small }) => <Tooltip content={`${delete
 
 // The project's first key metric, averaged over the batch's finished runs (aggregated by the server, see useBatchesList)
 export const DefaultMetric = ({ batch, qatools_metrics }) => {
-  const [key] = list_metric_keys(qatools_metrics);
+  const key = headline_metric_key(qatools_metrics, batch.aggregated_metrics);
   if (!key || !batch.valid_outputs) return null;
   const info = metric_info(qatools_metrics.available_metrics, key);
   const headline = headlineAggregate(info, batch.aggregated_metrics);

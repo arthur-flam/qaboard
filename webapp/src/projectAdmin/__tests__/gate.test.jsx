@@ -1,5 +1,5 @@
 /**
- * The project's Quality gate page: everyone reads the rules of qaboard.yaml and the project rules, owners edit
+ * The project's Quality page, the gate's rules: everyone reads the rules of qaboard.yaml and the project rules, owners edit
  * the project rules.
  * Run with: cd webapp && npm test -- projectAdmin
  */
@@ -114,7 +114,7 @@ describe('routes', () => {
 });
 
 
-describe('Quality gate page, for viewers', () => {
+describe('Quality page, for viewers', () => {
   it('shows the rules of qaboard.yaml and the project rules, read-only', async () => {
     const { fetch } = renderPage({
       [`GET ${settings_api}`]: settings({
@@ -191,13 +191,13 @@ describe('Quality gate page, for viewers', () => {
   it('is readable signed out, links to the docs, and has the tabs of the Admin pages', async () => {
     renderPage({ [`GET ${settings_api}`]: settings() }, { user: { is_logged: false }, siteConfig: { docs_root: '/qa/' } });
     expect(await screen.findByRole('table', { name: 'Rules in qaboard.yaml' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Quality gate', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Quality', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Quality gate docs' })).toHaveAttribute('href', '/qa/docs/quality-gate');
     const tabs = within(screen.getByRole('navigation', { name: 'Project admin' }));
-    expect(tabs.getByRole('link', { name: 'Quality gate' })).toHaveAttribute('aria-current', 'page');
+    expect(tabs.getByRole('link', { name: 'Quality' })).toHaveAttribute('aria-current', 'page');
     expect(tabs.getByRole('link', { name: 'Access' })).toHaveAttribute('href', `/${project}/access`);
     expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe('Quality gate · repo'));
+    await waitFor(() => expect(document.title).toBe('Quality · repo'));
   });
 
   it("isn't shown for projects they can't see: the page says whom to ask", async () => {
@@ -205,7 +205,7 @@ describe('Quality gate page, for viewers', () => {
     mockApi({ 'GET /api/v1/project': () => [forbidden, 403], [`GET ${settings_api}`]: () => [forbidden, 403] });
     renderAt(`/${project}/admin/gate`, <ProjectAccessGate><GatePage/></ProjectAccessGate>, { user: bob });
     expect(await screen.findByText(`You don't have access to ${project}`)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Quality gate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Quality' })).not.toBeInTheDocument();
   });
 
   it('says why it could not load', async () => {
@@ -256,7 +256,7 @@ describe('the rules of qaboard.yaml', () => {
 });
 
 
-describe('Quality gate page, for owners', () => {
+describe('Quality page, for owners', () => {
   const manager = props => settings({ can_manage: true, gate: project_gate(), ...props });
 
   it('loads the project rules in the editor, and has nothing to save until they change', async () => {

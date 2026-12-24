@@ -54,7 +54,8 @@ reviewers*. An LLM judge is one more reviewer. We build these once.
 - The Summary and Metrics diff pair runs by input and configuration, then reduce over trials: mean, and for 0/1
   metrics "any" (pass@k) and "all". Names follow Inspect's reducers (`mean`, `max`, `at_least_k`, `pass_at_k`).
 - Differences against the reference come with an interval: paired over inputs, clustered by input when there are
-  trials. The gate's `max_regression` passes what's inside the interval and says so ("within noise", ledger step 3).
+  trials. The gate says when a change is inside the interval, so that it could be noise. The metric's tolerance and
+  limits decide (ledger step 3).
 - Flaky inputs: those whose trials disagree, listed, like flaky tests in the JUnit viewer.
 - Open: where trials live in the database (a column of `outputs`, or `data.trial` and an index); how `qa batch`
   resumes a batch with some trials done; whether runners run trials of one input in one job.

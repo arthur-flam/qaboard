@@ -158,13 +158,14 @@ is *unknown*, with a message to upgrade it.
 
 ## Rules a commit can't change {/* #project-rules */}
 The rules above are in the commit they check: a change can loosen a rule in the same commit that breaks it. A
-project's owners can set rules that hold whatever the commit says, from the web app: **Admin → Quality gate**, in
+project's owners can set rules that hold whatever the commit says, from the web app: **Admin → Quality**, in
 the project's sidebar (see [Set a project's gate rules](/docs/user-guide/project-gate)).
 
 - **Project rules** use the same limits as *qaboard.yaml*'s, and can be for [some batches or labels](#scopes) too.
   `qa gate` checks them on every commit, after the commit's own rules, and marks them `[project rule]` in its
   table. A metric can have a rule in both: each is checked with its own limit.
-- **Which way is better, and the targets,** come from the reference for project rules, not only from the commit. A
+- **Which way is better, and the targets,** come from the reference for project rules, not only from the commit. When
+  owners say which way is better [in the web app](/docs/user-guide/project-gate#metrics), that holds for all the rules. A
   change that turns `smaller_is_better` around in its code is still checked the reference's way, and a run counts as
   missing its targets when it misses the commit's or the reference's. The gate lists what the commit changed with the
   [loosened rules](/docs/user-guide/project-gate#looser-rules), also when only the commit's own rules use it.
