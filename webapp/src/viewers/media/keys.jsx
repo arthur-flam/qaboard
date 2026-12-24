@@ -178,6 +178,8 @@ export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_
       output_ref={ref ? ref_output : undefined}
       path={item.path}
       path_ref={ref?.path}
+      // what qaboard.yaml shows is the list of the media, not this one
+      config_path={viewer_props.path}
       // the image viewer draws a set of regions over every image it shows: each side's boxes are a set of their own
       boxes={kind === 'image' ? boxRegions(item, box_filters) : undefined}
       boxes_ref={kind === 'image' && ref ? boxRegions(ref, box_filters) : undefined}

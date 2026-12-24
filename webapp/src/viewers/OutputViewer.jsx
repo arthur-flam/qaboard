@@ -51,7 +51,7 @@ const LoadableLoggedMedia = viewer(() => import('./media/LoggedMedia'));
 // labels: what the viewers call the new and reference results, and their colors, by default those of the page
 // (useComparison().labels): milestones' names, what users called them...
 // others: the references shown together with the one compared, with their run and its files (see OutputCard). Only the
-// image viewer shows them: the other viewers compare with the reference, and don't get them.
+// image and Plotly viewers show them: the other viewers compare with the reference, and don't get them.
 const OutputViewer = props_ => {
     const [image_viewer, setImageViewer] = useState('image')
     const { docs_root } = useSiteConfig();
@@ -60,6 +60,7 @@ const OutputViewer = props_ => {
     const { type, output_ref, others, ...props_rest } = props_;
     const props = { ...props_rest, labels: props_.labels ?? comparison?.labels };
     const maybe_output_ref = (props_.show_reference === undefined || props_.show_reference) ? output_ref : undefined;
+    const maybe_others = props_.show_reference === undefined || props_.show_reference ? others : undefined;
     let shown;
     if (is_image(props_)) {
       if (props_.path.endsWith('hex')) {
@@ -86,7 +87,7 @@ const OutputViewer = props_ => {
       else if (type === 'volume' || type.startsWith('volume/'))  // volume/nifti
         shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === "plotly/json" || type === "plotly/html")
-        shown = <LoadablePlotlyViewer {...props} output_ref={maybe_output_ref}/>
+        shown = <LoadablePlotlyViewer {...props} output_ref={maybe_output_ref} others={maybe_others}/>
       else if (type === 'audio' || type.startsWith('audio/'))
         shown = <LoadableAudioViewer {...props} output_ref={maybe_output_ref}/>
       else if (type.startsWith('video'))
@@ -119,7 +120,7 @@ const OutputViewer = props_ => {
     } else {
       const { path='' } = props_;
       if (path.endsWith('plotly.json') || path.endsWith('plotly.html')) {
-        shown = <LoadablePlotlyViewer {...props} type={type} output_ref={maybe_output_ref}/>
+        shown = <LoadablePlotlyViewer {...props} type={type} output_ref={maybe_output_ref} others={maybe_others}/>
       } else if (/\.(pcd|ply|las)$/i.test(path)) {
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_volume(path)) {

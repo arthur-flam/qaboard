@@ -285,7 +285,7 @@ const OutputCard = memo(function OutputCard(props) {
   const manifest_ref = manifest_of(query_ref);
   const manifests = useMemo(() => ({ new: manifest_new, reference: manifest_ref }), [manifest_new, manifest_ref]);
 
-  // The references shown together with the one compared, for the viewers that show them (the image viewer): their run
+  // The references shown together with the one compared, for the viewers that show them (images and plots): their run
   // that matches this one, and its files. They are there before their runs and files, so that viewers keep their place.
   // Cards can be shown without a comparison, e.g. the Trends page's previews: then there are none.
   const together = useReferencesTogether();

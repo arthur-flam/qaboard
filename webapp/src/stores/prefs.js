@@ -61,6 +61,9 @@ export const usePrefsStore = create()(persist(
     // the run cards' Plotly figures of a file zoom and pan with the same file's figures in the other cards (else only
     // with their reference's, in the same card)
     plotsZoomTogether: true,
+    // project => { [visualization, or '*' for all of them]: 'overlay' | 'side-by-side' }: how people want to see their Plotly
+    // plots compared. Others: what qaboard.yaml says, else what suits the plot (viewers/plotly/)
+    plotViews: {},
     // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
     cardsFullWidth: {},
     // the width of the run pane (components/runPane/), in px. null: about half of the page
@@ -144,6 +147,11 @@ export const usePrefsStore = create()(persist(
       return { sectionsFolded: { ...state.sectionsFolded, [project ?? '']: !!folded === by_default ? others : { ...others, [key]: !!folded } } };
     }),
     setPlotsZoomTogether: on => set({ plotsZoomTogether: !!on }),
+    // view: undefined to go back to the default. For all the plots ('*'), it replaces the choices made plot by plot
+    setPlotView: (project, plot, view) => set(state => {
+      const { [plot]: _previous, ...others } = plot === '*' ? {} : state.plotViews?.[project ?? ''] ?? {};
+      return { plotViews: { ...state.plotViews, [project ?? '']: view ? { ...others, [plot]: view } : others } };
+    }),
     setCardsFullWidth: (project, on) => set(state => {
       const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};
       return { cardsFullWidth: on ? { ...others, [project ?? '']: true } : others };

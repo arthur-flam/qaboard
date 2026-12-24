@@ -36,8 +36,9 @@ nothing to look at in that viewer.
 :::
 
 ## Plots {/* #plots */}
-Your project's code draws the plots: curves, bars, heatmaps, 3D plots... The project picks, plot by plot, whether the
-reference's is drawn **over the new one**, on the same axes, or **next to it**.
+Your project's code draws the plots: curves, bars, heatmaps, 3D plots... The references' are drawn
+**over the new one**, on the same axes, or **next to it** when they would hide each other. The switch above each plot
+changes it.
 
 Overlaid, the change is where the curves part. With a shared result cache, the inference gateway's median and
 p99 latencies are dozens of times the reference's or more:
@@ -47,9 +48,9 @@ p99 latencies are dozens of times the reference's or more:
   caption="The reference's latencies, dashed and faded, cross the 12 ms SLO line only in the tail; the new ones are in the hundreds of milliseconds from the median on."
 />
 
-When the plot sets its colors, e.g. one per class, the reference's curves are dashed and faded, in the same colors. Otherwise,
-new is blue and the reference has its own color. The reference's lines are a bit wider: where nothing changed, the new line
-runs right on top.
+The reference's curves are dashed and faded, in the colors of the new ones, e.g. one per class. A plot with a single curve uses
+the results' own colors: new is blue, the reference has its color of the page. Bars are hatched, points are hollow. Curves
+that are exactly the same are drawn once, and a line under the plot names them.
 
 <Shot
   id="commit/plotly-overlay"
@@ -58,17 +59,29 @@ runs right on top.
 
 - **Drag** to zoom on a region, **double-click** to zoom back out. **Click a legend entry** to hide its curve, double-click
   it to see only that one.
+- **Click a result's name above the plot** to hide its curves, and see the others alone.
+- **Several references?** Those you [show together](/docs/user-guide/comparing-results#show-references-together) are all on
+  the plot, each with its own dash.
 - **The same plot in the other cards zooms with it**, e.g. a batch's latency curve for each of its tests. To zoom a plot on
   its own, click the link button of its toolbar, which shows when you hover the plot.
 
-Side by side, new is on the left. Projects use it for plots that would hide each other, like heatmaps:
+### Side by side {/* #plots-side-by-side */}
+Click **Side by side** above a plot to give each result its own. Your browser remembers it for this plot in all the project's
+runs. To make it everyone's default, click **Save for everyone**: it gives you what to write in *qaboard.yaml*. **View options
+→ Plots** chooses for all the project's plots at once.
+
+New is on the left, and the plots stay comparable: same ranges, same bins, same colors for the same curves and values. They
+zoom, pan and turn together, show their values at the same place when you hover one, and a click on a legend hides the curve
+in all of them.
+
+Plots that would hide each other, like heatmaps, are always side by side:
 
 <Shot
   id="commit/core-heatmap"
   caption="CPU per core, new on the left: with the shared cache, the cores idle while requests queue. Below, the batch sizes overlaid: every new batch is full."
 />
 
-Projects choose how each plot compares, and can add a ground truth: see [the Plot.ly viewer](/docs/viewers#plots).
+Projects choose how each plot compares by default, and can add a ground truth: see [the Plot.ly viewer](/docs/viewers#plots).
 
 ## Logged series {/* #logged-series */}
 When a run logs values as it goes, like a training's loss or its learning rate, its card plots them at the top, with nothing
