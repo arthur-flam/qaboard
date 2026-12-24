@@ -735,6 +735,16 @@ their own unit. It's the [image viewer](#images), with its modes, zoom and keys.
 - **Only the same grid is subtracted.** With another shape, unit, coordinates, time or coordinate system, the viewer says what
   differs, and doesn't compute a difference. The rows can be written in another order: they're matched by their coordinates.
 
+You can choose what people see first:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Temperature
+    path: temperature.npy
+    window: [280, 360]         # the values of the first and last colors; default: from the lowest to the highest
+```
+
 :::tip[Which .tif files]
 A *.tif* file opens as numbers when it has floats, one per pixel or georeferenced, or georeferenced values of more than 8 bits, like
 elevations. Color images, 8-bit and 16-bit gray images stay in the [image viewer](#images), and **Show as image** goes back to it. With

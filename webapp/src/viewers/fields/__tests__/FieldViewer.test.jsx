@@ -115,6 +115,12 @@ describe('the viewer of fields', () => {
     expect(screen.getByRole('button', { name: 'Show as image' })).toBeInTheDocument();
   });
 
+  it('starts with the window the project asks for', async () => {
+    render('t.npy', 'ref', { window: [10, 20] });
+    expect(await screen.findByLabelText('Values: value of the first color')).toHaveValue('10');
+    expect(screen.getByLabelText('Values: value of the last color')).toHaveValue('20');
+  });
+
   it("says why it can't show a file, and waits for a click before downloading a large one", async () => {
     const { unmount } = render('objects.npy');
     expect(await screen.findByText(/Python objects \(pickle\)/)).toBeInTheDocument();

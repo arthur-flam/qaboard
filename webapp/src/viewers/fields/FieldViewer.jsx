@@ -33,6 +33,7 @@ const FieldViewer = ({
   output_new, output_ref, path, path_ref = path, manifests, style, labels: labels_, fullscreen, image_mode, onControlsChange,
   // the file was picked by a name that other files have
   fallback_to_text,
+  window: initial_window,
 }) => {
   const labels = useLabels(labels_);
   const [accepted, setAccepted] = useState(false);
@@ -48,7 +49,7 @@ const FieldViewer = ({
   const [variable_chosen, setVariable] = useState(null);
   // by variable: the indices of its steps
   const [steps, setSteps] = useState({});
-  const [window_chosen, setWindow] = useState(null);
+  const [window_chosen, setWindow] = useState(Array.isArray(initial_window) && initial_window.length === 2 ? initial_window.map(Number) : null);
   const [colormap, setColormap] = useState(DEFAULT_COLORMAP);
   const [reach_chosen, setReach] = useState(null);
   const [local_mode, setLocalMode] = useState(undefined);
