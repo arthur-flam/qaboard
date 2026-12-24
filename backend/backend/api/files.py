@@ -224,14 +224,15 @@ def check_bucket_input_access(path: str, missing=None):
 def readable_file(url, *parts):
   """
   For the API endpoints that read files the client names, like the image and video viewers': (path, None) if the
-  current user can read the file `url` (/s/some/folder, then the `parts` under it), else (None, an error response).
+  current user can read the file `url` (/s/some/folder, then the `parts` under it: names, not encoded like URLs), else
+  (None, an error response).
   Like the file browser: only files in the storage ($QABOARD_STORAGE_ROOTS, the storage locations) or in the data
   folders admins added (files.is_readable), not the server's own, and with the
   access rules of QABOARD_LOGIN_RESTRICTED_YAML. Paths are normalized first: ".." can't leave the storage.
   """
   if not url or not isinstance(url, str) or not all(isinstance(part, str) and part for part in parts):
     return None, (jsonify({"error": "Which file? Its URL is missing"}), 400)
-  path = path_from_url("/".join([url.rstrip("/"), *parts]))
+  path = path_from_url("/".join([url.rstrip("/"), *map(quote, parts)]))
   if path is None:
     return None, (jsonify({"error": "File URLs start with /s/"}), 400)
   if not is_readable(path):
