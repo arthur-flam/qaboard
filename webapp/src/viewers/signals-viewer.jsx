@@ -18,7 +18,6 @@ import { Callout } from "../components/headings";
 import { humanFileSize } from "./bit_accuracy/utils";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { Curves } from "./csv-viewer";
-import { plan_plots } from "./csv/curves";
 import { px, useRoom } from "./room";
 import { read_spice } from "./signals/spice";
 import { axis_name, axis_style, plan_ports, QUANTITIES, signals_table } from "./signals/table";
@@ -126,9 +125,7 @@ const SignalsViewer = ({ signals: choices, onControlsChange, format, ...props })
   }, [plot, index, quantity, plots_ref, others, files_others, labels, is_dark, url_new, url_ref, path]);
   const x_axis = useMemo(() => plot && plot.length > 0 ? axis_style(plot.x) : undefined, [plot]);
   const ports_unit = sides[0]?.table.columns[1]?.unit;
-  const plan = useMemo(() => (tables, names) => format === 'touchstone'
-    ? plan_ports(plot, ports_unit, names)
-    : plan_plots(tables, names, { log: false }), [format, plot, ports_unit]);
+  const plan = useMemo(() => format === 'touchstone' ? names => plan_ports(plot, ports_unit, names) : undefined, [format, plot, ports_unit]);
 
   if (too_large) return <Callout compact icon="info-sign">
     <code>{path}</code> has {humanFileSize(manifests.new[path].st_size, false)}: the viewer reads up to {humanFileSize(MAX_BYTES, false)}. Save fewer signals.
@@ -171,7 +168,7 @@ const SignalsViewer = ({ signals: choices, onControlsChange, format, ...props })
       : plot.length < 2 ? <p className={styles.note}>{plot.name} has {plot.length === 1 ? 'one point' : 'no points'}: there is no curve to draw.</p>
       : shown.length === 0 ? <p className={styles.note}>Pick the signals to show.</p>
       : <Curves
-          sides={sides} missing={missing} x={axis_name(plot.x)} x_axis={x_axis} columns={shown} plan={plan} shown_at_first={Infinity}
+          sides={sides} missing={missing} x={axis_name(plot.x)} x_axis={x_axis} columns={shown} plan={plan} log={false} shown_at_first={Infinity}
           width={fit(px(style?.width, '840'))} room={style?.width ? undefined : room} fit={fit} layout={layout} side_by_side={side_by_side}
           project={project} name={name} path={path} config={config} is_dark={is_dark}
         />}
