@@ -20,14 +20,9 @@ from .auth import login_required, reads_only, require_project_access
 from .compare import find_commit
 
 
-def asked(commit_id: str):
-  """(api, user id, selection, facts, commit's row id, None), or the refusal last"""
-  project_id = request.args.get('project')
+def asked(project_id: str, commit_id: str):
+  """(api, user id, selection, facts, commit's row id, None), or the refusal last. The route checked the project"""
   nothing = (None,) * 5
-  if not project_id:
-    return *nothing, (jsonify({"error": "Missing the ?project= parameter"}), 400)
-  if refused := require_project_access(None, project_id, 'project.read'):
-    return *nothing, refused
   if not re.fullmatch(r'[0-9a-fA-F]{4,64}', commit_id):
     return *nothing, (jsonify({"error": f"Not a commit sha: {commit_id}"}), 400)
   commit = find_commit(project_id, commit_id)
@@ -46,7 +41,12 @@ def asked(commit_id: str):
 
 @app.route("/api/v1/commit/<commit_id>/point-of-view", methods=['GET'])
 def get_point_of_view(commit_id):
-  api, user_id, selection, facts, _, refused = asked(commit_id)
+  project_id = request.args.get('project')
+  if not project_id:
+    return jsonify({"error": "Missing the ?project= parameter"}), 400
+  if refused := require_project_access(None, project_id, 'project.read'):
+    return refused
+  api, user_id, selection, facts, _, refused = asked(project_id, commit_id)
   if refused:
     return refused
   return jsonify(points_of_view.describe(api, selection.project, facts, user_id is not None))
@@ -59,7 +59,12 @@ def ask_point_of_view(commit_id):
   kind = (request.get_json(silent=True) or {}).get('kind', 'glance')
   if kind not in ('glance', 'closer'):
     return jsonify({"error": "`kind` is glance or closer"}), 400
-  api, user_id, selection, facts, ci_commit_id, refused = asked(commit_id)
+  project_id = request.args.get('project')
+  if not project_id:
+    return jsonify({"error": "Missing the ?project= parameter"}), 400
+  if refused := require_project_access(None, project_id, 'project.read'):
+    return refused
+  api, user_id, selection, facts, ci_commit_id, refused = asked(project_id, commit_id)
   if refused:
     return refused
   row = points_of_view.stored(kind, selection.project, facts)

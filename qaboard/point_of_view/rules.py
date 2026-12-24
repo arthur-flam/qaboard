@@ -35,10 +35,12 @@ def plural(count: int, noun: str, many: Optional[str] = None) -> str:
   return f"{count} {noun if count == 1 else many or noun + 's'}"
 
 
-def runs_of(m: MetricFacts, count: int) -> str:
+def runs_of(facts: Facts, m: MetricFacts, count: int) -> str:
+  """"3 of 10 runs". A metric that only some runs have says so: "both runs" of 10 would read as all of them"""
+  some = " that measure it" if m.compared < facts.runs - facts.failed - facts.added else ''
   if count == m.compared:
-    return {1: "its only run", 2: "both runs"}.get(count, f"all {count} runs")
-  return f"{count} of {plural(m.compared, 'run')}"
+    return {1: "the only run" + (" that measures it" if some else ''), 2: "both runs" + some}.get(count, f"all {count} runs{some}")
+  return f"{count} of {plural(m.compared, 'run')}{some}"
 
 
 def slice_of(facts: Facts, m: MetricFacts) -> Optional[SliceFacts]:
@@ -74,7 +76,7 @@ def regression_text(facts: Facts, m: MetricFacts) -> str:
     elsewhere = " and nowhere else" if s.elsewhere_worse == 0 else f" and on {s.elsewhere_worse} of the {s.elsewhere_runs} others"
     text = f"{what} on {where} {clean(s.name)} runs{elsewhere} ({by})"
   else:
-    text = f"{what} on {runs_of(m, m.worse_runs)} ({by})"
+    text = f"{what} on {runs_of(facts, m, m.worse_runs)} ({by})"
   if m.mostly:
     text += f", most of all on {clean(m.mostly)}{'' if any(m.mostly == r.name for r in facts.first) or '/' in m.mostly else ' runs'}"
   if m.newly_missed and m.key != 'failed':
@@ -108,10 +110,10 @@ def names(metrics: List[MetricFacts], most: int = 2) -> str:
   return ' and '.join(shown)
 
 
-def gain_text(m: MetricFacts) -> str:
+def gain_text(facts: Facts, m: MetricFacts) -> str:
   if m.summary == 'better':
     return f"{m.label} improved ({m.change})"
-  return f"{m.label} improved on {runs_of(m, m.better_runs)} (up to {m.best_change})"
+  return f"{m.label} improved on {runs_of(facts, m, m.better_runs)} (up to {m.best_change})"
 
 
 def capitalized(sentence: str) -> str:
@@ -130,7 +132,8 @@ def findings_of(facts: Facts) -> List[Finding]:
     found.append(Finding(f"{plural(facts.removed, 'run')} of {facts.reference} {'has' if facts.removed == 1 else 'have'} no counterpart here: removed, or renamed"))
   if text := tests_text(facts):
     found.append(Finding(text, runs_with(facts, 'tests')))
-  if facts.new_misses:
+  # those of a metric are said with it, below
+  if facts.new_misses and not any(m.newly_missed >= facts.new_misses for m in regressions(facts)[:4]):
     found.append(Finding(f"{plural(facts.new_misses, 'run')} now {'misses' if facts.new_misses == 1 else 'miss'} {'its' if facts.new_misses == 1 else 'their'} targets: {'; '.join(facts.new_miss_reasons)}",
                          [a for a in new if a not in crashed]))
   worse = [m for m in regressions(facts) if m.key != 'tests' or not tests_text(facts)]
@@ -143,7 +146,7 @@ def findings_of(facts: Facts) -> List[Finding]:
     found.append(Finding(text, runs_with(facts, m.key)))
   for m in improvements(facts)[:3]:
     change = f"{m.ref} → {m.new} ({m.change})" if m.summary == 'better' else f"up to {m.best_change}"
-    found.append(Finding(f"{m.name} improved on {runs_of(m, m.better_runs)}: {change}" + (f". {plural(m.newly_met, 'run')} now {'meets' if m.newly_met == 1 else 'meet'} its target {m.target}" if m.newly_met else '')))
+    found.append(Finding(f"{m.name} improved on {runs_of(facts, m, m.better_runs)}: {change}" + (f". {plural(m.newly_met, 'run')} now {'meets' if m.newly_met == 1 else 'meet'} its target {m.target}" if m.newly_met else '')))
   if facts.others_worse:
     found.append(Finding(f"{plural(facts.others_worse, 'other metric')} got worse on some runs, none of the project's main ones"))
   if facts.added:
@@ -217,7 +220,7 @@ def view_of(facts: Facts) -> View:
   # deleting the tests that fail isn't an improvement
   gains = [m for m in better if m not in worse and not (tests and m.key == 'failed')][:2]
   if gains and len(sentences) < 3:
-    text = ' and '.join(gain_text(m) for m in gains)
+    text = ' and '.join(gain_text(facts, m) for m in gains)
     if not bad:
       sentences.append(f"{text}{'' if facts.others_worse or any(m.worse_runs for m in facts.metrics) else ', and nothing got worse'}.")
     elif not facts.new_failures and not tests and worse and gains[0].gain > 2 * worse[0].severity:

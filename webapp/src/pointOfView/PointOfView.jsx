@@ -62,7 +62,7 @@ const Closer = ({ closer }) => {
       </li>)}
     </ul>}
     <p className={styles.note}>
-      By {closer.model}, which opened {closer.steps.length} thing{closer.steps.length === 1 ? '' : 's'}. Its numbers were checked, what it says it saw can't be: open the runs.
+      By {closer.model}, in {closer.steps.length} step{closer.steps.length === 1 ? '' : 's'}. Its numbers were checked, what it says it saw can't be: open the runs.
       {closer.left_out > 0 && ` ${closer.left_out} thing${closer.left_out === 1 ? '' : 's'} it said didn't pass the check, and ${closer.left_out === 1 ? 'is' : 'are'} left out.`}
     </p>
   </div>;

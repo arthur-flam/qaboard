@@ -68,7 +68,7 @@ class SliceFacts:
   metric: str
   worse_runs: int
   runs: int
-  change: str                      # the median change in the slice
+  change: str                      # the median change of those that get worse in the slice
   elsewhere_worse: int
   elsewhere_runs: int
 
@@ -286,7 +286,7 @@ def find_slices(changes: List[Change], threshold: float, key: str, info: Dict[st
     enough = 0.75 if outside_worse else 0.5 if inside_worse < 4 else 0.25
     if inside_worse < 2 or inside_worse / len(inside) < enough or outside_worse / len(outside) > 0.25:
       continue
-    ordered = sorted((changes[i] for i in inside), key=lambda c: c.gain)
+    ordered = sorted((changes[i] for i in inside if worse[i]), key=lambda c: c.gain)
     typical = ordered[(len(ordered) - 1) // 2]
     slice_ = SliceFacts(name=name, metric=info.get('label') or key, worse_runs=inside_worse, runs=len(inside),
                         change=change_text(typical.new, typical.ref, info), elsewhere_worse=outside_worse, elsewhere_runs=len(outside))
