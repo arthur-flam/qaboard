@@ -13,7 +13,7 @@ import { format, metric_info } from "../../utils";
 import { useIsDark } from "../../theme";
 import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
-import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, can_log, log_by_default, best_within, as_search_space, set_filter, params_to_run } from "./analysis";
+import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
@@ -336,10 +336,16 @@ const see_outputs = (test_name, params) => updateSelected({
 });
 
 // Each test's metric for the best parameter sets: where the best on average loses
-const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
+// - second: the trade-offs' other metric, and which way is better for it
+const TestByTest = ({ analysis, comparison, second, second_goal, info_of, value, better, onSee }) => {
   const [all, setAll] = useState(false);
   const { best, metric } = comparison;
-  const columns = comparison.ranked.slice(0, 8);
+  const front = useMemo(
+    () => new Set(second && second_goal ? pareto_front(comparison.ranked, [metric, second], [comparison.goal, second_goal]) : []),
+    [comparison, metric, second, second_goal],
+  );
+  const columns = to_look_at(comparison.ranked, front);
+  const count = columns.length;
   const baseline = comparison.baseline;
   if (baseline && !columns.includes(baseline)) columns.push(baseline);
   const rows = useMemo(() => {
@@ -352,7 +358,9 @@ const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
   return <section className="qa-optim-section" aria-labelledby="tuning-tests" data-testid="test-by-test">
     <header><h4 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h4></header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
-      The {columns.length === comparison.ranked.length ? '' : `${columns.length} best `}parameter sets on each test, the best on average first. A cell is darker the further it is from
+      {front.size > 1
+        ? <>The parameter sets on each test: first the {front.size} best trade-offs with {info_of(second).label}, in bold{count > front.size ? `, then ${count === comparison.ranked.length ? 'the others' : `the best of the others on ${info_of(metric).label}`}` : ''}.</>
+        : <>The {count === comparison.ranked.length ? '' : `${count} best `}parameter sets on each test, the best on average first.</>} A cell is darker the further it is from
       that test's best, and the tests where the best set loses the most come first{onSee ? '. Click a cell to see its outputs' : ''}.
     </p>
     <Scroll><TestTable compact striped>
@@ -360,7 +368,7 @@ const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
         <th>Test</th>
         {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- headers: their text is in the tooltip's target */}
         {columns.map(s => <th key={s.id} className={s === best ? 'qa-tuning-best' : undefined}>
-          <Tooltip content={params_text(s, analysis.parameters) || 'The defaults'} hoverOpenDelay={200}><span>{s.is_default ? 'defaults' : `#${s.id}`}{s === best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 4 }}/>}</span></Tooltip>
+          <Tooltip content={params_text(s, analysis.parameters) || 'The defaults'} hoverOpenDelay={200}><span style={front.size > 1 && !front.has(s.id) ? { fontWeight: 400 } : undefined}>{s.is_default ? 'defaults' : `#${s.id}`}{s === best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 4 }}/>}</span></Tooltip>
         </th>)}
       </tr></thead>
       <tbody>
@@ -727,7 +735,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
 
     {second && comparison.ranked.length > 2 && <TradeOffs comparison={comparison} parameters={analysis.parameters} metrics={metrics} info_of={info_of} goal_of={goal_of} second={second} dark={dark} onRun={runSet}/>}
 
-    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} value={value} better={better} onSee={explorable(batch) ? see_outputs : null}/>}
+    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} second={second} second_goal={second_goal} info_of={info_of} value={value} better={better} onSee={explorable(batch) ? see_outputs : null}/>}
 
     <SetsTable
       analysis={analysis} comparison={comparison} metrics={[metric, ...metrics.filter(m => m !== metric)].slice(0, 5)} info_of={info_of} value_of={value_of}

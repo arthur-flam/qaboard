@@ -137,6 +137,15 @@ describe('TuningAnalysis', () => {
     expect(star()).toMatchObject({ x: [7] });
   });
 
+  it("starts Test by test with the best trade-offs", () => {
+    // 9 sets with ever fewer errors and more nodes, all beaten on the nodes by the last one
+    const outputs = Array.from({ length: 10 }, (_, i) => ['a.csv', 'b.csv'].map(input => run(input, { depth: i + 1 }, { error: i + 1, nodes: i === 9 ? 1 : 50 + i }))).flat();
+    show(as_batch(outputs), { selected_metrics: ['error', 'nodes'], available_metrics: Object.fromEntries(['error', 'nodes'].map(key => [key, { key, label: key, smaller_is_better: true }])) });
+    const section = screen.getByTestId('test-by-test');
+    expect(section).toHaveTextContent('first the 2 best trade-offs with nodes, in bold, then the best of the others on error');
+    expect(within(section).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Test', '#1', '#10', '#2', '#3', '#4', '#5', '#6', '#7']);
+  });
+
   it('runs the best parameters, and sets up a search from the ranges tried', () => {
     show(as_batch(grid()));
     fireEvent.click(screen.getByTestId('run-best'));

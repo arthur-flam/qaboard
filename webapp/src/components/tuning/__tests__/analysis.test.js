@@ -2,7 +2,7 @@
  * What the web app understands of a batch whose runs differ by their parameters.
  * Run with: cd webapp && npm test -- analysis
  */
-import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, can_log, log_by_default, best_within, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
+import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
 import { filter_batch } from '../../../utils';
 
 let next_id = 1;
@@ -264,6 +264,16 @@ describe('helpers', () => {
     expect(best('min', 50)).toBeUndefined();
     // at least, when higher is better
     expect(best('max', 9000)).toBe(1);
+  });
+
+  it('looks at the Pareto front first, test by test', () => {
+    const ranked = Array.from({ length: 12 }, (_, i) => ({ id: i + 1 }));
+    const ids = (front, count) => to_look_at(ranked, new Set(front), count).map(s => s.id);
+    expect(ids([1, 5, 11])).toEqual([1, 5, 11, 2, 3, 4, 6, 7]);
+    // no other metric: the best
+    expect(ids([])).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    // a long front is shown whole
+    expect(ids([1, 3, 5, 7], 2)).toEqual([1, 3, 5, 7]);
   });
 
   it('reads values over orders of magnitude on a log scale', () => {

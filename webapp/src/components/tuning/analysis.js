@@ -305,6 +305,14 @@ export const best_within = (ranked, compared, { metric, goal, limit }) => {
     .reduce((best, s) => best && !better(s.metrics[metric], best.metrics[metric]) ? best : s, null);
 };
 
+// The sets to look at test by test: the best, then the others of the Pareto front, then the best of those they beat, at least
+// `count`. Without another metric (or when we don't know which way it's better), the best on the metric compared.
+// - ranked: compare()'s, the best first. front: ids, pareto_front()'s
+export const to_look_at = (ranked, front, count = 8) => {
+  const first = ranked.filter((s, index) => index === 0 || front.has(s.id));
+  return [...first, ...ranked.filter(s => !first.includes(s)).slice(0, Math.max(0, count - first.length))];
+};
+
 // The parameter sets compared on a metric. goal: 'min', 'max', or null when we don't know which way is better: then
 // there is no best.
 // - ranked: the sets that have the metric on as many tests as the most complete one, the best first. The others are
