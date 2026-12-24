@@ -9,12 +9,6 @@ change with it.
 ## To fix
 
 ### Server
-- **Deleting a commit's artifacts can delete its runs' files**: when `storage` is a single path, the artifacts' folder
-  holds the outputs too, and `CiCommit.delete` removes the whole folder when it has no manifests (`qa save-artifacts`
-  never ran). The runs aren't marked as deleted, and `delete_artifacts` only leaves the `job.create` event. A milestone
-  protects its own project's commit, but not when the repository's root project, on the same commit, loses its
-  artifacts after the subproject's were marked deleted (`sibling_commits` skips it). Never delete a folder with
-  runs' files there, and record an audit event per project. [M, data loss]
 - **`hard_delete` and `delete_paths` don't say in the projects' audit logs what they deleted**: only `job.create`, on no
   project, so people looking for lost files see nothing. Record an event per project, like `storage.garbage_collect`. [S]
 - **Transactions open during slow work** block the migrations of the tables they read (`end_transaction`, `backend/database.py`).

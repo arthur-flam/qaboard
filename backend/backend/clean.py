@@ -53,7 +53,7 @@ from .database import db_session
 from .models import Project, CiCommit, Batch, Output
 from .models.Project import protected_ref_commits_cache
 from .durations import parse_time
-from .run_folders import SharedFolderError
+from .run_folders import SharedFolderError, describe as describe_runs, other_runs_in
 from .audit import system_audit
 
 logger = logging.getLogger(__name__)
@@ -160,6 +160,10 @@ def _clean_untracked(kind, project_id, excluded, roots, older_than, by):
             if not is_old or is_milestone_commit(hexsha, milestone_commits):
                 continue
             logger.info("Deleting %s (%s)", commit_dir, created_datetime)
+            if kind == 'artifacts' and (runs := other_runs_in(commit_dir)):
+                # a single `storage` for the artifacts and the runs
+                logger.warning("Keeping %s: it has the files of %s", commit_dir, describe_runs(runs))
+                continue
             ci_commit = CiCommit(hexsha=hexsha, project=project)
             try:
                 nb_manifests_dir = 0
@@ -203,11 +207,13 @@ def clean_untracked_outputs(project_id, excluded, roots, older_than):
 
 class GarbageEvent:
   """
-  One storage.garbage_collect event per project per pass, recorded with its first deletion, then counting as it goes:
-  each commit's deletion is committed with the counts so far. Dry runs record nothing: they change nothing, and roll back.
+  One audit event per project per pass (storage.garbage_collect, storage.delete_artifacts), recorded with its first
+  deletion, then counting as it goes: each commit's deletion is committed with the counts so far. Dry runs record
+  nothing: they change nothing, and roll back.
   """
-  def __init__(self, project_id, settings):
+  def __init__(self, project_id, settings, action='storage.garbage_collect', label='garbage collection'):
     self.project_id, self.settings, self.event = project_id, settings, None
+    self.action, self.label = action, label
     self.counts = {"runs": 0, "commits": 0, "commits_deleted": 0, "artifacts": 0, "artifacts_files": 0, "bytes": 0}
 
   def add(self, **counts):
@@ -217,15 +223,17 @@ class GarbageEvent:
       return
     meta = {**self.counts, **self.settings}
     if self.event is None:
-      self.event = system_audit('storage.garbage_collect', label='garbage collection', target_type='project', target_id=self.project_id,
+      self.event = system_audit(self.action, label=self.label, target_type='project', target_id=self.project_id,
                                 target_label=self.project_id, project_id=self.project_id, meta=meta)
     else:
+      db_session.add(self.event)  # jobs forget what they loaded between pages of commits (expunge_all)
       self.event.meta = meta
       # QABOARD_AUDIT_STDOUT prints the counts once, when the project is done (finish)
       self.event.audit_quiet = True
 
   def finish(self):
     if self.event is not None:
+      db_session.add(self.event)
       self.event.audit_quiet = False
       # written again (expired since the last commit): printed with the final counts
       self.event.meta = {**self.counts, **self.settings}
@@ -333,6 +341,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
 
       nb_outputs = 0
       nb_outputs_deleted = 0
+      deleted_runs = []
       nb_bytes_deleted = 0
       nb_pending = 0
       if can_delete_outputs:
@@ -353,6 +362,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
               try:
                   o.delete(dryrun=dryrun, also=also)
                   nb_outputs_deleted += 1
+                  deleted_runs.append(o.id)
                   # what it stored, as recorded when it ended, less what soft deletes keep (manifests...)
                   if size is None:
                       report.add(outputs_unmeasured=1)
@@ -381,7 +391,8 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
           # Files that the other subprojects still use are kept
           keep = gc_config_artifacts.get('keep', []) or []
           try:
-              summary = commit.delete(keep=[keep] if isinstance(keep, str) else keep, dryrun=dryrun, session=db_session, by="garbage collection")
+              summary = commit.delete(keep=[keep] if isinstance(keep, str) else keep, dryrun=dryrun, session=db_session, by="garbage collection",
+                                      deleted_runs=deleted_runs)
           except Exception as e:
               # e.g. an unreadable folder: don't stop the cleanup of the other commits
               summary = {"nb_deleted": 0, "errors": [f"could not delete the artifacts of {commit.hexsha[:8]}: {e}"]}
@@ -389,8 +400,10 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
               kind = 'permission' if 'Permission denied' in error or 'Errno 13' in error else 'other'
               report.error(kind, error, project_id=project.id)
           # we keep the commit if something went wrong, so that we try again next time
-          deleted_artifacts = not summary["errors"]
-          report.add(artifacts=1, artifacts_files=summary["nb_deleted"], bytes_deleted=summary.get("bytes", 0))
+          deleted_artifacts = not summary["errors"] and not summary.get("kept_for_runs")
+          if summary.get("kept_for_runs"):
+              report.log(f"  {summary['kept_for_runs']}", level='warning')
+          report.add(artifacts=0 if summary.get("kept_for_runs") else 1, artifacts_files=summary["nb_deleted"], bytes_deleted=summary.get("bytes", 0))
           nb_bytes_deleted += summary.get("bytes", 0)
       if nb_outputs_deleted or summary["nb_deleted"]:
           report.add(commits=1)

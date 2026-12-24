@@ -123,7 +123,9 @@ Commits' artifacts (what `qa save-artifacts` saved: builds, configurations...) a
 - the commits with runs in progress,
 - what **Keep** lists (artifact groups like `coverage_report`, paths or globs like `build/*.html`), and what each
   project's `storage.garbage.artifacts.keep` lists,
-- the files other subprojects of the same commit still use.
+- the files other subprojects of the same commit still use,
+- folders that also have runs' files, when `qa save-artifacts` never ran for the commit: nothing says which files are
+  artifacts. It happens when *qaboard.yaml*'s `storage` is a single path. They go once their runs are deleted.
 
 Runs and commits stay. Commit pages say when and by which job the artifacts were deleted, and QA-Board recreates them
 when users redo runs, if *qaboard.yaml* says how ([recreating artifacts](/docs/storage/deleting-old-data#recreating-artifacts)).

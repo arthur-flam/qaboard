@@ -5,7 +5,8 @@ Deletes the artifacts of old commits (what `qa save-artifacts` saved: builds, co
 - the other commits on the reference branch, unless `can_delete_reference_branch`,
 - the commits with runs in progress,
 - what `keep` lists (artifact groups, paths, globs), and what each project's `storage.garbage.artifacts.keep` lists,
-- the files that other subprojects of the same commit still use.
+- the files that other subprojects of the same commit still use,
+- the folders without manifests that have runs' files (a single `storage` for both).
 
 Commits whose artifacts folder is already gone are only marked as such (fast). The runs and the commits stay: their
 page says when and by whom the artifacts were deleted, and QA-Board can recreate them (recreate_artifacts).
@@ -129,6 +130,22 @@ class DeleteArtifacts:
       return True
     keep = [*self.params['keep'], *project_keep(project)]
     folders = Folders()
+    from ..clean import GarbageEvent
+    self.event = GarbageEvent(project_id, {
+      "older_than": self.params['older_than'], "threshold": self.threshold.isoformat() + 'Z',
+      "can_delete_reference_branch": self.params['can_delete_reference_branch'], "keep": keep, "dry_run": False,
+      **({"job_id": self.report.job_id} if getattr(self.report, 'job_id', None) else {}),
+    }, action='storage.delete_artifacts', label='artifacts cleanup')
+    try:
+      return self._project(project_id, protection, keep, folders)
+    finally:
+      # also when asked to stop
+      if self.event.event is not None:
+        self.event.finish()
+        db_session.commit()
+
+  def _project(self, project_id: str, protection: Protection, keep: list, folders: Folders) -> bool:
+    report = self.report
     nb_before = report.progress.get('commits_deleted', 0)
     resume = report.progress.get('resume') or {}
     last_id = resume.get('commit_id', 0) if resume.get('project') == project_id else 0
@@ -195,6 +212,11 @@ class DeleteArtifacts:
       report.exception(e, path=artifacts_dir, **context)
       report.add(commits_failed=1)
       return
+    if summary.get("kept_for_runs"):
+      db_session.rollback()
+      report.log(f"{commit.hexsha[:8]}: {summary['kept_for_runs']}", level='debug')
+      report.add(commits_with_runs=1)
+      return
     for error in summary["errors"]:
       report.error_message(error, **context)
     report.add(
@@ -207,6 +229,7 @@ class DeleteArtifacts:
     if self.dry_run:
       db_session.rollback()
     else:
+      self.event.add(commits=1, artifacts=0 if summary["errors"] else 1, artifacts_files=summary["nb_deleted"], bytes=summary.get("bytes", 0))
       # even with errors: the next job tries again (artifacts_to_delete)
       db_session.commit()
 
