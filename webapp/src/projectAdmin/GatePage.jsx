@@ -130,11 +130,12 @@ export const RulesTable = ({ rules, label }) => {
 };
 
 // What the gate checks besides metrics. `none`: what no limit on failed runs means
-const OtherChecks = ({ max_failed_runs, max_missed_runs, require_bit_accuracy, expect_batches, none, children }) => {
+const OtherChecks = ({ max_failed_runs, max_missed_runs, max_dropped_runs, require_bit_accuracy, expect_batches, none, children }) => {
   const expected = expect_batches_text(expect_batches);
   return <Checks>
     <li>Failed runs allowed: <strong>{max_failed_runs ?? none}</strong></li>
     {(max_missed_runs ?? null) !== null && <li>Runs that may miss their targets: <strong>{max_missed_runs}</strong></li>}
+    {(max_dropped_runs ?? null) !== null && <li>The reference's runs that may have no match: <strong>{max_dropped_runs}</strong></li>}
     {require_bit_accuracy && <li>Outputs must be bit-accurate.</li>}
     {expected && <li>Waits for runs from: <strong>{expected}</strong></li>}
     {children}
@@ -165,7 +166,7 @@ export const YamlRules = ({ reference }) => {
       {rules.length > 0
         ? <RulesTable rules={rules} label="Rules in qaboard.yaml"/>
         : <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>No rules on metrics.</p>}
-      <OtherChecks max_failed_runs={reference.max_failed_runs} max_missed_runs={reference.max_missed_runs} require_bit_accuracy={reference.require_bit_accuracy} expect_batches={reference.expect_batches} none="not checked"/>
+      <OtherChecks max_failed_runs={reference.max_failed_runs} max_missed_runs={reference.max_missed_runs} max_dropped_runs={reference.max_dropped_runs} require_bit_accuracy={reference.require_bit_accuracy} expect_batches={reference.expect_batches} none="not checked"/>
     </>;
   return <section aria-label="Rules in qaboard.yaml">
     <Heading look={4}>Rules in qaboard.yaml</Heading>
@@ -191,7 +192,7 @@ export const ProjectRulesSummary = ({ gate }) => {
     {rules.length > 0
       ? <RulesTable rules={rules} label="Project rules"/>
       : <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>No project rules.</p>}
-    <OtherChecks max_failed_runs={gate.max_failed_runs} max_missed_runs={gate.max_missed_runs} require_bit_accuracy={!!gate.require_bit_accuracy} expect_batches={gate.expect_batches} none="no project limit">
+    <OtherChecks max_failed_runs={gate.max_failed_runs} max_missed_runs={gate.max_missed_runs} max_dropped_runs={gate.max_dropped_runs} require_bit_accuracy={!!gate.require_bit_accuracy} expect_batches={gate.expect_batches} none="no project limit">
       <li>When a commit loosens its own rules: <strong>{on_looser_rules.label.toLowerCase()}</strong></li>
     </OtherChecks>
   </>;
@@ -354,6 +355,22 @@ export const GateEditor = ({ project, gate }) => {
         step={1}
         value={form.max_missed_runs}
         onChange={e => update({ max_missed_runs: e.target.value })}
+        style={{ maxWidth: 120 }}
+      />
+    </FormGroup>
+    <FormGroup
+      label="The reference's runs that may have no match"
+      labelFor="gate-max-dropped-runs"
+      helperText="Runs the new results don't have, like a job cancelled in the queue. Leave empty for no project limit. With one, older versions of qa stop and ask for an upgrade."
+      style={{ margin: '0 0 12px' }}
+    >
+      <InputGroup
+        id="gate-max-dropped-runs"
+        type="number"
+        min={0}
+        step={1}
+        value={form.max_dropped_runs}
+        onChange={e => update({ max_dropped_runs: e.target.value })}
         style={{ maxWidth: 120 }}
       />
     </FormGroup>

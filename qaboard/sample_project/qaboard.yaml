@@ -159,6 +159,7 @@ bit_accuracy: {}
 #     - {metric: loss, max: 0.5}                      # an absolute limit for the median (or min:)
 #   max_failed_runs: 0
 #   max_missed_runs: 0      # runs that worked and miss their targets. Default: not checked
+#   max_dropped_runs: 0     # the reference's runs that the new results don't have. Default: not checked
 #   require_bit_accuracy: false
 
 

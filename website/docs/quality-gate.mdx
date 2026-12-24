@@ -237,7 +237,7 @@ gate:
 - **A rule with `label`** is left out when the gate checks another label.
 - `batch` and `label` take a name, a list, or shell patterns like `perf-*`. Without them, a rule applies to every
   run of every label checked.
-- `max_failed_runs`, `max_missed_runs` and `require_bit_accuracy` are about all the runs of a label. To limit the failures of one
+- `max_failed_runs`, `max_missed_runs`, `max_dropped_runs` and `require_bit_accuracy` are about all the runs of a label. To limit the failures of one
   batch, write a rule on a metric your runs return, like `failed`, with a `batch`.
 
 The runs say which batch they come from to servers from November 2026: with an older server, a rule with `batch`
@@ -252,7 +252,7 @@ the project's sidebar (see [Set a project's gate rules](/docs/user-guide/project
   `qa gate` checks them on every commit, after the commit's own rules, and marks them `[project rule]` in its
   table. A metric can have a rule in both: each is checked with its own limit.
 - **Batches to wait for**: the project's are added to those of the commit's `expect_batches`.
-- **Failed runs, runs that miss their targets and bit accuracy**: the stricter of the commit's and the project's settings applies.
+- **Failed runs, runs that miss their targets, the reference's runs without a match, and bit accuracy**: the stricter of the commit's and the project's settings applies.
 - **When a commit loosens its own rules**, compared with the rules of the reference's *qaboard.yaml*, the gate says
   so. Owners can make it fail instead: the looser rules then reach the reference branch when people decide to
   merge them, not with the commit that needs them.
@@ -275,6 +275,7 @@ The other keys of the `gate:` section:
 | `expect_batches` | none | The batches, as named after `qa batch`, that must have at least one run before the gate decides: e.g. `[ci, perf]`, when a job runs the gate between `qa batch ci` and `qa batch perf`. Until then the gate is undecidable, and `--wait` waits. Per label: `{default: [ci, perf], nightly: [all]}`. |
 | `max_failed_runs` | `0` | How many runs may fail in each label's results. `null` doesn't check. |
 | `max_missed_runs` | none | How many runs may [miss their targets](/docs/computing-quantitative-metrics#missed-targets) in each label's results: they worked, and the result isn't good enough. Failed runs don't count here. Without it, the gate says how many there are and doesn't fail for them. |
+| `max_dropped_runs` | none | How many of the reference's runs may have no match in the new results: a job cancelled in the queue, a line removed from the list. Without it, 2 good runs pass against the reference's 3. The gate names the runs only the reference has. Set it to `0` when the CI always runs the same tests. |
 | `require_bit_accuracy` | `false` | Fail when a run's output files differ from its reference run's, like [`qa check-bit-accuracy`](/docs/bit-accuracy): files that match `bit_accuracy.patterns`, ignoring the logs. Runs without a *manifest.outputs.json*, or whose manifest lists [files without a hash](/docs/bit-accuracy#files-without-a-hash), make the gate undecidable. |
 
 <details>
@@ -330,6 +331,7 @@ and the comment say why:
 | no runs on the input \`beams/trapezoid*\` yet | A [rule with `input`](#inputs) needs a run on such an input: run the batch that has it before the gate, or fix the name. |
 | QA-Board's server doesn't say which batch each run comes from | Rules with `batch` and `expect_batches` need a server from November 2026: ask your admins to upgrade it. |
 | QA-Board's server doesn't say which runs miss their targets | `max_missed_runs` needs a server from December 2026: ask your admins to upgrade it. |
+| QA-Board's server doesn't say which of the reference's runs have no match | `max_dropped_runs` needs a server as recent as your `qa`: ask your admins to upgrade it. |
 | some runs have no manifest.outputs.json to compare, or it has no hashes for some files | `require_bit_accuracy` compares the hashes in the runs' *manifest.outputs.json*: some runs, new or reference, don't have one, or were killed before they saved the hashes. Run them again. |
 | QA-Board doesn't have the reference's qaboard.yaml to compare the rules with | The project [fails commits that loosen their rules](#project-rules), and the reference's results came without a *qaboard.yaml*, or with a `gate:` section `qa gate` can't read: run the reference's CI again. |
 | could not reach QA-Board, or a sign-in error | Check `QABOARD_URL` or `--server`, and the CI's token (see [CI integration](/docs/ci-integration#tokens)). |
@@ -376,6 +378,7 @@ Limits in the metric's unit have `"absolute": true`: their `limit`, and the `reg
 runs return the metric, before `scale`.
 A `max_missed_runs` check that fails has `missed_tests`: the first 10 runs that miss their targets, each with its `reason`.
 The count is in `commit.runs.missed` of each label's results, with or without a limit.
+A `max_dropped_runs` check has `dropped_tests`: the first 10 runs that only the reference has, when it passes too.
 
 The numbers come from the server's comparison, `/api/v1/commit/<sha>/compare`, that scripts can read too: see
 [Compare with the reference](/docs/http-api#compare).

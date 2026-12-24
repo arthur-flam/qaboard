@@ -125,6 +125,7 @@ export const form_from_gate = gate => ({
   // empty: no limit from the project
   max_failed_runs: String(gate?.max_failed_runs ?? ''),
   max_missed_runs: String(gate?.max_missed_runs ?? ''),
+  max_dropped_runs: String(gate?.max_dropped_runs ?? ''),
   require_bit_accuracy: !!gate?.require_bit_accuracy,
   on_looser_rules: gate?.on_looser_rules === 'fail' ? 'fail' : 'warn',
   expect_batches: expect_batches_text(gate?.expect_batches),
@@ -144,10 +145,11 @@ const number_or_text = text => {
 };
 
 // The settings to save, in qaboard.yaml's format: one rule per row. Rows left empty are skipped.
-// Rules without a scope, and settings without expect_batches or max_missed_runs, are written as before.
+// Rules without a scope, and settings without expect_batches, max_missed_runs or max_dropped_runs, are written as before.
 export const gate_from_form = form => {
   const expect_batches = expect_batches_from_text(form.expect_batches ?? '');
   const max_missed_runs = (form.max_missed_runs ?? '').trim();
+  const max_dropped_runs = (form.max_dropped_runs ?? '').trim();
   return {
     rules: form.rules
       .map(row => ({ ...row, metric: row.metric.trim(), limit: row.limit.trim() }))
@@ -168,6 +170,7 @@ export const gate_from_form = form => {
       }),
     max_failed_runs: form.max_failed_runs.trim() === '' ? null : number_or_text(form.max_failed_runs.trim()),
     ...(max_missed_runs !== '' ? { max_missed_runs: number_or_text(max_missed_runs) } : {}),
+    ...(max_dropped_runs !== '' ? { max_dropped_runs: number_or_text(max_dropped_runs) } : {}),
     require_bit_accuracy: form.require_bit_accuracy,
     on_looser_rules: form.on_looser_rules,
     ...(expect_batches ? { expect_batches } : {}),

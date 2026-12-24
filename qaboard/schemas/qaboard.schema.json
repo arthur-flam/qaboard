@@ -367,6 +367,7 @@
         },
         "max_failed_runs": {"type": ["integer", "null"], "description": "How many runs may fail. Default: 0. null: not checked."},
         "max_missed_runs": {"type": ["integer", "null"], "description": "How many runs may miss their targets (metrics with target_passfail, or `missed`). Default: not checked."},
+        "max_dropped_runs": {"type": ["integer", "null"], "description": "How many of the reference's runs may have no match in the new results, e.g. a job cancelled in the queue. Default: not checked."},
         "require_bit_accuracy": {"type": "boolean"}
       },
       "additionalProperties": false
