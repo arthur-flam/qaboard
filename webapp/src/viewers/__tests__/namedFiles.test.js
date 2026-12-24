@@ -54,6 +54,8 @@ describe('the files that options name', () => {
     const on_runners = resolve_file('{input.dir}/gt/{input.name}', { output: run('/data', 'a.png'), reads_folders: false });
     expect(on_runners.problem.detail).toContain('on the machines that run');
     expect(on_runners.problem.title).toMatch(/^\/data\/gt\/a\.png: /);
+    // the page says which file it couldn't read, not how it's written
+    expect(resolve_file('s3://other/gt/{input.stem}.png', { output: { test_input_database: '/data', test_input_path: '1.jpg' }, buckets: [] }).label).toBe('gt/1.png');
     expect(resolve_file('s3://b/x/a.png', { buckets: ['s3://b/x/'], reads_folders: false }).file).toBe('/qaboard-bucket-inputs/b/x/a.png');
   });
 
