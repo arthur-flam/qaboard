@@ -386,12 +386,60 @@ class TestGateAggregates(unittest.TestCase):
     config = g.parse_config({'project': {'reference_branch': 'main'}, 'gate': {'rules': rules, 'max_failed_runs': None}})
     result = g.run_gate(config, 'kitefin/camera-isp', SHA, lambda label: (comparison, None), {}, 'http://localhost:5151')
     text = g.render(result, 'text')
-    self.assertRegex(text, r'unsafe_actions, max +1 +at most 0 +FAIL')
+    self.assertRegex(text, r'unsafe_actions, max +1 \(charts/flat\.png\) +at most 0 +FAIL')
     self.assertRegex(text, r'unsafe_actions, mean +0\.3333 +0 +worse \(reference: 0\) +10% worse +FAIL')
-    self.assertIn('| unsafe_actions, max | 1 |  |  | at most 0 | FAIL |', g.render(result, 'markdown'))
+    self.assertIn('| unsafe_actions, max | 1 (charts/flat.png) |  |  | at most 0 | FAIL |', g.render(result, 'markdown'))
     data = json.loads(g.render(result, 'json'))
     self.assertEqual([c['aggregate'] for c in data['batches'][0]['checks']], ['max', 'mean'])
-    self.assertEqual(g.status_description(result), 'fail: unsafe_actions, max: 1 vs 0 (limit: at most 0)')
+    self.assertEqual(g.status_description(result), 'fail: unsafe_actions, max: 1 (charts/flat.png) vs 0 (limit: at most 0)')
+
+  def test_names_the_run_that_breaks_a_max_or_min_rule(self):
+    g = gate_module()
+    def gate(values, rule, **comparison_args):
+      comparison = comparison_with('escape_rate', values, **comparison_args)
+      config = g.parse_config({'gate': {'reference': 'main', 'rules': [{'metric': 'escape_rate', **rule}]}})
+      result = g.run_gate(config, 'kitefin/camera-isp', SHA, lambda label: (comparison, None), {}, 'http://localhost:5151')
+      return result, result['batches'][0]['checks'][0], g.render(result, 'text')
+    values = [(0.1, 0.1), (0.4, 0.4), (0.9, 0.5), (0.7, 0.2)]
+    result, check, text = gate(values, {'max': 0.5, 'aggregate': 'max'})
+    self.assertEqual(check['new_run'], {'id': 103, 'reference_id': 204, 'test': "photos/street.jpg", 'others': 0})
+    # all those over the limit, the worst first
+    self.assertEqual((check['over_limit'], [(t['test'], t['value']) for t in check['over_limit_tests']]), (2, [('photos/street.jpg', 0.9), ('photos/night.jpg', 0.7)]))
+    self.assertIn('0.9 (photos/street.jpg)', text)
+    self.assertIn('    escape_rate on photos/night.jpg: 0.7', text)
+    self.assertIn('- escape_rate on photos/night.jpg: 0.7', g.render(result, 'markdown'))
+    # a minimum
+    _, check, text = gate(values, {'min': 0.2, 'aggregate': 'min'}, smaller_is_better=False)
+    self.assertEqual((check['new_run']['test'], check['over_limit']), ('charts/edge.png', 1))
+    self.assertIn('0.1 (charts/edge.png)', text)
+    # the table names it: no list of one
+    self.assertNotIn('escape_rate on', text)
+    # regressions: which run has the maximum
+    result, check, text = gate(values, {'max_regression': '10%', 'aggregate': 'max'})
+    self.assertRegex(text, r'0\.9 \(photos/street\.jpg\) +0\.5 +80\.0% worse')
+    self.assertIn('80.0% worse, 0.9 (photos/street.jpg', g.status_description(result))
+    # several runs have it
+    _, check, text = gate([(0, 0), (1, 0), (0, 0), (1, 0)], {'max': 0, 'aggregate': 'max'})
+    self.assertEqual(check['new_run']['others'], 1)
+    self.assertIn('1 (charts/flat.png and 1 other)', text)
+    # not when the rule passes, nor for the other aggregates: no run has the mean
+    _, check, text = gate(values, {'max': 1, 'aggregate': 'max'})
+    self.assertEqual(check['new_run']['test'], 'photos/street.jpg')
+    self.assertNotIn('photos/street.jpg', text)
+    self.assertNotIn('new_run', gate(values, {'max': 0.1, 'aggregate': 'mean'})[1])
+
+  def test_lists_ten_runs_over_the_limit(self):
+    g = gate_module()
+    comparison = comparison_with('error', [(9, 1)])
+    test = comparison['tests'][0]
+    comparison['tests'] = [{**test, 'id': i, 'test_input_path': f'{i}.png'} for i in range(12)]
+    for rule in ({'max': 5, 'aggregate': 'max'}, {'per_test_max_regression': '5%'}):
+      config = g.parse_config({'gate': {'reference': 'main', 'rules': [{'metric': 'error', **rule}]}})
+      result = g.run_gate(config, 'p', SHA, lambda label: (comparison, None), {}, 'http://localhost:5151')
+      for output_format in ('text', 'markdown'):
+        text = g.render(result, output_format)
+        self.assertEqual(text.count('error on '), 10)
+        self.assertIn('and 2 more', text)
 
   def test_configuration_errors(self):
     g = gate_module()

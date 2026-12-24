@@ -403,6 +403,31 @@ def tests_values(tests: list[dict[str, Any]], metric: str) -> tuple[list[float],
   return new_values, list(ref_values.values())
 
 
+def run_with_value(tests: list[dict[str, Any]], metric: str, value: float, all_tests: list[dict[str, Any]]) -> dict[str, Any] | None:
+  """The run a minimum or a maximum comes from: its test, and how many `others` have the same value (e.g. 0/1 metrics)"""
+  same = [t for t in tests if ((t.get('metrics') or {}).get(metric) or {}).get('new') == value]
+  if not same:
+    return None
+  return {'id': same[0].get('id'), 'reference_id': same[0].get('reference_id'), 'test': name_of_test(same[0], all_tests), 'others': len(same) - 1}
+
+
+def runs_over_limit(rule: Rule, tests: list[dict[str, Any]], all_tests: list[dict[str, Any]]) -> dict[str, Any]:
+  """For `max` on the maximum, and `min` on the minimum: how many runs break the rule, and which, the worst first"""
+  over = []
+  for test in tests:
+    value = ((test.get('metrics') or {}).get(rule.metric) or {}).get('new')
+    if value is not None and not within_limit(rule, value):
+      over.append((value, test))
+  over.sort(key=lambda o: o[0], reverse=rule.kind == 'max')
+  return {'over_limit': len(over), 'over_limit_tests': [{'test': name_of_test(t, all_tests), 'value': value} for value, t in over[:MAX_LISTED]]}
+
+
+def within_limit(rule: Rule, value: float) -> bool:
+  """Whether a value respects a `min` or `max` rule"""
+  tolerance = EPSILON * abs(rule.limit)
+  return value >= rule.limit - tolerance if rule.kind == 'min' else value <= rule.limit + tolerance
+
+
 def name_of_test(test: dict[str, Any], tests: list[dict[str, Any]]) -> str:
   name = test.get('label') or test.get('test_input_path') or str(test.get('id'))
   same_name = [t for t in tests if (t.get('label') or t.get('test_input_path')) == (test.get('label') or test.get('test_input_path'))]
@@ -447,10 +472,15 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
     check['new'] = aggregate_of(new_values, aggregate)
     check['ref'] = aggregate_of(ref_values, aggregate) if ref_values else None
+    if aggregate in ('min', 'max'):
+      check['new_run'] = run_with_value(tests, rule.metric, check['new'], all_tests)
 
   if rule.kind in ('min', 'max'):
-    ok = check['new'] >= rule.limit - EPSILON * abs(rule.limit) if rule.kind == 'min' else check['new'] <= rule.limit + EPSILON * abs(rule.limit)
-    return {**check, 'status': 'pass' if ok else 'fail'}
+    if within_limit(rule, check['new']):
+      return {**check, 'status': 'pass'}
+    if aggregate == rule.kind:
+      check.update(runs_over_limit(rule, tests, all_tests))
+    return {**check, 'status': 'fail'}
 
   is_smaller_better = smaller_is_better(rule.metric, local_metrics, info)
   if is_smaller_better is None:
@@ -491,7 +521,7 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     new=cell.get('new'), ref=cell.get('ref'), change=worst_change, regression=worst_regression,
     worst={'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)},
     tests_compared=len(regressions), over_limit=len(over),
-    over_limit_tests=[{'test': name_of_test(t, all_tests), 'regression': r} for r, _, t, _ in over[:10]],
+    over_limit_tests=[{'test': name_of_test(t, all_tests), 'regression': r} for r, _, t, _ in over[:MAX_LISTED]],
   )
   return {**check, 'status': 'fail' if over else 'pass'}
 
@@ -1386,7 +1416,13 @@ def check_new(check: dict[str, Any]) -> str:
     if check['status'] == 'unknown':
       return f"{check.get('unavailable', '?')} runs not compared"
     return f"{check.get('mismatched', 0)} of {check.get('checked', 0)} runs differ"
-  return format_value(check.get('new'), check)
+  value = format_value(check.get('new'), check)
+  run = check.get('new_run')
+  # which run broke the rule. Not when it passes: any run may have the value, like the 0 of a 0/1 metric
+  if not run or check['status'] != 'fail':
+    return value
+  others = f" and {run['others']} other{'s' if run['others'] > 1 else ''}" if run.get('others') else ''
+  return f"{value} ({run['test']}{others})"
 
 
 def describe_check(check: dict[str, Any]) -> str:
@@ -1395,6 +1431,8 @@ def describe_check(check: dict[str, Any]) -> str:
     return check['message']
   change = format_regression(check.get('regression'))
   details = f"{check_new(check)}" + (f" vs {format_value(check.get('ref'), check)}" if check.get('ref') is not None and check['kind'] not in ('max_failed_runs', 'max_missed_runs') else '')
+  if change and check.get('new_run'):
+    change = f"{change}, {check_new(check)}"
   return f"{check_label(check)}: {change or details} (limit: {check_limit(check)})"
 
 
@@ -1407,6 +1445,16 @@ def table_rows(batch: dict[str, Any]) -> list[list[str]]:
     ref = '' if check['kind'] in ('min', 'max', 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
     rows.append([check_label(check), check_new(check), ref, format_regression(check.get('regression')), check_limit(check), result])
   return rows
+
+
+def over_limit_lines(check: dict[str, Any]) -> list[str]:
+  """The runs that break a rule, the worst first. `min` and `max` rules: only when there are several, the table names one"""
+  tests = check.get('over_limit_tests') or []
+  if len(tests) == 1 and 'value' in tests[0]:
+    return []
+  lines = [f"{check['metric']} on {test['test']}: " + (format_value(test['value'], check) if 'value' in test else format_regression(test['regression'])) for test in tests]
+  more = (check.get('over_limit') or 0) - len(tests)
+  return [*lines, *([f"and {more} more"] if tests and more > 0 else [])]
 
 
 def missed_tests_lines(check: dict[str, Any]) -> list[str]:
@@ -1447,8 +1495,7 @@ def render_text(result: dict[str, Any]) -> str:
       for row in [HEADER, *rows]:
         lines.append('  ' + '  '.join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
     for check in batch['checks']:
-      for test in check.get('over_limit_tests') or []:
-        lines.append(f"    {check['metric']} on {test['test']}: {format_regression(test['regression'])}")
+      lines += [f"    {line}" for line in over_limit_lines(check)]
       for test in check.get('differing_tests') or []:
         lines.append(f"    {test['test']}: {', '.join(test['files'] or [])}")
       lines += [f"    {line}" for line in missed_tests_lines(check)]
@@ -1518,8 +1565,7 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
   lines.append('')
   tests = []
   for check in batch['checks']:
-    for test in check.get('over_limit_tests') or []:
-      tests.append(f"{check['metric']} on {test['test']}: {format_regression(test['regression'])}")
+    tests += over_limit_lines(check)
     for test in check.get('differing_tests') or []:
       tests.append(f"{test['test']}: {', '.join(test['files'] or [])}")
     tests += missed_tests_lines(check)
