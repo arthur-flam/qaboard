@@ -330,7 +330,7 @@ describe('Quality gate page, for owners', () => {
     expect(rule(1).getByLabelText('Check')).toHaveValue('max_regression');
     // as it was written
     expect(rule(1).getByLabelText('Limit')).toHaveValue('0.05');
-    expect(rule(1).getByLabelText('Limit')).toHaveAttribute('placeholder', '5%');
+    expect(rule(1).getByLabelText('Limit')).toHaveAttribute('placeholder', '5% or 1 dB');
     expect(rule(1).getByLabelText('Aggregate')).toHaveValue('mean');
     expect(rule(2).getByLabelText('Metric')).toHaveValue('psnr');
     expect(rule(2).getByLabelText('Check')).toHaveValue('min');
@@ -529,6 +529,8 @@ describe('gate rules', () => {
   it('shows regressions as percentages, other limits as they are', () => {
     expect(limit_text('max_regression', 0.01)).toBe('1%');
     expect(limit_text('per_test_max_regression', 0.07)).toBe('7%');
+    expect(limit_text('max_regression', 1, 'dB')).toBe('1 dB');
+    expect(limit_text('max_regression', '1 dB')).toBe('1 dB');
     expect(limit_text('max_regression', 0.125)).toBe('12.5%');
     expect(limit_text('max_regression', ' 5% ')).toBe('5%');
     expect(limit_text('max_regression', '0.05')).toBe('5%');

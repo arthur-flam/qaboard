@@ -24,8 +24,9 @@ test('changes are colored when they matter', () => {
   expect(metric_cell(run(1, { psnr: 40 }), run(2, { psnr: 40 }), psnr)).toMatchObject({ change: '=', tone: 'same' });
 });
 
-test('a change from 0 has no percentage, and a missed target shows', () => {
+test('a change from 0 or close to it has no percentage, and a missed target shows', () => {
   expect(metric_cell(run(1, { failed: 1 }), run(2, { failed: 0 }), failed)).toMatchObject({ change: 'from 0', tone: 'worse', misses: true });
+  expect(metric_cell(run(1, { psnr: 30 }), run(2, { psnr: 0.25 }), psnr)).toMatchObject({ change: 'from 0.25', tone: 'better' });
 });
 
 test('without a reference there is only the value; without a value, nothing', () => {

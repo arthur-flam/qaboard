@@ -83,6 +83,7 @@ Each rule names a metric, and one or more limits:
 | Limit | Fails when |
 |---|---|
 | `max_regression: 5%` | The metric's median over the runs is more than 5% worse than the reference's. |
+| `max_regression: 1 dB` | The median is more than 1 dB worse, for a metric in dB. |
 | `per_test_max_regression: 10%` | One run is more than 10% worse than its reference run. |
 | `min: 0.42` | The median is under 0.42. |
 | `max: 12` | The median is over 12. |
@@ -99,6 +100,10 @@ worse than in the reference.
   file, metrics without `smaller_is_better` are "smaller is better". `min` and `max` work with any metric.
 - Give regressions as percentages (`5%`) or fractions (`0.05`), relative to the magnitude of the reference's value.
   From a reference of 0, any change for the worse fails.
+- When a percentage means nothing, as for decibels or temperatures, give the limit in the metric's unit, its `suffix`:
+  `{metric: sdr, max_regression: 1 dB}`, or `2 pts` for a metric in `%`. For metrics declared with
+  [`change: absolute`](/docs/computing-quantitative-metrics#changes-in-the-metrics-unit), a plain number like
+  `max_regression: 1` is also in their unit, before `scale` is applied.
 - Give `min` and `max` in the unit the runs return, like `target`: before `scale` is applied.
 - Combine limits in one rule: `{metric: psnr, max_regression: 1%, per_test_max_regression: 5%}`.
 - A metric that none of the new runs return fails its rules. A metric that the reference's runs don't have yet, like
