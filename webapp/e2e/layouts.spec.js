@@ -141,6 +141,41 @@ test('tiles show a cover and why each run is there, and list the files of the ru
   await expect(flip).toHaveAttribute('data-shown', 'true');
 });
 
+test('holding Space on a tile shows the image of the reference', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await mock(page);
+  await page.goto(url);
+  // the radio people click keeps the focus: Space is still the tile's
+  await layouts(page).getByText('Tiles').click();
+  await expect(item(page, 2).getByTestId('run-cover')).toHaveJSProperty('naturalWidth', 300);
+  const shows_reference = id => item(page, id).locator('[data-testid="cover-reference"][data-shown]');
+  const top = await page.evaluate(() => window.scrollY);
+  await item(page, 2).hover({ position: { x: 60, y: 100 } });
+  await page.keyboard.down('Space');
+  await expect(shows_reference(2)).toBeVisible();
+  // it follows the pointer
+  await item(page, 3).hover({ position: { x: 60, y: 100 } });
+  await expect(shows_reference(3)).toBeVisible();
+  await expect(shows_reference(2)).toHaveCount(0);
+  await page.keyboard.up('Space');
+  await expect(shows_reference(3)).toHaveCount(0);
+  await expect(pane(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(top);
+
+  // with the keyboard: on the tile with the focus, where a short press opens the run
+  await button(page, 1).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(button(page, 2)).toBeFocused();
+  await page.keyboard.down('Space');
+  await expect(shows_reference(2)).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.keyboard.up('Space');
+  await expect(shows_reference(2)).toHaveCount(0);
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await opened(page, 2);
+});
+
 test('tiles show the same image for every run: not the input, that never changes', async ({ page }) => {
   await mock(page, {
     config: { outputs: { visualizations: [{ name: 'Photo', path: 'photo.png' }, { name: 'Contours', path: 'contours.png' }] } },
