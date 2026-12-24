@@ -166,8 +166,8 @@
           "description": "Where results saved in the storage (CI, --share) go when a run is done again. new-directory (default): in <run>_attempt2, _attempt3..., and <run>/latest_attempt.txt has the latest attempt's number. in-place: in the same directory. $QA_RERUNS overrides it."
         },
         "system_metrics": {
-          "type": "boolean",
-          "description": "Measure what runs use of their machine (memory, CPU, GPUs): a summary sent to QA-Board, and system.series.json in their output directory. Default: true. $QA_SYSTEM_METRICS overrides it."
+          "anyOf": [{"type": "boolean"}, {"type": "array", "items": {"enum": ["peak_memory", "peak_gpu_memory"]}}],
+          "description": "Measure what runs use of their machine (memory, CPU, GPUs): a summary sent to QA-Board, and system.series.json in their output directory. Default: true. A list also makes those measures metrics of the runs, in MiB, for tables, Trends and the quality gate: [peak_memory, peak_gpu_memory]. $QA_SYSTEM_METRICS=0 turns it off."
         },
         "local_changes": {
           "description": "What local runs record of how their code differs from their commit (not in CI). patch (default): the changed files and the patch, saved with the run. summary: the changed files' paths and counts, no code. off: nothing. The server's administrators can allow less. $QA_LOCAL_CHANGES overrides it.",

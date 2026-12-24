@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit
+from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, system_metrics
 from .commit_artifacts import folder_hash
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
@@ -1196,6 +1196,8 @@ class ActiveRun:
           metrics[key] = value
     metrics.update(self._metrics)
     if final:
+      # what the code logs under the same name wins
+      metrics = {**self._measured_metrics(), **metrics}
       metrics['is_failed'] = self.is_failed
       metrics['compute_time'] = round(self._elapsed(), 3)
       if self._missed:
@@ -1217,12 +1219,24 @@ class ActiveRun:
     < Metric(...), for the run's metrics only
     """
     declared = declared_metrics()
+    # how to show what we measure, unless the project's metrics file does
+    measured = {} if self._system_metrics is None else {key: definition for key, definition in system_metrics.METRICS.items()
+                                                       if key in system_metrics.metrics_asked(self._setup.config)[0] and key not in (self._setup.available_metrics or {})}
     definitions = {}
     for key in metrics:
-      definition, _ = clean_definition({**from_file.get(key, {}), **declared.get(key, {}), **self._definitions.get(key, {})})
+      definition, _ = clean_definition({**measured.get(key, {}), **from_file.get(key, {}), **declared.get(key, {}), **self._definitions.get(key, {})})
       if definition:
         definitions[key] = definition
     return definitions
+
+  def _measured_metrics(self) -> dict[str, float]:
+    """What we measured that the project wants as metrics: `outputs: {system_metrics: [peak_memory]}`"""
+    if self._system_metrics is None:
+      return {}
+    names, unknown = system_metrics.metrics_asked(self._setup.config)
+    if unknown:
+      self._warn_once('system_metrics_names', f"WARNING: outputs.system_metrics in qaboard.yaml: {', '.join(unknown)} can't be a metric. Use: {', '.join(system_metrics.METRICS)}")
+    return system_metrics.run_metrics(self._system_metrics.summary(), names)
 
   def _resources(self) -> dict[str, Any]:
     """What the server keeps as data.resources (qaboard/system_metrics.py)"""
@@ -1236,7 +1250,6 @@ class ActiveRun:
     with self._lock:
       self._series = SeriesWriter(self.output_dir, resume=self._resume, axes=self._axes)
       self._media = media_module.MediaLog(self.output_dir, resume=self._resume, save=self._save_file)
-    from . import system_metrics
     if system_metrics.enabled(setup.config):
       try:
         self._system_metrics = system_metrics.SystemMetrics(self.output_dir, interval=system_metrics.interval(), resume=self._resume).start()
