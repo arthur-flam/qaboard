@@ -28,6 +28,7 @@ from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES,
                             code, consistency, extension, format_bytes, format_change, format_delta, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
+from .metrics import noise_text, within_noise
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from .targets import count_text, describe as describe_missed, missed_targets
 
@@ -192,6 +193,19 @@ def delta_of(new: Optional[float], ref: Optional[float]) -> Optional[float]:
   return new - ref if new is not None and ref is not None else None
 
 
+def noise_of(info: Dict[str, Any]) -> str:
+  """The metric's noise as people read it, "2%". '' without one, or when it's in another unit than the metric's"""
+  try:
+    return noise_text(info)
+  except ValueError:
+    return ''
+
+
+def is_noise(info: Dict[str, Any], new: Optional[float], ref: Optional[float]) -> bool:
+  delta = delta_of(new, ref)
+  return bool(delta) and ref is not None and within_noise(delta, ref, info)
+
+
 def finite(change: Optional[float]) -> Optional[float]:
   """A change as we answer it: null from a reference of 0, like the server's"""
   return change if change is not None and math.isfinite(change) else None
@@ -338,6 +352,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     counts = {'better': 0, 'worse': 0, 'same': 0}
     # in the metric's unit, for dB, temperatures... (`change: absolute`)
     absolute = info.get('change') == 'absolute'
+    noise = noise_of(info)
     changes, deltas = [], []
     for test in tests:
       cell = (test.get('metrics') or {}).get(name) or {}
@@ -347,7 +362,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       if math.isfinite(change):  # as in the Metrics diff: from 0, counted, but not in the median change
         changes.append(change)
       deltas.append(cell['new'] - cell['ref'])
-      v = verdict(change, direction if direction is not None else True)
+      v = 'same' if noise and within_noise(cell['new'] - cell['ref'], cell['ref'], info) else verdict(change, direction if direction is not None else True)
       counts[v if v in counts else 'same'] += 1
     paired = median_of(changes)
     # what the Summary shows: the median over the runs, else the average or the sum (older servers only give medians)
@@ -370,8 +385,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'ref_pass_rate': ref_values.get('pass_rate'),
       # how those two numbers changed, and the median of each test's change (paired)
       'delta_relative': finite(relative),
-      'median': verdict(finite(relative), direction),
+      'median': 'same' if noise and is_noise(info, new_values.get(key), ref_values.get(key)) else verdict(finite(relative), direction),
       'paired_change': paired,
+      **({'noise': noise, 'within_noise': is_noise(info, new_values.get(key), ref_values.get(key))} if noise else {}),
       **({'change': 'absolute', 'delta': delta_of(new_values.get(key), ref_values.get(key)), 'paired_delta': median_of(deltas)} if absolute else {}),
       'compared': sum(counts.values()),
       'tests_total': len(tests),
@@ -387,7 +403,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     for test in tests:
       cell = (test.get('metrics') or {}).get(row['metric'])
       gain = improvement(cell, row['smaller_is_better']) if cell else None
-      if gain is not None and abs(gain) > EPSILON:
+      if gain is not None and abs(gain) > EPSILON and not (row.get('noise') and is_noise(infos[row['metric']], cell['new'], cell['ref'])):
         scored.append((gain, test, cell))
     scored.sort(key=lambda s: s[0])
     def describe(entries):
@@ -482,7 +498,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       fmt = lambda v: format_number(v, row['suffix'], row['scale'])  # noqa: E731
       absolute = row.get('change') == 'absolute'
       paired_text = format_delta(row['paired_delta'], row['suffix'], row['scale']) if absolute else format_change(row['paired_change'])
-      median_text = (format_delta(row['delta'], row['suffix'], row['scale']) if absolute else format_change(row['delta_relative'])) + (f" {row['median']}" if row['median'] in ('better', 'worse') else '')
+      median_text = (format_delta(row['delta'], row['suffix'], row['scale']) if absolute else format_change(row['delta_relative'])) + (f" {row['median']}" if row['median'] in ('better', 'worse') else f", within its noise ({row['noise']})" if row.get('within_noise') else '')
       how = '' if row['aggregation'] == 'median' else f" ({row['aggregation']})"
       lines.append(f"| {code(row['metric'])}{how} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {paired_text} | {tests_text} | {moved} |")
     if len(rows) > max_metrics:
@@ -529,7 +545,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   if mismatched:
     lines.append(f"{len(mismatched)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
   lines.append('')
-  lines.append("QA-Board has no noise floor per metric yet: don't call a small change of a noisy metric (latency...) an improvement "
+  if any(row.get('noise') for row in rows[:max_metrics]):
+    lines.append("Tests whose change is within the metric's `noise` count as the same.")
+  lines.append("For metrics that don't say their noise, don't call a small change (of a latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")
   return Answer('\n'.join(lines), answer_data)
 
@@ -1151,7 +1169,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     overall = change_of(s['last'], s['first'])
     lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better'])}) over {s['points']} commits.")
     if s['typical_step'] is not None:
-      lines.append(f"Typical step between commits: {format_change(s['typical_step']).lstrip('+')}. Steps much larger than that are worth a look; QA-Board has no noise floor per metric yet.")
+      lines.append(f"Typical step between commits: {format_change(s['typical_step']).lstrip('+')}. Steps much larger than that are worth a look.")
     for title, steps_list in (('Biggest steps the wrong way', s['worst_steps']), ('Biggest improvements', s['best_steps']), ('Biggest changes', s['biggest_steps'])):
       if steps_list:
         lines.append(f"{title}: " + '; '.join(

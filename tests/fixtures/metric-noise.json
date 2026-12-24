@@ -1,0 +1,16 @@
+{
+  "about": "Which changes are within a metric's noise. Read by noise_floor in qaboard/metrics.py (tests/test_metrics.py) and in webapp/src/utils/compare.js (its tests): both must agree. [new, reference, within the noise]",
+  "cases": [
+    {"definition": {"noise": 0.02}, "text": "2%", "changes": [[101, 100, true], [102, 100, true], [98, 100, true], [102.1, 100, false], [97, 100, false]]},
+    {"definition": {"noise": "2%"}, "text": "2%", "changes": [[102, 100, true], [103, 100, false], [-4.05, -4, true], [-4.1, -4, false], [0, 0, true], [1e-9, 0, false]]},
+    {"definition": {"noise": "2%", "suffix": "%", "scale": 100}, "text": "2%", "changes": [[0.51, 0.5, true], [0.52, 0.5, false]]},
+    {"definition": {"noise": "2 pts", "suffix": "%", "scale": 100}, "text": "2 pts", "changes": [[0.52, 0.5, true], [0.53, 0.5, false]]},
+    {"definition": {"noise": "0.1 dB", "suffix": " dB"}, "text": "0.1 dB", "changes": [[30.1, 30, true], [30.2, 30, false], [0.05, 0, true]]},
+    {"definition": {"noise": "0.5ms", "suffix": " ms", "scale": 1000}, "text": "0.5 ms", "changes": [[0.0104, 0.01, true], [0.0106, 0.01, false]]},
+    {"definition": {"noise": 0.1, "suffix": " dB", "change": "absolute"}, "text": "0.1 dB", "changes": [[30.1, 30, true], [33, 30, false]]},
+    {"definition": {"noise": "1%", "suffix": " dB", "change": "absolute"}, "text": "1%", "changes": [[30.3, 30, true], [30.4, 30, false]]},
+    {"definition": {"noise": 0}, "text": "0%", "changes": [[100.0001, 100, false], [100, 100, true]]},
+    {"definition": {}, "text": "", "changes": [[100.0001, 100, false]]},
+    {"definition": {"noise": "0.1 dB", "suffix": " ms"}, "text": null, "changes": [[1.01, 1, false]]}
+  ]
+}

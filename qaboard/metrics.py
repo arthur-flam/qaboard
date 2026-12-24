@@ -25,6 +25,7 @@ Docs: /docs/computing-quantitative-metrics
 """
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -32,7 +33,7 @@ DEFINITIONS_FILE = 'metrics_definitions.json'
 
 FIELDS = (
   'label', 'short_label', 'description', 'smaller_is_better', 'target', 'target_passfail',
-  'scale', 'suffix', 'precision', 'plot_scale', 'change',
+  'scale', 'suffix', 'precision', 'plot_scale', 'change', 'noise',
   'group', 'aggregation', 'part_of', 'intent',
 )
 Aggregation = Literal['sum', 'average', 'median']
@@ -60,6 +61,67 @@ def _plain(value: Any) -> Any:
 
 def _is_number(value: Any) -> bool:
   return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def split_unit(text: str) -> tuple[float, str]:
+  """`5%` is (5, '%'), `1 dB` is (1, 'dB'), `0.05` is (0.05, '')"""
+  match = re.fullmatch(r'\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(\D.*?)?\s*', text)
+  if not match:
+    raise ValueError(text)
+  return float(match[1]), match[2] or ''
+
+
+# Percentages change by points: "2 pts" of a metric in %, since 2% is relative
+POINTS = ('pts', 'pt', 'points', 'point')
+
+
+def _parse_noise(noise: Any) -> tuple[float, str]:
+  number, unit = split_unit(noise) if isinstance(noise, str) else (float(noise), '')
+  if number < 0 or not math.isfinite(number):
+    raise ValueError(noise)
+  return number, unit
+
+
+def noise_floor(definition: dict[str, Any]) -> tuple[float, bool] | None:
+  """
+  How much a metric changes by itself, `noise` in its definition: (0.02, False) is 2% of the reference's value,
+  (0.1, True) is 0.1 in the unit runs return. None without one, ValueError when it's not in the metric's unit.
+  noise_floor in webapp/src/utils/compare.js does the same: tests/fixtures/metric-noise.json tests both.
+  """
+  noise = definition.get('noise')
+  if noise is None:
+    return None
+  number, unit = _parse_noise(noise)
+  if unit == '%':
+    return number / 100, False
+  if not unit:
+    return number, definition.get('change') == 'absolute'
+  suffix = (definition.get('suffix') or '').strip()
+  if unit != suffix and not (suffix == '%' and unit in POINTS):
+    expected = f"its unit is {'pts' if suffix == '%' else suffix}" if suffix else 'it has no unit: declare its `suffix`'
+    raise ValueError(f"noise: {noise}, but {expected}")
+  return number / abs(definition.get('scale') or 1), True
+
+
+def within_noise(delta: float, ref: float, definition: dict[str, Any]) -> bool:
+  """Whether a change from `ref` is no larger than the metric's noise. False when its definition doesn't say"""
+  floor = noise_floor(definition)
+  if floor is None:
+    return False
+  size, absolute = floor
+  return abs(delta) <= (size if absolute else size * abs(ref)) * (1 + 1e-9)
+
+
+def noise_text(definition: dict[str, Any]) -> str:
+  """As people read it: `2%`, `0.1 dB`, `1 pts`"""
+  floor = noise_floor(definition)
+  if floor is None:
+    return ''
+  size, absolute = floor
+  if not absolute:
+    return f"{100 * size:.4g}%"
+  suffix = definition.get('suffix') or ''
+  return f"{size * abs(definition.get('scale') or 1):.4g}{' pts' if suffix.strip() == '%' else suffix}"
 
 
 def _clean_group(value: Any) -> tuple[bool, Any]:
@@ -94,6 +156,14 @@ def _clean_field(field: str, value: Any) -> tuple[bool, Any]:
     return _clean_group(value)
   if field == 'change':
     return value in CHANGES, value
+  if field == 'noise':
+    try:
+      if isinstance(value, bool) or not isinstance(value, (int, float, str)) or len(str(value)) > MAX_TEXT_LENGTH:
+        return False, None
+      _parse_noise(value)
+    except ValueError:
+      return False, None
+    return True, value
   if field == 'aggregation':
     return value in AGGREGATIONS, value
   if field == 'intent':
@@ -139,7 +209,7 @@ _declared: dict[str, dict[str, Any]] = {}
 
 def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
                   smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
-                  scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET, change: Change = UNSET,
+                  scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET, change: Change = UNSET, noise: float | str = UNSET,
                   group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET) -> None:
   """
   Says how QA-Board shows a metric, for the runs that return it. Call it anywhere before the run ends, usually at the
@@ -150,6 +220,9 @@ def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, des
   - suffix, scale, precision: how values are shown, e.g. suffix="%", scale=100.
   - change: "absolute" when percentages of the value say nothing (dB, temperatures, energies): changes are then shown
     in the metric's unit, "+4.7 dB". Default: "relative", "+12%".
+  - noise: how much the metric changes from run to run, when nothing changed: 0.02 or "2%" of its value, or an amount
+    in its unit, "0.1 dB" (a plain number too, with change="absolute"). Changes within it are neither better nor
+    worse in the web app, and pass the quality gate's limits on changes.
   How the web app charts the metric over commits, without configuration:
   - group: metrics shown together, a path of levels separated by "/", e.g. "Tests" or "Benchmarks/codec/encode".
   - aggregation: how a commit's value comes from its runs' values: "sum" (counts, e.g. tests), "average" or
@@ -159,7 +232,7 @@ def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, des
   """
   _declared[key] = {**_declared.get(key, {}), **_definition(
     label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
-    target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale, change=change,
+    target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale, change=change, noise=noise,
     group=group, aggregation=aggregation, part_of=part_of, intent=intent,
   )}
 
@@ -180,12 +253,12 @@ class Metric(float):
 
   def __new__(cls, value: float, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
               smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
-              scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET, change: Change = UNSET,
+              scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET, change: Change = UNSET, noise: float | str = UNSET,
               group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET):
     metric = super().__new__(cls, value)
     metric.definition = _definition(
       label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
-      target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale, change=change,
+      target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale, change=change, noise=noise,
       group=group, aggregation=aggregation, part_of=part_of, intent=intent,
     )
     return metric

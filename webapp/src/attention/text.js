@@ -2,7 +2,7 @@
 // the tiles, the rows and the sections' headers. Numbers read like the cards' metrics: same scale, precision and unit.
 import { reads_as_percent } from "../utils/compare";
 import { attention_kinds } from "../selectors/attention";
-import { delta_text, format_metric, signed } from "../components/metrics";
+import { delta_text, format_metric, noise_text, signed } from "../components/metrics";
 import { metric_info } from "../utils";
 
 // "-5%", "-0.3%", or null where a relative change means nothing: from 0 or close to it, for metrics in dB...
@@ -60,7 +60,7 @@ export const attention_text = (attention, available_metrics, reference = 'the re
   const metric = metric_info(available_metrics, change.key);
   const target = missed && `now misses its target ${metric.smaller_is_better ? '≤' : '≥'} ${format_metric(metric.target, metric)}`;
   const how = { regressed: 'worse', improved: 'better' }[kind] ?? 'changed';
-  const more = [target, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
+  const more = [target, change.within_noise && `within its noise (${noise_text(metric)})`, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
   return {
     label,
     text: `${metric.short_label} ${delta_text(change.delta, metric)}`,

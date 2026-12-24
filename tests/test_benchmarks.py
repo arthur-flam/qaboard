@@ -186,11 +186,21 @@ class TestBenchmarks(unittest.TestCase):
     # in seconds, shown in the suite's typical unit
     self.assertEqual(encode.definition, {
       'label': 'tests/test_codec.py::test_encode[64]', 'short_label': 'test_encode[64]', 'suffix': ' µs', 'scale': 1e6,
-      'smaller_is_better': True, 'group': 'Benchmarks/codec',
+      'smaller_is_better': True, 'group': 'Benchmarks/codec', 'noise': 0.3,
     })
     self.assertEqual(benchmark_metrics(fixtures / 'pytest-benchmark.json', unit='ms')['tests_test_frames_py_test_parse_frame'].definition['suffix'], ' ms')
     with self.assertRaises(ValueError):
       benchmark_metrics(fixtures / 'pytest-benchmark.json', unit='hours')
+
+  def test_noise_is_the_spread_the_harness_reports(self):
+    def noise(value, **stats):
+      return benchmark_metrics([Benchmark(name='t', value=value, stats=stats)])['t'].definition.get('noise')
+    # rounded up to a digit: definitions don't change with every commit
+    self.assertEqual([noise(1e-3, stddev=s) for s in (1.21e-5, 2e-5, 3e-5, 2.3e-6, 1.5e-4)], [0.02, 0.02, 0.03, 0.003, 0.2])
+    # like the viewer: the first the harness reports
+    self.assertEqual((noise(2, iqr=0.02, mad=0.5), noise(2, error=0.1)), (0.01, 0.05))
+    # measured once: nothing says how noisy it is
+    self.assertEqual((noise(2), noise(2, stddev=0), noise(0, stddev=1)), (None, None, None))
 
   def test_metrics_options(self):
     benchmarks = read_benchmarks(fixtures / 'google-benchmark-repetitions.json')

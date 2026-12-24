@@ -103,6 +103,24 @@ class TestMetrics(unittest.TestCase):
     m.define_metric("psnr", target="30", suffix=" dB")  # type: ignore
     self.assertEqual(self.sent({"psnr": 1.0}, metrics_file={}), {"psnr": {"suffix": " dB", "smaller_is_better": None}})
 
+  def test_noise(self):
+    m = metrics_module()
+    cases = json.loads((Path(__file__).parent / 'fixtures/metric-noise.json').read_text())['cases']
+    for case in cases:
+      definition = case['definition']
+      if case['text'] is None:
+        with self.assertRaisesRegex(ValueError, 'noise: 0.1 dB, but its unit is ms'):
+          m.noise_floor(definition)
+        continue
+      self.assertEqual(m.noise_text(definition), case['text'], definition)
+      for new, ref, within in case['changes']:
+        self.assertEqual(m.within_noise(new - ref, ref, definition), within, (definition, new, ref))
+    for value in (0.02, 0, '2%', '0.1 dB', '1e-3'):
+      self.assertEqual(m.clean_definition({'noise': value}), ({'noise': value}, []), value)
+    for value in (-0.1, '-2%', 'low', '', True, None, float('nan'), [1]):
+      self.assertEqual(m.clean_definition({'noise': value}), ({}, ['noise']), value)
+    self.assertEqual(m.Metric(12, noise='2%').definition, {'noise': '2%'})
+
   def test_charting_fields(self):
     m = metrics_module()
     definition, invalid = m.clean_definition({

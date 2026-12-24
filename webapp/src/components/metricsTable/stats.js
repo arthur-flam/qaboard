@@ -1,6 +1,6 @@
 // The numbers of the metrics tables' column summaries, and how their cells format values.
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
-import { is_number, diff_cell, is_absolute } from "../../utils/compare";
+import { is_number, diff_cell, is_absolute, is_within_noise, noise_floor } from "../../utils/compare";
 
 
 // The numbers among values, sorted. Typed arrays sort numbers natively: much faster than with a comparator.
@@ -54,16 +54,18 @@ export const distribution = (values, metric) => {
   };
 };
 
-// How runs changed vs their reference run: { better, worse, changed, unchanged, missing, median_change, median_delta }.
+// How runs changed vs their reference run: { better, worse, changed, unchanged, within_noise, missing, median_change, median_delta }.
 // median_change: relative. median_delta: in the metric's unit, for those whose changes are (`change: absolute`), else null
 // better and worse are null when we don't know which way is better: then only `changed` counts.
-// A change is any difference, like the cells, that show "=" only for the same value.
+// A change is any difference, like the cells, that show "=" only for the same value. Those within the noise that the
+// metric's definition says are counted apart (within_noise), they aren't in `changed`.
 // values, values_ref: the runs' values, and their reference runs', in the same order
 export const changes = (values, values_ref, metric) => {
   const known = metric.smaller_is_better !== null && metric.smaller_is_better !== undefined;
-  let better = 0, worse = 0, changed = 0, unchanged = 0, missing = 0;
+  let better = 0, worse = 0, changed = 0, unchanged = 0, within_noise = 0, missing = 0;
   const relative = new Float64Array(values.length);
   const deltas = is_absolute(metric) ? [] : null;
+  const floor = noise_floor(metric);
   let n = 0;
   for (let i = 0; i < values.length; i++) {
     const value = values[i];
@@ -76,9 +78,10 @@ export const changes = (values, values_ref, metric) => {
       const { delta, delta_relative } = diff_cell(value, value_ref);
       deltas?.push(delta);
       if (delta === 0) { unchanged++; relative[n++] = 0; continue; }
-      changed++;
       // from 0, a change has no relative size: counted, but not in the median change
       if (delta_relative !== null) relative[n++] = delta_relative;
+      if (is_within_noise({ delta, delta_relative }, metric, floor)) { within_noise++; continue; }
+      changed++;
       if (known && (metric.smaller_is_better ? delta < 0 : delta > 0)) better++;
       else if (known) worse++;
     } else if (JSON.stringify(value) === JSON.stringify(value_ref)) {
@@ -93,6 +96,7 @@ export const changes = (values, values_ref, metric) => {
     worse: known ? worse : null,
     changed,
     unchanged,
+    within_noise,
     missing,
     median_change: median_of_sorted(relative.subarray(0, n).sort()),
     median_delta: deltas && median_of_sorted(sorted_numbers(deltas)),
@@ -172,12 +176,12 @@ export const diff_column_stats = (outputs, ref_batch, metric) => {
   });
 };
 
-// Whether any of the metrics changed between the run and its reference run, for "Only runs that changed"
+// Whether any of the metrics changed between the run and its reference run, more than its noise, for "Only runs that changed"
 export const has_changes = (output, output_ref, metrics) => metrics.some(m => {
   const value = output.metrics?.[m.key];
   const value_ref = output_ref?.metrics?.[m.key];
   if (value === undefined || value === null || value_ref === undefined || value_ref === null) return false;
-  return is_number(value) && is_number(value_ref) ? value !== value_ref : JSON.stringify(value) !== JSON.stringify(value_ref);
+  return is_number(value) && is_number(value_ref) ? value !== value_ref && !is_within_noise(diff_cell(value, value_ref), m) : JSON.stringify(value) !== JSON.stringify(value_ref);
 });
 
 

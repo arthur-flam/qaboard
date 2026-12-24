@@ -230,6 +230,8 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
       'aggregation': m.get('aggregation'),
       # 'absolute': changes make sense in the metric's unit, not in percent. For the gate and `qa mcp`
       'change': m.get('change'),
+      # how much it changes by itself: the gate passes changes within it
+      'noise': m.get('noise'),
       'declared': declared,
     }
   return info

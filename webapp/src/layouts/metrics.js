@@ -1,5 +1,5 @@
 // The metrics of a run in Rows and in the tiles without images: values and changes like the cards' tags
-import { delta_text, format_metric, from_text } from "../components/metrics";
+import { delta_text, format_metric, from_text, within_noise_text } from "../components/metrics";
 import { relative_text } from "../attention/text";
 import { metric_change, misses_target } from "../selectors/attention";
 import { metric_info, with_undeclared_metrics } from "../utils";
@@ -29,10 +29,12 @@ export const metric_cell = (output, output_ref, metric, reference = 'reference')
   const direction = change_direction(compared, metric);
   cell.title = `${title}\n${reference}: ${format_metric(output_ref.metrics[metric.key], metric)}`;
   if (delta === 0) return { ...cell, change: '=', tone: 'same' };
+  const noise = within_noise_text(compared, metric);
+  if (noise) cell.title += `\nThe change is ${noise}`;
   return {
     ...cell,
     change: is_absolute(metric) ? delta_text(delta, metric) : relative_text(compared, metric) ?? from_text(output_ref.metrics[metric.key], metric, { unit: false }),
-    // changes up to 1% aren't colored, as in the cards' tags
+    // changes within the metric's noise, or up to 1%, aren't colored, as in the cards' tags
     tone: direction === 'better' || direction === 'worse' ? direction : null,
   };
 };

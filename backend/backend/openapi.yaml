@@ -8959,6 +8959,7 @@ components:
         scale: {type: number, description: Values are multiplied by it before they're shown.}
         group: {type: string, description: "Metrics shown together, levels separated by `/`, e.g. `Tests` or `Benchmarks/codec`."}
         change: {type: string, enum: [relative, absolute], description: "How changes are shown: in percent, or in the metric's unit. Default: relative."}
+        noise: {description: "How much it changes from run to run by itself: `2%` or 0.02 of its value, or an amount in its unit like `0.1 dB`. Changes within it are neither better nor worse.", oneOf: [{type: string}, {type: number}]}
         aggregation: {type: string, enum: [sum, average, median], description: "How a commit's value comes from its runs'. Default: median."}
         part_of: {type: string, description: "The key of the metric this one is a part of, e.g. `passed` of `tests`."}
         intent: {type: string, enum: [success, warning, danger, none], description: The color of a part in stacked charts.}
@@ -9365,6 +9366,7 @@ components:
               smaller_is_better: {type: [boolean, "null"], description: "null: QA-Board doesn't know which way is better."}
               target: {type: [number, "null"]}
               change: {type: [string, "null"], enum: [relative, absolute, null], description: "absolute: its changes make sense in its unit, not in percent."}
+              noise: {type: [string, number, "null"], description: "How much it changes from run to run by itself, e.g. `2%` or `0.1 dB`. Changes within it are neither better nor worse."}
               declared: {type: boolean, description: Whether the metric has a definition.}
               new: {$ref: "#/components/schemas/MetricStats"}
               ref: {$ref: "#/components/schemas/MetricStats"}

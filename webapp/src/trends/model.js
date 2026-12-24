@@ -7,7 +7,7 @@
 // The commits are "points", oldest first: {id, label, message, date, runs: [{name, metrics}]} when we have their
 // runs (the Trends page), or {..., aggregated: {tests_sum: 120, ...}} when the server aggregated them (lists of commits).
 
-const is_number = value => typeof value === 'number' && Number.isFinite(value);
+import { diff_cell, is_number, is_within_noise, noise_floor } from "../utils/compare";
 
 export const AGGREGATIONS = {
   sum: values => values.reduce((a, b) => a + b, 0),
@@ -274,8 +274,10 @@ export function changeOf(series, { baseline = 'first', from = 0, to = series.val
   const usual = median(moves);
   const total = Math.abs(distance(first, last, definition));
   const relative = first !== 0 ? Math.abs((last - first) / first) : (last === 0 ? 0 : Infinity);
+  // within the noise its definition says, when it does
+  const small = noise_floor(definition) ? is_within_noise(diff_cell(last, first), definition) : relative < MIN_CHANGE;
   let direction = 'same';
-  if (relative >= MIN_CHANGE) {
+  if (!small) {
     const smaller_is_better = series.definition.smaller_is_better;
     if (smaller_is_better === true) direction = last < first ? 'better' : 'worse';
     else if (smaller_is_better === false) direction = last > first ? 'better' : 'worse';

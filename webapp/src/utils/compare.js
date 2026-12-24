@@ -80,11 +80,38 @@ const max_relative = 10;
 export const is_absolute = metric => metric?.change === 'absolute';
 export const reads_as_percent = (delta_relative, metric) => !is_absolute(metric) && is_number(delta_relative) && Math.abs(delta_relative) <= max_relative;
 
+// How much a metric changes by itself, `noise` in its definition: { size, absolute }. { size: 0.02, absolute: false } is 2%
+// of the reference's value ("2%", or 0.02), { size: 0.1, absolute: true } is 0.1 in the unit runs return ("0.1 dB", or 0.1
+// with `change: absolute`). null without one, or when it's in another unit than the metric's.
+// noise_floor in qaboard/metrics.py does the same, for the gate: tests/fixtures/metric-noise.json tests both.
+const points = new Set(['pts', 'pt', 'points', 'point']);
+export const noise_floor = metric => {
+  const noise = metric?.noise;
+  if (noise === undefined || noise === null) return null;
+  const [, number, unit = ''] = /^\s*((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(\D.*?)?\s*$/i.exec(String(noise)) ?? [];
+  const size = Number(number);
+  if (!Number.isFinite(size)) return null;
+  if (unit === '%') return { size: size / 100, absolute: false };
+  if (unit === '') return { size, absolute: is_absolute(metric) };
+  const suffix = (metric.suffix ?? '').trim();
+  if (unit !== suffix && !(suffix === '%' && points.has(unit))) return null;
+  return { size: size / Math.abs(metric.scale || 1), absolute: true };
+};
+// Whether a change (diff_cell) is no larger than the metric's noise. false when its definition doesn't say
+export const is_within_noise = ({ delta, delta_relative }, metric, floor = noise_floor(metric)) => {
+  if (floor === null) return false;
+  // from 0, any change is larger than a noise in percent
+  const size = floor.absolute ? Math.abs(delta) : delta_relative === null ? Infinity : Math.abs(delta_relative);
+  return size <= floor.size * (1 + 1e-9);
+};
+
 // Which way a change goes: 'better' | 'worse' | 'same' | 'changed' (we don't know which way is better).
-// Changes up to 1% are the 'same', except for pass/fail metrics. From 0 a change has no relative size: any change counts.
+// Changes within the metric's noise are the 'same', or up to 1% when it doesn't say it, except for pass/fail metrics.
+// From 0 a change has no relative size: any change counts.
 export const change_direction = ({ delta, delta_relative }, metric) => {
   const size = delta_relative ?? Math.sign(delta);
-  if (Math.abs(size) <= (metric.target_passfail ? 0 : 0.01)) return 'same';
+  const floor = noise_floor(metric);
+  if (delta === 0 || (floor ? is_within_noise({ delta, delta_relative }, metric, floor) : Math.abs(size) <= (metric.target_passfail ? 0 : 0.01))) return 'same';
   if (metric.smaller_is_better === null || metric.smaller_is_better === undefined) return 'changed';
   return (size < 0) === metric.smaller_is_better ? 'better' : 'worse';
 };

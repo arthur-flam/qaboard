@@ -21,7 +21,7 @@ import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
 import {
   summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, changed_metrics, is_number,
-  diff_cell, change_direction, reads_as_percent, is_absolute,
+  diff_cell, change_direction, reads_as_percent, is_absolute, is_within_noise, noise_floor,
 } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
@@ -57,6 +57,14 @@ export const delta_text = (delta, metric) => {
   const percentage = metric.suffix?.trim() === '%';
   return signed(format_metric(delta, metric, { unit: !percentage })) + (percentage ? ' pts' : '');
 };
+// The noise a metric's definition says, for people: "2%", "0.1 dB", "1 pts". '' without one
+export const noise_text = metric => {
+  const floor = noise_floor(metric);
+  if (floor === null) return '';
+  return floor.absolute ? delta_text(floor.size, metric).slice(1) : `${Number((100 * floor.size).toPrecision(4))}%`;
+};
+// "within its noise (2%)", for tooltips. null when the change is larger, or the metric doesn't say
+export const within_noise_text = (change, metric) => change.delta !== 0 && is_within_noise(change, metric) ? `within its noise (${noise_text(metric)})` : null;
 const percent_formatter = new Intl.NumberFormat("en-US", {
   style: "decimal",
   minimumFractionDigits: 0,
@@ -101,7 +109,7 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
     const change = diff_cell(value, value_ref);
     const text = is_absolute(metric_info) ? delta_text(change.delta, metric_info)
       : reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
-    compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle="vs the reference run">{text}</Tag>;
+    compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle={['vs the reference run', within_noise_text(change, metric_info)].filter(Boolean).join(', ')}>{text}</Tag>;
   }
 
   // Colors are for what needs a look: a metric that misses its target is red, one that meets it stays neutral (it's
@@ -519,7 +527,7 @@ const AutomaticSummaryNote = ({ count, has_reference }) => {
 
 // e.g. "4 of 8 runs worse", in the Metrics Diff's words
 const change_words = c => {
-  const total = c.changed + c.unchanged;
+  const total = c.changed + c.unchanged + c.within_noise;
   const runs = count => count < total ? `${count} of ${total} runs` : count === 1 ? 'the run' : `all ${count} runs`;
   if (c.worse > 0) return <span className="worse">{runs(c.worse)} worse</span>;
   if (c.better > 0) return <span className="better">{runs(c.better)} better</span>;
@@ -672,6 +680,7 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
           {/* near 0 a relative change means nothing (0.5 failed tests vs 0): the difference then */}
           {delta !== null && <Tooltip content={[
             `Change of the ${aggregation} vs ${sides.reference}: ${delta === 0 ? 'none' : delta_text(delta, m)}${delta !== 0 && reads_as_percent(delta_relative, m) ? ` (${signed(metric_formatter(100 * delta_relative))}%)` : ''}.`,
+            within_noise_text({ delta, delta_relative }, m) && `It's ${within_noise_text({ delta, delta_relative }, m)}.`,
             direction ?? direction_unknown,
             other_runs && `They don't have the same number of runs: ${new_values.length} and ${ref_values.length}.`,
           ].filter(Boolean).join(' ')}>

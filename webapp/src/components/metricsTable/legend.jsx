@@ -5,6 +5,7 @@ import { Fragment } from "react";
 import { quality_cell, neutral_cell } from "./colors";
 import { Legend } from "./styles";
 import { has_target, is_direction_unknown } from "./columns";
+import { noise_floor } from "../../utils/compare";
 
 
 // A few cells' colors, side by side, as the table draws them (light and dark themes)
@@ -51,7 +52,7 @@ export const DiffLegend = ({ metrics, label_ref }) => {
   return <LegendLine items={[
     known && ['better', diff_scale, `Vs the matching ${label_ref} run: green better, red worse, yellow little change; darkest past ±10%`],
     unknown && ['changed', blues, 'Blue: no known direction, darker for larger changes'],
-    ['same', null, '“=”: no change'],
+    ['same', null, `“=”: no change${metrics.some(noise_floor) ? '. Gray: within the metric’s noise' : ''}`],
   ]}/>;
 };
 

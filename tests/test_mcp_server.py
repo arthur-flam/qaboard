@@ -197,6 +197,18 @@ class TestCompare(FakeServer):
     self.assertEqual((row['change'], row['delta']), ('absolute', -1.5))
     self.assertRegex(result.text, r'`psnr` \| higher \| 31.50 dB \| 30.00 dB \| -1.500 dB worse \| [+-][0-9.]+ dB \|')
 
+  def test_changes_within_the_noise(self):
+    answer = fake.compare_answer()
+    before = evidence.compare(self.api, self.selection()).data['metrics'][0]
+    answer['metrics']['psnr']['noise'] = '50%'
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      result = evidence.compare(self.api, self.selection())
+    row = result.data['metrics'][0]
+    self.assertEqual((row['noise'], row['within_noise'], row['median']), ('50%', True, 'same'))
+    self.assertGreater(row['tests']['same'], before['tests']['same'])
+    self.assertIn('within its noise (50%)', result.text)
+    self.assertIn("within the metric's `noise` count as the same", result.text)
+
   def test_metrics_that_are_not_summarized_by_their_median(self):
     answer = fake.compare_answer()
     psnr = answer['metrics']['psnr']

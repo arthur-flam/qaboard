@@ -2,7 +2,7 @@
 // and a summary of the column (its distribution, or how runs changed).
 import { Classes, Colors, Tooltip } from "@blueprintjs/core";
 
-import { metric_formatter, delta_text } from "../metrics";
+import { metric_formatter, delta_text, noise_text } from "../metrics";
 import { default_sort_order, order_labels } from "../../selectors/sorting";
 import { is_number, reads_as_percent } from "../../utils/compare";
 import { format_fixed } from "./stats";
@@ -150,13 +150,14 @@ export const DistributionSummary = ({ stats, metric, side, decimals, meets }) =>
 
 // A Metrics diff column's summary: how many runs got better, worse, or didn't change
 export const ChangesSummary = ({ changes: c, metric }) => {
-  const total = c.changed + c.unchanged;
+  const total = c.changed + c.unchanged + c.within_noise;
   if (total === 0)
     return <td className="summary" aria-label="No values"><span className="empty" aria-hidden>–</span></td>;
   const known = c.better !== null;
   const title = [
     `${metric.label}: ${plural(total, 'run')} compared with their reference run`,
     known ? `${c.better} better, ${c.worse} worse, ${c.unchanged} the same` : `${c.changed} changed, ${c.unchanged} the same`,
+    c.within_noise > 0 && `${c.within_noise} changed within the metric's noise, ${noise_text(metric)}`,
     c.missing > 0 && `${c.missing} without a value on both sides`,
     is_number(c.median_delta) && c.changed > 0 && `median change ${delta_text(c.median_delta, metric)}`,
     !is_number(c.median_delta) && c.median_change !== null && c.changed > 0 && `median change ${c.median_change > 0 ? '+' : ''}${reads_as_percent(c.median_change) ? `${metric_formatter(100 * c.median_change)}%` : `${metric_formatter(c.median_change)}×`}`,
@@ -164,14 +165,14 @@ export const ChangesSummary = ({ changes: c, metric }) => {
   ].filter(Boolean).join('\n');
   // with a known direction, badges can still change: neither better nor worse
   const other = known ? c.changed - c.better - c.worse : c.changed;
-  const segments = [['better', c.better], ['worse', c.worse], ['changed', other], ['same', c.unchanged]];
+  const segments = [['better', c.better], ['worse', c.worse], ['changed', other], ['same', c.unchanged + c.within_noise]];
   return <td className="summary" title={title}>
     <span className="changes-bar" aria-hidden>
       {segments.map(([kind, count]) => count > 0 && <span key={kind} className={`segment-${kind}`} style={{ flexGrow: count }}/>)}
     </span>
     <div>
       {c.changed === 0
-        ? <span className="muted">all the same</span>
+        ? <span className="muted">{c.within_noise > 0 ? 'within noise' : 'all the same'}</span>
         : [
           c.better > 0 && <span key="better" className="better"><span className="number">{c.better}</span> better</span>,
           c.worse > 0 && <span key="worse" className="worse"><span className="number">{c.worse}</span> worse</span>,

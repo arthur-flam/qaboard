@@ -672,6 +672,24 @@ def metric_group(benchmark: Benchmark, group: str = 'Benchmarks') -> str:
   return full if len(full) <= MAX_TEXT_LENGTH else group
 
 
+# The spread of a benchmark's measures, the first its harness reports. Like SPREADS in webapp/src/viewers/benchmarks/model.js
+SPREADS = ('stddev', 'iqr', 'mad', 'error')
+
+
+def _noise(benchmark: Benchmark, value: float) -> dict[str, float]:
+  """
+  {noise: 0.02}, or nothing. Rounded up to a digit: the spread is itself noisy, and the metric's definition
+  shouldn't change with every commit.
+  """
+  spread = next((benchmark.stats[key] for key in SPREADS if key in benchmark.stats), None)
+  if not spread or not value:
+    return {}
+  noise = abs(spread / value)
+  digit = 10.0 ** math.floor(math.log10(noise))
+  # 0.03 / 0.01 is 3.0000000000000004
+  return {'noise': float(f"{math.ceil(noise / digit * (1 - 1e-9)) * digit:.3g}")}
+
+
 def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], statistic: str | None = None, prefix: str = '', unit: str | None = None, group: str = 'Benchmarks') -> dict[str, Metric]:
   """
   Metrics to return from run(), one per benchmark: {key: Metric(value, label=..., suffix=..., smaller_is_better=...)}.
@@ -682,6 +700,8 @@ def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], stat
   - unit: how to show times, ns, us, ms or s. By default, the unit of the suite's median time.
   - group: where the web app shows them, followed by each benchmark's own group (`metric_group`), e.g.
     "Benchmarks/BM_Encode": the web app charts them over commits without configuration.
+  Their `noise` is the spread their harness reports, relative to the value, like the benchmark viewer's: changes
+  within it are neither better nor worse. None without a spread, or when it's 0: it was likely measured once.
   Times are returned in seconds, whatever the unit they are shown in (with the metric's `scale`): values stay
   comparable across commits, even if the suite's typical unit changes.
   """
@@ -704,8 +724,9 @@ def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], stat
     label = name if len(name) <= MAX_TEXT_LENGTH else name[:MAX_TEXT_LENGTH - 1] + '…'
     short_label = short_name(b)[:MAX_TEXT_LENGTH]
     shown_in = metric_group(b, group)
+    noise = _noise(b, value)
     if b.unit == 's':
-      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=suffix, scale=scale, smaller_is_better=b.smaller_is_better, group=shown_in)
+      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=suffix, scale=scale, smaller_is_better=b.smaller_is_better, group=shown_in, **noise)
     else:
-      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=f' {b.unit}'[:MAX_TEXT_LENGTH], smaller_is_better=b.smaller_is_better, group=shown_in)
+      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=f' {b.unit}'[:MAX_TEXT_LENGTH], smaller_is_better=b.smaller_is_better, group=shown_in, **noise)
   return metrics

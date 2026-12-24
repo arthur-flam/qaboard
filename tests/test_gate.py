@@ -559,6 +559,35 @@ class TestGateAggregates(unittest.TestCase):
     with self.assertRaisesRegex(g.GateConfigError, 'per_test_max_change: 1 dB for temperature, but its unit is K'):
       evaluate([{'metric': 'temperature', 'per_test_max_change': '1 dB'}], {'metrics': {'temperature': {'suffix': ' K', 'new': {'median': 1, 'count': 1}, 'ref': {'median': 1, 'count': 1}}}, 'tests': [{'metrics': {'temperature': {'new': 1, 'ref': 1, 'delta': 0}}}]})
 
+  def test_changes_within_the_noise_pass(self):
+    g = gate_module()
+    def gate(values, rules, local=None, **definition):
+      comparison = comparison_with('latency', values)
+      comparison['metrics']['latency'].update({'suffix': ' ms', **definition})
+      config = g.parse_config({'gate': {'reference': 'main', 'rules': [{'metric': 'latency', **rule} for rule in rules], 'max_failed_runs': None}})
+      result = g.run_gate(config, 'kitefin/camera-isp', SHA, lambda label: (comparison, None), local or {}, 'http://localhost:5151')
+      return result['batches'][0]['checks'], g.render(result, 'text')
+    rules = [{'max_regression': '1%'}, {'per_test_max_regression': '1%'}, {'max_change': '1%'}, {'max_regression': '1%', 'aggregate': 'mean'}]
+    # 2% slower: over the limits, not over the noise
+    checks, text = gate([(10.2, 10)], rules, noise='3%')
+    self.assertEqual([(c['status'], c['within_noise']) for c in checks], [('pass', '3%')] * 4)
+    self.assertRegex(text, r'latency, median +10\.2 ms +10 ms +2\.0% worse +1% worse +pass, within noise \(3%\)')
+    self.assertEqual([c['status'] for c in gate([(10.4, 10)], rules, noise='3%')[0]], ['fail'] * 4)
+    # in the metric's unit, and from the metrics file with servers that don't send it
+    self.assertEqual([c['status'] for c in gate([(10.2, 10)], rules, noise='0.3 ms')[0]], ['pass'] * 4)
+    self.assertEqual([c['status'] for c in gate([(10.2, 10)], rules, local={'latency': {'noise': 0.03}})[0]], ['pass'] * 4)
+    # one test is within the noise, another isn't: only that one is over the limit
+    checks, _ = gate([(10.2, 10), (11, 10), (5, 10)], [{'per_test_max_regression': '1%'}], noise='3%')
+    self.assertEqual((checks[0]['status'], checks[0]['over_limit'], checks[0]['new']), ('fail', 1, 11))
+    # without a regression over the noise, the worst is the one within it, not the improvement
+    checks, _ = gate([(5, 10), (10.2, 10)], [{'per_test_max_regression': '1%'}], noise='3%')
+    self.assertEqual((checks[0]['status'], checks[0]['new'], checks[0]['within_noise']), ('pass', 10.2, '3%'))
+    # nothing to say when nothing changed, and limits on values don't know about noise
+    checks, _ = gate([(10, 10)], [*rules, {'max': 9.9}], noise='3%')
+    self.assertEqual([(c['status'], 'within_noise' in c) for c in checks], [('pass', False)] * 4 + [('fail', False)])
+    with self.assertRaisesRegex(g.GateConfigError, 'gate: latency: noise: 1 dB, but its unit is ms'):
+      gate([(10, 10)], rules, noise='1 dB')
+
   def test_max_change_is_suggested_and_can_be_loosened(self):
     g = gate_module()
     with self.assertRaisesRegex(g.GateConfigError, "If it shouldn't move either way, use per_test_max_change"):

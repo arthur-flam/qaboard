@@ -24,6 +24,7 @@ from urllib.parse import quote, urlencode
 import click
 
 from .http_client import LOG_HOOKS, credentials_stay_on_host
+from .metrics import POINTS, noise_text, split_unit, within_noise
 from .targets import count_text, describe
 
 
@@ -241,14 +242,6 @@ def parse_change(value: Any, where: str) -> tuple[float, str]:
   return (number / 100 if unit == '%' else number), unit
 
 
-def split_unit(text: str) -> tuple[float, str]:
-  """`5%` is (5, '%'), `1 dB` is (1, 'dB'), `0.05` is (0.05, '')"""
-  match = re.fullmatch(r'\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(\D.*?)?\s*', text)
-  if not match:
-    raise ValueError(text)
-  return float(match[1]), match[2] or ''
-
-
 def parse_number(value: Any, where: str) -> float:
   try:
     if isinstance(value, bool):
@@ -405,8 +398,6 @@ def smaller_is_better(metric: str, local_metrics: dict[str, Any], server_info: d
 
 # ---------------------------------------------------------------------------- evaluating the rules
 
-# Percentages change by points: "2 pts" of a metric in %, since 2% is relative
-POINTS = ('pts', 'pt', 'points', 'point')
 
 def is_absolute(rule: Rule, info: dict[str, Any], definition: dict[str, Any] | None) -> bool:
   """
@@ -607,6 +598,15 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
   if absolute or both_ways:
     # they can be tiny
     tolerance = EPSILON * limit
+  # changes within the metric's noise pass, whatever the limit. Older servers don't say it: the metrics file does
+  definition = {**{key: (local_metrics.get(rule.metric) or {}).get(key) for key in ('noise', 'change')}, **info}
+  try:
+    noise = noise_text(definition)
+  except ValueError as e:
+    raise GateConfigError(f"gate: {rule.metric}: {e}")
+
+  def is_noise(delta: float | None, ref: float) -> bool:
+    return bool(delta) and within_noise(delta, ref, definition)
   if rule.kind not in PER_TEST_KINDS:
     if check['ref'] is None and aggregate == 'geomean' and ref_values:
       # skipped, not failed: the commit that removes the zeros must be able to pass
@@ -624,6 +624,8 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
         check['delta'] = delta
     else:
       moved = check['regression'] = regression_of(change, delta, is_smaller_better, absolute)
+    if is_noise(delta, check['ref']):
+      return {**check, 'within_noise': noise, 'status': 'pass'}
     ok = moved is not None and moved <= limit + tolerance
     return {**check, 'status': 'pass' if ok else 'fail'}
 
@@ -641,9 +643,12 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       regressions.append((regression, change, test, cell))
   if not regressions:
     return {**check, 'status': 'skip', 'message': f"no test has values of {rule.metric} in both the new and the reference runs"}
-  regressions.sort(key=lambda r: r[0], reverse=True)
+  # the worst first: changes within noise come after the regressions, and before the improvements
+  regressions.sort(key=lambda r: 0 if is_noise(r[3]['delta'], r[3]['ref']) else r[0], reverse=True)
   worst_regression, worst_change, worst, cell = regressions[0]
-  over = [r for r in regressions if r[0] > limit + tolerance]
+  over = [r for r in regressions if r[0] > limit + tolerance and not is_noise(r[3]['delta'], r[3]['ref'])]
+  if is_noise(cell['delta'], cell['ref']):
+    check['within_noise'] = noise
 
   def how_much(regression: float, change: float | None, cell: dict[str, Any]) -> dict[str, Any]:
     if not both_ways:
@@ -1622,6 +1627,8 @@ def table_rows(batch: dict[str, Any]) -> list[list[str]]:
     result = {'pass': 'pass', 'fail': 'FAIL', 'skip': 'skipped', 'unknown': 'unknown'}[check['status']]
     if check.get('message'):
       result = f"{result}: {check['message']}"
+    elif check.get('within_noise'):
+      result = f"{result}, within noise ({check['within_noise']})"
     ref = '' if check['kind'] in ('min', 'max', 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
     rows.append([check_label(check), check_new(check), ref, check_change(check), check_limit(check), result])
   return rows

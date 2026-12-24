@@ -12,7 +12,7 @@ import {
 import { VirtualTbody } from "./VirtualTbody";
 import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } from './tags'
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
-import { metric_formatter, percent_formatter, format_metric, from_text, delta_text, AnchorDelta } from "./metrics"
+import { metric_formatter, percent_formatter, format_metric, from_text, delta_text, within_noise_text, AnchorDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
 import { diff_cell, is_number, reads_as_percent, is_absolute } from "../utils/compare"
 import { metric_info } from "../utils"
@@ -99,16 +99,18 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
         <span className="same">=</span>
         <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
       </td>;
+    const noise = within_noise_text({ delta, delta_relative }, metric);
     // from 0, the change has no relative size (delta_relative is null): colored like a change of 100%, the way it went
     const strength = delta_relative ?? Math.sign(delta);
-    const colors = is_direction_unknown(metric)
+    // within the metric's noise: gray, it says nothing
+    const colors = noise ? {} : is_direction_unknown(metric)
       ? (Number.isFinite(strength) ? neutral_cell(change_strength(strength)) : {})
       : quality_cell(improvement_quality(strength, metric.smaller_is_better));
     // close to 0, a percentage says nothing: "1.5 (from 0.0003)"
     const change = reads_as_percent(delta_relative) ? `${format_percent(100 * delta_relative)}%` : from_text(metric_ref, metric, { unit: false });
     // native tooltips: tables can have thousands of cells
-    return <td {...colors} title={title}>
-      <span>{is_absolute(metric) ? delta_text(delta, metric) : <>{metric_formatter(delta * (metric.scale ?? 1), metric)} ({change})</>}</span>
+    return <td {...colors} title={noise ? `${title}\nThe change is ${noise}` : title}>
+      <span className={noise ? 'same' : undefined}>{is_absolute(metric) ? delta_text(delta, metric) : <>{metric_formatter(delta * (metric.scale ?? 1), metric)} ({change})</>}</span>
       <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
     </td>
   } else {
