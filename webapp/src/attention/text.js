@@ -1,10 +1,9 @@
 // Why a run is where it is, in words: what attention_of (selectors/attention.js) found, for the cards, the run pane,
 // the tiles, the rows and the sections' headers. Numbers read like the cards' metrics: same scale, precision and unit.
+import { reads_as_percent } from "../utils/compare";
 import { attention_kinds } from "../selectors/attention";
-import { format_metric } from "../components/metrics";
+import { format_metric, signed } from "../components/metrics";
 import { metric_info } from "../utils";
-
-const signed = text => text.startsWith('-') ? text : `+${text}`;
 
 // "-1.8 dB". Percentages change by points: "+5% (+80%)" would be two different things.
 export const delta_text = (change, metric) => {
@@ -12,9 +11,9 @@ export const delta_text = (change, metric) => {
   return signed(format_metric(change.delta, metric, { unit: !percentage })) + (percentage ? ' pts' : '');
 };
 
-// "-5%", "-0.3%", or null from 0, where a relative change means nothing
+// "-5%", "-0.3%", or null from 0 or close to it, where a relative change means nothing
 export const relative_text = ({ delta_relative }) => {
-  if (delta_relative === null) return null;
+  if (!reads_as_percent(delta_relative)) return null;
   const percent = 100 * delta_relative;
   if (Math.abs(percent) < 0.05) return percent === 0 ? '0%' : `${percent < 0 ? '-' : '+'}<0.1%`;
   return signed(`${Number(percent.toFixed(Math.abs(percent) < 1 ? 1 : 0)).toLocaleString('en-US')}%`);

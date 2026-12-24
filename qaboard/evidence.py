@@ -343,6 +343,11 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       v = verdict(change, direction if direction is not None else True)
       counts[v if v in counts else 'same'] += 1
     paired = median_of(changes)
+    # what the Summary shows: the median over the runs, else the average or the sum (older servers only give medians)
+    new_values, ref_values = (info.get('new') or {}), (info.get('ref') or {})
+    aggregation = info.get('aggregation') if 'value' in new_values else 'median'
+    key = 'value' if 'value' in new_values else 'median'
+    relative = change_of(new_values.get(key), ref_values.get(key))
     moved, p = consistency(counts['better'], counts['worse'], 0.05 / tested) if direction is not None else ('unknown direction', None)
     rows.append({
       'metric': name,
@@ -351,13 +356,14 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'scale': info.get('scale') or 1.0,
       'smaller_is_better': direction,
       'target': info.get('target'),
-      'new': (info.get('new') or {}).get('median'),
-      'ref': (info.get('ref') or {}).get('median'),
-      'new_pass_rate': (info.get('new') or {}).get('pass_rate'),
-      'ref_pass_rate': (info.get('ref') or {}).get('pass_rate'),
-      # the medians of the two sets of runs (the Summary's), and the median of each test's change (paired)
-      'delta_relative': info.get('delta_relative'),
-      'median': verdict(info.get('delta_relative'), direction),
+      'aggregation': aggregation,
+      'new': new_values.get(key),
+      'ref': ref_values.get(key),
+      'new_pass_rate': new_values.get('pass_rate'),
+      'ref_pass_rate': ref_values.get('pass_rate'),
+      # how those two numbers changed, and the median of each test's change (paired)
+      'delta_relative': finite(relative),
+      'median': verdict(finite(relative), direction),
       'paired_change': paired,
       'compared': sum(counts.values()),
       'tests_total': len(tests),
@@ -458,7 +464,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   lines.append(f"Metrics diff for people: {links['metrics_diff']}")
   if rows:
     lines.append('')
-    lines.append('| metric | better when | reference | new | change of the medians | median change per test | tests better/worse/same | tests moved |')
+    lines.append('| metric | better when | reference | new | change | median change per test | tests better/worse/same | tests moved |')
     lines.append('|---|---|---|---|---|---|---|---|')
     for row in rows[:max_metrics]:
       direction = {True: 'lower', False: 'higher', None: '?'}[row['smaller_is_better']]
@@ -466,12 +472,14 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       moved = row['consistency'] + (f" (p={row['sign_test_p']:.2g})" if row['sign_test_p'] is not None else '')
       fmt = lambda v: format_number(v, row['suffix'], row['scale'])  # noqa: E731
       median_text = format_change(row['delta_relative']) + (f" {row['median']}" if row['median'] in ('better', 'worse') else '')
-      lines.append(f"| {code(row['metric'])} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {format_change(row['paired_change'])} | {tests_text} | {moved} |")
+      how = '' if row['aggregation'] == 'median' else f" ({row['aggregation']})"
+      lines.append(f"| {code(row['metric'])}{how} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {format_change(row['paired_change'])} | {tests_text} | {moved} |")
     if len(rows) > max_metrics:
       lines.append(f"({len(rows) - max_metrics} more metrics: {', '.join(r['metric'] for r in rows[max_metrics:max_metrics + 15])}{'…' if len(rows) > max_metrics + 15 else ''}; ask for them with `metrics`.)")
     unknown = [r['metric'] for r in rows[:max_metrics] if r['smaller_is_better'] is None]
     if unknown:
       lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
+    lines.append("Reference and new are medians over the runs, unless the metric says otherwise.")
     lines.append(f"Per-test columns count the tests with a value in both runs: failed runs and tests without a reference run are left out. "
                  f"\"Tests moved\" is a sign test, corrected for the {tested} metric(s) tested; with fewer than {MIN_SIGN_TEST} tests it can't say anything.")
   for mover in movers:

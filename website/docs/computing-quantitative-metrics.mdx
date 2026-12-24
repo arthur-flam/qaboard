@@ -35,7 +35,7 @@ for the same key). It can declare the metrics in a
 ### What QA-Board shows by default {/* #what-qa-board-shows-by-default */}
 Until you declare them, QA-Board doesn't know whether higher or lower values of a metric are better, so it shows them
 **in neutral colors**:
-- the **Summary** shows up to 8 metrics: those whose median changed the most vs the reference (without reference runs,
+- the **Summary** shows up to 8 metrics: those that changed the most vs the reference (without reference runs,
   the first ones). Their changes are gray, neither green nor red. `compute_time` is left out: pick it if you need it;
 - the **Metrics diff** shades cells in blue: the darker, the larger the change;
 - the **Metrics table** shades cells in blue: the darker, the larger the value compared with the other runs;
@@ -92,10 +92,10 @@ All the fields are optional:
 | `description` | Shown when hovering the metric's name. |
 | `suffix` | Shown after the values, e.g. `"%"` or `" ms"`. |
 | `scale` | Values are multiplied by it when shown, e.g. `100` to show a fraction in percent. |
-| `precision` | The number of significant digits shown. Default: 3. |
+| `precision` | The number of significant digits shown. `0` shows whole numbers. Default: 3. |
 | `plot_scale` | `"log"` or `"linear"`, for the axis of the plots. Default: log in the Summary's box plots, linear on the Trends page. The box plots are linear when some values are 0 or negative. |
 | `group` | Metrics shown together, as a path with `/` between levels, e.g. `"Tests"` or `"Benchmarks/codec/encode"`. |
-| `aggregation` | How a commit's value comes from its runs' values: `"sum"`, `"average"` or `"median"`. Default: median. |
+| `aggregation` | How a commit's value comes from its runs' values, in the Summary and Trends: `"sum"`, `"average"` or `"median"`. Default: median. The Summary averages metrics that are only 0 or 1, for pass rates. |
 | `part_of` | The key of the metric this one is a part of, e.g. `passed` is part of `tests`. |
 | `intent` | What a part means, and its color: `"success"` or `"none"` for parts that are fine, `"warning"` or `"danger"` for those to look at, which Trends charts apart. `"danger"` parts count as failing. |
 

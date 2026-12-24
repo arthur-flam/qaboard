@@ -60,26 +60,9 @@ export const pass_rate = (values, metric) => {
 };
 
 
-// The Summary's numbers for a metric: medians, their change, and the share of runs that meet the target
-export const summary_stats = (new_values, ref_values, metric) => {
-  const new_med = median(new_values);
-  const ref_med = median(ref_values);
-  const delta = new_med - ref_med;
-  return {
-    new_med,
-    ref_med,
-    delta,
-    // relative to the reference's magnitude, so that the sign says whether the metric went up or down.
-    // Like relative_change in backend/backend/compare.py: 0 from 0 to 0, null from 0 to anything else
-    delta_relative: ref_med === 0 ? (delta === 0 ? 0 : null) : delta / Math.abs(ref_med),
-    new_pc_good: pass_rate(new_values, metric),
-    ref_pc_good: pass_rate(ref_values, metric),
-  };
-};
-
-
-// A Metrics diff cell: the change between a run and its reference run.
-// delta_relative: like the backend's (diff_cell in backend/backend/compare.py) and summary_stats, null from a reference
+// A change between two values: a run's and its reference run's, or the Summary's two numbers. All the views use it.
+// delta_relative: like the backend's (relative_change in backend/backend/compare.py). Relative to the reference's magnitude,
+// so that its sign says if the metric went up or down, also for negative values (dB, slack, energies). null from a reference
 // of 0 with a change: a relative change from 0 means nothing. 0 from 0 to 0. Nothing is added to the reference to avoid
 // dividing by 0: metrics can be tiny (a bit error rate of 1e-6), and their changes would look small.
 export const diff_cell = (metric_new, metric_ref) => {
@@ -90,23 +73,67 @@ export const diff_cell = (metric_new, metric_ref) => {
   };
 };
 
+// Near a reference of 0, percentages are huge and say nothing ("+520,481%" from 0.0003 to 1.5): past this change (1000%),
+// views show the two values, or the change itself, as they do from 0
+const max_relative = 10;
+export const reads_as_percent = delta_relative => is_number(delta_relative) && Math.abs(delta_relative) <= max_relative;
+
+// Which way a change goes: 'better' | 'worse' | 'same' | 'changed' (we don't know which way is better).
+// Changes up to 1% are the 'same', except for pass/fail metrics. From 0 a change has no relative size: any change counts.
+export const change_direction = ({ delta, delta_relative }, metric) => {
+  const size = delta_relative ?? Math.sign(delta);
+  if (Math.abs(size) <= (metric.target_passfail ? 0 : 0.01)) return 'same';
+  if (metric.smaller_is_better === null || metric.smaller_is_better === undefined) return 'changed';
+  return (size < 0) === metric.smaller_is_better ? 'better' : 'worse';
+};
+
+
+// How the Summary makes one number of a metric's values over the runs: the `aggregation` of its definition, else the median.
+// The average when all values are 0 or 1, as pass/fail metrics have: 5 runs of 12 that pass are 42%, their median is 0.
+// Like aggregation_of in backend/backend/compare.py.
+export const summary_aggregation = (metric, values) => {
+  if (metric.aggregation in aggregations) return metric.aggregation;
+  return values.length > 0 && values.every(value => value === 0 || value === 1) ? 'average' : 'median';
+};
+const sum = values => values.reduce((total, value) => total + value, 0);
+const aggregations = {
+  median,
+  average: values => values.length > 0 ? sum(values) / values.length : null,
+  sum: values => values.length > 0 ? sum(values) : null,
+};
+
+// The Summary's numbers for a metric: each side's value over its runs, their change, and the share of runs that meet the target
+export const summary_stats = (new_values, ref_values, metric) => {
+  const aggregation = summary_aggregation(metric, [...new_values, ...ref_values]);
+  const new_value = aggregations[aggregation](new_values);
+  const ref_value = aggregations[aggregation](ref_values);
+  return {
+    aggregation,
+    new_value,
+    ref_value,
+    ...(new_value === null || ref_value === null ? { delta: null, delta_relative: null } : diff_cell(new_value, ref_value)),
+    new_pc_good: pass_rate(new_values, metric),
+    ref_pc_good: pass_rate(ref_values, metric),
+  };
+};
+
 
 // Not worth summarizing by default: it changes a lot between runs and says little about the results
 const not_summarized_by_default = new Set(['compute_time']);
 
 // The metrics the Summary shows when projects don't choose: those that changed the most vs the reference
-// (the change of their median, relative to the larger median), else the first ones. `keys` are in the order to show them by default.
-// Only for the web app.
-export const changed_metrics = (outputs_new, outputs_ref, keys, max = 8) => {
+// (the change of the Summary's number, relative to the larger one), else the first ones. `keys` are in the order to show them by default.
+// metrics: their definitions. Only for the web app.
+export const changed_metrics = (outputs_new, outputs_ref, keys, metrics = {}, max = 8) => {
   const change = key => {
     const new_values = metric_values(outputs_new, key);
     if (new_values.length === 0) return null;
     const ref_values = metric_values(outputs_ref, key);
     if (ref_values.length === 0) return -1;
-    const { new_med, ref_med, delta } = summary_stats(new_values, ref_values, {});
+    const { new_value, ref_value, delta } = summary_stats(new_values, ref_values, metrics[key] ?? {});
     if (delta === 0) return 0;
     // relative to the larger of both: from 0 to 2, also when the reference is 0
-    return Math.abs(delta) / Math.max(Math.abs(new_med), Math.abs(ref_med));
+    return Math.abs(delta) / Math.max(Math.abs(new_value), Math.abs(ref_value));
   };
   return keys
     .filter(key => !not_summarized_by_default.has(key))
