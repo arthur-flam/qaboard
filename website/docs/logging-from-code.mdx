@@ -63,6 +63,7 @@ If you come from an experiment tracker:
 | Experiment, group | An experiment, a batch | `experiment="detector/lr-sweep"` (or `batch=`, its other name). Slashes make levels. Outside the CI, your runs go to your own batch, shown as yours, in the same experiment as everyone's |
 | Run name | The input and the configurations | `input="train/coco-mini"`: what the run works on, a dataset or any name. Default: the script's name |
 | Config, hyperparameters | Configurations | `configs=["resnet50", {"lr": 1e-3}]`: names and mappings, like `qa --config`. `run.params` merges the mappings |
+| Tags, notes on the data | The input's metadata | `metadata={"device": "watch-6"}`: to [group runs](#metadata), without making another run |
 | Code version | The commit | The git `HEAD`, or the CI's commit. A run whose tracked files differ from the commit is recorded as such (`data.dirty`) |
 | Logged values, `log()` | Series | `run.log({...}, step=...)` |
 | Summary | Metrics | `run.log_metrics({...})`, and each series' last value |
@@ -191,6 +192,33 @@ run.log_params({"device": "cuda:0", "weights": 25_557_032})
 
 The web app shows them with the run's configuration. Unlike `configs`, they don't identify the run: use `configs`
 for what you chose, and `log_params()` for what the run found out.
+
+### Describe the input, to group runs {/* #metadata */}
+Say what the input is with `metadata=`: the device that recorded it, the activity, the kind of patient. The web app then
+groups the runs by it: next to **Visualizations** or a table, **Group** offers each key, and each section says how many of
+its runs regressed or improved.
+
+```python
+import qaboard as qb
+
+recordings = {
+    "wrist/017": {"device": "watch-6", "activity": "running", "skin_tone": "V", "error_bpm": 7.2},
+    "wrist/018": {"device": "watch-6", "activity": "sitting", "skin_tone": "II", "error_bpm": 1.4},
+}
+for name, recording in recordings.items():
+    error = recording.pop("error_bpm")          # in your code: what the algorithm gives on the recording
+    with qb.start_run(project="kitefin/heart-rate", input=name, metadata=recording) as run:
+        run.log_metrics({"error_bpm": error})
+```
+
+- **It doesn't identify the run**: with other metadata, it's still the same test, compared with the same reference. What you
+  change between two runs of an input, like a threshold, goes in `configs`.
+- **It belongs to the input**: every run of the input shows it, also those of earlier commits. A run that gives metadata
+  replaces what the input had, and a run that gives none changes nothing.
+- A few keys do more, like `label`, which names the input's runs, or `tags`: see
+  [what metadata does](/docs/metadata-integration-external-databases#what-metadata-does). It's the metadata that
+  `qa run` projects give with a `metadata()` function, and the project's [Inputs page](/docs/user-guide/inputs-and-collections)
+  filters inputs by it.
 
 ### Files {/* #artifacts */}
 Write the run's files in `run.output_dir`, or copy them there with `run.log_artifact()`:
@@ -377,6 +405,7 @@ run.finish()          # or run.fail("the loss diverged")
 |---|---|---|
 | `input` | The script's name | What the run works on: a path relative to the inputs' database, or any name. |
 | `configs` | `[]` | The configurations: names and mappings. |
+| `metadata` | | What [describes the input](#metadata), to group runs: a mapping. It doesn't identify the run. |
 | `experiment` | `"default"` | What the run belongs to, e.g. `"backbone/lr-sweep"`: slashes make levels of the [Runs page](/docs/user-guide/runs). Outside the CI, runs go to your own batch of that name. `batch=` is the same argument. |
 | `batch`, `label` | | The same as `experiment`, by the names `qa batch` and `qa --label` give it: give one. With `batch` and `label` (or `experiment`), `batch` names the group of tests on the run's card, like `qa --label nightly batch unit-tests`. |
 | `project` | The *qaboard.yaml*'s | Required without a *qaboard.yaml*, except in a CI job: its repository. |

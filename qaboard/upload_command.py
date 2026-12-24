@@ -200,15 +200,21 @@ def given_metrics(pairs: tuple[str, ...], metrics_file: str | None) -> dict[str,
     if not isinstance(content, dict):
       raise click.UsageError(f"--metrics {metrics_file}: expected a JSON object, like {{\"accuracy\": 0.93}}")
     metrics.update(content)
+  return {**metrics, **named_values(pairs, '-m', 'metrics as name=value, like -m accuracy=0.93')}
+
+
+def named_values(pairs: tuple[str, ...], option: str, expected: str) -> dict[str, Any]:
+  """NAME=VALUE options as a mapping: values are JSON (numbers, true/false, lists), else texts"""
+  values: dict[str, Any] = {}
   for pair in pairs:
     key, separator, value = pair.partition('=')
     if not separator or not key.strip():
-      raise click.UsageError(f"-m {pair}: give metrics as name=value, like -m accuracy=0.93")
+      raise click.UsageError(f"{option} {pair}: give {expected}")
     try:
-      metrics[key.strip()] = json.loads(value)
+      values[key.strip()] = json.loads(value)
     except ValueError:
-      metrics[key.strip()] = value
-  return metrics
+      values[key.strip()] = value
+  return values
 
 
 def default_input(paths: list[Path]) -> str:
@@ -237,12 +243,13 @@ def default_input(paths: list[Path]) -> str:
 @click.option('--batch', 'batch_name', help="A group name shown on the run's card, e.g. unit-tests, like `qa batch <batch>`. Not the web app's batch: that is `qa --label <label> upload`.")
 @click.option('-m', '--metric', 'metric_pairs', multiple=True, metavar='NAME=VALUE', help="A metric of the run. Repeat it for more.")
 @click.option('--metrics', 'metrics_file', type=click.Path(exists=True, dir_okay=False), help="A JSON file with metrics of the run, like {\"accuracy\": 0.93}.")
+@click.option('--metadata', 'metadata_pairs', multiple=True, metavar='NAME=VALUE', help="What describes the input, e.g. --metadata device=watch-6, to group runs in the web app. Repeat it for more. It doesn't identify the run: all the runs of the input show it.")
 @click.option('--no-read', is_flag=True, help="Don't read metrics from the test reports and benchmark files.")
 @click.option('--failed', is_flag=True, help="The run failed: what made these files couldn't finish.")
 @click.option('--project', help="The project, like group/repo. Default: the qaboard.yaml's, or in CI the repository's.")
 @click.option('--commit', help="The commit the files are about. Default: the git HEAD, or the CI's commit.")
 @click.pass_context
-def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metrics_file, no_read, failed, project, commit):
+def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metrics_file, metadata_pairs, no_read, failed, project, commit):
   """
   Save files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file.
 
@@ -287,6 +294,7 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
   # shared runs are copied in the project's output/ folder before they are sent (or in the storage): not to upload again
   local_runs = ((config.project_dir or Path.cwd()) / 'output').resolve()
   metrics = given_metrics(metric_pairs, metrics_file)
+  metadata = named_values(metadata_pairs, '--metadata', 'metadata as name=value, like --metadata device=watch-6')
   # a JSON configuration is a mapping of parameters, like `qa -c '{"lr": 0.1}'`
   configurations = []
   for configuration in group.get('configurations') or ():
@@ -330,6 +338,8 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
     click.echo(f"project: {plan.project}")
     click.echo(f"commit: {plan.commit if is_commit else 'none (not in a git repository): give --commit <sha>'}")
     click.echo(f"batch: {label}")
+    if metadata:
+      click.echo(f"input's metadata: {json.dumps(metadata)}")
     if not plan.uploads_files:
       click.echo("files: saved in the storage shared with the server")
     elif plan.server_source is None:
@@ -351,7 +361,7 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
 
   for name, files, run_metrics in runs:
     try:
-      run = start_run(name, **arguments, capture_output=False)
+      run = start_run(name, **arguments, metadata=metadata, capture_output=False)
     except RunArgumentError as e:
       # in the words of qa upload's options rather than start_run()'s arguments
       raise click.UsageError(e.cli)
