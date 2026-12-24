@@ -340,8 +340,8 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     absolute = info.get('change') == 'absolute'
     changes, deltas = [], []
     for test in tests:
-      cell = (test.get('metrics') or {}).get(name)
-      change = change_of(cell.get('new'), cell.get('ref')) if cell else None
+      cell = (test.get('metrics') or {}).get(name) or {}
+      change = change_of(cell.get('new'), cell.get('ref'))
       if change is None:
         continue
       if math.isfinite(change):  # as in the Metrics diff: from 0, counted, but not in the median change
