@@ -14,8 +14,9 @@ import { distinct_texts, hover_lines } from './labels';
 
 export const plot_config = { displayModeBar: 'hover', displaylogo: false, showSendToCloud: false, responsive: true };
 
-// 4 significant digits: enough to tell values apart, few enough to read
-export const num = value => typeof value === 'number' ? format(value, { precision: 4 }) : JSON.stringify(value);
+// 4 significant digits: enough to tell values apart, few enough to read. Whole numbers as in the code, without thousands
+// separators: they're often parameters
+export const num = value => Number.isSafeInteger(value) ? String(value) : typeof value === 'number' ? format(value, { precision: 4 }) : JSON.stringify(value);
 // a parameter's value: categories exactly as configured (99.999 isn't "100"), numbers rounded
 export const value_text = (value, dimension) => {
   if (value === undefined) return '—';
