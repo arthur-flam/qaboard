@@ -106,3 +106,13 @@ it("a card gives the viewer qaboard.yaml's `key`, which React keeps for itself",
   expect(await screen.findByLabelText('Rows matched by')).toHaveValue('["frame","object"]');
   expect(screen.getByText(/^1 changed from/)).toBeInTheDocument();
 });
+
+it("Locust's *_stats.csv are benchmarks, unless their type says csv", async () => {
+  const locust = fs.readFileSync(path.join(import.meta.dirname, '../../../../tests/fixtures/benchmarks/locust_stats.csv'), 'utf8');
+  const { unmount } = show('locust_stats.csv', locust);
+  expect(await screen.findByText('Locust', {}, { timeout: 20_000 })).toBeInTheDocument();
+  expect(screen.queryByRole('radiogroup', { name: /^Show .* as$/ })).toBeNull();
+  unmount();
+  show('locust_stats.csv', locust, undefined, { type: 'csv' });
+  expect((await views()).getByText('Table')).toBeInTheDocument();
+}, 30_000);

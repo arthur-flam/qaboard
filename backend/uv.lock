@@ -3453,6 +3453,8 @@ requires-dist = [
     { name = "optuna", specifier = ">=4.5" },
     { name = "pillow" },
     { name = "psutil" },
+    { name = "pycocotools", marker = "extra == 'coco'", specifier = ">=2.0.8" },
+    { name = "pycocotools", marker = "extra == 'dev'", specifier = ">=2.0.8" },
     { name = "pyyaml" },
     { name = "requests" },
     { name = "rich", specifier = ">=13" },
@@ -3463,7 +3465,7 @@ requires-dist = [
     { name = "types-pyyaml", marker = "extra == 'dev'" },
     { name = "types-requests", marker = "extra == 'dev'" },
 ]
-provides-extras = ["dev", "celery", "dask", "kubernetes", "dask-kubernetes", "mlflow", "mcp"]
+provides-extras = ["dev", "celery", "dask", "kubernetes", "dask-kubernetes", "mlflow", "mcp", "coco"]
 
 [[package]]
 name = "redis"

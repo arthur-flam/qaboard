@@ -166,8 +166,8 @@
           "description": "Where results saved in the storage (CI, --share) go when a run is done again. new-directory (default): in <run>_attempt2, _attempt3..., and <run>/latest_attempt.txt has the latest attempt's number. in-place: in the same directory. $QA_RERUNS overrides it."
         },
         "system_metrics": {
-          "type": "boolean",
-          "description": "Measure what runs use of their machine (memory, CPU, GPUs): a summary sent to QA-Board, and system.series.json in their output directory. Default: true. $QA_SYSTEM_METRICS overrides it."
+          "anyOf": [{"type": "boolean"}, {"type": "array", "items": {"enum": ["peak_memory", "peak_gpu_memory"]}}],
+          "description": "Measure what runs use of their machine (memory, CPU, GPUs): a summary sent to QA-Board, and system.series.json in their output directory. Default: true. A list also makes those measures metrics of the runs, in MiB, for tables, Trends and the quality gate: [peak_memory, peak_gpu_memory]. $QA_SYSTEM_METRICS=0 turns it off."
         },
         "local_changes": {
           "description": "What local runs record of how their code differs from their commit (not in CI). patch (default): the changed files and the patch, saved with the run. summary: the changed files' paths and counts, no code. off: nothing. The server's administrators can allow less. $QA_LOCAL_CHANGES overrides it.",
@@ -348,16 +348,19 @@
             "type": "object",
             "properties": {
               "metric": {"type": "string"},
-              "max_regression": {"type": ["string", "number"], "description": "e.g. 5% or 0.05, for the median (or `aggregate`) over the runs."},
-              "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, for each run vs its reference."},
+              "max_regression": {"type": ["string", "number"], "description": "e.g. 5% or 0.05, or in the metric's unit, e.g. 1 dB, for the median (or `aggregate`) over the runs."},
+              "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, or 1 dB, for each run vs its reference."},
+              "max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, or 0.5 dB, up or down, for the median (or `aggregate`) over the runs: for results that shouldn't move, whichever way is better."},
+              "per_test_max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, or 0.5 dB, up or down, for each run vs its reference."},
               "min": {"type": "number"},
               "max": {"type": "number"},
               "aggregate": {
-                "enum": ["median", "mean", "min", "max"],
-                "description": "How min, max and max_regression aggregate the runs. Default: median. Use max or mean for pass/fail (0/1) metrics. Not with per_test_max_regression."
+                "type": "string",
+                "description": "How min, max and max_regression aggregate the runs: median (default), mean, geomean (the geometric mean, for values above 0), min, max, or a percentile like p99. Use max or mean for pass/fail (0/1) metrics. Not with per-test limits."
               },
               "batch": {"$ref": "#/$defs/gate_names", "description": "Only the runs of these batches (`qa batch <name>`): a name, a list, or patterns like perf-*."},
-              "label": {"$ref": "#/$defs/gate_names", "description": "Only when checking these labels (`qa --label`): a name, a list, or patterns."}
+              "label": {"$ref": "#/$defs/gate_names", "description": "Only when checking these labels (`qa --label`): a name, a list, or patterns."},
+              "input": {"$ref": "#/$defs/gate_names", "description": "Only the runs on these inputs: a path in the database, an input's label, a list, or patterns like metals/*."}
             },
             "additionalProperties": false
           }

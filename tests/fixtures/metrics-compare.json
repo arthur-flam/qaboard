@@ -4,6 +4,7 @@
     "Shared by the web app's tests (webapp/src/utils/__tests__/compare.test.jsx: the Summary and Metrics diff views)",
     "and the backend's (backend/tests/test_compare.py: GET /api/v1/commit/<sha>/compare, which `qa gate` uses).",
     "summary: per metric, the Summary's medians over the runs, the change, and the share of runs that meet the target.",
+    "aggregations: for a metric's definition and values, the number the Summary shows, and how it's computed.",
     "diff: per run, the reference run it is matched with, how they differ, and the Metrics diff's cells.",
     "What the runs exercise: 102 has tuning parameters (data.params) its reference doesn't; 103 has a reference run on two",
     "platforms; 104 failed (its numbers still count, like in the web app); 106 is still running and 107 is a tuning",
@@ -86,6 +87,14 @@
         "latency_p99": {"delta": 1.0, "delta_relative": 0.125}
       }},
       "109": {"reference_id": null, "reference_mismatch": null, "metrics": {}}
-    }
+    },
+    "aggregations": [
+      {"aggregation": null, "new": [1, 2, 9], "ref": [4], "used": "median", "new_value": 2, "ref_value": 4},
+      {"aggregation": null, "new": [1, 0, 0, 0], "ref": [1, 0], "used": "average", "new_value": 0.25, "ref_value": 0.5},
+      {"aggregation": null, "new": [1, 0, 0, 0], "ref": [2, 0], "used": "median", "new_value": 0, "ref_value": 1},
+      {"aggregation": "median", "new": [1, 0, 0, 0], "ref": [1], "used": "median", "new_value": 0, "ref_value": 1},
+      {"aggregation": "average", "new": [1, 2, 9], "ref": [], "used": "average", "new_value": 4, "ref_value": null},
+      {"aggregation": "sum", "new": [1, 2, 9], "ref": [4, 4], "used": "sum", "new_value": 12, "ref_value": 8}
+    ]
   }
 }

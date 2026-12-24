@@ -25,13 +25,19 @@ export const is_allure_result = path => /(^|\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{
 
 // Benchmark files: benchmarks.json, pytest.benchmarks.json, codec-bench.jsonl... Not a bare bench.json: projects had
 // files with that name before the viewer. Other names need `type: benchmarks`. Files picked by their name that aren't
-// benchmark files are shown as text, as before.
-export const is_benchmarks = path => /(^|\/)(([^/]*[._-])?benchmarks?|[^/]*[._-]bench)\.(json|jsonl|ndjson)$/i.test(path || '');
+// benchmark files are shown as text, as before. Catch2 writes XML. BenchmarkDotNet and `locust --csv locust`
+// name their files: Codec.EncodeBenchmarks-report-full-compressed.json, locust_stats.csv
+export const is_benchmarks = path => /(^|\/)(([^/]*[._-])?benchmarks?|[^/]*[._-]bench)\.(json|jsonl|ndjson|xml)$/i.test(path || '')
+  || /-report-(full|brief)(-compressed)?\.json$|(^|\/)([^/]*[._-])?locust_stats\.csv$/i.test(path || '');
 
 // Conversations with LLMs, shown by the transcript viewer (transcript/): transcript.json, agent.transcript.jsonl...
 // Inspect's logs have names of their own (<date>_<task>_<id>.json): they need `type: transcript`. Files picked by their
 // name that aren't conversations are shown as text.
 export const is_transcript = path => /(^|\/)([^/]*[._-])?transcripts?\.(json|jsonl|ndjson)$/i.test(path || '');
+
+// Text people read as sentences (notes, transcripts, logs): the text viewer wraps their long lines. In code and tables, a line is a
+// line. Files without an extension are often notes or logs.
+export const is_prose = path => /(\.(txt|md|markdown|rst|log|out|err)|(^|\/)[^./]+)$/i.test(path || '');
 
 // Patches: shown as text, highlighted as diffs (text.jsx). Runs save their local changes as .qaboard/local-changes.patch
 export const is_patch = path => /\.(patch|diff)$/i.test(path || '');

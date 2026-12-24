@@ -2,7 +2,7 @@
 import { useState } from "react";
 
 import { ask, openLink, useLooking } from "./host";
-import { change, number, quoted, runId, text, verdictClass } from "./format";
+import { change, delta, number, quoted, runId, text, verdictClass } from "./format";
 import { TestOutputs } from "./outputs";
 
 const list = value => Array.isArray(value) ? value.filter(item => item && typeof item === "object") : [];
@@ -15,8 +15,8 @@ function Metric({ m }) {
     <td className="qa-name" title={text(m.label)}>{text(m.metric)} <span className="qa-muted" title={`better when ${m.smaller_is_better ? "lower" : "higher"}`}>
       {m.smaller_is_better === true ? "↓" : m.smaller_is_better === false ? "↑" : "?"}</span></td>
     <td className="qa-num">{number(m.ref, m.suffix, m.scale)}</td><td className="qa-num">{number(m.new, m.suffix, m.scale)}</td>
-    <td className={`qa-num ${verdictClass(m.median)}`}>{change(m.delta_relative)}</td>
-    <td className="qa-num">{change(m.paired_change)}</td>
+    <td className={`qa-num ${verdictClass(m.median)}`}>{m.change === "absolute" ? delta(m.delta, m) : change(m.delta_relative)}</td>
+    <td className="qa-num">{m.change === "absolute" ? delta(m.paired_delta, m) : change(m.paired_change)}</td>
     <td>{total ? <>
       <span className="qa-bar" title={`${t.better} better, ${t.worse} worse, ${t.same} same`}>
         <span style={{ width: `${100 * t.better / total}%`, background: "var(--qa-better)" }}/>
@@ -36,13 +36,13 @@ export function Compare({ data }) {
   const movers = list(data.movers).map(mover => ({ ...mover, regressions: list(mover.regressions), improvements: list(mover.improvements) }));
   const worst = movers.flatMap(m => m.regressions.slice(0, 1).map(r => ({ metric: m.metric, ...r })))[0];
   useLooking(0, `the comparison of ${quoted(data.project)} ${quoted(text(commit.id).slice(0, 12))} (label ${quoted(label)}) with ${quoted(ref_name)}`);
-  const moved = (title, entries, cls) => entries.length > 0 && <>
+  const moved = (title, entries, cls, metric) => entries.length > 0 && <>
     <tr><th colSpan={4}>{title}</th></tr>
     {entries.map((e, i) => <tr key={i} className="qa-clickable" aria-selected={picked === e} tabIndex={0}
       title={`Show the outputs of run ${runId(e.run_id)} next to the reference's`}
       onClick={() => setPicked(e)} onKeyDown={event => event.key === "Enter" && setPicked(e)}>
       <td className="qa-name">{text(e.test)}</td><td className="qa-num">{number(e.ref)}</td><td className="qa-num">{number(e.new)}</td>
-      <td className={`qa-num ${cls}`}>{change(e.delta_relative)}</td>
+      <td className={`qa-num ${cls}`}>{metric.change === "absolute" ? delta(e.new - e.ref, metric) : change(e.delta_relative)}</td>
     </tr>)}
   </>;
   return <>
@@ -69,8 +69,8 @@ export function Compare({ data }) {
       <div className="qa-scroll"><table>
         <thead><tr><th>test</th><th className="qa-num">reference</th><th className="qa-num">new</th><th className="qa-num">change</th></tr></thead>
         <tbody>
-          {moved("Worst regressions", mover.regressions, "qa-worse")}
-          {moved("Best improvements", mover.improvements, "qa-better")}
+          {moved("Worst regressions", mover.regressions, "qa-worse", mover)}
+          {moved("Best improvements", mover.improvements, "qa-better", mover)}
         </tbody>
       </table></div>
     </div>)}

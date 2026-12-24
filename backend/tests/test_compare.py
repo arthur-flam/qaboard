@@ -115,6 +115,14 @@ def test_undeclared_metrics_are_compared():
   assert (psnr['declared'], psnr['smaller_is_better'], psnr['new']['pass_rate']) == (True, None, None)
 
 
+@pytest.mark.parametrize('case', FIXTURE['expected']['aggregations'])
+def test_the_summary_aggregates_metrics_as_their_definition_says(case):
+  outputs = lambda values: [{'id': i, 'test_input_path': 'a', 'metrics': {'m': value}} for i, value in enumerate(values)]
+  definition = {'aggregation': case['aggregation']} if case['aggregation'] else {}
+  metric = compare_outputs(outputs(case['new']), outputs(case['ref']), {'m': definition}, metrics=['m'])['metrics']['m']
+  assert (metric['aggregation'], metric['new']['value'], metric['ref']['value']) == (case['used'], case['new_value'], case['ref_value'])
+
+
 def test_relative_change_uses_the_magnitude_of_the_reference():
   # a metric that is negative: going from -2 to -1 is +50%, not -50%
   new = [{'id': 1, 'test_input_path': 'a', 'metrics': {'gain': -1.0}}]

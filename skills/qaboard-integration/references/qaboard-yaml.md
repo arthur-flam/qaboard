@@ -41,6 +41,7 @@ groups runs by it.
 |---|---|
 | `metrics` | A metrics file (`qa/metrics.yaml`): `default_metric`, `summary_metrics`, `main_metrics`, optional `available_metrics` with definitions. Not required: declared metrics in code are enough. |
 | `visualizations` | A list of `{name, path, type?, default_hidden?, cover?, side_by_side?, ...}`. `path` is relative to the run's output folder; `:name` parts make a slider/select. `cover: true`: the image that stands for the run in the Tiles layout; without it, the web app picks a result by its name (not an input, mask, debug image or plot). `side_by_side`, for *\*.plotly.json*: by default the references' curves are drawn dashed on the same axes, unless the plots would hide each other (heatmaps, pies...); `true` or `false` only sets the view people see first, they can switch: leave it out unless the default doesn't suit the plot. Give traces and subplots names: they are matched by them. For CSV files (*.csv*, *.tsv*, or `type: csv`): `x` (the axis of the curves), `columns`, `key` (the column that matches rows with the reference's, or a list), `tolerance` (`0.05`, `2%`, or `{column: ...}`); all optional. |
+| `system_metrics` | What runs use of their machine is measured by default (`false` turns it off). `[peak_memory, peak_gpu_memory]` also makes those peaks metrics of each run, in MiB, for tables, Trends and `gate` rules: don't measure them again in the code. https://samsung.github.io/qaboard/docs/system-metrics#metrics |
 | `style` | CSS for the run cards, e.g. `{width: 840px}`. |
 | `controls` | Toggles the UI passes to all viewers (`{type: toggle, name: show_debug, default: false}`). |
 | `action_on_existing` | What `qa batch` does for runs that already have results: `run` (default), `postprocess`, `sync`, `skip`. |
@@ -75,7 +76,8 @@ files): `{build: {glob: 'build/*.so'}}`. https://samsung.github.io/qaboard/docs/
 `reference` (branch, commit or shared milestone), `labels` (the results to check, as `qa --label` sets them; the
 CI's is `default`; `batches` is its older name), `expect_batches` (the `qa batch` names that must have runs before
 the gate decides: a list, or a list per label), `rules` (`metric` with `max_regression`, `per_test_max_regression`,
-`min`, `max`, `aggregate`, and optionally `batch` and `label`: a name, a list or patterns, to check only those runs),
+`max_change` and `per_test_max_change` (up or down, for results that shouldn't move), each as `5%`, or `1 dB` in the metric's unit,
+`min`, `max`, `aggregate`: median (default), mean, geomean, min, max or a percentile like p99; and optionally `batch`, `label` and `input`: a name, a list or patterns, to check only those runs),
 `max_failed_runs` (default 0), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
 server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate
 

@@ -341,7 +341,8 @@ export const compare = (analysis, metric, goal) => {
 
 // What the comparison tells users, and what they could do next, most important first: [{kind, intent, ...details}].
 // TuningReport.jsx writes the sentences.
-export const insights = (analysis, comparison) => {
+// - second: the comparison on the metric of the trade-offs: what matters there matters, even when `comparison`'s metric doesn't move
+export const insights = (analysis, comparison, second = null) => {
   const found = [];
   const { best, ranked, importances } = comparison;
   if (analysis.runs.failed > 0)
@@ -374,17 +375,20 @@ export const insights = (analysis, comparison) => {
   if (comparison.wins !== null && comparison.coverage >= 3 && comparison.wins < comparison.coverage / 2)
     found.push({ kind: 'tests_disagree', intent: 'none', wins: comparison.wins, tests: comparison.coverage, worst: comparison.regrets[0] ?? null });
 
-  const weak = Object.entries(importances).filter(([, v]) => v < 0.05).map(([name]) => name);
+  // what we can't tell on the second metric (null: too few sets) doesn't count against the first
+  const weak = Object.entries(importances).filter(([name, v]) => v < 0.05 && !(second?.importances[name] >= 0.05)).map(([name]) => name);
   if (ranked.length >= 8 && weak.length > 0 && weak.length < Object.keys(importances).length)
-    found.push({ kind: 'unimportant', intent: 'none', names: weak });
+    found.push({ kind: 'unimportant', intent: 'none', names: weak, metrics: [comparison.metric, ...(second ? [second.metric] : [])] });
 
   // tuned on one test: the best parameters may only be the best there
   if (analysis.tests.length === 1)
     found.push({ kind: 'one_test', intent: 'none' });
 
-  // a search would try more values than a grid, where it matters
-  if (analysis.parameters.some(p => p.type !== 'categorical' || p.values.length > 1))
-    found.push({ kind: 'automate', intent: 'primary', sets: ranked.length });
+  // a search would try more values than a grid, where it matters. Choices have nothing between them: only the combinations left
+  const between = analysis.parameters.some(p => p.type !== 'categorical');
+  const combinations = analysis.parameters.reduce((n, p) => n * (p.values.length + (p.has_default ? 1 : 0)), 1);
+  if (between || analysis.sets.length < combinations)
+    found.push({ kind: 'automate', intent: 'primary', sets: ranked.length, between });
   return found;
 };
 

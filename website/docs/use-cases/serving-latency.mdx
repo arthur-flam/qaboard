@@ -20,8 +20,8 @@ microbenchmarks fit in the same review: QA-Board reads the files your harness an
 - **Where the time went.** Save what your profiler writes (folded stacks, speedscope, `.cpuprofile`; `perf` and
   pprof through a helper): the flame graph diff shows which functions take a bigger or smaller share, and a table
   ranks them. CPU per core shows what the workers did.
-- **Microbenchmarks, against the reference.** pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH and
-  `go test` results: each benchmark's change, gray when it's within the spread the harness measured, and a warning
+- **Microbenchmarks, against the reference.** pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH,
+  BenchmarkDotNet, Catch2 and `go test` results, and your k6, vegeta or Locust [load tests](/docs/benchmarks#load-tests): each benchmark's change, gray when it's within the spread the harness measured, and a warning
   when the two ran on different CPUs.
 - **The commit that did it.** Trends follows p99 profile by profile, so a regression on one traffic shape doesn't
   hide in the overall median.

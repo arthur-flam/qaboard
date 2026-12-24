@@ -4,7 +4,7 @@
 // Computed once per page (shown_sides, in useComparison().sides); the header, the image viewers, the run cards' strip
 // and matrices and the Metrics table all read it, and each side's run from side_runs(): nothing else decides who is
 // shown, which is the anchor, or which run of a reference a new run is compared with.
-import { diff_cell, is_number } from "../utils/compare";
+import { change_direction, diff_cell, is_number } from "../utils/compare";
 import { format_value, is_hidden } from "../configurations/tokens";
 
 
@@ -91,16 +91,11 @@ export const metric_cells = (runs, metric) => {
     : undefined;
   const base_index = runs.findIndex(run => run.is_base);
   const base_value = values[base_index];
-  const threshold = metric.target_passfail ? 0 : 0.01;
   return values.map((value, index) => {
     const cell = { value, is_best: best !== undefined && value === best };
     if (index === base_index || !is_number(value) || !is_number(base_value)) return cell;
     const { delta, delta_relative } = diff_cell(value, base_value);
-    // from 0, a change has no relative size (null): any change counts, the way it went
-    const size = delta_relative ?? Math.sign(delta);
-    const improved = metric.smaller_is_better ? size < -threshold : size > threshold;
-    const change = Math.abs(size) <= threshold ? 'same' : !known ? 'changed' : improved ? 'better' : 'worse';
-    return { ...cell, delta, delta_relative, change };
+    return { ...cell, delta, delta_relative, change: change_direction({ delta, delta_relative }, metric) };
   });
 };
 

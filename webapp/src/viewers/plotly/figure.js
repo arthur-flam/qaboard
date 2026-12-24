@@ -75,6 +75,14 @@ export const title_text = title => {
   return text === undefined || text === null ? '' : String(text).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, '').trim();
 };
 
+// Plotly keeps 100 px above every figure, for a title. Without one, or anything else above the axes, there's room for subplots'
+// titles and the mode bar only (legends, menus and labels at the top make theirs). undefined: the figure's or Plotly's margin
+export const top_margin = layout => {
+  if (layout_value(layout, 'margin')?.t !== undefined || title_text(layout_value(layout, 'title'))) return undefined;
+  const above = (Array.isArray(layout?.annotations) ? layout.annotations : []).some(note => String(note?.yref ?? '') === 'paper' && note.y > 1);
+  return above ? undefined : 40;
+};
+
 
 const is_number_like = value => typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)));
 const is_date_like = value => typeof value === 'string' && /^\s*[-+]?\d{4}(-\d\d?(-\d\d?([ Tt]\d.*)?)?)?\s*$/.test(value);

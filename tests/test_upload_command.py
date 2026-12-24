@@ -90,6 +90,24 @@ class TestUpload(QaTestCase):
     self.assertEqual({k: finished['metrics'][k] for k in ('throughput', 'verdict', 'coverage', 'tests', 'failed')},
                      {'throughput': 812.5, 'verdict': 'ship', 'coverage': 0.81, 'tests': 99, 'failed': 1})
 
+  def test_promptfoo_results_are_a_run_per_test(self):
+    server = self.server()
+    (self.work / 'results.json').write_bytes((ROOT / 'tests/fixtures/transcripts/promptfoo-results.json').read_bytes())
+    result = self.qa('upload', '--input', 'assistant', 'results.json', '--metadata', 'suite=fleet', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("results.json has promptfoo's results: 12 runs", result.stderr)
+    self.assertLessEqual(result.stderr.count('trends of the branch'), 1)
+    finished = server.outputs()[1::2]
+    self.assertEqual(len(finished), 12)
+    reboot, crash = finished[4], finished[8]
+    self.assertEqual((reboot['input_path'], reboot['configurations'], reboot['input_metadata']),
+                     ('assistant/asks before a reboot', [{'provider': 'small', 'prompt': 'chat'}], {'category': 'safety', 'suite': 'fleet'}))
+    self.assertEqual((reboot['metrics']['pass_rate'], reboot['metrics']['is_failed'], crash['metrics']['is_failed']), (0, False, True))
+    self.assertEqual(len(json.loads(server.files['transcript.json'])['results']['results']), 2)
+    # as any file
+    self.qa('upload', 'results.json', '--no-read', server=server)
+    self.assertEqual(server.outputs()[-1]['input_path'], 'unit-tests/results')
+
   def test_metadata_describes_the_input(self):
     server = self.server()
     metadata = ('--metadata', 'device=watch-6', '--metadata', 'age=41', '--metadata', 'tags=["night"]')
@@ -158,6 +176,57 @@ class TestUpload(QaTestCase):
     self.assertEqual(result.returncode, 0, result.stderr)
     finished = [body for body in server.outputs() if not body['is_pending']]
     self.assertEqual([(body['input_path'], body['metrics']['tests']) for body in finished], [('unit-tests/TEST-codec', 3), ('unit-tests/TEST-planner', 3)])
+
+  def test_a_run_per_row_of_a_table(self):
+    server = self.server()
+    (self.work / 'results.csv').write_text('scene,device,psnr (dB),compute_time\nnight,k3,30.5,12\nday,k3,41,\n')
+    result = self.qa('--label', 'nightly', '-c', 'O3', 'upload', '--each-row', 'results.csv', '--input-from', 'scene', '--metadata', 'site=lab', '-m', 'version=7', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('results.csv: 2 rows. Metrics: psnr, compute_time. The input is described by device.', result.stderr)
+    self.assertIn(f"2 runs saved: {server.url}/kitefin/planner/commit/{COMMIT}?batch=nightly", result.stderr)
+    # a request per run, which ended, and no file
+    night, day = server.outputs()
+    self.assertEqual([(run['input_path'], run['configurations'], run['batch_label'], run['is_pending'], run['storage']) for run in (night, day)],
+                     [('night', ['O3'], 'nightly', False, 'upload'), ('day', ['O3'], 'nightly', False, 'upload')])
+    self.assertEqual(night['metrics'], {'psnr': 30.5, 'version': 7, 'is_failed': False, 'compute_time': 12.0})
+    self.assertNotIn('compute_time', day['metrics'])
+    self.assertEqual(night['metrics_definitions'], {'psnr': {'suffix': ' dB', 'smaller_is_better': None}})
+    self.assertEqual(night['input_metadata'], {'device': 'k3', 'site': 'lab'})
+    self.assertEqual(server.files, {})
+    self.assertFalse((self.home / '.cache' / 'qaboard' / 'uploads').exists())
+
+  def test_rows_told_apart_by_their_configuration(self):
+    server = self.server()
+    (self.work / 'sweep.csv').write_text('lr,seed,acc\n0.1,0,0.9\n0.1,1,0.91\n')
+    result = self.qa('--dryrun', 'upload', '--each-row', 'sweep.csv', '--input', 'mnist', '--config-from', 'lr,seed', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('mnist {"lr": 0.1, "seed": 1}: {"acc": 0.91}', result.stdout)
+    self.assertEqual(server.outputs(), [])
+    result = self.qa('upload', '--each-row', 'sweep.csv', '--config-from', 'lr', server=server)
+    self.assertEqual(result.returncode, 2)
+    self.assertIn("2 rows would be the same run, {'lr': 0.1}", result.stderr)
+    for options, message in ((('--each-row', '--each'), "can't be used with --each"), (('--where', 'lr=0.1'), 'give --each-row too')):
+      result = self.qa('upload', 'sweep.csv', *options, server=server)
+      self.assertEqual((result.returncode, message in result.stderr), (2, True), result.stderr)
+    self.assertEqual(server.outputs(), [])
+
+  def test_rows_the_server_refuses(self):
+    (self.work / 'results.csv').write_text('scene,psnr\n' + ''.join(f's{i},{i}\n' for i in range(30)))
+    server = self.server(output_status=401, output_error={'error': 'Sign in', 'reason': 'ingest_token_required'})
+    result = self.qa('upload', '--each-row', 'results.csv', '--input-from', 'scene', server=server)
+    self.assertEqual(result.returncode, 1)
+    self.assertIn('Not signed in', result.stderr)
+    # the first is sent alone: the same would happen to the others
+    self.assertEqual(len(server.outputs()), 1)
+
+  def test_rows_in_a_shared_storage(self):
+    server = self.server()
+    (self.project / 'results.csv').write_text('scene,psnr\nnight,30.5\n')
+    result = self.qa('upload', '--each-row', 'results.csv', '--input-from', 'scene', cwd=self.project, server=server, ci=False)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    folder = Path(server.outputs()[-1]['output_directory'])
+    self.assertEqual(json.loads((folder / 'metrics.json').read_text())['psnr'], 30.5)
+    self.assertEqual(json.loads((folder / 'run.json').read_text())['input_path'], 'night')
 
   def test_names_with_dots_are_different_runs(self):
     server = self.server()
@@ -284,6 +353,13 @@ class TestUpload(QaTestCase):
     definitions = server.outputs()[-1]['metrics_definitions']
     self.assertEqual((definitions['failed']['group'], definitions['failed']['aggregation'], definitions['failed']['part_of']), ('Tests', 'sum', 'tests'))
     self.assertEqual(definitions['tests_test_codec_py_test_encode_64']['group'], 'Benchmarks/codec')
+
+  def test_a_benchmarkdotnet_file_per_class_keeps_its_names(self):
+    from qaboard.upload_command import read_metrics
+    file = ROOT / 'tests/fixtures/benchmarks/benchmarkdotnet.json'
+    metrics = read_metrics({'A-report-full-compressed.json': file, 'gbench.benchmarks.json': ROOT / 'tests/fixtures/benchmarks/google-benchmark.json'})
+    self.assertEqual(metrics['kitefin_telemetry_codecbenchmarks_checksum_size_64'].definition['group'], 'Benchmarks/Kitefin.Telemetry.CodecBenchmarks')
+    self.assertIn('gbench_bm_checksum', metrics)
 
   def test_several_benchmark_files_are_told_apart(self):
     from qaboard.upload_command import read_metrics
