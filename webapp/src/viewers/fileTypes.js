@@ -60,3 +60,6 @@ export const is_csv = path => /\.(csv|tsv|xvg)$/i.test(path || '');
 // S-parameters over frequency (.s1p, .s2p...), shown by the signals' viewer (signals-viewer.jsx). Other names need
 // `type: touchstone`, with the number of ports in the file (version 2)
 export const is_touchstone = path => /\.s\d+p$/i.test(path || '');
+
+// SPICE simulators' raw files, or cameras' images: the header says which (raw-viewer.jsx)
+export const is_maybe_spice = path => /\.raw$/i.test(path || '');

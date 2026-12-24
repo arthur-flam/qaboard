@@ -22,7 +22,7 @@ outputs:
 
 ## Images {/* #images */}
 **Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
-(*.raw*, *.dng*, *.hex*) need an image server that reads them.
+(*.raw*, *.dng*, *.hex*) need an image server that reads them. *.raw* files can also be [circuit simulations](#signals).
 
 An [IIIF](https://iiif.io) image server decodes the images and sends them tile by tile: the viewer only loads what it
 shows, even for the 113 MP test wall of the camera ISP example.
@@ -233,6 +233,35 @@ What it reads:
   value of each step.
 
 A file that isn't a table is shown as text. To always see a file as text, set `type: text/plain`.
+
+## S-parameters and circuit simulations {/* #signals */}
+**Files:** Touchstone files, *.s1p*, *.s2p*... *.sNp*, and the raw files of ngspice and LTspice, *.raw*. For other names, set
+`type: touchstone` or `type: spice`.
+
+The viewer draws them as curves, the references' dashed on the same axes: S-parameters in dB over frequency, or a simulation's
+signals over time or frequency.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Filter
+      path: filter.s2p
+      columns: [S11, S21]          # the parameters shown at first
+    - name: Step response
+      path: tran.raw
+      columns: [V(out), I(L1)]     # the signals shown at first. Default: the first 16
+```
+
+- **Touchstone**: versions 1 and 2, with values as magnitude and angle (`MA`), dB and angle (`DB`) or real and imaginary (`RI`), and
+  the frequency unit of the option line. From 3 ports, there is a plot for each port the signal goes in. The noise parameters
+  after a 2-port's aren't shown.
+- **SPICE**: binary or ASCII, in UTF-8 or UTF-16, with 32 or 64 bits, LTspice's *fast access* too. When a file has several
+  simulations, a menu picks one. The steps of a `.step` are drawn one after the other, as one curve. Save the signals people look at
+  (`.save V(out)`): files over 256 MB aren't read.
+- Results with a magnitude and a phase (S-parameters, AC analyses) show in dB, or their phase in degrees from -180 to 180.
+- Cameras' images are *.raw* files too: only those whose header starts with `Title:` are read as SPICE's. With `type: image/raw`,
+  the viewer doesn't look.
+- `layout` and `side_by_side` are the [plot viewer's](#plots).
 
 ## Flame graphs {/* #flame-graphs */}
 <Anchor id="flame-graph-recipes" />

@@ -11,6 +11,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 |---|---|
 | Curves, bars, heatmaps: a detector's precision-recall curves, a server's latency percentiles | [Plots](#plots), the reference's drawn over the new ones, or next to them |
 | *.csv* and *.tsv* files: a simulator's signals over time, a table of peaks or detections | [CSV files and tables](#csv): curves on the reference's axes, or a table that marks the cells that changed |
+| S-parameters of a filter or an antenna, a circuit's simulation in SPICE | [S-parameters and circuit simulations](#signals): curves on the reference's axes |
 | Values logged while a run goes on: a training's loss and learning rate at each step | [Logged series](#logged-series): one plot per series, the reference's dashed on the same axes, live |
 | Images, sounds, tables, histograms and texts a training logged at its steps | [Logged media](#logged-media): one timeline for all of them, each next to the reference run's at the same step |
 | CPU profiles of a server or a pipeline | [Flame graphs](#flame-graphs), colored by what got slower or faster |
@@ -103,6 +104,16 @@ curve, and the references' are dashed on the same axes. They zoom, hide and show
 With several references shown, curves have them all. A table is compared with one: the reference whose tab is selected.
 
 Formats and options: [CSV files and tables](/docs/viewers#csv) in the integration docs.
+
+## S-parameters and circuit simulations {/* #signals */}
+Touchstone files (*.s2p*...) and the raw files of ngspice and LTspice show as curves, new solid and the reference's dashed on the same
+axes, like other [plots](#plots).
+
+- **Choose what's drawn** with the menu above the plot: *4 parameters*, or *16 of 40 signals*. The page's link keeps it.
+- **Magnitude** is in dB. Click **Phase** for the angle in degrees: a jump from -180 to 180 is only the angle going around.
+- **S21** is what comes out of port 2 when the signal goes in port 1. From 3 ports, each plot has one port the signal goes in.
+
+Formats and options: [S-parameters and circuit simulations](/docs/viewers#signals) in the integration docs.
 
 ## Logged series {/* #logged-series */}
 When a run logs values as it goes, like a training's loss or its learning rate, its card plots them at the top, with nothing

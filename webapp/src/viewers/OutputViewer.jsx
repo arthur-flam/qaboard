@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_csv, is_touchstone } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
 import { ViewerLoading } from "./ViewerStates"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -49,8 +49,10 @@ const LoadableSeriesViewer = viewer(() => import('./series'));
 const LoadableLoggedMedia = viewer(() => import('./media/LoggedMedia'));
 // Tables saved as text (.csv, .tsv): curves on the reference's axes, or a table whose rows are matched with its rows
 const LoadableCsvViewer = viewer(() => import('./csv-viewer'));
-// Curves from the files of circuits: S-parameters (Touchstone)
+// Curves from the files of circuits: S-parameters (Touchstone), and SPICE's raw files
 const LoadableSignalsViewer = viewer(() => import('./signals-viewer'));
+// Files named .raw: SPICE's, else `other`
+const LoadableRawViewer = viewer(() => import('./raw-viewer'));
 
 // labels: what the viewers call the new and reference results, and their colors, by default those of the page
 // (useComparison().labels): milestones' names, what users called them...
@@ -66,7 +68,7 @@ const OutputViewer = props_ => {
     const maybe_output_ref = (props_.show_reference === undefined || props_.show_reference) ? output_ref : undefined;
     const maybe_others = props_.show_reference === undefined || props_.show_reference ? others : undefined;
     let shown;
-    if (type === 'touchstone' || (!type && is_touchstone(props_.path))) {
+    if (type === 'touchstone' || type === 'spice' || (!type && is_touchstone(props_.path))) {
       shown = <LoadableSignalsViewer {...props} format={type ?? 'touchstone'} output_ref={maybe_output_ref} others={maybe_others}/>;
     } else if (is_image(props_)) {
       if (props_.path.endsWith('hex')) {
@@ -157,6 +159,8 @@ const OutputViewer = props_ => {
         shown = <LoadableTextViewer {...props} type={type} output_ref={output_ref}/>
       }
     }
+  if (!type && is_maybe_spice(props_.path))
+    shown = <LoadableRawViewer {...props} output_ref={maybe_output_ref} others={maybe_others} other={shown}/>;
   // a viewer that crashes, e.g. on a file it doesn't expect, doesn't take the run's card or the page with it.
   // It renders again when it shows another file.
   return (
