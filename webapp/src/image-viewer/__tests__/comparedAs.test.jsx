@@ -81,7 +81,7 @@ describe('whose file the image picked is', () => {
     await act(async () => {});
     expect(screen.queryByText(/^no /)).toBe(null);
     rerender(named({ compared: 'b' }));
-    expect(container.querySelector('.qiv-warning-text').textContent).toContain('no b.png in main');
+    expect(container.querySelector('.qiv-warning-text').textContent).toContain('no stages/b.png in main');
     expect(tags(container)).toEqual(['new', 'main']);
   });
 });

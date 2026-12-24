@@ -56,6 +56,8 @@ describe('the files that options name', () => {
     expect(on_runners.problem.title).toMatch(/^\/data\/gt\/a\.png: /);
     // the page says which file it couldn't read, not how it's written
     expect(resolve_file('s3://other/gt/{input.stem}.png', { output: { test_input_database: '/data', test_input_path: '1.jpg' }, buckets: [] }).label).toBe('gt/1.png');
+    // it's in a bucket already: no advice to put it in one
+    expect(resolve_file('s3://other/a.png', { buckets: [] }).problem.title).not.toContain('keep it in a bucket');
     expect(resolve_file('s3://b/x/a.png', { buckets: ['s3://b/x/'], reads_folders: false }).file).toBe('/qaboard-bucket-inputs/b/x/a.png');
   });
 
@@ -63,6 +65,8 @@ describe('the files that options name', () => {
     const named = resolve_file('s3://b/x/a.png', { buckets: ['s3://b/x/'] });
     expect(shown_location(named.file)).toBe('s3://b/x/a.png');
     expect(with_answer(named, 404).problem).toMatchObject({ detail: 'it isn’t there', title: 's3://b/x/a.png: it isn’t there.' });
+    // servers hide the files of projects people can't see
+    expect(with_answer(named, 404, false).problem.detail).toContain('sign in');
     expect(with_answer(named, 403).problem.detail).toContain('can’t read it');
     expect(with_answer(named, 401).problem.detail).toContain('sign in');
     for (const status of [200, undefined]) expect(with_answer(named, status)).toBe(named);
@@ -85,7 +89,10 @@ describe('the files that viewers download, like path_groundtruth', () => {
   });
 
   it('say what the server answered, for those outside of the run', () => {
-    expect(refusal(file('/data/truth.pcd'), 404)).toMatch(/^\/data\/truth\.pcd: it isn’t there\./);
+    // the advice is for the hover: most of the time, the run just has none
+    const { short, title } = refusal(file('/data/truth.pcd'), 404);
+    expect(short).toBe('/data/truth.pcd: it isn’t there.');
+    expect(title).toMatch(/^\/data\/truth\.pcd: it isn’t there\. QA-Board reads/);
     expect(refusal(file('/data/truth.pcd'), 500)).toBeUndefined();
     expect(refusal(file('truth.pcd'), 404)).toBeUndefined();
   });

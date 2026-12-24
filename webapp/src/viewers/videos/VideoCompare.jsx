@@ -16,7 +16,7 @@ import { PixelTiles } from '../../image-viewer/pixelTiles';
 import { regionAsYaml, scaleRegion } from '../../image-viewer/regions';
 import { imageColors } from '../../image-viewer/sources';
 import { formatSize, sizesDiffer } from '../../image-viewer/grid';
-import { compareTag, CompareWithMenu, missingTitle, pickedImage } from '../../image-viewer/compareWith';
+import { compareTag, CompareWithMenu, missingName, missingTitle, pickedImage } from '../../image-viewer/compareWith';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from '../../image-viewer/ui';
 import '../../image-viewer/image-viewer.css';
 
@@ -918,7 +918,7 @@ export const VideoCompare = ({
         {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} />}
         {same && !alternative && <span className="qiv-chip video-same" title="Both runs created exactly the same file"><Icon icon="duplicate" size={12} /> same video as the reference</span>}
         {missing && <span className="qiv-warning-text" title={missingTitle(chosen, missing, reference_video ? `Comparing with ${the_reference}` : 'The video shows alone')}>
-          <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} here
+          <Icon icon="warning-sign" size={12} /> no {missingName(chosen, missing)} here
         </span>}
         {notice}
         <span className="qiv-spacer" />

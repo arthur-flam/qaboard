@@ -7,7 +7,7 @@ import { Comparison, touchFirst } from './comparison';
 import { ComparePanel, useDistances } from './comparePanel';
 import { formatDistance, formatSize, gridLayout, hasSource, nextShown, otherColor, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
-import { compareTag, CompareWithMenu, ImageName, missingTitle, normalizeComparedAs, pickedImage } from './compareWith';
+import { compareTag, CompareWithMenu, ImageName, missingName, missingTitle, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { clipRegion, regionAsYaml } from './regions';
@@ -1019,7 +1019,7 @@ export const ImageViewer = ({
         <Icon icon="warning-sign" size={12} /> {tile_errors} tile{tile_errors > 1 ? 's' : ''} failed
       </span>}
       {missing && <span className="qiv-warning-text" title={missingTitle(chosen, missing, reference ? `Comparing with ${the_reference}` : 'The image shows alone')}>
-        <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} {chosen?.source ? `in ${chosen.source.label}` : 'here'}
+        <Icon icon="warning-sign" size={12} /> no {missingName(chosen, missing)} {chosen?.source ? `in ${chosen.source.label}` : 'here'}
       </span>}
       {different_aspect && <span className="qiv-warning-text" title="The images are compared at the same width: their bottoms don't match.">
         <Icon icon="warning-sign" size={12} /> different aspect ratios

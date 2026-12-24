@@ -15,7 +15,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import { fileIsThereQuery } from '../api/queries';
-import { useInputBuckets, useServerReadsFolders } from '../hooks';
+import { useInputBuckets, useServerReadsFolders, useUser } from '../hooks';
 import { BUCKET_INPUTS_ROOT, is_bucket_url, join_input, server_file_path, server_url } from '../utils/paths';
 
 export const INPUT = 'input';
@@ -97,7 +97,7 @@ export const resolve_file = (reference, { output, path = '', parts, manifest, bu
     const url = `s3://${bucket}/${key}`;
     if (buckets === undefined) return { id, label: id, loading: true };
     const file = server_file_path(url, buckets);
-    return file ? server_file(id, file) : problem(url, 'QA-Board can’t read it: its bucket isn’t connected', `To compare with it, ${KEEP_IN_BUCKET}.`);
+    return file ? server_file(id, file) : problem(url, 'QA-Board can’t read it: its bucket isn’t connected', 'A project owner connects it in the project’s Admin → Storage, for “Inputs”.');
   }
   // a file of the server. Names of the run's files could start with a / before those: they still can
   if (named.startsWith('/')) {
@@ -106,7 +106,7 @@ export const resolve_file = (reference, { output, path = '', parts, manifest, bu
     if (file === null) return problem(named, 'its “..” go above the root');
     if (!file) return null;
     if (!reads_folders && !`/${file}`.startsWith(`${BUCKET_INPUTS_ROOT}/`))
-      return problem(`/${file}`, 'QA-Board can’t read it: it’s on the machines that run', `To compare with it, ${KEEP_IN_BUCKET}.`);
+      return problem(`/${file}`, 'QA-Board can’t read it: it’s on the machines that run', `To show it here, ${KEEP_IN_BUCKET}.`);
     return server_file(id, `/${file}`);
   }
   const run_path = resolve_dots(named);
@@ -128,20 +128,23 @@ export const shown_location = file => file.startsWith(`${BUCKET_INPUTS_ROOT}/`) 
 
 // Whether a file outside of the run is there, asked to the server when it's used: the run's manifest says it for its own.
 // => the same file, with its `problem` once we know it has one
+// Servers can hide what people can't see: they answer 404 too (projects.hide_from_outsiders)
 const REFUSED = {
-  404: file => ({ detail: 'it isn’t there', advice: file.startsWith(`${BUCKET_INPUTS_ROOT}/`) ? '' : ' QA-Board reads its storage and the data folders admins add (Admin → Storage).' }),
+  404: (file, signed_in) => ({ detail: signed_in ? 'it isn’t there' : 'it isn’t there, or people have to sign in to see it', advice: file.startsWith(`${BUCKET_INPUTS_ROOT}/`) ? '' : ' QA-Board reads its storage and the data folders admins add (Admin → Storage).' }),
   403: () => ({ detail: 'QA-Board can’t read it for you', advice: ' It reads its storage and the data folders admins add (Admin → Storage), and shows people the files of projects they can open.' }),
   401: () => ({ detail: 'sign in to see it', advice: '' }),
 };
-const refused = (file, status) => {
-  const { detail, advice } = REFUSED[status](file);
-  return { detail, title: `${shown_location(file)}: ${detail}.${advice}` };
+const refused = (file, status, signed_in = true) => {
+  const { detail, advice } = REFUSED[status](file, signed_in);
+  const short = `${shown_location(file)}: ${detail}.`;
+  return { detail, short, title: `${short}${advice}` };
 };
-export const with_answer = (named, status) => named?.file && REFUSED[status] ? { ...named, problem: refused(named.file, status) } : named;
+export const with_answer = (named, status, signed_in) => named?.file && REFUSED[status] ? { ...named, problem: refused(named.file, status, signed_in) } : named;
 // Until the server answers, the file is there: nearly all are, and the viewers don't show the reference for a moment first
 export const useNamedFile = named => {
+  const signed_in = useUser().is_logged;
   const { data } = useQuery(fileIsThereQuery(named?.file && !named.problem ? `${named.dir_url}/${encodeURIComponent(named.name)}` : undefined));
-  return with_answer(named, data);
+  return with_answer(named, data, signed_in);
 };
 
 // The file named by an option of the viewers that download theirs (`path_groundtruth`, `path_labels`): what to download,
@@ -155,7 +158,8 @@ export const option_file = (named, output, manifest) => {
   if (manifest && manifest[run_path] === undefined) return { path: run_path, missing: `${run_path}: this run doesn’t have it.` };
   return { url: output?.output_dir_url ? `${output.output_dir_url}/${run_path.split('/').map(encodeURIComponent).join('/')}` : undefined, path: run_path };
 };
-export const refusal = ({ file }, status) => file && REFUSED[status] ? refused(file, status).title : undefined;
+// ...once it was asked for: { short, title }, title: with where files can be
+export const refusal = ({ file }, status, signed_in) => file && REFUSED[status] ? refused(file, status, signed_in) : undefined;
 export const useOptionFile = (reference, { project, output, path, parts, manifest }) => {
   const reads_folders = useServerReadsFolders();
   const buckets = useInputBuckets(project, [reference, output?.test_input_database].find(is_bucket_url));
