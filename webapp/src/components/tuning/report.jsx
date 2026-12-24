@@ -78,6 +78,7 @@ export const Report = styled.div`
   .qa-optim-section h4 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
   .qa-optim-section > p.qa-optim-how { margin: 0 0 10px; font-size: 13px; }
   .qa-optim-num { font-variant-numeric: tabular-nums; }
+  .qa-optim-beaten td, .qa-optim-beaten .bp6-tag { color: var(--qa-text-muted); }
 `;
 
 export const Header = styled.div`

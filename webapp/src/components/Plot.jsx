@@ -1,5 +1,5 @@
 // Plotly is ~1MB gzipped: it is only downloaded when a plot is rendered.
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Spinner } from "@blueprintjs/core";
 
 const PlotlyPlot = lazy(() => import("./PlotlyPlot"));
@@ -23,8 +23,20 @@ const Placeholder = ({ style, layout }) => <div style={{ width: layout?.width, h
   <Spinner size={16} aria-label="Loading the plot"/>
 </div>
 
-const Plot = props => <Suspense fallback={<Placeholder style={props.style} layout={props.layout}/>}>
-  <PlotlyPlot {...props}/>
-</Suspense>
+// The layout's height, as it was given: Plotly removes it from the layout when it follows its container's width. Without a
+// height here the plot would have none once it redraws, and cover what's under it
+const useHeight = layout => {
+  const [given, setGiven] = useState({ layout, height: layout?.height });
+  if (given.layout === layout) return given.height;
+  setGiven({ layout, height: layout?.height });
+  return layout?.height;
+};
+
+const Plot = ({ style, ...props }) => {
+  const height = useHeight(props.layout);
+  return <Suspense fallback={<Placeholder style={{ height, ...style }} layout={props.layout}/>}>
+    <PlotlyPlot {...props} style={{ height, ...style }}/>
+  </Suspense>;
+};
 
 export default Plot;

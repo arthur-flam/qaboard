@@ -13,7 +13,7 @@ import { format, metric_info } from "../../utils";
 import { useIsDark } from "../../theme";
 import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
-import { analyze, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, as_search_space, set_filter, params_to_run } from "./analysis";
+import { analyze, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, place_names, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
@@ -219,10 +219,16 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   // what to call the dots, while there is room for names: their value when a single parameter changes, else their number
   const named = sets.length <= MAX_NAMED;
   const dot_name = s => parameters.length !== 1 ? `#${s.id}` : s.params[parameters[0].name] === undefined ? 'default' : distinct_label(s.params[parameters[0].name], parameters[0]);
-  const names = list => ({ hovertext: list.map(hover), hovertemplate: '%{hovertext}<extra></extra>', ...(named ? { text: list.map(dot_name), textposition: 'top center', textfont: { size: 11 }, cliponaxis: false } : {}) });
+  // the best trade-offs choose their places first
+  const places = named ? place_names(rows.map(s => ({ x: s.metrics[mx], y: s.metrics[my], name: dot_name(s) }))) : [];
+  const place_of = new Map(rows.map((s, i) => [s, places[i]]));
+  const names = (list, color) => ({
+    hovertext: list.map(hover), hovertemplate: '%{hovertext}<extra></extra>',
+    ...(named ? { text: list.map(s => place_of.get(s) ? dot_name(s) : ''), textposition: list.map(s => place_of.get(s) ?? 'top center'), textfont: { size: 11, ...(color ? { color } : {}) }, cliponaxis: false } : {}),
+  });
   const direction = g => g === 'max' ? 'higher is better' : g === 'min' ? 'lower is better' : 'which way is better?';
   const traces = [
-    { type: 'scatter', mode: named ? 'markers+text' : 'markers', name: 'Parameter set', x: beaten.map(s => s.metrics[mx] * scale(mx)), y: beaten.map(s => s.metrics[my] * scale(my)), marker: { color: Colors.GRAY3, size: 8, opacity: 0.6 }, ...names(beaten) },
+    { type: 'scatter', mode: named ? 'markers+text' : 'markers', name: 'Parameter set', x: beaten.map(s => s.metrics[mx] * scale(mx)), y: beaten.map(s => s.metrics[my] * scale(my)), marker: { color: Colors.GRAY3, size: 8, opacity: 0.6 }, ...names(beaten, dark ? Colors.GRAY4 : Colors.GRAY1) },
     ...(front.length ? [{ type: 'scatter', mode: named ? 'lines+markers+text' : 'lines+markers', name: 'Best trade-offs', x: front.map(s => s.metrics[mx] * scale(mx)), y: front.map(s => s.metrics[my] * scale(my)), line: { color: primary, width: 2, dash: 'dot' }, marker: { color: primary, size: 11 }, ...names(front) }] : []),
     ...(comparison.best && typeof comparison.best.metrics[my] === 'number' ? [{ type: 'scatter', mode: 'markers', name: `Best ${info_of(mx).label}`, x: [comparison.best.metrics[mx] * scale(mx)], y: [comparison.best.metrics[my] * scale(my)], marker: { symbol: 'star', size: 16, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } }, hoverinfo: 'skip' }] : []),
   ];
@@ -251,7 +257,7 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
     {front.length > 0 && <Scroll><HTMLTable compact style={{ width: '100%' }}>
       <thead><tr><th>Set</th><th>{info_of(mx).label}</th><th>{info_of(my).label}</th><th>Parameters</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
       <tbody>
-        {(all ? rows : rows.slice(0, Math.max(front.length, MAX_ROWS))).map(s => <tr key={s.id} className={front_ids.has(s.id) ? undefined : Classes.TEXT_MUTED}>
+        {(all ? rows : rows.slice(0, Math.max(front.length, MAX_ROWS))).map(s => <tr key={s.id} className={front_ids.has(s.id) ? undefined : 'qa-optim-beaten'}>
           <td className="qa-optim-num">{front_ids.has(s.id) ? <strong>#{s.id}</strong> : `#${s.id}`}{s === comparison.best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/>}</td>
           <td className="qa-optim-num">{value(mx, s.metrics[mx])}</td>
           <td className="qa-optim-num">{value(my, s.metrics[my])}</td>
