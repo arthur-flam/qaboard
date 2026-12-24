@@ -122,6 +122,16 @@ describe('scope', () => {
     expect(all.counts).toEqual([2, 3, 3]);
     expect(all.values[2]).toBeCloseTo(2 ** (1 / 3));
   });
+
+  it('leaves out of the mean the metrics whose changes are no ratios', () => {
+    const series = (key, values, definition = {}) => ({ key, label: key, definition, values });
+    const doubled = series('time', [1, 2]);
+    const others = [series('psnr', [30, 33], { suffix: ' dB' }), series('slack', [-3, 5]), series('temperature', [20, 40], { change: 'absolute' })];
+    const index = groupIndex([doubled, ...others], 2);
+    expect(index.values).toEqual([1, 2]);
+    expect(index.left_out).toBe(3);
+    expect(groupIndex(others, 2)).toMatchObject({ values: [null, null], members: [], left_out: 3 });
+  });
 });
 
 describe('changes', () => {

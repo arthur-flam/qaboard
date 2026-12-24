@@ -469,7 +469,8 @@ function GroupSection({ node, points, onSelect }) {
     {index.members.length > 0 && <>
       <div className="qa-trends-chart-title">
         Geometric mean against the first commit
-        <span className="qa-trends-muted"> · {same_scope ? `the ${formatNumber(index.members.length)} in every commit` : 'whatever each commit measured'}</span>
+        <span className="qa-trends-muted"> · {same_scope ? `the ${formatNumber(index.members.length)} in every commit` : 'whatever each commit measured'}
+          {index.left_out > 0 && <span title="A ratio means nothing for values in dB, zero or negative, or whose definition says change: absolute."> · without {formatNumber(index.left_out)} whose changes aren't ratios</span>}</span>
       </div>
       <Line
         {...shared} values={index.values} height={130} reference={1} name="Mean change" formatValue={formatRatio}
@@ -484,7 +485,7 @@ function GroupSection({ node, points, onSelect }) {
           <span className="qa-trends-muted" title={plural(child.node.all.length, noun)}>{formatNumber(child.node.all.length)}</span>
           {child.ratio !== null && <Change ratio={child.ratio} direction={directionOfRatio(child.ratio, child.direction)}/>}
         </span>
-        <Sparkline values={child.index.values} width={200} height={44} domain={[child_domain[0] - pad, child_domain[1] + pad]}/>
+        {child.ratio !== null && <Sparkline values={child.index.values} width={200} height={44} domain={[child_domain[0] - pad, child_domain[1] + pad]}/>}
       </button>)}
     </div>}
     <div className="qa-trends-toolbar">
