@@ -1,5 +1,6 @@
 // The command palette: Ctrl+K (⌘K on macOS), or "/" when not typing, opens it from any page, to go to a project,
 // a branch, commit, collection or input of the current project, one of the user's recent batches, a page of the app, or do an action.
+// The page people are on adds what it can do: pageCommands.js.
 // Mounted once in App.jsx; buttons open it with useCommandPalette().open. Matching and ranking: logic.js.
 import { createContext, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
@@ -30,6 +31,7 @@ import {
   app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_collections, rank_commits,
   rank_inputs, rank_projects,
 } from "./logic";
+import { page_commands } from "./pageCommands";
 import { toRelative } from '../utils/dates';
 import { missed_text, nb_missed } from "../missed";
 
@@ -227,7 +229,10 @@ const PaletteContent = ({ onClose, typing }) => {
   const project_data = useProjectData(project);
   const has_runs = has_runs_page(project_data);
   const pages = useMemo(() => app_items({ user, docs_root, is_dark, project, has_runs }), [user, docs_root, is_dark, project, has_runs]);
+  // the page's, as it was when the palette opened
+  const [commands] = useState(page_commands);
   const sections = useMemo(() => group_sections([
+    ...rank_app_items(commands, trimmed, { bonus: 5 }),
     ...rank_commits(project, commits.data, trimmed),
     ...rank_projects(projects.data, trimmed, { favorites, now }),
     ...rank_branches(project, branches.data, trimmed),
@@ -235,7 +240,7 @@ const PaletteContent = ({ onClose, typing }) => {
     ...rank_inputs(project, input_words ? inputs.data : [], trimmed),
     ...rank_batches(user.is_logged ? batches.data : [], trimmed),
     ...rank_app_items(pages, trimmed),
-  ], trimmed), [project, commits.data, projects.data, branches.data, collections.list, input_words, inputs.data, batches.data, pages, favorites, now, trimmed, user.is_logged]);
+  ], trimmed), [commands, project, commits.data, projects.data, branches.data, collections.list, input_words, inputs.data, batches.data, pages, favorites, now, trimmed, user.is_logged]);
   const items = useMemo(() => sections.flatMap(section => section.items), [sections]);
 
   // The first item is active until users pick another; it follows the best match while results arrive
@@ -254,6 +259,7 @@ const PaletteContent = ({ onClose, typing }) => {
       return void window.open(item.href, '_blank', 'noopener');
     }
     onClose();
+    if (item.run) return item.run();
     if (item.url) return navigate(item.url);
     if (item.action === 'whats-new') openReleaseNotes('command-palette');
     if (item.action === 'theme') setTheme(is_dark ? 'light' : 'dark');
@@ -263,7 +269,7 @@ const PaletteContent = ({ onClose, typing }) => {
     if (item.action === 'sign-in') requestLogin();
   };
 
-  const placeholder = project ? 'Search projects, branches, commits, collections, inputs, pages…' : 'Search projects, batches, pages…';
+  const placeholder = project ? 'Search projects, branches, commits, inputs, pages, actions…' : 'Search projects, batches, pages…';
   return <QueryList
     items={items}
     itemListPredicate={keep_all}
@@ -485,7 +491,7 @@ const Empty = ({ query, project, loading }) => <EmptyState aria-hidden="true">
       <Icon icon="search" size={20}/>
       <strong>No results for “{query}”</strong>
       <span>{project
-        ? 'Search projects by their path, the branches of this project by name, its commits by the start of their hash, and pages like Settings.'
+        ? 'Search projects by their path, the branches of this project by name, its commits by the start of their hash, pages like Settings, and what this page can do.'
         : 'Search projects by their path, your recent batches, and pages like Settings. On a project page, also its branches and commits.'}</span>
     </>}
 </EmptyState>;
