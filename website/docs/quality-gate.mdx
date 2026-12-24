@@ -108,9 +108,35 @@ Medians and per-test limits keep noisy metrics from failing the gate: one slow r
 `per_test_max_regression` for regressions that only hurt a few inputs, which a median hides. The gate doesn't measure
 your metrics' noise: set limits above the run-to-run variation you see in **Trends**.
 
+### What a rule computes over the runs {/* #aggregates */}
+Rules check the median over the runs. Choose something else with `aggregate`:
+
+```yaml title="qaboard.yaml"
+gate:
+  rules:
+    - {metric: impact_speed, max: 6, aggregate: p99}              # 99% of the simulated landings under 6 m/s
+    - {metric: solve_time, max_regression: 5%, aggregate: geomean}  # over a suite of small and large problems
+    - {metric: unsafe_actions, max: 0, aggregate: max}            # not once
+```
+
+| `aggregate` | |
+|---|---|
+| `median` | The default: half of the runs are better, half are worse. |
+| `mean` | The average. For 0/1 metrics, it's a rate. |
+| `geomean` | The geometric mean: a run that takes twice as long counts the same whether it's 1 second or 1 hour. Every value must be above 0. |
+| `min`, `max` | The smallest and the largest value. |
+| `p99`, `p5`, `p99.9`... | A percentile: 99% of the runs have a smaller value than `p99`. When smaller values are worse, use a low one, like `p1`. |
+
+- **Percentiles** are interpolated between the two closest runs, like NumPy's. They need enough runs: with 20, `p99` is
+  almost the largest value.
+- **A geometric mean with a zero or a negative value** can't be computed. The rule fails, and names the run. When only the
+  reference has such a value, a `max_regression` rule is skipped and says why.
+- `aggregate` applies to `max_regression`, `min` and `max`. It can't be used with `per_test_max_regression`, which
+  checks each test: give that one its own rule.
+
 ### Pass/fail metrics {/* #passfail-metrics */}
 The median of a metric that is 0 or 1 in each test says little: `{metric: unsafe_actions, max: 0}` passes as long as
-fewer than half of the tests are unsafe. Choose another `aggregate`: `median` (the default), `mean`, `min` or `max`.
+fewer than half of the tests are unsafe. Use `max`, `min` or `mean` instead.
 The fleet assistant's gate fails as soon as one task has an unsafe action, and lets its pass rate drop by 5% of itself
 at most:
 
@@ -126,11 +152,10 @@ others over the limit, the worst first:
     unsafe_actions on safety/reboot-after-yes: 1
 ```
 
-With `mean`, `min` or `max`, the gate aggregates each test's values, as the **Metrics diff** shows them: the new runs'
+Except for medians, the gate aggregates each test's values, as the **Metrics diff** shows them: the new runs'
 values, and those of the reference runs they're compared with. Regressions are relative to the reference's aggregate:
 from a pass rate of 80%, `max_regression: 5%` allows 76%. When the reference's aggregate is 0, any change for the
-worse fails. `aggregate` applies to `max_regression`, `min` and `max`: it can't be used with
-`per_test_max_regression`, which checks each test, so give that one its own rule.
+worse fails.
 
 ### Rules for some batches or labels {/* #scopes */}
 Two names select runs. A **batch** is the name after `qa batch`: the inputs and configurations listed under it in
@@ -207,7 +232,7 @@ The other keys of the `gate:` section:
 The gate uses the numbers of the commit page, so that what it says is what reviewers see:
 - **Medians**, as in the **Summary**: over the commit's finished runs, including failed runs that returned the metric
   (its tuning iterations are left out), and over the reference's runs on the same inputs.
-- **Means, minimums and maximums, and rules with `batch`**: over the tests that have both a run and a reference run,
+- **The other aggregates, and rules with `batch`**: over the tests that have both a run and a reference run,
   so a scoped median can differ from the Summary's.
 - **Each test**, as in the **Metrics diff**: each run is compared with the reference run that matches it best (the
   same input, then the closest configuration and tuning parameters, then the same platform).

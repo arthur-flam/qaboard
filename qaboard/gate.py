@@ -37,7 +37,8 @@ RULE_KINDS = ('max_regression', 'per_test_max_regression', 'min', 'max')
 RULE_SCOPES = ('batch', 'label')
 # How the rules on all the runs (min, max, max_regression) aggregate them. The server gives medians, the others are
 # computed from each test's values: e.g. `max` for 0/1 metrics that no test may have.
-AGGREGATES = ('median', 'mean', 'min', 'max')
+# Percentiles too: p99, p5, p99.9 (parse_percentile).
+AGGREGATES = ('median', 'mean', 'geomean', 'min', 'max')
 
 # Floating point noise should not decide a verdict: a 10.0000000001% regression is a 10% regression
 EPSILON = 1e-9
@@ -57,7 +58,7 @@ class Rule:
   metric: str
   kind: str  # one of RULE_KINDS
   limit: float
-  aggregate: str | None = None  # one of AGGREGATES, None for per_test_max_regression
+  aggregate: str | None = None  # one of AGGREGATES or a percentile like p99, None for per_test_max_regression
   # None: every run of every label checked. Else names or patterns
   batch: list[str] | None = None
   label: list[str] | None = None
@@ -188,7 +189,8 @@ def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
       'expect_batches': project_gate.get('expect_batches'),
     }})
   except GateConfigError as e:
-    raise GateConfigError(f"the project's gate settings, set in the web app: {e}")
+    # the server accepted them with its own version of parse_config
+    raise GateConfigError(f"the project's gate settings, set in the web app: {e}. The server accepts them, this version of qa doesn't: upgrade qaboard")
   on_looser_rules = project_gate.get('on_looser_rules') or 'warn'
   if on_looser_rules not in ON_LOOSER_RULES:
     raise GateConfigError(f"the project's gate settings: on_looser_rules is {on_looser_rules!r}, this version of qa knows {', '.join(ON_LOOSER_RULES)}: upgrade qaboard")
@@ -224,6 +226,12 @@ def parse_number(value: Any, where: str) -> float:
   if not math.isfinite(number):
     raise GateConfigError(f"{where}: expected a number, got {value!r}")
   return number
+
+
+def parse_percentile(aggregate: Any) -> float | None:
+  """99 for p99, 99.9 for p99.9, None for what isn't a percentile between 0 and 100"""
+  match = re.fullmatch(r'p(\d{1,2}(?:\.\d+)?)', aggregate, re.ASCII) if isinstance(aggregate, str) else None
+  return float(match.group(1)) or None if match else None
 
 
 def parse_config(config: dict[str, Any]) -> GateConfig:
@@ -264,8 +272,8 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
     if not kinds:
       raise GateConfigError(f"{where}: give a limit for {rule['metric']}: {', '.join(RULE_KINDS)}")
     aggregate = rule.get('aggregate')
-    if aggregate is not None and aggregate not in AGGREGATES:
-      raise GateConfigError(f"{where}.aggregate: expected one of {', '.join(AGGREGATES)}, got {aggregate!r}")
+    if aggregate is not None and aggregate not in AGGREGATES and parse_percentile(aggregate) is None:
+      raise GateConfigError(f"{where}.aggregate: expected one of {', '.join(AGGREGATES)}, or a percentile like p99, got {aggregate!r}")
     if aggregate is not None and 'per_test_max_regression' in rule:
       raise GateConfigError(
         f"{where}.aggregate: per_test_max_regression checks each test, it doesn't aggregate them. "
@@ -375,7 +383,17 @@ def relative_change(new: float, ref: float) -> float | None:
   return (new - ref) / abs(ref)
 
 
-def aggregate_of(values: list[float], how: str) -> float:
+def aggregate_of(values: list[float], how: str) -> float | None:
+  """None when it can't be computed: the geometric mean of values that aren't all above 0"""
+  if how == 'geomean':
+    return math.exp(statistics.fmean(math.log(v) for v in values)) if min(values) > 0 else None
+  percentile = parse_percentile(how)
+  if percentile is not None:
+    # between the two closest values, like numpy.percentile's default
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * percentile / 100
+    low, high = ordered[math.floor(position)], ordered[math.ceil(position)]
+    return low + (high - low) * (position - math.floor(position))
   if how == 'mean':
     return sum(values) / len(values)
   if how == 'min':
@@ -409,6 +427,17 @@ def run_with_value(tests: list[dict[str, Any]], metric: str, value: float, all_t
   if not same:
     return None
   return {'id': same[0].get('id'), 'reference_id': same[0].get('reference_id'), 'test': name_of_test(same[0], all_tests), 'others': len(same) - 1}
+
+
+def no_geomean(metric: str, tests: list[dict[str, Any]], side: str, all_tests: list[dict[str, Any]]) -> str:
+  """Why there is no geometric mean, on a side: `new` or `ref`"""
+  cells = [((t.get('metrics') or {}).get(metric) or {}, t) for t in tests]
+  # reference runs without a new value aren't compared (tests_values)
+  bad = [(cell[side], t) for cell, t in cells if cell.get('new') is not None and cell.get(side) is not None and cell[side] <= 0]
+  value, test = bad[0]
+  others = f", and {len(bad) - 1} more" if len(bad) > 1 else ''
+  return (f"the geometric mean needs values above 0: {metric} is {value:g} on {name_of_test(test, all_tests)}"
+          f"{' in the reference' if side == 'ref' else ''}{others}. Use another aggregate, like median or mean")
 
 
 def runs_over_limit(rule: Rule, tests: list[dict[str, Any]], all_tests: list[dict[str, Any]]) -> dict[str, Any]:
@@ -472,6 +501,8 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
     check['new'] = aggregate_of(new_values, aggregate)
     check['ref'] = aggregate_of(ref_values, aggregate) if ref_values else None
+    if check['new'] is None:
+      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, tests, 'new', all_tests)}
     if aggregate in ('min', 'max'):
       check['new_run'] = run_with_value(tests, rule.metric, check['new'], all_tests)
 
@@ -490,6 +521,9 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     )
   check['smaller_is_better'] = is_smaller_better
   if rule.kind == 'max_regression':
+    if check['ref'] is None and aggregate == 'geomean' and ref_values:
+      # skipped, not failed: the commit that removes the zeros must be able to pass
+      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, tests, 'ref', all_tests)}
     if check['ref'] is None or (not scoped and not info['ref']['count']):
       return {**check, 'status': 'skip', 'message': f"the reference has no values of {rule.metric}"}
     if aggregate == 'median' and not scoped:

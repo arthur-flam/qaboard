@@ -14,7 +14,7 @@ import { toaster } from '../../toaster';
 import { ProjectAccessGate } from '../../access/NoProjectAccess';
 import { GatePage } from '../GatePage';
 import { projectSettingsQuery } from '../api';
-import { check_text, limit_text, rule_rows, form_from_gate, gate_from_form, scope_text, expect_batches_text, expect_batches_from_text } from '../rules';
+import { aggregates, aggregate_choices, check_text, limit_text, rule_rows, form_from_gate, gate_from_form, scope_text, expect_batches_text, expect_batches_from_text } from '../rules';
 
 const json = (data, status = 200) => Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } }));
 
@@ -524,6 +524,14 @@ describe('gate rules', () => {
     expect(check_text('per_test_max_regression', null)).toBe('each test may get worse by at most');
     expect(check_text('min')).toBe('median is at least');
     expect(check_text('max', 'max')).toBe('max is at most');
+  });
+
+  it('offers percentiles, and keeps the one a rule has', () => {
+    expect(aggregates).toContain('p99');
+    expect(aggregate_choices('p99')).toEqual(aggregates);
+    expect(aggregate_choices('p99.9')).toEqual([...aggregates, 'p99.9']);
+    const gate = { rules: [{ metric: 'speed', max: 6, aggregate: 'p99.9' }], max_failed_runs: null, require_bit_accuracy: false, on_looser_rules: 'warn' };
+    expect(gate_from_form(form_from_gate(gate))).toStrictEqual(gate);
   });
 
   it('shows regressions as percentages, other limits as they are', () => {

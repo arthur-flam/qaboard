@@ -33,7 +33,7 @@ of its own rules, and only owners change them, here.
 1. Click **Add a rule**.
 2. Type the **metric**'s name, as your runs return it, e.g. `latency_p99`.
 3. Choose what to check:
-   - the median (or the mean, the smallest, the largest value) *may get worse by at most* a percentage of the
+   - the median (or the mean, a percentile, the largest value...) *may get worse by at most* a percentage of the
      reference's;
    - *each test may get worse by at most* a percentage;
    - a value it must stay *at least* or *at most*.
@@ -73,8 +73,8 @@ higher allowed regression, a lower floor, a removed rule.
 
 ## Good to know
 - Project rules need a version of `qa` that reads them, in your CI: older versions ignore them. Rules for some
-  batches or labels, and batches to wait for, need a version from November 2026: older ones stop with an error
-  that asks to upgrade, rather than check part of the rules.
+  batches or labels, and batches to wait for, need a version from November 2026, percentiles and geometric means a
+  version from June 2027: older ones stop with an error, rather than check part of the rules.
 - Rules are per project. In a repository with several projects, each has its own.
 - The gate runs in your CI: see [what project rules guarantee](/docs/quality-gate#project-rules).
 

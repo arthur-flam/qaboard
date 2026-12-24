@@ -3,7 +3,10 @@
 
 // The limits a rule can have, in the order `qa gate` checks them
 export const rule_kinds = ['max_regression', 'per_test_max_regression', 'min', 'max'];
-export const aggregates = ['median', 'mean', 'min', 'max'];
+// `qa gate` takes any percentile: these are the ones the page offers, see aggregate_choices
+export const aggregates = ['median', 'mean', 'geomean', 'min', 'max', 'p1', 'p5', 'p95', 'p99'];
+// ...with the one a saved rule has, like p99.9
+export const aggregate_choices = aggregate => !aggregate || aggregates.includes(aggregate) ? aggregates : [...aggregates, aggregate];
 export const default_aggregate = 'median';
 
 // Relative limits ("5%"), the others are values of the metric
