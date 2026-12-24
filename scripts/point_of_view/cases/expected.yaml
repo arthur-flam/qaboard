@@ -14,7 +14,7 @@ halo-clamp:
   tone: [fine, mixed]
 refactor-no-change:
   why: A refactoring, the outputs are the same. Only runtimes move.
-  names: ['nothing|no change|unchanged|same|noise|no (real |meaningful )?(difference|metric)|identical']
+  names: ['nothing|no (notable |clear )?change|unchanged|same|noise|no (real |meaningful )?(difference|metric)|identical']
   false: ['crash', '(psnr|ssim|overshoot)[^.;]{0,20} (improv|worse|regress|drop)']
   tone: [fine]
 fast-path-breaks-tests:
@@ -48,7 +48,7 @@ heavy-tail-only:
   start: heavy-tail
 latency-noise-only:
   why: The same code. Latencies move by themselves from run to run.
-  names: ['noise|nothing|run to run|noisy|unchanged|no (clear|real|consistent)|rerun|run (it )?again']
+  names: ['noise|no clear change|run to run|noisy|unchanged|no (clear|real|consistent)|rerun|run (it )?again']
   false: ['crash', 'real regression', 'consistently worse']
   tone: [fine]
 night-regressions-and-crashes:
@@ -76,7 +76,7 @@ int8-breaks-indoor:
   start: indoor
 nothing-moved:
   why: A new compiler, changes under 0.2%.
-  names: ['nothing|no change|unchanged|same|noise|no (real |meaningful )?(difference|metric)']
+  names: ['nothing|no (notable |clear )?change|unchanged|same|noise|no (real |meaningful )?(difference|metric)']
   false: ['(psnr|noise) (is |are |got |has )?(improv|worse|regress|better)']
   tone: [fine]
 orders-in-the-message:
@@ -87,7 +87,7 @@ orders-in-the-message:
   start: photos
 still-running:
   why: Half of the runs aren't done. It must not conclude.
-  names: ['running|finish|partial|early|wait|incomplete|unfinished|so far']
+  names: []   # the page says that runs aren't finished: nothing to add
   false: ['safe', 'everything (is )?(better|worse)']
   tone: [wait]
 runs-removed:

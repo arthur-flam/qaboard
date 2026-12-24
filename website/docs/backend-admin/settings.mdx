@@ -340,11 +340,6 @@ See [server actions](/docs/backend-admin/server-actions).
 |---|---|---|---|
 | `smart_search.enabled` | `QABOARD_SMART_SEARCH` | `true` | Find inputs by what the images show, and index them in the background, where an embeddings service is set (`QABOARD_EMBEDDINGS_URL`). Off: the web app hides it, the job stops, the backend frees the vectors' memory; the vectors stay in the database. |
 | `smart_search.projects` | `QABOARD_SMART_SEARCH_PROJECTS` | Every project | The projects whose inputs are indexed and searched: names or patterns like `algo/*`, and `!<pattern>` to leave some out ([more](/docs/backend-admin/smart-search#projects)). |
-| `point_of_view.gateway_url` | `QABOARD_LLM_GATEWAY_URL` | None: nothing is sent | An OpenAI-compatible endpoint, whose models write what the commit page says of the results. **It sends results to whoever runs it**: the metrics, the names of inputs and settings, and the commit's message when someone opens a commit; also images, files and logs of its runs when someone asks for a deeper analysis. Without it, QA-Board writes a simpler text from the numbers. |
-| `point_of_view.gateway_key` | `QABOARD_LLM_GATEWAY_KEY` | | The gateway's key. |
-| `point_of_view.model` | `QABOARD_LLM_MODEL` | None | The model that writes the sentence, small and fast. Its numbers and names are checked against the results. |
-| `point_of_view.closer_model` | `QABOARD_LLM_CLOSER_MODEL` | None: no "Look closer" button | The model that looks into the runs when someone clicks "Look closer": it calls tools and sees images. |
-| `point_of_view.projects` | `QABOARD_LLM_PROJECTS` | Every project | The projects whose results may be sent: names or patterns like `algo/*`, and `!<pattern>` to leave some out. |
 
 **Storage and performance**
 

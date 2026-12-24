@@ -1,10 +1,9 @@
 """
-The point of view without a model: what a reviewer who knows the usual traps would say from the facts, in this order.
-Nothing to compare, a batch still running, new crashes, tests that are gone, what got worse (and where, and whether the
-summary hides it), what it bought, else what got better, else nothing.
+What a reviewer who knows the usual traps would say of the facts, in this order: runs that crash, tests that are gone, what got
+worse (where, and whether the summary hides it) and what it bought, else what got better, else that nothing notable changed.
 
-It always shows: a server without a model, a call that failed, an answer that was refused. So it says what matters by
-itself, and `findings` are the details people open, each with the run to look at.
+It describes and doesn't judge: no advice on what deserves people's time, no verdict on shipping. And it's short: the page has
+the runs, in order, and ways to go through them.
 """
 import re
 from dataclasses import dataclass, field
@@ -12,25 +11,21 @@ from typing import List, Optional
 
 from .facts import Facts, MetricFacts, SliceFacts
 
-# look: something got worse. mixed: worse and better. fine: better, or nothing moved. wait: not finished. unknown: no comparison
+# look: something got worse. mixed: worse and better. fine: better, or nothing notable. wait: not finished. unknown: no comparison
 TONES = ('look', 'mixed', 'fine', 'wait', 'unknown')
-# a verdict, not a list: the page has the runs, in order, and ways to go through them
-MAX_START = 1
-MAX_FINDINGS = 4
-
-
-@dataclass
-class Finding:
-  text: str
-  runs: List[str] = field(default_factory=list)   # the facts' aliases (r1...), the first is the one to open
+MAX_DETAILS = 4
 
 
 @dataclass
 class View:
   tone: str
-  text: str
-  start: List[str] = field(default_factory=list)
-  findings: List[Finding] = field(default_factory=list)
+  text: str = ''
+  # of the runs that crashed, which are new: the page has it next to how many failed
+  failures: str = ''
+  # the facts' alias (r1...) of the run to open first
+  start: Optional[str] = None
+  # what the text doesn't say already
+  details: List[str] = field(default_factory=list)
 
 
 def plural(count: int, noun: str, many: Optional[str] = None) -> str:
@@ -123,40 +118,51 @@ def capitalized(sentence: str) -> str:
   return sentence if any(c.isupper() or c.isdigit() for c in first[1:]) else sentence[0].upper() + sentence[1:]
 
 
-def findings_of(facts: Facts) -> List[Finding]:
-  found: List[Finding] = []
-  new = [r.alias for r in facts.first if r.new]
-  crashed = [r.alias for r in facts.first if r.what.startswith('crashed')]
-  if facts.failed:
-    found.append(Finding(f"{plural(facts.failed, 'run')} crashed" + (f", {facts.new_failures} of them not in {facts.reference}" if facts.reference_commit else ''), crashed))
+def details_of(facts: Facts) -> List[str]:
+  found: List[str] = []
   if facts.removed:
-    found.append(Finding(f"{plural(facts.removed, 'run')} of {facts.reference} {'has' if facts.removed == 1 else 'have'} no counterpart here: removed, or renamed"))
-  if text := tests_text(facts):
-    found.append(Finding(text, runs_with(facts, 'tests')))
+    found.append(f"{plural(facts.removed, 'run')} of {facts.reference} {'has' if facts.removed == 1 else 'have'} no counterpart here: removed, or renamed")
+  tests = tests_text(facts)
+  if tests:
+    found.append(tests)
+  worse = regressions(facts)
   # those of a metric are said with it, below
-  if facts.new_misses and not any(m.newly_missed >= facts.new_misses for m in regressions(facts)[:4]):
-    found.append(Finding(f"{plural(facts.new_misses, 'run')} now {'misses' if facts.new_misses == 1 else 'miss'} {'its' if facts.new_misses == 1 else 'their'} targets: {'; '.join(facts.new_miss_reasons)}",
-                         [a for a in new if a not in crashed]))
-  worse = [m for m in regressions(facts) if m.key != 'tests' or not tests_text(facts)]
-  for m in worse[:4]:
+  if facts.new_misses and not any(m.newly_missed >= facts.new_misses for m in worse[:4]):
+    found.append(f"{misses_text(facts)}: {'; '.join(facts.new_miss_reasons)}")
+  for m in [m for m in worse if m.key != 'tests' or not tests][:4]:
     text = regression_text(facts, m)
     if hidden(m):
       text += f". The {aggregation_name(m)} doesn't show it: {m.ref} → {m.new}"
     if m.time and is_small(m):
-      text += ". It's a measured time: run it again before trusting it"
-    found.append(Finding(text, runs_with(facts, m.key)))
+      text += ". Measured times vary from run to run"
+    found.append(text)
   for m in improvements(facts)[:3]:
     change = f"{m.ref} → {m.new} ({m.change})" if m.summary == 'better' else f"up to {m.best_change}"
-    found.append(Finding(f"{m.name} improved on {runs_of(facts, m, m.better_runs)}: {change}" + (f". {plural(m.newly_met, 'run')} now {'meets' if m.newly_met == 1 else 'meet'} its target {m.target}" if m.newly_met else '')))
+    met = f". {plural(m.newly_met, 'run')} now {'meets' if m.newly_met == 1 else 'meet'} its target {m.target}" if m.newly_met else ''
+    found.append(f"{m.name} improved on {runs_of(facts, m, m.better_runs)}: {change}{met}")
   if facts.others_worse:
-    found.append(Finding(f"{plural(facts.others_worse, 'other metric')} got worse on some runs, none of the project's main ones"))
+    found.append(f"{plural(facts.others_worse, 'other metric')} got worse on some runs, none of the project's main ones")
   if facts.added:
-    found.append(Finding(f"{plural(facts.added, 'run')} {'has' if facts.added == 1 else 'have'} nothing to compare with in {facts.reference}"))
-  if facts.other_settings:
-    found.append(Finding(f"{plural(facts.other_settings, 'run')} {'is' if facts.other_settings == 1 else 'are'} compared with a run of other settings: changes may come from that"))
+    found.append(f"{plural(facts.added, 'run')} {'has' if facts.added == 1 else 'have'} nothing to compare with in {facts.reference}")
   if facts.passed_after_retry:
-    found.append(Finding(f"{plural(facts.passed_after_retry, 'run')} only passed after another attempt"))
+    found.append(f"{plural(facts.passed_after_retry, 'run')} only passed after another attempt")
   return found
+
+
+def misses_text(facts: Facts) -> str:
+  return f"{plural(facts.new_misses, 'run')} now {'misses its' if facts.new_misses == 1 else 'miss their'} targets"
+
+
+def failures_text(facts: Facts) -> str:
+  if not facts.failed or not facts.reference_commit:
+    return ''
+  if facts.new_failures == facts.failed:
+    return f"{'It' if facts.failed == 1 else 'They'} worked in {facts.reference}."
+  if facts.new_failures:
+    return f"{facts.new_failures} of them worked in {facts.reference}."
+  if facts.known_failures == facts.failed:
+    return f"{'It' if facts.failed == 1 else 'They'} failed in {facts.reference} too."
+  return ''
 
 
 def is_small(m: MetricFacts) -> bool:
@@ -169,79 +175,69 @@ def aggregation_name(m: MetricFacts) -> str:
   return {'sum': 'total', 'mean': 'average'}.get(m.aggregation, m.aggregation)
 
 
-def runs_with(facts: Facts, key: str) -> List[str]:
-  """The runs to open about a metric, the worst first"""
+def run_with(facts: Facts, key: str) -> Optional[str]:
+  """The run to open about a metric: the worst"""
   m = facts.metric(key)
   if m is None:
-    return []
-  aliases = [r.alias for r in facts.first if f"{m.label} " in r.what]
-  return sorted(aliases, key=lambda a: a != m.worst_run)[:MAX_START]
+    return None
+  return m.worst_run or next((r.alias for r in facts.first if f"{m.label} " in r.what), None)
 
 
 def view_of(facts: Facts) -> View:
-  findings = findings_of(facts)[:MAX_FINDINGS]
-  if facts.status == 'missing':
-    return View('unknown', facts.notes[0] if facts.notes else "There is nothing to compare these results with.")
+  failures = failures_text(facts)
+  crashed = next((r.alias for r in facts.first if r.what.startswith('crashed')), None)
   if facts.status == 'running':
-    text = f"Too early to say: {plural(facts.unfinished, 'run')} not finished."
-    if facts.new_failures:
-      text += f" So far, {plural(facts.new_failures, 'run')} crashed that didn't in {facts.reference}."
-    return View('wait', text, [r.alias for r in facts.first if r.what.startswith('crashed')][:MAX_START], findings)
-  if not facts.metrics and not facts.failed:
-    return View('unknown', "These runs have no metrics in common with the reference: only their outputs can tell.", [], findings)
+    # the page says that runs aren't finished
+    return View('wait', failures=failures, start=crashed)
+  if facts.status == 'missing' or not facts.metrics:
+    return View('unknown', failures=failures, start=crashed)
 
   worse = [m for m in regressions(facts) if not is_only_noise(facts, m)]
   noisy = [m for m in regressions(facts) if is_only_noise(facts, m)]
-  better = improvements(facts)
   tests = tests_text(facts)
-  sentences: List[str] = []
-  start: List[str] = []
-  if facts.new_failures:
-    sentences.append(f"{plural(facts.new_failures, 'run')} {'crashes' if facts.new_failures == 1 else 'crash'} that worked in {facts.reference}.")
-    start += [r.alias for r in facts.first if r.what.startswith('crashed')][:2]
-  elif facts.failed and not facts.reference_commit:
-    sentences.append(f"{plural(facts.failed, 'run')} crashed.")
+  # deleting the tests that fail isn't an improvement
+  gains = [m for m in improvements(facts) if m not in worse and not (tests and m.key == 'failed')][:2]
+  bad: List[str] = []
+  start = None
+  both_ways = False
   if tests:
-    sentences.append(f"{tests}.")
-    start += runs_with(facts, 'tests')[:1]
-    worse = [m for m in worse if m.key != 'tests']
+    bad.append(f"{tests}.")
+    start = run_with(facts, 'tests')
   if facts.removed:
-    sentences.append(f"{plural(facts.removed, 'run')} of {facts.reference} {'is' if facts.removed == 1 else 'are'} gone.")
-  if worse and len(sentences) < 2 and not tests:
-    first, others = worse[0], worse[1:]
+    bad.append(f"{plural(facts.removed, 'run')} of {facts.reference} {'is' if facts.removed == 1 else 'are'} gone.")
+  if worse and not tests:
+    first = worse[0]
+    if facts.new_misses and not first.newly_missed:
+      bad.append(f"{misses_text(facts)}.")
+      start = next((r.alias for r in facts.first if r.new and r.alias != crashed), None)
     text = regression_text(facts, first)
-    others = [m for m in others if m.severity >= 0.25 * first.severity]
+    others = [m for m in worse[1:] if m.severity >= 0.25 * first.severity]
     if others:
       text += f". So did {names(others)}"
     if hidden(first):
       text += f". The {aggregation_name(first)} hides it"
-    sentences.append(text + '.')
-    start += runs_with(facts, first.key)
-  bad = bool(sentences)
-  both_ways = bool(worse) and worse[0].better_runs >= worse[0].worse_runs and not worse[0].time
-  # deleting the tests that fail isn't an improvement
-  gains = [m for m in better if m not in worse and not (tests and m.key == 'failed')][:2]
-  if gains and len(sentences) < 2:
+    bad.append(f"{text}.")
+    start = start or run_with(facts, first.key)
+    both_ways = first.better_runs >= first.worse_runs and not first.time
+  elif facts.new_misses and not tests:
+    bad.append(f"{misses_text(facts)}.")
+    start = next((r.alias for r in facts.first if r.new and r.alias != crashed), None)
+
+  sentences = bad[:2]
+  if gains and len(bad) < 2:
     text = gains_text(facts, gains)
     if not bad:
-      sentences.append(f"{text}{'' if facts.others_worse or any(m.worse_runs for m in facts.metrics) else ', and nothing got worse'}.")
-    elif not facts.new_failures and not tests and worse and gains[0].gain > 2 * worse[0].severity:
+      nothing_worse = not facts.failed and not facts.others_worse and not any(m.worse_runs for m in facts.metrics)
+      sentences = [f"{text}, and nothing got worse." if nothing_worse else f"{text}."]
+    elif worse and gains[0].gain > 2 * worse[0].severity:
       # what the change is about comes first
-      sentences = [f"{text}.", *[f"But {s if s.split()[0].isupper() else s[0].lower() + s[1:]}" for s in sentences]]
+      sentences = [f"{text}.", *[f"But {b if any(c.isupper() for c in b.split()[0][1:]) else b[0].lower() + b[1:]}" for b in bad]]
     else:
       sentences.append(f"In exchange, {text}.")
-  if noisy and not sentences:
-    sentences.append(f"Nothing worth your time here: only {names(noisy)} moved, which looks like noise ({'measured times' if len(noisy) > 1 else 'a measured time'}).")
-  if facts.new_misses and not any(m.newly_missed for m in worse[:1]) and len(sentences) < 3 and not tests:
-    bad = True
-    sentences.insert(0, f"{plural(facts.new_misses, 'run')} now {'misses its' if facts.new_misses == 1 else 'miss their'} targets.")
-    start = [r.alias for r in facts.first if r.new][:1] + start
   if not sentences:
-    sentences.append("Nothing worth your time here: no metric moved enough to matter." if not facts.failed else
-                     f"Nothing new: the {plural(facts.failed, 'crash', 'crashes')} {'was' if facts.failed == 1 else 'were'} already in {facts.reference}.")
+    sentences = [f"No clear change: only {names(noisy)} moved, and measured times vary from run to run." if noisy else "No notable change in the metrics."]
   if facts.other_settings and facts.other_settings * 2 >= facts.runs:
-    sentences.append("Careful, most runs are compared with a run of other settings.")
+    sentences.append("Most runs are compared with a run of other settings.")
   text = ' '.join(capitalized(s) for s in sentences)
-  # the details are what the text doesn't say already
-  findings = [f for f in findings_of(facts) if f.text not in text][:MAX_FINDINGS]
-  return View('mixed' if bad and (gains or both_ways) else 'look' if bad else 'fine', text, list(dict.fromkeys(start))[:MAX_START], findings)
+  tone = 'mixed' if bad and (gains or both_ways) else 'look' if bad or facts.new_failures else 'fine'
+  return View(tone, text, failures, crashed or start, [d for d in details_of(facts) if d not in text][:MAX_DETAILS])

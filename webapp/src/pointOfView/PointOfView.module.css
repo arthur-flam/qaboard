@@ -1,4 +1,4 @@
-/* What the page says of the results, at its top. --tone: a color of the page's sections (App.css --qa-kind-*) */
+/* What the page says of the results at a glance. --tone: a color of the page's sections (App.css --qa-kind-*) */
 .view {
   display: flex;
   gap: 12px;
@@ -18,7 +18,16 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.text {
+/* as large as the box's own text, and not in its red: that's for what failed */
+.with_failures {
+  color: var(--qa-text);
+  overflow-wrap: anywhere;
+}
+.with_failures p {
+  max-width: 110ch;
+  margin: 2px 0 6px;
+}
+.body p {
   max-width: 90ch;
   margin: 0 0 6px;
   font-size: 16px;
@@ -29,38 +38,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  color: var(--qa-text-secondary);
 }
-.label {
-  margin-left: auto;
-}
-.run {
-  max-width: 100%;
-}
-.findings {
+.details {
   max-width: 100ch;
-  margin: 8px 0 0;
+  margin: 6px 0;
   padding-left: 18px;
-}
-.findings li {
-  margin-bottom: 6px;
-}
-.closer {
-  margin: 12px 0 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--qa-border-subtle);
-}
-.closer p {
-  max-width: 100ch;
-  margin: 4px 0;
-}
-.steps {
-  margin: 6px 0 0;
-  padding-left: 18px;
-  color: var(--qa-text-muted);
-}
-.note {
-  margin: 6px 0 0;
-  color: var(--qa-text-muted);
-  font-size: 12px;
 }

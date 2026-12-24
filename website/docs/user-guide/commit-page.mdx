@@ -55,7 +55,10 @@ You don't need to leave the page. Click in the row you want to change:
 looking at.
 
 ### The messages above the views {/* #messages */}
-- **N failed**: click a run's name to open its log.
+- **What changed, at a glance**: a sentence or two on what got worse or better, where, and whether the median hides it, with
+  the run to open first. **Details** has a few more. It's written by rules from the metrics, about all the runs: a filter
+  hides it. It doesn't say whether the change is good enough: that's for you, and for the [quality gate](/docs/user-guide/project-gate).
+- **N failed**: whether they worked in the reference, and the rest of what changed. Click a run's name to open its log.
 - **N runs without all their files**: they [send their files](/docs/storage/uploads) to the server, and some didn't arrive.
   Their cards say how many. Send them with [`qa sync`](/docs/log-from-code#send-later), or run them again.
 - **N of the runs below were deleted**: **Redo deleted runs** runs them again.

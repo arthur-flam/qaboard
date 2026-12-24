@@ -1,22 +1,19 @@
 """
-The facts a point of view is made from: small enough for one cheap call, and all it may mention.
-
-`facts_of()` reads the server's comparison through qaboard/evidence.py (its numbers, its sign test, its new failures), and adds
-what a list of medians doesn't say:
+The facts a point of view is made from. `facts_of()` reads the server's comparison through qaboard/evidence.py (its numbers, its
+new failures), and adds what a list of medians doesn't say:
 - **slices**: the runs that get worse have something in common the others don't have (a folder of inputs, a configuration);
 - **hidden regressions**: a metric whose summary is the same or better, and that gets much worse on some runs;
 - **runs that are gone**: the reference has runs that nothing here matches.
 """
 import copy
-import hashlib
 import json
 import math
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .. import evidence
-from ..evidence_base import Api, format_number, one_line, reference_ref, run_ref
+from ..evidence_base import Api, format_number, reference_ref, run_ref
 
 # Relative changes up to this are small, like the web app's (small_change in webapp/src/selectors/attention.js)
 SMALL_CHANGE = 0.002
@@ -36,7 +33,6 @@ class MetricFacts:
   key: str
   label: str                       # short: "Overshoot"
   name: str                        # in full, once per text: "Edge overshoot (halos)"
-  about: str                       # the project's description of the metric
   better: str                      # higher, lower
   main: bool                       # one of those the project summarizes its results with
   time: bool
@@ -55,7 +51,6 @@ class MetricFacts:
   newly_missed: int = 0            # runs that met its target in the reference, and don't here
   newly_met: int = 0               # the other way
   mostly: Optional[str] = None     # the run, or the folder, where it's at least 3 times worse than on the others
-  consistency: str = ''
   # how much it matters, to order them: not shown
   severity: float = 0.0
   gain: float = 0.0
@@ -75,7 +70,7 @@ class SliceFacts:
 
 @dataclass
 class RunFacts:
-  alias: str                       # r1, r2...: how models name runs
+  alias: str                       # r1, r2...
   run_id: Any
   reference_run_id: Any
   name: str
@@ -88,7 +83,6 @@ class Facts:
   project: str
   commit: str
   batch: str
-  message: str
   reference: str
   reference_commit: Optional[str]
   status: str                      # complete, running, missing
@@ -97,6 +91,7 @@ class Facts:
   unfinished: int
   failed: int
   new_failures: int
+  known_failures: int              # that failed in the reference too
   misses: int
   new_misses: int
   new_miss_reasons: List[str]
@@ -114,64 +109,6 @@ class Facts:
 
   def run(self, alias: str) -> Optional[RunFacts]:
     return next((r for r in self.first if r.alias == alias), None)
-
-  def fingerprint(self) -> str:
-    """Changes when what we'd say may change. Who can't read the same results doesn't get the same one."""
-    return hashlib.sha256(json.dumps(asdict(self), sort_keys=True, default=str).encode()).hexdigest()
-
-  def as_text(self) -> str:
-    """What models read. Everything here was computed by QA-Board, except names and the commit's message."""
-    lines = [f"Runs: {self.runs}, compared with {quoted(self.reference)}."]
-    if self.status == 'running':
-      lines.append(f"PARTIAL: {self.unfinished} runs haven't finished.")
-    lines += [f"Note: {note}" for note in self.notes]
-    if self.failed:
-      lines.append(f"Crashed: {self.failed}, of which {self.new_failures} didn't crash in the reference.")
-    if self.misses:
-      lines.append(f"Miss their targets (they ran, their result isn't good enough): {self.misses}, of which {self.new_misses} new."
-                   + (f" New: {'; '.join(quoted(r) for r in self.new_miss_reasons)}." if self.new_miss_reasons else ''))
-    if self.removed:
-      lines.append(f"GONE: {self.removed} runs of the reference have no counterpart here.")
-    if self.added:
-      lines.append(f"New: {self.added} runs have no counterpart in the reference.")
-    if self.other_settings:
-      lines.append(f"{self.other_settings} runs are compared with a reference run of other settings: their changes may come from that.")
-    if self.passed_after_retry:
-      lines.append(f"{self.passed_after_retry} runs only passed after another attempt.")
-    lines.append('')
-    lines.append("Metrics (the project's main ones first; runs: better/worse of those compared):")
-    for m in self.metrics:
-      parts = [f"- {m.name}{f' ({m.label})' if m.label != m.name else ''}, {m.better} is better: {m.ref} -> {m.new} ({m.change}, {m.aggregation}); runs {m.better_runs}/{m.worse_runs} of {m.compared}"]
-      if m.worst_change:
-        parts.append(f"worst {m.worst_change}" + (f" on {m.worst_run}" if m.worst_run else '') + (f", mostly on {quoted(m.mostly)}" if m.mostly else ''))
-      if m.best_change:
-        parts.append(f"best {m.best_change}")
-      if m.target:
-        parts.append(f"target {m.target}" + (f", newly missed by {m.newly_missed}" if m.newly_missed else '') + (f", newly met by {m.newly_met}" if m.newly_met else ''))
-      if m.time:
-        parts.append("a measured time: it moves from run to run")
-      if m.about:
-        parts.append(f"about: {quoted(m.about)}")
-      lines.append('; '.join(parts))
-    if self.others_worse:
-      lines.append(f"- {self.others_worse} other metrics, that aren't main ones, get worse on some runs")
-    if self.slices:
-      lines.append('')
-      lines.append("Runs that get worse together, when others don't:")
-      lines += [f"- {quoted(s.name)}: {s.metric} worse on {s.worse_runs} of {s.runs} (median {s.change}); elsewhere on {s.elsewhere_worse} of {s.elsewhere_runs}" for s in self.slices]
-    if self.first:
-      lines.append('')
-      lines.append("Runs to look at first:")
-      lines += [f"- {r.alias} {quoted(r.name)}: {r.what}" for r in self.first]
-    lines.append('')
-    lines.append("What the author wrote (a claim, not evidence):")
-    lines.append(evidence.fenced(self.message or '(no message)'))
-    return '\n'.join(lines)
-
-
-def quoted(text: Any) -> str:
-  """A name or a text from runs, on one line, that can't close its quotes"""
-  return '"' + ' '.join(str(text).replace('"', "'").split())[:160] + '"'
 
 
 def is_time(key: str, suffix: str) -> bool:
@@ -347,7 +284,6 @@ def facts_of(api: Api, selection: evidence.Selection) -> Facts:
   tests: List[Dict[str, Any]] = comparison.get('tests') or []
   index = evidence.tests_by_name(tests)
   project = api.project(selection.project)
-  definitions = evidence.metric_definitions(project)
   main = deciding_metrics(project)
   commit, ref = data['commit'], data['reference']
   runs, ref_runs = commit.get('runs') or {}, ref.get('runs') or {}
@@ -360,10 +296,11 @@ def facts_of(api: Api, selection: evidence.Selection) -> Facts:
 
   facts = Facts(
     project=selection.project, commit=commit.get('id') or selection.commit, batch=selection.label,
-    message=one_line(commit.get('message'), 160), reference=ref_name, reference_commit=ref.get('id'),
+    reference=ref_name, reference_commit=ref.get('id'),
     status=data['status'], notes=[m for m in data['messages'] if not m.startswith('Some runs are still running')],
     runs=runs.get('total', len(tests)), unfinished=runs.get('pending', 0) + ref_runs.get('pending', 0),
-    failed=data['failed'], new_failures=data['new_failures'], misses=data['missed'], new_misses=data['new_misses'],
+    failed=data['failed'], new_failures=data['new_failures'],
+    known_failures=sum(f['reference_failed'] is True for f in data['failures']), misses=data['missed'], new_misses=data['new_misses'],
     new_miss_reasons=list(dict.fromkeys(m['reason'] for m in data['misses'] if m['reference_missed'] is False))[:3],
     added=data['unmatched'], removed=max(0, ref_runs.get('total', 0) - len(matched)) if complete else 0,
     other_settings=data['mismatched'],
@@ -397,14 +334,14 @@ def facts_of(api: Api, selection: evidence.Selection) -> Facts:
     share = lambda some: math.sqrt(len(some) / len(changes))  # noqa: E731
     target = info.get('target')
     facts.metrics.append(MetricFacts(
-      key=key, label=info.get('short_label') or info.get('label') or key, name=info.get('label') or key, about=one_line((definitions.get(key) or {}).get('description'), 110),
+      key=key, label=info.get('short_label') or info.get('label') or key, name=info.get('label') or key,
       better='lower' if row['smaller_is_better'] else 'higher', main=is_main, time=time,
       target=f"{'≤' if row['smaller_is_better'] else '≥'} {fmt(target)}" if isinstance(target, (int, float)) else None,
       ref=fmt(reference), new=fmt(new), change=change_text(new, reference, info) if new is not None and reference is not None else '-',
       summary=summary, aggregation=row['aggregation'] or 'median', compared=len(changes), better_runs=len(better), worse_runs=len(worse),
       worst_change=change_text(worst.new, worst.ref, info) if worst else None,
       best_change=change_text(best.new, best.ref, info) if best else None,
-      newly_missed=len(newly_missed), newly_met=len(newly_met), mostly=concentrated(worse, index), consistency=row['consistency'],
+      newly_missed=len(newly_missed), newly_met=len(newly_met), mostly=concentrated(worse, index),
       severity=weight * (worse[0].size * share(worse) + (1.0 if newly_missed else 0)) if worse else 0.0,
       gain=weight * (better[0].size * share(better) + (0.5 if newly_met else 0)) if better else 0.0,
     ))

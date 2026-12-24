@@ -98,7 +98,7 @@ import backend.api.api
 import backend.api.commit
 import backend.api.commit_artifacts
 import backend.api.compare
-import backend.api.points_of_view
+import backend.api.point_of_view
 import backend.api.batch
 import backend.api.runs
 import backend.api.outputs
