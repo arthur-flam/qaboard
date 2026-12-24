@@ -708,6 +708,59 @@ outputs:
 The `pointcloud/txt` viewer was written for a time-of-flight camera's runs: `Frame<N>/pointcloud.pcd` and depth maps
 for each frame listed in the run's metrics. Use `pointcloud/pcd` for anything else.
 
+## Fields of numbers {/* #fields */}
+**Files:** NumPy arrays (*.npy*, *.npz*), NetCDF (*.nc*, *.nc4*), FITS images (*.fits*, *.fts*), and *.tif* files of numbers. Nothing to
+configure: they open by their name.
+
+For 2D grids of values: a simulation's temperature, a weather forecast, elevations, a telescope's image, any array. A picture
+made with matplotlib picks its own colors at each run, and has no values anymore. Save the numbers instead:
+
+```python title="qa/main.py"
+import numpy as np
+
+def run(context):
+    # --snip--
+    np.save(context.output_dir / "temperature.npy", temperature)
+```
+
+The viewer draws the new run's field and the reference's with the same colors for the same values, and their difference in
+their own unit. It's the [image viewer](#images), with its modes, zoom and keys. How people read it:
+[the user guide](/docs/user-guide/other-viewers#fields).
+
+- **To have units and coordinates**, write NetCDF: `dataset.to_netcdf("forecast.nc")` with xarray. NumPy files have only values.
+- **Missing values** (NaN, `_FillValue`, `missing_value`, values out of `valid_range`, a GeoTIFF's nodata, `BLANK`) are a gray
+  checkerboard, left out of the colors' range and the statistics.
+- **The colors** go from the lowest value of the two fields to the highest. When a few outliers would take 90% of them, they go from
+  the 1st to the 99th percentiles, and arrows on the color bar say so.
+- **Only the same grid is subtracted.** With another shape, unit, coordinates, time or coordinate system, the viewer says what
+  differs, and doesn't compute a difference. The rows can be written in another order: they're matched by their coordinates.
+
+:::tip[Which .tif files]
+A *.tif* file opens as numbers when it has floats, one per pixel or georeferenced, or georeferenced values of more than 8 bits, like
+elevations. Color images, 8-bit and 16-bit gray images stay in the [image viewer](#images), and **Show as image** goes back to it. With
+`type: image/tiff` in *qaboard.yaml*, they're always images.
+:::
+
+<details>
+<summary>What the viewer reads, and large files</summary>
+
+| | |
+|---|---|
+| NumPy | Booleans, integers, `float16`, `float32`, `float64`, both byte orders, C and Fortran order. Complex numbers: their magnitude, real or imaginary part. Not Python objects, text or named fields. The first row is at the top. |
+| NetCDF | Classic files and NetCDF-4 (HDF5), with groups, compressed with gzip. `scale_factor`, `add_offset`, `units`, `coordinates`, dates in the usual calendar. x goes right and y up, like xarray draws them; depths and pressures go down. Not CDF-5. |
+| FITS | Each image of the file, `BSCALE`, `BZERO`, `BUNIT`. The first row is at the bottom. Coordinates on the sky for the `TAN` projection. Not the images compressed with fpack. |
+| TIFF | Tiled or not, compressed with deflate, LZW, ZSTD, LERC or PackBits, with predictors, scales, offsets and nodata. North is up. |
+| More dimensions | The last two are drawn, or latitude and longitude. The others have a slider. |
+| Several arrays | A menu picks the variable. The reference shows the variable of the same name. |
+| Size | Files are downloaded whole. Over 300 MB, the viewer asks first. Up to 268 million values in 2D (16,384 × 16,384). |
+
+- Files are read in a background thread, in the browser: two fields of 8,192 × 8,192 `float32` took about 5 seconds on a local server, and
+  the page stays responsive.
+- Zoomed out, the fields show averages, and the difference the largest one of each area: a single value that differs is visible.
+- Values are drawn as squares, whatever the steps of the grid.
+
+</details>
+
 ## Volumes {/* #volumes */}
 **Files:** NIfTI volumes, *.nii*, and MRC maps, *.mrc* and *.map*, gzipped or not (*.nii.gz*...), or any file of these formats with
 `type: volume`.

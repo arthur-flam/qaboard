@@ -85,6 +85,12 @@ What each section means: [README.md](README.md).
 - **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
   Plotly (4 MB). Audio and video don't open. [L, MCP]
 
+- **Fields of numbers in the image viewer's other places** (`webapp/src/viewers/fields/`): with several references, only the one compared
+  shows (the image viewer's `numeric` isn't in its tiles, `tiles.jsx`). No row and column profiles nor histogram: the analysis panel is off, its
+  *Image values* would work with `getImageAnalysis` from the fields' worker. Fields aren't covers in the Tiles and Rows layouts. [M, behaviour]
+- **The colors of fields are each card's**: two runs next to each other don't have the same scale unless people type it, and stepping along
+  time changes it, since it comes from the step shown. A page-wide or file-wide scale needs every file, or every step, read. [M, behaviour]
+
 ## To check
 
 ### Pages and viewers
@@ -119,6 +125,10 @@ What each section means: [README.md](README.md).
 
 ## Known limits
 
+- **Fields of numbers** (`webapp/src/viewers/fields/`): files are downloaded whole, also for one time step of a large NetCDF file (HDF5 and
+  Cloud-Optimized GeoTIFF could be read in parts, with range requests). Values are drawn as squares, whatever the grid's steps, and curvilinear
+  grids by row and column. FITS: sky coordinates only for `TAN` without distortions; not fpack's compressed images. NetCDF-4: only HDF5's own
+  filters (gzip, shuffle, szip). `.npz` files over 4 GB (zip64) are refused. 64-bit integers beyond 2^53 are rounded. [M, behaviour]
 ### Pages and viewers
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to

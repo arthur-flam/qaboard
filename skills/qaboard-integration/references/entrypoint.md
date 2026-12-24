@@ -83,7 +83,8 @@ def run(context):
 - Plotly: write `{"data": [traces], "layout": {...}}` to `*.plotly.json`. HTML reports: static HTML (scripts are
   stripped). Flame graphs: what the profiler writes (`*.folded`, `*.speedscope.json`,
   pprof's `*.pb.gz` and `*.pprof`, `*.cpuprofile`), or `qaboard.flamegraphs.save_flame_graph()` for `perf script`. Point clouds: `.pcd`, `.ply` or `.las`
-  (`path_groundtruth: truth.pcd` for a ground truth, `color_by: groundtruth` to color by distance to it). Volumes (3D scans, stacks): NIfTI `.nii` or `.nii.gz`, from an array with `write_volume(output_dir / "volume.nii.gz", stack, spacing=(dz, dy, dx))` (`from qaboard.volumes import write_volume`; `run.log_volume(name, stack, spacing=)` with `start_run()`: shown without a qaboard.yaml, with the `*label*`, `*seg*` and `*truth*` files next to it), shown slice by slice
+  (`path_groundtruth: truth.pcd` for a ground truth, `color_by: groundtruth` to color by distance to it). Fields (a simulation's temperature, elevations, any 2D array):
+  `np.save(output_dir / "temperature.npy", array)`, or NetCDF for units and coordinates: https://samsung.github.io/qaboard/docs/viewers#fields. Volumes (3D scans, stacks): NIfTI `.nii` or `.nii.gz`, from an array with `write_volume(output_dir / "volume.nii.gz", stack, spacing=(dz, dy, dx))` (`from qaboard.volumes import write_volume`; `run.log_volume(name, stack, spacing=)` with `start_run()`: shown without a qaboard.yaml, with the `*label*`, `*seg*` and `*truth*` files next to it), shown slice by slice
   (`path_labels: labels.nii.gz` for the run's label map, `path_groundtruth` for the true one, same grid; `label_names: {1: Lesion, 2: Liver}` names the labels:
   https://samsung.github.io/qaboard/docs/viewers#volumes). Trajectories:
   text with a `type: 6dof/txt` visualization. Sounds: `.wav`, `.flac`, `.mp3`... (`view: spectrogram`, `mode: difference` for
