@@ -8,7 +8,7 @@ import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { draw_pane } from "./pane";
-import { AXES, clamp_position, COLORMAPS, format_size, format_value, gradient_css, label_css, lut_of, pane_to_slice, pane_transform, PLANES, value_at } from "./slices";
+import { AXES, clamp_position, COLORMAPS, format_size, format_value, gradient_css, label_css, label_name, lut_of, pane_to_slice, pane_transform, PLANES, value_at } from "./slices";
 import { run_task } from "./tasks";
 
 const GROUNDTRUTH = Colors.GREEN4;
@@ -202,9 +202,9 @@ const has_file = (manifest, file) => !!file && (!manifest || !!manifest[file]);
 
 // 3D volumes (NIfTI files: medical scans, microscopy stacks, simulation fields) of the new run and its reference: the
 // three slices through a point, the same point, zoom and window on both. Label maps (path_labels, a ground truth)
-// are drawn over them. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
+// are drawn over them; label_names: {1: 'Lesion'}, `labels` in qaboard.yaml. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
 const VolumeViewer = ({
-  output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, manifests, style, labels: labels_,
+  output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, manifests, style, labels: labels_, label_names,
   window: initial_window, colormap: initial_colormap = 'gray', opacity: initial_opacity = 0.3, plane: initial_plane = 'all',
 }) => {
   const labels = useLabels(labels_);
@@ -429,25 +429,26 @@ const VolumeViewer = ({
       </span>
       {readout_labels.length > 0 && <span>
         <span className="bp6-text-muted">Label </span>
-        {readout_labels.map(([name, label]) => `${name}: ${label ? label : 'none'}`).join(' · ')}
+        {readout_labels.map(([name, label]) => `${name}: ${label ? label_name(label_names, label) : 'none'}`).join(' · ')}
       </span>}
     </div>
 
     {legend_rows.length > 0 && <div className="volume-labels" style={{ display: 'flex', gap: '2px 4px', flexWrap: 'wrap', marginTop: 4, fontSize: 12 }}>
       {legend_rows.slice(0, LEGEND_LABELS).map(row => {
         const first = row.new ?? row.reference ?? row.groundtruth;
-        const sizes = maps.filter(({ key }) => row[key]).map(({ key, name, map }) => `${name} ${format_size(row[key].count, map)}`);
-        const missing = maps.filter(({ key }) => !row[key]).map(({ name }) => `not in ${name}`);
+        const name = label_name(label_names, row.label);
+        const sizes = maps.filter(({ key }) => row[key]).map(({ key, name: map_name, map }) => `${map_name} ${format_size(row[key].count, map)}`);
+        const missing = maps.filter(({ key }) => !row[key]).map(({ name: map_name }) => `not in ${map_name}`);
         return <Button
           key={row.label}
           size="small"
           variant="minimal"
-          title={`Go to label ${row.label}: ${maps.filter(({ key }) => row[key]).map(({ key, name }) => `${row[key].count.toLocaleString('en')} voxels in ${name}`).join(', ')}`}
+          title={`Go to ${name === String(row.label) ? `label ${name}` : `${name} (label ${row.label})`}: ${maps.filter(({ key }) => row[key]).map(({ key, name: map_name }) => `${row[key].count.toLocaleString('en')} voxels in ${map_name}`).join(', ')}`}
           onClick={() => moveTo(first.center)}
           style={{ fontSize: 12 }}
         >
           <Dot square color={label_css(row.label)}/>
-          <strong>{row.label}</strong> <span className="bp6-text-muted">{[...sizes, ...missing].join(' · ')}</span>
+          <strong>{name}</strong> <span className="bp6-text-muted">{[...sizes, ...missing].join(' · ')}</span>
         </Button>;
       })}
       {(legend_rows.length > LEGEND_LABELS || maps.some(({ map }) => map.more)) && <span className="bp6-text-muted" style={{ alignSelf: 'center' }}>

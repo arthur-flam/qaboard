@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { test, expect } from '@playwright/test';
 
 const project = 'group/repo';
-const visualization = { name: 'Scan', path: 'volume.nii.gz', path_labels: 'labels.nii.gz', path_groundtruth: 'labels.truth.nii' };
+const visualization = { name: 'Scan', path: 'volume.nii.gz', path_labels: 'labels.nii.gz', path_groundtruth: 'labels.truth.nii', labels: { 1: 'Lesion' } };
 const qatools_config = { outputs: { visualizations: [visualization] } };
 
 const output = (id, hexsha) => ({
@@ -128,7 +128,7 @@ test('compares volumes slice by slice, with their labels and the ground truth', 
   await expect(chips).toHaveCount(2);
   await expect(chips.nth(0)).toContainText('new 160 mm³ · ref 336 mm³ · ground truth 336 mm³');
   await expect(chips.nth(1)).toContainText('ref 54 mm³ · ground truth 54 mm³ · not in new');
-  await expect(readout).toContainText('Label new: 1 · ref: 1 · ground truth: 1');
+  await expect(readout).toContainText('Label new: Lesion · ref: Lesion · ground truth: Lesion');
 
   // click a voxel of the new run's XY slice: 4 voxels right of the middle and 2 above, where only the reference found the box
   const xy = viewer.locator('canvas[data-plane="xy"]').first();
@@ -139,7 +139,7 @@ test('compares volumes slice by slice, with their labels and the ground truth', 
   await page.mouse.move(0, 0);
   await expect(readout).toContainText('At the crosshair x 12, y 4, z 4');
   await expect(readout).toContainText('452452');
-  await expect(readout).toContainText('Label new: none · ref: 1 · ground truth: 1');
+  await expect(readout).toContainText('Label new: none · ref: Lesion · ground truth: Lesion');
   await expect.poll(() => drawn(xy)).not.toBe(before);
 
   // the wheel and the keyboard go through the slices

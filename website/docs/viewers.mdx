@@ -555,6 +555,7 @@ outputs:
     path: volume.nii.gz
     path_labels: labels.nii.gz              # optional: a label map, in each run's folder
     path_groundtruth: labels.truth.nii.gz   # optional: another, in the new run's folder, outlined in green
+    labels: {1: Lesion, 2: Liver}           # optional: the labels' names, else their numbers
     window: [-160, 240]                     # the values from black to white at first; default: 1st and 99th percentiles
     colormap: gray                          # or inverted, viridis, inferno, turbo
     opacity: 0.3                            # of the labels' fill; 0 for their outlines only

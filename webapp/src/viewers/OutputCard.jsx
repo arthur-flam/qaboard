@@ -498,6 +498,8 @@ const OutputCard = memo(function OutputCard(props) {
           path_ref={path_ref}
           style={{ ...style, ...view.style }}
           config={config}
+          // in qaboard.yaml, a volume's `labels` are the names of its label map's; for viewers, those of the runs
+          label_names={view.labels}
           labels={labels}
           others={others}
         />
