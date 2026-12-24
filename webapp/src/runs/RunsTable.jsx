@@ -17,6 +17,7 @@ import { commit_message, format, is_placeholder_commit, metric_info, placeholder
 import { run_params } from "../viewers/series/comparison";
 import { started_from_code } from "../viewers/runView";
 import { relative_experiment } from "./tree";
+import { format_metric } from "../components/metrics";
 import { commit_page_url, duration_seconds, format_duration, metric_direction, started } from "./table";
 import { absolute, relative, value_text } from "./format";
 
@@ -51,8 +52,9 @@ const swatch = (style, shown) => ({
 const MetricValue = ({ value, info, best }) => {
   if (value === undefined || value === null) return <span className={Classes.TEXT_MUTED}>—</span>;
   if (typeof value !== 'number') return <span>{String(value)}</span>;
-  const scaled = value * (info?.scale ?? 1);
-  return <span className={best ? 'qa-best' : undefined}>{format(scaled)}{info?.suffix ?? ''}</span>;
+  // rounded like on commit pages, in full on hover. Whole numbers of metrics that don't say how: as they are (12345 steps)
+  const text = Number.isInteger(value) && (info.precision ?? null) === null ? `${format(value * (info.scale ?? 1))}${info.suffix ?? ''}` : format_metric(value, info);
+  return <span className={best ? 'qa-best' : undefined} title={`${value * (info.scale ?? 1)}${info.suffix ?? ''}`}>{text}</span>;
 };
 
 // `help`: next to the sort button, not in it (a button can't hold another)

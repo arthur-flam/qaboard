@@ -9366,6 +9366,12 @@ components:
               declared: {type: boolean, description: Whether the metric has a definition.}
               new: {$ref: "#/components/schemas/MetricStats"}
               ref: {$ref: "#/components/schemas/MetricStats"}
+              aggregation:
+                type: string
+                enum: [sum, average, median]
+                description: >-
+                  How the **Summary** makes one number (`value`) of the runs' values: as the metric's definition says, by
+                  default the median, or the average when all values are 0 or 1.
               delta: {type: [number, "null"], description: New median minus reference median.}
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
         tests:
@@ -9445,6 +9451,7 @@ components:
     MetricStats:
       type: object
       properties:
+        value: {type: [number, "null"], description: "What the **Summary** shows: the metric's `aggregation` over the runs."}
         median: {type: [number, "null"]}
         count: {type: integer, description: Runs with a number for this metric.}
         pass_rate: {type: [number, "null"], description: Share of runs that meet the target (0 to 1).}
@@ -10725,11 +10732,14 @@ components:
         metric: {type: string}
         max_regression: {description: "e.g. `1%`, or a number.", oneOf: [{type: string}, {type: number}]}
         per_test_max_regression: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
+        max_change: {description: "e.g. `0.1%`, or a number: how much it may move, up or down.", oneOf: [{type: string}, {type: number}]}
+        per_test_max_change: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
         min: {type: number}
         max: {type: number}
-        aggregate: {type: string, enum: [median, mean, min, max], description: "How runs are aggregated (not with `per_test_max_regression`). Default: median."}
+        aggregate: {type: string, description: "How runs are aggregated: `median` (the default), `mean`, `geomean`, `min`, `max`, or a percentile like `p99`. Not with per-test limits."}
         batch: {description: "Only the runs of these batches (`qa batch <name>`): names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
         label: {description: "Only the runs with these labels (`qa --label`): names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        input: {description: "Only the runs on these inputs: paths, labels or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
 
     GateSettings:
       type: object
@@ -10840,11 +10850,12 @@ components:
                 type: object
                 properties:
                   metric: {type: string}
-                  kind: {type: string, enum: [max_regression, per_test_max_regression, min, max]}
+                  kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max]}
                   limit: {type: number}
                   aggregate: {type: [string, "null"]}
                   batch: {type: [array, "null"], items: {type: string}}
                   label: {type: [array, "null"], items: {type: string}}
+                  input: {type: [array, "null"], items: {type: string}}
             max_failed_runs: {type: [integer, "null"]}
             max_missed_runs: {type: [integer, "null"], description: "How many runs may miss their targets, `null`: not checked."}
             require_bit_accuracy: {type: boolean}

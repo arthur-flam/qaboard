@@ -14,7 +14,7 @@ import { toaster } from '../../toaster';
 import { ProjectAccessGate } from '../../access/NoProjectAccess';
 import { GatePage } from '../GatePage';
 import { projectSettingsQuery } from '../api';
-import { check_text, limit_text, rule_rows, form_from_gate, gate_from_form, scope_text, expect_batches_text, expect_batches_from_text } from '../rules';
+import { aggregates, aggregate_choices, check_text, limit_text, rule_rows, form_from_gate, gate_from_form, scope_text, expect_batches_text, expect_batches_from_text } from '../rules';
 
 const json = (data, status = 200) => Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } }));
 
@@ -269,11 +269,12 @@ describe('Quality gate page, for owners', () => {
     expect(rule(1).getByLabelText('Metric')).toHaveAttribute('placeholder', 'metric, e.g. psnr');
     expect(rule(1).getByLabelText('Check')).toHaveValue('max_regression');
     expect(within(rule(1).getByLabelText('Check')).getAllByRole('option').map(option => option.textContent)).toEqual([
-      'median may get worse by at most', 'each test may get worse by at most', 'median is at least', 'median is at most',
+      'median may get worse by at most', 'each test may get worse by at most',
+      'median may change by at most', 'each test may change by at most', 'median is at least', 'median is at most',
     ]);
     expect(rule(1).getByLabelText('Limit')).toHaveValue('1%');
     expect(rule(1).getByLabelText('Aggregate')).toHaveValue('median');
-    expect(within(rule(1).getByLabelText('Aggregate')).getAllByRole('option').map(option => option.value)).toEqual(['median', 'mean', 'min', 'max']);
+    expect(within(rule(1).getByLabelText('Aggregate')).getAllByRole('option').map(option => option.value)).toEqual(['median', 'mean', 'geomean', 'min', 'max', 'p1', 'p5', 'p95', 'p99']);
     expect(screen.getByLabelText('Failed runs allowed')).toHaveValue(3);
     expect(screen.getByLabelText('Outputs must be bit-accurate')).toBeChecked();
     const looser = within(screen.getByRole('radiogroup', { name: 'When a commit loosens its own rules' }));
@@ -496,6 +497,7 @@ describe('Quality gate page, for owners', () => {
     expect(save).toBeDisabled();
     fireEvent.change(rule(1).getByLabelText('Only the batches'), { target: { value: ' unit, integration-* ' } });
     fireEvent.change(rule(1).getByLabelText('Only the labels'), { target: { value: 'nightly' } });
+    fireEvent.change(rule(1).getByLabelText('Only the inputs'), { target: { value: 'night/*' } });
     // closing it checks every run again
     fireEvent.click(rule(2).getByRole('button', { name: 'Only for…' }));
     expect(rule(2).queryByLabelText('Only the batches')).not.toBeInTheDocument();
@@ -503,7 +505,7 @@ describe('Quality gate page, for owners', () => {
     fireEvent.click(save);
     await waitFor(() => expect(calls(fetch, 'POST', gate_api)).toHaveLength(1));
     expect(body(calls(fetch, 'POST', gate_api)[0]).gate).toStrictEqual({
-      rules: [{ metric: 'psnr', max_regression: '1%', batch: ['unit', 'integration-*'], label: 'nightly' }, { metric: 'latency', max: 12 }],
+      rules: [{ metric: 'psnr', max_regression: '1%', batch: ['unit', 'integration-*'], label: 'nightly', input: 'night/*' }, { metric: 'latency', max: 12 }],
       max_failed_runs: 0, require_bit_accuracy: false, on_looser_rules: 'warn', expect_batches: ['ci', 'perf'],
     });
   });
@@ -522,14 +524,25 @@ describe('gate rules', () => {
   it('says what each limit checks', () => {
     expect(check_text('max_regression', 'mean')).toBe('mean may get worse by at most');
     expect(check_text('per_test_max_regression', null)).toBe('each test may get worse by at most');
+    expect(check_text('max_change', 'p99')).toBe('p99 may change by at most');
+    expect(check_text('per_test_max_change', null)).toBe('each test may change by at most');
     expect(check_text('min')).toBe('median is at least');
     expect(check_text('max', 'max')).toBe('max is at most');
+  });
+
+  it('offers percentiles, and keeps the one a rule has', () => {
+    expect(aggregates).toContain('p99');
+    expect(aggregate_choices('p99')).toEqual(aggregates);
+    expect(aggregate_choices('p99.9')).toEqual([...aggregates, 'p99.9']);
+    const gate = { rules: [{ metric: 'speed', max: 6, aggregate: 'p99.9' }], max_failed_runs: null, require_bit_accuracy: false, on_looser_rules: 'warn' };
+    expect(gate_from_form(form_from_gate(gate))).toStrictEqual(gate);
   });
 
   it('shows regressions as percentages, other limits as they are', () => {
     expect(limit_text('max_regression', 0.01)).toBe('1%');
     expect(limit_text('per_test_max_regression', 0.07)).toBe('7%');
     expect(limit_text('max_regression', 0.125)).toBe('12.5%');
+    expect(limit_text('max_change', 0.001)).toBe('0.1%');
     expect(limit_text('max_regression', ' 5% ')).toBe('5%');
     expect(limit_text('max_regression', '0.05')).toBe('5%');
     expect(limit_text('min', 0.9)).toBe('0.9');
@@ -557,14 +570,15 @@ describe('gate rules', () => {
     const form = { ...form_from_gate(null), rules: [
       { metric: ' psnr ', kind: 'min', limit: ' 30 ', aggregate: 'median' },
       { metric: 'ssim', kind: 'per_test_max_regression', limit: '0.1', aggregate: 'mean' },
+      { metric: 'drag', kind: 'per_test_max_change', limit: '0.1%', aggregate: 'mean' },
       { metric: '', kind: 'max', limit: ' ', aggregate: 'median' },
     ] };
-    expect(gate_from_form(form).rules).toStrictEqual([{ metric: 'psnr', min: 30 }, { metric: 'ssim', per_test_max_regression: '0.1' }]);
+    expect(gate_from_form(form).rules).toStrictEqual([{ metric: 'psnr', min: 30 }, { metric: 'ssim', per_test_max_regression: '0.1' }, { metric: 'drag', per_test_max_change: '0.1%' }]);
   });
 
   it('writes scopes and the batches to wait for back as it read them', () => {
     const gate = {
-      rules: [{ metric: 'latency', max_regression: '10%', batch: 'perf' }, { metric: 'coverage', min: 80, batch: ['unit', 'integration-*'], label: ['nightly', 'weekly'] }],
+      rules: [{ metric: 'latency', max_regression: '10%', batch: 'perf' }, { metric: 'coverage', min: 80, batch: ['unit', 'integration-*'], label: ['nightly', 'weekly'], input: 'night/*' }],
       max_failed_runs: null, require_bit_accuracy: false, on_looser_rules: 'warn', expect_batches: { default: ['ci', 'perf'], nightly: ['all'] },
     };
     const form = form_from_gate(gate);
@@ -580,6 +594,7 @@ describe('gate rules', () => {
     expect(expect_batches_from_text('nightly: all')).toStrictEqual({ nightly: ['all'] });
     expect(scope_text({ batch: ['perf'] })).toBe('only qa batch perf');
     expect(scope_text({ label: 'nightly' })).toBe('only the label nightly');
+    expect(scope_text({ batch: 'perf', input: ['metals/*', 'oxides/*'] })).toBe('only qa batch perf, only the inputs metals/*, oxides/*');
     expect(scope_text({ batch: null, label: [] })).toBe(null);
     expect(rule_rows([{ metric: 'a', min: 1, batch: 'perf' }])).toEqual([{ metric: 'a', kind: 'min', limit: 1, aggregate: 'median', batch: ['perf'] }]);
   });

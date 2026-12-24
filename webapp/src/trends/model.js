@@ -349,7 +349,9 @@ export function formatNumber(value, precision) {
   const abs = Math.abs(value);
   if (Number.isInteger(value) && abs < 1e6) return value.toLocaleString('en');
   if (abs >= 1e5) return compact.format(value);
-  if (precision !== undefined) return value.toLocaleString('en', { maximumFractionDigits: precision });
+  // significant digits, as on commit pages. 0: whole numbers
+  if (precision === 0 && abs >= 0.5) return value.toLocaleString('en', { maximumFractionDigits: 0 });
+  if (precision > 0) return value.toLocaleString('en', { maximumSignificantDigits: precision });
   return value.toLocaleString('en', { maximumSignificantDigits: 3 });
 }
 // as the metric's definition says: its scale, precision and unit (0.0042 with scale 1000 and " ms" => "4.2 ms")

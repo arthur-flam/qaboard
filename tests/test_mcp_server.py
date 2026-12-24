@@ -188,6 +188,16 @@ class TestCompare(FakeServer):
     self.assertAlmostEqual(data['movers'][0]['improvements'][0]['delta_relative'], -0.5)
     json.dumps(data, allow_nan=False)  # infinities would break the app
 
+  def test_metrics_that_are_not_summarized_by_their_median(self):
+    answer = fake.compare_answer()
+    psnr = answer['metrics']['psnr']
+    answer['metrics']['psnr'] = {**psnr, 'aggregation': 'average', 'new': {**psnr['new'], 'value': 0.42}, 'ref': {**psnr['ref'], 'value': 0.84}}
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      result = evidence.compare(self.api, self.selection())
+    row = result.data['metrics'][0]
+    self.assertEqual((row['aggregation'], row['new'], row['ref'], row['delta_relative']), ('average', 0.42, 0.84, -0.5))
+    self.assertIn('| `psnr` (average) |', result.text)
+
   def test_runs_that_miss_their_targets(self):
     with fake.runs_that_miss_their_targets():
       answer = evidence.compare(self.api, self.selection())

@@ -30,8 +30,10 @@ const median = array => {
 // Formats numbers like mathjs' format(value, {precision}), that we no longer bundle (65kB):
 // `precision` significant digits rounded half up from the shortest representation (1.005 => "1.01"), no trailing zeros,
 // exponential notation below 1e-3 and from 1e5. format(1234.5, {precision: 3}) => "1230", format(123456, {precision: 3}) => "1.23e+5"
+// A `precision` of 0, that metrics can have, gives whole numbers: format(80.09, {precision: 0}) => "80", 0.02 => "0.02"
 const format = (value, { precision } = {}) => {
   if (!Number.isFinite(value)) return String(value);
+  if (precision === 0) return Math.abs(value) < 0.5 ? format(value, { precision: 1 }) : String(Math.round(value));
   // 1234.5 => digits "12345", exponent 3
   const [, sign, mantissa, exp = '0'] = /^(-?)([\d.]+)(?:e([+-]\d+))?$/.exec(String(value));
   const dot = mantissa.indexOf('.');
