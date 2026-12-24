@@ -57,6 +57,9 @@ const percent_formatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0
 });
 
+// Next to a value, where the change in percent says nothing ("+520,481%"): what it changed from
+const from_text = (value_ref, metric, options) => `from ${format_metric(value_ref, metric, options)}`;
+
 // For metrics that don't say which way is better, e.g. those that were not declared
 const direction_unknown = "QA-Board doesn't know if higher or lower values are better: it shows changes in neutral colors.";
 const is_direction_unknown = metric => metric.smaller_is_better === null;
@@ -90,8 +93,7 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
   const value_ref = metrics_ref?.[metric_info.key];
   if (is_number(value) && is_number(value_ref) && value_ref !== value) {
     const change = diff_cell(value, value_ref);
-    // the value is next to it: from what it changed says more than "+520,481%"
-    const text = reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : `from ${format_metric(value_ref, metric_info)}`;
+    const text = reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
     compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle="vs the reference run">{text}</Tag>;
   }
 
@@ -721,5 +723,6 @@ export {
   MetricHeader,
   metric_formatter,
   format_metric,
+  from_text,
   percent_formatter,
 };
