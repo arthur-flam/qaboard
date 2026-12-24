@@ -892,7 +892,7 @@ test("compares with the ground truth a visualization names, next to each run's i
   await expect.poll(() => [...asked].sort()).toEqual(['images/gt/A.png', 'images/gt/B.png']);
   // first in the menu, which says who asked for it
   await first.getByRole('button', { name: /gt\/A\.png/ }).first().click();
-  await expect(first.getByRole('option')).toHaveText([/ref/, /gt\/A\.png.*Set in qaboard\.yaml: \/mnt\/database\/images\/gt\/A\.png/, /^input/]);
+  await expect(first.getByRole('listbox', { name: 'Compare with' }).getByRole('option')).toHaveText([/ref/, /gt\/A\.png.*Set in qaboard\.yaml: \/mnt\/database\/images\/gt\/A\.png/, /^input/]);
 });
 
 test('runs a blind test: shuffled, called A and B, then revealed', async ({ page }) => {

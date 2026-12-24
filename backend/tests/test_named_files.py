@@ -46,4 +46,6 @@ def test_buckets_nobody_connected_are_not_read(api_files, dummy_app, monkeypatch
   # target: s3://payroll/0001.png in a link or a qaboard.yaml changed by hand: the web app doesn't ask, the server refuses
   monkeypatch.setattr(api_files.bucket_inputs, "connected_for", lambda path: [])
   with dummy_app.test_request_context("/api/v1/files/authorize", environ_base={"QABOARD_ORIGINAL_URI": f"/s{bucket_inputs.VIRTUAL_ROOT}/payroll/0001.png"}):
-    assert api_files.authorize_files()[1] == 404
+    # refused, and nginx answers like for a file that doesn't exist
+    _, status, headers = api_files.authorize_files()
+    assert (status, headers) == (403, {api_files.HIDDEN_HEADER: '1'})
