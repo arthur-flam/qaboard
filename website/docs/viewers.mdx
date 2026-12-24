@@ -544,6 +544,10 @@ same point, zoom and window. Voxels keep their shape: a 0.3 × 0.3 × 0.9 mm vox
 Label maps, volumes of integers on the same grid where 0 is the background, are drawn over the slices, a color per
 label: the run's segmentation with `path_labels`, and a ground truth with `path_groundtruth`.
 
+Runs created with [`start_run()`](/docs/log-from-code#volumes) or [`qa upload`](/docs/upload-results#files) show their
+volumes without a *qaboard.yaml*, with the files named *\*label\**, *\*seg\** and *\*truth\** next to them drawn over.
+List them to choose the files and the options:
+
 ```yaml title="qaboard.yaml"
 outputs:
   visualizations:

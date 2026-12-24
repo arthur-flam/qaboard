@@ -476,7 +476,9 @@ const OutputCard = memo(function OutputCard(props) {
         }
       }
       // Image viewers say it themselves. When a run is compared with itself it's obvious.
-      const has_same_data = !is_image(view) && output_ref?.id !== output_new.id && is_same_data(path, manifest_new?.[path], manifest_ref?.[path_ref])
+      // A volume's label map counts: runs often segment the same scan.
+      const same_labels = !view.path_labels || is_same_data(view.path_labels, manifest_new?.[view.path_labels], manifest_ref?.[view.path_labels]);
+      const has_same_data = !is_image(view) && output_ref?.id !== output_new.id && is_same_data(path, manifest_new?.[path], manifest_ref?.[path_ref]) && same_labels;
       return <div key={key} id={key}>
         {(paths.length > 1 || view_options.length > 0) && <PathHeader className="path-header">{path}</PathHeader>}
         {has_same_data && <div><Tooltip content="The new and reference files have the same hash">

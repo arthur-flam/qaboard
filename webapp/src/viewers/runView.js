@@ -12,7 +12,7 @@
 // When several hints apply: the input's metadata first, then the configurations in order. The last wins, key by
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
-import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording } from "./fileTypes";
+import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_volume } from "./fileTypes";
 import { suggest_views } from "./addedViews";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -85,6 +85,7 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 // - what they used of their machine: memory, CPU, GPUs (qaboard/system_metrics.py). `qa run` writes it too: projects
 //   list it in their visualizations to see it, e.g. hidden by default
 // - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings
+// - 3D volumes (run.log_volume(), qaboard/volumes.py), with the label map and the ground truth next to them drawn over: volume_views
 // - when qaboard.yaml lists no visualization: the images, videos, plots and HTML pages they saved (`qa upload <folder>`,
 //   run.log_artifact()), see run_file_views
 // Projects that list such files themselves, by path or by type, choose where they go and whether they start hidden.
@@ -103,6 +104,44 @@ const RECOGNIZED_FILES = [
 ];
 // a run with a report per test class has hundreds: the rest is in the output files
 const MAX_RECOGNIZED_FILES = 4;
+
+// The run's 3D volumes. Label maps and ground truths are volumes too: named *label*, *seg* or *truth*, they are drawn
+// over the volume of their folder, as `path_labels` and `path_groundtruth`. With several volumes, over the one they're
+// named after: case-1.seg.nii over case-1.nii, not case-2.nii. Those with no volume to go over show by themselves.
+const MAP_NAME = /^(.*?)(ground[-_. ]?truth|truth|label|seg)/i;
+const volume_views = paths => {
+  const files = paths.filter(is_volume).map(path => {
+    const at = path.lastIndexOf('/') + 1;
+    const name = path.slice(at).toLowerCase();
+    const map = MAP_NAME.exec(name);
+    return {
+      path,
+      folder: path.slice(0, at),
+      name,
+      // labels.truth.nii is a ground truth
+      map: map && (name.includes('truth') ? 'path_groundtruth' : 'path_labels'),
+      of: map?.[1].replace(/[-_. ]+$/, ''),
+    };
+  });
+  const scans = files.filter(file => !file.map);
+  const used = new Set();
+  const views = scans.map(({ path, folder, name }) => {
+    const view = { path };
+    const siblings = scans.filter(scan => scan.folder === folder);
+    for (const option of ['path_labels', 'path_groundtruth']) {
+      const [found] = files
+        .filter(file => file.map === option && file.folder === folder && (name.startsWith(file.of) || !siblings.some(scan => scan.name.startsWith(file.of))))
+        .map(file => ({ path: file.path, score: name.startsWith(file.of) ? file.of.length : 0 }))
+        .sort((a, b) => b.score - a.score);
+      if (!found) continue;
+      view[option] = found.path;
+      used.add(found.path);
+    }
+    return view;
+  });
+  const alone = files.filter(file => file.map && !used.has(file.path) && !scans.some(scan => scan.folder === file.folder));
+  return [...views, ...alone.map(({ path }) => ({ path }))];
+};
 export const with_run_files = (views, manifest, output) => {
   // other projects' runs can have a series.json of their own, that isn't ours
   if (!manifest || !started_from_code(output))
@@ -122,6 +161,10 @@ export const with_run_files = (views, manifest, output) => {
       continue;
     const files = paths.filter(is).slice(0, MAX_RECOGNIZED_FILES);
     files.forEach(path => added.push({ name: files.length > 1 ? `${name}: ${path}` : name, path, automatic: true }));
+  }
+  if (!views.some(view => is_volume(view.path) || view.type === 'volume' || view.type?.startsWith('volume/'))) {
+    const volumes = volume_views(paths).slice(0, MAX_RECOGNIZED_FILES);
+    volumes.forEach(view => added.push({ name: volumes.length > 1 ? `Volume: ${view.path}` : 'Volume', ...view, automatic: true }));
   }
   // people who add visualizations from the View options keep these: they add what these don't show
   if (views.every(view => view.added)) {
