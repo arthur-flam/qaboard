@@ -122,7 +122,10 @@
       "node.cpuprofile",
       "flame.json",
       "render.flame.json",
-      "CPU.FOLDED"
+      "CPU.FOLDED",
+      "cpu.pb.gz",
+      "out/heap.pprof",
+      "pprof.server.cpu.001.pprof.gz"
     ],
     "no": [
       "cpu.folded.txt",
@@ -131,7 +134,8 @@
       "profile.json",
       "flame.json.bak",
       "perf.script.txt",
-      "cpu.pb.gz"
+      "model.pb",
+      "pprof.txt"
     ]
   },
   "series": {

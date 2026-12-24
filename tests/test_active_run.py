@@ -1387,6 +1387,37 @@ time.sleep(60)
     process.communicate(timeout=60)
     self.assertNotEqual(process.returncode, 0)
     self.assertEqual([(o['is_pending'], o.get('is_failed')) for o in server.outputs()], [(True, None), (False, True)])
+    # and why, for its card
+    self.assertRegex(server.outputs()[-1]['data']['stopped'], r'^stopped by SIGTERM after \d+ s')
+
+  def test_a_program_that_handles_sigterm_keeps_its_handler(self):
+    # e.g. to save a checkpoint before the scheduler's SIGKILL: with and without a `with` block, it decides how the run ends
+    from tests.environment import outside_ci
+    for end, failed in (('sys.exit(1)', True), ('sys.exit(0)', False)):
+      for start in ('run = qb.start_run(input="a")\nif True:', 'with qb.start_run(input="a") as run:'):
+        with self.subTest(end=end, start=start):
+          server = self.server()
+          (self.project / 'handles.py').write_text(f"""
+import signal, sys, time
+import qaboard as qb
+def save_checkpoint(signo, frame):
+  print("checkpoint", flush=True)
+  {end}
+signal.signal(signal.SIGTERM, save_checkpoint)
+{start}
+  print("started", flush=True)
+  time.sleep(60)
+""")
+          environ = outside_ci()
+          environ.update({'PYTHONPATH': str(ROOT), 'HOME': str(self.home), 'QABOARD_IGNORE_SITE': '1', 'QA_USER': 'alice', 'QABOARD_URL': server.url})
+          process = subprocess.Popen([sys.executable, 'handles.py'], cwd=self.project, env=environ, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+          self.addCleanup(process.kill)
+          self.assertEqual(process.stdout.readline().strip(), 'started')
+          process.terminate()
+          out, _ = process.communicate(timeout=60)
+          self.assertIn('checkpoint', out)
+          last = server.outputs()[-1]
+          self.assertEqual((last['is_pending'], bool(last.get('is_failed') or last['metrics'].get('is_failed')), 'stopped' in last['data']), (False, failed, failed))
 
   def test_a_script_that_exits_with_an_error_fails_its_run(self):
     # Python tells its atexit hooks nothing about the exit code (qaboard/process_exit.py)

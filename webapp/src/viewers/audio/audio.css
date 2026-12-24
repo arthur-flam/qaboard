@@ -46,12 +46,20 @@
   margin: 4px 0;
 }
 .qa-audio-lanes {
+  position: relative;
   min-width: 0;
 }
-.qa-audio-lanes:focus {
+/* over all the tracks, to show where the keyboard is: clicks go through */
+.qa-audio-position {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.qa-audio-position:focus {
   outline: none;
 }
-.qa-audio-lanes:focus-visible {
+.qa-audio-position:focus-visible {
   outline: 2px solid var(--qa-intent-primary, #2d72d2);
   outline-offset: 2px;
   border-radius: 2px;
@@ -220,15 +228,20 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px 20px;
+  min-width: 0;
 }
 .qa-audio-legend {
   display: inline-flex;
+  /* on phones: the names of what's compared can be long */
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: 0 6px;
+  min-width: 0;
   color: var(--qa-text-muted, #5f6b7c);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .qa-audio-legend-bar {
   width: 120px;

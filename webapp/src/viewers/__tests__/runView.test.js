@@ -142,6 +142,36 @@ describe('with_run_files: images and other files', () => {
   });
 });
 
+describe('with_run_files: 3D volumes', () => {
+  const from_code = { data: { sdk: {} } };
+  const shown = (paths, views = []) => with_run_files(views, Object.fromEntries(paths.map(path => [path, {}])), from_code)
+    .filter(view => view.automatic);
+
+  it('shows a volume, with the label map and the ground truth next to it over it', () => {
+    expect(shown(['volume.nii.gz', 'labels.nii.gz', 'labels.truth.nii'])).toEqual([
+      { name: 'Volume', path: 'volume.nii.gz', path_labels: 'labels.nii.gz', path_groundtruth: 'labels.truth.nii', automatic: true },
+    ]);
+    expect(shown(['ct.nii', 'Segmentation.nii', 'ground_truth.nii'])).toMatchObject([{ path: 'ct.nii', path_labels: 'Segmentation.nii', path_groundtruth: 'ground_truth.nii' }]);
+    expect(shown(['volume.nii'])).toEqual([{ name: 'Volume', path: 'volume.nii', automatic: true }]);
+  });
+
+  it('gives each volume the maps named after it, else those of its folder', () => {
+    expect(shown(['case-1.nii', 'case-1.seg.nii', 'case-10.nii', 'case-10.seg.nii', 'case-2.nii', 'truth.nii'])).toEqual([
+      { name: 'Volume: case-1.nii', path: 'case-1.nii', path_labels: 'case-1.seg.nii', path_groundtruth: 'truth.nii', automatic: true },
+      { name: 'Volume: case-10.nii', path: 'case-10.nii', path_labels: 'case-10.seg.nii', path_groundtruth: 'truth.nii', automatic: true },
+      { name: 'Volume: case-2.nii', path: 'case-2.nii', path_groundtruth: 'truth.nii', automatic: true },
+    ]);
+    expect(shown(['a/ct.nii', 'b/ct.nii', 'b/ct_label.nii'])).toMatchObject([{ path: 'a/ct.nii' }, { path: 'b/ct.nii', path_labels: 'b/ct_label.nii' }]);
+    expect(shown(['a/ct.nii', 'b/ct.nii', 'b/ct_label.nii'])[0]).not.toHaveProperty('path_labels');
+  });
+
+  it('shows a label map without its volume, and leaves volumes to projects that list one', () => {
+    expect(shown(['labels.nii'])).toEqual([{ name: 'Volume', path: 'labels.nii', automatic: true }]);
+    expect(shown(['volume.nii', 'labels.nii'], [{ name: 'Scan', path: 'volume.nii' }])).toEqual([]);
+    expect(shown(['volume.nii', 'labels.nii'], [{ name: 'Scan', path: 'scan.bin', type: 'volume/nifti' }])).toEqual([]);
+  });
+});
+
 describe('with_run_files: images, with visualizations added from the View options', () => {
   it('keeps showing the files the added ones don\'t show', () => {
     const added = [{ name: 'Cat', path: 'results/cat.png', added: true }];

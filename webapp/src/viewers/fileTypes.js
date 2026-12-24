@@ -4,8 +4,8 @@
 // in qaboard/benchmarks.py. Change one, change the other.
 
 // Profiles the flame graph viewer reads (flamegraph/formats.js): QA-Board's *flame.json, folded stacks, speedscope,
-// Chrome's .cpuprofile, gzipped or not. Other names need `type: flame`
-export const is_flame_graph = path => /(flame\.json|\.folded|\.collapsed|\.stacks\.txt|\.speedscope\.json|\.cpuprofile)(\.gz)?$/i.test(path || '');
+// Chrome's .cpuprofile, pprof (.pb alone is any protobuf, often a model), gzipped or not. Other names need `type: flame`
+export const is_flame_graph = path => /((flame\.json|\.folded|\.collapsed|\.stacks\.txt|\.speedscope\.json|\.cpuprofile|\.pprof)(\.gz)?|\.pb\.gz)$/i.test(path || '');
 
 // JUnit XML test reports: junit.xml, report.junit.xml, Maven's and Gradle's TEST-*.xml
 export const is_junit = path => /(^|\/)(junit|[^/]*[._-]junit|TEST-[^/]*)\.xml$/i.test(path || '');

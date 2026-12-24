@@ -9257,7 +9257,9 @@ components:
             `attempt` is the number of the attempt these results are from, and `previous_attempts` says how the
             earlier ones ended (`attempt`, `status`: success, failed or unfinished, `started_at`, `finished_at`, `user`,
             their `metrics`, and `in_place` when the run was done again in the same folder). `attempt_logs` lists the
-            earlier attempts whose logs are in the run's folder, as `log.attempt<N>.txt`.
+            earlier attempts whose logs are in the run's folder, as `log.attempt<N>.txt`. Failed runs can say why:
+            `stopped` when the run was killed politely (`stopped by SIGTERM after 3 min 5 s (Slurm job 1234)`),
+            `failed_reason` when the server ended it.
           additionalProperties: true
         created_date: {type: string, format: date-time}
         queued_at: {type: [string, "null"], format: date-time}

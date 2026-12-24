@@ -383,8 +383,13 @@ differs between the two is what the change did.
 When the project saves **segmentations**, they are drawn over the slices, a color per label:
 - **Where did it change?** The reference's outlines are dashed on the new run's slices: you see where the new segmentation
   shrank, grew or lost an object. The **ground truth** is outlined in green.
-- **By how much?** Under the slices, each label has its volume in each, e.g. *new 27.5 mm³ · reference 50.4 mm³ · ground
-  truth 52.7 mm³*, or *not in new*. Click a label to go to its middle.
+- **By how much?** The table under the slices has a row per label, with its volume in each run and in the ground truth.
+  Click a label to go to its middle.
+- **Is it still the same tissue?** **Mean ± SD** is the mean and the standard deviation of the image's values inside the
+  label, in the file's unit.
+- **Is it right?** With a ground truth, **Dice** says how much each run's label overlaps the ground truth's: 1 when they
+  are the same voxels, 0 when none is shared, or when only one of the two has the label. The reference run is
+  compared with the new run's ground truth, the one drawn.
 
 :::caution
 Slices are drawn along the file's axes, without the orientation scanners save: left and right may be flipped compared with a

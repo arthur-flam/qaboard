@@ -272,7 +272,7 @@ benchmark. asv keeps a website of each benchmark's history and finds the commit 
 profilers and APM tools watch production.
 
 QA-Board puts performance next to the rest of a change's review: latency distributions under the same load profiles
-on every commit, flame graph diffs from the files your profiler writes (folded stacks, speedscope, `.cpuprofile`), CPU
+on every commit, flame graph diffs from the files your profiler writes (folded stacks, speedscope, pprof, `.cpuprofile`), CPU
 per core, Trends per profile, and tuning frontiers (see [performance](/docs/use-cases/serving-latency)). The gate's
 verdict goes to the pull request too, as [a comment](/docs/quality-gate-pull-requests) (experimental) that
 also says when runs only passed after being done again. The gate doesn't decide whether a change is noise: repeat your

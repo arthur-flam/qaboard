@@ -125,9 +125,11 @@ test('compares volumes slice by slice, with their labels and the ground truth', 
   await expect(readout).toContainText('468468');
   // (the reference is named like its commit here) the labels, with what they take: 5 x 4 x 4 voxels of 2 mm³ in the new run, 7 x 6 x 4 in the reference and the truth
   const chips = viewer.locator('.volume-labels button');
-  await expect(chips).toHaveCount(2);
-  await expect(chips.nth(0)).toContainText('new 160 mm³ · ref 336 mm³ · ground truth 336 mm³');
-  await expect(chips.nth(1)).toContainText('ref 54 mm³ · ground truth 54 mm³ · not in new');
+  await expect(chips).toHaveText(['1', '2']);
+  // volumes in new, ref and the ground truth, the scan's mean and deviation in new and ref, Dice of new and ref
+  const cells = label => viewer.locator(`.volume-labels tr[data-label="${label}"] td`);
+  await expect(cells(1)).toHaveText(['160 mm³', '336 mm³', '336 mm³', '404 ± 112', '404 ± 113', '0.645', '1.000']);
+  await expect(cells(2)).toHaveText(['none', '54 mm³', '54 mm³', '', '111 ± 82', '0.000', '1.000']);
   await expect(readout).toContainText('Label new: 1 · ref: 1 · ground truth: 1');
 
   // click a voxel of the new run's XY slice: 4 voxels right of the middle and 2 above, where only the reference found the box
@@ -191,7 +193,7 @@ test('shows the new volume alone when the reference has none', async ({ page }) 
   const viewer = page.locator('.volume-viewer');
   await expect(viewer).toHaveAttribute('data-state', 'ready');
   await expect(viewer.locator('canvas')).toHaveCount(3);
-  await expect(viewer.locator('.volume-labels button').first()).toContainText('new 160 mm³ · ground truth 336 mm³');
+  await expect(viewer.locator('.volume-labels tr[data-label="1"] td')).toHaveText(['160 mm³', '336 mm³', '404 ± 112', '0.645']);
 });
 
 test('says why it can\'t show a file', async ({ page }) => {

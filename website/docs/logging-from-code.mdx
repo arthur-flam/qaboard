@@ -176,8 +176,10 @@ run.log_volume("volume", stack, spacing=(0.9, 0.3, 0.3))           # the voxel's
 run.log_volume("labels", segmentation, spacing=(0.9, 0.3, 0.3))    # a label map: integers, on the same grid
 ```
 
-It saves *volume.nii.gz* and *labels.nii.gz* in the run's folder. The web app shows them slice by slice, next to the
-reference run's at the same point. Say which file is the scan and which one is the labels in *qaboard.yaml*:
+It saves *volume.nii.gz* and *labels.nii.gz* in the run's folder. The run's card shows the scan slice by slice, next to
+the reference run's at the same point, with the maps saved next to it drawn over: those with *label* or *seg* in their
+name, and the ground truth with *truth*. When a folder has several scans, name each one's maps after it: *case-1.nii.gz* and
+*case-1.seg.nii.gz*. To choose the files, the window or the colors, list them in *qaboard.yaml*:
 
 ```yaml title="qaboard.yaml"
 outputs:
@@ -362,7 +364,7 @@ qaboard: what QA-Board chose for you (said once per project; QA_QUIET=1 hides it
 | Metrics | Each series' last value, and what `log_metrics()` gives, shown with their names: no unit, neither direction better | `Metric(...)`, `define_metric()` ([metrics](#metrics)) |
 
 **In the web app**, a run's card plots the series it logged, with the reference's, and what it uses of its machine.
-Test reports, benchmark files and profiles it saves show by their names, and its images, videos, plots and HTML
+Test reports, benchmark files, profiles and [3D volumes](#volumes) it saves show by their names, and its images, videos, plots and HTML
 pages, compared with the reference's ([what is recognized](/docs/upload-results#files)). Its metrics are in the tables, the **Summary** and **Trends**,
 its files in **Output files**, what it printed in **Logs**. What you miss without a *qaboard.yaml*:
 

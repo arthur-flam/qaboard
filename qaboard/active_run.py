@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, system_metrics
+from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, stopped, system_metrics
 from .commit_artifacts import folder_hash
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
@@ -562,7 +562,7 @@ def defaults_chosen(plan: RunPlan) -> list[str]:
   if not setup.has_qaboard_yaml and plan.share:
     # the web app's views of runs without a project configuration: webapp/src/viewers/runView.js with_run_files
     compared = ", compared with your repository's default branch" if in_git else ''
-    lines.append("without a qaboard.yaml, the web app shows the run's metrics, files and logs, plots what it logged, and opens its images, test reports, benchmarks and profiles"
+    lines.append("without a qaboard.yaml, the web app shows the run's metrics, files and logs, plots what it logged, and opens its images, 3D volumes, test reports, benchmarks and profiles"
                  f"{compared}. Milestones and the quality gate need a qaboard.yaml in the project.")
   return lines
 
@@ -1217,8 +1217,9 @@ class ActiveRun:
     self._finish(failed=True, error=error)
 
   def __enter__(self) -> 'ActiveRun':
-    # SIGTERM (a job that is killed, a preempted node) ends the block like Ctrl+C: the run is marked as failed
-    if threading.current_thread() is threading.main_thread() and self._entered_sigterm is None:
+    # SIGTERM (a job that is killed, a preempted node) ends the block like Ctrl+C: the run is marked as failed.
+    # Unless the program handles it: its handler decides
+    if threading.current_thread() is threading.main_thread() and self._entered_sigterm is None and not stopped.left_to_users_handler():
       from .utils import interrupted_by_sigterm
       self._entered_sigterm = interrupted_by_sigterm()
       self._entered_sigterm.__enter__()
@@ -1733,6 +1734,9 @@ class ActiveRun:
       self.is_failed = bool(failed)
       if error is not None:
         self.error = f"{type(error).__name__}: {error}" if isinstance(error, BaseException) else str(error)
+      if failed and (why := stopped.reason(self._started_at)):
+        self.error = why
+        self._data['stopped'] = why
     self._stop.set()
     if self._thread is not None and self._thread is not threading.current_thread():
       self._thread.join(timeout=TIMEOUT[1] + TIMEOUT[0] + 5)
@@ -1866,18 +1870,20 @@ def _watch_sigterm() -> None:
   """
   A job that is killed politely (a scheduler's time limit, a preempted node, `kill`) gets SIGTERM, which ends Python
   without running what we registered: its runs would stay "running" in the web app. While runs are active, SIGTERM
-  raises KeyboardInterrupt like Ctrl+C does, so that they end as failed. Only when the program handles SIGTERM the
-  default way, and from the main thread, where Python lets us.
+  raises KeyboardInterrupt like Ctrl+C does, so that they end as failed. A program that handles SIGTERM itself keeps its
+  handler: we only note that the signal came. From the main thread only, where Python lets us.
   """
   import signal
   if threading.current_thread() is not threading.main_thread():
     return
   try:
-    if signal.getsignal(signal.SIGTERM) is not signal.SIG_DFL:
+    if stopped.left_to_users_handler():
       return
 
+    @stopped.interrupts
     def on_sigterm(signo: int, frame: Any) -> None:
       if _active:
+        stopped.note(signo)
         raise KeyboardInterrupt
       signal.signal(signal.SIGTERM, signal.SIG_DFL)
       os.kill(os.getpid(), signal.SIGTERM)
