@@ -327,6 +327,27 @@ class TestGateRules(unittest.TestCase):
     self.assertIn("QA-Board's server doesn't say which runs miss their targets: upgrade it", check['message'])
     self.assertEqual(evaluate([])['verdict'], 'pass')
 
+  def test_says_which_runs_are_over_when_the_median_passes(self):
+    g = gate_module()
+    # PSNR: 31, 28... The median, 30.5, passes
+    evaluation = evaluate([{'metric': 'psnr', 'min': 30}])
+    check, = evaluation['checks']
+    self.assertEqual((evaluation['verdict'], check['status'], check['over_limit']), ('pass', 'pass', len(check['over_limit_tests'])))
+    worst = check['over_limit_tests'][0]
+    self.assertIn(f"the limit: {worst['test']}, {worst['value']:g}", check['note'])
+    self.assertRegex(check['note'], r'^psnr: the median passes, but \d+ runs? (is|are) under the limit: .*\. Use `aggregate: min` to check each run\.$')
+    self.assertEqual(g.over_limit_lines(check), [check['note']])
+    # a long list is cut
+    over = {'over_limit': 5, 'over_limit_tests': [{'test': f't{i}', 'value': 9 - i} for i in range(5)]}
+    rule = g.parse_config({'gate': {'rules': [{'metric': 'late', 'max': 2}]}}).rules[0]
+    self.assertEqual(g.over_limit_note(rule, over, {'kind': 'max', 'suffix': ' ms'}),
+                     'late: the median passes, but 5 runs are over the limit: t0, 9 ms; t1, 8 ms; t2, 7 ms; and 2 more. Use `aggregate: max` to check each run.')
+    # nothing over, or a mean or a percentile, chosen because some runs may be
+    for quiet in ({}, {'aggregate': 'mean'}, {'aggregate': 'p75'}):
+      value = evaluate([{'metric': 'psnr', 'min': 0, **quiet}])['checks'][0]['new']
+      check, = evaluate([{'metric': 'psnr', 'min': value if quiet else 0, **quiet}])['checks']
+      self.assertEqual((check['status'], check.get('note'), check.get('over_limit')), ('pass', None, None), quiet)
+
   def test_dropped_runs(self):
     g = gate_module()
     comparison = with_dropped()

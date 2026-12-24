@@ -532,7 +532,7 @@ def no_geomean(metric: str, tests: list[dict[str, Any]], side: str, all_tests: l
 
 
 def runs_over_limit(rule: Rule, tests: list[dict[str, Any]], all_tests: list[dict[str, Any]]) -> dict[str, Any]:
-  """For `max` on the maximum, and `min` on the minimum: how many runs break the rule, and which, the worst first"""
+  """For `max` and `min`: how many runs break the rule, and which, the worst first"""
   over = []
   for test in tests:
     value = ((test.get('metrics') or {}).get(rule.metric) or {}).get('new')
@@ -540,6 +540,15 @@ def runs_over_limit(rule: Rule, tests: list[dict[str, Any]], all_tests: list[dic
       over.append((value, test))
   over.sort(key=lambda o: o[0], reverse=rule.kind == 'max')
   return {'over_limit': len(over), 'over_limit_tests': [{'test': name_of_test(t, all_tests), 'value': value} for value, t in over[:MAX_LISTED]]}
+
+
+def over_limit_note(rule: Rule, over: dict[str, Any], check: dict[str, Any]) -> str:
+  """For a `max` or `min` rule that passes on the median: `1 run is over: scratch-3, 4. Use `aggregate: max`...`"""
+  count, named = over['over_limit'], over['over_limit_tests'][:3]
+  runs = '; '.join(f"{test['test']}, {format_value(test['value'], check)}" for test in named)
+  more = f"; and {count - len(named)} more" if count > len(named) else ''
+  return (f"{rule.metric}: the median passes, but {count} run{'s are' if count > 1 else ' is'} {'over' if rule.kind == 'max' else 'under'} the limit: "
+          f"{runs}{more}. Use `aggregate: {rule.kind}` to check each run.")
 
 
 def within_limit(rule: Rule, value: float) -> bool:
@@ -598,6 +607,11 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
 
   if rule.kind in ('min', 'max'):
     if within_limit(rule, check['new']):
+      # a trap: the median, the default, says nothing of the runs over the limit. Those who choose a mean or a percentile
+      # accept some.
+      over = runs_over_limit(rule, tests, all_tests) if aggregate == 'median' else {}
+      if over.get('over_limit'):
+        check.update(over, note=over_limit_note(rule, over, check))
       return {**check, 'status': 'pass'}
     if aggregate == rule.kind:
       check.update(runs_over_limit(rule, tests, all_tests))
@@ -1665,6 +1679,8 @@ def table_rows(batch: dict[str, Any]) -> list[list[str]]:
 
 def over_limit_lines(check: dict[str, Any]) -> list[str]:
   """The runs that break a rule, the worst first. `min` and `max` rules: only when there are several, the table names one"""
+  if check.get('note'):
+    return [check['note']]
   tests = check.get('over_limit_tests') or []
   if len(tests) == 1 and 'value' in tests[0]:
     return []

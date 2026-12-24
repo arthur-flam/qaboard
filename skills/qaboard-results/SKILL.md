@@ -91,7 +91,7 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    fail, `2` can't decide (reference missing, runs still running or a batch missing: the messages say which,
    https://samsung.github.io/qaboard/docs/quality-gate#undecidable). Read `batches[].checks[]` (`batches[]` has one entry per label)
    for each rule's `status` (pass/fail/skip/unknown), new and reference values, which runs broke it (`worst`, `new_run`,
-   `over_limit_tests`),
+   `over_limit_tests`), any `note` (runs over a limit that the median respects: a pass, but say it),
    `batches[].commit.runs.missed` for the runs that miss their targets (they worked: report them apart from failures.
    `missed_tests` says why when `max_missed_runs` fails), `dropped_tests` for the reference's runs that the new results
    don't have, when `max_dropped_runs` is set: they didn't run, so don't report them as passed,
