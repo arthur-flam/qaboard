@@ -512,8 +512,8 @@ needs, they are colored by cloud.
 
 **6DoF trajectories** are tab-separated values with a header row: a `t` column (seconds), then one column per pose
 value, for instance `x y z yaw pitch roll` or `x y z q_w q_x q_y q_z`. Give them `type: 6dof/txt`. The viewer plots
-each column over time, and the path in 3D, at the same scale on every axis. It draws the reference's trajectory, and
-the ground truth from *GT_final.txt* in the run's folder, in the same format:
+each column over time, and the path in 3D, with x and y at the same scale. A flat path keeps some height, and a tall one, like
+a rocket's, some width. It draws the reference's trajectory, and the ground truth from *GT_final.txt* in the run's folder, in the same format:
 
 ```yaml title="qaboard.yaml"
 outputs:
