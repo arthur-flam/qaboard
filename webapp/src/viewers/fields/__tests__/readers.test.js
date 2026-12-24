@@ -8,8 +8,6 @@ import { NOT_A_FIELD } from '../not_a_field';
 import { open_field } from '../readers';
 import { is_tiff_field } from '../tiff_kind';
 
-// h5wasm has another build for node
-vi.mock('h5wasm', () => import('h5wasm/node'));
 // geotiff only needs it to decompress in several threads, which we don't ask
 vi.mock('web-worker', () => ({ default: class {} }));
 
