@@ -179,6 +179,8 @@ def _site_config() -> dict:
         "app_name": app_name(),
         # An image for the navigation bar and the tabs' icon, or null
         "logo_url": setting('web.logo_url'),
+        # The web app's colors and fonts: "classic" or "ink" (webapp/src/looks.css)
+        "look": setting('web.look'),
         # The line at the bottom of the pages, with [label](url) links. null: none
         "footer": setting('web.footer'),
         # Where users report issues

@@ -261,7 +261,7 @@ def test_what_anonymous_callers_get(dummy_app, reload_config, monkeypatch):
     assert internal not in text, internal
   # what the web app needs to show the sign-in page, public projects and their images, and what `qa doctor` reads
   for key in ('image_servers', 'login_type', 'require_sign_in', 'local_signup', 'setup_required', 'login_hint', 'app_name',
-              'logo_url', 'footer', 'support_url', 'welcome', 'featured_projects', 'docs_root', 'sandbox_html', 'ingest_auth',
+              'logo_url', 'look', 'footer', 'support_url', 'welcome', 'featured_projects', 'docs_root', 'sandbox_html', 'ingest_auth',
               'uploads', 'local_changes', 'sentry_dsn', 'analytics_enabled'):
     assert anonymous[key] == signed_in[key], key
   assert anonymous['image_servers'] == {"default": "/iiif/2/"} and anonymous['login_hint'] == 'Use your Acme credentials'

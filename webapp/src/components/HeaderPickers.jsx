@@ -235,7 +235,7 @@ const Panel = styled.div`
     height: 32px;
   }
   .qa-option[aria-selected="true"] {
-    background: color-mix(in srgb, var(--qa-intent-primary) 13%, transparent);
+    background: var(--qa-active-row);
   }
   .qa-option.is-current::before {
     content: "";

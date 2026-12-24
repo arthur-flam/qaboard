@@ -100,7 +100,7 @@ const FilterButton = styled.button`
   white-space: nowrap;
   border-radius: 2px;
   &:hover { text-decoration: underline; color: var(--qa-text, inherit); }
-  &:focus-visible { outline: 2px solid #4c90f0; }
+  &:focus-visible { outline: 2px solid var(--qa-focus); }
 `;
 
 const Toolbar = styled.div`
@@ -227,7 +227,7 @@ const ProjectsView = ({ overview, filters, go, setFilters, onDelete }) => {
         <SortHeader column="last_run_at" sort={sort} onSort={onSort} first="desc">Latest run</SortHeader>
       </tr></thead>
       <tbody>
-        {sortRows(projects, sort, project_sort_value).map(p => <tr key={p.project_id} onClick={event => { if (!event.target.closest('a, input, label')) toggle(p.project_id); }} style={{ cursor: 'pointer', ...(selected.has(p.project_id) ? { background: 'rgba(45, 114, 210, 0.12)' } : {}) }}>
+        {sortRows(projects, sort, project_sort_value).map(p => <tr key={p.project_id} onClick={event => { if (!event.target.closest('a, input, label')) toggle(p.project_id); }} style={{ cursor: 'pointer', ...(selected.has(p.project_id) ? { background: 'color-mix(in srgb, var(--qa-tint) 12%, transparent)' } : {}) }}>
           <td><Checkbox checked={selected.has(p.project_id)} onChange={() => toggle(p.project_id)} aria-label={`Select ${p.project_id}`} style={{ margin: 0 }}/></td>
           {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the link has its text */}
           <td><Link to={storageUrl('batches', { ...filters, ...no_projects, project: p.project_id, page: '' })}><strong>{p.project_id}</strong></Link></td>
@@ -342,7 +342,7 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
         <tbody>
           {items.map(item => <tr key={itemKey(item.key)} data-testid="storage-item"
             onClick={event => { if (selectable(item) && !selection.all && !event.target.closest('a, button, input, label')) toggle(item); }}
-            style={{ cursor: selectable(item) && !selection.all ? 'pointer' : undefined, ...(selected(item) && selectable(item) ? { background: 'rgba(45, 114, 210, 0.12)' } : {}) }}>
+            style={{ cursor: selectable(item) && !selection.all ? 'pointer' : undefined, ...(selected(item) && selectable(item) ? { background: 'color-mix(in srgb, var(--qa-tint) 12%, transparent)' } : {}) }}>
             <td>
               {selectable(item)
                 ? <Checkbox checked={selected(item)} onChange={() => toggle(item)} disabled={selection.all} aria-label={`Select ${item.batch_label ?? item.hexsha?.slice(0, 8) ?? item.branch}`} style={{ margin: 0 }}/>

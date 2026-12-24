@@ -852,6 +852,11 @@ DEFINITIONS = {
     placeholder="https://example.com/logo.png", default_text="QA-Board's icon, and no logo in the navigation bar.",
     docs="/docs/backend-admin/branding",
   ),
+  'web.look': Definition(
+    "The web app's colors and fonts. \"classic\": Blueprint's blue. \"ink\": warm paper, black buttons and a lime accent in the sidebar and the dark theme, so that blue only says which results are new. People still choose the light or dark theme.",
+    'classic', str, env='QABOARD_LOOK', label="Look", group='web_app', choices=('classic', 'ink'),
+    docs="/docs/backend-admin/branding#the-look",
+  ),
   'web.footer': Definition(
     "The line at the bottom of every page, e.g. \"© Acme · [Terms](https://acme.com/terms)\". Links are written [label](https://...).",
     _default_footer, str, env='QABOARD_FOOTER', nullable=True, label="Footer", group='web_app', check=_check_footer,

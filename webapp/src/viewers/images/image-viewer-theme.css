@@ -7,7 +7,7 @@
   --qiv-border: var(--qa-border);
   --qiv-hover: var(--qa-hover);
   --qiv-accent: var(--qa-intent-primary);
-  --qiv-primary: var(--qa-intent-primary);
+  --qiv-primary: var(--qa-side-0);
   --qiv-pressed: rgba(45, 114, 210, 0.16);
   --qiv-warning: #c87619;
   --qiv-danger: #cd4246;

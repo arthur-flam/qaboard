@@ -10,7 +10,7 @@ import { Callout, Heading } from "../components/headings";
 
 const WARN_AT = 0.8;
 export const runsState = ({ used, limit }) => !limit ? 'unlimited' : used >= limit ? 'over' : used / limit >= WARN_AT ? 'warning' : 'ok';
-const colors = { ok: Colors.BLUE3, warning: Colors.ORANGE3, over: Colors.RED3 };
+const colors = { ok: 'var(--qa-tint)', warning: Colors.ORANGE3, over: Colors.RED3 };
 // "January 1", when new runs are accepted again
 export const resetsOn = resets_at => {
   const date = DateTime.fromISO(resets_at ?? '', { zone: 'utc' });

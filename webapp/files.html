@@ -11,6 +11,9 @@
       // Apply the saved theme before the first paint (see src/theme.js)
       try {
         var theme = (JSON.parse(localStorage.getItem('qaboard-prefs') || '{}').state || {}).theme;
+        // the server's look, saved by the last visit (src/look.js)
+        var look = localStorage.getItem('qaboard-look');
+        if (look) document.documentElement.dataset.look = look;
         if (theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
           document.documentElement.classList.add('bp6-dark');
           document.documentElement.style.colorScheme = 'dark';

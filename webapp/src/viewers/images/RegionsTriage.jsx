@@ -102,7 +102,7 @@ export const RegionsTriage = ({ path, path_ref, provider: provider_id, onProvide
               <td style={{ minWidth: 180 }}>
                 {row.status === 'done' && (row.regions.length === 0 ? <span className="bp6-text-muted">{diff_size ? `no difference of ${describeDiffSize(diff_size)}` : 'identical'}</span> : <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ flex: '0 0 70px', height: 6, background: 'var(--qa-border)', borderRadius: 3 }}>
-                    <span style={{ display: 'block', height: 6, borderRadius: 3, width: `${largest ? 100 * row.top / largest : 0}%`, background: 'var(--qa-intent-primary)' }} />
+                    <span style={{ display: 'block', height: 6, borderRadius: 3, width: `${largest ? 100 * row.top / largest : 0}%`, background: 'var(--qa-bar)' }} />
                   </span>
                   {formatDifference(provider.diff_type, row.top)}
                 </span>)}

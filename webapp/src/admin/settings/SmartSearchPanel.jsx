@@ -61,7 +61,7 @@ const Legend = styled.ul`
 
 const states = [
   { key: 'indexed', label: 'Indexed', color: 'var(--qa-text-success)', hint: "Searchable: they have an embedding of the service's model." },
-  { key: 'waiting', label: 'Waiting', color: 'var(--qa-intent-primary)', hint: "New inputs, and those to try again: the next runs of the job index them." },
+  { key: 'waiting', label: 'Waiting', color: 'var(--qa-bar)', hint: "New inputs, and those to try again: the next runs of the job index them." },
   { key: 'skipped', label: 'Skipped', color: 'var(--qa-side-other)', hint: "No image to index: why below." },
   { key: 'missing', label: 'Files missing', color: 'var(--qa-border)', hint: "QA-Board knows their file is gone: not tried until it's back." },
 ];

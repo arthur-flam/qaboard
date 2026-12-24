@@ -56,7 +56,7 @@ const Step = styled.span`
   width: 22px;
   height: 22px;
   border-radius: 11px;
-  background: ${props => props.$primary ? Colors.BLUE3 : Colors.GRAY3};
+  background: ${props => props.$primary ? 'var(--qa-tint)' : Colors.GRAY3};
   color: ${Colors.WHITE};
   font-size: 12px;
   font-weight: 600;

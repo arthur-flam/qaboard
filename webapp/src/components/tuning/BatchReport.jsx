@@ -125,7 +125,7 @@ const Chip = styled.a`
     background: rgba(143, 153, 168, 0.3);
   }
   &:focus-visible {
-    outline: 2px solid rgba(45, 114, 210, 0.6);
+    outline: 2px solid color-mix(in srgb, var(--qa-tint) 60%, transparent);
     outline-offset: 1px;
   }
 `;

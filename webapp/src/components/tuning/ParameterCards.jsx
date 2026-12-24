@@ -84,7 +84,7 @@ const Sparkline = ({ points, label }) => {
     <svg width={w} height={h} role="img" aria-label={`${label} along this parameter`} style={{ display: 'block', overflow: 'visible' }}>
       <polyline points={path.map(p => p.join(',')).join(' ')} fill="none" stroke="var(--qa-text-muted)" strokeWidth="1" opacity="0.6"/>
       {points.map((p, i) => p.metric === undefined ? null
-        : <circle key={i} cx={x(i)} cy={y(p.metric)} r={p.current ? 3.5 : 2} fill={p.current ? 'var(--qa-intent-primary)' : 'var(--qa-text-muted)'}/>)}
+        : <circle key={i} cx={x(i)} cy={y(p.metric)} r={p.current ? 3.5 : 2} fill={p.current ? 'var(--qa-bar)' : 'var(--qa-text-muted)'}/>)}
     </svg>
     <span className={`${Classes.TEXT_SMALL} ${Classes.TEXT_MUTED}`}>{label}</span>
     </span>

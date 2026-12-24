@@ -12,6 +12,7 @@ server's environment.
 |---|---|---|
 | `web.app_name` | `QABOARD_APP_NAME` | The name in the navigation bar, the browser tabs, the sign-in, setup and error pages, and the emails' subjects and sender. At most 40 characters. |
 | `web.logo_url` | `QABOARD_LOGO_URL` | A square image before the name in the navigation bar, and the browser tab's icon. |
+| `web.look` | `QABOARD_LOOK` | The web app's colors and fonts: `classic` or `ink` ([below](#the-look)). |
 | `web.footer` | `QABOARD_FOOTER` | The line at the bottom of every page. Write links as `[label](https://...)`: only web pages and `mailto:` links. |
 
 ```bash
@@ -40,6 +41,17 @@ Use a square image, at least 32 pixels wide: a PNG, an SVG, a JPEG, a GIF, a Web
 The tab's icon shows the status of the runs with a dot. Browsers only let the web app draw that dot on a logo from
 this server, from a `data:` URL, or from a host that allows CORS: from other hosts, the tab shows the logo without a
 dot.
+
+## The look
+`web.look` sets the web app's colors and fonts for everyone. People still choose the light or the dark theme.
+
+| Look | What it is |
+|---|---|
+| `classic` | The default: blue buttons, links and selections, and the system's fonts. |
+| `ink` | Black buttons and links on warm paper, a lime accent in the sidebar and in the dark theme, and fonts of its own, served by your server. Blue only says which results are new. |
+
+The colors of the results are the same in both: blue for the new ones, purple for the reference's, green for better
+and red for worse.
 
 ## Point help to you
 Besides the name, set where your users get help, so that they reach you rather than the open-source project:

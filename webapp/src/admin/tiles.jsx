@@ -23,7 +23,7 @@ const Track = styled.div`
   border-radius: 3px;
   background: var(--qa-border-subtle);
   overflow: hidden;
-  > div { height: 100%; border-radius: 3px; background: var(--qa-intent-primary); }
+  > div { height: 100%; border-radius: 3px; background: var(--qa-bar); }
 `;
 
 // `value`: from 0 to 1. The children say the number: the bar is only to compare rows at a glance

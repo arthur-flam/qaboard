@@ -138,9 +138,11 @@ const pages = [
   { name: 'commit page, batches picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-batches').first().click(), ready: page => page.getByRole('combobox', { name: 'Filter the batches' }) },
 ];
 
-for (const theme of ['light', 'dark']) {
+// each theme in each look (web.look): their colors differ
+for (const [theme, look] of [['light', 'classic'], ['dark', 'classic'], ['light', 'ink'], ['dark', 'ink']]) {
   for (const { name, path, ready, open, header = page => page.locator('.qa-comparison-header'), rules = [] } of pages) {
-    test(`${name} (${theme})`, async ({ page }) => {
+    test(`${name} (${theme}${look === 'classic' ? '' : `, ${look}`})`, async ({ page }) => {
+      await page.route('**/api/v1/config', route => route.fulfill({ json: { ...api['/api/v1/config'], look } }));
       // the theme follows the system's by default
       await page.emulateMedia({ colorScheme: theme });
       await page.goto(path);
@@ -150,6 +152,7 @@ for (const theme of ['light', 'dark']) {
       }
       await expect(ready(page)).toBeVisible();
       await page.waitForLoadState('networkidle');
+      await expect(page.locator('html[data-look="ink"]')).toHaveCount(look === 'ink' ? 1 : 0);
       const builder = new AxeBuilder({ page });
       const { violations } = await (process.env.AXE_ALL ? builder : builder.withRules([...RULES, ...rules])).analyze();
       const found = violations.map(v => ({ rule: v.id, nodes: v.nodes.map(n => `${n.target.join(' ')}: ${n.failureSummary.split('\n').slice(1).join(' ').trim()}`) }));

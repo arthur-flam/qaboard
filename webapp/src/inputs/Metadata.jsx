@@ -120,7 +120,7 @@ const Section = styled.section`
   }
   .qa-histogram button:hover, .qa-histogram button:focus-visible {
     opacity: 0.8;
-    outline: 1px solid ${Colors.BLUE3};
+    outline: 1px solid var(--qa-tint);
   }
   .qa-meta-range .${Classes.SLIDER} {
     min-width: 0;

@@ -27,7 +27,7 @@ const Bar = styled.div`
   min-width: 60px;
   > div {
     height: 100%;
-    background: ${Colors.BLUE3};
+    background: var(--qa-tint);
   }
 `;
 

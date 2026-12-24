@@ -162,7 +162,7 @@ export const ExportsView = ({ filters, me }) => {
           <thead><tr><th style={{ width: 30 }}><span className={Classes.TEXT_MUTED} aria-label="Select"/></th><th>Size</th><th>Export</th><th>From</th><th>Owner</th><th>Last export</th><th><span className={Classes.TEXT_MUTED}>Actions</span></th></tr></thead>
           <tbody>
             {exports.map(item => <tr key={item.id} data-testid="export" aria-current={linked && (String(item.id) === linked || item.public_id === linked) ? 'true' : undefined}
-              style={linked && (String(item.id) === linked || item.public_id === linked) ? { background: 'rgba(45, 114, 210, 0.1)' } : undefined}>
+              style={linked && (String(item.id) === linked || item.public_id === linked) ? { background: 'color-mix(in srgb, var(--qa-tint) 10%, transparent)' } : undefined}>
               <td>
                 {item.can_delete
                   ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${is_folder(item) ? item.path : item.filename ?? item.where ?? item.path}`} style={{ margin: 0 }}/>

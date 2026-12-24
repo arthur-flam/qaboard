@@ -116,7 +116,7 @@ const Person = ({ row }) => {
 // How often, as a bar against the most frequent, and the number
 const Times = ({ value, max }) => <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
   <span aria-hidden style={{ width: 60, height: 6, borderRadius: 3, background: 'var(--qa-border-subtle)', overflow: 'hidden', flex: 'none' }}>
-    <span style={{ display: 'block', height: '100%', width: `${max ? Math.max(4, Math.round(100 * value / max)) : 0}%`, background: 'var(--qa-intent-primary)' }}/>
+    <span style={{ display: 'block', height: '100%', width: `${max ? Math.max(4, Math.round(100 * value / max)) : 0}%`, background: 'var(--qa-bar)' }}/>
   </span>
   <span style={{ fontVariantNumeric: 'tabular-nums', minWidth: '3ch', textAlign: 'right' }}>{formatNumber(value)}</span>
 </div>;

@@ -158,7 +158,7 @@ export const RangeBar = ({ dimension, values, best }) => {
   return <svg width={width} height={height + 12} role="img" aria-label={`Range ${num(dimension.low)} to ${num(dimension.high)}${dimension.log ? ', log scale' : ''}, best ${num(best)}`} style={{ overflow: 'visible', display: 'block' }}>
     <line x1={pad} x2={width - pad} y1={height / 2} y2={height / 2} stroke="var(--qa-border)" strokeWidth={4} strokeLinecap="round"/>
     {values.filter(v => typeof v === 'number').map((v, i) => <line key={i} x1={x(v)} x2={x(v)} y1={height / 2 - 5} y2={height / 2 + 5} stroke="var(--qa-text-muted)" strokeOpacity={0.45} strokeWidth={1}/>)}
-    {best_x !== null && <circle cx={best_x} cy={height / 2} r={6} fill="var(--qa-intent-primary)" stroke="var(--qa-surface)" strokeWidth={2}/>}
+    {best_x !== null && <circle cx={best_x} cy={height / 2} r={6} fill="var(--qa-bar)" stroke="var(--qa-surface)" strokeWidth={2}/>}
     <text x={pad} y={height + 10} fontSize={10} fill="var(--qa-text-muted)">{num(dimension.low)}</text>
     <text x={width - pad} y={height + 10} fontSize={10} fill="var(--qa-text-muted)" textAnchor="end">{num(dimension.high)}{dimension.log ? ' (log)' : ''}</text>
   </svg>;
@@ -168,7 +168,7 @@ export const ImportanceBar = ({ value, missing = "Shown after 8 evaluations, wit
   if (typeof value !== 'number') return <Tooltip content={missing} hoverOpenDelay={200}><span className={Classes.TEXT_MUTED}>—</span></Tooltip>;
   return <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 110 }}>
     <div style={{ flex: 1, height: 6, borderRadius: 3, background: 'var(--qa-border)', overflow: 'hidden', minWidth: 60 }}>
-      <div style={{ width: `${Math.max(2, value * 100)}%`, height: '100%', background: 'var(--qa-intent-primary)', borderRadius: 3 }}/>
+      <div style={{ width: `${Math.max(2, value * 100)}%`, height: '100%', background: 'var(--qa-bar)', borderRadius: 3 }}/>
     </div>
     <span className="qa-optim-num" style={{ width: 34, textAlign: 'right' }}>{Math.round(value * 100)}%</span>
   </div>;

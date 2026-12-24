@@ -61,14 +61,14 @@ const Grid = styled.div`
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
   }
   .qa-input-tile:hover {
-    box-shadow: 0 0 0 1px rgba(45, 114, 210, 0.6), 0 2px 6px rgba(17, 20, 24, 0.15);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--qa-tint) 60%, transparent), 0 2px 6px rgba(17, 20, 24, 0.15);
   }
   .qa-input-tile:focus-visible {
-    box-shadow: 0 0 0 2px ${Colors.BLUE3}, 0 2px 6px rgba(17, 20, 24, 0.2);
+    box-shadow: 0 0 0 2px var(--qa-tint), 0 2px 6px rgba(17, 20, 24, 0.2);
   }
   .qa-input-tile[aria-selected="true"] {
-    box-shadow: 0 0 0 2px ${Colors.BLUE3};
-    background: rgba(45, 114, 210, 0.1);
+    box-shadow: 0 0 0 2px var(--qa-tint);
+    background: color-mix(in srgb, var(--qa-tint) 10%, transparent);
   }
   /* a folder: the edges of the pictures under the first one */
   .qa-input-tile:has([data-folder]:not([data-folder="empty"]))::before,

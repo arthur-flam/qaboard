@@ -184,7 +184,7 @@ const Layout = styled.div`
     background: rgba(143, 153, 168, 0.15);
   }
   .qa-tree-name[aria-pressed="true"] {
-    background: rgba(45, 114, 210, 0.15);
+    background: color-mix(in srgb, var(--qa-tint) 15%, transparent);
     font-weight: 600;
   }
   .qa-facet-list {
@@ -211,7 +211,7 @@ const Layout = styled.div`
     background: rgba(143, 153, 168, 0.15);
   }
   .qa-facet-row[aria-pressed="true"] {
-    background: rgba(45, 114, 210, 0.15);
+    background: color-mix(in srgb, var(--qa-tint) 15%, transparent);
     font-weight: 600;
   }
   .qa-facet-name {
@@ -239,7 +239,7 @@ const Layout = styled.div`
     border: 0;
     padding: 0;
     background: transparent;
-    color: ${Colors.BLUE3};
+    color: var(--qa-tint);
     font: inherit;
     text-transform: none;
     letter-spacing: 0;
@@ -356,7 +356,7 @@ const MatchingBanner = styled.div`
   flex-wrap: wrap;
   padding: 6px 12px;
   border-radius: 4px;
-  background: rgba(45, 114, 210, 0.1);
+  background: color-mix(in srgb, var(--qa-tint) 10%, transparent);
   font-size: 13px;
   text-align: center;
 `;
@@ -367,8 +367,8 @@ const Guide = styled.section`
   flex-wrap: wrap;
   padding: 14px 16px;
   border-radius: 4px;
-  box-shadow: inset 0 0 0 1px rgba(45, 114, 210, 0.35);
-  background: rgba(45, 114, 210, 0.05);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qa-tint) 35%, transparent);
+  background: color-mix(in srgb, var(--qa-tint) 5%, transparent);
   .qa-step {
     display: flex;
     gap: 10px;
@@ -384,7 +384,7 @@ const Guide = styled.section`
     width: 22px;
     height: 22px;
     border-radius: 11px;
-    background: ${Colors.BLUE3};
+    background: var(--qa-tint);
     color: ${Colors.WHITE};
     font-size: 12px;
     font-weight: 600;

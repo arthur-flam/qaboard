@@ -55,7 +55,7 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
             const is_me = user.user_name === data.me;
             const selected = filters.scope === 'user' && filters.user === user.user_name;
             return <tr key={user.user_name} data-testid="storage-user" onClick={event => { if (!event.target.closest('a, button')) openUser(user); }}
-              style={{ cursor: 'pointer', ...(selected ? { background: 'rgba(45, 114, 210, 0.15)' } : {}) }}>
+              style={{ cursor: 'pointer', ...(selected ? { background: 'color-mix(in srgb, var(--qa-tint) 15%, transparent)' } : {}) }}>
               <td className={Classes.TEXT_MUTED} style={{ fontVariantNumeric: 'tabular-nums' }}>{user.rank}</td>
               <td style={{ minWidth: 180 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>

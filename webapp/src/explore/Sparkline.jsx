@@ -23,7 +23,7 @@ export const Sparkline = ({ activity, label = "Batches with runs per day, last 3
         y={height - 1 - Math.max(2, (n / max) * (height - 2))}
         height={Math.max(2, (n / max) * (height - 2))}
         rx={0.5}
-        fill="var(--qa-intent-primary)"
+        fill="var(--qa-bar)"
       />)}
     </svg>
     <span className="bp6-text-muted" style={{ fontSize: 10, lineHeight: '12px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>

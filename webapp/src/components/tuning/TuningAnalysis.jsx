@@ -26,7 +26,7 @@ const Steps = styled.div`
   h4 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 15px; }
   p { margin: 0 0 10px; }
   .qa-tuning-step-number { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
-    font-size: 12px; font-weight: 600; background: var(--qa-intent-primary); color: #fff; flex: none; }
+    font-size: 12px; font-weight: 600; background: var(--qa-intent-primary); color: var(--bp-intent-primary-foreground); flex: none; }
   .qa-tuning-step-done { background: #238551; }
   .qa-tuning-step-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 `;

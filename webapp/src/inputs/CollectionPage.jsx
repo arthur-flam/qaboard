@@ -87,7 +87,7 @@ const Columns = styled.div`
     background: rgba(143, 153, 168, 0.15);
   }
   .qa-versions a[aria-current] {
-    background: rgba(45, 114, 210, 0.15);
+    background: color-mix(in srgb, var(--qa-tint) 15%, transparent);
   }
   .qa-collection-search {
     flex: 0 1 260px;

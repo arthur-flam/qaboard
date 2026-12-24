@@ -220,7 +220,7 @@ const SiderMenu = styled.div`
         color: ${colors.textPrimary};
     }
     && .qa-sider-item:focus-visible {
-        outline: 2px solid ${colors.primary};
+        outline: 2px solid var(--qa-sider-focus);
         outline-offset: -2px;
     }
     && .qa-sider-item > .bp6-icon {
@@ -241,7 +241,7 @@ const SiderMenu = styled.div`
     }
     /* Actions stand out a little */
     && .qa-sider-item.bp6-intent-primary {
-        color: #8abbff;
+        color: var(--qa-sider-accent-text);
     }
     && .qa-sider-item.bp6-intent-danger {
         color: #fa999c;
@@ -249,7 +249,7 @@ const SiderMenu = styled.div`
     /* The selected view: highlighted, with a bar on the left */
     && .qa-sider-item.bp6-active,
     && .qa-sider-item[aria-current="page"] {
-        background: rgba(45, 114, 210, 0.28);
+        background: var(--qa-sider-selected);
         color: ${colors.textPrimary};
         font-weight: ${typography.medium};
     }
@@ -262,7 +262,7 @@ const SiderMenu = styled.div`
         bottom: 4px;
         width: 3px;
         border-radius: 0 2px 2px 0;
-        background: #4c90f0;
+        background: var(--qa-sider-accent);
     }
     /* an entry with its link and caret: the row has the entry's margins (they collapse between entries) */
     && .qa-nav-row {
@@ -282,7 +282,7 @@ const SiderMenu = styled.div`
     }
     && .qa-sider-item.bp6-active > .bp6-icon {
         opacity: 1;
-        color: #8abbff;
+        color: var(--qa-sider-accent-text);
     }
 `;
 

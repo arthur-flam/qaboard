@@ -614,7 +614,7 @@ const RowElement = styled.a`
   /* rows are links: not colored like them (Blueprint's dark theme colors links with more specificity) */
   &&, &&:hover { color: var(--qa-text); text-decoration: none; }
   &.qa-active {
-    background: color-mix(in srgb, var(--qa-intent-primary) 12%, transparent);
+    background: var(--qa-active-row);
   }
   .qa-palette-icon { color: var(--qa-text-muted); flex: 0 0 auto; }
   &.qa-active .qa-palette-icon { color: var(--qa-intent-primary); }

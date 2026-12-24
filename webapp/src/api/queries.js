@@ -54,6 +54,8 @@ export const default_site_config = {
   showcases: [],
   // a square image shown before the name, and as the tabs' icon (web.logo_url)
   logo_url: null,
+  // its colors and fonts (web.look, src/look.js)
+  look: 'classic',
   login_hint: null,
   webcde_installer: null,
   // whether users can ask for an email when the batches they start end

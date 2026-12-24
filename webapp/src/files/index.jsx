@@ -5,6 +5,7 @@ import { HotkeysProvider } from "@blueprintjs/core";
 import "normalize.css";
 import "@blueprintjs/core/lib/css/blueprint.css";
 import "./files.css";
+import "../looks.css";
 
 import FileBrowser from "./FileBrowser";
 import { ThemeSync } from "../theme";

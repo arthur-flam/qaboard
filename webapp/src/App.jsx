@@ -25,6 +25,7 @@ import EmptyLoading from "./components/EmptyLoading";
 import Footer from "./components/Footer";
 import ServerStatusBanner from "./components/ServerStatusBanner";
 import { ThemeSync } from "./theme";
+import { LookSync } from "./look";
 import { PrefsSync } from "./stores/prefsSync";
 
 import "normalize.css";
@@ -32,6 +33,7 @@ import "@blueprintjs/core/lib/css/blueprint.css";
 import "@blueprintjs/select/lib/css/blueprint-select.css";
 
 import "./App.css";
+import "./looks.css";
 
 import { routes, matchAppRoute, preloadMainPages } from './routes'
 import { ReleaseNotesProvider } from "./releaseNotes/ReleaseNotes"
@@ -105,6 +107,7 @@ const App = ({ persist = true }) => {
   const providerProps = persist ? { client: queryClient, persistOptions, onSuccess: onCacheRestored } : { client: queryClient };
   return <Provider {...providerProps}>
     <ThemeSync/>
+    <LookSync/>
     <LogoSync/>
     <PrefsSync/>
     {/* outside the error boundary: pages that fail before we know the site's configuration are still reported */}

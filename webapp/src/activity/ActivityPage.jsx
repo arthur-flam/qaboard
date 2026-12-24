@@ -110,7 +110,7 @@ const FilterText = styled.button`
   border-radius: 2px;
   overflow-wrap: anywhere;
   &:hover { text-decoration: underline; color: var(--qa-text, inherit); }
-  &:focus-visible { outline: 2px solid #4c90f0; }
+  &:focus-visible { outline: 2px solid var(--qa-focus); }
 `;
 const FilterOn = ({ value, current, onFilter, title, children }) => !value || value === current
   ? <span>{children ?? value}</span>

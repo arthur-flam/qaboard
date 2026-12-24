@@ -27,7 +27,7 @@ const Nav = styled.nav`
     color: inherit;
   }
   .qa-tree-row:hover { background: var(--qa-hover); text-decoration: none; }
-  .qa-tree-row.active { background: var(--qa-selected, rgba(45, 114, 210, 0.15)); }
+  .qa-tree-row.active { background: var(--qa-selected, color-mix(in srgb, var(--qa-tint) 15%, transparent)); }
   .qa-tree-row.active .qa-tree-name { font-weight: 600; }
   .qa-tree-name {
     flex: 1 1 auto;

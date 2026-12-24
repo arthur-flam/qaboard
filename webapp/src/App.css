@@ -18,6 +18,20 @@
   --qa-sider-background: #1c2127;
   /* Blueprint's primary intent, e.g. what differs from the defaults */
   --qa-intent-primary: #2d72d2;
+  /* What is selected or hovered: mix it, e.g. color-mix(in srgb, var(--qa-tint) 15%, transparent). Not the new results'
+     blue (--qa-side-0), even if they look alike here: they don't in the other looks (looks.css) */
+  --qa-tint: #2d72d2;
+  --qa-focus: #4c90f0;
+  /* bars and points of the app's own small charts, e.g. a project's activity: data, not something to click */
+  --qa-bar: var(--qa-intent-primary);
+  /* the row the keyboard is on, in pickers and the command palette: muted text stays readable on it */
+  --qa-active-row: color-mix(in srgb, var(--qa-intent-primary) 13%, transparent);
+  /* the sidebar is dark in both themes: its selected entry, and the actions that stand out */
+  --qa-sider-accent: #4c90f0;
+  --qa-sider-accent-text: #8abbff;
+  --qa-sider-selected: rgba(45, 114, 210, 0.28);
+  --qa-sider-focus: #1f7ce8;
+  --qa-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
   /* errors in text, e.g. a setting's invalid value */
   --qa-text-danger: #ac2f33;
   /* runs that miss their targets, in text: not failures (src/missed.js) */
@@ -77,6 +91,8 @@
   --qa-hover: rgba(138, 187, 255, 0.1);
   --qa-sider-background: #111418;
   --qa-intent-primary: #4c90f0;
+  --qa-bar: var(--qa-intent-primary);
+  --qa-active-row: color-mix(in srgb, var(--qa-intent-primary) 13%, transparent);
   --qa-text-danger: #fa999c;
   --qa-text-warning: #fbb360;
   --qa-text-success: #72ca9b;
@@ -140,7 +156,7 @@
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+  font-family: var(--qa-font);
   font-size: 14px;
   line-height: 1.42857143;
   color: var(--qa-text);
@@ -148,7 +164,6 @@ body {
 
   margin: 0;
   padding: 0;
-  /*font-family: sans-serif;*/
 }
 
 span.bp6-popover-target {
@@ -339,7 +354,7 @@ html:not(.bp6-dark) .bp6-callout .bp6-text-muted {
   background: rgba(128, 128, 128, 0.18);
 }
 .qa-nav-toggle:focus-visible {
-  outline: 2px solid #4c90f0;
+  outline: 2px solid var(--qa-focus);
   outline-offset: -2px;
 }
 .qa-nav-toggle .bp6-submenu-icon {

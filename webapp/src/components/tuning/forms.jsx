@@ -88,7 +88,7 @@ const Sections = styled.div`
   .qa-step:first-of-type { border-top: 0; padding-top: 4px; }
   .qa-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
   .qa-step-head h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; font-weight: 600; }
-  .qa-step-number { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 50%; font-size: 13px; font-weight: 600; color: #fff; background: var(--qa-intent-primary); }
+  .qa-step-number { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 50%; font-size: 13px; font-weight: 600; color: var(--bp-intent-primary-foreground); background: var(--qa-intent-primary); }
   .qa-step-number[data-done="true"] { background: var(--qa-text-success); }
   .qa-step-side { margin-left: auto; }
   .qa-step-lead { margin: -4px 0 14px; color: var(--qa-text-secondary); }

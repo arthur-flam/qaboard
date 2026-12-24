@@ -52,7 +52,7 @@ const Message = styled.span`
 `;
 
 // The commit's message opens its page: it reads as text, a link when pointed at
-const MessageLink = styled(Link)`
+const MessageLink = styled(Link).attrs({ className: 'qa-commit-title' })`
   && {
     color: inherit;
   }
@@ -684,7 +684,7 @@ const CompactMessage = styled(Ellipsis)`
   }
 `;
 
-const CompactLink = styled(Link)`
+const CompactLink = styled(Link).attrs({ className: 'qa-commit-title' })`
   display: flex;
   align-items: center;
   gap: 6px;

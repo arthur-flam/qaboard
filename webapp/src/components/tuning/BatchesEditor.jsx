@@ -207,7 +207,7 @@ const OutlineRow = styled.li`
     padding: 4px 4px 4px 8px;
     cursor: pointer;
   }
-  .goto:focus-visible { outline: 2px solid rgba(45, 114, 210, 0.6); outline-offset: -2px; }
+  .goto:focus-visible { outline: 2px solid color-mix(in srgb, var(--qa-tint) 60%, transparent); outline-offset: -2px; }
   .name {
     flex: 0 1 auto;
     font-family: monospace;

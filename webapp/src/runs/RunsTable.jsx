@@ -32,7 +32,7 @@ const Table = styled(HTMLTable)`
   td { vertical-align: middle !important; }
   tbody tr.qa-run { cursor: pointer; }
   tbody tr.qa-run:hover td { background: var(--qa-hover); }
-  tbody tr.qa-run.qa-open td { background: var(--qa-selected, rgba(45, 114, 210, 0.12)); }
+  tbody tr.qa-run.qa-open td { background: var(--qa-selected, color-mix(in srgb, var(--qa-tint) 12%, transparent)); }
   tbody tr.qa-run.qa-hidden td:not(.qa-keep) { opacity: 0.45; }
   tbody tr.qa-run:focus-visible { outline: 2px solid var(--qa-intent-primary); outline-offset: -2px; }
   .qa-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }

@@ -25,7 +25,7 @@ export const SizeInput = ({ size, onChange, label, autoFocus, disabled, id }) =>
 </ControlGroup>;
 
 export const state_words = { warning: 'Nearly full', over: 'Full' };
-const state_colors = { ok: Colors.BLUE3, warning: Colors.ORANGE3, over: Colors.RED3 };
+const state_colors = { ok: 'var(--qa-tint)', warning: Colors.ORANGE3, over: Colors.RED3 };
 const state_intents = { warning: Intent.WARNING, over: Intent.DANGER };
 
 const Track = styled.div`

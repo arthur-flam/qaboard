@@ -17,6 +17,9 @@
         // none on phones: a menu button opens it
         if (window.matchMedia('__QA_PHONE_WINDOW_QUERY__').matches) document.documentElement.style.setProperty('--qa-sider-width', '0px');
         else if (prefs.siderCollapsed || window.matchMedia('__QA_NARROW_WINDOW_QUERY__').matches) document.documentElement.style.setProperty('--qa-sider-width', '48px');
+        // the server's look, saved by the last visit (src/look.js)
+        var look = localStorage.getItem('qaboard-look');
+        if (look) document.documentElement.dataset.look = look;
         if (theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
           document.documentElement.classList.add('bp6-dark');
           document.documentElement.style.colorScheme = 'dark';
