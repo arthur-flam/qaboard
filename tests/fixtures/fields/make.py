@@ -145,7 +145,8 @@ def save_netcdf(name, weather, index=1, **options):
 packed = {'dtype': 'i2', 'scale_factor': 0.01, 'add_offset': 200.0, '_FillValue': -32768}
 save_netcdf('xarray.nc', dataset([40, 41, 42, 43], [5, 6, 7, 8, 9], zlib=True, shuffle=True, chunksizes=(1, 2, 3)), engine='netcdf4')
 save_netcdf('xarray.packed.nc', dataset([43, 42, 41, 40], [5, 6, 7, 8, 9], **packed), engine='netcdf4')
-save_netcdf('xarray.classic.nc', dataset([43, 42, 41, 40], [9, 8, 7, 6, 5], _FillValue=1e20), engine='scipy', format='NETCDF3_CLASSIC')
+# the same weather as xarray.nc, written from the north and the east
+save_netcdf('xarray.classic.nc', dataset([40, 41, 42, 43], [5, 6, 7, 8, 9], _FillValue=1e20).sortby(['lat', 'lon'], ascending=False), engine='scipy', format='NETCDF3_CLASSIC')
 save_netcdf('xarray.records.nc', dataset([40, 41, 42, 43], [5, 6, 7, 8, 9], **packed), engine='scipy', format='NETCDF3_64BIT', unlimited_dims=['time'])
 save_netcdf('xarray.transposed.nc', dataset([40, 41, 42, 43], [5, 6, 7, 8, 9]).transpose('lon', 'time', 'lat'), engine='netcdf4')
 
