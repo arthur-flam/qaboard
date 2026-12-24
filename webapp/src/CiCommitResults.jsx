@@ -50,9 +50,11 @@ import { CardWidthButton } from "./components/CardWidthButton";
 import { is_image } from "./viewers/images/utils";
 import { RunPane } from "./components/runPane/RunPane";
 import { useRunPane } from "./components/runPane/useRunPane";
-import { OpensRunsContext } from "./currentRun";
+import { OpensRunsContext, goToRun, openRun, useCurrentRunStore } from "./currentRun";
+import { usePageCommands } from "./palette/pageCommands";
+import { commit_commands } from "./palette/commitCommands";
 import { RunsLayoutContext, is_dense, offered_layouts, resolve_layout, useLayoutWanted } from "./layouts/layout";
-import { LayoutSwitch } from "./layouts/LayoutSwitch";
+import { LayoutSwitch, changeRunsLayout } from "./layouts/LayoutSwitch";
 import { useRunKeys } from "./attention/runKeys";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
@@ -70,7 +72,7 @@ import { PointOfView } from "./pointOfView/PointOfView";
 import { usePrefsStore } from "./stores/prefs";
 import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
 import { HeadingLevel } from "./components/headings";
-import { project_url } from "./selection";
+import { project_url, url_for_selection } from "./selection";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
 const SeriesComparison = lazy(() => import("./viewers/SeriesComparison"));
@@ -425,6 +427,31 @@ const CiCommitResults = () => {
     options={[{ value: 'runs', label: 'Each run' }, { value: 'parameters', label: 'By parameters' }]}
     data-testid="by-parameters-switch"
   />;
+  // Ctrl+K: what this page can do
+  const shows_options = !!new_commit && has_batches && views.some(view => results_views.includes(view));
+  const default_views = { selected_views: comparison.default_views };
+  usePageCommands(() => commit_commands({
+    selected_views, new_batch, attention: comparison.attention, sections: comparison.grouping?.sections,
+    has_results: has_batches,
+    has_local_changes: local_changes.groups.length > 0,
+    current_run: useCurrentRunStore.getState().run,
+    filter: filter_batch_new,
+    layouts: views.includes('visualizations') && has_cards ? offered_layouts(runs_layouts) : [],
+    layout: runs_layout,
+    view_url: view => {
+      const { pathname, search } = url_for_selection({ selected_views: view }, window.location, default_views);
+      return search ? `${pathname}?${search}` : pathname;
+    },
+    goToView: view => {
+      if (is_metrics_view(view)) setMetricsView(view);
+      updateSelected({ selected_views: view }, { defaults: default_views });
+    },
+    // By parameters has a card per test, not per run
+    goToRun: opens_runs ? openRun : shows_cards && !(views.includes('visualizations') && query.by_parameters === '1') ? goToRun : null,
+    setFilter: value => updateSelected({ filter_batch_new: value }),
+    setLayout: value => changeRunsLayout(value, header_height),
+    toggleOptions: shows_options ? () => setViewOptionsExpanded(!view_options.expanded) : undefined,
+  }));
   const table_props = { sorting: comparison.sorting, onSort: sort_runs, stickyTop: header_height };
   // the results compared: when they change, the page keeps its height until they're loaded (components/KeepHeight.jsx)
   const results_shown = JSON.stringify([new_project, new_commit_id, selected_batch_new, ref_project, ref_commit_id, selected_batch_ref]);
@@ -667,7 +694,7 @@ const CiCommitResults = () => {
 
       {/* Only the views of the runs' results have view options: elsewhere (editing batches, the tuning form...) they would
           only take room. Without results, there is nothing to change either. */}
-      {(!!new_commit) && has_batches && views.some(view => results_views.includes(view)) && (
+      {shows_options && (
         <ViewOptionsPanel
           project={new_project}
           top={header_height}

@@ -90,6 +90,32 @@ test('people choose how the runs show, and the browser remembers', async ({ page
   await expect(layouts(page).getByRole('radio', { name: 'Tiles' })).toBeChecked();
 });
 
+test('the command palette does what the page can: layouts, the next regressed run, filters', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await mock(page);
+  await page.goto(url);
+  await expect(page.locator('.output-card').first()).toBeVisible();
+  const palette = page.getByRole('dialog', { name: 'Search QA-Board' });
+  const pick = async (text, title) => {
+    await page.keyboard.press('Control+k');
+    await expect(palette.getByRole('group', { name: 'On this page' })).toBeVisible();
+    await page.keyboard.type(text);
+    // a click: Enter may come before the items follow what's typed, on a busy machine
+    await palette.getByRole('option', { name: title }).click();
+    await expect(palette).toHaveCount(0);
+  };
+  await pick('tiles', 'Show the runs as tiles');
+  await expect(layouts(page).getByRole('radio', { name: 'Tiles' })).toBeChecked();
+  await pick('regressed', 'Next regressed run');
+  await opened(page, 2);
+  await pick('regressed', 'Next regressed run');
+  await opened(page, 3);
+  await pick('failed', 'Show only the failed runs');
+  await expect.poll(() => runs(page)).toEqual(['1']);
+  await pick('all the', 'Show all the runs');
+  await expect.poll(() => runs(page)).toEqual(shown);
+});
+
 test('people who used the contact sheet still have it', async ({ page }) => {
   await mock(page);
   await page.addInitScript(() => localStorage.setItem('qaboard-prefs', JSON.stringify({ state: { imageContactSheet: true }, version: 1 })));
@@ -113,6 +139,41 @@ test('tiles show a cover and why each run is there, and list the files of the ru
   expect(listed.filter(id => +id > 100)).toEqual(['102']);
   await flip.hover();
   await expect(flip).toHaveAttribute('data-shown', 'true');
+});
+
+test('holding Space on a tile shows the image of the reference', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await mock(page);
+  await page.goto(url);
+  // the radio people click keeps the focus: Space is still the tile's
+  await layouts(page).getByText('Tiles').click();
+  await expect(item(page, 2).getByTestId('run-cover')).toHaveJSProperty('naturalWidth', 300);
+  const shows_reference = id => item(page, id).locator('[data-testid="cover-reference"][data-shown]');
+  const top = await page.evaluate(() => window.scrollY);
+  await item(page, 2).hover({ position: { x: 60, y: 100 } });
+  await page.keyboard.down('Space');
+  await expect(shows_reference(2)).toBeVisible();
+  // it follows the pointer
+  await item(page, 3).hover({ position: { x: 60, y: 100 } });
+  await expect(shows_reference(3)).toBeVisible();
+  await expect(shows_reference(2)).toHaveCount(0);
+  await page.keyboard.up('Space');
+  await expect(shows_reference(3)).toHaveCount(0);
+  await expect(pane(page)).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(top);
+
+  // with the keyboard: on the tile with the focus, where a short press opens the run
+  await button(page, 1).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(button(page, 2)).toBeFocused();
+  await page.keyboard.down('Space');
+  await expect(shows_reference(2)).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.keyboard.up('Space');
+  await expect(shows_reference(2)).toHaveCount(0);
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await opened(page, 2);
 });
 
 test('tiles show the same image for every run: not the input, that never changes', async ({ page }) => {

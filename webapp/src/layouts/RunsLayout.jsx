@@ -10,6 +10,7 @@ import { is_named } from "../publicIds";
 import { has_covers } from "./cover";
 import { fitting_metrics, grid_step, narrow_below, two_lines_below } from "./grid";
 import { list_metrics, metric_width } from "./metrics";
+import { usePeekKey } from "./peek";
 import { Tile } from "./Tile";
 import { Row, RowsHeader } from "./Row";
 import { useCoverFacts } from "./useCoverFacts";
@@ -98,6 +99,7 @@ const step_from_header = event => {
 export const RunsLayout = ({ layout, project, batch_id, runs, all_runs, onReveal, top, ref_batch, attention, metrics, config, controls, onRegisterOutputOptions, labels, children }) => {
   const [ref, width] = useWidth();
   const { table_props: { onKeyDown, ...list_props }, reach: reachRef } = useOpenRuns({ outputs: runs, stickyTop: top, view: layout === 'tiles' ? tiles_view : rows_view });
+  usePeekKey(layout === 'tiles');
 
   const reveal = useEffectEvent(run => {
     const id = all_runs.find(([, output]) => is_named(output, run))?.[0];
