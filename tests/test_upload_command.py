@@ -108,6 +108,24 @@ class TestUpload(QaTestCase):
     self.qa('upload', 'results.json', '--no-read', server=server)
     self.assertEqual(server.outputs()[-1]['input_path'], 'unit-tests/results')
 
+  def test_the_projects_definitions_win_over_those_of_a_files_metrics(self):
+    server = self.server()
+    (self.work / 'qaboard.yaml').write_text("project: {name: kitefin/planner}\noutputs: {metrics: metrics.yaml}\n")
+    (self.work / 'metrics.yaml').write_text("available_metrics:\n  latency: {label: Time to answer, suffix: ' sec', target: 2}\n")
+    (self.work / 'results.json').write_bytes((ROOT / 'tests/fixtures/transcripts/promptfoo-results.json').read_bytes())
+    result = self.qa('upload', 'results.json', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    finished = server.outputs()[1]
+    # what the project doesn't say is still there
+    self.assertEqual(finished['metrics_definitions']['latency'], {'smaller_is_better': True, 'group': 'Evals', 'aggregation': 'average'})
+    self.assertEqual(finished['metrics_definitions']['cost']['suffix'], ' $')
+
+  def test_an_upload_doesnt_say_what_it_uses_of_the_machine(self):
+    server = self.server()
+    self.assertEqual(self.qa('upload', 'junit.xml', server=server).returncode, 0)
+    self.assertNotIn('system.series.json', server.files)
+    self.assertNotIn('resources', server.outputs()[-1].get('data') or {})
+
   def test_metadata_describes_the_input(self):
     server = self.server()
     metadata = ('--metadata', 'device=watch-6', '--metadata', 'age=41', '--metadata', 'tags=["night"]')

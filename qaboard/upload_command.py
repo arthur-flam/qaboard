@@ -28,6 +28,7 @@ from typing import Any, NamedTuple, NoReturn
 import click
 
 from .conventions import ci_project
+from .metrics import Metric
 
 
 class RunToSend(NamedTuple):
@@ -231,6 +232,21 @@ def named_values(pairs: tuple[str, ...], option: str, expected: str) -> dict[str
   return values
 
 
+def as_the_project_says(metrics: dict[str, Any], available_metrics: dict[str, Any] | None) -> dict[str, Any]:
+  """
+  The metrics read from files, with only the fields of their definitions that the project's metrics file doesn't have.
+  What we send wins over the metrics file, for all the runs of the commit: a file's `latency` in seconds isn't the
+  project's, in ms.
+  """
+  shown: dict[str, Any] = {}
+  for key, value in metrics.items():
+    declared = (available_metrics or {}).get(key)
+    if isinstance(value, Metric) and isinstance(declared, dict):
+      value = Metric(float(value), **{field: v for field, v in value.definition.items() if field not in declared})
+    shown[key] = value
+  return shown
+
+
 def default_input(paths: list[Path]) -> str:
   """
   The run's name when --input doesn't give it. In a CI job: the job's name, then the only path's name without its
@@ -356,10 +372,10 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
         transcript.parent.mkdir(parents=True)
         transcript.write_text(json.dumps(test.transcript, ensure_ascii=False), encoding='utf-8')
         name = f"{input_name}/{test.name}" if input_name else test.name
-        runs.append(RunToSend(name, {'transcript.json': transcript}, {**test.metrics, **metrics}, [test.configuration] if test.configuration else [], test.metadata, test.error))
+        runs.append(RunToSend(name, {'transcript.json': transcript}, {**as_the_project_says(test.metrics, config.available_metrics), **metrics}, [test.configuration] if test.configuration else [], test.metadata, test.error))
       continue
     files = with_allure_results(files_of(run_paths, rename, skipped=local_runs), combined / str(index))
-    runs.append(RunToSend(input_name or default_input(run_paths), files, {**({} if no_read else read_metrics(files)), **metrics}))
+    runs.append(RunToSend(input_name or default_input(run_paths), files, {**({} if no_read else as_the_project_says(read_metrics(files), config.available_metrics)), **metrics}))
   if len({(run.name, json.dumps(run.configurations)) for run in runs}) != len(runs):
     raise click.UsageError("--each names each run after its path, without its extension: some of these paths would be the same run. Upload them one by one, with --input.")
   if dryrun:
