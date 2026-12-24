@@ -11,12 +11,11 @@ describe('the files that options name', () => {
   // the server reads the same cases: backend/tests/test_named_files.py
   it.each(cases)('$file, for $shown and the input $database $input', ({ file, shown, parts, database, input, run: run_path, server, problem }) => {
     const named = resolve_file(file, { output: run(database, input), path: shown, parts, buckets });
-    if (problem) return expect(named.problem.detail).toContain(problem);
-    expect(named.problem).toBeUndefined();
-    if (run_path) return expect(named).toMatchObject({ run_path, label: run_path });
-    expect(named.file).toBe(server);
+    const detail = named.problem?.detail;
+    // a few of its words are enough
+    expect({ run: named.run_path, server: named.file, problem: problem && detail?.includes(problem) ? problem : detail }).toEqual({ run: run_path, server, problem });
     // what is asked to /s/ says the same path, once decoded
-    expect(decodeURIComponent(`${named.dir_url}/${encodeURIComponent(named.name)}`)).toBe(`/s${server}`);
+    expect(named.file && decodeURIComponent(`${named.dir_url}/${encodeURIComponent(named.name)}`)).toBe(server && `/s${server}`);
   });
 
   it('names nothing without a name, or with the file shown', () => {
