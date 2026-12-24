@@ -24,7 +24,8 @@ const selects_text = row => {
 // - button_covers: the run's button is as large as it: clicking it is like clicking the row
 const table_rows = {
   item: 'tr[data-run]',
-  covered: row => [...row.closest('table').querySelectorAll('thead tr.stick')].reduce((height, tr) => height + tr.offsetHeight, 0),
+  // no table: people went to another view, that shows the run as a card, while the page still scrolled to its row
+  covered: row => [...row.closest('table')?.querySelectorAll('thead tr.stick') ?? []].reduce((height, tr) => height + tr.offsetHeight, 0),
   step: ({ key }, _row, run) => run !== null ? 0 : { ArrowUp: -1, ArrowDown: 1 }[key] ?? 0,
 };
 
