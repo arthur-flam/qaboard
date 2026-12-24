@@ -20,7 +20,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | Sounds: a TTS model's samples, a denoiser's outputs | [Audio](#audio): the waveform or spectrogram above the reference's; switch between them while it plays |
 | Reports your code writes as web pages | [HTML reports](#html-reports), the new one above the reference's |
 | A robot's maps and 6DoF trajectories | [Point clouds and trajectories](#point-clouds-and-trajectories), in 3D, with the ground truth |
-| 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
+| 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, cryo-EM maps, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
 | Robotics recordings: MCAP files with ROS 2 or Foxglove messages, Rerun's *.rrd* | [Recordings](#recordings), replayed in the Rerun viewer next to the reference's, at the same time |
 | Many files per run: an ISP's stages, the frames of a sequence, the images of a test set | [A slider](#pipeline-stages-and-frames) that picks the file every card shows |
 | Images and videos | The [image viewer](/docs/user-guide/image-viewer) and the [video viewer](/docs/user-guide/video-viewer) |
@@ -374,7 +374,7 @@ medical viewer.
 :::
 
 The values are the file's: Hounsfield units for CT scans. Integrators: see [Volumes](/docs/viewers#volumes) for the files it
-reads (NIfTI) and their largest size.
+reads (NIfTI, MRC) and their largest size.
 
 ## Robotics recordings {/* #recordings */}
 A run can save what the robot saw and did, as an MCAP or a Rerun *.rrd* file. Its card then replays the recording in the
