@@ -33,6 +33,10 @@ export const is_benchmarks = path => /(^|\/)(([^/]*[._-])?benchmarks?|[^/]*[._-]
 // name that aren't conversations are shown as text.
 export const is_transcript = path => /(^|\/)([^/]*[._-])?transcripts?\.(json|jsonl|ndjson)$/i.test(path || '');
 
+// Text people read as sentences (notes, transcripts, logs): the text viewer wraps their long lines. In code and tables, a line is a
+// line. Files without an extension are often notes or logs.
+export const is_prose = path => /(\.(txt|md|markdown|rst|log|out|err)|(^|\/)[^./]+)$/i.test(path || '');
+
 // Patches: shown as text, highlighted as diffs (text.jsx). Runs save their local changes as .qaboard/local-changes.patch
 export const is_patch = path => /\.(patch|diff)$/i.test(path || '');
 
