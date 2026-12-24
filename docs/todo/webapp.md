@@ -74,6 +74,10 @@ What each section means: [README.md](README.md).
 
 ### Pages and viewers
 - The e2e test `command palette` (`e2e/smoke.spec.js`) fails now and then on a loaded machine: Enter closes the palette and stays on the page. Its items come from a deferred value (`palette/CommandPalette.jsx`): is it only the test, or can people who type fast and press Enter open the wrong item?
+- **A link to a run (`&run=1`) can lose its run on a loaded machine**: the card is marked as the current one, then no card is. The
+  e2e test `j and k go from run to run` (`e2e/attention.spec.js`) fails there about 1 time in 20 with 5 workers
+  (`--repeat-each=40 --workers=5`), never alone. Something clears `run` in `src/currentRun.js` after the page loads, or the test's
+  earlier typing in the filter reaches the next page: not found yet. [S]
 - **Commits page**: `from=2026-09-17` showed 9/18 while `from=2026-09-10` showed 9/10: a time zone off-by-one?
   Not reproduced. The URL is read as local days (`date_range_from_query`), and the picker now reads typed dates in
   the browser's locale (`parse_local_date`, it used `new Date(str)`, US order only). If it's seen again, note the
