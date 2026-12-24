@@ -514,8 +514,10 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
 
 // sorting, onSort, stickyTop: like TableCompare's
 // sides: the results shown, by default the page's (useSides). With 2 references or more, a column per result.
+// hide_reference: a column per metric instead of two, for the new runs. Not with several references: people uncheck them.
 const TableKpi = ({
   sides: sides_,
+  hide_reference = false,
   new_batch,
   ref_batch,
   metrics = no_metrics,
@@ -546,7 +548,7 @@ const TableKpi = ({
     return <TableArea>{input}<NoRuns new_batch={new_batch}/></TableArea>;
   if (several_shown(sides))
     return <TableSides {...{ sides, ref_batch, outputs, metrics_, hidden_count, added_hints, input, sorting, onSort, stickyTop }}/>;
-  const with_refs = new_batch.metrics_with_refs ?? no_refs;
+  const with_refs = hide_reference ? no_refs : new_batch.metrics_with_refs ?? no_refs;
   const runs = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length, missed: outputs.filter(([, o]) => misses_targets(o)).length });
   const tsv = () => kpi_tsv({
     rows: outputs.map(([, output]) => ({ output, output_ref: ref_batch?.outputs?.[output.reference_id] })),

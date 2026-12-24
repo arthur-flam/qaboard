@@ -138,6 +138,13 @@ describe('ChangesSummary', () => {
 
 
 describe('TableKpi', () => {
+  it('hides the reference: a column per metric, in copies too', () => {
+    const { container } = renderWithProviders(<TableKpi hide_reference new_batch={new_batch} ref_batch={ref_batch} metrics={['loss', 'time']} available_metrics={available_metrics}/>);
+    expect(body_rows(container).map(row => row.querySelectorAll('td').length)).toEqual([2, 2, 2]);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(copyWithToast.mock.lastCall[0].split('\n')[0].split('\t').filter(h => /loss|time/.test(h))).toHaveLength(2);
+  });
+
   it('summarizes each column: its median, and how many runs meet the target', () => {
     const { container } = renderWithProviders(<TableKpi new_batch={new_batch} ref_batch={ref_batch} metrics={['loss', 'time']} available_metrics={available_metrics}/>);
     const summary = container.querySelector('tr.summary-row');

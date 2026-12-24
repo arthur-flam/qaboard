@@ -133,6 +133,36 @@ test('says when the batch has no runs, without visualization toggles', () => {
   expect(screen.queryByRole('button', { name: 'Visualizations' })).not.toBeInTheDocument();
 });
 
+describe("hiding the Metrics table's reference", () => {
+  const props = { selected_views: ['metrics-table'], new_batch: { used_metrics: new Set(['loss']), metrics_with_refs: new Set(['loss']), outputs: { 1: { id: 1 } } } };
+  // the last section starts folded
+  const hide_switch = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    return screen.queryByRole('checkbox', { name: 'Hide the reference' });
+  };
+
+  test('is a display option of the table, in the controls that links keep', () => {
+    const onUpdateControls = vi.fn();
+    const { unmount } = panel({}, { ...props, onUpdateControls });
+    const hide = hide_switch();
+    expect(hide).not.toBeChecked();
+    fireEvent.click(hide);
+    expect(onUpdateControls).toHaveBeenCalledWith({ hide_reference: true });
+    unmount();
+    panel({ hide_reference: true }, { ...props, onUpdateControls });
+    fireEvent.click(hide_switch());
+    expect(onUpdateControls).toHaveBeenLastCalledWith({ hide_reference: undefined });
+  });
+
+  test("isn't offered in other views, or without a reference to hide", () => {
+    const { unmount } = panel({}, { ...props, selected_views: ['metrics-diff'] });
+    expect(hide_switch()).toBeNull();
+    unmount();
+    panel({}, { ...props, new_batch: { ...props.new_batch, metrics_with_refs: new Set() } });
+    expect(hide_switch()).toBeNull();
+  });
+});
+
 test('sections tell whether they are expanded', () => {
   panel({});
   const section = screen.getByRole('button', { name: 'Files to show' });
