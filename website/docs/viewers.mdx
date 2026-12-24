@@ -564,7 +564,10 @@ outputs:
 
 - The new run's labels are filled and outlined on its slices, the reference's on the reference's. When both have
   labels, the reference's outlines are also drawn dashed on the new slices: a segmentation that shrank or moved shows
-  at a glance. Under the slices, each label has the volume it takes in each map, from the voxels' size.
+  at a glance.
+- Under the slices, a table has for each label the volume it takes in each map, from the voxels' size, the mean and the
+  standard deviation of the image inside it, and its Dice score against the ground truth, `2 |A ∩ B| / (|A| + |B|)`.
+  The browser computes them on the whole volumes. To follow them over commits, save them as [metrics](/docs/computing-quantitative-metrics).
 - A run without the labels' file shows its volume alone; so does a reference without the volume.
 
 ### Write the files from your code {/* #write-volumes */}
