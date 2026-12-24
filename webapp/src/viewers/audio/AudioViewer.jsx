@@ -434,7 +434,7 @@ export const FullAudioViewer = ({
               Could not load {name}: {loaded.error?.message ?? String(loaded.error)}
             </div>}
             {track && regions.filter(preset => !sameRegion(preset, region)).map((preset, i) => <div key={i} className="qa-audio-preset" style={{ left: percent(preset.start), width: `${(preset.end - preset.start) / span * 100}%` }}/>)}
-            {track && shown_region && <div className="qa-audio-region" style={{ left: percent(shown_region.start), width: `${(shown_region.end - shown_region.start) / span * 100}%` }}/>}
+            {track && shown_region && <div className={`qa-audio-region${view === 'spectrogram' ? ' qa-audio-region-outline' : ''}`} style={{ left: percent(shown_region.start), width: `${(shown_region.end - shown_region.start) / span * 100}%` }}/>}
             {track && time >= shown.start && time <= shown.end && <div className="qa-audio-playhead" style={{ left: percent(time) }}/>}
           </div>
         </div>;

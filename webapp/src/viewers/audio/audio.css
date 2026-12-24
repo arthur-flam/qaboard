@@ -147,6 +147,11 @@
   box-shadow: inset 1px 0 0 #d9822b, inset -1px 0 0 #d9822b;
   pointer-events: none;
 }
+/* the colors of a spectrogram are what people read: an outline, no tint. The dark line shows it on bright colors */
+.qa-audio-region-outline {
+  background: none;
+  box-shadow: inset 0 0 0 2px #ffb366, inset 0 0 0 3px rgba(17, 20, 24, 0.7);
+}
 /* the preset regions that aren't selected */
 .qa-audio-preset {
   position: absolute;

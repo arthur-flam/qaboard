@@ -95,6 +95,19 @@ describe('OutputCardsList', () => {
     delete Element.prototype.scrollIntoView;
   });
 
+  it('goes to the card of the sound or point cloud that a link opens', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const controls = JSON.stringify({ audio_region: { run: 2, path: 'out.wav', start: 1, end: 2 } });
+    window.history.replaceState(null, '', `/?controls=${encodeURIComponent(controls)}`);
+    render_list({ ...props, ...batches(3) });
+    await waitFor(() => expect(scrollIntoView.mock.contexts.map(card => card.dataset.outputId)).toEqual(['2']));
+    // it isn't the current run: nothing else changes in the page
+    expect(useCurrentRunStore.getState().run).toBeNull();
+    window.history.replaceState(null, '', '/');
+    delete Element.prototype.scrollIntoView;
+  });
+
   it('renders all the cards of usual batches, so that Ctrl+F finds them', () => {
     const { container } = render_list({ ...props, ...batches(300) });
     expect(cards(container)).toHaveLength(300);
