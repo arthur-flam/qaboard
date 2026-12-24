@@ -1,4 +1,6 @@
 // The camera of the point clouds, kept in links. Without WebGL: a renderer that draws nothing
+import * as THREE from 'three';
+
 import { frame_of, is_camera, PointCloudScene } from '../scene';
 
 vi.mock('../../threejs', async importOriginal => ({
@@ -70,4 +72,19 @@ it('ignores what is not a camera', () => {
   for (const camera of [null, {}, { position: [0, 0, 1] }, { position: [0, 0, 'x'], target: [0, 0, 0] }, { position: [1, 1, 1], target: [1, 1, 1] }, { position: [0, 0, 1], target: [0, 0, 0], height: 0 }])
     expect(is_camera(camera)).toBe(false);
   expectSame(scene({}, { position: [0, 0, 1] }), scene());
+});
+
+it('sees the whole cloud from the first view, one view or two', () => {
+  for (const split of [null, sides]) {
+    const created = scene();
+    created.setSides(split);
+    created.view('home');
+    created.camera.updateMatrixWorld();
+    const { min, max } = created.bounds.box;
+    const corners = [min.x, max.x].flatMap(x => [min.y, max.y].flatMap(y => [min.z, max.z].map(z => new THREE.Vector3(x, y, z).project(created.camera))));
+    const furthest = Math.max(...corners.flatMap(({ x, y }) => [Math.abs(x), Math.abs(y)]));
+    expect(furthest).toBeLessThan(1);
+    // and it fills the view
+    expect(furthest).toBeGreaterThan(0.85);
+  }
 });

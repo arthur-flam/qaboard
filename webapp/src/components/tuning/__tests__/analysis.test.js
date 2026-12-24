@@ -2,7 +2,7 @@
  * What the web app understands of a batch whose runs differ by their parameters.
  * Run with: cd webapp && npm test -- analysis
  */
-import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
+import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, place_names, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
 import { filter_batch } from '../../../utils';
 
 let next_id = 1;
@@ -283,5 +283,20 @@ describe('helpers', () => {
     expect(can_log([0, 21940])).toBe(false);
     expect(log_by_default([-1, 0.001, 100])).toBe(false);
     expect(log_by_default([])).toBe(false);
+  });
+});
+
+describe('the names of the dots', () => {
+  it('go where they cover neither each other nor another dot', () => {
+    // far apart, then three in a row, a few pixels from each other
+    expect(place_names([{ x: 0, y: 0, name: '#1' }, { x: 1, y: 1, name: '#2' }])).toEqual(['top center', 'top center']);
+    const row = [0.5, 0.52, 0.54].map((x, i) => ({ x, y: 0.5, name: `#${i + 3}` }));
+    const places = place_names([{ x: 0, y: 0, name: '#1' }, { x: 1, y: 1, name: '#2' }, ...row]);
+    expect(places.slice(2)).toEqual(['top center', 'bottom center', 'top center']);
+  });
+
+  it('are left out when there is no room', () => {
+    const same = Array.from({ length: 6 }, (_, i) => ({ x: 1, y: 1, name: `#${i}` }));
+    expect(place_names([...same, { x: 0, y: 0, name: 'far' }]).filter(Boolean)).toHaveLength(5);
   });
 });

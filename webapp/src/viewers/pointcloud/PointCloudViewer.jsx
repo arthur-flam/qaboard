@@ -324,7 +324,8 @@ const PointCloudViewer = ({
       />}
       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         Point size
-        <span style={{ width: 80, display: 'inline-block', margin: '0 20px 0 6px' }}>
+        {/* Blueprint's sliders are at least 150px wide */}
+        <span style={{ width: 150, display: 'inline-block', margin: '0 8px 0 6px' }}>
           <Slider
             min={1} max={10} stepSize={0.5} labelRenderer={false}
             value={point_size}

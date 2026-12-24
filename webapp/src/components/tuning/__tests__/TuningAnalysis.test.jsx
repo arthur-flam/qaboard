@@ -93,7 +93,7 @@ describe('TuningAnalysis', () => {
     expect(data.find(trace => trace.name === 'Best trade-offs').text.toSorted()).toEqual(['0.5', '1', '2']);
     const [, ...rows] = within(screen.getByTestId('tradeoffs')).getAllByRole('row');
     expect(rows).toHaveLength(4);
-    expect(rows.at(-1)).toHaveClass('bp6-text-muted');
+    expect(rows.at(-1)).toHaveClass('qa-optim-beaten');
     expect(rows.at(-1)).toHaveTextContent('#4');
   });
 

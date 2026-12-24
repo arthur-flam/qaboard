@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent } from "react";
 
 import { goToRun, run_after, run_element, shown_now, useCurrentRunStore } from "../currentRun";
 import { is_named } from "../publicIds";
+import { controls_defaults } from "./controls";
 
 // Cards grow as their files load: the one people went to is kept in place for a moment, until they scroll
 const settle_ms = 4000;
@@ -37,6 +38,12 @@ const show_card = (run, tries = 10) => {
   return tries > 0 ? requestAnimationFrame(() => show_card(run, tries - 1)) : undefined;
 };
 
+// The run whose sound or point cloud the link opens at a moment or from a camera (fileState.js), else null
+const linked_file_run = () => {
+  const { audio_region, cloud_camera } = controls_defaults();
+  return audio_region?.run ?? cloud_camera?.run ?? null;
+};
+
 // outputs: the runs of the cards, [[id, output]]. onReveal(id): renders the card of a run that isn't
 export const useRunCards = ({ outputs, onReveal, enabled = true }) => {
   const show = useEffectEvent(run => {
@@ -47,7 +54,7 @@ export const useRunCards = ({ outputs, onReveal, enabled = true }) => {
   });
   useEffect(() => {
     if (!enabled) return undefined;
-    const { run } = useCurrentRunStore.getState();
+    const run = useCurrentRunStore.getState().run ?? linked_file_run();
     if (run !== null) show(run);
     const unsubscribe = useCurrentRunStore.subscribe((state, previous) => {
       if (state.run !== null && state.run !== previous.run) show(state.run);

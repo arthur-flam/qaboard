@@ -19,13 +19,6 @@ const useAudioPrefs = () => ({
 // what identifies a file's contents, from its run's manifest: decoded tracks are cached by it
 const version_of = entry => entry ? entry.md5_data ?? entry.md5 ?? (entry.st_size !== undefined ? `${entry.st_size}:${entry.st_mtime ?? ''}` : undefined) : undefined;
 
-// - caption, caption_ref: e.g. the samples' captions in logged media
-// - height: of each track, in pixels
-// - view, mode: from qaboard.yaml, what shows at first: `view: spectrogram`, `mode: difference` as for images
-// - audio_view, audio_difference: what people chose, for all the sounds of the page, and audio_region: the part of one
-//   sound they selected. Controls (./controls.js), so the page's link has them. Without onControlsChange, e.g. in a
-//   preview, the viewer keeps its own
-// - compact: a row with play and A/B, for grids of sounds, that expands in place, or calls onExpand
 // The moments to listen to, from the run's input's metadata or its configurations: [{ label, start, end }]
 const cache = new WeakMap();
 export const timeRegions = output => {
@@ -38,6 +31,13 @@ export const timeRegions = output => {
 const VIEWS = ['waveform', 'spectrogram'];
 // to the millisecond: links stay short
 const round = seconds => Math.round(seconds * 1000) / 1000;
+// - caption, caption_ref: e.g. the samples' captions in logged media
+// - height: of each track, in pixels
+// - view, mode: from qaboard.yaml, what shows at first: `view: spectrogram`, `mode: difference` as for images
+// - audio_view, audio_difference: what people chose, for all the sounds of the page, and audio_region: the part of one
+//   sound they selected. Controls (./controls.js), so the page's link has them. Without onControlsChange, e.g. in a
+//   preview, the viewer keeps its own
+// - compact: a row with play and A/B, for grids of sounds, that expands in place, or calls onExpand
 const AudioFileViewer = ({
   output_new, output_ref, path, path_ref, labels, height, caption, caption_ref, compact, onExpand, manifests,
   view, mode, audio_view, audio_difference, audio_region, onControlsChange,

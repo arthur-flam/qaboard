@@ -363,6 +363,21 @@ const make_layout = (show_debug, debug_data, data_set) => {
 // The same scale on x and y: a trajectory isn't stretched. z keeps some height: robots mostly drive on a floor. And what
 // climbs much higher than it moves (a rocket, a drone) keeps some width, else its path is a thin line.
 const MIN_HEIGHT = 0.25, MIN_WIDTH = 0.4;
+// Where people look from at first, towards the center: at least that far, and as far as it takes to see the box whole. Else
+// large ones are cut, like those of paths in a camera's axes (z forward), as tall as they are wide. VIEW: what Plotly's
+// camera sees on each side of its axis, at a distance of 1, with room for the axes' labels.
+const EYE = [-0.35, -1.15, 0.85];
+const VIEW = Math.tan(Math.PI / 8) * 0.8;
+const eye_of = size => {
+  const length = Math.hypot(...EYE);
+  const [x, y, z] = EYE.map(v => v / length);
+  const across = Math.hypot(x, y);
+  const right = [-y / across, x / across, 0], up = [-z * x / across, -z * y / across, across];
+  // half the box, along a direction: its furthest corner
+  const reach = axis => axis.reduce((sum, v, i) => sum + Math.abs(v) * size[i] / 2, 0);
+  const distance = Math.max(length, Math.max(reach(right), reach(up)) / VIEW + reach([x, y, z]) / 2);
+  return { x: x * distance, y: y * distance, z: z * distance };
+};
 export const scene3d = traces => {
   const range = axis => {
     const values = traces.flatMap(t => t[axis]).filter(Number.isFinite);
@@ -371,10 +386,11 @@ export const scene3d = traces => {
   const [x, y, z] = ['x', 'y', 'z'].map(range);
   const largest = Math.max(x, y, z) || 1;
   const wider = Math.max(1, MIN_WIDTH * largest / (Math.max(x, y) || largest));
+  const size = [Math.max(wider * x / largest, 0.1), Math.max(wider * y / largest, 0.1), Math.max(z / largest, MIN_HEIGHT)];
   return {
     aspectmode: 'manual',
-    aspectratio: { x: Math.max(wider * x / largest, 0.1), y: Math.max(wider * y / largest, 0.1), z: Math.max(z / largest, MIN_HEIGHT) },
-    camera: { eye: { x: -0.35, y: -1.15, z: 0.85 } },
+    aspectratio: { x: size[0], y: size[1], z: size[2] },
+    camera: { eye: eye_of(size) },
   };
 };
 

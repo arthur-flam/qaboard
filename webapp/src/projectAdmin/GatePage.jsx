@@ -14,6 +14,7 @@ import styled from "styled-components";
 import { useSelected } from "../selection";
 import { useSiteConfig } from "../hooks";
 import { errorMessage } from "../api/http";
+import { projectQuery } from "../api/queries";
 import { toaster } from "../toaster";
 import { parseDate } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
@@ -111,6 +112,9 @@ const Scope = ({ rule }) => {
 // Rules, one per limit: {metric, kind, limit, aggregate, batch, label, input}. Limits are fractions, or as qaboard.yaml
 // writes them ("5%"). Which runs they check only when a rule doesn't check them all.
 export const RulesTable = ({ rules, label }) => {
+  const { project } = useSelected();
+  const { data } = useQuery(projectQuery(project));
+  const available_metrics = data?.data?.qatools_metrics?.available_metrics;
   const scoped = rules.some(rule => scope_parts(rule).length > 0);
   return <div style={{ overflowX: 'auto' }}>
     <HTMLTable compact aria-label={label}>
@@ -121,7 +125,7 @@ export const RulesTable = ({ rules, label }) => {
         {rules.map((rule, index) => <tr key={index}>
           <td><code style={{ overflowWrap: 'anywhere' }}>{rule.metric}</code></td>
           <td>{check_text(rule.kind, rule.aggregate)}</td>
-          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit, rule.unit)}</td>
+          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit, rule.unit, available_metrics?.[rule.metric])}</td>
           {scoped && <td><Scope rule={rule}/></td>}
         </tr>)}
       </tbody>

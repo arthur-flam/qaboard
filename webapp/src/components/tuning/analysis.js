@@ -313,6 +313,34 @@ export const to_look_at = (ranked, front, count = 8) => {
   return [...first, ...ranked.filter(s => !first.includes(s)).slice(0, Math.max(0, count - first.length))];
 };
 
+// Where to write the dots' names in a scatter plot, so that they cover neither each other nor another dot: a Plotly
+// `textposition` per dot, or null when there is no room (its name is in its hover). The first dots choose first.
+// width, height: the plot's area in pixels. We don't know its width: a narrow one, names have more room in others.
+export const place_names = (dots, { width = 480, height = 240 } = {}) => {
+  const pixels = (key, size) => {
+    const values = dots.map(d => d[key]);
+    const low = Math.min(...values), range = Math.max(...values) - low;
+    return value => range > 0 ? (value - low) / range * size : size / 2;
+  };
+  const to_x = pixels('x', width), to_y = pixels('y', height);
+  const marks = dots.map(d => ({ x: to_x(d.x), y: to_y(d.y), w: 10, h: 10 }));
+  const covers = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+  const placed = [];
+  return dots.map(({ name }, i) => {
+    const w = 7 * String(name).length, h = 13, { x, y } = marks[i];
+    const boxes = {
+      'top center': { x, y: y + 13, w, h },
+      'bottom center': { x, y: y - 13, w, h },
+      'middle right': { x: x + 9 + w / 2, y, w, h },
+      'middle left': { x: x - 9 - w / 2, y, w, h },
+    };
+    const place = Object.keys(boxes).find(p => ![...placed, ...marks.filter((_, k) => k !== i)].some(other => covers(boxes[p], other)));
+    if (!place) return null;
+    placed.push(boxes[place]);
+    return place;
+  });
+};
+
 // The parameter sets compared on a metric. goal: 'min', 'max', or null when we don't know which way is better: then
 // there is no best.
 // - ranked: the sets that have the metric on as many tests as the most complete one, the best first. The others are

@@ -56,6 +56,21 @@ export const frame_of = clouds => {
   };
 };
 
+// How far from the box's center a camera in this direction sees it whole, z up, with some room around.
+// half_height: what it sees above its axis at a distance of 1; aspect: the view's width over its height
+export const fit_distance = (box, direction, half_height, aspect) => {
+  const right = new THREE.Vector3(0, 0, 1).cross(direction).normalize();
+  const up = direction.clone().cross(right);
+  const center = box.getCenter(new THREE.Vector3());
+  let distance = 0;
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+    const corner = new THREE.Vector3(x, y, z).sub(center);
+    const needed = Math.max(Math.abs(corner.dot(right)) / aspect, Math.abs(corner.dot(up))) / half_height;
+    distance = Math.max(distance, needed * 1.05 + corner.dot(direction));
+  }
+  return distance;
+};
+
 // The scene people last turned with the mouse. The arrow keys move all the page's clouds: only this one says so
 let last_turned = null;
 
@@ -282,10 +297,7 @@ export class PointCloudScene {
     let camera;
     if (name === 'home') {
       camera = this.perspective;
-      // far enough to see the bounding sphere, horizontally and vertically
-      const vertical = THREE.MathUtils.degToRad(camera.fov) / 2;
-      const horizontal = Math.atan(Math.tan(vertical) * aspect);
-      const distance = radius / Math.sin(Math.min(vertical, horizontal)) * 0.9;
+      const distance = fit_distance(this.bounds.box, direction, Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), aspect) || radius;
       camera.position.copy(center).addScaledVector(direction, distance);
       camera.near = Math.max(radius / 1000, 1e-4);
       camera.far = distance + radius * 50;

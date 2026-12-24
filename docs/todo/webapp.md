@@ -18,6 +18,11 @@ What each section means: [README.md](README.md).
 - **Image viewer, full screen: zooming keeps the empty bands** above and under the images (their panes keep the images'
   aspect ratio, `pane_height` in `ImageViewer.jsx`). The video viewer's panes grow with the zoom since December 2026
   (`viewers/videos/layout.js`). Here OpenSeadragon owns the zoom, and synced viewers and tiles must follow. [M, no change]
+- **Metrics diff, metrics with `change: absolute`**: the strength of a cell's color still comes from the relative change
+  (`strength` in `ColumnsMetricImprovement`, `components/tables.jsx`), and so does what counts as the same (1%,
+  `change_direction` in `utils/compare.js`): their unit has no scale to color by until metrics say which change matters. [S]
+- **Logged series**: the Smoothing slider is under **Log scale** (`viewers/series/SeriesOptions.jsx`): Blueprint's sliders
+  are at least 150px wide, like the point clouds' was. [S, no change]
 
 ### The app of qa mcp
 - **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't
