@@ -54,23 +54,27 @@ def bd_rate(reference_points: Points, new_points: Points, *, method: Literal['pc
   - method: how log(rate) is interpolated between the points, as a function of the quality. "pchip", piecewise cubic
     and monotonic, is what the common test conditions of JVET (VVC) use. "cubic" is the original method of
     VCEG-M33 (2001), one polynomial of degree 3 fitted to at least 4 points: use it to compare with older papers.
-  None when the curves have no quality in common: nothing can be compared. With a small common range, a warning says so.
+  When several rates give the same quality, e.g. at the top of a scale, the smallest one counts.
+  None when the curves have no quality in common: nothing can be compared. A warning says when the common range is small,
+  or when a curve isn't monotonic: the result is then less reliable.
   """
   if method not in ('pchip', 'cubic'):
     raise ValueError(f"unknown method {method!r}, expected pchip or cubic")
   needed = 2 if method == 'pchip' else 4
   curves = []
   for name, points in (('reference_points', reference_points), ('new_points', new_points)):
-    by_quality = sorted((quality, rate) for rate, quality in _points(points, name, '(rate, quality)'))
-    if len(by_quality) < needed:
-      raise ValueError(f"{name}: {method} needs at least {needed} points, got {len(by_quality)}")
-    if any(rate <= 0 for _, rate in by_quality):
+    pairs = _points(points, name, '(rate, quality)')
+    if any(rate <= 0 for rate, _ in pairs):
       raise ValueError(f"{name}: rates must be positive. The points are (rate, quality) pairs, in this order")
-    qualities = [quality for quality, _ in by_quality]
-    for a, b in zip(qualities, qualities[1:]):
-      if a == b:
-        raise ValueError(f"{name}: two points have the same quality, {a:g}: keep the one with the smallest rate")
-    curves.append((qualities, [math.log(rate) for _, rate in by_quality]))
+    # Sorted from the highest rate: for each quality, the smallest rate is the one that stays
+    by_quality = sorted({quality: rate for rate, quality in sorted(pairs, reverse=True)}.items())
+    if len(by_quality) < needed:
+      raise ValueError(f"{name}: {method} needs at least {needed} points of different qualities, got {len(by_quality)}")
+    qualities, rates = [quality for quality, _ in by_quality], [rate for _, rate in by_quality]
+    if rates != sorted(rates) and rates != sorted(rates, reverse=True):
+      warnings.warn(f"bd_rate: {name}: a higher rate gives a worse quality somewhere on the curve. Look at its points: "
+                    "is one from another setting, or measured on another input?", stacklevel=2)
+    curves.append((qualities, [math.log(rate) for rate in rates]))
 
   low = max(qualities[0] for qualities, _ in curves)
   high = min(qualities[-1] for qualities, _ in curves)
