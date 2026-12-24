@@ -20,6 +20,7 @@ import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { Curves } from "./csv-viewer";
 import { plan_plots } from "./csv/curves";
 import { px, useRoom } from "./room";
+import { read_spice } from "./signals/spice";
 import { axis_name, axis_style, plan_ports, QUANTITIES, signals_table } from "./signals/table";
 import { read_touchstone } from "./signals/touchstone";
 import styles from "./csv-viewer.module.css";
@@ -28,6 +29,7 @@ const TextViewer = loadable(() => import('./textViewer'), { fallback: () => <Vie
 
 const READERS = {
   touchstone: (bytes, path) => [read_touchstone(new TextDecoder().decode(bytes), path)],
+  spice: bytes => read_spice(bytes),
 };
 const REFRESH_INTERVAL = 10 * 1000;
 // More would take a browser's memory
