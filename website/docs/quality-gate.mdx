@@ -180,6 +180,25 @@ values, and those of the reference runs they're compared with. Regressions are r
 from a pass rate of 80%, `max_regression: 5%` allows 76%. When the reference's aggregate is 0, any change for the
 worse fails.
 
+### Rules for some inputs {/* #inputs */}
+Inputs aren't equally hard: a solver is off by 0.1% on the plate, and by 5% on the trapezoidal beam. Give each its
+limit with `input`:
+
+```yaml title="qaboard.yaml"
+gate:
+  rules:
+    - {metric: error, max: 0.1, aggregate: max, input: plate}
+    - {metric: error, max: 5, aggregate: max, input: beams/trapezoid*}
+    - {metric: energy_error, max_regression: 1%, input: [insulators/*, oxides/*]}
+```
+
+- `input` is the input's path in its database, as batches list it, or its label. It takes a name, a list, or
+  patterns: `*` matches anything, folders too, and case doesn't matter.
+- The median, mean, percentile... is over the runs on those inputs, and the reference runs they're compared with.
+- Rules don't replace each other: a run that two rules are about must respect both.
+- **No run on those inputs**: the check is *unknown* and the gate is undecidable, so that a renamed input doesn't
+  switch its rule off. If only some batches run the input, add `batch` or `label` to the rule.
+
 ### Rules for some batches or labels {/* #scopes */}
 Two names select runs. A **batch** is the name after `qa batch`: the inputs and configurations listed under it in
 your batches file. A **label** is what `qa --label` sets: the name the web app's batch selector shows, `default` for
@@ -220,7 +239,7 @@ The rules above are in the commit they check: a change can loosen a rule in the 
 project's owners can set rules that hold whatever the commit says, from the web app: **Admin → Quality gate**, in
 the project's sidebar (see [Set a project's gate rules](/docs/user-guide/project-gate)).
 
-- **Project rules** use the same limits as *qaboard.yaml*'s, and can be for [some batches or labels](#scopes) too.
+- **Project rules** use the same limits as *qaboard.yaml*'s, and can be for [some inputs](#inputs), batches or labels too.
   `qa gate` checks them on every commit, after the commit's own rules, and marks them `[project rule]` in its
   table. A metric can have a rule in both: each is checked with its own limit.
 - **Batches to wait for**: the project's are added to those of the commit's `expect_batches`.
@@ -255,7 +274,7 @@ The other keys of the `gate:` section:
 The gate uses the numbers of the commit page, so that what it says is what reviewers see:
 - **Medians**, as in the **Summary**: over the commit's finished runs, including failed runs that returned the metric
   (its tuning iterations are left out), and over the reference's runs on the same inputs.
-- **The other aggregates, and rules with `batch`**: over the tests that have both a run and a reference run,
+- **The other aggregates, and rules with `batch` or `input`**: over the tests that have both a run and a reference run,
   so a scoped median can differ from the Summary's.
 - **Each test**, as in the **Metrics diff**: each run is compared with the reference run that matches it best (the
   same input, then the closest configuration and tuning parameters, then the same platform).
@@ -299,6 +318,7 @@ and the comment say why:
 | No runs in the batch "default" of this commit. | Run `qa batch` before `qa gate`, with the same label: the gate checks `gate.labels` (`default` in CI), or `--label`. |
 | Some runs are still running: the numbers may change. | Wait for them: `--wait`. |
 | no runs from \`qa batch perf\` yet | A [rule with `batch`](#scopes), or `expect_batches`, needs `qa batch perf`'s runs: run it before the gate, or `--wait` when another job runs it. |
+| no runs on the input \`beams/trapezoid*\` yet | A [rule with `input`](#inputs) needs a run on such an input: run the batch that has it before the gate, or fix the name. |
 | QA-Board's server doesn't say which batch each run comes from | Rules with `batch` and `expect_batches` need a server from November 2026: ask your admins to upgrade it. |
 | QA-Board's server doesn't say which runs miss their targets | `max_missed_runs` needs a server from December 2026: ask your admins to upgrade it. |
 | some runs have no manifest.outputs.json to compare, or it has no hashes for some files | `require_bit_accuracy` compares the hashes in the runs' *manifest.outputs.json*: some runs, new or reference, don't have one, or were killed before they saved the hashes. Run them again. |
@@ -338,7 +358,7 @@ the labels checked, and `batches` has each label's results (its name from before
 `rules_changes`, how the rules differ from the reference's (each with `looser`), and for each label `reruns`: how
 many runs were done again, how many passed after a failed attempt, and which. Checks that come from the
 [project's rules](#project-rules) have `"source": "project"`, and `project_rules` lists them. Checks of rules for
-[some batches](#scopes) have `batch`, and `expect_batches` checks list the `missing` batches.
+[some batches](#scopes) have `batch`, for [some inputs](#inputs) `input`, and `expect_batches` checks list the `missing` batches.
 Checks that aggregate with `max` or `min` have `new_run`: the run whose value it is (its `id` and `test`), and how many
 `others` have the same. When a per-test limit, `max` on the maximum or `min` on the minimum breaks, `over_limit` counts
 the runs that break it and `over_limit_tests` lists the 10 worst. Limits on regressions have the `regression`, those on
