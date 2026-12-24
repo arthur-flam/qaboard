@@ -9,6 +9,7 @@ import {
 } from "../../currentRun";
 import { ref } from "../../publicIds";
 import { runName } from "../../utils/runName";
+import { grow_from_tile } from "../runPane/transition";
 
 // What people do something else with in a row: tags and their menus, links, buttons. A run's name opens its menu on
 // hover only: clicking it opens the run.
@@ -97,9 +98,9 @@ export const useOpenRuns = ({ outputs, stickyTop, enabled = true, view = table_r
     if (run === undefined) return;
     const button = target.closest('[data-open-run]');
     // the keyboard's Enter is a click without a pointer
-    if (button && !(view.button_covers && event.detail > 0)) return enterRun(run);
+    if (button && !(view.button_covers && event.detail > 0)) return grow_from_tile(run, () => enterRun(run));
     if ((!button && target.closest(others)) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || selects_text(row)) return;
-    openRun(run);
+    grow_from_tile(run, () => openRun(run));
     // not the box the table scrolls in, that a click focuses: the arrows and screen readers go on from this run
     row.querySelector('[data-open-run]')?.focus({ preventScroll: true, focusVisible: false });
   };
