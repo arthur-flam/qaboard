@@ -298,6 +298,7 @@ def compare_commit(commit_id):
     },
     'metrics': comparison['metrics'],
     'tests': comparison['tests'],
+    'dropped': comparison['dropped'],
     'bit_accuracy': bit_accuracy,
     # The rules the project's owners set in the web app (docs/rfcs/project-admin.md): `qa gate` checks them on top of
     # the commit's own, and no commit can change them. None if they set none.

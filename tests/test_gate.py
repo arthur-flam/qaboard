@@ -81,6 +81,12 @@ def with_missed():
   return comparison
 
 
+def with_dropped():
+  """A server that says which of the reference's runs no new run is compared with"""
+  run = lambda path, configurations: {'id': 90, 'test_input_path': path, 'label': None, 'platform': 'linux', 'configurations': configurations}
+  return {**fixture_comparison(), 'dropped': {'count': 2, 'runs': [run('charts/edge.png', ['slow']), run('night/street.png', [])]}}
+
+
 class TestGateConfig(unittest.TestCase):
   def test_defaults(self):
     g = gate_module()
@@ -131,6 +137,7 @@ class TestGateConfig(unittest.TestCase):
       {'max_failed_runs': True},
       {'max_missed_runs': -1},
       {'max_missed_runs': '3'},
+      {'max_dropped_runs': -1},
       {'require_bit_accuracy': 'yes'},
       {'batches': []},
     ]:
@@ -319,6 +326,28 @@ class TestGateRules(unittest.TestCase):
     self.assertEqual((evaluation['verdict'], check['status']), ('undecidable', 'unknown'))
     self.assertIn("QA-Board's server doesn't say which runs miss their targets: upgrade it", check['message'])
     self.assertEqual(evaluate([])['verdict'], 'pass')
+
+  def test_dropped_runs(self):
+    g = gate_module()
+    comparison = with_dropped()
+    # not checked by default: a few inputs can be compared with a whole suite
+    self.assertIsNone(g.parse_config({}).max_dropped_runs)
+    self.assertEqual(evaluate([], comparison)['checks'], [])
+    evaluation = evaluate([], comparison, max_dropped_runs=0)
+    check, = evaluation['checks']
+    self.assertEqual((evaluation['verdict'], check['kind'], check['new'], check['limit'], check['status']), ('fail', 'max_dropped_runs', 2, 0, 'fail'))
+    # which: with their configurations, when another run is on the same input
+    self.assertEqual(check['dropped_tests'], [{'test': 'charts/edge.png (linux, slow)'}, {'test': 'night/street.png'}])
+    self.assertEqual(g.describe_check(check), "the reference's runs without a match: 2 (limit: at most 0)")
+    # named when it passes too
+    check, = evaluate([], comparison, max_dropped_runs=2)['checks']
+    self.assertEqual((check['status'], len(check['dropped_tests'])), ('pass', 2))
+    comparison['dropped'] = {'count': 0, 'runs': []}
+    self.assertEqual(evaluate([], comparison, max_dropped_runs=0)['verdict'], 'pass')
+    # an older server doesn't say: not checked isn't passed
+    evaluation = evaluate([], max_dropped_runs=0)
+    self.assertEqual((evaluation['verdict'], evaluation['checks'][0]['status']), ('undecidable', 'unknown'))
+    self.assertIn('upgrade it to check max_dropped_runs', evaluation['checks'][0]['message'])
 
   def test_undecidable(self):
     self.assertEqual(evaluate([{'metric': 'psnr', 'max_regression': '1%'}], fixture_comparison(status='running'))['verdict'], 'undecidable')
@@ -735,6 +764,18 @@ class TestProjectGate(unittest.TestCase):
     result = self.run_gate(with_missed(), [], {'rules': [], 'max_missed_runs': 5}, max_failed_runs=1, max_missed_runs=2)
     self.assertEqual((result['verdict'], result['batches'][0]['checks'][1].get('source')), ('pass', None))
     self.assertIn('only the failed runs and those that miss their targets were checked.', g.render(result, 'text'))
+
+  def test_the_projects_limit_on_dropped_runs(self):
+    g = gate_module()
+    result = self.run_gate(with_dropped(), [], {'rules': [], 'max_dropped_runs': 0}, max_failed_runs=1, max_dropped_runs=5)
+    text = g.render(result, 'text')
+    self.assertRegex(text, r"the reference's runs without a match \[project rule\] +2 +at most 0 +FAIL")
+    self.assertIn('    night/street.png: only in the reference', text)
+    markdown = g.render(result, 'markdown')
+    self.assertIn("| the reference's runs without a match [project rule] | 2 |  |  | at most 0 | FAIL |", markdown)
+    self.assertIn('- night/street.png: only in the reference', markdown)
+    result = self.run_gate(with_dropped(), [], None, max_failed_runs=1, max_dropped_runs=2)
+    self.assertIn('only the failed runs and those only in the reference were checked.', g.render(result, 'text'))
 
   def test_the_stricter_limit_on_failed_runs_applies(self):
     # the commit's own is stricter: not a project rule
@@ -1206,6 +1247,7 @@ class TestGateLedger(unittest.TestCase):
     self.assertEqual(changes({'max_missed_runs': 3}, {}), [(f'{text}any number → 3', False)])
     self.assertEqual(changes({'max_missed_runs': 5}, {'max_missed_runs': 3}), [(f'{text}3 → 5', True)])
     self.assertEqual(changes({}, {'max_missed_runs': 3}), [(f'{text}3 → any number', True)])
+    self.assertEqual(changes({'max_dropped_runs': 3}, {'max_dropped_runs': 0}), [("the reference's runs that may have no match: 0 → 3", True)])
     # the reference had no gate: every rule is new. Unknown: we don't have its configuration, or can't read it
     self.assertEqual(changes({'rules': rules[:1]}, {}), [('psnr, median, max regression: new (1%)', False), ('psnr, median, min: new (30)', False)])
     self.assertEqual(changes({'rules': rules}, None), [])
