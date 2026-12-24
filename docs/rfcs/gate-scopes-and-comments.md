@@ -80,3 +80,55 @@ Failing to comment never changes the exit code.
 - Statuses per batch, or a comment per batch.
 - Deciding the end by time or by counting commands: `expect_batches` says what complete means.
 - Scoping `max_failed_runs` per batch. A rule on a metric your runs return (e.g. `failed`) does it.
+
+## A reference per rule (designed, not built)
+Status: proposal, December 2026. Three choices to make first, at the end.
+
+### Why
+Teams that ship releases want two limits on one metric: no change makes things much worse than `main`, and the sum of
+the changes since the last release stays under a larger one. Ten commits that each lose 0.9% pass a 1% limit against
+`main`, and the release is 9% slower. Today it takes two CI jobs with `--reference`, that share the same rules, and the
+second one replaces the first one's section in the comment.
+
+### Configuration
+```yaml
+gate:
+  reference: main
+  rules:
+    - {metric: peak_memory, max_regression: 2%}                          # against main
+    - {metric: peak_memory, max_regression: 10%, reference: last-release} # against a shared milestone
+```
+- A rule's `reference` takes what `gate.reference` takes: a branch, a shared milestone or a commit. Without it, the
+  rule uses the gate's.
+- It combines with `batch`, `label`, `input` and `aggregate`, and works in the project's rules (**Admin → Quality gate**).
+- With only `min` or `max` it's an error: those don't compare with a reference.
+- `--reference` replaces the gate's reference, not those of rules that say their own.
+- `max_failed_runs`, `require_bit_accuracy` and `expect_batches` keep to the gate's reference.
+
+### Behavior
+- **One comparison per label and reference.** `qa gate` calls `GET /api/v1/commit/<sha>/compare` once more for each other
+  reference, with the metrics of its rules only. The server doesn't change, so it works with today's.
+- **A reference that's missing or still running** makes its own rules `unknown`, with its name in the message: *no
+  reference: "last-release" is no milestone...*. The gate is undecidable, unless another rule fails. `--wait` waits.
+- **Each label keeps one section** in the comment and one table: the check says `peak_memory, median [vs last-release]`.
+  Under the title, a line per other reference says which commit it is, with its own link to the Metrics diff.
+- **JSON**: such checks have `reference`, and each label's results have `references: {<name>: {id, type, runs, status, url}}`.
+  `reference` stays the gate's, for scripts that read it.
+- **`--reference-label`** and your own runs' labels (`@<user>| ...`) apply to the gate's reference. The others are
+  compared by the same label as the results checked, or the milestone's.
+- **An older `qa`** refuses the key, as for any it doesn't know, in *qaboard.yaml* and in the project's rules.
+
+### What to build, in order
+1. `Rule.reference`, `fetch(label, reference)`, and `check_rule` on the comparison of its reference (`gate.py`).
+2. The tables, the comment, the status and the JSON.
+3. The field in **Admin → Quality gate** (a fourth one next to the batches, labels and inputs), the schema, the docs.
+
+### To decide
+1. **What "the last release" is.** Proposed: a shared milestone that the team moves at each release, by name. It exists
+   today and needs no commit to change *qaboard.yaml*. The alternative is a keyword (`latest-tag`): the server doesn't
+   know tags yet, so it's a project of its own.
+2. **Is changing a rule's reference looser?** Moving a rule from `v1.2` to `v1.3` is done at every release, and it's also
+   a way to hide a regression. Proposed: `rules_changes` lists it and doesn't call it looser, so that `on_looser_rules:
+   fail` doesn't block releases. With a milestone's name (1.), *qaboard.yaml* doesn't change and the question is rare.
+3. **One table or two.** Proposed: one, with `[vs last-release]`. The alternative, a section per reference, is
+   clearer with many rules, but makes the comment's sections mean two things.
