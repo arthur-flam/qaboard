@@ -3065,6 +3065,21 @@
             "required": false,
             "secondary_opts": []
           },
+          "metadata_pairs": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_METADATA_PAIRS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--metadata"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "metric_pairs": {
             "choices": null,
             "count": false,

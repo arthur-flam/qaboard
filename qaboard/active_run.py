@@ -47,7 +47,7 @@ from .commit_artifacts import folder_hash
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
-from .payloads import results_payload, serialize_path
+from .payloads import results_payload, sent_input_metadata, serialize_path
 from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .results import ResultsError, Run, outcome_text, _request, _script_source
@@ -585,8 +585,8 @@ def _explain_defaults(plan: RunPlan) -> None:
     print(f"  - {line}", file=sys.stderr)
 
 
-def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None, experiment: str | None = None,
-              batch: str | None = None, label: str | None = None,
+def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None, metadata: Mapping[str, Any] | None = None,
+              experiment: str | None = None, batch: str | None = None, label: str | None = None,
               project: str | None = None, commit: str | None = None, output_dir: str | Path | None = None,
               share: bool | Literal['later'] | None = None, resume: bool = False, summary: str | Mapping[str, str] = 'last',
               database: str | Path | None = None, platform: str | None = None, capture_output: bool = True,
@@ -601,6 +601,10 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     the same input and configurations are compared from a commit to the next. Default: the script's name.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
     run: other configurations are another run. `run.params` merges the mappings.
+  - `metadata`: what describes the input, e.g. `{"device": "watch-6", "activity": "running"}`: the web app groups runs
+    and finds inputs by it. Like the `metadata()` of `qa run` projects, it belongs to the input: it doesn't identify the
+    run, all the runs of the input show it, and the last given replaces it. What changes between two runs of an input
+    goes in `configs`. `label` names the input's runs; `id`, `tags`, `roi` and `view` have a meaning too (docs).
   - `experiment`: what the run belongs to, e.g. "backbone/lr-sweep": the batch in the web app. Slashes make a
     hierarchy: the web app's Runs page shows experiments as a tree, and a level has the runs of everything under it.
     Name them `<area>/<question>`, and put seeds and trials in `configs`, not in the name. Default: "default". Like
@@ -629,6 +633,8 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   - `server`, `token`: by default those `qa` uses (QABOARD_URL..., `qa auth login`).
   """
   axes = _axes_argument(x)
+  if metadata is not None and not isinstance(metadata, Mapping):
+    raise TypeError(f"start_run(metadata=...) is a mapping that describes the input, like {{'device': 'watch-6'}}, not {metadata!r}")
   if experiment is not None:
     if not isinstance(experiment, str):
       raise TypeError(f"start_run(experiment=...) is a name like 'backbone/lr-sweep', not {experiment!r}")
@@ -675,6 +681,7 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
     capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
+    input_metadata=sent_input_metadata(jsonable(metadata or {})),
   )
   run._start()
   if _from_upload:
@@ -706,7 +713,7 @@ class ActiveRun:
   def __init__(self, *, setup: _Setup, input: str, database: Path, configurations: list[Any], batch: str, raw_batch: str,
                platform: str, output_dir: Path, share: bool, offline: bool, resume: bool, summaries: dict[str, str],
                server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False,
-               axes: Mapping[str, str] | None = None):
+               axes: Mapping[str, str] | None = None, input_metadata: Mapping[str, Any] | None = None):
     self._setup = setup
     self.project = setup.project
     self.commit = setup.commit
@@ -714,6 +721,8 @@ class ActiveRun:
     # the experiment, as named: the batch without "@you| ", the Runs page's tree
     self.experiment = raw_batch
     self.input = input
+    # what start_run(metadata=) said of the input, for all its runs
+    self.input_metadata: Mapping[str, Any] = MappingProxyType(dict(input_metadata or {}))
     self.database = database
     self.platform = platform
     self.configs: tuple[Any, ...] = tuple(configurations)
@@ -820,7 +829,7 @@ class ActiveRun:
       metrics, _ = split_reasons(self._current_metrics(final=self._finished))
       run = Run(
         project=self.project, commit=self.commit, batch=self.batch, input=self.input, database=str(self.database),
-        platform=self.platform, configs=self.configs, params=self.params, metrics=metrics,
+        platform=self.platform, configs=self.configs, params=self.params, metrics=metrics, input_metadata=self.input_metadata,
         type=self._setup.input_type, id=self.id, public_id=self.public_id, output_dir=self.output_dir,
         is_pending=not self._finished, is_running=not self._finished, is_failed=self.is_failed, missed=self._misses(metrics) if self._finished else [], data=jsonable(data),
         created_at=datetime.datetime.fromtimestamp(self._started_at, datetime.UTC).isoformat(timespec='seconds'),
@@ -1448,6 +1457,8 @@ class ActiveRun:
       'database': bucket_inputs.name_of(self.database),
       'input_path': self.input,
       'rel_input_path': self.input,
+      # said by this run or not at all: the server then keeps what the input has
+      **({'input_metadata': dict(self.input_metadata)} if self.input_metadata else {}),
       # not `configuration`, their legacy text: the server would parse it instead of the list
       'configurations': list(self.configs),
       'extra_parameters': {},
