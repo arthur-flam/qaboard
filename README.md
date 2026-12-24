@@ -59,7 +59,8 @@ outputs, they can also save them in a folder shared with the server (NFS, SMB...
 - **Look at the outputs themselves:** images down to the pixel with synced zoom and diffs, videos, point clouds and
   trajectories, plots, flame graphs, test reports, logs.
 - **Performance, from the files you have:** flame graph diffs from what profilers write, and benchmark results from
-  pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH and `go test`, each against the reference's.
+  pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, BenchmarkDotNet, Catch2, `go test`, and the load tests
+  k6, vegeta and Locust, each against the reference's.
 - **Find the commit that changed it:** History follows a metric across commits, input by input.
 - **Tune from the browser:** parameter sweeps and automated tuning (`qa optimize`, with Optuna).
 - **People and agents together:** coding agents read the same results as people (`qaboard.runs(url)`, `qa runs`, the

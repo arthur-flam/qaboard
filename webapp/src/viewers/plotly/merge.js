@@ -9,7 +9,7 @@
 // - Bars, boxes and violins are drawn next to each other; stacks are stacked apart; histograms are outlined; a table and
 //   a number say what changed.
 // - A curve that is exactly the same (an SLO, a model's curve that didn't move) is drawn once, and `sides` say so.
-import { arrays_by_axis, axis_key, axis_type, colorway_of, is_array, is_axis_key, layout_value, position_axis, same_data, subplot_of, type_of, values } from './figure';
+import { arrays_by_axis, axis_key, axis_type, colorway_of, is_array, is_axis_key, layout_value, position_axis, same_data, subplot_of, top_margin, type_of, values } from './figure';
 import { match_series, match_subplots, move_trace, series_name } from './match';
 import { bar_mode, drawn_figure, family_of, nth_of_type, same_rows, type_name, unshareable } from './compare';
 import { bin_values, share_bins, with_bins } from './bins';
@@ -431,6 +431,8 @@ export const merge_figures = (all_sides, { hidden = new Set(), background: page_
     return trace;
   });
 
+  const top = top_margin(layout);
+  if (top !== undefined) layout.margin = { ...layout.margin, t: top };
   // the axes: all of them make room for their labels, not only the first ones
   for (const key of Object.keys(layout)) if (is_axis_key(key)) layout[key] = { automargin: true, ...layout[key] };
   for (const key of ['xaxis', 'yaxis', ...Object.keys(arrays)]) layout[key] ??= { automargin: true };

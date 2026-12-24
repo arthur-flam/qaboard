@@ -223,8 +223,9 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
     "mAP": {
       "smaller_is_better": false,
       "target": 0.55,
-      "new": {"median": 0.612, "count": 7, "pass_rate": 0.86},
-      "ref": {"median": 0.598, "count": 8, "pass_rate": 0.75},
+      "aggregation": "median",
+      "new": {"value": 0.612, "median": 0.612, "count": 7, "pass_rate": 0.86},
+      "ref": {"value": 0.598, "median": 0.598, "count": 8, "pass_rate": 0.75},
       "delta": 0.014,
       "delta_relative": 0.023
     }

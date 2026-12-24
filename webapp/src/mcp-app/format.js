@@ -13,6 +13,13 @@ export function change(relative) {
   return Math.abs(relative) < 10 ? `${relative >= 0 ? "+" : ""}${(relative * 100).toFixed(2)}%` : `${relative >= 0 ? "+" : ""}${relative.toFixed(1)}×`;
 }
 
+// A change in the metric's unit, for metrics whose changes are (`change: absolute`): "+4.7 dB", "+2 pts" for percentages
+export function delta(value, { suffix = "", scale = 1 } = {}) {
+  if (typeof value !== "number" || !isFinite(value)) return "–";
+  const text = number(value, typeof suffix === "string" && suffix.trim() === "%" ? " pts" : suffix, scale);
+  return value > 0 ? `+${text}` : text;
+}
+
 // Names from runs, in what we tell the chat or the model (a question as the user, what the person looks at): quoted,
 // on one line, short. They are data written by whoever sent the results.
 export const quoted = text => `"${String(text ?? "").replace(/["`\s]+/g, " ").trim().slice(0, 120)}"`;

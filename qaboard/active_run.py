@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit
+from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, system_metrics
 from .commit_artifacts import folder_hash
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
@@ -434,7 +434,7 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
              label: str | None = None, project: str | None = None, commit: str | None = None,
              output_dir: str | Path | None = None, share: bool | Literal['later'] | None = None, resume: bool = False,
              summary: str | Mapping[str, str] = 'last', database: str | Path | None = None,
-             platform: str | None = None, server: str | None = None, _from_upload: bool = False) -> RunPlan:
+             platform: str | None = None, server: str | None = None, _from_upload: bool = False, _setup: '_Setup | None' = None) -> RunPlan:
   """
   Which run `start_run()` would start with these arguments (see there), and where, without starting it: it reads the
   project, git and the settings, and checks the arguments like start_run(), but writes nothing and sends nothing.
@@ -462,7 +462,8 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     share = True
   # (qa upload: send the files when the project's shared storage isn't mounted on this machine. A run sent later
   # may be on a machine without it too: it sends its files then)
-  setup = _Setup(project, commit, upload_without_storage=_from_upload or later, from_upload=_from_upload)
+  # (_setup: the one of another plan with the same project and commit, not to read them again for each row of a table)
+  setup = _setup or _Setup(project, commit, upload_without_storage=_from_upload or later, from_upload=_from_upload)
   offline = os.environ.get('QA_OFFLINE', '').lower() in OFFLINE_VALUES or later
   server_url, server_source = (server.rstrip('/'), 'server=') if server else default_server()
   can_share = setup.uploads_files or setup.outputs_commit is not None or output_dir is not None
@@ -659,12 +660,21 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   # qa upload says it once the server took the run: else only why it didn't
   if not _from_upload:
     _explain_defaults(plan)
-  run_dir = plan.output_dir
   # Starting the same run again while it goes on, e.g. a notebook's cell run twice: the first ends here. Else both
   # would write in the same folder, or the new attempt would remove the files of a run that still logs
-  for active in _same_run(run_dir):
+  for active in _same_run(plan.output_dir):
     _say(f"the run in {active.output_dir} was not finished: finishing it before starting it again")
     active.finish()
+  run = _planned_run(plan, _make_run_dir(plan), token=token, capture_output=capture_output, axes=axes, input_metadata=metadata)
+  run._start()
+  if _from_upload:
+    _explain_defaults(plan)
+  return run
+
+
+def _make_run_dir(plan: RunPlan) -> Path:
+  """The run's folder, empty unless the run is resumed or the folder is the user's"""
+  run_dir = plan.output_dir
   if plan.new_attempt:
     run_dir = attempts.reserve_or_keep(run_dir)
   if not plan.resume and not plan.custom_output and run_dir.exists():
@@ -674,18 +684,34 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   if plan.new_attempt:
     attempts.remove_previous(run_dir)
     _open(run_dir, 0o777)
+  return run_dir
 
+
+def _planned_run(plan: RunPlan, run_dir: Path, *, token: str | None = None, capture_output: bool = False, axes: Mapping[str, str] | None = None,
+                 input_metadata: Mapping[str, Any] | None = None) -> 'ActiveRun':
   assert plan.setup is not None
-  run = ActiveRun(
+  return ActiveRun(
     setup=plan.setup, input=plan.input, database=plan.database, configurations=list(plan.configurations), batch=plan.batch,
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
     capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
-    input_metadata=sent_input_metadata(jsonable(metadata or {})),
+    input_metadata=sent_input_metadata(jsonable(input_metadata or {})),
   )
-  run._start()
-  if _from_upload:
-    _explain_defaults(plan)
+
+
+def save_ended_run(plan: RunPlan, metrics: Mapping[str, Any], *, params: Mapping[str, Any] | None = None,
+                   metadata: Mapping[str, Any] | None = None, failed: bool = False, compute_time: float | None = None) -> 'ActiveRun':
+  """
+  A run that is only numbers, e.g. a row of a table (`qa upload --each-row`): told to the server at once, in one
+  request, instead of started, followed, given files and ended. Without a storage shared with the server it has no
+  files. Its `sent` says if the server took it, its `refusal` why not. Runs of other threads can be sent meanwhile.
+  """
+  run = _planned_run(plan, _make_run_dir(plan) if plan.in_storage else plan.output_dir, input_metadata=metadata)
+  if metrics:
+    run.log_metrics(metrics)
+  if params:
+    run.log_params(params)
+  run._end_at_once(failed=failed, compute_time=compute_time)
   return run
 
 
@@ -781,6 +807,7 @@ class ActiveRun:
     # when the server says this attempt started, by its own clock: for `qa sync` (qaboard/unsent.py)
     self._server_started_at: str | None = None
     self._previous_time = 0.0                      # resume=True: how long the run ran before
+    self._timed = True                             # False when nobody knows how long the run took
     self._saved_logged: Any = None                 # what run.json has of the metrics and parameters logged
     self._warned: set[str] = set()
     self._pid = os.getpid()
@@ -1096,14 +1123,51 @@ class ActiveRun:
     """
     if source is None:
       name, source = Path(name).name, name
-    relative = Path(name)
-    if relative.is_absolute() or '..' in relative.parts or not relative.name:
-      raise ValueError(f"log_artifact() takes a path inside the run's folder, like 'checkpoints/last.pt', not {str(name)!r}")
+    relative = self._relative(name, 'log_artifact')
     if not isinstance(source, bytes) and not Path(source).is_file():
       raise ValueError(f"{source!r} is not a file to copy. To write text, pass bytes: log_artifact(name, text.encode())")
     if not self._can_log('log_artifact'):
       return None
     return self._save_file(relative, source)
+
+  def log_volume(self, name: str, volume: Any, *, spacing: float | Sequence[float] | None = None,
+                 unit: Literal['mm', 'um', 'm'] = 'mm', axes: Literal['zyx', 'xyz'] = 'zyx') -> Path | None:
+    """
+    A 3D scan or a stack of images, as a file that the web app shows slice by slice next to the reference run's:
+    `run.log_volume("volume", stack, spacing=(0.9, 0.3, 0.3))` saves volume.nii.gz in the run's folder (NIfTI).
+    Label maps are volumes too, arrays of integers or booleans on the same grid.
+
+    `volume` is an array or a tensor of slices, rows and columns, like stacks read with pydicom, tifffile or SimpleITK;
+    `axes="xyz"` for nibabel's. `spacing`: the size of a voxel along each axis of the array, in the same order, in `unit`.
+    More in write_volume() (qaboard/volumes.py). Unlike media, a volume has no step: the same name again replaces it.
+    Returns the file's path, None if it can't be saved: like for media, it's said once and the run goes on.
+    """
+    from . import volumes
+    if not isinstance(name, str) or not name:
+      raise TypeError(f"run.log_volume() takes a name and an array, e.g. run.log_volume('volume', stack, spacing=0.5), not {name!r}")
+    relative = self._relative(volumes.volume_name(name), 'log_volume')
+    volumes.grid(spacing, unit, axes)
+    if not self._can_log('log_volume'):
+      return None
+    try:
+      array = media_module._array(volume)
+      content = volumes.nifti(volume if array is None else array, spacing=spacing, unit=unit, axes=axes, compress=relative.name.endswith('.gz'))
+    except media_module.MediaError as e:
+      self._warn_once(f"volume:{name}", f"WARNING: not logging {name}: {e}")
+      return None
+    except Exception as e:  # lists that make no array, a tensor's own code
+      self._warn_once(f"volume:{name}", f"WARNING: not logging {name}: {e!r}")
+      return None
+    if array.size > volumes.MAX_VOXELS:
+      self._warn_once(f"volume:{name}", f"WARNING: {name} has {' x '.join(str(n) for n in array.shape)} voxels, the web app shows up to 512 x 512 x 512: log a cropped or smaller copy too.")
+    return self._save_file(relative, content)
+
+  def _relative(self, name: str | Path, method: str) -> Path:
+    """A file's name, checked: in the run's folder"""
+    relative = Path(name)
+    if relative.is_absolute() or '..' in relative.parts or not relative.name:
+      raise ValueError(f"{method}() takes a path inside the run's folder, like 'checkpoints/last.pt', not {str(name)!r}")
+    return relative
 
   def _save_file(self, relative: str | Path, source: str | Path | bytes) -> Path:
     target = self.output_dir / relative
@@ -1205,8 +1269,11 @@ class ActiveRun:
           metrics[key] = value
     metrics.update(self._metrics)
     if final:
+      # what the code logs under the same name wins
+      metrics = {**self._measured_metrics(), **metrics}
       metrics['is_failed'] = self.is_failed
-      metrics['compute_time'] = round(self._elapsed(), 3)
+      if self._timed:
+        metrics['compute_time'] = round(self._elapsed(), 3)
       if self._missed:
         metrics[MISSED] = list(self._missed)
     return metrics
@@ -1226,12 +1293,24 @@ class ActiveRun:
     < Metric(...), for the run's metrics only
     """
     declared = declared_metrics()
+    # how to show what we measure, unless the project's metrics file does
+    measured = {} if self._system_metrics is None else {key: definition for key, definition in system_metrics.METRICS.items()
+                                                       if key in system_metrics.metrics_asked(self._setup.config)[0] and key not in (self._setup.available_metrics or {})}
     definitions = {}
     for key in metrics:
-      definition, _ = clean_definition({**from_file.get(key, {}), **declared.get(key, {}), **self._definitions.get(key, {})})
+      definition, _ = clean_definition({**measured.get(key, {}), **from_file.get(key, {}), **declared.get(key, {}), **self._definitions.get(key, {})})
       if definition:
         definitions[key] = definition
     return definitions
+
+  def _measured_metrics(self) -> dict[str, float]:
+    """What we measured that the project wants as metrics: `outputs: {system_metrics: [peak_memory]}`"""
+    if self._system_metrics is None:
+      return {}
+    names, unknown = system_metrics.metrics_asked(self._setup.config)
+    if unknown:
+      self._warn_once('system_metrics_names', f"WARNING: outputs.system_metrics in qaboard.yaml: {', '.join(unknown)} can't be a metric. Use: {', '.join(system_metrics.METRICS)}")
+    return system_metrics.run_metrics(self._system_metrics.summary(), names)
 
   def _resources(self) -> dict[str, Any]:
     """What the server keeps as data.resources (qaboard/system_metrics.py)"""
@@ -1245,7 +1324,6 @@ class ActiveRun:
     with self._lock:
       self._series = SeriesWriter(self.output_dir, resume=self._resume, axes=self._axes)
       self._media = media_module.MediaLog(self.output_dir, resume=self._resume, save=self._save_file)
-    from . import system_metrics
     if system_metrics.enabled(setup.config):
       try:
         self._system_metrics = system_metrics.SystemMetrics(self.output_dir, interval=system_metrics.interval(), resume=self._resume).start()
@@ -1305,6 +1383,28 @@ class ActiveRun:
     line = local_changes.describe(state, saved_in=str(self.output_dir / local_changes.PATCH_FILE) if (state or {}).get('patch', {}).get('path') else None)
     if line:
       _say(f"local changes: {line}")
+
+  @property
+  def refusal(self) -> ResultsError | None:
+    """What the server answered when it refused the run, None when it took it or didn't answer"""
+    return self._refused_error
+
+  def _end_at_once(self, failed: bool, compute_time: float | None) -> None:
+    """The end of a run that never started here: see save_ended_run()"""
+    self._finished = True
+    self.is_failed = failed
+    # how long the row's run took, if the table says it: not how long we took to read it
+    self._started_at = self._ended_at = time.time()
+    self._timed, self._previous_time = compute_time is not None, compute_time or 0.0
+    self._data['sdk'] = {k: v for k, v in _script_source().items() if k in ('script', 'script_sha256', 'qaboard_version')}
+    if self.output_dir.is_dir():
+      self._write_run_json()
+      metrics = self._current_metrics(final=True)
+      (self.output_dir / 'metrics.json').write_text(json.dumps(jsonable(metrics), sort_keys=True, indent=2, separators=(',', ': ')))
+      if definitions := self._metrics_definitions(metrics, {}):
+        (self.output_dir / DEFINITIONS_FILE).write_text(json.dumps(definitions, sort_keys=True, indent=2, separators=(',', ': ')))
+      _share_permissions(self.output_dir)
+    self.sent = self._sync(final=True)
 
   def _write_run_json(self) -> None:
     """

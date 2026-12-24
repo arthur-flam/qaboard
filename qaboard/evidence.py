@@ -25,7 +25,7 @@ from urllib.parse import quote, unquote
 
 from . import evidence_outputs
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES, EPSILON, MAX_ITEMS, MIN_SIGN_TEST, TEXTS,
-                            code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
+                            code, consistency, extension, format_bytes, format_change, format_delta, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
@@ -188,6 +188,10 @@ def change_of(new: Optional[float], ref: Optional[float]) -> Optional[float]:
   return (new - ref) / abs(ref)
 
 
+def delta_of(new: Optional[float], ref: Optional[float]) -> Optional[float]:
+  return new - ref if new is not None and ref is not None else None
+
+
 def finite(change: Optional[float]) -> Optional[float]:
   """A change as we answer it: null from a reference of 0, like the server's"""
   return change if change is not None and math.isfinite(change) else None
@@ -332,17 +336,25 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     info = infos[name]
     direction = info.get('smaller_is_better')
     counts = {'better': 0, 'worse': 0, 'same': 0}
-    changes = []
+    # in the metric's unit, for dB, temperatures... (`change: absolute`)
+    absolute = info.get('change') == 'absolute'
+    changes, deltas = [], []
     for test in tests:
-      cell = (test.get('metrics') or {}).get(name)
-      change = change_of(cell.get('new'), cell.get('ref')) if cell else None
+      cell = (test.get('metrics') or {}).get(name) or {}
+      change = change_of(cell.get('new'), cell.get('ref'))
       if change is None:
         continue
       if math.isfinite(change):  # as in the Metrics diff: from 0, counted, but not in the median change
         changes.append(change)
+      deltas.append(cell['new'] - cell['ref'])
       v = verdict(change, direction if direction is not None else True)
       counts[v if v in counts else 'same'] += 1
     paired = median_of(changes)
+    # what the Summary shows: the median over the runs, else the average or the sum (older servers only give medians)
+    new_values, ref_values = (info.get('new') or {}), (info.get('ref') or {})
+    aggregation = info.get('aggregation') if 'value' in new_values else 'median'
+    key = 'value' if 'value' in new_values else 'median'
+    relative = change_of(new_values.get(key), ref_values.get(key))
     moved, p = consistency(counts['better'], counts['worse'], 0.05 / tested) if direction is not None else ('unknown direction', None)
     rows.append({
       'metric': name,
@@ -351,14 +363,16 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'scale': info.get('scale') or 1.0,
       'smaller_is_better': direction,
       'target': info.get('target'),
-      'new': (info.get('new') or {}).get('median'),
-      'ref': (info.get('ref') or {}).get('median'),
-      'new_pass_rate': (info.get('new') or {}).get('pass_rate'),
-      'ref_pass_rate': (info.get('ref') or {}).get('pass_rate'),
-      # the medians of the two sets of runs (the Summary's), and the median of each test's change (paired)
-      'delta_relative': info.get('delta_relative'),
-      'median': verdict(info.get('delta_relative'), direction),
+      'aggregation': aggregation,
+      'new': new_values.get(key),
+      'ref': ref_values.get(key),
+      'new_pass_rate': new_values.get('pass_rate'),
+      'ref_pass_rate': ref_values.get('pass_rate'),
+      # how those two numbers changed, and the median of each test's change (paired)
+      'delta_relative': finite(relative),
+      'median': verdict(finite(relative), direction),
       'paired_change': paired,
+      **({'change': 'absolute', 'delta': delta_of(new_values.get(key), ref_values.get(key)), 'paired_delta': median_of(deltas)} if absolute else {}),
       'compared': sum(counts.values()),
       'tests_total': len(tests),
       'tests': counts if direction is not None else None,
@@ -383,6 +397,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       } for _, t, c in entries]
     movers.append({
       'metric': row['metric'],
+      **({key: row[key] for key in ('change', 'suffix', 'scale')} if row.get('change') == 'absolute' else {}),
       'regressions': describe([s for s in scored if s[0] < 0][:top]),
       'improvements': describe([s for s in reversed(scored) if s[0] > 0][:top]),
     })
@@ -458,20 +473,24 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   lines.append(f"Metrics diff for people: {links['metrics_diff']}")
   if rows:
     lines.append('')
-    lines.append('| metric | better when | reference | new | change of the medians | median change per test | tests better/worse/same | tests moved |')
+    lines.append('| metric | better when | reference | new | change | median change per test | tests better/worse/same | tests moved |')
     lines.append('|---|---|---|---|---|---|---|---|')
     for row in rows[:max_metrics]:
       direction = {True: 'lower', False: 'higher', None: '?'}[row['smaller_is_better']]
       tests_text = ('{better}/{worse}/{same}'.format(**row['tests']) + f" of {row['tests_total']}") if row['tests'] else '-'
       moved = row['consistency'] + (f" (p={row['sign_test_p']:.2g})" if row['sign_test_p'] is not None else '')
       fmt = lambda v: format_number(v, row['suffix'], row['scale'])  # noqa: E731
-      median_text = format_change(row['delta_relative']) + (f" {row['median']}" if row['median'] in ('better', 'worse') else '')
-      lines.append(f"| {code(row['metric'])} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {format_change(row['paired_change'])} | {tests_text} | {moved} |")
+      absolute = row.get('change') == 'absolute'
+      paired_text = format_delta(row['paired_delta'], row['suffix'], row['scale']) if absolute else format_change(row['paired_change'])
+      median_text = (format_delta(row['delta'], row['suffix'], row['scale']) if absolute else format_change(row['delta_relative'])) + (f" {row['median']}" if row['median'] in ('better', 'worse') else '')
+      how = '' if row['aggregation'] == 'median' else f" ({row['aggregation']})"
+      lines.append(f"| {code(row['metric'])}{how} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {paired_text} | {tests_text} | {moved} |")
     if len(rows) > max_metrics:
       lines.append(f"({len(rows) - max_metrics} more metrics: {', '.join(r['metric'] for r in rows[max_metrics:max_metrics + 15])}{'…' if len(rows) > max_metrics + 15 else ''}; ask for them with `metrics`.)")
     unknown = [r['metric'] for r in rows[:max_metrics] if r['smaller_is_better'] is None]
     if unknown:
       lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
+    lines.append("Reference and new are medians over the runs, unless the metric says otherwise.")
     lines.append(f"Per-test columns count the tests with a value in both runs: failed runs and tests without a reference run are left out. "
                  f"\"Tests moved\" is a sign test, corrected for the {tested} metric(s) tested; with fewer than {MIN_SIGN_TEST} tests it can't say anything.")
   for mover in movers:
@@ -482,7 +501,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
         if entries:
           lines.append(f"{title}:")
           for entry in entries:
-            lines.append(f"- {code(entry['test'])}: {format_number(entry['ref'])} → {format_number(entry['new'])} ({format_change(entry['delta_relative'])}), run {entry['run_id']} vs reference run {entry['reference_run_id']}")
+            absolute = mover.get('change') == 'absolute'
+            change = format_delta(delta_of(entry['new'], entry['ref']), mover['suffix'], mover['scale']) if absolute else format_change(entry['delta_relative'])
+            lines.append(f"- {code(entry['test'])}: {format_number(entry['ref'])} → {format_number(entry['new'])} ({change}), run {entry['run_id']} vs reference run {entry['reference_run_id']}")
   if failed:
     lines.append('')
     lines.append(f"### {len(failed)} failed run(s)")
