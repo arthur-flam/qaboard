@@ -29,6 +29,12 @@ What each section means: [README.md](README.md).
   use. It loads in a quarter of a second anyway; pruning it by the classes the bundle names would halve it. [S, MCP]
 
 ### Performance
+- **JUnit reports still move the commit page as they open** (December 2026, layout shift around 0.11; other pages are under
+  0.06, and 0.1 is "good"): the height of `JunitViewer` depends on how many tests failed, unknown until its file is read.
+  The manifest could say it, or the server. [M, no change]
+- **Images show 3 to 4 s after opening a commit's link** (December 2026, a public server measured from a cloud machine; "good"
+  is 2.5 s). The commit, the run's manifest, `info.json`, then tiles are asked one after the other: sending the first runs'
+  manifests with the commit would save a round trip. [M, no change]
 - **First load, next** (December 2026, `npm run bench -- startup`): the entry is 10 files instead of 71, but the commit and commits pages still add ~15 each, half of them under 5 kB (they're asked for early, together, so they cost less). Then the API: a page starts with 6-8 requests, and over HTTP/1.1 browsers send 6 at a time. HTTP/2 needs TLS: where a proxy in front of nginx serves it, both matter less.
 - **Commit page polling**: refreshes send back the commit's ETag and keep their data on a `304` (`get_unless_unchanged` in `src/api/queries.js`): nothing is downloaded when nothing changed (2.3 MB per refresh for 5000 outputs before). The main-thread cost of a refresh didn't change measurably (55-70 ms in `npm run bench`, "commit page: refresh, nothing changed"), and the server still serializes the whole commit to hash it (`conditional_json` in `backend/backend/api/commit.py`). Next, if servers are busy: a cheap fingerprint from SQL, or the summary first (`with_outputs=false`), to answer `304` without serializing. The intervals (`pendingRefetchInterval`) could then be shorter for big commits.
 - `src/api/queryClient.js`: TanStack's persister dehydrates the whole cache on every cache event (we skip writing when nothing persisted changed, not the dehydration). Each output card adds 2 manifest queries, so it grows with the Visualizations.

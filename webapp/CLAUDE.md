@@ -31,6 +31,8 @@ what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js
 - First load: `chunks.js` puts what the app starts from in a few files, apart from the file browser's (the build fails when
   one would load the other); `earlyLoad.js` has `index.html` ask for the main pages' files and the commit early. Change
   the URL `commitQuery` asks and its test fails: keep both the same, else browsers download commits twice.
+- Loading must not move the page: a viewer keeps about its height while its code and files load (`viewers/loadingRoom.jsx`),
+  and the commit page waits up to a second for the reference and the project (`useIsOpening`). Tested in `e2e/images.spec.js`.
 - Icons: write their names as literals in the code (`icon="add"`, in any expression or map). A name built at runtime
   (`` `${x}-sign` ``) or read from data shows a moment later (`blueprintIcons.js`). There are no icon fonts.
 

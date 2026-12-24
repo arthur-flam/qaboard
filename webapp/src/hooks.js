@@ -45,6 +45,8 @@ export const useSiteConfig = () => {
   const { data } = useQuery(siteConfigQuery);
   return useMemo(() => ({ ...default_site_config, ...data }), [data]);
 };
+// Until then, useSiteConfig() gives defaults. Kept between visits (api/queryClient.js): only the first one waits
+export const useHasSiteConfig = () => useQuery(siteConfigQuery).data !== undefined;
 
 // Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths): without it,
 // offer links, never server paths to copy or folders to export to. Read through the config, so components render again
@@ -95,6 +97,8 @@ export function useProjectData(project) {
       is_favorite,
       // Until then, its configuration is the defaults (e.g. the reference branch)
       is_loaded: !!(from_list || from_project),
+      // its metrics and visualizations are there too
+      has_config: !!from_project,
     };
   }, [from_list, from_project, is_favorite]);
 }

@@ -2,11 +2,13 @@ import { useLayoutEffect, useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { tsvParse } from "d3-dsv";
 
-import Plot from "../../components/Plot";
+import Plot, { usePreloadPlotly } from "../../components/Plot";
 import { fileQuery } from "../../api/queries";
 import { plot_color } from "../../sideColors";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
+import { ViewerLoading } from "../ViewerStates";
+import { trajectory_height } from "../loadingRoom";
 
 // No "Upload to Cloud" button: it would send the data to Plotly's servers (also the default in components/PlotlyPlot)
 const config = {
@@ -66,6 +68,7 @@ const SlamOutputCard = ({ output_new, output_ref, show_debug, select_debug = "",
   const has_groundtruth = output_new.metrics.translation_aape !== null;
   const has_reference = output_ref !== undefined && output_ref !== null && output_ref.output_dir_url !== undefined;
 
+  usePreloadPlotly();
   const file_new = useTextFile(`${output_new.output_dir_url}/${path}`);
   const file_gt = useTextFile(has_groundtruth ? `${output_new.output_dir_url}/GT_final.txt` : null);
   const file_ref = useTextFile(has_reference ? `${output_ref.output_dir_url}/${path}` : null);
@@ -103,8 +106,7 @@ const SlamOutputCard = ({ output_new, output_ref, show_debug, select_debug = "",
 
   const is_loaded = file_new.is_settled && file_gt.is_settled && file_ref.is_settled;
   if (!is_loaded) {
-    return <>
-    </>
+    return <ViewerLoading height={trajectory_height}/>;
   }
   if (data_set === undefined){
     console.log("Error: data_set undefined at render!");

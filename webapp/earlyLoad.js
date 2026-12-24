@@ -8,8 +8,8 @@
 const PAGES = { commits: 'src/CiCommitList.jsx', commit: 'src/CiCommitResults.jsx' }
 
 // Runs in index.html, before the app: its source is written there, so it uses nothing from this module.
-// A hint must match the request it stands for, else browsers download twice: the commits' URLs are exactly those the app
-// asks (commitQuery in src/api/queries.js), and `crossOrigin` is how Vite and fetch() ask.
+// A hint must match the request it stands for, else browsers download twice: the URLs are exactly those the app
+// asks (siteConfigQuery, projectQuery and commitQuery in src/api/queries.js), and `crossOrigin` is how Vite and fetch() ask.
 // Checked by src/__tests__/earlyLoad.test.js, and in Chromium by e2e/early-load.spec.js
 export function load_early(files, { pathname, search } = window.location) {
   const hint = attributes => document.head.append(Object.assign(document.createElement('link'), attributes))
@@ -18,13 +18,18 @@ export function load_early(files, { pathname, search } = window.location) {
   for (const href of files[page] ?? [])
     hint(href.endsWith('.css') ? { rel: 'preload', as: 'style', crossOrigin: 'anonymous', href } : { rel: 'modulepreload', href })
   if (page !== 'commit') return
+  const project_query = new URLSearchParams({ project: decodeURIComponent(project) })
+  const ask = href => hint({ rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href })
+  // the page waits for them to show its results: which buttons the server offers, the metrics' names, the visualizations
+  ask('/api/v1/config')
+  ask(`/api/v1/project?${project_query}`)
   const query = new URLSearchParams(search)
   // comparisons between projects are rare: the app asks for them
   if (query.has('new_project') || query.has('ref_project')) return
   // by their hash only: branches and tags are written in several ways
   for (const commit of new Set([id, query.get('reference')]))
     if (/^[0-9a-f]+$/.test(commit ?? ''))
-      hint({ rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: `/api/v1/commit/${commit}?${new URLSearchParams({ project: decodeURIComponent(project) })}` })
+      ask(`/api/v1/commit/${commit}?${project_query}`)
 }
 
 /** The files to load for a page's module, without those index.html loads already */
@@ -52,7 +57,11 @@ export const earlyLoad = () => ({
       if (path !== '/index.html') return
       const loaded = Object.keys(bundle).filter(file => html.includes(`/${file}"`))
       const files = Object.fromEntries(Object.entries(PAGES).map(([page, module]) => [page, page_files(bundle, module, loaded)]))
-      return [{ tag: 'script', injectTo: 'head', children: `(${load_early})(${JSON.stringify(files)})` }]
+      // before the app's files: after its stylesheets, browsers wait for them to run a script, and the hints for a round trip
+      const script = `<script>(${load_early})(${JSON.stringify(files)})</script>\n    `
+      const first = html.search(/<(script[^>]* src=|link rel="(modulepreload|stylesheet)")/)
+      if (first === -1) throw new Error('No file of the app in index.html (earlyLoad.js)')
+      return html.slice(0, first) + script + html.slice(first)
     },
   },
 })

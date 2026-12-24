@@ -14,6 +14,7 @@ import { renderWithProviders } from '../../test-utils';
 const layouts = vi.hoisted(() => []);
 const last_props = vi.hoisted(() => ({}));
 vi.mock('../../components/Plot', () => ({
+  usePreloadPlotly: () => {},
   default: props => {
     layouts.push(props.layout);
     Object.assign(last_props, props);

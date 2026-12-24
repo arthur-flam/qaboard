@@ -1,8 +1,12 @@
 // Plotly is ~1MB gzipped: it is only downloaded when a plot is rendered.
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Spinner } from "@blueprintjs/core";
 
 const PlotlyPlot = lazy(() => import("./PlotlyPlot"));
+// For viewers that load files to plot: Plotly arrives with them, not after. When it fails, showing the plot asks again
+export const usePreloadPlotly = (will_plot = true) => useEffect(() => {
+  if (will_plot) import("./PlotlyPlot").catch(() => {});
+}, [will_plot]);
 // To show or hide a plot's hover label, e.g. from the keyboard. Plotly is loaded by then: the plot is drawn
 export const hoverPlot = (gd, where, subplot) => import("./PlotlyPlot").then(m => m.hover(gd, where, subplot));
 export const unhoverPlot = gd => import("./PlotlyPlot").then(m => m.unhover(gd));

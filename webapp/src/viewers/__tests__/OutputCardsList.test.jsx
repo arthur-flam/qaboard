@@ -164,13 +164,13 @@ describe('OutputCardsList', () => {
     expect(usePrefsStore.getState().runsLayout).toBe('cards');
   });
 
-  it('keeps cards light until they come into view', () => {
-    const { container } = render_list({ ...props, ...batches(2) });
-    expect(screen.getByText('input_1')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Run actions')).toBeNull();
-    act(() => mockAllIsIntersecting(true));
+  it('keeps cards light until they come into view, but the first ones, on screen when the page opens', () => {
+    const { container } = render_list({ ...props, ...batches(4) });
+    expect(screen.getByText('input_3')).toBeInTheDocument();
     expect(screen.getAllByLabelText('Run actions')).toHaveLength(2);
-    expect(cards(container)).toHaveLength(2);
+    act(() => mockAllIsIntersecting(true));
+    expect(screen.getAllByLabelText('Run actions')).toHaveLength(4);
+    expect(cards(container)).toHaveLength(4);
   });
 
   it("gives the cards' header its actions, each named, and leaves the run's time, storage and date to its menu", async () => {

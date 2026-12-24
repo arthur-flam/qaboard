@@ -22,6 +22,8 @@ test('what index.html asks for early is what the page uses, downloaded once', as
   const times = pathname => requests.filter(asked => asked === pathname).length;
   expect(times('/api/v1/commit/0a1b')).toBe(1);
   expect(times('/api/v1/commit/0c2d')).toBe(1);
+  expect(times('/api/v1/project')).toBe(1);
+  expect(times('/api/v1/config')).toBe(1);
   const assets = requests.filter(asked => asked.startsWith('/assets/'));
   expect(assets.filter((asset, index) => assets.indexOf(asset) !== index)).toEqual([]);
   // "A preload for ... is found, but is not used because the request credentials mode does not match"

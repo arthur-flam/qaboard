@@ -14,6 +14,7 @@ import {
 } from "@blueprintjs/core";
 
 import { OutputViewer } from "./OutputViewer";
+import { LoadingRoom } from "./loadingRoom";
 import DynamicOptionControl from "../components/DynamicOptionControl";
 import { KeepHeight } from "../components/KeepHeight";
 import { config_visualizations } from "./controls";
@@ -307,6 +308,13 @@ const OutputCard = memo(function OutputCard(props) {
   const manifest_new = manifest_of(query_new);
   const manifest_ref = manifest_of(query_ref);
   const manifests = useMemo(() => ({ new: manifest_new, reference: manifest_ref }), [manifest_new, manifest_ref]);
+  // The card opens once the run's files and the reference's are listed: images would show alone, then side by side. Not
+  // when another reference is picked later: the viewers stay, with their zoom
+  const lists_files = manifest_new === undefined && query_new.isFetching;
+  const lists_reference = manifest_ref === undefined && query_ref.isFetching;
+  const [opened_files, setOpenedFiles] = useState(false);
+  if (!opened_files && manifest_new !== undefined && !lists_reference) setOpenedFiles(true);
+  const is_opening = lists_files || (!opened_files && lists_reference);
 
   // The references shown together with the one compared, for the viewers that show them (images and plots): their run
   // that matches this one, and its files. They are there before their runs and files, so that viewers keep their place.
@@ -432,7 +440,7 @@ const OutputCard = memo(function OutputCard(props) {
   // the card says why it shows nothing: it doesn't need a viewer's room
   // why the server failed it (it stopped reporting...), or why the run says it was stopped (qaboard/stopped.py)
   const failed_because = output_new.data?.failed_reason ?? output_new.data?.stopped;
-  const shows_nothing = type !== 'bit_accuracy' && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
+  const shows_nothing = type !== 'bit_accuracy' && !is_opening && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
   // we display the input for each option before the first visualization that uses it
@@ -440,6 +448,10 @@ const OutputCard = memo(function OutputCard(props) {
   const render_view = (view, idx) => {
     if (!is_shown(view))
       return null;
+
+    // the view's room, else the card would open little by little
+    if (is_opening)
+      return <LoadingRoom key={idx} {...view} output_ref={output_ref} image_mode={controls.image_mode} style={{ ...style, ...view.style }}/>;
 
     const view_options = Object.entries(shown_options).filter(([, option]) => option.views?.includes(view.name));
     // options' inputs, and why we don't show the selected value, come before the first visualization that uses the option
@@ -585,7 +597,7 @@ const OutputCard = memo(function OutputCard(props) {
       {/* one visualization under the other, with room between them */}
       <div className="output-card-views">{views.map(render_view)}</div>
       {/* the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card */}
-      {query_new.isSuccess && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
+      {query_new.isSuccess && !is_opening && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
         views={views}
         is_shown={is_shown}
         has_files={has_files}

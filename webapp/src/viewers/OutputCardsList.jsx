@@ -27,6 +27,7 @@ const ParameterCards = lazy(() => import("../components/tuning/ParameterCards").
 // Batches with thousands of outputs are rendered incrementally, as users scroll down.
 const all_at_once = 300;
 const page_size = 100;
+const nb_at_top = 2;
 const no_attention = {};
 
 // top: where the page's fixed headers end, in pixels.
@@ -97,8 +98,11 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
       : <NonIdealState icon="inbox" title="No runs in this batch yet" description="Runs appear here once they are uploaded."/>;
   }
   const reference = labels?.reference;
+  // Those at the top are on screen when the page opens: they don't wait to know it, small, then push the others down
+  const at_top = new Set(shown.slice(0, nb_at_top).map(([id]) => id));
   const card = ([id, output]) => <OutputCard
     key={id}
+    viewable={at_top.has(id) || undefined}
     output_type={output.output_type}
     output_new={output}
     output_ref={ref_batch?.outputs?.[output.reference_id]}
