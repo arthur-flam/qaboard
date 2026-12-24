@@ -1096,14 +1096,51 @@ class ActiveRun:
     """
     if source is None:
       name, source = Path(name).name, name
-    relative = Path(name)
-    if relative.is_absolute() or '..' in relative.parts or not relative.name:
-      raise ValueError(f"log_artifact() takes a path inside the run's folder, like 'checkpoints/last.pt', not {str(name)!r}")
+    relative = self._relative(name, 'log_artifact')
     if not isinstance(source, bytes) and not Path(source).is_file():
       raise ValueError(f"{source!r} is not a file to copy. To write text, pass bytes: log_artifact(name, text.encode())")
     if not self._can_log('log_artifact'):
       return None
     return self._save_file(relative, source)
+
+  def log_volume(self, name: str, volume: Any, *, spacing: float | Sequence[float] | None = None,
+                 unit: Literal['mm', 'um', 'm'] = 'mm', axes: Literal['zyx', 'xyz'] = 'zyx') -> Path | None:
+    """
+    A 3D scan or a stack of images, as a file that the web app shows slice by slice next to the reference run's:
+    `run.log_volume("volume", stack, spacing=(0.9, 0.3, 0.3))` saves volume.nii.gz in the run's folder (NIfTI).
+    Label maps are volumes too, arrays of integers or booleans on the same grid.
+
+    `volume` is an array or a tensor of slices, rows and columns, like stacks read with pydicom, tifffile or SimpleITK;
+    `axes="xyz"` for nibabel's. `spacing`: the size of a voxel along each axis of the array, in the same order, in `unit`.
+    More in write_volume() (qaboard/volumes.py). Unlike media, a volume has no step: the same name again replaces it.
+    Returns the file's path, None if it can't be saved: like for media, it's said once and the run goes on.
+    """
+    from . import volumes
+    if not isinstance(name, str) or not name:
+      raise TypeError(f"run.log_volume() takes a name and an array, e.g. run.log_volume('volume', stack, spacing=0.5), not {name!r}")
+    relative = self._relative(volumes.volume_name(name), 'log_volume')
+    volumes.grid(spacing, unit, axes)
+    if not self._can_log('log_volume'):
+      return None
+    try:
+      array = media_module._array(volume)
+      content = volumes.nifti(volume if array is None else array, spacing=spacing, unit=unit, axes=axes, compress=relative.name.endswith('.gz'))
+    except media_module.MediaError as e:
+      self._warn_once(f"volume:{name}", f"WARNING: not logging {name}: {e}")
+      return None
+    except Exception as e:  # lists that make no array, a tensor's own code
+      self._warn_once(f"volume:{name}", f"WARNING: not logging {name}: {e!r}")
+      return None
+    if array.size > volumes.MAX_VOXELS:
+      self._warn_once(f"volume:{name}", f"WARNING: {name} has {' x '.join(str(n) for n in array.shape)} voxels, the web app shows up to 512 x 512 x 512: log a cropped or smaller copy too.")
+    return self._save_file(relative, content)
+
+  def _relative(self, name: str | Path, method: str) -> Path:
+    """A file's name, checked: in the run's folder"""
+    relative = Path(name)
+    if relative.is_absolute() or '..' in relative.parts or not relative.name:
+      raise ValueError(f"{method}() takes a path inside the run's folder, like 'checkpoints/last.pt', not {str(name)!r}")
+    return relative
 
   def _save_file(self, relative: str | Path, source: str | Path | bytes) -> Path:
     target = self.output_dir / relative

@@ -169,6 +169,28 @@ sent to the server as they are logged.
 
 </details>
 
+### Volumes: 3D scans and stacks of images {/* #volumes */}
+```python
+stack = np.stack(slices)                                           # slices, rows, columns
+run.log_volume("volume", stack, spacing=(0.9, 0.3, 0.3))           # the voxel's size along these axes, in mm
+run.log_volume("labels", segmentation, spacing=(0.9, 0.3, 0.3))    # a label map: integers, on the same grid
+```
+
+It saves *volume.nii.gz* and *labels.nii.gz* in the run's folder. The web app shows them slice by slice, next to the
+reference run's at the same point. Say which file is the scan and which one is the labels in *qaboard.yaml*:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Scan
+    path: volume.nii.gz
+    path_labels: labels.nii.gz
+```
+
+Use `unit="um"` for micrometers, and `axes="xyz"` for nibabel's arrays. Unlike media, a volume has no step: logging the
+same name again replaces it. To read DICOM files or TIFF stacks, and for the types and sizes, see
+[Volumes](/docs/viewers#write-volumes).
+
 ### Metrics {/* #metrics */}
 ```python
 from qaboard import Metric
