@@ -109,6 +109,7 @@ SELF = {
 }
 # POSTs that don't change what the project holds, and what viewers and read-only tokens may call
 READS = {
+  'ask_point_of_view': "what a model says of the results they read; it changes none",
   'check_tuning': "dry run: says what starting a batch would do",
   'storage_preview': "dry run of a delete",
   'favorite_collection': "the caller's favorites", 'favorite_milestone': "the caller's favorites",

@@ -31,4 +31,5 @@ from .ProjectSecret import *
 from .InputMetadata import *
 from .RunCounter import *
 from .InputEmbedding import *
+from .PointOfView import PointOfView
 from .DeletedBatch import DeletedBatch

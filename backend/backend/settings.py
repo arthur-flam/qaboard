@@ -150,6 +150,7 @@ GROUPS = [
   Group('analytics', "Usage analytics", "timeline-line-chart", "What QA-Board records about how people use it (Admin → Usage).", "/docs/backend-admin/usage-analytics"),
   Group('storage', "Storage and performance", "database", "Where exports go, and caches and shortcuts for large projects.", "/docs/backend-admin/storage"),
   Group('smart_search', "Smart search", "search", "Finding inputs by what the images show (an embeddings service, QABOARD_EMBEDDINGS_URL): on or off, and for which projects.", "/docs/backend-admin/smart-search"),
+  Group('point_of_view', "Point of view", "lightbulb", "What the commit page says of the results at a glance. Without a model, QA-Board writes it from the numbers, and sends nothing. With one, results are sent to the gateway you set here.", "/docs/backend-admin/settings"),
   Group('actions', "Server actions", "play", "What the server does for projects beyond storing and showing their results. Batches started from the web app follow QABOARD_TUNING_RUNNER, under Server.", "/docs/backend-admin/server-actions"),
   Group('security', "Security", "shield", "Encryption of the secrets stored here, cross-origin requests, and the audit log.", "/docs/backend-admin/settings#secrets-and-the-encryption-key"),
   Group('server', "Server", "server", "How this server is deployed. These only come from its environment.", "/docs/deploy#optional-environment-variables"),
@@ -986,6 +987,30 @@ DEFINITIONS = {
     [], list, env='QABOARD_SMART_SEARCH_PROJECTS', parse_env=env_list, check=_check_project_patterns,
     label="Projects", group='smart_search', placeholder="algo/*", docs="/docs/backend-admin/smart-search#projects",
     default_text="Every project",
+  ),
+
+  # ---- Point of view (backend/points_of_view.py)
+  'point_of_view.gateway_url': Definition(
+    "An OpenAI-compatible endpoint, whose models write what the commit page says of the results. SENDS RESULTS TO WHOEVER RUNS IT, a third party unless you host it: when someone opens a commit, the metrics, the names of its inputs and settings, and the commit's message; when someone asks for a deeper analysis, also images, files and logs of its runs. Empty: nothing is sent, QA-Board writes a simpler text from the numbers.",
+    None, str, env='QABOARD_LLM_GATEWAY_URL', nullable=True, check=_check_url,
+    label="Gateway", group='point_of_view', placeholder="https://gateway.example.com/v1", default_text="None: nothing is sent.",
+  ),
+  'point_of_view.gateway_key': Definition(
+    "The key the gateway asks for, sent as Authorization: Bearer <key> to the gateway only.",
+    None, str, env='QABOARD_LLM_GATEWAY_KEY', nullable=True, secret=True, label="Gateway's key", group='point_of_view',
+  ),
+  'point_of_view.model': Definition(
+    "The gateway's model that writes the sentence, when someone opens a commit whose results nobody opened yet: small and fast. Its numbers and names are checked against the results; when they aren't there, QA-Board's own text shows. Empty: QA-Board's own text only.",
+    None, str, env='QABOARD_LLM_MODEL', nullable=True, label="Model for the sentence", group='point_of_view', placeholder="small-fast-model",
+  ),
+  'point_of_view.closer_model': Definition(
+    "The gateway's model that looks into the runs when someone clicks \"Look closer\": it calls tools and sees images. It is sent images, files and logs of the runs. Empty: no such button.",
+    None, str, env='QABOARD_LLM_CLOSER_MODEL', nullable=True, label="Model for deeper analyses", group='point_of_view', placeholder="larger-model-with-vision",
+  ),
+  'point_of_view.projects': Definition(
+    "The projects whose results may be sent to the gateway, e.g. algo/* or isp/denoise; !<pattern> leaves projects out, e.g. !secret/*. Empty: every project.",
+    [], list, env='QABOARD_LLM_PROJECTS', parse_env=env_list, check=_check_project_patterns, label="Projects", group='point_of_view',
+    placeholder="algo/*", default_text="Every project",
   ),
 
   # ---- Storage and performance

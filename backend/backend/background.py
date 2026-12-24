@@ -8,6 +8,7 @@ One thread per process, started with the first work: they run one after the othe
 the sessions' pool at most (it has one more than uwsgi's threads: backend/database.py). Work that looks at folders which
 may not answer (an automounter, a share that is down: each `stat` can wait for seconds, or forever) goes in a thread of
 its own, `submit(..., lane='disk')`, so the rest doesn't wait for it: it opens no transaction before it's done with them.
+Calls to a model (backend/points_of_view.py) have theirs too: 'glance' (seconds) and 'closer' (minutes).
 Work with a key that's already waiting or running isn't added again. Nothing runs when no request asks: this isn't a scheduler (jobs/ is).
 Failures are logged, never raised: the next request that needs the work submits it again.
 
@@ -25,7 +26,7 @@ INLINE = os.environ.get('QABOARD_BACKGROUND', '') == 'inline'
 # work waiting: past it, submit() refuses (requests ask again later)
 MAX_WAITING = 100
 
-LANES = ('main', 'disk')
+LANES = ('main', 'disk', 'glance', 'closer')
 
 _lock = threading.Lock()
 _lanes: dict = {lane: {"thread": None, "queue": None, "pid": None, "pending": set()} for lane in LANES}

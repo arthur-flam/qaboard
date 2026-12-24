@@ -208,6 +208,7 @@ ACTIONS = {
   'setting.test_notification': Action("Sent a test notification", 'settings'),
   'encryption.rotate': Action("Re-encrypted the stored secrets", 'settings'),
   'encryption.show_key': Action("Printed the encryption key", 'settings'),
+  'point_of_view.look_closer': Action("Asked a model to look closer at a commit's results", 'runs', project=True),
   'smart_search.retry': Action("Had smart search try again the inputs it skipped", 'settings'),
   # Audit log
   'audit.purge': Action("Deleted old audit events", 'audit'),

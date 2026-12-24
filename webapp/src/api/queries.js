@@ -328,6 +328,22 @@ export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
   },
 });
 
+// What to think of a commit's results, and where to look first (backend/points_of_view.py), as `params` compare them:
+// { project, batch, reference, reference_batch }. `progress`: how many runs aren't finished, to ask again as they do.
+// Polled while a model writes it, or looks closer.
+export const pointOfViewQuery = ({ commit, progress = 0, ...params }) => queryOptions({
+  queryKey: ['point-of-view', params.project, commit ?? null, params, progress],
+  queryFn: ({ signal }) => http.get(`/api/v1/commit/${commit}/point-of-view`, { params, signal }).then(r => r.data),
+  enabled: !!params.project && !!commit,
+  staleTime: 60 * 1000,
+  // extra: the page is complete without it
+  retry: false,
+  refetchInterval: ({ state: { data } }) => data?.asking || data?.closer?.status === 'running' ? 1500 : false,
+});
+// kind: glance (the sentence) or closer (the deeper analysis). Answers like the query
+export const askPointOfView = ({ commit, project, batch, reference, reference_batch }, kind) =>
+  http.post(`/api/v1/commit/${commit}/point-of-view`, { kind }, { params: { project, batch, reference, reference_batch } }).then(r => r.data);
+
 // What `qa save-artifacts` saved for a commit: { files: { path: { st_size, md5 | sha256, in_git, groups } }, groups, saved_at,
 // sent_by, problems, deleted }. See src/artifacts/artifacts.js
 export const artifactsQuery = (project, commit_id) => queryOptions({
