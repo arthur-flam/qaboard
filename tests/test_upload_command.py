@@ -272,6 +272,13 @@ class TestUpload(QaTestCase):
     self.assertEqual((definitions['failed']['group'], definitions['failed']['aggregation'], definitions['failed']['part_of']), ('Tests', 'sum', 'tests'))
     self.assertEqual(definitions['tests_test_codec_py_test_encode_64']['group'], 'Benchmarks/codec')
 
+  def test_a_benchmarkdotnet_file_per_class_keeps_its_names(self):
+    from qaboard.upload_command import read_metrics
+    file = ROOT / 'tests/fixtures/benchmarks/benchmarkdotnet.json'
+    metrics = read_metrics({'A-report-full-compressed.json': file, 'gbench.benchmarks.json': ROOT / 'tests/fixtures/benchmarks/google-benchmark.json'})
+    self.assertEqual(metrics['kitefin_telemetry_codecbenchmarks_checksum_size_64'].definition['group'], 'Benchmarks/Kitefin.Telemetry.CodecBenchmarks')
+    self.assertIn('gbench_bm_checksum', metrics)
+
   def test_several_benchmark_files_are_told_apart(self):
     from qaboard.upload_command import read_metrics
     fixtures = ROOT / 'tests/fixtures/benchmarks'

@@ -138,7 +138,7 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
   """The metrics of the test reports and benchmark files among `files`, recognized by their names like the web app does"""
   from .junit import junit_metrics, merge_reports
   from .test_reports import is_test_report, read_test_report
-  from .benchmarks import is_benchmarks, benchmark_metrics
+  from .benchmarks import is_benchmarks, benchmark_metrics, read_benchmarks
   metrics: dict[str, Any] = {}
   reports: list[list[dict[str, Any]]] = []
   has_reports = False
@@ -151,10 +151,12 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
         reports.append(read_test_report(file))
         has_reports = True
       elif name in benchmark_files:
-        # several benchmark files: their file's name tells apart benchmarks with the same name, and their charts
+        benchmarks = read_benchmarks(file)
+        # several benchmark files: their file's name tells apart benchmarks with the same name, and their charts. Not
+        # BenchmarkDotNet's, a file per class: the class is in the benchmarks' names
         stem = Path(name).name.split('.')[0]
-        several = len(benchmark_files) > 1
-        metrics.update(benchmark_metrics(file, prefix=f"{stem}_" if several else '', group=f"Benchmarks/{stem}" if several else 'Benchmarks'))
+        several = len(benchmark_files) > 1 and benchmarks.source != 'benchmarkdotnet'
+        metrics.update(benchmark_metrics(benchmarks, prefix=f"{stem}_" if several else '', group=f"Benchmarks/{stem}" if several else 'Benchmarks'))
     except Exception as e:
       from .ui import warning
       warning(f"No metrics read from {file}: {e}")

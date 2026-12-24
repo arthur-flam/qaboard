@@ -50,8 +50,8 @@ Do the integration right rather than fast: the people reviewing results will liv
     pipelines, simulators, benchmarks: anything that processes an input and writes files.
   - **Import**: results already exist (a benchmark, a vendor's outputs): `run()` copies or links them and computes
     metrics. See https://samsung.github.io/qaboard/docs/running-your-code#import-existing-results
-  - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH or
-    `go test -bench`. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
+  - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH,
+    BenchmarkDotNet, Catch2 or `go test -bench`, or load tests with k6, vegeta or Locust. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
     it in `outputs.visualizations`, and returns `benchmark_metrics(path)` (`from qaboard.benchmarks import
     benchmark_metrics`). One input per suite or binary is enough. Configure the harness to repeat measurements:
     QA-Board calls changes within the reported spread noise, it doesn't repeat runs.

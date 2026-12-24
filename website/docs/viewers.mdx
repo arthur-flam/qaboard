@@ -269,9 +269,9 @@ outputs:
 ## Benchmarks {/* #benchmarks */}
 <Anchor id="benchmark-metrics" /><Anchor id="benchmarks-format" />
 
-**Files:** what pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH and `go test -bench` write, named like
-*benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* or *\*_benchmark.json* (or *.jsonl*), or any file
-with `type: benchmarks`.
+**Files:** what pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, `go test -bench`, BenchmarkDotNet and
+Catch2 write, and the load tests k6, vegeta and Locust, named like *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* or
+*\*_benchmark.json* (or *.jsonl*, *.xml*), or any file with `type: benchmarks`.
 
 The viewer shows each benchmark next to the reference run's, with the change and the spread the harness measured.
 The harnesses' commands, `benchmark_metrics` to make each benchmark a metric, and QA-Board's own format:
