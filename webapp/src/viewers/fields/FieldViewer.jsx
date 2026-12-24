@@ -37,6 +37,8 @@ const FieldViewer = ({
   colormap: initial_colormap = DEFAULT_COLORMAP,
   unit,
   variable: initial_variable,
+  // the app shows the file by itself (runView.js): nobody said it's a field
+  automatic,
 }) => {
   const labels = useLabels(labels_);
   const [accepted, setAccepted] = useState(false);
@@ -77,6 +79,7 @@ const FieldViewer = ({
   </div>;
   if (fallback_to_text && file_new.error?.message === NOT_A_FIELD)
     return <TextViewer output_new={output_new} output_ref={output_ref} path={path} path_ref={path_ref} manifests={manifests} labels={labels_}/>;
+  if (automatic && file_new.error?.unreadable) return <div className={styles.quiet}><code>{path}</code> isn't drawn. {file_new.error.message}</div>;
   if (file_new.isError) return <ViewerError path={path} error={file_new.error}/>;
   if (planes.isError) return <ViewerError path={path} error={planes.error}/>;
   if (!planes.data) return <ViewerLoading height={style?.height}/>;

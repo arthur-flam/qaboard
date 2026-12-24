@@ -136,6 +136,17 @@ describe('the viewer of fields', () => {
     expect(await screen.findByLabelText('Variable')).toHaveDisplayValue('speed');
   });
 
+  it('says it quietly when nobody asked for the file: arrays of a run that are no fields', async () => {
+    render('objects.npy', null, { automatic: true });
+    expect(await screen.findByText(/isn't drawn. This array has Python objects/)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load/)).not.toBeInTheDocument();
+  });
+
+  it("still says that an automatic file couldn't be downloaded", async () => {
+    render('nowhere.npy', null, { automatic: true });
+    expect(await screen.findByText(/Could not load/)).toBeInTheDocument();
+  });
+
   it("says why it can't show a file, and waits for a click before downloading a large one", async () => {
     const { unmount } = render('objects.npy');
     expect(await screen.findByText(/Python objects \(pickle\)/)).toBeInTheDocument();

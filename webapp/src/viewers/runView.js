@@ -215,12 +215,16 @@ export const run_file_views = (manifest, views = []) => {
       taken.add(option);
       const folder_name = folder.split('/').slice(-2, -1)[0];
       return {
+        kind: first.kind,
         name: folder_name ? folder_name.charAt(0).toUpperCase() + folder_name.slice(1) : `${first.kind.charAt(0).toUpperCase()}${first.kind.slice(1)}s`,
         path: `${folder}:${option}${extension}`,
         nb_files: same.reduce((total, group) => total + group.nb_files, 0),
       };
     }).sort((a, b) => b.nb_files - a.nb_files || a.path.localeCompare(b.path));
   }
+  // arrays can be anything, e.g. a model's weights: they don't take the place of the others
+  const is_field_group = ({ kind }) => kind === 'field';
+  groups = [...groups.filter(group => !is_field_group(group)), ...groups.filter(is_field_group)];
   return groups.slice(0, MAX_FILE_VIEWS).map(({ name, path }) => ({ name, path, automatic: true }));
 };
 
