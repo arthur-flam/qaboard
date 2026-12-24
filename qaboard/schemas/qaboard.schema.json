@@ -348,8 +348,8 @@
             "type": "object",
             "properties": {
               "metric": {"type": "string"},
-              "max_regression": {"type": ["string", "number"], "description": "e.g. 5% or 0.05, for the median (or `aggregate`) over the runs."},
-              "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, for each run vs its reference."},
+              "max_regression": {"type": ["string", "number"], "description": "e.g. 5% or 0.05, or in the metric's unit, e.g. 1 dB, for the median (or `aggregate`) over the runs."},
+              "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, or 1 dB, for each run vs its reference."},
               "min": {"type": "number"},
               "max": {"type": "number"},
               "aggregate": {

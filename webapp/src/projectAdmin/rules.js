@@ -24,10 +24,12 @@ export const check_text = (kind, aggregate) => {
 // 0.07 * 100 is 7.000000000000001
 const percent = fraction => `${Number((fraction * 100).toPrecision(10))}%`;
 
-// A limit, for people: regressions as percentages ("1%" for 0.01, or as it was written), the others as they are
-export const limit_text = (kind, limit) => {
+// A limit, for people: regressions as percentages ("1%" for 0.01, or as it was written) or in the metric's unit ("1 dB"),
+// the others as they are
+export const limit_text = (kind, limit, unit) => {
   if (limit === null || limit === undefined || limit === '') return '';
   if (!is_regression_kind(kind)) return String(limit);
+  if (unit) return `${limit} ${unit}`;
   if (typeof limit === 'string' && limit.trim().endsWith('%')) return limit.trim();
   const fraction = Number(limit);
   return Number.isFinite(fraction) ? percent(fraction) : String(limit);

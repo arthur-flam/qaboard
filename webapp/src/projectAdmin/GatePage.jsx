@@ -121,7 +121,7 @@ export const RulesTable = ({ rules, label }) => {
         {rules.map((rule, index) => <tr key={index}>
           <td><code style={{ overflowWrap: 'anywhere' }}>{rule.metric}</code></td>
           <td>{check_text(rule.kind, rule.aggregate)}</td>
-          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit)}</td>
+          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit, rule.unit)}</td>
           {scoped && <td><Scope rule={rule}/></td>}
         </tr>)}
       </tbody>
@@ -274,7 +274,7 @@ export const GateEditor = ({ project, gate }) => {
       <InputGroup
         className="qa-rule-limit"
         aria-label="Limit"
-        placeholder={is_regression_kind(rule.kind) ? "5%" : "0.42"}
+        placeholder={is_regression_kind(rule.kind) ? "5% or 1 dB" : "0.42"}
         value={rule.limit}
         onChange={e => updateRule(index, { limit: e.target.value })}
       />

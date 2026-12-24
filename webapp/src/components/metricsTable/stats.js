@@ -1,6 +1,6 @@
 // The numbers of the metrics tables' column summaries, and how their cells format values.
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
-import { is_number, diff_cell } from "../../utils/compare";
+import { is_number, diff_cell, is_absolute } from "../../utils/compare";
 
 
 // The numbers among values, sorted. Typed arrays sort numbers natively: much faster than with a comparator.
@@ -54,7 +54,8 @@ export const distribution = (values, metric) => {
   };
 };
 
-// How runs changed vs their reference run: { better, worse, changed, unchanged, missing, median_change }.
+// How runs changed vs their reference run: { better, worse, changed, unchanged, missing, median_change, median_delta }.
+// median_change: relative. median_delta: in the metric's unit, for those whose changes are (`change: absolute`), else null
 // better and worse are null when we don't know which way is better: then only `changed` counts.
 // A change is any difference, like the cells, that show "=" only for the same value.
 // values, values_ref: the runs' values, and their reference runs', in the same order
@@ -62,6 +63,7 @@ export const changes = (values, values_ref, metric) => {
   const known = metric.smaller_is_better !== null && metric.smaller_is_better !== undefined;
   let better = 0, worse = 0, changed = 0, unchanged = 0, missing = 0;
   const relative = new Float64Array(values.length);
+  const deltas = is_absolute(metric) ? [] : null;
   let n = 0;
   for (let i = 0; i < values.length; i++) {
     const value = values[i];
@@ -72,6 +74,7 @@ export const changes = (values, values_ref, metric) => {
     }
     if (is_number(value) && is_number(value_ref)) {
       const { delta, delta_relative } = diff_cell(value, value_ref);
+      deltas?.push(delta);
       if (delta === 0) { unchanged++; relative[n++] = 0; continue; }
       changed++;
       // from 0, a change has no relative size: counted, but not in the median change
@@ -92,6 +95,7 @@ export const changes = (values, values_ref, metric) => {
     unchanged,
     missing,
     median_change: median_of_sorted(relative.subarray(0, n).sort()),
+    median_delta: deltas && median_of_sorted(sorted_numbers(deltas)),
   };
 };
 
