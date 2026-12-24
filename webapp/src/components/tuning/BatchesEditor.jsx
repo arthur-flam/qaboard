@@ -4,7 +4,6 @@ import styled from "styled-components";
 import { useQueryClient } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import {
-  Alert,
   Button,
   ButtonGroup,
   Classes,
@@ -81,6 +80,9 @@ const storeDraft = (project, name, doc) => {
     // e.g. private browsing or a full storage: we only lose the drafts' backup
   }
 };
+
+// The editors on the page, {project, updateDoc}: where the Undo of "Discard" puts the changes back
+const open_editors = new Set();
 
 // The server returns the file as-is: we don't parse it as JSON
 const getFile = (project, name) =>
@@ -427,7 +429,6 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
   const [docs, setDocs] = useState({});
   const [reviewing, setReviewing] = useState(false);
   const [conflict, setConflict] = useState(null); // {name, server}
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [preview, setPreview] = useState({ isOpen: false, batch: "", id: 0 }); // batch: "" for an empty search
   const [outlineFilter, setOutlineFilter] = useState("");
   const [, setNow] = useState(0); // refreshes "saved 1 min ago"
@@ -446,6 +447,12 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
     const current = prev[name] ?? {};
     return { ...prev, [name]: { ...current, ...(typeof update === "function" ? update(current) : update) } };
   }), []);
+
+  useEffect(() => {
+    const editor = { project, updateDoc };
+    open_editors.add(editor);
+    return () => { open_editors.delete(editor); };
+  }, [project, updateDoc]);
 
   const load = useCallback(name => {
     updateDoc(name, { status: "loading", loadError: null });
@@ -553,13 +560,18 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
   const discard = () => {
     if (!file || !doc) return;
     const { name } = file;
-    const { draft } = doc;
+    const { base, draft } = doc;
     updateDoc(name, d => ({ draft: d.base, saveError: null, restoredAt: null }));
     setReviewing(false);
     toaster.show({
       message: `Discarded your changes to ${name}.yml`,
       icon: "trash",
-      action: { text: "Undo", icon: "undo", onClick: () => updateDoc(name, { draft }) },
+      timeout: 10 * 1000,
+      action: { text: "Undo", icon: "undo", onClick: () => {
+        // people may have left the view since: the changes come back when they open it again
+        storeDraft(project, name, { base, draft });
+        for (const editor of open_editors) if (editor.project === project) editor.updateDoc(name, { draft });
+      } },
     });
   };
 
@@ -712,7 +724,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           text={reviewing ? "Back to editing" : "Review changes"}
           onClick={() => setReviewing(!reviewing)}
         />
-        <Button variant="minimal" icon="undo" text="Discard" onClick={() => setConfirmDiscard(true)} />
+        <Button variant="minimal" icon="undo" text="Discard" onClick={discard} />
       </>}
       <Tooltip content={<span>Save <Tag minimal>{SAVE_SHORTCUT}</Tag></span>} placement="bottom" disabled={!dirty}>
         <Button
@@ -734,7 +746,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
             {doc.serverChanged && " Someone saved this file since: review the changes before saving."}{" "}
             <ButtonGroup variant="minimal" style={{ marginLeft: 4 }}>
               <Button size="small" intent={Intent.PRIMARY} icon="changes" text="Review" onClick={() => setReviewing(true)} />
-              <Button size="small" intent={Intent.PRIMARY} icon="undo" text="Discard" onClick={() => setConfirmDiscard(true)} />
+              <Button size="small" intent={Intent.PRIMARY} icon="undo" text="Discard" onClick={discard} />
             </ButtonGroup>
           </Callout>}
           {doc?.saveError && <Callout intent={Intent.DANGER} title={`Could not save ${file.name}.yml`} icon="error" style={{ marginBottom: 8 }}>
@@ -891,18 +903,6 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
       />
       </ErrorBoundary>
     </Drawer>
-
-    <Alert
-      isOpen={confirmDiscard}
-      icon="undo"
-      intent={Intent.DANGER}
-      cancelButtonText="Keep editing"
-      confirmButtonText="Discard changes"
-      onCancel={() => setConfirmDiscard(false)}
-      onConfirm={() => { setConfirmDiscard(false); discard(); }}
-    >
-      <p>Discard your unsaved changes to <code>{file.name}.yml</code>?</p>
-    </Alert>
 
     <Dialog
       isOpen={!!conflict}
