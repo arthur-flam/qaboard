@@ -290,6 +290,11 @@ export const pareto_front = (sets, [mx, my], [gx, gy]) => {
   }).map(s => s.id);
 };
 
+// Does an axis read better on a log scale? When its values are all positive and span more than a factor of 50, a linear one
+// flattens most of them together.
+export const can_log = values => values.length > 0 && values.every(v => v > 0);
+export const log_by_default = values => can_log(values) && Math.max(...values) / Math.min(...values) > 50;
+
 // The parameter sets compared on a metric. goal: 'min', 'max', or null when we don't know which way is better: then
 // there is no best.
 // - ranked: the sets that have the metric on as many tests as the most complete one, the best first. The others are

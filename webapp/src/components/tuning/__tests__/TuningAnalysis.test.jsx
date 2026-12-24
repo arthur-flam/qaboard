@@ -82,6 +82,35 @@ describe('TuningAnalysis', () => {
     expect(rows.at(-1)).toHaveTextContent('#4');
   });
 
+  // the trade-offs of error and size, over 4 sizes on 2 tests
+  const trees = () => as_batch([[153, 30], [1200, 12], [4800, 8], [21940, 7]].flatMap(([leaves, error]) =>
+    ['a.csv', 'b.csv'].map(input => run(input, { leaves }, { error, nodes: leaves }))));
+  const show_trees = () => show(trees(), {
+    selected_metrics: ['error', 'nodes'],
+    available_metrics: { error: { key: 'error', label: 'Error', smaller_is_better: true }, nodes: { key: 'nodes', label: 'Nodes', smaller_is_better: true } },
+  });
+  const tradeoffs_plot = () => plots.findLast(({ layout }) => layout.yaxis?.title?.text?.startsWith('Nodes') && layout.xaxis?.title?.text?.startsWith('Error'));
+  const in_link = key => new URLSearchParams(history.location.search).get(key);
+
+  it("shows the trade-offs' axes on a log scale when values need it, or as the link says", async () => {
+    show_trees();
+    const box = name => within(screen.getByTestId('tradeoffs')).getByRole('checkbox', { name });
+    expect(tradeoffs_plot().layout).toMatchObject({ xaxis: { type: 'linear' }, yaxis: { type: 'log' } });
+    expect(box('Nodes')).toBeChecked();
+    await act(async () => fireEvent.click(box('Nodes')));
+    expect(tradeoffs_plot().layout.yaxis.type).toBe('linear');
+    // the link also says of which metrics
+    expect(['scale', 'scale2', 'selected_metric', 'selected_metric2'].map(in_link)).toEqual([null, 'linear', 'error', 'nodes']);
+    await act(async () => fireEvent.click(box('Error')));
+    expect(tradeoffs_plot().layout.xaxis.type).toBe('log');
+    // back to the default: nothing to keep
+    await act(async () => fireEvent.click(box('Nodes')));
+    expect(in_link('scale2')).toBeNull();
+    // another metric starts from its own default
+    await act(async () => fireEvent.change(screen.getByLabelText('Compare parameter sets by'), { target: { value: 'nodes' } }));
+    expect(in_link('scale')).toBeNull();
+  });
+
   it('runs the best parameters, and sets up a search from the ranges tried', () => {
     show(as_batch(grid()));
     fireEvent.click(screen.getByTestId('run-best'));

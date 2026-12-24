@@ -2,7 +2,7 @@
  * What the web app understands of a batch whose runs differ by their parameters.
  * Run with: cd webapp && npm test -- analysis
  */
-import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
+import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, can_log, log_by_default, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
 import { filter_batch } from '../../../utils';
 
 let next_id = 1;
@@ -251,5 +251,14 @@ describe('helpers', () => {
     const filter = set_filter(analysis.sets[0]);
     const batch = { outputs: Object.fromEntries(outputs.map(o => [o.id, { ...o, configurations_str: '["base"]' }])) };
     expect(filter_batch(batch, filter).outputs).toEqual([String(outputs[0].id)]);
+  });
+
+  it('reads values over orders of magnitude on a log scale', () => {
+    expect(log_by_default([153, 21940])).toBe(true);
+    expect(log_by_default([1, 50])).toBe(false);
+    // a log scale can't show them
+    expect(can_log([0, 21940])).toBe(false);
+    expect(log_by_default([-1, 0.001, 100])).toBe(false);
+    expect(log_by_default([])).toBe(false);
   });
 });
