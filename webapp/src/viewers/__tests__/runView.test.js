@@ -120,8 +120,13 @@ describe('with_run_files: images and other files', () => {
   });
 
   it('shows at most a few', () => {
-    const views = with_run_files([], manifest(['a/x.png', 'b/y.jpg', 'c/z.tif', 'd/w.exr', 'e/v.webp', 'f/u.html']), from_code);
+    const views = with_run_files([], manifest(['a/x.png', 'b/y.jpg', 'c/z.tif', 'd/w.bmp', 'e/v.webp', 'f/u.html']), from_code);
     expect(views).toHaveLength(MAX_FILE_VIEWS);
+  });
+
+  it("doesn't show images the image server can't read", () => {
+    const views = with_run_files([], manifest(['render.exr', 'render.png']), from_code);
+    expect(views.map(view => view.path)).toEqual(['render.png']);
   });
 
   it("doesn't show the files of reports, logged media and QA-Board's own twice", () => {
