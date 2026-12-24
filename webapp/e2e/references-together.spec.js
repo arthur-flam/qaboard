@@ -87,11 +87,11 @@ test.afterEach(() => {
   expect(errors, 'errors in the browser console').toEqual([]);
 });
 
-// the names on the images, in order
-const names = viewer => viewer.locator('.qiv-stage > .qiv-pane .qiv-label, .qiv-tile > .qiv-label:not(.qiv-label-quiet)').evaluateAll(labels => labels
+// the names on the images, or above two side by side, in order
+const names = viewer => viewer.locator('.qiv-names .qiv-label, .qiv-stage > .qiv-pane .qiv-label, .qiv-tile > .qiv-label:not(.qiv-label-quiet)').evaluateAll(labels => labels
   .map(label => ({
-    left: label.closest('.qiv-pane, .qiv-tile').getBoundingClientRect().left,
-    top: label.closest('.qiv-pane, .qiv-tile').getBoundingClientRect().top,
+    left: (label.closest('.qiv-pane, .qiv-tile') ?? label).getBoundingClientRect().left,
+    top: (label.closest('.qiv-pane, .qiv-tile') ?? label).getBoundingClientRect().top,
     // without the image's size
     text: [...label.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join(''),
   }))

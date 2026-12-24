@@ -1,7 +1,7 @@
 // The commit page (docs-media/shots.yaml: commit/*), on the camera ISP project (examples/image-quality).
 // The story: a bilateral denoiser wins PSNR but adds halos along edges (merge-bilateral), against the isp-4.1 release.
 import { clip, shot, type Demo, type Locator, type Page, type Ui } from './lib';
-import { diffMax, imageRow, newImage, pixelValues, preset, stableBox, toolbar } from './imageViewer';
+import { diffMax, imageNames, imageRow, newImage, pixelValues, preset, stableBox, toolbar } from './imageViewer';
 
 const IQ = 'image-quality';
 
@@ -91,7 +91,7 @@ shot('commit/image-sbs', {
     await zoom(ui, scope, { x: 82, y: 42 }, 4);
     await mouseAway(ui);
   },
-  target: page => imageRow(viewer(page)),
+  target: page => [imageNames(viewer(page)), imageRow(viewer(page))],
   padding: 0,
 });
 
@@ -1331,7 +1331,7 @@ shot('commit/detections', {
     await ui.settle();
   },
   // the images and their labels
-  target: page => imageRow(page),
+  target: page => [imageNames(page), imageRow(page)],
   padding: 0,
 });
 
