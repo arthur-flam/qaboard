@@ -88,7 +88,13 @@
       "out/codec-bench.jsonl",
       "gbench_benchmark.json",
       "a/b/perf.bench.ndjson",
-      "x.Benchmarks.NDJSON"
+      "x.Benchmarks.NDJSON",
+      "catch2.benchmarks.xml",
+      "Kitefin.Telemetry.CodecBenchmarks-report-full-compressed.json",
+      "BenchmarkDotNet.Artifacts/results/CodecBenchmarks-report-full.json",
+      "CodecBenchmarks-report-brief.json",
+      "locust_stats.csv",
+      "load/checkout.locust_stats.csv"
     ],
     "no": [
       "results.json",
@@ -97,7 +103,13 @@
       "benchmarks.txt",
       "benchmarks.json.bak",
       "mybenchmarks.json",
-      "workbench.json"
+      "workbench.json",
+      "lighthouse-report.json",
+      "CodecBenchmarks-report.csv",
+      "report-full.html",
+      "stats.csv",
+      "locust_stats_history.csv",
+      "benchmarks.csv"
     ]
   },
   "flame_graph": {

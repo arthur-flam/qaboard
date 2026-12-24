@@ -278,7 +278,7 @@ also says when runs only passed after being done again. The gate doesn't decide 
 measurements, and set its thresholds above the noise.
 
 QA-Board reads the files of the usual benchmark harnesses: pytest-benchmark, Google Benchmark, hyperfine, Criterion,
-JMH and `go test` (Bencher reads more). Each benchmark shows next to the reference's, gray when the change is within the
+JMH, BenchmarkDotNet, Catch2, `go test`, and the load tests k6, vegeta and Locust (Bencher reads more). Each benchmark shows next to the reference's, gray when the change is within the
 spread the harness reported, and becomes a metric in one line (see [benchmarks](/docs/benchmarks)); `qa upload`
 saves a benchmark file as a run from any CI job (experimental). It still doesn't run, repeat or stabilize benchmarks,
 and doesn't estimate noise from past runs: that's the harness's job, and those tools' strength.

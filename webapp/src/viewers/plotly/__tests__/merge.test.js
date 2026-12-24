@@ -10,6 +10,21 @@ const merge = (name, count, options) => merge_figures(sides_of(gallery[name], co
 const of_side = ({ data }, r) => data.filter(trace => trace.uid?.startsWith(r === 0 ? 'new-' : `reference-${r}-`));
 const curve = (name, line, more) => ({ type: 'scatter', mode: 'lines', name, x: [1, 2], y: [3, 4], line, ...more });
 
+describe('the room above the axes', () => {
+  const top_of = layout => merge_figures([{ id: 'new', label: 'new', color: colors[0], figure: { data: [curve('a', {})], layout } }], { alone: true }).layout.margin?.t;
+  it('is small without a title, else the figure\'s or Plotly\'s', () => {
+    expect(top_of({})).toBe(40);
+    expect(top_of({ title: { text: '' }, margin: { l: 10 } })).toBe(40);
+    expect(top_of({ title: { text: 'Loss' } })).toBe(undefined);
+    expect(top_of({ title: 'Loss' })).toBe(undefined);
+    expect(top_of({ margin: { t: 5 } })).toBe(5);
+    expect(top_of({ template: { layout: { margin: { t: 60 } } } })).toBe(undefined);
+    // the titles of subplots fit, not a note above them
+    expect(top_of({ annotations: [{ text: 'left', yref: 'paper', y: 1 }] })).toBe(40);
+    expect(top_of({ annotations: [{ text: 'a note', yref: 'paper', y: 1.15 }] })).toBe(undefined);
+  });
+});
+
 describe('curves on the same axes', () => {
   it("a single curve takes the results' colors, the references' dashed, a dash each", () => {
     const merged = merge('one curve', 3);

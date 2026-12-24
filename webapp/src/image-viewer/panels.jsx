@@ -620,6 +620,9 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
 
 // --- Difference ---
 
+// The values offered, with the one shown: a link or a run's view can ask for another (gain: 3), the menu says it
+const settingValues = (method, shown) => method.values.includes(shown) ? method.values : [...method.values, shown].sort((a, b) => a - b);
+
 // aggregations: the app computes the differences of the images' own values (getDiffTile), and can keep the largest of
 // the pixels under a point, their RMS or their mean: offered where the method shows them ("Absolute")
 export const DiffSettings = ({ diff, onChange, aggregations = false }) => {
@@ -641,7 +644,7 @@ export const DiffSettings = ({ diff, onChange, aggregations = false }) => {
       label={method.setting === 'gain' ? 'Amplification' : 'Difference shown in the last color'}
       title={method.setting === 'gain' ? 'Amplify the difference' : 'Saturate the colors at this difference'}
       value={normalized[method.setting]}
-      options={method.values.map(value => ({ value, label: method.format(value) }))}
+      options={settingValues(method, normalized[method.setting]).map(value => ({ value, label: method.format(value) }))}
       onChange={value => onChange({ ...normalized, [method.setting]: Number(value) })}
     />}
     {method.setting && <Button
