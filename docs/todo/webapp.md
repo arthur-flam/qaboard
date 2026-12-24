@@ -38,6 +38,9 @@ What each section means: [README.md](README.md).
 - **One class component is left** (besides `ErrorBoundary`): `TofOutputCard` (`src/viewers/tof/`, three.js). Convert it when someone can check it visually. The upgrade to three.js 0.188 (December 2026) left it as is, so that before/after screenshots had one cause of change; they used synthetic frames and software WebGL. Its `PointerLockControls.js` is an old copy with a yaw/pitch rig that `setControls` relies on: three.js's own turns the camera itself.
 - The React Compiler skips 36 components/hooks in 30 files (December 2026, `REACT_COMPILER_LOG=1 npm run build`, a line per reason; it was 60 in 53). They render as before, unmemoized. By cause: `'use no memo'` on purpose (10: `VirtualTbody`, `InputGrid`, `loadable`, the image and video viewers' panels; three of them are logged with another reason, before the directive is read), `finally` or a `try` without `catch` (10, mostly dialogs that save: `CollectionDialogs.jsx`, `CollectionPage.jsx`, `InputsPage.jsx`, `CheckFiles.jsx`, `Feedback.jsx`, `SecretsPage.jsx`, `FileBrowser.jsx`, `BatchPicker.jsx`, `RecordingViewer.jsx`), existing `useMemo`s it can't preserve (5: `metrics.jsx`, `runNames.jsx`, `OutputCard.jsx`, `useCrops.js`, `RegionsTriage.jsx`), libraries it won't touch (4: TanStack Table/Virtual in `JunitReport`, `BenchmarksReport`, `TableView`, `EvolutionStrip`), conditions inside try/catch (4: `useLogTail.js`, `LegacyTuningForm.jsx`, `ExportDialog.jsx`, `analysisPanel.jsx`), `import()` (1: `RecordingViewer.jsx`). Check these before turning them on, memoizing could make them stale: `Profiles` in `analysisPanel.jsx` reads the viewer's zoom from its controller as it renders, `ParametersTable.jsx` numbers its rows from a module counter as it renders, `VideoCompare.jsx` (an arrow function as a default value) renders the `'use no memo'` panels. Rewrite the hot ones (`OutputCard.jsx`, `metrics.jsx` on the commit page) when profiling shows them; revisit the rest with newer compiler versions.
 - styled-components is in maintenance mode: prefer CSS modules for new code. The v5 prop-forwarding layer (`StyleSheetManager` in `src/App.jsx`) is gone: new styled components must use transient props (`$isExpanded`, checked by `src/__tests__/styledProps.test.js`).
+- **A `%`, `#` or `?` in the name of a run's file** (inputs, ground truths, images and videos are fine): plots, point clouds,
+  volumes and the text viewers build its URL without encoding it (`${output_dir_url}/${path}`), and don't find it. One helper
+  should write these URLs, like `fileUrl` of the videos. [S]
 
 ## To decide
 
@@ -141,6 +144,12 @@ What each section means: [README.md](README.md).
   difference with it, without "which is further"), and there is no target per reference. A run's `view.images.diff`
   is given whole (run_view merges `images` one level deep), and the mode a target opens on (`difference`) doesn't wait
   for the run to have the file. [M, behaviour]
+- **The image server refuses names with a `%`**: Cantaloupe's web server answers 400 to any `%25` ("Ambiguous URI path
+  encoding"). Browsers then show the file itself, when they can: not a TIFF or a raw.
+- **The video viewer has no target** (`webapp/src/viewers/videos/`): it plays and compares two videos, so `target` on a
+  visualization of videos does nothing, and the "vs" menu puts the file picked in the reference's place. It needs a third
+  video in sync and a second difference. A run can't say what its videos open with either (`view.images` is for images), nor
+  a visualization their difference's settings (`diff`). [L, feature]
 - **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
   `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
   size, not in the tiles of more than two images (n-way), not in the `qa mcp` app (its tokens are refused there).

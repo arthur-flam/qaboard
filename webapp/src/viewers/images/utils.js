@@ -15,8 +15,8 @@ export const iiif_url = (output_dir_url, path, manifest = null, preferTiff = tru
   path = build_image_name(path, manifest, preferTiff)
   // remove the URL's leading "/s"
   let identifier = output_dir_url.replace(/^\/*?s\//, "")
-  // IIIF specs require encoding the slashes inside the identifier
-  identifier = `${identifier}/${encodeURI(decodeURIComponent(path))}`.replace(/\//g, '%2F');
+  // IIIF specs require encoding the slashes inside the identifier. `path` is a file's name: its % and # are its own
+  identifier = `${identifier}/${encodeURIComponent(path)}`.replace(/\//g, '%2F');
   let endpoint = getIiifEndpoint(path, imageServers);
   let url = `${endpoint}${identifier}`
   return url
@@ -41,7 +41,7 @@ export const run_image_urls = (output_dir_url, path, manifest = null, imageServe
     iiif: iiif_url(output_dir_url, path, manifest, true, imageServers),
     url: fallback === null ? undefined : file_href(output_dir_url, fallback),
     href: file_href(output_dir_url, name),
-    file: `${output_dir_url}/${name}`,
+    file: file_href(output_dir_url, name),
     levelsFromValues: getIiifEndpoint(name, imageServers) === defaultIiifEndpoint(imageServers),
   };
 }
