@@ -68,7 +68,7 @@ describe('the viewer of fields', () => {
     const summary = await screen.findByTestId('field-difference');
     expect(summary).toHaveTextContent('new − reference');
     expect(summary).toHaveTextContent('largest −3');
-    expect(within(summary).getByRole('button', { name: 'at x 4 y 2' })).toBeInTheDocument();
+    expect(within(summary).getByRole('button', { name: 'at column 4 row 2' })).toBeInTheDocument();
     expect(summary).toHaveTextContent('1 only in reference');
     expect(screen.getByText('1 missing in new')).toBeInTheDocument();
     // the same colors for both: from the lowest value of the two to the highest

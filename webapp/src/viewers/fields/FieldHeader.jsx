@@ -6,13 +6,12 @@ import { Button, HTMLSelect, Slider } from "@blueprintjs/core";
 import { useImageValue } from "../../image-viewer/panels";
 import { LevelInput } from "../LevelInput";
 import { COLORMAPS, DIVERGING, gradient_of } from "./colors";
-import { file_index, format_signed, format_step, format_tick, format_value, position_at } from "./grid";
+import { file_index, format_signed, format_step, format_tick, format_value, position_at, with_unit } from "./grid";
 import { MISSING, ONLY_FIRST_COLOR, ONLY_SECOND_COLOR } from "./plane";
 import styles from "./fields.module.css";
 
 const rgb = color => `rgb(${color.join(', ')})`;
 const count = (n, what) => `${n.toLocaleString('en')} ${what}`;
-const with_unit = (text, unit) => `${text}${unit ? ` ${unit}` : ''}`;
 
 const Swatch = ({ color, checkered }) => <span
   className={styles.swatch}
@@ -67,9 +66,9 @@ const Readout = ({ controller, tiles, images, sizes, order, names, comparing, pl
   const both = Number.isFinite(v) && Number.isFinite(w);
   return <div className={`${styles.readout} ${hovering ? '' : styles.stale}`}>
     {pointer?.pinned && <Button size="small" variant="minimal" icon="pin" text="Pinned" title="Follow the pointer again (Esc)" onClick={() => controller.unpin()}/>}
-    <span className={styles.muted}>x {column} y {row}</span>
+    <span className={styles.muted}>column {column} row {row}</span>
     {position_at(planes[where].grid, pixel[where].x, pixel[where].y).map(({ name, text }) => <span key={name} className={styles.muted}>{name} {text}</span>)}
-    {comparing && !same_place && pixel[second] && pixel[first] && <span className={styles.muted}>({names[second]}: x {file_index(planes[second], pixel[second].x, pixel[second].y).join(' y ')})</span>}
+    {comparing && !same_place && pixel[second] && pixel[first] && <span className={styles.muted}>({names[second]}: column {file_index(planes[second], pixel[second].x, pixel[second].y).join(' row ')})</span>}
     {(comparing ? order : ['a']).map(side)}
     {comparing && !refused && same_place && v !== undefined && w !== undefined && <span data-side="difference" title={`${names[first]} − ${names[second]}`}>
       <strong>Δ</strong> {both ? with_unit(format_signed(v - w, 5), unit) : 'none'}
@@ -94,7 +93,7 @@ const Difference = ({ controller, stats, plane, names, order, unit, onlyColors }
       : <>
         <span>
           largest <strong>{with_unit(format_signed(sign * stats.largest), unit)}</strong>
-          {' '}<Button size="small" variant="minimal" className={styles.at} text={`at x ${file_index(plane, x, y).join(' y ')}`} title="Zoom in on the largest difference" onClick={show}/>
+          {' '}<Button size="small" variant="minimal" className={styles.at} text={`at column ${file_index(plane, x, y).join(' row ')}`} title="Zoom in on the largest difference" onClick={show}/>
         </span>
         <span>mean <strong>{with_unit(format_signed(sign * stats.mean), unit)}</strong></span>
         <span>RMS <strong>{with_unit(format_value(stats.rms), unit)}</strong></span>
@@ -153,8 +152,8 @@ export const FieldHeader = ({
         unit={unit}
         below={min !== null && min < low ? min : null}
         above={max !== null && max > high ? max : null}
-        onLow={value => onWindow([value, high])}
-        onHigh={value => onWindow([low, value])}
+        onLow={value => onWindow([Math.min(value, high), Math.max(value, high)])}
+        onHigh={value => onWindow([Math.min(low, value), Math.max(low, value)])}
       >
         {!is_auto && <Button size="small" variant="minimal" text="Auto" title="The colors chosen from the values again" onClick={() => onWindow(null)}/>}
         {!is_full && min !== null && <Button size="small" variant="minimal" text="Full range" title={`From the lowest value to the highest: ${format_value(min)} to ${format_value(max)}`} onClick={() => onWindow([min, max])}/>}

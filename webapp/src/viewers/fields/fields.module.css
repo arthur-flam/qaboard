@@ -16,6 +16,7 @@
   padding: 4px 0;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  container-type: inline-size;
 }
 .row, .summary, .readout {
   display: flex;
@@ -99,3 +100,17 @@
 }
 .readout strong { font-weight: 600; }
 .stale { opacity: 0.6; }
+
+/* phones, small cards: each color bar on its line, and the values under the pointer on two */
+@container (max-width: 600px) {
+  .bar { flex-wrap: nowrap; max-width: 100%; }
+  .bar > .name { display: none; }
+  .gradient { flex: 1 1 90px; width: auto; min-width: 70px; }
+  .ticks span:not(:nth-child(2)) { display: none; }
+  .readout {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    height: 48px;
+    align-content: flex-start;
+  }
+}

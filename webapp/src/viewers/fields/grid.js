@@ -27,6 +27,10 @@ export const format_value = (value, digits = 5) => {
 export const format_tick = (value, span) => (span > 0 ? format_value(Math.abs(value) < span / 1000 ? 0 : value, Math.max(2, Math.ceil(Math.log10(Math.abs(value) / span + 1)) + 2)) : format_value(value));
 export const format_signed = (value, digits) => `${value > 0 ? '+' : ''}${format_value(value, digits)}`;
 
+// "3.2 K", "16°E"
+const DEGREES = { degrees_east: '°E', degree_east: '°E', degrees_north: '°N', degree_north: '°N', degrees: '°', degree: '°', deg: '°', '°': '°' };
+export const with_unit = (text, unit) => (!unit ? text : DEGREES[unit] ? `${text}${DEGREES[unit]}` : `${text} ${unit}`);
+
 // "hours since 2024-01-01 00:00" => ms since 1970, for the usual calendar, else null
 const TIME_UNITS = { second: 1e3, sec: 1e3, s: 1e3, minute: 6e4, min: 6e4, hour: 36e5, hr: 36e5, h: 36e5, day: 864e5, d: 864e5 };
 export const parse_time = (value, unit, calendar = 'standard') => {
@@ -43,7 +47,7 @@ export const format_step = ({ value, unit, calendar, index }) => {
   if (value === undefined || value === null) return String(index);
   const time = parse_time(value, unit, calendar);
   if (time !== null) return new Date(time).toISOString().replace('T', ' ').replace(/(:00)?\.000Z$/, '');
-  return `${format_value(value)}${unit ? ` ${unit}` : ''}`;
+  return with_unit(format_value(value), unit);
 };
 
 // The column and row people know a value by: their indices in the file. x, y: from the top left of the screen
@@ -53,15 +57,14 @@ export const file_index = ({ width, height, grid }, x, y) => [grid?.from_right ?
 export const position_at = (grid, x, y) => {
   if (grid?.affine) {
     const [a, b, c, d, e, f] = grid.affine;
-    const unit = grid.unit ? ` ${grid.unit}` : '';
     return [
-      { name: grid.geographic ? 'lon' : 'x', text: `${format_value(a * x + b * y + c, 8)}${unit}` },
-      { name: grid.geographic ? 'lat' : 'y', text: `${format_value(d * x + e * y + f, 8)}${unit}` },
+      { name: grid.geographic ? 'lon' : 'x', text: with_unit(format_value(a * x + b * y + c, 8), grid.unit) },
+      { name: grid.geographic ? 'lat' : 'y', text: with_unit(format_value(d * x + e * y + f, 8), grid.unit) },
     ];
   }
   // FITS files start from the bottom
   if (grid?.wcs) return sky_position(grid.wcs, x, grid.rows - 1 - y)
-    .map(({ name, value, unit }) => ({ name, text: `${format_value(value, 8)}${unit ? ` ${unit}` : ''}` }));
+    .map(({ name, value, unit }) => ({ name, text: with_unit(format_value(value, 8), unit) }));
   return [[grid?.x, x], [grid?.y, y]].filter(([axis]) => axis?.values).map(([axis, i]) => (
     { name: axis.name, text: format_step({ value: axis.values[i], unit: axis.unit, calendar: axis.calendar }) }
   ));

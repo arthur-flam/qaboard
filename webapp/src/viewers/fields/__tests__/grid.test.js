@@ -61,7 +61,7 @@ describe('what people read', () => {
     expect(parse_time(1, 'days since 2000-01-01', '360_day')).toBeNull();
   });
   it('says where a value is', () => {
-    expect(position_at(field().grid, 2, 1)).toEqual([{ name: 'lon', text: '2 degrees_east' }, { name: 'lat', text: '49 degrees_north' }]);
+    expect(position_at(field().grid, 2, 1)).toEqual([{ name: 'lon', text: '2°E' }, { name: 'lat', text: '49°N' }]);
     expect(position_at(raster([30, 0, 500000, 0, -30, 4e6]).grid, 1, 1).map(({ text }) => text)).toEqual(['500030', '3999970']);
     expect(position_at({}, 1, 1)).toEqual([]);
   });
