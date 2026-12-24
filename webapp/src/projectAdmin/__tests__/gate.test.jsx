@@ -269,11 +269,12 @@ describe('Quality gate page, for owners', () => {
     expect(rule(1).getByLabelText('Metric')).toHaveAttribute('placeholder', 'metric, e.g. psnr');
     expect(rule(1).getByLabelText('Check')).toHaveValue('max_regression');
     expect(within(rule(1).getByLabelText('Check')).getAllByRole('option').map(option => option.textContent)).toEqual([
-      'median may get worse by at most', 'each test may get worse by at most', 'median is at least', 'median is at most',
+      'median may get worse by at most', 'each test may get worse by at most',
+      'median may change by at most', 'each test may change by at most', 'median is at least', 'median is at most',
     ]);
     expect(rule(1).getByLabelText('Limit')).toHaveValue('1%');
     expect(rule(1).getByLabelText('Aggregate')).toHaveValue('median');
-    expect(within(rule(1).getByLabelText('Aggregate')).getAllByRole('option').map(option => option.value)).toEqual(['median', 'mean', 'min', 'max']);
+    expect(within(rule(1).getByLabelText('Aggregate')).getAllByRole('option').map(option => option.value)).toEqual(['median', 'mean', 'geomean', 'min', 'max', 'p1', 'p5', 'p95', 'p99']);
     expect(screen.getByLabelText('Failed runs allowed')).toHaveValue(3);
     expect(screen.getByLabelText('Outputs must be bit-accurate')).toBeChecked();
     const looser = within(screen.getByRole('radiogroup', { name: 'When a commit loosens its own rules' }));
