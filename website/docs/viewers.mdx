@@ -160,7 +160,7 @@ set. Subplots with titles are matched by their titles, and traces by their names
 
 | Option | What it does |
 |---|---|
-| `side_by_side` | `true`: a plot per result, next to each other. `false`: on the same axes. By default, on the same axes unless the plots would hide each other, see below. |
+| `side_by_side` | Only the view people see first: they switch above each plot, and their choice wins. `true`: a plot per result, next to each other. `false`: on the same axes. Most plots don't need it: without it, they are on the same axes unless they would hide each other, see below. |
 | `layout` | Plotly layout settings that replace the figure's settings of the same name, e.g. `title` or `yaxis`. |
 | `path_groundtruth` | A file of the new run's folder whose traces are drawn too, as the ground truth. |
 

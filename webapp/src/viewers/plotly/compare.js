@@ -1,6 +1,6 @@
 // How a figure is compared with the references': all on the same axes ('overlay'), or each on its own ('side-by-side').
 // On the same axes, the change is where the curves part, so it's the default, unless the figures would hide each other
-// or don't have the same axes. qaboard.yaml's `side_by_side` decides for the project, people for themselves (choice.js).
+// or don't have the same axes. qaboard.yaml's `side_by_side` only says what people see first: their own choice wins (choice.js).
 import { arrays_by_axis, axis_key, axis_type, is_array, is_drawn, layout_value, subplot_of, traces_of, type_of, values } from './figure';
 import { match_subplots } from './match';
 
