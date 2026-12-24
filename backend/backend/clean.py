@@ -240,14 +240,17 @@ class Limits(NamedTuple):
 
   @classmethod
   def of(cls, keeps, now, before=None, can_delete_artifacts=False):
-    """`before`, `can_delete_artifacts`: what the job overrides"""
+    """`before`, `can_delete_artifacts`: what the job overrides, but never what admins override for the project"""
     results, artifacts = keeps.results, keeps.artifacts
+    imposed = keeps.override or {}
     if before:
       results = retention.clean_duration(before, 'older_than')
+      if imposed.get('results'):
+        results = retention.longest(results, keeps.results)
       # those the project deletes with its results. If it keeps them longer, they keep their own duration
-      if artifacts != retention.FOREVER and retention.shortest(artifacts, keeps.results) == artifacts:
+      if not imposed.get('artifacts') and artifacts != retention.FOREVER and retention.shortest(artifacts, keeps.results) == artifacts:
         artifacts = results
-    if can_delete_artifacts:
+    if can_delete_artifacts and not imposed.get('artifacts'):
       artifacts = retention.shortest(artifacts, results)
     def since(value):
       age = retention.delta(value)
@@ -376,7 +379,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
   garbage_event = GarbageEvent(project.id, {
     # the retention applied, and where it comes from
     "older_than": limits.results_after,
-    "older_than_source": "job" if before else "override" if keeps.override else "default" if keeps.default_results else "project",
+    "older_than_source": "override" if keeps.override and (not before or limits.results_after != retention.clean_duration(before, 'older_than')) else "job" if before else "default" if keeps.default_results else "project",
     "threshold": limits.results.isoformat() + 'Z' if limits.results else None,
     "artifacts_older_than": limits.artifacts_after,
     "delete_outputs": bool(can_delete_outputs),

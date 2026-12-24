@@ -46,9 +46,9 @@ def validate(params: dict) -> dict:
 
 
 def describe(params: dict) -> str:
-  what = f"Delete the artifacts of {', '.join(params['projects'])}"
+  what = f"Delete the artifacts of {p.in_words(params['projects'])}"
   if params.get('exclude_projects'):
-    what += f" except {', '.join(params['exclude_projects'])}"
+    what += f" except {p.in_words(params['exclude_projects'])}"
   what += f", for commits without runs for {params['older_than']}"
   if params.get('keep'):
     what += f", keeping {', '.join(params['keep'])}"
@@ -70,12 +70,12 @@ def artifacts_to_delete(query):
   return query.filter(artifacts_left())
 
 
-def project_keep(project_id: str) -> list:
-  """The artifacts the project's retention settings always keep"""
+def project_keep(project_id: str) -> tuple:
+  """The artifacts the project's retention settings always keep, and for how long admins ask to keep the others (None: they don't)"""
   keeps = retention.of_project(db_session, project_id)
   if keeps.error:
     raise retention.RetentionError(keeps.error)
-  return keeps.keep_artifacts
+  return keeps.keep_artifacts, keeps.artifacts if (keeps.override or {}).get('artifacts') else None
 
 
 def job_ref(job_id):
@@ -129,27 +129,35 @@ class DeleteArtifacts:
       report.add(projects_skipped=1)
       return True
     try:
-      keep = [*self.params['keep'], *project_keep(project_id)]
+      project_keeps, imposed = project_keep(project_id)
     except retention.RetentionError as e:
       report.error('config', f"{project_id} was skipped: {e}", project_id=project_id)
       report.add(projects_skipped=1)
       return True
+    keep = [*self.params['keep'], *project_keeps]
+    older_than, threshold = self.params['older_than'], self.threshold
+    if imposed and retention.longest(imposed, older_than) == imposed:
+      older_than, age = imposed, retention.delta(imposed)
+      if age is None:
+        report.log(f"{project_id}: an administrator keeps its artifacts forever")
+        return True
+      threshold = utcnow() - age
     folders = Folders()
     from ..clean import GarbageEvent
     self.event = GarbageEvent(project_id, {
-      "older_than": self.params['older_than'], "threshold": self.threshold.isoformat() + 'Z',
+      "older_than": older_than, "threshold": threshold.isoformat() + 'Z',
       "can_delete_reference_branch": self.params['can_delete_reference_branch'], "keep": keep, "dry_run": False,
       **({"job_id": self.report.job_id} if getattr(self.report, 'job_id', None) else {}),
     }, action='storage.delete_artifacts', label='artifacts cleanup')
     try:
-      return self._project(project_id, protection, keep, folders)
+      return self._project(project_id, protection, keep, folders, threshold)
     finally:
       # also when asked to stop
       if self.event.event is not None:
         self.event.finish()
         db_session.commit()
 
-  def _project(self, project_id: str, protection: Protection, keep: list, folders: Folders) -> bool:
+  def _project(self, project_id: str, protection: Protection, keep: list, folders: Folders, threshold) -> bool:
     report = self.report
     nb_before = report.progress.get('commits_deleted', 0)
     resume = report.progress.get('resume') or {}
@@ -160,7 +168,7 @@ class DeleteArtifacts:
       query = (db_session.query(CiCommit)
                .filter(CiCommit.project_id == project_id, CiCommit.id > last_id)
                # commits without runs are judged by their date
-               .filter(func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime) < self.threshold))
+               .filter(func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime) < threshold))
       if not self.params['can_delete_reference_branch']:
         query = query.filter(protection.outside_protected_branches())
       commits = artifacts_to_delete(query).order_by(CiCommit.id).limit(COMMITS_PER_PAGE).all()

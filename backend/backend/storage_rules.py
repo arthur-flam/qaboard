@@ -10,7 +10,7 @@ from .clock import utcnow
 from .database import db_session
 from .models import JobSchedule, Project
 from .jobs.cron import describe as describe_cron
-from .jobs.params import matches
+from .jobs.params import in_words, matches
 
 
 def iso(date):
@@ -64,7 +64,7 @@ def garbage_rule(params: dict, project: Optional[Project]) -> dict:
 def rule(schedule: JobSchedule, project: Optional[Project]) -> Optional[dict]:
   params = schedule.params or {}
   when = describe_cron(schedule.cron, schedule.timezone)
-  scope = ', '.join(params.get('projects') or ['*'])
+  scope = in_words(params.get('projects') or ['*'])
   base = {
     "kind": schedule.kind,
     "schedule": schedule.name,

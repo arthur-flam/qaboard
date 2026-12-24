@@ -306,3 +306,37 @@ def test_the_migration_keeps_what_applied(alembic, admin, world, schedule, defau
   alembic('stamp', 'd1f3b5c7e9a0')
   alembic('upgrade', 'head')
   assert applies(admin, 'root')[0] == '3months'
+
+
+def test_one_off_cleanups_respect_what_admins_override(admin, world):  # noqa: F811
+  """`older_than` (also Admin > Projects > Delete old results) is instead of what owners chose, not of an admin's override"""
+  runs = {}
+  for project_id in ('chosen', 'forever', 'year', 'shorter'):
+    world.project(project_id)
+    runs[project_id] = [old_run(world, project_id, hexsha * 40, days) for hexsha, days in (('1', 100), ('2', 400))]
+  world.commit()
+  save(admin, 'chosen', {"results": "forever"})
+  override(admin, 'forever', {"results": "forever"})
+  override(admin, 'year', {"results": "1year"})
+  override(admin, 'shorter', {"results": "1week"})
+  done = clean(admin, projects=list(runs), older_than='2months')
+  assert done["status"] == 'done', done
+  assert {project_id: [is_deleted(run) for run in those] for project_id, those in runs.items()} == {
+    'chosen': [True, True], 'forever': [False, False], 'year': [False, True], 'shorter': [True, True]}
+  from backend.models import AuditEvent
+  sources = {e.project_id: (e.meta["older_than"], e.meta["older_than_source"]) for e in AuditEvent.query.filter(AuditEvent.action == 'storage.garbage_collect')}
+  assert sources == {'chosen': ('2months', 'job'), 'year': ('1year', 'override'), 'shorter': ('2months', 'job')}
+
+
+def test_deleting_artifacts_respects_what_admins_override(admin, world, storage):  # noqa: F811
+  folders = {}
+  for project_id, digit in (('chosen', '1'), ('forever', '2'), ('year', '3')):
+    folders[project_id] = artifacts(world, storage, digit * 40, project=project_id, days=100)[1]
+  world.commit()
+  save(admin, 'chosen', {"results": "forever"})
+  override(admin, 'forever', {"artifacts": "forever"})
+  override(admin, 'year', {"artifacts": "1year"})
+  answer = start(admin, kind='delete_artifacts', projects=list(folders), older_than='2months')
+  run_jobs()
+  assert job(admin, answer["id"])["status"] == 'done'
+  assert {project_id for project_id, folder in folders.items() if not (folder / 'build' / 'app').exists()} == {'chosen'}
