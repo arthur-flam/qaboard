@@ -123,6 +123,10 @@ What each section means: [README.md](README.md).
   Jupyter, checked by hand (November 2026: `jupyter nbconvert --execute`, ipykernel 7.4, against the tests' fake
   server): a cell run twice ends the first run, a run left running ends with the kernel, each cell's output shows
   under it. Not on Windows, or with a site package. [M, no change]
+- A program's own SIGTERM handler may not run in a `with start_run()` block: `test_a_program_that_handles_sigterm_keeps_its_handler`
+  (`tests/test_active_run.py`) failed once in CI (December 2026, Python 3.14, seed 13156, `--jobs 4`): the program ended
+  without printing *checkpoint*. Not reproduced in 24 runs under load: a slow machine, or a race in
+  `qaboard/stopped.py`? The test doesn't show the program's stderr, which would tell. [S, behaviour]
 
 ## Known limits
 
