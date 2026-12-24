@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+from .. import stopped
 from ..run import RunContext 
 from ..utils import ignored_signals
 from ..api import url_to_dir, get_outputs, get_output, notify_qa_database
@@ -105,6 +106,9 @@ class JobGroup:
   # those of them that said already why they failed, and where their log is
   explained_jobs: list[Job] = field(default_factory=list, init=False, repr=False)
 
+  # when start() started them, for stopped.reason()
+  started_at: float | None = field(default=None, init=False, repr=False)
+
   # once start() waited for them, for runs that send their files to the server: those it doesn't have entirely, and what is missing
   unsent_jobs: list[tuple[Job, str]] = field(default_factory=list, init=False, repr=False)
 
@@ -149,7 +153,7 @@ class JobGroup:
     logger.info("runner %s: starting %d runs in %d groups%s", self.Runner.type, len(self.jobs), len(groups), '' if blocking else ', not waiting for them')
     for options, jobs in groups:
       logger.debug("runner %s: %d runs with %s", self.Runner.type, len(jobs), options)
-    started = time.monotonic()
+    started, self.started_at = time.monotonic(), time.time()
     try:
       self.Runner.start_groups(groups, blocking)
     except BaseException:
@@ -251,8 +255,11 @@ class JobGroup:
     return unsent
 
   @staticmethod
-  def settle_pending_run(job: Job, qa_context: dict[str, Any] | None) -> bool:
-    """Tells QA-Board that a run QA-Board shows as pending ended, failed unless it saved successful metrics. Returns whether it failed."""
+  def settle_pending_run(job: Job, qa_context: dict[str, Any] | None, stopped_batch: str | None = None) -> bool:
+    """
+    Tells QA-Board that a run QA-Board shows as pending ended, failed unless it saved successful metrics. Returns whether it failed.
+    `stopped_batch`: why the batch was stopped, that the run's card then says.
+    """
     # where the run said it was, if we found it by its id. Runs that send their files to the server (qaboard/upload.py)
     # are in this computer's output/ folder: the server's folder isn't ours
     from ..config import uploads_files
@@ -274,6 +281,7 @@ class JobGroup:
       "is_failed": job_is_failed,
       # else the server saves no metrics: those the run saved would be lost
       **({"metrics": metrics} if (metrics := saved_metrics(job.run_context)) else {}),
+      **({"data": {"stopped": f"its batch was {stopped_batch}"}} if job_is_failed and stopped_batch else {}),
     })
     return job_is_failed
 
@@ -292,7 +300,7 @@ class JobGroup:
         output = find_output(job)
         if output and output['is_pending']:
           job.qaboard_output = output
-          self.settle_pending_run(job, qa_context)
+          self.settle_pending_run(job, qa_context, stopped_batch=stopped.reason(self.started_at))
 
   # Currently called onlt by the backend when it tries to stop a `qa batch` command
   # Sadly it only knows about the command_id, not jobs....

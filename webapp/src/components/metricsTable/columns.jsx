@@ -6,6 +6,7 @@ import { metric_formatter, delta_text } from "../metrics";
 import { default_sort_order, order_labels } from "../../selectors/sorting";
 import { is_number, reads_as_percent } from "../../utils/compare";
 import { format_fixed } from "./stats";
+import CouldBeChance from "../CouldBeChance";
 
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -178,5 +179,6 @@ export const ChangesSummary = ({ changes: c, metric }) => {
           other > 0 && <span key="changed"><span className="number">{other}</span> changed</span>,
         ].filter(Boolean).flatMap((part, i) => i > 0 ? [' · ', part] : [part])}
     </div>
+    {known && <CouldBeChance better={c.better} worse={c.worse}/>}
   </td>;
 };

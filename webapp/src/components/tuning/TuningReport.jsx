@@ -2,10 +2,10 @@
 // values tried by hand. Which parameter set is the best, how sure we are, and what to do next: the same page as for an
 // automated tuning (OptimizationReport.jsx), written for people who aren't optimization experts.
 // The logic is in analysis.js.
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import styled from "styled-components";
 import {
-  Button, ButtonGroup, Card, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, SegmentedControl, Tag, Tooltip,
+  Button, ButtonGroup, Card, Checkbox, Classes, Colors, HTMLSelect, HTMLTable, Icon, InputGroup, Intent, SegmentedControl, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import Plot from "../Plot";
@@ -13,7 +13,7 @@ import { format, metric_info } from "../../utils";
 import { useIsDark } from "../../theme";
 import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
-import { analyze, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, as_search_space, set_filter, params_to_run } from "./analysis";
+import { analyze, against, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
@@ -24,6 +24,8 @@ import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
 import { Callout } from "../headings";
+import CouldBeChance from "../CouldBeChance";
+import { could_be_chance } from "../../utils/signTest";
 
 const goal_options = [
   { value: 'max', label: 'Higher is better' },
@@ -31,6 +33,9 @@ const goal_options = [
 ];
 const url_defaults = { aggregation: 'average' };
 const select = changes => updateSelected(changes, { defaults: url_defaults, replace: true });
+// what people chose for a metric doesn't apply to another one. The trade-offs' other metric can change with the first one.
+const other_second = { goal2: undefined, scale2: undefined, limit2: undefined };
+const other_metric = { goal: undefined, scale: undefined, scale2: undefined, limit2: undefined };
 
 // which way is better: what the project declares, else what the user says
 const declared_goal = info => info?.smaller_is_better === true ? 'min' : info?.smaller_is_better === false ? 'max' : null;
@@ -54,6 +59,29 @@ const Controls = styled.div`
   background: var(--qa-surface-alt);
   label { font-weight: 600; }
 `;
+
+// What people choose for the trade-offs' plot
+const PlotOptions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+  margin-bottom: 4px;
+  > * { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  && .bp6-checkbox { margin: 0; }
+`;
+
+// A number that applies once typed: on Enter, or when leaving the field. Empty: no limit
+const LimitInput = ({ id, value, onChange }) => {
+  const [text, setText] = useState(value);
+  const typed = text.trim().replaceAll(',', '');
+  const valid = Number.isFinite(Number(typed));
+  const apply = () => { if (valid && typed !== value) onChange(typed || undefined); };
+  return <InputGroup
+    id={id} size="small" inputMode="decimal" placeholder="none" value={text} intent={valid ? undefined : Intent.DANGER} aria-invalid={!valid}
+    onValueChange={setText} onBlur={apply} onKeyDown={e => { if (e.key === 'Enter') apply(); }} style={{ width: 90 }}
+  />;
+};
 
 const set_name = set => set.is_default ? 'the defaults' : `#${set.id}`;
 const params_text = (set, parameters) => parameters.map(p => `${p.name}: ${value_text(set.params[p.name], p)}`).join(', ');
@@ -199,12 +227,22 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
 };
 
 
+// Under a gain: how many tests agree, when it's too few to rule out luck
+const TestsAgree = ({ best, other, metric, goal }) => {
+  const { better, worse } = against(best, other, metric, goal);
+  return could_be_chance(better, worse) && <div className={`detail ${Classes.TEXT_MUTED}`} data-testid="tests-agree">
+    {better} better, {worse} worse: <CouldBeChance better={better} worse={worse}/>
+  </div>;
+};
+
+
 // The dots of the trade-offs that fit with their names, and the rows of its table before "Show all"
 const MAX_NAMED = 20, MAX_ROWS = 8;
 
 // Two metrics against each other: the parameter sets nothing else beats on both are the choices worth considering
 const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, dark, onRun }) => {
   const [all, setAll] = useState(false);
+  const { query } = useSelected();
   const mx = comparison.metric, my = second;
   const gx = comparison.goal, gy = goal_of(my);
   const sets = comparison.ranked.filter(s => typeof s.metrics[my] === 'number');
@@ -220,23 +258,42 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   const named = sets.length <= MAX_NAMED;
   const dot_name = s => parameters.length !== 1 ? `#${s.id}` : s.params[parameters[0].name] === undefined ? 'default' : distinct_label(s.params[parameters[0].name], parameters[0]);
   const names = list => ({ hovertext: list.map(hover), hovertemplate: '%{hovertext}<extra></extra>', ...(named ? { text: list.map(dot_name), textposition: 'top center', textfont: { size: 11 }, cliponaxis: false } : {}) });
+  // each axis' scale: what the link says, else a log scale when the values need one. The link then names both metrics, as
+  // the ones by default depend on who opens it.
+  const axis = (m, key) => {
+    const values = sets.map(s => s.metrics[m] * scale(m));
+    const possible = can_log(values), automatic = log_by_default(values);
+    const log = possible && (query[key] ? query[key] === 'log' : automatic);
+    const toggle = () => select({ selected_metric: mx, selected_metric2: my, [key]: !log === automatic ? undefined : log ? 'linear' : 'log' });
+    return { m, key, possible, log, toggle };
+  };
+  const limit_id = useId();
+  const x_axis = axis(mx, 'scale'), y_axis = axis(my, 'scale2');
+  // "the best error under 5,000 nodes": as people type it, in the metric's unit as shown
+  const limit = gx && gy && query.limit2 && Number.isFinite(Number(query.limit2)) ? Number(query.limit2) : null;
+  const picked = limit === null ? comparison.best : best_within(sets, mx, { metric: my, goal: gy, limit: limit / scale(my) });
+  const limit_text = `${gy === 'max' ? 'at least' : 'at most'} ${format(limit ?? 0, { precision: 6 })}${info_of(my).suffix ?? ''}`;
   const direction = g => g === 'max' ? 'higher is better' : g === 'min' ? 'lower is better' : 'which way is better?';
   const traces = [
     { type: 'scatter', mode: named ? 'markers+text' : 'markers', name: 'Parameter set', x: beaten.map(s => s.metrics[mx] * scale(mx)), y: beaten.map(s => s.metrics[my] * scale(my)), marker: { color: Colors.GRAY3, size: 8, opacity: 0.6 }, ...names(beaten) },
     ...(front.length ? [{ type: 'scatter', mode: named ? 'lines+markers+text' : 'lines+markers', name: 'Best trade-offs', x: front.map(s => s.metrics[mx] * scale(mx)), y: front.map(s => s.metrics[my] * scale(my)), line: { color: primary, width: 2, dash: 'dot' }, marker: { color: primary, size: 11 }, ...names(front) }] : []),
-    ...(comparison.best && typeof comparison.best.metrics[my] === 'number' ? [{ type: 'scatter', mode: 'markers', name: `Best ${info_of(mx).label}`, x: [comparison.best.metrics[mx] * scale(mx)], y: [comparison.best.metrics[my] * scale(my)], marker: { symbol: 'star', size: 16, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } }, hoverinfo: 'skip' }] : []),
+    ...(picked && typeof picked.metrics[my] === 'number' ? [{ type: 'scatter', mode: 'markers', name: `Best ${info_of(mx).label}${limit === null ? '' : ' within the limit'}`, x: [picked.metrics[mx] * scale(mx)], y: [picked.metrics[my] * scale(my)], marker: { symbol: 'star', size: 16, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } }, hoverinfo: 'skip' }] : []),
   ];
   const layout = {
-    height: 360, margin: { t: 24, r: 16, b: 50, l: 70 }, hovermode: 'closest',
+    height: 360, margin: { t: 24, r: 16, b: 50, l: 70 }, hovermode: 'closest', uirevision: `${mx} ${x_axis.log} ${my} ${y_axis.log}`,
     legend: { orientation: 'h', x: 1, xanchor: 'right', y: 1.1 },
-    xaxis: { title: { text: `${info_of(mx).label} (${direction(gx)})` }, ticksuffix: info_of(mx).suffix ?? '', zeroline: false },
-    yaxis: { title: { text: `${info_of(my).label} (${direction(gy)})` }, ticksuffix: info_of(my).suffix ?? '', zeroline: false },
+    // on a log scale, only limits above 0 can show
+    shapes: limit !== null && !(y_axis.log && limit <= 0)
+      ? [{ type: 'line', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: limit, y1: limit, line: { color: dark ? Colors.ORANGE5 : Colors.ORANGE3, width: 2, dash: 'dash' }, label: { text: `Limit: ${limit_text}`, textposition: 'end', yanchor: 'bottom', font: { size: 11 } } }]
+      : [],
+    xaxis: { title: { text: `${info_of(mx).label} (${direction(gx)})` }, type: x_axis.log ? 'log' : 'linear', ticksuffix: info_of(mx).suffix ?? '', zeroline: false },
+    yaxis: { title: { text: `${info_of(my).label} (${direction(gy)})` }, type: y_axis.log ? 'log' : 'linear', ticksuffix: info_of(my).suffix ?? '', zeroline: false },
   };
   const value = (m, v) => typeof v === 'number' ? `${format(v * scale(m), { precision: 3 })}${info_of(m).suffix ?? ''}` : '—';
   return <section className="qa-optim-section" aria-labelledby="tuning-tradeoffs" data-testid="tradeoffs">
     <header>
       <h4 id="tuning-tradeoffs"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Trade-offs with another metric <Learn topic="pareto"/></h4>
-      <HTMLSelect aria-label="The other metric" value={my} onChange={e => select({ selected_metric2: e.target.value, goal2: undefined })} options={metrics.filter(m => m !== mx).map(m => ({ value: m, label: info_of(m).label }))}/>
+      <HTMLSelect aria-label="The other metric" value={my} onChange={e => select({ selected_metric2: e.target.value, ...other_second })} options={metrics.filter(m => m !== mx).map(m => ({ value: m, label: info_of(m).label }))}/>
     </header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
       Each dot is a parameter set. {front.length > 0
@@ -247,12 +304,29 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
       <span>For {info_of(my).label}:</span>
       <SegmentedControl size="small" aria-label={`Which way is better for ${info_of(my).label}`} options={goal_options} value={''} onValueChange={goal2 => select({ goal2 })}/>
     </div>}
+    <PlotOptions>
+      <span role="group" aria-label="Log scale">
+        <span>Log scale <Learn topic="log_scale"/></span>
+        {[x_axis, y_axis].map(({ m, key, possible, log, toggle }) => <Checkbox
+          key={key} label={info_of(m).label} checked={log} disabled={!possible} onChange={toggle}
+          title={possible ? undefined : 'A log scale only shows values above 0'}
+        />)}
+      </span>
+      {gx && gy && <span>
+        <label htmlFor={limit_id}>Limit on {info_of(my).label}: {gy === 'max' ? 'at least' : 'at most'}</label>
+        <LimitInput key={query.limit2 ?? ''} id={limit_id} value={query.limit2 ?? ''} onChange={limit2 => select({ selected_metric: mx, selected_metric2: my, limit2 })}/>
+        {info_of(my).suffix && <span>{info_of(my).suffix.trim()}</span>}
+        {limit !== null && <span className={Classes.TEXT_MUTED} data-testid="tradeoffs-picked">{picked
+          ? <>Best {info_of(mx).label} within it: <strong>#{picked.id}</strong>, {value(mx, picked.metrics[mx])}</>
+          : 'No parameter set is within it'}</span>}
+      </span>}
+    </PlotOptions>
     <Plot data={traces} layout={layout} config={plot_config} style={{ width: '100%' }} useResizeHandler/>
     {front.length > 0 && <Scroll><HTMLTable compact style={{ width: '100%' }}>
       <thead><tr><th>Set</th><th>{info_of(mx).label}</th><th>{info_of(my).label}</th><th>Parameters</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
       <tbody>
         {(all ? rows : rows.slice(0, Math.max(front.length, MAX_ROWS))).map(s => <tr key={s.id} className={front_ids.has(s.id) ? undefined : Classes.TEXT_MUTED}>
-          <td className="qa-optim-num">{front_ids.has(s.id) ? <strong>#{s.id}</strong> : `#${s.id}`}{s === comparison.best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/>}</td>
+          <td className="qa-optim-num">{front_ids.has(s.id) ? <strong>#{s.id}</strong> : `#${s.id}`}{limit !== null && s === picked && <Icon icon="star" title={`Best ${info_of(mx).label} within the limit`} size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/>}{s === comparison.best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/>}</td>
           <td className="qa-optim-num">{value(mx, s.metrics[mx])}</td>
           <td className="qa-optim-num">{value(my, s.metrics[my])}</td>
           <td><ParamTags set={s} parameters={parameters}/></td>
@@ -274,10 +348,16 @@ const see_outputs = (test_name, params) => updateSelected({
 });
 
 // Each test's metric for the best parameter sets: where the best on average loses
-const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
+// - second: the trade-offs' other metric, and which way is better for it
+const TestByTest = ({ analysis, comparison, second, second_goal, info_of, value, better, onSee }) => {
   const [all, setAll] = useState(false);
   const { best, metric } = comparison;
-  const columns = comparison.ranked.slice(0, 8);
+  const front = useMemo(
+    () => new Set(second && second_goal ? pareto_front(comparison.ranked, [metric, second], [comparison.goal, second_goal]) : []),
+    [comparison, metric, second, second_goal],
+  );
+  const columns = to_look_at(comparison.ranked, front);
+  const count = columns.length;
   const baseline = comparison.baseline;
   if (baseline && !columns.includes(baseline)) columns.push(baseline);
   const rows = useMemo(() => {
@@ -290,15 +370,17 @@ const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
   return <section className="qa-optim-section" aria-labelledby="tuning-tests" data-testid="test-by-test">
     <header><h4 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h4></header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
-      The {columns.length === comparison.ranked.length ? '' : `${columns.length} best `}parameter sets on each test, the best on average first. A cell is darker the further it is from
+      {front.size > 1
+        ? <>The parameter sets on each test: first the {front.size} best trade-offs with {info_of(second).label}, in bold{count > front.size ? `, then ${count === comparison.ranked.length ? 'the others' : `the best of the others on ${info_of(metric).label}`}` : ''}.</>
+        : <>The {count === comparison.ranked.length ? '' : `${count} best `}parameter sets on each test, the best on average first.</>} A cell is darker the further it is from
       that test's best, and the tests where the best set loses the most come first{onSee ? '. Click a cell to see its outputs' : ''}.
     </p>
-    <Scroll><TestTable compact striped>
+    <Scroll><TestTable compact>
       <thead><tr>
         <th>Test</th>
         {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- headers: their text is in the tooltip's target */}
         {columns.map(s => <th key={s.id} className={s === best ? 'qa-tuning-best' : undefined}>
-          <Tooltip content={params_text(s, analysis.parameters) || 'The defaults'} hoverOpenDelay={200}><span>{s.is_default ? 'defaults' : `#${s.id}`}{s === best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 4 }}/>}</span></Tooltip>
+          <Tooltip content={params_text(s, analysis.parameters) || 'The defaults'} hoverOpenDelay={200}><span style={front.size > 1 && !front.has(s.id) ? { fontWeight: 400 } : undefined}>{s.is_default ? 'defaults' : `#${s.id}`}{s === best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 4 }}/>}</span></Tooltip>
         </th>)}
       </tr></thead>
       <tbody>
@@ -515,7 +597,7 @@ const TuningReport = ({ batch, commit, outputs, project, commit_id, available_me
 
     <Controls>
       <label htmlFor="tuning-metric">Compare parameter sets by</label>
-      <HTMLSelect id="tuning-metric" value={metric} onChange={e => select({ selected_metric: e.target.value, goal: undefined })} options={metrics.map(m => ({ value: m, label: info_of(m).label }))}/>
+      <HTMLSelect id="tuning-metric" value={metric} onChange={e => select({ selected_metric: e.target.value, ...other_metric })} options={metrics.map(m => ({ value: m, label: info_of(m).label }))}/>
       {declared_goal(info)
         ? <span className={Classes.TEXT_MUTED}><Icon icon={goal === 'max' ? 'arrow-up' : 'arrow-down'} size={12}/> {goal === 'max' ? 'higher' : 'lower'} is better</span>
         : <SegmentedControl size="small" aria-label={`Which way is better for ${info.label}`} options={goal_options} value={goal ?? ''} intent={goal ? Intent.NONE : Intent.PRIMARY} onValueChange={g => select({ goal: g })}/>}
@@ -545,11 +627,13 @@ const TuningReport = ({ batch, commit, outputs, project, commit_id, available_me
             <div className={`label ${Classes.TEXT_MUTED}`}>Compared with the defaults</div>
             <div className="value">{delta(baseline.metrics[metric], best.metrics[metric])}</div>
             <div className={`detail ${Classes.TEXT_MUTED}`}>the runs without these parameters get {value(baseline.metrics[metric])}</div>
+            <TestsAgree best={best} other={baseline} metric={metric} goal={goal}/>
           </Card>
         : comparison.worst && comparison.worst !== best && <Card compact data-testid="tile-spread">
             <div className={`label ${Classes.TEXT_MUTED}`}>From worst to best</div>
             <div className="value">{delta(comparison.worst.metrics[metric], best.metrics[metric])}</div>
             <div className={`detail ${Classes.TEXT_MUTED}`}>the worst parameter set gets {value(comparison.worst.metrics[metric])}</div>
+            <TestsAgree best={best} other={comparison.worst} metric={metric} goal={goal}/>
           </Card>}
       {comparison.wins !== null && <Card compact data-testid="tile-wins">
         <div className={`label ${Classes.TEXT_MUTED}`}>Best on</div>
@@ -620,7 +704,7 @@ const TuningReport = ({ batch, commit, outputs, project, commit_id, available_me
                 {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- a cell: its button has the metric's name */}
                 <td>
                   <Tooltip content="Compare the parameter sets by this metric" hoverOpenDelay={400} disabled={m === metric}>
-                    <button type="button" onClick={() => select({ selected_metric: m, goal: undefined })} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: m === metric ? 'inherit' : 'var(--qa-link)', cursor: m === metric ? 'default' : 'pointer', textAlign: 'left' }}>{info_of(m).label}</button>
+                    <button type="button" onClick={() => select({ selected_metric: m, ...other_metric })} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: m === metric ? 'inherit' : 'var(--qa-link)', cursor: m === metric ? 'default' : 'pointer', textAlign: 'left' }}>{info_of(m).label}</button>
                   </Tooltip>
                 </td>
                 {best && <td className="qa-optim-num">{value_of(m, best.metrics[m])}</td>}
@@ -665,7 +749,7 @@ const TuningReport = ({ batch, commit, outputs, project, commit_id, available_me
 
     {second && comparison.ranked.length > 2 && <TradeOffs comparison={comparison} parameters={analysis.parameters} metrics={metrics} info_of={info_of} goal_of={goal_of} second={second} dark={dark} onRun={runSet}/>}
 
-    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} value={value} better={better} onSee={explorable(batch) ? see_outputs : null}/>}
+    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} second={second} second_goal={second_goal} info_of={info_of} value={value} better={better} onSee={explorable(batch) ? see_outputs : null}/>}
 
     <SetsTable
       analysis={analysis} comparison={comparison} metrics={[metric, ...metrics.filter(m => m !== metric)].slice(0, 5)} info_of={info_of} value_of={value_of}

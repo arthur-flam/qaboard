@@ -376,6 +376,9 @@ const ViewOptionsPanel = ({
     );
   });
 
+  // the Metrics table has two columns per metric. With several references, people uncheck those they don't want
+  const can_hide_reference = selected_views.includes('metrics-table') && !compares_several && new_batch.metrics_with_refs?.size > 0;
+
   // What differs from the project's defaults, whatever the view: counted in the header, a dot on the rail's icons
   const changes = {
     visualizations: [...automatic, ...visualizations]
@@ -401,7 +404,7 @@ const ViewOptionsPanel = ({
       ...(shared?.collapse && !hide_shared ? ['Shared settings shown in each run'] : []),
       ...(!shorten_long ? ['Long settings shown in full'] : []),
     ],
-    display: [],
+    display: can_hide_reference && controls.hide_reference ? ['Reference hidden in the table'] : [],
     files: file_options_on.map(option => `Output files: ${option}`),
   };
 
@@ -519,9 +522,17 @@ const ViewOptionsPanel = ({
       short: 'Display',
       icon: 'list-detail-view',
       summary: [
+        can_hide_reference && controls.hide_reference && 'reference hidden',
         `batch & database in names: ${run_name_origin_options.find(o => o.value === run_name_origin)?.label.toLowerCase()}`,
       ].filter(Boolean).join(', '),
       content: <>
+        {can_hide_reference && <OptionGroup>
+          <Switch
+            checked={!!controls.hide_reference}
+            onChange={() => onUpdateControls({ hide_reference: controls.hide_reference ? undefined : true })}
+            labelElement={<Explained label="Hide the reference" explanation="A column per metric instead of two in the Metrics table: only the new runs' values. The Diff view shows the changes." />}
+          />
+        </OptionGroup>}
         {/* with 3 results or more shown (src/comparison/sides.js) */}
         {shows_cards && compares_several && <OptionGroup>
           <OptionHeader>

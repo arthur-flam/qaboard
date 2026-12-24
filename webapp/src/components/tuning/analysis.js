@@ -290,6 +290,29 @@ export const pareto_front = (sets, [mx, my], [gx, gy]) => {
   }).map(s => s.id);
 };
 
+// Does an axis read better on a log scale? When its values are all positive and span more than a factor of 50, a linear one
+// flattens most of them together.
+export const can_log = values => values.length > 0 && values.every(v => v > 0);
+export const log_by_default = values => can_log(values) && Math.max(...values) / Math.min(...values) > 50;
+
+// The best set on the metric compared, among those that respect a limit on another metric: "the best error under 5,000 nodes".
+// - ranked: compare()'s, the best first. limit: the most `metric` can be, or the least when higher is better (goal 'max')
+// Of sets as good as each other, the one that is best on the other metric: it's on the Pareto front.
+export const best_within = (ranked, compared, { metric, goal, limit }) => {
+  const within = ranked.filter(s => is_number(s.metrics[metric]) && (goal === 'max' ? s.metrics[metric] >= limit : s.metrics[metric] <= limit));
+  const better = better_than(goal);
+  return within.filter(s => s.metrics[compared] === within[0].metrics[compared])
+    .reduce((best, s) => best && !better(s.metrics[metric], best.metrics[metric]) ? best : s, null);
+};
+
+// The sets to look at test by test: the best, then the others of the Pareto front, then the best of those they beat, at least
+// `count`. Without another metric (or when we don't know which way it's better), the best on the metric compared.
+// - ranked: compare()'s, the best first. front: ids, pareto_front()'s
+export const to_look_at = (ranked, front, count = 8) => {
+  const first = ranked.filter((s, index) => index === 0 || front.has(s.id));
+  return [...first, ...ranked.filter(s => !first.includes(s)).slice(0, Math.max(0, count - first.length))];
+};
+
 // The parameter sets compared on a metric. goal: 'min', 'max', or null when we don't know which way is better: then
 // there is no best.
 // - ranked: the sets that have the metric on as many tests as the most complete one, the best first. The others are
@@ -357,6 +380,19 @@ export const untried_ci_tests = (batch, commit) => {
     tests: tests.size,
     batches: [...new Set(runs.map(o => o.data?.batch).filter(Boolean))].sort(),
   };
+};
+
+// Two parameter sets, test by test: on how many `a` gets a better, a worse value than `b`
+export const against = (a, b, metric, goal) => {
+  const better = better_than(goal);
+  let wins = 0, losses = 0;
+  for (const [test, output] of a.tests) {
+    const value = output.metrics?.[metric], other = b.tests.get(test)?.metrics?.[metric];
+    if (!is_number(value) || !is_number(other)) continue;
+    if (better(value, other)) wins += 1;
+    else if (better(other, value)) losses += 1;
+  }
+  return { better: wins, worse: losses };
 };
 
 // What the comparison tells users, and what they could do next, most important first: [{kind, intent, ...details}].
