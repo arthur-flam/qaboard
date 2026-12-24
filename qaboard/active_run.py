@@ -434,7 +434,7 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
              label: str | None = None, project: str | None = None, commit: str | None = None,
              output_dir: str | Path | None = None, share: bool | Literal['later'] | None = None, resume: bool = False,
              summary: str | Mapping[str, str] = 'last', database: str | Path | None = None,
-             platform: str | None = None, server: str | None = None, _from_upload: bool = False) -> RunPlan:
+             platform: str | None = None, server: str | None = None, _from_upload: bool = False, _setup: '_Setup | None' = None) -> RunPlan:
   """
   Which run `start_run()` would start with these arguments (see there), and where, without starting it: it reads the
   project, git and the settings, and checks the arguments like start_run(), but writes nothing and sends nothing.
@@ -462,7 +462,8 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     share = True
   # (qa upload: send the files when the project's shared storage isn't mounted on this machine. A run sent later
   # may be on a machine without it too: it sends its files then)
-  setup = _Setup(project, commit, upload_without_storage=_from_upload or later, from_upload=_from_upload)
+  # (_setup: the one of another plan with the same project and commit, not to read them again for each row of a table)
+  setup = _setup or _Setup(project, commit, upload_without_storage=_from_upload or later, from_upload=_from_upload)
   offline = os.environ.get('QA_OFFLINE', '').lower() in OFFLINE_VALUES or later
   server_url, server_source = (server.rstrip('/'), 'server=') if server else default_server()
   can_share = setup.uploads_files or setup.outputs_commit is not None or output_dir is not None
@@ -659,12 +660,21 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   # qa upload says it once the server took the run: else only why it didn't
   if not _from_upload:
     _explain_defaults(plan)
-  run_dir = plan.output_dir
   # Starting the same run again while it goes on, e.g. a notebook's cell run twice: the first ends here. Else both
   # would write in the same folder, or the new attempt would remove the files of a run that still logs
-  for active in _same_run(run_dir):
+  for active in _same_run(plan.output_dir):
     _say(f"the run in {active.output_dir} was not finished: finishing it before starting it again")
     active.finish()
+  run = _planned_run(plan, _make_run_dir(plan), token=token, capture_output=capture_output, axes=axes, input_metadata=metadata)
+  run._start()
+  if _from_upload:
+    _explain_defaults(plan)
+  return run
+
+
+def _make_run_dir(plan: RunPlan) -> Path:
+  """The run's folder, empty unless the run is resumed or the folder is the user's"""
+  run_dir = plan.output_dir
   if plan.new_attempt:
     run_dir = attempts.reserve_or_keep(run_dir)
   if not plan.resume and not plan.custom_output and run_dir.exists():
@@ -674,18 +684,34 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   if plan.new_attempt:
     attempts.remove_previous(run_dir)
     _open(run_dir, 0o777)
+  return run_dir
 
+
+def _planned_run(plan: RunPlan, run_dir: Path, *, token: str | None = None, capture_output: bool = False, axes: Mapping[str, str] | None = None,
+                 input_metadata: Mapping[str, Any] | None = None) -> 'ActiveRun':
   assert plan.setup is not None
-  run = ActiveRun(
+  return ActiveRun(
     setup=plan.setup, input=plan.input, database=plan.database, configurations=list(plan.configurations), batch=plan.batch,
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
     capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
-    input_metadata=sent_input_metadata(jsonable(metadata or {})),
+    input_metadata=sent_input_metadata(jsonable(input_metadata or {})),
   )
-  run._start()
-  if _from_upload:
-    _explain_defaults(plan)
+
+
+def save_ended_run(plan: RunPlan, metrics: Mapping[str, Any], *, params: Mapping[str, Any] | None = None,
+                   metadata: Mapping[str, Any] | None = None, failed: bool = False, compute_time: float | None = None) -> 'ActiveRun':
+  """
+  A run that is only numbers, e.g. a row of a table (`qa upload --each-row`): told to the server at once, in one
+  request, instead of started, followed, given files and ended. Without a storage shared with the server it has no
+  files. Its `sent` says if the server took it, its `refusal` why not. Runs of other threads can be sent meanwhile.
+  """
+  run = _planned_run(plan, _make_run_dir(plan) if plan.in_storage else plan.output_dir, input_metadata=metadata)
+  if metrics:
+    run.log_metrics(metrics)
+  if params:
+    run.log_params(params)
+  run._end_at_once(failed=failed, compute_time=compute_time)
   return run
 
 
@@ -781,6 +807,7 @@ class ActiveRun:
     # when the server says this attempt started, by its own clock: for `qa sync` (qaboard/unsent.py)
     self._server_started_at: str | None = None
     self._previous_time = 0.0                      # resume=True: how long the run ran before
+    self._timed = True                             # False when nobody knows how long the run took
     self._saved_logged: Any = None                 # what run.json has of the metrics and parameters logged
     self._warned: set[str] = set()
     self._pid = os.getpid()
@@ -1206,7 +1233,8 @@ class ActiveRun:
     metrics.update(self._metrics)
     if final:
       metrics['is_failed'] = self.is_failed
-      metrics['compute_time'] = round(self._elapsed(), 3)
+      if self._timed:
+        metrics['compute_time'] = round(self._elapsed(), 3)
       if self._missed:
         metrics[MISSED] = list(self._missed)
     return metrics
@@ -1305,6 +1333,28 @@ class ActiveRun:
     line = local_changes.describe(state, saved_in=str(self.output_dir / local_changes.PATCH_FILE) if (state or {}).get('patch', {}).get('path') else None)
     if line:
       _say(f"local changes: {line}")
+
+  @property
+  def refusal(self) -> ResultsError | None:
+    """What the server answered when it refused the run, None when it took it or didn't answer"""
+    return self._refused_error
+
+  def _end_at_once(self, failed: bool, compute_time: float | None) -> None:
+    """The end of a run that never started here: see save_ended_run()"""
+    self._finished = True
+    self.is_failed = failed
+    # how long the row's run took, if the table says it: not how long we took to read it
+    self._started_at = self._ended_at = time.time()
+    self._timed, self._previous_time = compute_time is not None, compute_time or 0.0
+    self._data['sdk'] = {k: v for k, v in _script_source().items() if k in ('script', 'script_sha256', 'qaboard_version')}
+    if self.output_dir.is_dir():
+      self._write_run_json()
+      metrics = self._current_metrics(final=True)
+      (self.output_dir / 'metrics.json').write_text(json.dumps(jsonable(metrics), sort_keys=True, indent=2, separators=(',', ': ')))
+      if definitions := self._metrics_definitions(metrics, {}):
+        (self.output_dir / DEFINITIONS_FILE).write_text(json.dumps(definitions, sort_keys=True, indent=2, separators=(',', ': ')))
+      _share_permissions(self.output_dir)
+    self.sent = self._sync(final=True)
 
   def _write_run_json(self) -> None:
     """
