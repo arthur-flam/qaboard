@@ -212,6 +212,7 @@
           "display": {"enum": ["single", "all", "viewer"]},
           "style": {"type": "object", "description": "CSS for this visualization's container."},
           "path_groundtruth": {"type": "string", "description": "Texts, plots, point clouds and volumes: a file of the new run's folder, the ground truth."},
+          "label_names": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Volumes: the names of the label map's labels, by number.", "examples": [{"1": "Lesion", "2": "Liver"}]},
           "unit": {"type": "string", "description": "Volumes: the unit of the voxels' sizes, when the file can't say it. Flame graphs: the unit of the samples.", "examples": ["Å", "nm", "µm"]}
         },
         "additionalProperties": true
