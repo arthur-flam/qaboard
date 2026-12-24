@@ -1,5 +1,5 @@
 // The audio viewer in QA-Board: qaboard.yaml's options, the page's controls, the runs' preset regions.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import AudioFileViewer, { timeRegions } from '../audio-viewer';
@@ -11,10 +11,12 @@ beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuff
 afterEach(() => vi.unstubAllGlobals());
 
 const run = (id, more) => ({ id, public_id: `${id}`.repeat(16), output_dir_url: `/s/${id}`, ...more });
-let controls;
+// the page's controls, each time they change
+const onControls = vi.fn();
+const controls = () => onControls.mock.lastCall[0];
 const Page = ({ runs, initial = {}, ...props }) => {
   const [state, setState] = useState(initial);
-  controls = state;
+  useEffect(() => onControls(state), [state]);
   return runs.map(output => <div key={output.id} data-testid={`run-${output.id}`}>
     <AudioFileViewer {...props} {...state} output_new={output} path="out.wav" onControlsChange={changes => setState(state => ({ ...state, ...changes }))}/>
   </div>);
@@ -26,7 +28,7 @@ it('opens on the view of qaboard.yaml, until people choose for all the sounds of
   await screen.findAllByText(/8 kHz/);
   expect(spectrograms()).toEqual(['true', 'true']);
   fireEvent.click(screen.getAllByRole('radio', { name: 'Waveform' })[0]);
-  expect(controls).toEqual({ audio_view: 'waveform' });
+  expect(controls()).toEqual({ audio_view: 'waveform' });
   expect(spectrograms()).toEqual(['false', 'false']);
 });
 
@@ -37,12 +39,12 @@ it("shows the page's region on its own run only, and keeps the last one", async 
   expect(first).toBeDisabled();
   expect(second).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('button', { name: 'Double talk' }));
-  expect(controls.audio_region).toEqual({ run: '1'.repeat(16), path: 'out.wav', start: 0.5, end: 1 });
+  expect(controls().audio_region).toEqual({ run: '1'.repeat(16), path: 'out.wav', start: 0.5, end: 1 });
   // clearing the other sound's doesn't forget this one
   fireEvent.click(screen.getAllByRole('button', { name: 'Clear the selection' })[1]);
-  expect(controls.audio_region.run).toBe('1'.repeat(16));
+  expect(controls().audio_region.run).toBe('1'.repeat(16));
   fireEvent.click(screen.getByRole('button', { name: 'Clear the selection' }));
-  expect(controls.audio_region).toBeUndefined();
+  expect(controls().audio_region).toBeUndefined();
 });
 
 it('ignores links and options that mean nothing', async () => {
