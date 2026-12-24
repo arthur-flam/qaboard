@@ -5,6 +5,7 @@ reports, benchmark files, profiles, coverage, logs.
     pytest --junitxml=junit.xml --benchmark-json=pytest.benchmarks.json
     qa upload junit.xml pytest.benchmarks.json
     qa upload allure-results/          # Allure's folder: its results also go in one file, allure-results.json
+    qa upload results.json             # what `promptfoo eval -o results.json` writes: a run per test (qaboard/promptfoo.py)
 
 It is `qaboard.start_run()` from the shell (qaboard/active_run.py): the run has the same identity as any run (project,
 commit, batch, input, configurations), so the web app compares it with the reference's. The files are saved in the
@@ -21,11 +22,21 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NamedTuple, NoReturn
 
 import click
 
 from .conventions import ci_project
+
+
+class RunToSend(NamedTuple):
+  name: str
+  files: dict[str, Path]
+  metrics: dict[str, Any]
+  # a run per test of a file: what tells them apart, what describes the test, why it couldn't run
+  configurations: list[Any] = []
+  metadata: dict[str, Any] = {}
+  error: str | None = None
 
 
 def trends_url(run: Any, metrics: dict[str, Any] | None) -> str | None:
@@ -263,6 +274,7 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
   name picks, next to the reference run's: junit.xml, *.trx, go-test.json, ctrf-report.json and *.tap are test reports, *.benchmarks.json benchmark
   files, *.folded flame graphs... Test reports and benchmark files also give the run its metrics. Allure's
   allure-results/ folder is saved with its results in one file too, allure-results.json, that the test viewer opens.
+  promptfoo's results (`promptfoo eval -o results.json`) become a run per test, with its conversation.
 
   The run is identified like those of `qa run`: the project, the commit, the batch (`qa --label`), its input (--input)
   and configurations (`qa --configuration`). Uploading the same again replaces it.
@@ -275,6 +287,7 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
   from .active_run import plan_run, start_run, uploads_cache, RunArgumentError, RunRefused
   from .ui import fail
   from .credentials import default_server
+  from .promptfoo import is_promptfoo, read_runs
   # (not `from . import config`: the package has the project's configuration under that name)
   config = import_module('qaboard.config')
   # the options of the `qa` group (qa.py): --label, --configuration and --platform mean what they mean for `qa run`
@@ -305,17 +318,28 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
     configurations.append(parsed if isinstance(parsed, dict) else configuration)
 
   # everything is checked before anything is sent
-  runs = []
+  runs: list[RunToSend] = []
   # Allure's results in one file, until the runs are sent
   combined = Path(ctx.with_resource(tempfile.TemporaryDirectory(prefix='qa-upload-')))
   for index, run_paths in enumerate([[path] for path in found] if each else [found]):
+    # promptfoo's results: a run per test, unless they are to be saved as a file
+    if len(run_paths) == 1 and not rename and not no_read and is_promptfoo(run_paths[0]):
+      evals = read_runs(run_paths[0])
+      click.secho(f"qaboard: {run_paths[0]} has promptfoo's results: {len(evals)} runs, one per test. --no-read saves it as a file of one run instead.", dim=True, err=True)
+      for i, test in enumerate(evals):
+        transcript = combined / str(index) / str(i) / 'transcript.json'
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text(json.dumps(test.transcript, ensure_ascii=False), encoding='utf-8')
+        name = f"{input_name}/{test.name}" if input_name else test.name
+        runs.append(RunToSend(name, {'transcript.json': transcript}, {**test.metrics, **metrics}, [test.configuration] if test.configuration else [], test.metadata, test.error))
+      continue
     files = with_allure_results(files_of(run_paths, rename, skipped=local_runs), combined / str(index))
-    runs.append((input_name or default_input(run_paths), files, {**({} if no_read else read_metrics(files)), **metrics}))
-  if len({name for name, _, _ in runs}) != len(runs):
+    runs.append(RunToSend(input_name or default_input(run_paths), files, {**({} if no_read else read_metrics(files)), **metrics}))
+  if len({(run.name, json.dumps(run.configurations)) for run in runs}) != len(runs):
     raise click.UsageError("--each names each run after its path, without its extension: some of these paths would be the same run. Upload them one by one, with --input.")
   # what identifies the runs and where they go: the same for --dryrun's plan_run() and start_run()
   arguments: dict[str, Any] = dict(
-    configs=configurations, label=group.get('label'), batch=batch_name, project=project, commit=commit,
+    label=group.get('label'), batch=batch_name, project=project, commit=commit,
     platform=group.get('platform'), share=True,
     # a project that keeps its storage: from where it isn't mounted (a GitHub runner...), over HTTP
     _from_upload=True,
@@ -323,7 +347,7 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
   if dryrun:
     # what start_run() would do: the project, the commit, the batch, where the files go
     try:
-      plans = [plan_run(name, **arguments) for name, _, _ in runs]
+      plans = [plan_run(run.name, configs=[*configurations, *run.configurations], **arguments) for run in runs]
     except RunArgumentError as e:
       raise click.UsageError(e.cli)
     plan = plans[0]
@@ -352,16 +376,17 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
         token_source = None
       click.echo(f"files: sent to {plan.server}")
       click.echo(f"token: {f'from {token_source}' if token_source else 'none: run `qa auth login`, or set QABOARD_TOKEN'}")
-    for (name, files, run_metrics), run_plan in zip(runs, plans):
-      click.echo(f"{name}: {len(files)} files, {sum(file.stat().st_size for file in files.values())} bytes, metrics: {json.dumps({k: float(v) if isinstance(v, float) else v for k, v in run_metrics.items()})}")
+    for (name, files, run_metrics, own, _, _), run_plan in zip(runs, plans):
+      click.echo(f"{name}{''.join(f' {json.dumps(c, ensure_ascii=False)}' for c in own)}: {len(files)} files, {sum(file.stat().st_size for file in files.values())} bytes, metrics: {json.dumps({k: float(v) if isinstance(v, float) else v for k, v in run_metrics.items()})}")
       click.echo(f"  folder: {run_plan.output_dir}{' (its latest attempt: a new one goes next to it)' if run_plan.new_attempt else ''}")
       for file_name in files:
         click.echo(f"  {file_name}")
     return
 
-  for name, files, run_metrics in runs:
+  shown_trends = None
+  for name, files, run_metrics, own, own_metadata, error in runs:
     try:
-      run = start_run(name, **arguments, metadata=metadata, capture_output=False)
+      run = start_run(name, configs=[*configurations, *own], **arguments, metadata={**own_metadata, **metadata}, capture_output=False)
     except RunArgumentError as e:
       # in the words of qa upload's options rather than start_run()'s arguments
       raise click.UsageError(e.cli)
@@ -384,10 +409,13 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
       fail(str(e))
     if failed:
       run.fail("qa upload --failed: what made these files failed.")
+    elif error:
+      run.fail(error)
     else:
       run.finish()
       trends = trends_url(run, run_metrics)
-      if trends:
+      if trends and trends != shown_trends:
+        shown_trends = trends
         # where the test reports and benchmarks of the branch's commits show, one after the other
         click.echo(f"qaboard: trends of the branch: {trends}", err=True)
     if not run.sent:

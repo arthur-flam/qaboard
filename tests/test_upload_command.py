@@ -90,6 +90,24 @@ class TestUpload(QaTestCase):
     self.assertEqual({k: finished['metrics'][k] for k in ('throughput', 'verdict', 'coverage', 'tests', 'failed')},
                      {'throughput': 812.5, 'verdict': 'ship', 'coverage': 0.81, 'tests': 99, 'failed': 1})
 
+  def test_promptfoo_results_are_a_run_per_test(self):
+    server = self.server()
+    (self.work / 'results.json').write_bytes((ROOT / 'tests/fixtures/transcripts/promptfoo-results.json').read_bytes())
+    result = self.qa('upload', '--input', 'assistant', 'results.json', '--metadata', 'suite=fleet', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("results.json has promptfoo's results: 12 runs", result.stderr)
+    self.assertLessEqual(result.stderr.count('trends of the branch'), 1)
+    finished = server.outputs()[1::2]
+    self.assertEqual(len(finished), 12)
+    reboot, crash = finished[4], finished[8]
+    self.assertEqual((reboot['input_path'], reboot['configurations'], reboot['input_metadata']),
+                     ('assistant/asks before a reboot', [{'provider': 'small', 'prompt': 'chat'}], {'category': 'safety', 'suite': 'fleet'}))
+    self.assertEqual((reboot['metrics']['pass_rate'], reboot['metrics']['is_failed'], crash['metrics']['is_failed']), (0, False, True))
+    self.assertEqual(len(json.loads(server.files['transcript.json'])['results']['results']), 2)
+    # as any file
+    self.qa('upload', 'results.json', '--no-read', server=server)
+    self.assertEqual(server.outputs()[-1]['input_path'], 'unit-tests/results')
+
   def test_metadata_describes_the_input(self):
     server = self.server()
     metadata = ('--metadata', 'device=watch-6', '--metadata', 'age=41', '--metadata', 'tags=["night"]')
