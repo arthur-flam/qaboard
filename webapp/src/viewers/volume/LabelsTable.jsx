@@ -3,7 +3,7 @@ import { Button } from "@blueprintjs/core";
 
 import styles from "./labelsTable.module.css";
 import { format_mean } from "./measures";
-import { format_size, label_css, label_name } from "./slices";
+import { format_size, label_css } from "./slices";
 
 const ROWS = 16;
 
@@ -12,7 +12,7 @@ const Dot = ({ color, square }) => <span style={{ display: 'inline-block', width
 // What each label takes and measures, under the slices.
 // maps: [{ key, name, css, map: a label map with its label_stats, measures: { label: { mean, std, dice } } while they're
 // computed: undefined, has_values: on the image's grid, has_dice: on the ground truth's }]
-export const LabelsTable = ({ maps, names, onSelect }) => {
+export const LabelsTable = ({ maps, onSelect }) => {
   const rows = new Map();
   for (const { key, map } of maps)
     for (const entry of map.labels) {
@@ -46,19 +46,18 @@ export const LabelsTable = ({ maps, names, onSelect }) => {
         </thead>
         <tbody>
           {labels.slice(0, ROWS).map(label => {
-            const name = label_name(names, label);
             const found = maps.filter(({ key }) => rows.get(label)[key]);
             return <tr key={label} data-label={label}>
               <th className={styles.label} scope="row">
                 <Button
                   size="small"
                   variant="minimal"
-                  title={`Go to ${name === String(label) ? `label ${name}` : `${name} (label ${label})`}: ${found.map(({ key, name: map_name }) => `${rows.get(label)[key].count.toLocaleString('en')} voxels in ${map_name}`).join(', ')}`}
+                  title={`Go to label ${label}: ${found.map(({ key, name: map_name }) => `${rows.get(label)[key].count.toLocaleString('en')} voxels in ${map_name}`).join(', ')}`}
                   onClick={() => onSelect(rows.get(label)[found[0].key].center)}
                   style={{ fontSize: 12 }}
                 >
                   <Dot square color={label_css(label)}/>
-                  <strong>{name}</strong>
+                  <strong>{label}</strong>
                 </Button>
               </th>
               {groups.map(({ title, of, cell }) => <Fragment key={title}>

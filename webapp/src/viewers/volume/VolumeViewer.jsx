@@ -10,7 +10,7 @@ import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { LabelsTable } from "./LabelsTable";
 import { measure_labels } from "./measures";
 import { draw_pane } from "./pane";
-import { AXES, clamp_position, COLORMAPS, format_value, gradient_css, label_name, lut_of, pane_to_slice, pane_transform, PLANES, value_at } from "./slices";
+import { AXES, clamp_position, COLORMAPS, format_value, gradient_css, lut_of, pane_to_slice, pane_transform, PLANES, value_at } from "./slices";
 import { run_task } from "./tasks";
 
 const GROUNDTRUTH = Colors.GREEN4;
@@ -214,9 +214,9 @@ const has_file = (manifest, file) => !!file && (!manifest || !!manifest[file]);
 
 // 3D volumes (NIfTI files: medical scans, microscopy stacks, simulation fields) of the new run and its reference: the
 // three slices through a point, the same point, zoom and window on both. Label maps (path_labels, a ground truth)
-// are drawn over them; label_names: {1: 'Lesion'}, `labels` in qaboard.yaml. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
+// are drawn over them. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
 const VolumeViewer = ({
-  output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, manifests, style, labels: labels_, label_names,
+  output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, manifests, style, labels: labels_,
   window: initial_window, colormap: initial_colormap = 'gray', opacity: initial_opacity = 0.3, plane: initial_plane = 'all',
 }) => {
   const labels = useLabels(labels_);
@@ -437,11 +437,11 @@ const VolumeViewer = ({
       </span>
       {readout_labels.length > 0 && <span>
         <span className="bp6-text-muted">Label </span>
-        {readout_labels.map(([name, label]) => `${name}: ${label ? label_name(label_names, label) : 'none'}`).join(' · ')}
+        {readout_labels.map(([name, label]) => `${name}: ${label ? label : 'none'}`).join(' · ')}
       </span>}
     </div>
 
-    <LabelsTable maps={maps} names={label_names} onSelect={moveTo}/>
+    <LabelsTable maps={maps} onSelect={moveTo}/>
   </div>;
 };
 

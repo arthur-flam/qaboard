@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { test, expect } from '@playwright/test';
 
 const project = 'group/repo';
-const visualization = { name: 'Scan', path: 'volume.nii.gz', path_labels: 'labels.nii.gz', path_groundtruth: 'labels.truth.nii', labels: { 1: 'Lesion' } };
+const visualization = { name: 'Scan', path: 'volume.nii.gz', path_labels: 'labels.nii.gz', path_groundtruth: 'labels.truth.nii' };
 const qatools_config = { outputs: { visualizations: [visualization] } };
 
 const output = (id, hexsha) => ({
@@ -125,12 +125,12 @@ test('compares volumes slice by slice, with their labels and the ground truth', 
   await expect(readout).toContainText('468468');
   // (the reference is named like its commit here) the labels, with what they take: 5 x 4 x 4 voxels of 2 mm³ in the new run, 7 x 6 x 4 in the reference and the truth
   const chips = viewer.locator('.volume-labels button');
-  await expect(chips).toHaveText(['Lesion', '2']);
+  await expect(chips).toHaveText(['1', '2']);
   // volumes in new, ref and the ground truth, the scan's mean and deviation in new and ref, Dice of new and ref
   const cells = label => viewer.locator(`.volume-labels tr[data-label="${label}"] td`);
   await expect(cells(1)).toHaveText(['160 mm³', '336 mm³', '336 mm³', '404 ± 112', '404 ± 113', '0.645', '1.000']);
   await expect(cells(2)).toHaveText(['none', '54 mm³', '54 mm³', '', '111 ± 82', '0.000', '1.000']);
-  await expect(readout).toContainText('Label new: Lesion · ref: Lesion · ground truth: Lesion');
+  await expect(readout).toContainText('Label new: 1 · ref: 1 · ground truth: 1');
 
   // click a voxel of the new run's XY slice: 4 voxels right of the middle and 2 above, where only the reference found the box
   const xy = viewer.locator('canvas[data-plane="xy"]').first();
@@ -141,7 +141,7 @@ test('compares volumes slice by slice, with their labels and the ground truth', 
   await page.mouse.move(0, 0);
   await expect(readout).toContainText('At the crosshair x 12, y 4, z 4');
   await expect(readout).toContainText('452452');
-  await expect(readout).toContainText('Label new: none · ref: Lesion · ground truth: Lesion');
+  await expect(readout).toContainText('Label new: none · ref: 1 · ground truth: 1');
   await expect.poll(() => drawn(xy)).not.toBe(before);
 
   // the wheel and the keyboard go through the slices
