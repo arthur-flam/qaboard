@@ -136,7 +136,8 @@ describe('the table', () => {
     expect(metric_keys(runs)).toEqual(['val/loss', 'val/mAP', 'train/loss', 'lr', 'system/gpu']);
     // a metric named like a parameter has the parameter's column
     expect(metric_columns(runs, { params: ['lr'] })).toEqual(['val/loss', 'val/mAP', 'train/loss', 'system/gpu']);
-    expect(metric_columns(runs, { main_metrics: ['val/mAP', 'missing'] })).toEqual(['val/mAP']);
+    expect(metric_columns(runs, { metrics: { main_metrics: ['val/mAP', 'missing'] } })).toEqual(['val/mAP']);
+    expect(metric_keys(runs, { main_metrics: ['val/mAP'] })).toEqual(['val/mAP', 'val/loss', 'train/loss', 'lr', 'system/gpu']);
     expect(metric_columns(runs, { chosen: ['lr'] })).toEqual(['lr']);
   });
 

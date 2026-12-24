@@ -98,7 +98,8 @@ qa upload --input codec junit.xml pytest.benchmarks.json cpu.folded build/covera
 - **`--as` renames** the only file given, e.g. when a tool writes *results.xml*:
   `qa upload results.xml --as junit.xml`.
 - **Add metrics** with `-m name=value`, or from a JSON file with `--metrics metrics.json`. They win over those read
-  from the files. `--no-read` reads none.
+  from the files. `--no-read` reads none. The file can say [how to show them](/docs/computing-quantitative-metrics#declaring-metrics),
+  `{"psnr": {"value": 31.2, "suffix": " dB"}}`, or be the *metrics.json* of a `qa run`.
 - **Allure's *allure-results/* folder** is saved as it is, with its results in one file next to it,
   *allure-results.json*: the card shows that file as a test report, and the run gets the tests' metrics.
 - **Several test reports add up** in the metrics, like the report per class that Maven and Gradle write. A test in two

@@ -40,9 +40,10 @@ export const Picture = ({ urls, ratio, onFailed, onLoaded, ...props }) => {
 };
 
 // While the pointer is on the tile, a label with the reference's name: its image shows in place of the run's for as
-// long as the pointer is on it
-const Reference = ({ output, output_ref, path, manifest, label, color, side, ratio, image_servers }) => {
-  const [shown, setShown] = useState(false);
+// long as the pointer is on it, or people hold Space (peek.js)
+const Reference = ({ peeked, output, output_ref, path, manifest, label, color, side, ratio, image_servers }) => {
+  const [pointed, setPointed] = useState(false);
+  const shown = pointed || peeked;
   const [state, setState] = useState('loading');
   const { data: files } = useQuery(manifestQuery(output_ref));
   const file = file_in(files, path, 'reference');
@@ -55,14 +56,14 @@ const Reference = ({ output, output_ref, path, manifest, label, color, side, rat
       className={styles.flip}
       style={{ '--side': color?.hex, '--side-text': color?.text }}
       data-shown={shown || undefined}
-      onPointerEnter={() => setShown(true)}
-      onPointerLeave={() => setShown(false)}
+      onPointerEnter={() => setPointed(true)}
+      onPointerLeave={() => setPointed(false)}
       data-testid="cover-reference"
     >{label}</span>}
   </>;
 };
 
-const LoadedCover = ({ output, output_ref, config, controls, facts, onRegisterOutputOptions, labels, side, ratio, hovered, fallback }) => {
+const LoadedCover = ({ output, output_ref, config, controls, facts, onRegisterOutputOptions, labels, side, ratio, hovered, peeked, fallback }) => {
   const { data: manifest, isError } = useQuery(manifestQuery(output));
   const image_servers = useSiteConfig()?.image_servers;
   const { covers, views, options, should_register } = useMemo(
@@ -87,15 +88,15 @@ const LoadedCover = ({ output, output_ref, config, controls, facts, onRegisterOu
   if (sources.video) return <VideoFrame key={sources.video} src={sources.video} {...{ side: width, ratio, onFailed }} data-testid="run-cover"/>;
   return <>
     <Picture key={sources.urls[0]} urls={sources.urls} {...{ ratio, onFailed }} data-testid="run-cover"/>
-    {hovered && kind === 'image' && output_ref?.output_dir_url && <Reference
-      {...{ output, output_ref, path, manifest, side: width, ratio, image_servers }}
+    {(hovered || peeked) && kind === 'image' && output_ref?.output_dir_url && <Reference
+      {...{ peeked, output, output_ref, path, manifest, side: width, ratio, image_servers }}
       label={labels?.reference} color={labels?.colors?.reference}
     />}
   </>;
 };
 
 /**
- * side: how large the image is on the screen, in px. ratio: of its frame. hovered: offers the reference's image.
+ * side: how large the image is on the screen, in px. ratio: of its frame. hovered: offers the reference's image. peeked: shows it.
  * facts: useCoverFacts(). fallback: what shows for a run without images. The rest: the page's (config, controls,
  * onRegisterOutputOptions, labels).
  */
@@ -107,7 +108,7 @@ export const RunCover = ({ output, className, ...props }) => {
     const timer = setTimeout(() => setSeen(true), settle_ms);
     return () => clearTimeout(timer);
   }, [inView, seen]);
-  return <div ref={ref} className={className}>
+  return <div ref={ref} className={className} data-run-cover>
     {!output.output_dir_url ? props.fallback : seen && <LoadedCover output={output} {...props}/>}
   </div>;
 };

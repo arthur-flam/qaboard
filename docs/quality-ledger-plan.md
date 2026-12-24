@@ -44,7 +44,7 @@ instructions as a metric covers it.
 ## Performance track, by value over effort
 | # | Item | Status |
 |---|---|---|
-| 1 | **Noise-aware gate and Metrics diff.** First a static floor per metric (`noise: 2%` in its definition), used by the gate and to gray out changes within it. Then a floor from the metric's history on the reference branch (robust spread: MAD or IQR, same input, configuration and platform). A test on samples only once runs can carry them. | Not started. Waits for the design of what runs return (see principles). The static floor can go first. |
+| 1 | **Tolerance in the gate and the Metrics diff, with the noise measured next to it.** First a `tolerance` per metric, chosen by owners (`docs/rfcs/metrics.md`, step 5), to gray out changes within it. Then the noise, measured to help choose it, from the metric's history on the reference branch (robust spread: MAD or IQR, same input, configuration and platform). A test on samples only once runs can carry them. | The tolerance is done, with the median change between commits next to it. The noise waits for the design of what runs return (see principles). |
 | 2 | **Benchmark files: viewers and metrics.** pytest-benchmark and Google Benchmark JSON first, then Criterion and hyperfine: a table against the reference, each benchmark a metric. An "import a benchmark suite" shape in the integration skill. Still inside `run()`; the HTTP API will later make "upload one file" easy. | Done: `qaboard/benchmarks.py` (`benchmark_metrics`, `read_benchmarks`, `write_benchmarks` and a `*.benchmarks.json` format) and the benchmark viewer (`webapp/src/viewers/benchmarks/`), for pytest-benchmark, Google Benchmark, hyperfine, Criterion (messages and `target/criterion`), JMH and `go test -bench`. "Within noise" uses the files' own spread; item 1's floors can refine it. |
 | 3 | **The gate's table as a pull request comment**, updated in place, saying when runs passed after being done again. | Done: `qa gate --post-comment github\|gitlab`. Experimental, like the gate. |
 | 4 | **Regression alerts.** After each CI batch of the reference branch, flag metrics that stepped against their trailing window, mark them in History, list them per project, notify (Slack, Teams, email). | Not started. Needs the project admin page to configure it. |
@@ -71,7 +71,7 @@ Also asked for:
 | B | **Provenance on every run.** Who or what started it (an agent's name and task), a dirty tree, verified CI or not, as a badge and a filter. The CI token exchange already says which job on which repository and ref. | Not started. |
 | C | **Flag changes to the gate's rules.** Loosening a threshold to pass is the obvious failure: say so on the commit page and in the PR comment. | Done in `qa gate`'s output and comment (`rules_changes`). Not on the commit page yet. |
 | D | **Record the decision.** "Approve as the new reference": who, when, with the verdict and the Metrics diff they saw. | Not started. |
-| E | **A review inbox.** Batches awaiting a decision, ranked by what moved beyond noise, new failures, outputs that changed. | Not started. Needs D and item 1. |
+| E | **A review inbox.** Batches awaiting a decision, ranked by what moved beyond the tolerance, new failures, outputs that changed. | Not started. Needs D and item 1. |
 | F | **An evidence pack**, for a read-only MCP server and the PR comment alike: compare, explain a regression with the worst tests and image crops, history, a Markdown summary. | Started: `qa mcp` (`qaboard/evidence.py`, `docs/rfcs/mcp-server.md`). The PR comment doesn't use it yet. |
 | G | **Agents as reviewers.** Notes on a commit's outputs, labeled, for people to spot-check. | Later, after B and D. |
 
@@ -104,20 +104,23 @@ Designed in `docs/rfcs/project-admin.md` (step 2).
 - Then: *the gate recovered*, and *a batch of the reference branch has failed runs*.
 - Needs step 1. Reuses `backend/notifications/mail.py` and the webhook code of sign-in access requests.
 
-### 3. Noise, the simple way
+### 3. Tolerance decides, noise informs
 Item 1 of the performance track, cut so that QA-Board still computes nothing across runs.
-- **A noise floor per metric**, in its definition: `noise: 2%` in the metrics file, or `Metric(value, noise=0.02)`
-  from code. The Metrics diff grays changes within it; the gate's regression rules pass them, and say "within noise".
-- **From the harness, for free**: `benchmark_metrics()` sets each metric's `noise` from the spread its file reports.
-  Benchmark suites then get the same "within noise" in the Metrics diff, History and the gate as in the viewer.
-- Not yet: a floor from the metric's history on the reference branch, and tests on samples. They wait for what
+- **A tolerance per metric** (**done**, `qaboard/tolerance.py`), the owners' decision: `Metric(value, tolerance="2%")` in code, or on the Quality page. The
+  Metrics diff grays changes within it, runs don't regress for them, and the gate says "within tolerance". There is no
+  `noise` setting: noise is a fact to measure, tolerance a choice. Why: "Tolerance, not noise" in `docs/rfcs/metrics.md`.
+- **What the metric usually moves by** (**done**, `usual_changes` in `backend/backend/metrics_recap.py`): the median change
+  between the reference branch's commits, next to the tolerance on the Quality page. It includes real changes: a hint.
+- **The noise the harness reports, for free**: `benchmark_metrics()` knows the spread in its file. Not shown next to the
+  tolerance yet (`docs/todo/webapp.md`). The benchmark viewer keeps its "within noise", from the files.
+- Not yet: a robust noise per test from the reference branch's history, and tests on samples. They wait for what
   runs can carry (`docs/rfcs/python-sdk-runs.md`).
 
 ### 4. The ledger, for people who review at scale
 - **Provenance on every run** (B): a badge and a filter for verified CI, an agent's name and task, a dirty tree.
 - **Rule changes on the commit page** (the rest of C), from the verdict of step 1.
 - **Record the decision** (D): "approve as the new reference", with who, when, and the verdict they saw.
-- **A review inbox** (E): batches awaiting a decision, ranked by what moved beyond noise (step 3) and what failed.
+- **A review inbox** (E): batches awaiting a decision, ranked by what moved beyond the tolerance (step 3) and what failed.
 - **An evidence pack** (F) for a read-only MCP server: the gate's comment is its first renderer.
 
 ### Small things the November review left open

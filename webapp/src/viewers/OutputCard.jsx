@@ -565,10 +565,10 @@ const OutputCard = memo(function OutputCard(props) {
       others={others}
     />
   } else {
-    const { main_metrics, available_metrics } = metrics ?? {};
+    const { available_metrics } = metrics ?? {};
     // a JUnit report shows its tests' counts and time in tiles: the card's tags don't say them again
     const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
-    const card_keys = card_metric_keys(main_metrics, available_metrics ?? {}, output_new.metrics ?? {});
+    const card_keys = card_metric_keys(metrics, output_new.metrics ?? {});
     const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
     content = <>
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}

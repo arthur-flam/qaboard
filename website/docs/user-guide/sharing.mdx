@@ -48,7 +48,8 @@ On a commit page, `/<project>/commit/<hash>?...`:
 | `show_all_files`, `expand_all`, `files_filter`... | Options of the Output files view (`params_...` for Artifacts) |
 
 On the commit list, the search box is saved as `search`, and the date range as `from` and `to` (e.g.
-`?from=2026-09-01&to=2026-09-30`). On the Trends page, the filter, batch and chart options (`selected_metric`,
+`?from=2026-09-01&to=2026-09-30`). In a link that people open for months, like a README's, write how long ago instead:
+`?from=6w` is the last 6 weeks (`d`, `w`, `m` and `y` for days, weeks, months and years). On the Trends page, the filter, batch and chart options (`selected_metric`,
 `breakdown_per_test`, `relative`...) are saved too, and the [list of tests](/docs/user-guide/trends#each-test): `tests` (`failing`,
 `flaky`, `slower`...), `tests_filter` and `tests_in` (a folder).
 

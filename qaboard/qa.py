@@ -53,7 +53,7 @@ from .batch_logs import saves_logs, batch_log
 from .config import current, report_config, create_storage, report_missing_storage, storage_needed_by, default_share
 from .config import get_default_database, get_default_configuration, default_batch_label, default_platform
 from .config import user, is_ci, on_windows
-from .metrics import split_metrics, resolve_definitions, write_definitions_file, with_default_direction
+from .metrics import METRICS_FILE, normalize, read_metrics_file, resolve_definitions, write_definitions_file, with_default_direction
 from .credentials import warn_default_server
 from . import analytics
 from . import __version__
@@ -949,8 +949,7 @@ def mark_aborted(run_context, message=None):
     metrics = {}
     try:
       if metrics_path.exists():
-        with metrics_path.open() as f:
-          metrics = json.load(f)
+        metrics, _ = read_metrics_file(metrics_path)
     except (OSError, ValueError):
       pass
     metrics['is_failed'] = True
@@ -1033,28 +1032,27 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
       ui.warning("The result of the `postprocess` function misses a key `is_failed` (bool): the run is taken as successful.")
     metrics['is_failed'] = False
 
-  if (run_context.output_dir / 'metrics.json').exists():
-    try:
-      with (run_context.output_dir / 'metrics.json').open('r') as f:
-        previous_metrics = json.load(f)
-    except ValueError as e:
-      # e.g. the project's code wrote it half
-      ui.warning(f"Could not read {run_context.output_dir / 'metrics.json'}, the run's code wrote it: {e}. It's replaced by the metrics run() returned.")
-      previous_metrics = {}
-    metrics = {
-      **(previous_metrics if isinstance(previous_metrics, dict) else {}),
-      **metrics,
-    }
   # The run's metrics are final: save their values, and how to show them, e.g. Metric(12.3, suffix=" ms") or
   # define_metric, only for the metrics the run returned. See qaboard/metrics.py
-  metrics, inline_definitions = split_metrics(metrics)
+  metrics, inline_definitions = normalize(metrics)
+  definitions_in_file = {}
+  metrics_path = run_context.output_dir / METRICS_FILE
+  if metrics_path.exists():
+    try:
+      metrics_in_file, definitions_in_file = read_metrics_file(metrics_path)
+      metrics = {**metrics_in_file, **metrics}
+    except (OSError, ValueError) as e:
+      # e.g. the project's code wrote it half
+      ui.warning(f"Could not read {metrics_path}, the run's code wrote it: {e}. It's replaced by the metrics run() returned.")
   # numpy scalars and arrays (np.float32(0.1)), paths... as JSON: else the run would end without telling QA-Board
-  metrics = json.loads(json.dumps(metrics, default=metric_value))
+  # NaN and infinity as null, like what we send: they aren't JSON, other tools couldn't read metrics.json
+  from .api import json_ready
+  metrics = json_ready(json.loads(json.dumps(metrics, default=metric_value)))
   # written at once: a half-written metrics.json fails the run when `qa batch` reads it
   (run_context.output_dir / 'metrics.json').write_text(json.dumps(metrics, sort_keys=True, indent=2, separators=(',', ': ')))
   metrics_definitions = {}
   try:
-    definitions = resolve_definitions(metrics, inline_definitions, run_context.output_dir)
+    definitions = resolve_definitions(metrics, inline_definitions, run_context.output_dir, definitions_in_file)
     # qa measures it: say how to show it, unless the project did
     if 'compute_time' in metrics and 'compute_time' not in definitions and 'compute_time' not in (available_metrics or {}):
       definitions['compute_time'] = {'label': 'Run time', 'short_label': 'Run time', 'suffix': ' s', 'smaller_is_better': True}
@@ -1286,11 +1284,13 @@ def sync(ctx, input_path, output_path, server, folders):
   from .config import config, available_metrics
   run_context = RunContext.from_click_run_context(ctx, config)
   if (run_context.output_dir / 'metrics.json').exists():
-    with (run_context.output_dir / 'metrics.json').open('r') as f:
-      metrics = json.load(f)
+    # people edit it, with the fields code can give
+    metrics, definitions_in_file = read_metrics_file(run_context.output_dir / METRICS_FILE)
+    # the server has the run's parameters since it ended: they aren't a metric
+    metrics.pop('params', None)
     # the run saved its definitions in metrics_definitions.json, define_metric() calls run when the entrypoint is imported
     entrypoint_module(config)
-    metrics_definitions = with_default_direction(resolve_definitions(metrics, {}, run_context.output_dir), available_metrics)
+    metrics_definitions = with_default_direction(resolve_definitions(metrics, {}, run_context.output_dir, definitions_in_file), available_metrics)
     notify_qa_database(**ctx.obj, metrics=metrics, metrics_definitions=metrics_definitions, is_pending=False, is_running=False)
     print_metrics(metrics, metrics_definitions)
 

@@ -275,7 +275,9 @@ export function changeOf(series, { baseline = 'first', from = 0, to = series.val
   const total = Math.abs(distance(first, last, definition));
   const relative = first !== 0 ? Math.abs((last - first) / first) : (last === 0 ? 0 : Infinity);
   let direction = 'same';
-  if (relative >= MIN_CHANGE) {
+  // the project says how much its metrics may change (a function of its definition, from the app)
+  const { tolerates } = series.definition;
+  if (last !== first && (tolerates ? !tolerates(last, first) : relative >= MIN_CHANGE)) {
     const smaller_is_better = series.definition.smaller_is_better;
     if (smaller_is_better === true) direction = last < first ? 'better' : 'worse';
     else if (smaller_is_better === false) direction = last > first ? 'better' : 'worse';

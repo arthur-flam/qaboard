@@ -45,7 +45,8 @@ class RunToSend(NamedTuple):
 def trends_url(run: Any, metrics: dict[str, Any] | None) -> str | None:
   """The branch's Trends page in the web app, when the run was sent and its metrics say how they group (tests, benchmarks)"""
   from urllib.parse import quote
-  grouped = any(getattr(metric, 'definition', {}).get('group') for metric in (metrics or {}).values())
+  from .metrics import normalize
+  grouped = any(definition.get('group') for definition in normalize(metrics or {})[1].values())
   branch = run._setup.commit_data.get('commit_branch') if hasattr(run, '_setup') else None
   server = getattr(run, 'server', None)
   # (runs outside git have no branch: their placeholder, "<local:alice>", isn't one)
@@ -205,18 +206,37 @@ def unnamed_report(name: str, file: Path) -> str | None:
     return None
 
 
-def given_metrics(pairs: tuple[str, ...], metrics_file: str | None) -> dict[str, Any]:
-  """The metrics of --metrics FILE (a JSON object), then of -m key=value: numbers, true/false, else texts"""
-  metrics: dict[str, Any] = {}
+def given_metrics(pairs: tuple[str, ...], metrics_file: str | None) -> tuple[dict[str, Any], bool]:
+  """
+  The metrics of --metrics FILE, then of -m key=value: numbers, true/false, else texts. And whether the file says that
+  the run failed. FILE is like the metrics.json that `qa run` reads and writes (qaboard/metrics.py). They're checked
+  here, before anything is sent, and given back as such a file says them: a value, or {"value": 31.2, "suffix": " dB"}.
+  """
+  from .active_run import checked_metrics
+  from .metrics import normalize, read_metrics_file
+  from .targets import split_reasons
+  values: dict[str, Any] = {}
+  definitions: dict[str, dict[str, Any]] = {}
+  is_failed = False
   if metrics_file:
     try:
-      content = json.loads(Path(metrics_file).read_text())
+      values, definitions = read_metrics_file(Path(metrics_file), lambda message: click.secho(f"WARNING: {message}", fg='yellow', err=True))
     except (OSError, ValueError) as e:
       raise click.UsageError(f"--metrics {metrics_file}: {e}")
-    if not isinstance(content, dict):
-      raise click.UsageError(f"--metrics {metrics_file}: expected a JSON object, like {{\"accuracy\": 0.93}}")
-    metrics.update(content)
-  return {**metrics, **named_values(pairs, '-m', 'metrics as name=value, like -m accuracy=0.93')}
+    # the file of a `qa run`: whether it failed, and how long it took. Uploading takes another time
+    is_failed = values.pop('is_failed', None) is True
+    values.pop('compute_time', None)
+  pair_values = named_values(pairs, '-m', 'metrics as name=value, like -m accuracy=0.93')
+  if 'is_failed' in pair_values:
+    raise click.UsageError("-m is_failed: use --failed to say that the run failed")
+  from_pairs = normalize(pair_values, lambda message: click.secho(f"WARNING: {message}", fg='yellow', err=True))
+  values.update(from_pairs[0])
+  definitions.update(from_pairs[1])
+  try:
+    checked_metrics({key: value for key, value in split_reasons(values)[0].items() if not (key == 'params' and isinstance(value, dict))})
+  except (TypeError, ValueError) as e:
+    raise click.UsageError(f"{f'--metrics {metrics_file}: ' if metrics_file else ''}{str(e).removeprefix('run.log_metrics(): ')}")
+  return {key: {'value': value, **definitions[key]} if key in definitions else value for key, value in values.items()}, is_failed
 
 
 def named_values(pairs: tuple[str, ...], option: str, expected: str) -> dict[str, Any]:
@@ -292,7 +312,7 @@ def default_input(paths: list[Path]) -> str:
 @click.option('--as', 'rename', metavar='NAME', help="Save the only file (or folder) given under this name in the run, e.g. --as junit.xml so that the test viewer opens it.")
 @click.option('--batch', 'batch_name', help="A group name shown on the run's card, e.g. unit-tests, like `qa batch <batch>`. Not the web app's batch: that is `qa --label <label> upload`.")
 @click.option('-m', '--metric', 'metric_pairs', multiple=True, metavar='NAME=VALUE', help="A metric of the run. Repeat it for more.")
-@click.option('--metrics', 'metrics_file', type=click.Path(exists=True, dir_okay=False), help="A JSON file with metrics of the run, like {\"accuracy\": 0.93}.")
+@click.option('--metrics', 'metrics_file', type=click.Path(exists=True, dir_okay=False), help="A JSON file with metrics of the run, like {\"accuracy\": 0.93}, or the metrics.json of a `qa run`.")
 @click.option('--metadata', 'metadata_pairs', multiple=True, metavar='NAME=VALUE', help="What describes the input, e.g. --metadata device=watch-6, to group runs in the web app. Repeat it for more. It doesn't identify the run: all the runs of the input show it.")
 @click.option('--no-read', is_flag=True, help="Don't read metrics from the test reports and benchmark files.")
 @click.option('--failed', is_flag=True, help="The run failed: what made these files couldn't finish.")
@@ -351,7 +371,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   found = expand(paths)
   # shared runs are copied in the project's output/ folder before they are sent (or in the storage): not to upload again
   local_runs = ((config.project_dir or Path.cwd()) / 'output').resolve()
-  metrics = given_metrics(metric_pairs, metrics_file)
+  metrics, file_says_failed = given_metrics(metric_pairs, metrics_file)
   metadata = named_values(metadata_pairs, '--metadata', 'metadata as name=value, like --metadata device=watch-6')
   # a JSON configuration is a mapping of parameters, like `qa -c '{"lr": 0.1}'`
   configurations = []
@@ -394,6 +414,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   if len({(run.name, json.dumps(run.configurations)) for run in runs}) != len(runs):
     raise click.UsageError("--each names each run after its path, without its extension: some of these paths would be the same run. Upload them one by one, with --input.")
   if dryrun:
+    from .metrics import normalize
     # what start_run() would do: the project, the commit, the batch, where the files go
     try:
       plans = [plan_run(run.name, configs=[*configurations, *run.configurations], **arguments) for run in runs]
@@ -416,7 +437,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
       click.echo(f"files: sent to {plan.server}")
       click.echo(f"token: {f'from {token_source}' if token_source else 'none: run `qa auth login`, or set QABOARD_TOKEN'}")
     for (name, files, run_metrics, own, _, _), run_plan in zip(runs, plans):
-      click.echo(f"{name}{''.join(f' {json.dumps(c, ensure_ascii=False)}' for c in own)}: {len(files)} files, {sum(file.stat().st_size for file in files.values())} bytes, metrics: {json.dumps({k: float(v) if isinstance(v, float) else v for k, v in run_metrics.items()})}")
+      click.echo(f"{name}{''.join(f' {json.dumps(c, ensure_ascii=False)}' for c in own)}: {len(files)} files, {sum(file.stat().st_size for file in files.values())} bytes, metrics: {json.dumps(normalize(run_metrics)[0])}")
       click.echo(f"  folder: {run_plan.output_dir}{' (its latest attempt: a new one goes next to it)' if run_plan.new_attempt else ''}")
       for file_name in files:
         click.echo(f"  {file_name}")
@@ -446,8 +467,8 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
     except Exception as e:
       run.fail(e)
       fail(str(e))
-    if failed:
-      run.fail("qa upload --failed: what made these files failed.")
+    if failed or file_says_failed:
+      run.fail("qa upload --failed: what made these files failed." if failed else f"{metrics_file} says is_failed: what made these files failed.")
     elif error:
       run.fail(error)
     else:

@@ -145,6 +145,7 @@
 /* as wide as what's chosen, not as the longest metric's name */
 .qa-runs-toolbar select { field-sizing: content; max-width: 220px; text-overflow: ellipsis; font-weight: 600; color: var(--qa-text); }
 .qa-runs-toolbar-item { gap: 0; }
+.qa-runs-toolbar .bp6-button.qa-runs-toolbar-item { color: var(--qa-text-muted); padding: 0; }
 
 
 @media (prefers-reduced-motion: reduce) {

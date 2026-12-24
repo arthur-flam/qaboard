@@ -62,7 +62,7 @@ results do reach the model in Claude Code.
   (top N), and the text says what was left out and how to get it (`runs_table`, the link).
 - **Honest evidence.** Say when a comparison is partial (status running/missing, reference mismatch), when runs
   passed only after reruns, and how many tests moved each way (a sign test), so a median that moved by noise isn't
-  sold as an improvement. QA-Board has no noise floor per metric yet (roadmap): the tools don't pretend to.
+  sold as an improvement. Changes within a metric's tolerance count as the same (`docs/rfcs/metrics.md`).
 - **The person's credentials, no new ones.** `qa mcp` uses what `qa` uses (`qa auth login`, `QABOARD_TOKEN`). A
   read-only token (web app → Settings → Tokens, scope `read`) is enough and recommended for agents.
 - **Untrusted text stays data.** Logs, commit messages, input names and metric names come from code and people the
@@ -134,7 +134,7 @@ variables when given.
 | `GET /api/v1/output/<id>` didn't say which project, commit and batch a run belongs to: from a run id alone, nothing could find its reference. | Yes: `project`, `commit_id`, `batch_label`, `batch_id`. |
 | No API answer has web app links; agents can't guess them. | In the MCP tools. Server-side links later. |
 | No grouping of failures; logs only as files. | In `failures`. |
-| No noise floor per metric: nothing says whether a change is real. | No: roadmap ("A noise floor per metric"). The tools give the sign test meanwhile. |
+| No measured noise per metric: only its tolerance, when the project sets one, says whether a change matters. | No: the tools give the sign test too. |
 | No record of which runs an agent started, and why. | No: roadmap ("Runs labeled by agents"). Docs suggest `qa --label agent/<topic>`. |
 | JSON from every `qa` command. | No: roadmap. `qa runs --json`, `qa gate --json` exist. |
 | Starting batches, waiting for them (MCP Tasks extension). | No: later, with a confirmation. |

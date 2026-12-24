@@ -91,10 +91,19 @@ export const project_url = project => matchRoutes(app_routes, `/${project}`)
 
 const day = /^\d{4}-\d{2}-\d{2}$/;
 
-// The commits we show are in this date range: ?from=YYYY-MM-DD&to=YYYY-MM-DD, by default the last 3 days
+// 30d, 6w, 3m, 1y: days, weeks, months or years ago, for links that people open much later: a README's, a dashboard's
+const ago = /^(\d{1,4})([dwmy])$/;
+const ago_units = { d: 'days', w: 'weeks', m: 'months', y: 'years' };
+const date_from_query = value => {
+  if (day.test(value ?? '')) return DateTime.fromISO(value);
+  const [, count, unit] = String(value ?? '').match(ago) ?? [];
+  return count ? DateTime.now().minus({ [ago_units[unit]]: Number(count) }) : null;
+};
+
+// The commits we show are in this date range: ?from=YYYY-MM-DD&to=YYYY-MM-DD, or ?from=6w. By default the last 3 days
 export const date_range_from_query = query => {
-  const from = day.test(query.from ?? '') ? DateTime.fromISO(query.from) : DateTime.now().minus({ days: 3 });
-  const to = day.test(query.to ?? '') ? DateTime.fromISO(query.to) : DateTime.now();
+  const from = date_from_query(query.from) ?? DateTime.now().minus({ days: 3 });
+  const to = date_from_query(query.to) ?? DateTime.now();
   return [from.startOf('day').toJSDate(), to.endOf('day').toJSDate()];
 };
 

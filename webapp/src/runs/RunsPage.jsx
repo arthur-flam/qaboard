@@ -197,8 +197,8 @@ const RunsPage = () => {
   // metrics: the columns, the best values among the runs looked at
   const metrics_config = project_data.data?.qatools_metrics ?? {};
   const available_metrics = metrics_config.available_metrics ?? {};
-  const all_metric_keys = metric_keys(loaded, metrics_config.main_metrics ?? []);
-  const metrics = metric_columns(loaded, { chosen: state.metrics, main_metrics: metrics_config.main_metrics ?? [], params: varying });
+  const all_metric_keys = metric_keys(loaded, metrics_config);
+  const metrics = metric_columns(loaded, { chosen: state.metrics, metrics: metrics_config, params: varying });
   const looked_at = selected.length > 0 ? runs.filter(run => selected.includes(run.id)) : runs.filter(run => !state.hidden.has(run.id));
   const best = best_values(looked_at, metrics, available_metrics);
   // only the runs looked at are in bold, not others with the same value
@@ -357,7 +357,7 @@ const RunsPage = () => {
               setOptions={setOptions}
               preview={preview}
               register={register}
-              main_metrics={metrics_config.main_metrics}
+              metrics={metrics_config}
               selected_count={selected.length}
               onClearSelection={() => updateRuns({ selected: [] })}
               onShowAll={() => updateRuns({ hidden: [] })}

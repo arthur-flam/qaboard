@@ -1,5 +1,5 @@
 /**
- * The project's Quality gate page: everyone reads the rules of qaboard.yaml and the project rules, owners edit
+ * The project's Quality page, the gate's rules: everyone reads the rules of qaboard.yaml and the project rules, owners edit
  * the project rules.
  * Run with: cd webapp && npm test -- projectAdmin
  */
@@ -36,8 +36,8 @@ const bob = { is_logged: true, user_id: 3, user_name: 'bob', full_name: 'Bob', i
 const reference = props => ({
   exists: true, branch: 'main', has_config: true, has_gate: true, error: null, reference: 'main', batches: ['default'],
   rules: [
-    { metric: 'psnr', kind: 'max_regression', limit: 0.01, aggregate: 'median' },
-    { metric: 'psnr', kind: 'per_test_max_regression', limit: 0.25, aggregate: null },
+    { metric: 'psnr', kind: 'max_regression', limit: 0.01, unit: '%', aggregate: 'median' },
+    { metric: 'psnr', kind: 'per_test_max_regression', limit: 0.25, unit: '%', aggregate: null },
     { metric: 'latency_p99', kind: 'max', limit: 120, aggregate: 'mean' },
   ],
   max_failed_runs: 0, require_bit_accuracy: false,
@@ -114,7 +114,7 @@ describe('routes', () => {
 });
 
 
-describe('Quality gate page, for viewers', () => {
+describe('Quality page, for viewers', () => {
   it('shows the rules of qaboard.yaml and the project rules, read-only', async () => {
     const { fetch } = renderPage({
       [`GET ${settings_api}`]: settings({
@@ -156,8 +156,8 @@ describe('Quality gate page, for viewers', () => {
       [`GET ${settings_api}`]: settings({
         reference: reference({
           rules: [
-            { metric: 'psnr', kind: 'max_regression', limit: 0.01, aggregate: 'median', batch: null, label: null },
-            { metric: 'latency_p99', kind: 'max_regression', limit: 0.1, aggregate: 'median', batch: ['perf'], label: null },
+            { metric: 'psnr', kind: 'max_regression', limit: 0.01, unit: '%', aggregate: 'median', batch: null, label: null },
+            { metric: 'latency_p99', kind: 'max_regression', limit: 0.1, unit: '%', aggregate: 'median', batch: ['perf'], label: null },
             { metric: 'coverage', kind: 'min', limit: 80, aggregate: 'median', batch: ['unit', 'integration-*'], label: ['nightly'] },
           ],
           expect_batches: { '*': ['ci', 'perf'] },
@@ -191,13 +191,13 @@ describe('Quality gate page, for viewers', () => {
   it('is readable signed out, links to the docs, and has the tabs of the Admin pages', async () => {
     renderPage({ [`GET ${settings_api}`]: settings() }, { user: { is_logged: false }, siteConfig: { docs_root: '/qa/' } });
     expect(await screen.findByRole('table', { name: 'Rules in qaboard.yaml' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Quality gate', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Quality', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Quality gate docs' })).toHaveAttribute('href', '/qa/docs/quality-gate');
     const tabs = within(screen.getByRole('navigation', { name: 'Project admin' }));
-    expect(tabs.getByRole('link', { name: 'Quality gate' })).toHaveAttribute('aria-current', 'page');
+    expect(tabs.getByRole('link', { name: 'Quality' })).toHaveAttribute('aria-current', 'page');
     expect(tabs.getByRole('link', { name: 'Access' })).toHaveAttribute('href', `/${project}/access`);
     expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
-    await waitFor(() => expect(document.title).toBe('Quality gate · repo'));
+    await waitFor(() => expect(document.title).toBe('Quality · repo'));
   });
 
   it("isn't shown for projects they can't see: the page says whom to ask", async () => {
@@ -205,7 +205,7 @@ describe('Quality gate page, for viewers', () => {
     mockApi({ 'GET /api/v1/project': () => [forbidden, 403], [`GET ${settings_api}`]: () => [forbidden, 403] });
     renderAt(`/${project}/admin/gate`, <ProjectAccessGate><GatePage/></ProjectAccessGate>, { user: bob });
     expect(await screen.findByText(`You don't have access to ${project}`)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Quality gate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Quality' })).not.toBeInTheDocument();
   });
 
   it('says why it could not load', async () => {
@@ -256,7 +256,7 @@ describe('the rules of qaboard.yaml', () => {
 });
 
 
-describe('Quality gate page, for owners', () => {
+describe('Quality page, for owners', () => {
   const manager = props => settings({ can_manage: true, gate: project_gate(), ...props });
 
   it('loads the project rules in the editor, and has nothing to save until they change', async () => {
@@ -539,29 +539,32 @@ describe('gate rules', () => {
   });
 
   it('shows regressions as percentages, other limits as they are', () => {
-    expect(limit_text('max_regression', 0.01)).toBe('1%');
-    expect(limit_text('per_test_max_regression', 0.07)).toBe('7%');
+    expect(limit_text('max_regression', 0.01, '%')).toBe('1%');
+    expect(limit_text('per_test_max_regression', 0.07, '%')).toBe('7%');
     expect(limit_text('max_regression', 1, 'dB')).toBe('1 dB');
     expect(limit_text('max_regression', '1 dB')).toBe('1 dB');
-    expect(limit_text('max_regression', 0.125)).toBe('12.5%');
-    expect(limit_text('max_change', 0.001)).toBe('0.1%');
+    expect(limit_text('max_regression', 0.125, '%')).toBe('12.5%');
+    expect(limit_text('max_change', 0.001, '%')).toBe('0.1%');
     expect(limit_text('per_test_max_change', 2, 'pts')).toBe('2 pts');
     expect(limit_text('max_regression', ' 5% ')).toBe('5%');
-    expect(limit_text('max_regression', '0.05')).toBe('5%');
+    // a number alone is never a percentage
+    expect(limit_text('max_regression', '0.05')).toBe('0.05');
+    expect(limit_text('max_regression', 0.05)).toBe('0.05');
     expect(limit_text('min', 0.9)).toBe('0.9');
     expect(limit_text('max', 0)).toBe('0');
     expect(limit_text('max', null)).toBe('');
     expect(limit_text('max_regression', 0.05, '%')).toBe('5%');
   });
 
-  it('shows plain limits in the unit of the metrics that change by it', () => {
+  it("shows plain limits in the metric's unit", () => {
     const slack = { suffix: ' ps', change: 'absolute' };
     expect(limit_text('max_regression', 1, undefined, slack)).toBe('1 ps');
     expect(limit_text('max_regression', 0.05, '%', slack)).toBe('5%');
     expect(limit_text('max_regression', '5%', undefined, slack)).toBe('5%');
     expect(limit_text('max_change', 0.001, undefined, { ...slack, scale: 1000 })).toBe('1 ps');
     expect(limit_text('max_change', 0.02, undefined, { suffix: '%', scale: 100, change: 'absolute' })).toBe('2 pts');
-    expect(limit_text('max_regression', 1, undefined, { suffix: ' ps' })).toBe('100%');
+    // however its changes are shown
+    expect(limit_text('max_regression', 1, undefined, { suffix: ' ps' })).toBe('1 ps');
   });
 
   it('gives saved rules one row per limit', () => {

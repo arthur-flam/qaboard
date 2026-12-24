@@ -801,7 +801,7 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
   let reference_branch = reference_branch_of(project_data, null) ?? undefined;
 
   const is_history = selected.route.is_history;
-  // the project's Admin pages: Access, Quality gate
+  // the project's Admin pages: Access, Quality
   const is_admin = selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs;
   const is_branch = !!selected.branch;
   const is_project_home = selected.route.is_commits && !is_branch;

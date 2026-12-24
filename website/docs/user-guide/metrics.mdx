@@ -63,7 +63,8 @@ are only 0 or 1. The header, or a word next to the number, says which.
 - **It compares like with like**: it only uses the finished runs, and the reference's runs on the same inputs.
 - **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust a median.
 - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
-- **When the project doesn't choose its metrics**, you see the 8 that changed the most.
+- **When the project doesn't choose its metrics**, you see up to 8: those with targets first, those that say
+  which way is better, then those that changed the most. See [the order](/docs/computing-quantitative-metrics#what-qa-board-shows-by-default).
 
 :::caution
 If the runs have different tuning parameters, a warning says the Summary mixes them all together. Filter the runs
@@ -94,7 +95,7 @@ which way is better, and how many runs meet it. Click a metric's name to sort th
   caption="One row per slice and model: each cell is colored by its distance to the target given in the header. The fp32 runs are the same as the release's (=)."
 />
 
-- **Which metrics are shown**: the project's main ones, else those it declared, and others up to 20 columns. Pick more in the metrics
+- **Which metrics are shown**: the project's main ones, else those it declared, the most important first, and others up to 20 columns. Pick more in the metrics
   box: the page's link keeps your choice, for the diff too.
 - **Columns are cut off?** Each metric takes two. In the View options, under **Display**, **Hide the reference** keeps only the new
   values; the link keeps it too.
@@ -137,10 +138,13 @@ Green is better, red is worse, everywhere. What "better" means depends on the vi
 | Where | Green | Red | Neutral |
 |---|---|---|---|
 | **Summary**, and the changes on run cards | Better than the reference by more than 1% | Worse by more than 1% | Gray: a change under 1% |
-| **Metrics diff** | Better than the reference run | Worse than the reference run | Yellow for small changes, `=` when equal |
+| **Metrics diff** | Better than the reference run | Worse than the reference run | Yellow for small changes, no color within the metric's tolerance, `=` when equal |
 | **Metrics table** | Beats the target, greener the further, or meets a target of 0 | Misses the target, redder the further | Yellow near the target, blue without a target |
 | The Summary's bars | Meets the target | Misses the target | No color without a target |
 | Metric tags on run cards | | Misses the target | Meets the target, or has none: only misses stand out |
+
+When the project says how much a metric may change before it matters, its
+[tolerance](/docs/computing-quantitative-metrics#tolerance), it replaces the 1% above. Hover a change to see it.
 
 The Metrics diff's colors are made for changes of a few percent: past about 10%, cells have their strongest color.
 

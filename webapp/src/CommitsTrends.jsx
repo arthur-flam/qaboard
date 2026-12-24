@@ -20,6 +20,7 @@ import { is_test_report } from './viewers/fileTypes';
 import { mergeJunitReports } from './viewers/junit/parse';
 import { parseTestReport } from './viewers/junit/formats';
 import { trendsOf, hasTrends } from './trends/model';
+import { has_tolerance, within_tolerance } from './utils/tolerance';
 import { SectionErrorBoundary } from './components/ErrorFallback';
 import { Heading } from "./components/headings";
 
@@ -97,6 +98,14 @@ function useLoadTests() {
   }, [queryClient]);
 }
 
+// The trends import nothing from the app: we give them what decides if a change matters, for metrics with a tolerance
+export const with_tolerances = available_metrics => {
+  const tolerant = Object.entries(available_metrics ?? {}).filter(([, metric]) => has_tolerance(metric));
+  if (tolerant.length === 0) return available_metrics;
+  return { ...available_metrics, ...Object.fromEntries(tolerant.map(([key, metric]) =>
+    [key, { ...metric, tolerates: (value, ref_value) => within_tolerance(value, ref_value, metric) }])) };
+};
+
 // What people see of the list of tests (Trends.jsx TestsSection), in the page's link: ?tests=flaky&tests_filter=camera,
 // and the package they opened, &tests_in=tests&tests_in=maps. "all" before they pick a view, null while it's closed.
 const TESTS_DEFAULTS = { tests_filter: '' };
@@ -123,7 +132,7 @@ export function HistoryTrends({ project, commits, batch_label, available_metrics
   // most projects' metrics say nothing of groups: nothing to look at in their runs
   const describes = describesTrends(available_metrics);
   const points = useMemo(() => describes ? pointsOf(commits, { project, batch_label, with_runs: true, filter }) : [], [describes, commits, project, batch_label, filter]);
-  const trends = useMemo(() => trendsOf(points, available_metrics), [points, available_metrics]);
+  const trends = useMemo(() => trendsOf(points, with_tolerances(available_metrics)), [points, available_metrics]);
   const loadTests = useLoadTests();
   const shown = hasTrends(trends);
   const [tests, onTestsChange] = useTestsList();
@@ -158,7 +167,7 @@ export function BranchTiles({ project, branch, commits, date_range, available_me
     enabled: wants_runs && complete && commits.length > 1 && runs_count <= MAX_RUNS,
   });
   const points = useMemo(() => pointsOf(with_runs ?? commits, { project, with_runs: !!with_runs }), [with_runs, commits, project]);
-  const trends = useMemo(() => trendsOf(points, available_metrics), [points, available_metrics]);
+  const trends = useMemo(() => trendsOf(points, with_tolerances(available_metrics)), [points, available_metrics]);
   if (points.length < 2 || !hasTrends(trends)) return isLoading ? <Loading/> : fallback;
   const open = anchor => history.push(trends_location(project, branch, date_range, anchor));
   return <SectionErrorBoundary>
