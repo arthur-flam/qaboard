@@ -504,6 +504,36 @@ class TestSharedRuns(ActiveRunTestCase):
       self.assertEqual(run_dir.stat().st_mode & 0o777, 0o777)
       self.assertEqual((run_dir / 'checkpoints').stat().st_mode & 0o777, 0o777)
 
+  def test_what_describes_the_input_is_its_metadata(self):
+    server = self.server()
+    result = self.python(server=server, code="""
+import qaboard as qb
+metadata = {"device": "watch-6", "age": 41, "_cache": "/tmp/x", "labels": ("a", "b")}
+with qb.start_run(input="wrist/017", configs=["v2"], metadata=metadata) as run:
+  run.log_metrics({"mae": 3.1})
+  described = run.output_dir
+print('metadata', dict(run.input_metadata) == dict(run.run.input_metadata) == {"device": "watch-6", "age": 41, "labels": ["a", "b"]})
+with qb.start_run(input="wrist/017", configs=["v2"]) as run:
+  pass
+from qaboard import attempts
+print('same run', attempts.split(run.output_dir)[0] == attempts.split(described)[0])
+try:
+  qb.start_run(input="x", metadata="watch-6")
+except TypeError as e:
+  print(e)
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('metadata True', result.stdout)
+    self.assertIn('same run True', result.stdout)
+    self.assertIn("start_run(metadata=...) is a mapping that describes the input", result.stdout)
+    started, finished, started_again, finished_again = server.outputs()
+    for sent in (started, finished):
+      self.assertEqual(sent['input_metadata'], {'device': 'watch-6', 'age': 41, 'labels': ['a', 'b']})
+      self.assertEqual(sent['configurations'], ['v2'])
+    # not given: the server keeps what the input has
+    for sent in (started_again, finished_again):
+      self.assertNotIn('input_metadata', sent)
+
   def test_servers_from_before_public_ids(self):
     # they answer the integer id only, and ignore the one the run chose: links filter on the integer id, at the end of
     # the text searched, never on an id the server doesn't know
@@ -1401,6 +1431,37 @@ time.sleep(60)
     process.communicate(timeout=60)
     self.assertNotEqual(process.returncode, 0)
     self.assertEqual([(o['is_pending'], o.get('is_failed')) for o in server.outputs()], [(True, None), (False, True)])
+    # and why, for its card
+    self.assertRegex(server.outputs()[-1]['data']['stopped'], r'^stopped by SIGTERM after \d+ s')
+
+  def test_a_program_that_handles_sigterm_keeps_its_handler(self):
+    # e.g. to save a checkpoint before the scheduler's SIGKILL: with and without a `with` block, it decides how the run ends
+    from tests.environment import outside_ci
+    for end, failed in (('sys.exit(1)', True), ('sys.exit(0)', False)):
+      for start in ('run = qb.start_run(input="a")\nif True:', 'with qb.start_run(input="a") as run:'):
+        with self.subTest(end=end, start=start):
+          server = self.server()
+          (self.project / 'handles.py').write_text(f"""
+import signal, sys, time
+import qaboard as qb
+def save_checkpoint(signo, frame):
+  print("checkpoint", flush=True)
+  {end}
+signal.signal(signal.SIGTERM, save_checkpoint)
+{start}
+  print("started", flush=True)
+  time.sleep(60)
+""")
+          environ = outside_ci()
+          environ.update({'PYTHONPATH': str(ROOT), 'HOME': str(self.home), 'QABOARD_IGNORE_SITE': '1', 'QA_USER': 'alice', 'QABOARD_URL': server.url})
+          process = subprocess.Popen([sys.executable, 'handles.py'], cwd=self.project, env=environ, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+          self.addCleanup(process.kill)
+          self.assertEqual(process.stdout.readline().strip(), 'started')
+          process.terminate()
+          out, _ = process.communicate(timeout=60)
+          self.assertIn('checkpoint', out)
+          last = server.outputs()[-1]
+          self.assertEqual((last['is_pending'], bool(last.get('is_failed') or last['metrics'].get('is_failed')), 'stopped' in last['data']), (False, failed, failed))
 
   def test_a_script_that_exits_with_an_error_fails_its_run(self):
     # Python tells its atexit hooks nothing about the exit code (qaboard/process_exit.py)

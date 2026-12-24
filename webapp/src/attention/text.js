@@ -1,20 +1,13 @@
 // Why a run is where it is, in words: what attention_of (selectors/attention.js) found, for the cards, the run pane,
 // the tiles, the rows and the sections' headers. Numbers read like the cards' metrics: same scale, precision and unit.
+import { reads_as_percent } from "../utils/compare";
 import { attention_kinds } from "../selectors/attention";
-import { format_metric, tolerance_text } from "../components/metrics";
+import { delta_text, format_metric, signed, tolerance_text } from "../components/metrics";
 import { metric_info } from "../utils";
 
-const signed = text => text.startsWith('-') ? text : `+${text}`;
-
-// "-1.8 dB". Percentages change by points: "+5% (+80%)" would be two different things.
-export const delta_text = (change, metric) => {
-  const percentage = metric.suffix?.trim() === '%';
-  return signed(format_metric(change.delta, metric, { unit: !percentage })) + (percentage ? ' pts' : '');
-};
-
-// "-5%", "-0.3%", or null from 0, where a relative change means nothing
-export const relative_text = ({ delta_relative }) => {
-  if (delta_relative === null) return null;
+// "-5%", "-0.3%", or null where a relative change means nothing: from 0 or close to it, for metrics in dB...
+export const relative_text = ({ delta_relative }, metric) => {
+  if (!reads_as_percent(delta_relative, metric)) return null;
   const percent = 100 * delta_relative;
   if (Math.abs(percent) < 0.05) return percent === 0 ? '0%' : `${percent < 0 ? '-' : '+'}<0.1%`;
   return signed(`${Number(percent.toFixed(Math.abs(percent) < 1 ? 1 : 0)).toLocaleString('en-US')}%`);
@@ -36,20 +29,31 @@ const missed_text_of = ({ reasons, change, like_reference, fixed }, available_me
   return {
     text: missed_reason_text(first, available_metrics),
     more: [
-      change && same_metric && delta_text(change, metric),
+      change && same_metric && delta_text(change.delta, metric),
       ...rest.map(reason => missed_reason_text(reason, available_metrics)),
       like_reference && `misses ${reasons.length > 1 ? 'them' : 'it'} in ${reference} too`,
       fixed && `failed in ${reference}`,
-      change && !same_metric && `${metric.short_label} ${delta_text(change, metric)}`,
+      change && !same_metric && `${metric.short_label} ${delta_text(change.delta, metric)}`,
     ].filter(Boolean).join(' · '),
   };
+};
+
+// The others that changed the same way: "also worse: Halo +4 pts, Noise +2 and 3 more". Two are named: it's one line
+const max_named = 2;
+const others_text = (others, how, available_metrics) => {
+  const named = others.slice(0, max_named).map(change => {
+    const metric = metric_info(available_metrics, change.key);
+    return `${metric.short_label} ${delta_text(change.delta, metric)}`;
+  });
+  const more = others.length - named.length;
+  return `also ${how}: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 };
 
 /**
  * { label, text, more, detail }
  * - label: the kind, "Regressed"
  * - text: what decided, in a few words that fit a tile: "PSNR -1.8 dB". '' when the label says it all.
- * - more: what else there is to know, "now misses its target ≥ 30 dB, 2 other metrics worse". '' without any.
+ * - more: what else there is to know, "now misses its target ≥ 30 dB, also worse: Halo +4 pts". '' without any.
  * - detail: `more` after the relative change, "-5%, now misses...", for places that don't show the metrics themselves.
  * `reference`: what the page calls the reference compared.
  */
@@ -68,12 +72,12 @@ export const attention_text = (attention, available_metrics, reference = 'the re
   const target = missed && `now misses its target ${metric.smaller_is_better ? '≤' : '≥'} ${format_metric(metric.target, metric)}`;
   const how = { regressed: 'worse', improved: 'better' }[kind] ?? 'changed';
   const tolerated = kind === 'small' && change.tolerated && `within the tolerance of ${tolerance_text(metric)}`;
-  const more = [target, tolerated, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
+  const more = [target, tolerated, others.length > 0 && others_text(others, how, available_metrics)].filter(Boolean).join(', ');
   return {
     label,
-    text: `${metric.short_label} ${delta_text(change, metric)}`,
+    text: `${metric.short_label} ${delta_text(change.delta, metric)}`,
     more,
-    detail: [relative_text(change), more].filter(Boolean).join(', '),
+    detail: [relative_text(change, metric), more].filter(Boolean).join(', '),
   };
 };
 

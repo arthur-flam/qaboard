@@ -98,7 +98,7 @@ test('new as the anchor: the references say how they changed vs new', () => {
 test('from an anchor of 0, the change itself, not a percentage', () => {
   show({ output_new: run('n1', { psnr: 32.6, runtime: 2 }), output_ref: run('r1', { psnr: 31.4, runtime: 0 }), metrics: { ...metrics, main_metrics: ['runtime', 'psnr'] } });
   expect(side('new').getByText('+2')).toHaveClass('worse');
-  expect(side('new').getByText('+2')).toHaveAttribute('title', 'new is 2 ms higher than develop, the anchor, which is 0');
+  expect(side('new').getByText('+2')).toHaveAttribute('title', 'new is 2 ms higher than develop, the anchor, which is 0 ms');
   expect(side('new').queryByText(/%/)).not.toBeInTheDocument();
 });
 

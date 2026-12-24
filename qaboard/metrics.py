@@ -39,20 +39,22 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-from .tolerance import clean_tolerance
+from .tolerance import clean_tolerance, has_unit_of
 
 METRICS_FILE = 'metrics.json'
 DEFINITIONS_FILE = 'metrics_definitions.json'
 
 FIELDS = (
   'label', 'short_label', 'description', 'smaller_is_better', 'target', 'target_passfail',
-  'tolerance', 'scale', 'suffix', 'precision', 'plot_scale',
+  'tolerance', 'scale', 'suffix', 'precision', 'plot_scale', 'change',
   'group', 'aggregation', 'part_of', 'intent',
   'key',
 )
 Aggregation = Literal['sum', 'average', 'median']
+Change = Literal['relative', 'absolute']
 Intent = Literal['success', 'warning', 'danger', 'none']
 AGGREGATIONS = get_args(Aggregation)
+CHANGES = get_args(Change)
 INTENTS = get_args(Intent)
 
 
@@ -114,6 +116,8 @@ def _clean_field(field: str, value: Any) -> tuple[bool, Any]:
     return value in ('log', 'linear'), value
   if field == 'group':
     return _clean_group(value)
+  if field == 'change':
+    return value in CHANGES, value
   if field == 'aggregation':
     return value in AGGREGATIONS, value
   if field == 'intent':
@@ -139,6 +143,10 @@ def clean_definition(definition: Any) -> tuple[dict[str, Any], list[str]]:
       cleaned[str(field)] = value
     else:
       invalid.append(str(field))
+  # "1 dB" of a metric in ms
+  if 'suffix' in cleaned and not has_unit_of(cleaned.get('tolerance'), cleaned):
+    del cleaned['tolerance']
+    invalid.append('tolerance')
   return cleaned, invalid
 
 
@@ -160,7 +168,7 @@ _declared: dict[str, dict[str, Any]] = {}
 def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
                   smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
                   tolerance: float | str = UNSET, scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET,
-                  group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET,
+                  change: Change = UNSET, group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET,
                   key: bool = UNSET) -> None:
   """
   Says how QA-Board shows a metric, for the runs that return it. Call it anywhere before the run ends, usually at the
@@ -170,10 +178,13 @@ def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str 
     patterns, and later patterns over earlier ones, field by field.
   - smaller_is_better: which way is better (True, False). Leave it out, or None, when neither is.
   - target: the value to reach. Results are colored by how they compare to it.
-  - tolerance: how much it may change before it matters: "2%" of the reference's value, or 0.05 in the metric's unit.
+  - tolerance: how much it may change before it matters: "2%" of the reference's value, "0.1 dB" as the metric is shown,
+    or 0.05, a value like those you return.
     Smaller changes are neither better nor worse. It never makes the quality gate pass.
   - suffix, scale, precision: how values are shown, e.g. suffix="%", scale=100.
   - key: True for the few metrics to look at first. Pages show them first, and they decide whether a run regressed.
+  - change: "absolute" when percentages of the value say nothing (dB, temperatures, energies): changes are then shown
+    in the metric's unit, "+4.7 dB". Default: "relative", "+12%".
   How the web app charts the metric over commits, without configuration:
   - group: metrics shown together, a path of levels separated by "/", e.g. "Tests" or "Benchmarks/codec/encode".
   - aggregation: how a commit's value comes from its runs' values: "sum" (counts, e.g. tests), "average" or
@@ -189,7 +200,7 @@ def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str 
   _declared[name] = {**_declared.get(name, {}), **_definition(
     label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
     target=target, target_passfail=target_passfail, tolerance=tolerance, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale,
-    group=group, aggregation=aggregation, part_of=part_of, intent=intent, key=key,
+    change=change, group=group, aggregation=aggregation, part_of=part_of, intent=intent, key=key,
   )}
 
 
@@ -210,13 +221,13 @@ class Metric(float):
   def __new__(cls, value: float, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
               smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
               tolerance: float | str = UNSET, scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET,
-              group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET,
+              change: Change = UNSET, group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET,
               key: bool = UNSET):
     metric = super().__new__(cls, value)
     metric.definition = _definition(
       label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
       target=target, target_passfail=target_passfail, tolerance=tolerance, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale,
-      group=group, aggregation=aggregation, part_of=part_of, intent=intent, key=key,
+      change=change, group=group, aggregation=aggregation, part_of=part_of, intent=intent, key=key,
     )
     return metric
 

@@ -97,9 +97,9 @@ describe('the order and the groups', () => {
 });
 
 const attention = {
-  1: { kind: 'regressed', change: { key: 'psnr', delta: -2, delta_relative: -0.05, size: 0.05 }, others: 0 },
-  2: { kind: 'regressed', change: { key: 'psnr', delta: -4, delta_relative: -0.1, size: 0.1 }, others: 0 },
-  3: { kind: 'same', change: null, others: 0 },
+  1: { kind: 'regressed', change: { key: 'psnr', delta: -2, delta_relative: -0.05, size: 0.05 }, others: [] },
+  2: { kind: 'regressed', change: { key: 'psnr', delta: -4, delta_relative: -0.1, size: 0.1 }, others: [] },
+  3: { kind: 'same', change: null, others: [] },
 };
 const sections = [
   { key: 'attention:regressed', label: 'Regressed', kind: 'regressed', ids: ['1', '2'] },

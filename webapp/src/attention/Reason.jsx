@@ -1,4 +1,4 @@
-// Why a run is where it is: "● Regressed PSNR -1.8 dB  1 other metric worse". The card's metrics say by how many %. Runs where nothing changed say it
+// Why a run is where it is: "● Regressed PSNR -1.8 dB  also worse: Halo +4 pts". The card's metrics say by how many %. Runs where nothing changed say it
 // with a pale dot. Nothing when their card says it: runs that failed, or without a reference run.
 import { attention_text } from "./text";
 import "./attention.css";

@@ -73,8 +73,11 @@ def clean_gate(gate: Any) -> Optional[Dict[str, Any]]:
 
 
 def rule_row(rule: Rule) -> Dict[str, Any]:
-  """A limit of a rule, and which runs it checks: `batch` and `label` are names or patterns, None for all"""
-  return {'metric': rule.metric, 'kind': rule.kind, 'limit': rule.limit, 'aggregate': rule.aggregate, 'batch': rule.batch, 'label': rule.label}
+  """A limit of a rule, and which runs it checks: `batch`, `label` and `input` are names or patterns, None for all"""
+  # `unit`: only for limits on changes that give one, like `1 dB` or `5%` (the limit is then a fraction). Without one, the
+  # limit is a value like those runs return (qaboard/tolerance.py)
+  unit = {'unit': rule.unit} if rule.unit else {}
+  return {'metric': rule.metric, 'kind': rule.kind, 'limit': rule.limit, **unit, 'aggregate': rule.aggregate, 'batch': rule.batch, 'label': rule.label, 'input': rule.input}
 
 
 def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -143,7 +146,7 @@ def clean_metrics(metrics: Any) -> Optional[Dict[str, Any]]:
     if 'tolerance' in definition:
       cleaned[name]['tolerance'] = clean_tolerance(definition['tolerance'])
       if cleaned[name]['tolerance'] is None:
-        raise SettingsError(f"metrics.definitions.{name}.tolerance: expected a percentage of the reference's value, like \"2%\", or a number in the metric's unit, got {str(definition['tolerance'])[:50]!r}")
+        raise SettingsError(f"metrics.definitions.{name}.tolerance: expected a percentage of the reference's value, like \"2%\", or a number in the metric's unit, like \"0.1 dB\" or 0.05, got {str(definition['tolerance'])[:50]!r}")
   if not key and not cleaned:
     return None
   return {'key': key, 'definitions': cleaned}

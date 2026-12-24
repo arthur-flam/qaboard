@@ -56,6 +56,10 @@ The verdict: int8 isn't ready to ship. The next commits fix the indoor slice: se
 One row per metric: the median over the new runs, its change vs the reference's, how many runs miss the [target](#targets), and the
 distribution of both. Hover anything for the exact numbers.
 
+A median isn't always the right number: counts add up, and a test that passes in 5 runs of 12 has a pass rate of 42%. The Summary shows
+the sum or the average of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics), and the average of those that
+are only 0 or 1. The header, or a word next to the number, says which.
+
 - **It compares like with like**: it only uses the finished runs, and the reference's runs on the same inputs.
 - **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust a median.
 - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
@@ -68,9 +72,13 @@ If the runs have different tuning parameters, a warning says the Summary mixes t
 :::
 
 ## Metrics diff {/* #metrics-diff */}
-One row per run, and for each metric `new − ref`, then the change in percent. Under each metric's name, a bar counts the runs that
+One row per run, and for each metric `new − ref`, then the change in percent. From a reference close to 0, a percentage says
+nothing: you see what it changed from instead, e.g. `1.5 (from 0.02)`. Under each metric's name, a bar counts the runs that
 got better and worse. Click a row to [see the run's outputs](#run-pane).
 
+- **"could be chance"** under *4 better, 3 worse* means that coin tosses would often split as unevenly: don't conclude from the counts
+  alone. It's an exact two-sided sign test on the runs that changed, shown when chance would do it 5% of the time or more. It only
+  counts runs, not by how much they changed, so look at the largest changes too.
 - **To see the largest changes first**, better or worse, click a metric's name. **Only runs that changed** hides the others.
 - **Orange tags** (**Input**, **Config** or **Platform**, with a `≠`) mean that the reference run isn't exactly the same. See
   [How runs are matched](/docs/user-guide/comparing-results#how-runs-are-matched).
@@ -89,6 +97,8 @@ which way is better, and how many runs meet it. Click a metric's name to sort th
 
 - **Which metrics are shown**: the project's main ones, else those it declared, the most important first, and others up to 20 columns. Pick more in the metrics
   box: the page's link keeps your choice, for the diff too.
+- **Columns are cut off?** Each metric takes two. In the View options, under **Display**, **Hide the reference** keeps only the new
+  values; the link keeps it too.
 - **To continue in a spreadsheet**, click **Copy**: you get the values, or the diff's changes.
 - **Runs still running** show up when they finish.
 
@@ -129,7 +139,7 @@ Green is better, red is worse, everywhere. What "better" means depends on the vi
 |---|---|---|---|
 | **Summary**, and the changes on run cards | Better than the reference by more than 1% | Worse by more than 1% | Gray: a change under 1% |
 | **Metrics diff** | Better than the reference run | Worse than the reference run | Yellow for small changes, no color within the metric's tolerance, `=` when equal |
-| **Metrics table** | Beats the target, greener the further | Misses the target, redder the further | Yellow near the target, blue without a target |
+| **Metrics table** | Beats the target, greener the further, or meets a target of 0 | Misses the target, redder the further | Yellow near the target, blue without a target |
 | The Summary's bars | Meets the target | Misses the target | No color without a target |
 | Metric tags on run cards | | Misses the target | Meets the target, or has none: only misses stand out |
 

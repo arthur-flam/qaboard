@@ -43,6 +43,17 @@ What each section means: [README.md](README.md).
 ### Runs created from code
 - Badges (`{"text", "href"}`) given to `log_metrics()` show once the run ends: the server refuses them in the progress reports and
   in what scripts add to finished runs (`invalid_added_metrics`), so `qa` leaves them out. [S, behaviour]
+- Results of past commits don't show on Trends. `qa upload --commit <sha>` and `start_run(commit=)` read the commit's date, message
+  and parents from the local clone (`_use_commit` in `qaboard/active_run.py`), so its date is right, but not its branch: the server
+  creates the commit without one, and Trends filters on the branch (checked in December 2026: a commit of 2024 got its date, and
+  an empty branch). Without a clone, the date is now. Missing: `--branch`, or finding it: a commit that `git merge-base
+  --is-ancestor` finds in the reference branch belongs to it. The server must also fill the branch of commits it already knows without
+  one. [S, behaviour]
+- Then, a reader for airspeed velocity's history, `qa upload .asv/results/`: one run per `results/<machine>/<commit>-<env>.json`, the
+  machine and the environment as configurations, the benchmarks in the benchmark viewer. What the files need: `commit_hash`,
+  `result_columns` (names the values of each entry of `results`), a value per combination of parameters, and the units, that
+  are in `results/benchmarks.json`. Projects have thousands of these files: send several at once, like `--each-row` does
+  (`upload_rows` in `qaboard/upload_command.py`), and make it safe to start again. [M, behaviour]
 - No screenshot shows plotting by epoch (`start_run(x=)`): the demo trainings (`docs-media/demo/training_runs.py`)
   don't log with an axis. `runs/by-epoch` is planned in `docs-media/shots.yaml` once they do. [S, docs]
 - The Summary's comparison of runs' series (`SeriesComparison.jsx`) downloads one `series.json` per run, up to 40,
@@ -114,6 +125,15 @@ What each section means: [README.md](README.md).
   Jupyter, checked by hand (November 2026: `jupyter nbconvert --execute`, ipykernel 7.4, against the tests' fake
   server): a cell run twice ends the first run, a run left running ends with the kernel, each cell's output shows
   under it. Not on Windows, or with a site package. [M, no change]
+
+## Waiting
+
+### Metrics
+- `plain_limits_warning` in `qaboard/gate.py` warns about limits on changes written as plain numbers under 1, that were
+  fractions until June 2027. Remove it, and its note in `quality-gate.mdx`, by mid 2028: it also shows for people who mean 0.05
+  in the metric's unit, and metrics without a unit can't say it otherwise. [S, cleanup]
+- `qa doctor` could suggest to move off a metrics file: definitions in code, `key=True` instead of its lists
+  (`website/docs/metrics-file.mdx` says how). Once the version that has them is released, or its advice breaks older `qa`. [S, behaviour]
 
 ## Known limits
 

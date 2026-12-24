@@ -26,6 +26,11 @@ What each section means: [README.md](README.md).
 - **Image viewer, full screen: zooming keeps the empty bands** above and under the images (their panes keep the images'
   aspect ratio, `pane_height` in `ImageViewer.jsx`). The video viewer's panes grow with the zoom since December 2026
   (`viewers/videos/layout.js`). Here OpenSeadragon owns the zoom, and synced viewers and tiles must follow. [M, no change]
+- **Metrics diff, metrics with `change: absolute`**: the strength of a cell's color still comes from the relative change
+  (`strength` in `ColumnsMetricImprovement`, `components/tables.jsx`), and so does what counts as the same (1%,
+  `change_direction` in `utils/compare.js`): their unit has no scale to color by until metrics say which change matters. [S]
+- **Logged series**: the Smoothing slider is under **Log scale** (`viewers/series/SeriesOptions.jsx`): Blueprint's sliders
+  are at least 150px wide, like the point clouds' was. [S, no change]
 
 ### The app of qa mcp
 - **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't
@@ -46,13 +51,27 @@ What each section means: [README.md](README.md).
 - **One class component is left** (besides `ErrorBoundary`): `TofOutputCard` (`src/viewers/tof/`, three.js). Convert it when someone can check it visually. The upgrade to three.js 0.188 (December 2026) left it as is, so that before/after screenshots had one cause of change; they used synthetic frames and software WebGL. Its `PointerLockControls.js` is an old copy with a yaw/pitch rig that `setControls` relies on: three.js's own turns the camera itself.
 - The React Compiler skips 36 components/hooks in 30 files (December 2026, `REACT_COMPILER_LOG=1 npm run build`, a line per reason; it was 60 in 53). They render as before, unmemoized. By cause: `'use no memo'` on purpose (10: `VirtualTbody`, `InputGrid`, `loadable`, the image and video viewers' panels; three of them are logged with another reason, before the directive is read), `finally` or a `try` without `catch` (10, mostly dialogs that save: `CollectionDialogs.jsx`, `CollectionPage.jsx`, `InputsPage.jsx`, `CheckFiles.jsx`, `Feedback.jsx`, `SecretsPage.jsx`, `FileBrowser.jsx`, `BatchPicker.jsx`, `RecordingViewer.jsx`), existing `useMemo`s it can't preserve (5: `metrics.jsx`, `runNames.jsx`, `OutputCard.jsx`, `useCrops.js`, `RegionsTriage.jsx`), libraries it won't touch (4: TanStack Table/Virtual in `JunitReport`, `BenchmarksReport`, `TableView`, `EvolutionStrip`), conditions inside try/catch (4: `useLogTail.js`, `LegacyTuningForm.jsx`, `ExportDialog.jsx`, `analysisPanel.jsx`), `import()` (1: `RecordingViewer.jsx`). Check these before turning them on, memoizing could make them stale: `Profiles` in `analysisPanel.jsx` reads the viewer's zoom from its controller as it renders, `ParametersTable.jsx` numbers its rows from a module counter as it renders, `VideoCompare.jsx` (an arrow function as a default value) renders the `'use no memo'` panels. Rewrite the hot ones (`OutputCard.jsx`, `metrics.jsx` on the commit page) when profiling shows them; revisit the rest with newer compiler versions.
 - styled-components is in maintenance mode: prefer CSS modules for new code. The v5 prop-forwarding layer (`StyleSheetManager` in `src/App.jsx`) is gone: new styled components must use transient props (`$isExpanded`, checked by `src/__tests__/styledProps.test.js`).
+- **A `%`, `#` or `?` in the name of a run's file** (inputs, ground truths, images and videos are fine): plots, point clouds,
+  volumes and the text viewers build its URL without encoding it (`${output_dir_url}/${path}`), and don't find it. One helper
+  should write these URLs, like `fileUrl` of the videos. [S]
 
 ## To decide
 
 ### Pages and viewers
+- Tables, two ways: logged tables (`viewers/media/TableView.jsx`, their cells can be images) have their own table and matching
+  of rows, from before the CSV viewer's AG Grid (`viewers/csv/CsvTable.jsx`). One could show both, with the tolerance and the
+  columns' filters. [M, refactor]
+- CSV files: a band around the reference's curve for the `tolerance`, with where the new one leaves it first; and whether runs
+  started from code show their CSV files without *qaboard.yaml*, like their plots (`runView.js`). [M, feature]
+- Plots compared: heatmaps and confusion matrices are only side by side, a third plot could show their difference (like the
+  image viewer's). A table compared with several references only shows side by side. [M, feature]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
-  after the reference tabs, November 2026): only the image viewer and the metrics show them; every other viewer (videos,
-  plots, text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]
+  after the reference tabs, November 2026): only the image viewer, plots and the metrics show them; every other viewer (videos,
+  text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]
+- Image viewer: the tags with the sides' names ("new", "main") cover the image's top-left corner, at the default zoom too
+  (December 2026): a defect there is hidden until you pan. Either a strip of names above the images (about 22 px per card, and
+  side by side, wipe, difference, several references and full screen each place their images from the stage's top), or tags
+  that fade when the pointer comes near (nothing on touch screens, nor in screenshots). [S-M, behaviour]
 - **A gate rule limited to the tolerance** (`max_regression: tolerance`): the gate only says "within tolerance" today, because a
   commit can declare its own. Such a rule would read the owners' only (`project_settings.metrics`). Worth it? [S, behaviour]
 - Tuning: what describes the input, not a parameter (`input_like` in `webapp/src/components/tuning/analysis.js`,
@@ -60,7 +79,9 @@ What each section means: [README.md](README.md).
   single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a
   batch on one image with many command lines still shows as a tuning.
 - **Constraints in `qa optimize`**: Optuna 5's `trial.set_constraint()` would allow "best quality with runtime under
-  X" (`qaboard/optimize.py`, the config, the report). 2-3 days.
+  X", in every run or on average (`qaboard/optimize.py`, the config, the report). Today it's a cost, `loss: relu_shift`,
+  `reduce: max` and a big `weight` (docs: *The worst run, and limits*): it needs a well-chosen weight, the report doesn't
+  say which evaluations respect the limit, and it doesn't work with `pareto: true`. 2-3 days.
 - **Feedback** (`src/feedback/`, December 2026): see whether people use it, from the usage events `feedback_open` (with `via`: button, cheat-sheet, command-palette) and `feedback_sent`, and how many hide the button (`feedbackButton` in their preferences). Not done yet: **screenshots** (the most useful part of a bug report; they need a place to keep files, the audit event's `meta` isn't one), and an **inbox for the admins** (feedback is an audit event: read in emails and **Admin → Audit log**, gone after `audit.retention_days`, with no "done" status). Check on staging that the button doesn't cover controls at the bottom right of pages: fixed bars leave it room with `padding-right: var(--qa-feedback-room, 0px)` (the tuning form's does).
 - Tuning ideas: a Pareto frontier that accounts for noisy metrics, and initial guesses (e.g. clustered from past runs) for the Bayesian optimization.
 - **Point clouds, next**: picking a point for its coordinates and values (a GPU picking pass: raycasting millions of points is slow), LAZ files (laz-perf, WebAssembly), distances with several workers (2 clouds of 5M points against a ground truth of 5M: ~17 s of computing in one worker in Node, ~25 s in headless Chromium), and an option to read every point of clouds over `MAX_POINTS` (`pointcloud/cloud.js`). Frame times were only measured in headless Chromium, where WebGL runs on the CPU (`e2e/perf/pointcloud.bench.js`): measure on a GPU.
@@ -109,6 +130,17 @@ What each section means: [README.md](README.md).
 ## Known limits
 
 ### Pages and viewers
+- **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
+  steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
+  200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.
+  200,000 rows; the columns' own filters have no limit. The columns' menus can't list values nor group rows: AG Grid sells these.
+- **Signals** (`viewers/signals/`): Touchstone's noise parameters aren't shown, impedances aren't read (Z, Y values of version 1
+  stay normalized), and the steps of a SPICE `.step` are one curve, without the values of its parameter. In the Tiles layout, a
+  *.raw* file is still taken for an image.
+- **Plots compared** (`viewers/plotly/`): side by side, ranges are aligned for the traces we can read without Plotly. Not for
+  sums in histograms (`histfunc`), areas normalized with `groupnorm`, bars with a `base`, 2D histograms, or log radars and 3D
+  axes. Figures with menus or sliders are side by side by default: their buttons only know their own traces. Figures saved as
+  HTML can't be aligned nor merged. Results hidden by a click above the plot come back when the page reloads.
 - Tiles' covers (`layouts/cover.js`) read names in English: a project whose images are called otherwise gets its first
   image that isn't the reference's everywhere, or writes `cover: true`. Rows have thumbnails only when *qaboard.yaml*
   declares images, not for media that runs log. A tile shows the middle frame, its card the last one.
@@ -131,6 +163,12 @@ What each section means: [README.md](README.md).
   difference with it, without "which is further"), and there is no target per reference. A run's `view.images.diff`
   is given whole (run_view merges `images` one level deep), and the mode a target opens on (`difference`) doesn't wait
   for the run to have the file. [M, behaviour]
+- **The image server refuses names with a `%`**: Cantaloupe's web server answers 400 to any `%25` ("Ambiguous URI path
+  encoding"). Browsers then show the file itself, when they can: not a TIFF or a raw.
+- **The video viewer has no target** (`webapp/src/viewers/videos/`): it plays and compares two videos, so `target` on a
+  visualization of videos does nothing, and the "vs" menu puts the file picked in the reference's place. It needs a third
+  video in sync and a second difference. A run can't say what its videos open with either (`view.images` is for images), nor
+  a visualization their difference's settings (`diff`). [L, feature]
 - **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
   `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
   size, not in the tiles of more than two images (n-way), not in the `qa mcp` app (its tokens are refused there).

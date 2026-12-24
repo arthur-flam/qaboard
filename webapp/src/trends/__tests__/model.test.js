@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildSeries, compositions, findGroup, scopeOf, changeOf, movers, groupIndex, trendsOf, hasTrends,
-  samplePoints, formatRatio, formatValue, valueAt, configurationsOf, byConfiguration, formatConfigurations,
+  samplePoints, formatRatio, formatChange, formatValue, valueAt, configurationsOf, byConfiguration, formatConfigurations,
 } from '../model';
 import { buildTestHistory, mergeReports, VIEWS, packagesOf, commonPackage } from '../testHistory';
 import { generate, TEST_DEFINITIONS } from '../generate';
@@ -122,6 +122,16 @@ describe('scope', () => {
     expect(all.counts).toEqual([2, 3, 3]);
     expect(all.values[2]).toBeCloseTo(2 ** (1 / 3));
   });
+
+  it('leaves out of the mean the metrics whose changes are no ratios', () => {
+    const series = (key, values, definition = {}) => ({ key, label: key, definition, values });
+    const doubled = series('time', [1, 2]);
+    const others = [series('psnr', [30, 33], { suffix: ' dB' }), series('slack', [-3, 5]), series('temperature', [20, 40], { change: 'absolute' })];
+    const index = groupIndex([doubled, ...others], 2);
+    expect(index.values).toEqual([1, 2]);
+    expect(index.left_out).toBe(3);
+    expect(groupIndex(others, 2)).toMatchObject({ values: [null, null], members: [], left_out: 3 });
+  });
 });
 
 describe('changes', () => {
@@ -166,6 +176,13 @@ describe('changes', () => {
     expect(drift.notable).toBe(true);
     expect(drift.stepped).toBe(false);
   });
+  it("shows a difference for metrics whose changes are in their unit", () => {
+    const change = changeOf({ values: [26.6, 26.6, 21.9], definition: { smaller_is_better: false, suffix: ' dB', change: 'absolute' } });
+    expect(change).toMatchObject({ ratio: null, direction: 'worse' });
+    expect(formatChange(change.delta, { suffix: ' dB' })).toBe('−4.7 dB');
+    expect(formatChange(0.02, { suffix: '%', scale: 100 })).toBe('+2 pts');
+  });
+
   it('shows a difference, not a ratio, from zero or below', () => {
     const below = changeOf(series([-10, -20]));
     expect(below).toMatchObject({ ratio: null, delta: -10, direction: 'better' });
@@ -272,7 +289,8 @@ describe('helpers', () => {
   });
   it('formats values as their definition says', () => {
     expect(formatValue(0.0042, { scale: 1000, suffix: ' ms' })).toBe('4.2 ms');
-    expect(formatValue(31.4159, { precision: 1, suffix: ' dB' })).toBe('31.4 dB');
+    expect(formatValue(31.4159, { precision: 4, suffix: ' dB' })).toBe('31.42 dB');
+    expect(formatValue(80.0859, { precision: 0, suffix: ' MB' })).toBe('80 MB');
     expect(formatValue(null, {})).toBe('–');
   });
   it('formats ratios', () => {

@@ -77,6 +77,13 @@ describe('the rows', () => {
     const rule = { gate: { rules: [{ metric: 'psnr', max_regression: '1%' }] } };
     expect(row('psnr', rule, set_tolerance(none, 'psnr', '2%')).problems).toEqual(['A rule blocks changes that are within its tolerance.']);
     expect(row('psnr', rule, set_tolerance(none, 'psnr', '1%')).problems).toEqual([]);
+    // units: limits and tolerances compare when both are values, or both percentages
+    const problems = (max_regression, tolerance) => row('psnr', { gate: { rules: [{ metric: 'psnr', max_regression }] } }, set_tolerance(none, 'psnr', tolerance)).problems;
+    expect(problems('0.1 dB', '0.2 dB')).toEqual(['A rule blocks changes that are within its tolerance.']);
+    expect(problems(0.1, '0.2 dB')).toEqual(['A rule blocks changes that are within its tolerance.']);
+    expect(problems('0.3 dB', '0.2 dB')).toEqual([]);
+    expect(problems('1%', '0.2 dB')).toEqual([]);
+    expect(problems('0.3 dB', '2 ms')).toHaveLength(1);
     const saved = { key: [], definitions: { psnr: { tolerance: 0.05 }, runtime: { smaller_is_better: true, tolerance: '2%' } } };
     expect(form_from_metrics(saved)).toEqual({ key: null, directions: { runtime: true }, tolerances: { psnr: '0.05', runtime: '2%' } });
     expect(metrics_from_form(form_from_metrics(saved))).toEqual(saved);
@@ -100,7 +107,10 @@ describe('the rows', () => {
 
   test('texts', () => {
     const info = { scale: 100, suffix: '%' };
-    expect(blocks_text({ kind: 'max_regression', limit: 0.01, aggregate: 'median' }, info)).toBe('if worse by over 1%');
+    expect(blocks_text({ kind: 'max_regression', limit: 0.01, unit: '%', aggregate: 'median' }, info)).toBe('if worse by over 1%');
+    expect(blocks_text({ kind: 'max_regression', limit: 0.01, aggregate: 'median' }, info)).toBe('if worse by over 1 pts');
+    expect(blocks_text({ kind: 'max_change', limit: 0.5, unit: 'K', aggregate: 'p99', input: 'hot/*' }, { suffix: ' K' })).toMatch(/^if p99 changed by over 0.5 K, only .*hot/);
+    expect(blocks_text({ kind: 'per_test_max_change', limit: 0.001, unit: '%' }, {})).toBe('if a test changed by over 0.1%');
     expect(blocks_text({ kind: 'max', limit: 0.05, aggregate: 'max', batch: 'perf' }, info)).toBe('if max over 5%, only qa batch perf');
     expect(latest_text({ kind: 'check', value: 0.944 }, {})).toBe('94.4% pass');
     expect(latest_text({ kind: 'label', distinct: 40, values: null }, {})).toBe('40 different texts');
@@ -173,6 +183,10 @@ describe('the table', () => {
     const input = await screen.findByRole('textbox', { name: 'Tolerance of psnr' });
     const save = screen.getByRole('button', { name: 'Save the metrics' });
     fireEvent.change(input, { target: { value: '2 percent' } });
+    expect(input).toBeInvalid();
+    expect(save).toBeDisabled();
+    // in another unit, it would do nothing
+    fireEvent.change(input, { target: { value: '2 ms' } });
     expect(input).toBeInvalid();
     expect(save).toBeDisabled();
     fireEvent.change(input, { target: { value: ' 2 %' } });

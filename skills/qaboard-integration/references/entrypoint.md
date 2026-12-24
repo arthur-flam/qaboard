@@ -63,16 +63,18 @@ def run(context):
   https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#values
 - Keep them few: what you would put in a pull request's description. Put the details in files that a viewer opens.
 - Declare with `Metric(value, label=, short_label=, description=, suffix=, scale=, precision=, smaller_is_better=,
-  target=, target_passfail=, tolerance=, key=, plot_scale=)`, or once with `define_metric(name, ...)` at module level, where a name with `*`
+  target=, target_passfail=, tolerance=, key=, plot_scale=, change=)`, or once with `define_metric(name, ...)` at module level, where a name with `*`
   is a pattern (`define_metric("ap/*", suffix="%", scale=100)`), or from another language in `metrics.json`, with the same fields
   (below). Older projects have a metrics file, with `available_metrics`. Without
   `smaller_is_better`, changes show in neutral colors and gate regression rules fail.
-- `tolerance="2%"` (of the reference's value) or `tolerance=0.05` (in the metric's unit, before `scale`): smaller changes are
-  neither better nor worse. Give one to noisy metrics (run times). It never makes `qa gate` pass, its limits decide:
+- `tolerance="2%"` (of the reference's value), `"0.1 dB"` (as shown, `"2 pts"` for a metric in %) or `0.05` (a value like those
+  returned, never a percentage): smaller changes are neither better nor worse. Give one to noisy metrics (run times). It never makes `qa gate` pass, its limits decide:
   https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#tolerance
 - `key=True` marks the few metrics that matter (a quality metric, a run time): shown first everywhere, and only they
   decide whether a run regressed. The project's owners can choose others in **Admin → Quality**:
   https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default
+- dB, temperatures, energies: `change="absolute"` shows changes in the metric's unit (-4.7 dB), not in percent. Gate limits are
+  written like tolerances: `max_regression: 1 dB` or `5%`. `0.05` isn't 5%.
 - Definitions only apply to the metrics the run returns: `define_metric` records how to show a metric *if* it's
   returned, and declaring more is harmless. At the end of the run (after `postprocess()`), `qa` merges them
   (`metrics_definitions.json` < `metrics.json` < `define_metric` < `Metric`) and writes them to `output_dir/metrics_definitions.json`,
@@ -90,11 +92,13 @@ def run(context):
   the reference's by name.
 - Plotly: write `{"data": [traces], "layout": {...}}` to `*.plotly.json`. HTML reports: static HTML (scripts are
   stripped). Flame graphs: what the profiler writes (`*.folded`, `*.speedscope.json`,
-  `*.cpuprofile`), or `qaboard.flamegraphs.save_flame_graph()` for `perf script` and pprof. Point clouds: `.pcd`, `.ply` or `.las`
-  (`path_groundtruth: truth.pcd` for a ground truth, `color_by: groundtruth` to color by distance to it). Volumes (3D scans, stacks): NIfTI `.nii` or `.nii.gz`, e.g. with nibabel, shown slice by slice
-  (`path_labels: labels.nii.gz` for the run's label map, `path_groundtruth` for the true one, same grid:
+  pprof's `*.pb.gz` and `*.pprof`, `*.cpuprofile`), or `qaboard.flamegraphs.save_flame_graph()` for `perf script`. Point clouds: `.pcd`, `.ply` or `.las`
+  (`path_groundtruth: truth.pcd` for a ground truth, `color_by: groundtruth` to color by distance to it). Volumes (3D scans, stacks): NIfTI `.nii` or `.nii.gz`, from an array with `write_volume(output_dir / "volume.nii.gz", stack, spacing=(dz, dy, dx))` (`from qaboard.volumes import write_volume`; `run.log_volume(name, stack, spacing=)` with `start_run()`: shown without a qaboard.yaml, with the `*label*`, `*seg*` and `*truth*` files next to it), shown slice by slice
+  (`path_labels: labels.nii.gz` for the run's label map, `path_groundtruth` for the true one, same grid; `label_names: {1: Lesion, 2: Liver}` names the labels:
   https://samsung.github.io/qaboard/docs/viewers#volumes). Trajectories:
-  text with a `type: 6dof/txt` visualization. Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
+  text with a `type: 6dof/txt` visualization. Sounds: `.wav`, `.flac`, `.mp3`... (`view: spectrogram`, `mode: difference` for
+  what shows first, moments to loop as `roi: [{label, start, end}]` in seconds in the input's metadata:
+  https://samsung.github.io/qaboard/docs/viewers#audio). Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
   the `foxglove-sdk` package) or Rerun's `.rrd`, shown in the Rerun viewer next to the reference's
   (`target_frame`, `time: end`, `camera: above`: https://samsung.github.io/qaboard/docs/viewers#recordings).
 - Formats and viewer options: https://samsung.github.io/qaboard/docs/viewers

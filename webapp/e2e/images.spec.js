@@ -728,7 +728,7 @@ test('says which runs it compares, and which wait for their turn', async ({ page
 
 // The labels of a card's images, from left to right
 const labelsOf = async card => {
-  const labels = await card.locator('.qiv-stage .qiv-label:not(.qiv-label-diff)').evaluateAll(elements => elements
+  const labels = await card.locator('.qiv-label:not(.qiv-label-diff)').evaluateAll(elements => elements
     .filter(e => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden')
     .map(e => [e.getBoundingClientRect().x, e.textContent.replace(/\d+×\d+$/, '').trim()]));
   return labels.sort((a, b) => a[0] - b[0]).map(([, text]) => text);

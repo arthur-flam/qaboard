@@ -1,8 +1,7 @@
 // What changed in each run vs its reference run, and so which runs need a look first: the page's default order, its
 // sections, the marks of its rail, the edges of its tiles. The one place that decides it; design: docs/design/exploring-runs.md
 // Pure functions. Numbers come from diff_cell, like the Metrics diff's.
-import { diff_cell, is_number } from "../utils/compare";
-import { is_notable, within_tolerance } from "../utils/tolerance";
+import { change_direction, diff_cell, is_number } from "../utils/compare";
 import { automatic_metrics } from "../keyMetrics";
 import { missed_of } from "../missed";
 
@@ -52,16 +51,16 @@ export const misses_target = (value, info) => is_number(value) && is_number(info
 
 // How a metric changed: { key, delta, delta_relative, size, direction, notable, tolerated }. null without both values.
 // size: of the relative change; from 0 any change is larger than all others. direction: 'worse', 'better', or null.
-// notable: more than a small change. tolerated: within the metric's tolerance, if it has one.
+// notable: more than a small change. tolerated: within the metric's tolerance, undefined without one.
 export const metric_change = (key, value, ref_value, info) => {
   if (!is_number(value) || !is_number(ref_value)) return null;
-  const { delta, delta_relative } = diff_cell(value, ref_value);
+  const change = diff_cell(value, ref_value, info);
+  const { delta, delta_relative } = change;
   const size = delta_relative === null ? Infinity : Math.abs(delta_relative);
   const direction = delta === 0 || !has_direction(info) ? null : (delta < 0) === info.smaller_is_better ? 'better' : 'worse';
   return {
-    key, delta, delta_relative, size, direction,
-    notable: is_notable(value, ref_value, delta_relative, info, small_change),
-    tolerated: within_tolerance(value, ref_value, info),
+    ...change, key, size, direction,
+    notable: change_direction(change, info ?? {}, small_change) !== 'same',
   };
 };
 
@@ -69,6 +68,7 @@ const changes_of = (output, output_ref, keys, available_metrics) => keys
   .map(key => metric_change(key, output.metrics?.[key], output_ref.metrics?.[key], available_metrics[key]))
   .filter(change => change !== null);
 
+const largest_first = changes => changes.toSorted((a, b) => a.size === b.size ? 0 : b.size - a.size);
 const largest = changes => changes.reduce((max, change) => !max || change.size > max.size ? change : max, null);
 
 // Whether the reference run misses the same: from its metrics for a target (maybe nothing was saved with it, when it's
@@ -96,7 +96,7 @@ const missed_result = (result, { reasons, output, output_ref, keys, available_me
  * - kind: a key of attention_kinds.
  * - change: the change that decided (metric_change), or null. The largest regression when there is one: a run whose
  *   PSNR improves and whose halos get worse needs a look.
- * - others: how many other metrics changed the same way.
+ * - others: the other changes the same way, the largest first.
  * - missed: the key of a target it misses and its reference run met, or null: it's a regression, however small, unless
  *   the project tolerates it.
  *   Only for goals: runs that miss a pass/fail target are `missed` runs.
@@ -106,7 +106,7 @@ const missed_result = (result, { reasons, output, output_ref, keys, available_me
  * keys: attention_metrics(). available_metrics: their definitions (smaller_is_better, target).
  */
 export const attention_of = (output, output_ref, keys, available_metrics = {}) => {
-  const result = (kind, rest) => ({ kind, change: null, others: 0, missed: null, reasons: null, like_reference: false, fixed: false, ...rest });
+  const result = (kind, rest) => ({ kind, change: null, others: [], missed: null, reasons: null, like_reference: false, fixed: false, ...rest });
   if (output.is_failed) return result('failed', { like_reference: !!output_ref?.is_failed });
   if (output.is_pending || output.is_running) return result('pending');
   const reasons = missed_of(output);
@@ -124,12 +124,15 @@ export const attention_of = (output, output_ref, keys, available_metrics = {}) =
     && !misses_target(output_ref.metrics[key], available_metrics[key]));
   if (missed.length > 0) {
     const change = largest(missed);
-    return result('regressed', { change, missed: change.key, others: changes.filter(c => c.direction === 'worse' && c.notable && c !== change).length });
+    return result('regressed', { change, missed: change.key, others: largest_first(changes.filter(c => c.direction === 'worse' && c.notable && c !== change)) });
   }
   const notable = changes.filter(change => change.notable);
   for (const [kind, direction] of [['regressed', 'worse'], ['changed', null], ['improved', 'better']]) {
     const matching = notable.filter(change => change.direction === direction);
-    if (matching.length > 0) return result(kind, { change: largest(matching), others: matching.length - 1 });
+    if (matching.length > 0) {
+      const [change, ...others] = largest_first(matching);
+      return result(kind, { change, others });
+    }
   }
   const change = largest(changes);
   return change.size > 0 ? result('small', { change }) : result('same');

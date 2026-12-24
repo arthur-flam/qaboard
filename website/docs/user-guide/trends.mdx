@@ -42,7 +42,7 @@ Click **Read the test reports of N commits**, then pick what to list:
 - **Slower**: the tests that take over 1.5 times what they took at the start.
 - **Slowest**, **Fixed**, **Added** and **Removed**.
 
-Each test has a strip with its status in each commit.
+Each test has a strip with its status in each commit. Copy the page's link to share the list, e.g. the flaky tests of one package.
 
 <Shot
   id="history/trends-each-test"
@@ -54,7 +54,8 @@ It reads at most 100 commits, spread over the dates you picked, and the first 20
 ### Benchmarks {/* #benchmarks */}
 **Benchmarks** answers "what got slower, and at which commit?". The chart is the geometric mean of the benchmarks against the first
 commit, with a small one per group. The table lists the benchmarks that moved, worst first, and **Where** names the commit when one
-move stands out. **Latest vs. the commit before** compares the last two commits instead of the whole period.
+move stands out. **Latest vs. the commit before** compares the last two commits instead of the whole period. The mean leaves out metrics
+in dB, with zero or negative values, or with `change: absolute`: a ratio means nothing for them.
 
 <Shot
   id="history/trends-benchmarks"
@@ -176,7 +177,8 @@ To see which kinds of inputs drive a metric, the project can also turn on **Metr
 ([how](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default)).
 
 ## Share a view of Trends {/* #sharing-a-history */}
-Copy the page's link: it keeps the dates, the batch, the filter and the chart's options.
+Copy the page's link: it keeps the dates, the batch, the filter, the chart's options, and the list of tests: which ones
+(failing, flaky, slower...), its filter and its folder.
 
 ## Where to go next
 

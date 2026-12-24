@@ -162,7 +162,7 @@ export const DefaultMetric = ({ batch, qatools_metrics, quiet = false }) => {
   const headline = headlineAggregate(info, batch.aggregated_metrics);
   if (!headline) return null;
   const title = `${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs`;
-  const value = `${format(info.scale * headline.value, { precision: 3 })}${info.suffix}`;
+  const value = `${format(info.scale * headline.value, { precision: info.precision ?? 3 })}${info.suffix}`;
   const name = `${headline.sum ? '' : 'avg '}${info.short_label}`;
   if (quiet) return <span title={title}>{value} {name}</span>;
   return <Tooltip content={title}>

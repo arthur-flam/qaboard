@@ -69,8 +69,8 @@ def test_the_page_shows_the_rules_of_qaboard_yaml(team, client):
   reference = settings(team['carol'])["reference"]
   assert (reference["branch"], reference["has_gate"], reference["max_failed_runs"], reference["error"]) == ("main", True, 2, None)
   assert reference["rules"] == [
-    {"metric": "loss", "kind": "max_regression", "limit": 0.1, "aggregate": "median", "batch": None, "label": None},
-    {"metric": "loss", "kind": "per_test_max_regression", "limit": 0.25, "aggregate": None, "batch": None, "label": None},
+    {"metric": "loss", "kind": "max_regression", "limit": 0.1, "unit": "%", "aggregate": "median", "batch": None, "label": None, "input": None},
+    {"metric": "loss", "kind": "per_test_max_regression", "limit": 0.25, "unit": "%", "aggregate": None, "batch": None, "label": None, "input": None},
   ]
 
 

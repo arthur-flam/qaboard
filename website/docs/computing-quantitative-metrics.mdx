@@ -45,8 +45,12 @@ def run(context):
 </Tabs>
 
 That's all QA-Board needs: the web app shows every metric, and `qa run` prints them. `qa` adds `compute_time`, the run's
-duration in seconds (shown as *Run time*, smaller is better, unless you declare it). You can do both: `qa` merges the
-file with what `run()` returns, which wins for the same name.
+duration in seconds (shown as *Run time*, smaller is better, unless you declare it), and [its peak memory](/docs/system-metrics#metrics) if
+you ask for it. You can do both: `qa` merges the file with what `run()` returns, which wins for the same name.
+
+:::tip[BD-rate, NDCG, COCO AP]
+Codec, search and detection teams don't have to write their scores: see [ready-made scores](/docs/scoring).
+:::
 
 Scripts that [start their own runs](/docs/log-from-code) give the same dict to `run.log_metrics()`, and
 [`qa upload`](/docs/upload-results) takes the file with `--metrics metrics.json`. All follow the
@@ -146,20 +150,35 @@ A run time that moves by 1% isn't a regression. Give a metric a `tolerance`, and
 worse: gray in tables and on cards, and they don't make a run regress.
 
 ```python
-"psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, key=True, tolerance=0.05),
+"psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, key=True, tolerance="0.05 dB"),
 "runtime": Metric(runtime_s, suffix=" s", smaller_is_better=True, key=True, tolerance="5%"),
 ```
 
 - `"5%"` is relative to the reference's value.
-- A number is in the unit your code returns, before `scale`, like `target`: here 0.05 dB. Use it for decibels, and for
-  values that can be 0: no change from 0 is within a percentage. With `scale=100` and `suffix="%"`, `0.05` is 5 points.
+- `"0.05 dB"` is in the unit QA-Board shows, the metric's `suffix`. Use it for decibels, and for values that can be 0 or
+  negative: no change from 0 is within a percentage. For a metric in `%`, write points, `"2 pts"`: `"2%"` is relative.
+- `0.05`, a plain number, is a value like those your code returns, before `scale`, like `target`. It's never a percentage:
+  with `scale=100` and `suffix="%"`, it's 5 points.
 - `0` makes every change count. Without a tolerance, cards and the Summary color changes over 1%, and a run regresses from 0.2%.
-- It applies to each test's change, and to the change of the median.
+- It applies to each test's change, and to the change of the Summary's number.
 - **It never makes a [quality gate](/docs/quality-gate) pass**: only the gate's own limits decide, or a commit could
   raise its tolerance to be merged.
 
 The project's owners can set it in **Admin → Quality**, which also shows how much each metric usually moves between
 commits. Theirs wins over the code's. It needs `qa` and a server from June 2027.
+
+A [quality gate](/docs/quality-gate#rules)'s limits are written the same way: `max_regression: 1 dB`.
+
+### Changes in the metric's own unit {/* #changes-in-the-metrics-unit */}
+A signal that drops from 26.6 to 21.9 dB lost 4.7 dB. "-18%" says nothing: decibels are a log scale. The same goes for
+temperatures, whose 0 is arbitrary, or for energies and timing slack, which can be negative. Ask for changes in the metric's unit:
+
+```python title="qa/main.py"
+return {"sdr": Metric(sdr, label="SDR", suffix=" dB", smaller_is_better=False, change="absolute")}
+```
+
+Run cards, the Summary, the Metrics diff and Trends then show *-4.7 dB*. For a metric in `%`, they show points: *-2 pts*.
+`change` is only about what they show: a tolerance and a gate's limits have their own unit.
 
 ### Runs that miss their targets {/* #missed-targets */}
 A run can work and give a result that isn't good enough: the PSNR is too low, a test failed, no face was found. Say so
@@ -198,8 +217,8 @@ These runs come right after the failed ones on the [commit page](/docs/user-guid
 - QA-Board decides when a run's results arrive: if you change a target, past runs keep what they said.
 - `missed` with a number is a metric like any other, e.g. a count of missed detections.
 
-In code that [starts its own runs](/docs/log-from-code), call `run.missed("no face found")`. This needs an up-to-date
-`qa` and QA-Board server.
+In code that [starts its own runs](/docs/log-from-code), call `run.missed("no face found")`. This needs `qa` and
+a QA-Board server from version 2.1.0.
 
 ## Keep the details in files {/* #details-in-files */}
 A number you would put in a pull request's description is a metric. What explains it is a file: the latency of each
@@ -224,7 +243,7 @@ order, or [mark the key ones](#choosing-the-metrics-shown-by-default).
 
 - **Rows of commits and batches**, the home page and people's pages show the first one you declared;
 - the **chart** of a branch's commits offers the first 6 you declared, and the totals of [test reports](/docs/upload-results);
-- the **Summary** shows up to 8. Among metrics as important, those whose median changed the most vs the reference come first;
+- the **Summary** shows up to 8. Among metrics as important, those whose value changed the most vs the reference come first;
 - each **run card** shows the run's first 6;
 - both tables show the declared metrics, and others up to 20 columns: pick more above them;
 - the **emails** about batches show up to 6 that you declared and all the runs have;
@@ -248,6 +267,14 @@ and when you split your code between `run()` and `postprocess()`, `qa` doesn't c
 
 If `run()` raises an exception, or doesn't return a dict, `qa` marks the run failed. If it returns metrics without
 `is_failed`, `qa` adds `"is_failed": False`.
+
+<Anchor id="stopped-runs" />
+
+**When a scheduler kills a run** (time limit, `scancel`, a preempted node), it sends SIGTERM first. `qa run`, `qa batch` and
+`start_run()` then save why: the run's card says *Failed: stopped by SIGTERM after 3 min 5 s (Slurm job 1234_7)*. The runs of a
+batch that hadn't started say that their batch was stopped. If your code handles SIGTERM, e.g. to save a checkpoint, `start_run()`
+keeps your handler: exit with an error code there, and the run fails with the reason. A run killed with SIGKILL only, e.g. when
+it's out of memory, can't say anything: the server marks it failed once it stays silent.
 
 ## Reference {/* #reference */}
 
@@ -298,17 +325,18 @@ All are optional:
 | `smaller_is_better` | `True` if smaller values are better (an error, a run time), `False` if larger values are (PSNR, accuracy). Without it, changes stay neutral, e.g. for a count of frames. In a metrics file, leaving it out means `True`: write `null` when neither is better. |
 | `target` | The value to reach. Table cells are colored by how far they are from it, and the Summary shows the share of runs that meet it. Needs `smaller_is_better`. |
 | `target_passfail` | With `True`, the target is a requirement: runs that don't reach it [miss their targets](#missed-targets). In tables, values that meet it are green, the others red, without shades. |
-| `tolerance` | How much it may change before it matters, see [below](#tolerance): `"2%"`, or `0.05` in the metric's own unit. |
+| `tolerance` | How much it may change before it matters, see [above](#tolerance): `"2%"`, `"0.1 dB"`, or `0.05`, a value like those you return. |
 | `key` | With `True`, one of the [key metrics](#choosing-the-metrics-shown-by-default): shown first, and they decide whether a run regressed. |
 | `label` | A readable name. Default: the metric's key. |
 | `short_label` | For tables and small spaces. Default: the label. |
 | `description` | Shown when hovering the metric's name. |
 | `suffix` | Shown after the values, e.g. `"%"` or `" ms"`. |
 | `scale` | Values are multiplied by it when shown, e.g. `100` to show a fraction in percent. |
-| `precision` | The number of significant digits shown. Default: 3. |
+| `precision` | The number of significant digits shown. `0` shows whole numbers. Default: 3. Values that are whole numbers, like counts, are always shown in full: *1,001,542*. |
+| `change` | `"absolute"` shows changes in the metric's unit, `"relative"` in percent. Default: relative. See [above](#changes-in-the-metrics-unit). |
 | `plot_scale` | `"log"` or `"linear"`, for the axis of the plots. Default: log in the Summary's box plots, linear on the Trends page. The box plots are linear when some values are 0 or negative. |
 | `group` | Metrics shown together, as a path with `/` between levels, e.g. `"Tests"` or `"Benchmarks/codec/encode"`. |
-| `aggregation` | How a commit's value comes from its runs' values: `"sum"`, `"average"` or `"median"`. Default: median. |
+| `aggregation` | How a commit's value comes from its runs' values, in the Summary and Trends: `"sum"`, `"average"` or `"median"`. Default: median. The Summary averages metrics that are only 0 or 1, for pass rates. |
 | `part_of` | The key of the metric this one is a part of, e.g. `passed` is part of `tests`. |
 | `intent` | What a part means, and its color: `"success"` or `"none"` for parts that are fine, `"warning"` or `"danger"` for those to look at, which Trends charts apart. `"danger"` parts count as failing. |
 
@@ -413,6 +441,10 @@ QA-Board writes a commit's definitions only when they're new or changed: give al
 e.g. don't compute a different `target` for each input.
 
 What the project's owners set in **Admin → Quality** wins over all of these.
+
+[`qa upload`](/docs/upload-results) reads metrics from test reports, benchmarks and evals, with a default unit and label. For
+those, your [metrics file](/docs/metrics-file) wins over what comes with the report. The fields you write yourself in
+the file you give to `--metrics` win over your metrics file, like those of a run.
 
 ### Metrics files {/* #declaring-metrics-in-a-metrics-file */}
 <Anchor id="lists-in-a-metrics-file" />

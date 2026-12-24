@@ -43,12 +43,16 @@ import {
   optionLabel,
   resolveOptionValue,
 } from "../utils/dynamicOptions"
+import { option_changes } from "../utils/optionChanges";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
 import { useIsCurrentRun } from "../currentRun";
 import { ref as run_ref } from "../publicIds";
 
 
+
+// A visualization's keys are its viewer's options. React keeps `key` for itself: viewers get it as `row_key` (CSV's `key: peak`)
+const view_options_of = ({ key, ...view }) => key === undefined ? view : { ...view, row_key: key };
 
 const empty_manifest = {};
 const no_options = {};
@@ -132,6 +136,25 @@ const condensed_header_style = {
   fontSize: 13,
   fontWeight: 600,
   lineHeight: 1.6,
+};
+
+// The option's input, that marks which values' files differ from the reference's, and which one is the first
+const ComparedOptionControl = ({ name, option, views, selected, manifests, ...props }) => {
+  const changes = useMemo(() => option_changes(option, name, { views, selected, manifests }), [option, name, views, selected, manifests]);
+  return <>
+    <div className="qa-option-input">
+      <DynamicOptionControl name={name} option={option} changes={changes} {...props}/>
+    </div>
+    <OptionChangesNote option={option} changes={changes} onChange={props.onChange}/>
+  </>;
+};
+const note_style = { flex: 'none', fontSize: 12 };
+const OptionChangesNote = ({ option, changes, onChange }) => {
+  // names aren't in the pipeline's order: only numbers have a first one
+  if (option.type !== 'slider' || Object.keys(changes).length === 0) return null;
+  const first = option.values.find(value => changes[value] === 'different');
+  if (first === undefined) return <span className={Classes.TEXT_MUTED} style={note_style}>No difference</span>;
+  return <Button size="small" variant="minimal" title="The first whose file differs from the reference's" onClick={() => onChange(first)}>First difference: {first}</Button>;
 };
 
 // one line: the option's name, its input, and whether it's the same for all runs
@@ -285,7 +308,7 @@ const OutputCard = memo(function OutputCard(props) {
   const manifest_ref = manifest_of(query_ref);
   const manifests = useMemo(() => ({ new: manifest_new, reference: manifest_ref }), [manifest_new, manifest_ref]);
 
-  // The references shown together with the one compared, for the viewers that show them (the image viewer): their run
+  // The references shown together with the one compared, for the viewers that show them (images and plots): their run
   // that matches this one, and its files. They are there before their runs and files, so that viewers keep their place.
   // Cards can be shown without a comparison, e.g. the Trends page's previews: then there are none.
   const together = useReferencesTogether();
@@ -407,6 +430,8 @@ const OutputCard = memo(function OutputCard(props) {
   const has_files = view => generateViewPaths(view, selected_options, manifests).some(in_new_run);
 
   // the card says why it shows nothing: it doesn't need a viewer's room
+  // why the server failed it (it stopped reporting...), or why the run says it was stopped (qaboard/stopped.py)
+  const failed_because = output_new.data?.failed_reason ?? output_new.data?.stopped;
   const shows_nothing = type !== 'bit_accuracy' && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
@@ -434,9 +459,10 @@ const OutputCard = memo(function OutputCard(props) {
       return <Fragment key={option_key}>
         <OptionRow>
           <span className="qa-option-name" aria-hidden="true">{option_label}</span>
-          <div className="qa-option-input">
-            <DynamicOptionControl name={name} label={option_label} option={option} selectedValue={option.value} onChange={value => setOption(name, value)}/>
-          </div>
+          <ComparedOptionControl
+            name={name} label={option_label} option={option} selectedValue={option.value} onChange={value => setOption(name, value)}
+            views={views} selected={selected_options} manifests={output_ref && output_ref.id !== output_new.id ? manifests : undefined}
+          />
           {onToggleDynamicOptionSync && (
             <Tooltip content={<span style={{ display: 'block', maxWidth: 300 }}>{option.synced
               ? `Changing ${option_label} here changes it for all runs. Click to choose it for each run instead.`
@@ -476,7 +502,9 @@ const OutputCard = memo(function OutputCard(props) {
         }
       }
       // Image viewers say it themselves. When a run is compared with itself it's obvious.
-      const has_same_data = !is_image(view) && output_ref?.id !== output_new.id && is_same_data(path, manifest_new?.[path], manifest_ref?.[path_ref])
+      // A volume's label map counts: runs often segment the same scan.
+      const same_labels = !view.path_labels || is_same_data(view.path_labels, manifest_new?.[view.path_labels], manifest_ref?.[view.path_labels]);
+      const has_same_data = !is_image(view) && output_ref?.id !== output_new.id && is_same_data(path, manifest_new?.[path], manifest_ref?.[path_ref]) && same_labels;
       return <div key={key} id={key}>
         {(paths.length > 1 || view_options.length > 0) && <PathHeader className="path-header">{path}</PathHeader>}
         {has_same_data && <div><Tooltip content="The new and reference files have the same hash">
@@ -488,7 +516,7 @@ const OutputCard = memo(function OutputCard(props) {
           output_new={output_new}
           output_ref={(ref_available && show_ref_if_available) ? output_ref : undefined}
           manifests={manifests}
-          {...view}
+          {...view_options_of(view)}
           {...controls}
           onControlsChange={onControlsChange}
           project={project}
@@ -634,8 +662,8 @@ const OutputCard = memo(function OutputCard(props) {
       </Tooltip>}
       {/* History shows cards as hover previews, without a logs view */}
       {output_new.is_failed && (no_header
-        ? <Tag key="new-failed" intent={Intent.DANGER}>Failed</Tag>
-        : <Button key="new-failed" size="small" variant="minimal" intent={Intent.DANGER} icon="error" text="Failed: see the logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
+        ? <Tag key="new-failed" intent={Intent.DANGER} title={failed_because}>Failed</Tag>
+        : <Button key="new-failed" size="small" variant="minimal" intent={Intent.DANGER} icon="error" text={`Failed: ${failed_because ?? 'see the logs'}`} title={failed_because && 'See the logs'} style={{ textAlign: 'left' }} onClick={() => updateSelected({ selected_views: 'logs' })}/>
       )}
       {output_ref?.is_failed && <Tag key="ref-failed" intent={Intent.WARNING}>Reference failed</Tag>}
       {output_new.deleted && <Tag key="new-deleted" intent={Intent.DANGER}>Deleted</Tag>}

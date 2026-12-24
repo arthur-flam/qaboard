@@ -244,7 +244,7 @@ const check_options = (config, metrics) => {
     const loss = options.loss ?? 'identity';
     if (!/^(square_)?(relu_)?(identity|shift|relative)$/.test(String(loss))) error(['objective', metric, 'loss'], `\`objective.${metric}.loss\` is \`${py(loss)}\`, expected identity, shift or relative, optionally as relu_X, square_X or square_relu_X.`);
     const reduce = options.reduce ?? 'sum';
-    if (!/^(sum|relu|l\d)$/.test(String(reduce))) error(['objective', metric, 'reduce'], `\`objective.${metric}.reduce\` is \`${py(reduce)}\`, expected sum, relu, l1 or l2.`);
+    if (!/^(sum|max|relu|l\d)$/.test(String(reduce))) error(['objective', metric, 'reduce'], `\`objective.${metric}.reduce\` is \`${py(reduce)}\`, expected sum, max, relu, l1 or l2.`);
     if ('margin' in options && !is_num(options.margin)) error(['objective', metric, 'margin'], `\`objective.${metric}.margin\` must be a number, not \`${py(options.margin)}\`.`);
     if (options.target !== undefined && options.target !== null && !is_num(options.target)) error(['objective', metric, 'target'], `\`objective.${metric}.target\` must be a number, not \`${py(options.target)}\`.`);
     // Without a goal, which way is better must be declared: by the code that computes the metric, or the metrics file

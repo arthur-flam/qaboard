@@ -12,10 +12,9 @@ import {
 import { VirtualTbody } from "./VirtualTbody";
 import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } from './tags'
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
-import { metric_formatter, percent_formatter, format_metric, tolerance_text, AnchorDelta } from "./metrics"
+import { metric_formatter, percent_formatter, format_metric, from_text, delta_text, tolerance_text, AnchorDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
-import { diff_cell, is_number, is_same_value } from "../utils/compare"
-import { within_tolerance } from "../utils/tolerance"
+import { diff_cell, is_number, is_same_value, reads_as_percent, is_absolute } from "../utils/compare"
 import { metric_info } from "../utils"
 import { useLabels, useSides, updateSelected } from "../hooks"
 import { metric_cells, several_shown, side_runs } from "../comparison/sides"
@@ -62,8 +61,9 @@ const RowHeaderCell = ({ output, metrics, opens }) => {
   if (output === undefined || output === null)
     return <th scope="row"><span className="qa-sr-only">No run</span></th>
   return (
-    <th scope="row">
-      <RunName output={output}/>{' '}
+    <th scope="row"><div className="run-header">
+      <RunName output={output} keep_end/>
+      <span className="run-tags">
       {/* first: in narrow columns, what comes last is cut */}
       {output.is_failed && <Tag style={{marginRight: '5px'}} intent={Intent.DANGER}>Failed</Tag>}
       <MissedTag output={output} metrics={metrics}/>
@@ -71,8 +71,9 @@ const RowHeaderCell = ({ output, metrics, opens }) => {
       <PlatformTag platform={output.platform}/>
       <ConfigurationsTags configurations={output.configurations} tuning={output.extra_parameters} mismatch={output.reference_mismatch}/>
       <MismatchTags mismatch={output.reference_mismatch} configurations={output.configurations} tuning={output.extra_parameters}/>
+      </span>
       {opens && <OpenRunButton output={output}/>}
-    </th>
+    </div></th>
   );
 };
 
@@ -93,7 +94,7 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
   const is_numeric = !isNaN(metric_new) && !isNaN(metric_ref)
   if (is_numeric) {
     // The same numbers as GET /api/v1/commit/<sha>/compare, see utils/compare.js. Booleans count as 0 and 1
-    const { delta, delta_relative } = diff_cell(Number(metric_new), Number(metric_ref));
+    const { delta, delta_relative, tolerated } = diff_cell(Number(metric_new), Number(metric_ref), metric);
     const title = `${labels[0]}: ${metric_new * metric.scale}${metric.suffix}\n${labels[1]}: ${metric_ref * metric.scale}${metric.suffix}`;
     // nothing to look at: not colored
     if (delta === 0)
@@ -101,17 +102,17 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
         <span className="same">=</span>
         <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
       </td>;
-    const tolerated = within_tolerance(Number(metric_new), Number(metric_ref), metric);
     // from 0, the change has no relative size (delta_relative is null): colored like a change of 100%, the way it went
     const strength = delta_relative ?? Math.sign(delta);
     // too small to matter to the project: said, not colored
     const colors = tolerated ? { className: 'tolerated' } : is_direction_unknown(metric)
       ? (Number.isFinite(strength) ? neutral_cell(change_strength(strength)) : {})
       : quality_cell(improvement_quality(strength, metric.smaller_is_better));
-    const change = delta_relative === null ? 'from 0' : `${format_percent(100 * delta_relative)}%`;
+    // close to 0, a percentage says nothing: "1.5 (from 0.0003)"
+    const change = reads_as_percent(delta_relative) ? `${format_percent(100 * delta_relative)}%` : from_text(metric_ref, metric, { unit: false });
     // native tooltips: tables can have thousands of cells
     return <td {...colors} title={tolerated ? `${title}\nWithin the tolerance of ${tolerance_text(metric)}` : title}>
-      <span>{metric_formatter(delta * (metric.scale ?? 1), metric)} ({change})</span>
+      <span>{is_absolute(metric) ? delta_text(delta, metric) : <>{metric_formatter(delta * (metric.scale ?? 1), metric)} ({change})</>}</span>
       <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
     </td>
   } else {
@@ -517,8 +518,10 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
 
 // sorting, onSort, stickyTop: like TableCompare's
 // sides: the results shown, by default the page's (useSides). With 2 references or more, a column per result.
+// hide_reference: a column per metric instead of two, for the new runs. Not with several references: people uncheck them.
 const TableKpi = ({
   sides: sides_,
+  hide_reference = false,
   new_batch,
   ref_batch,
   metrics = no_metrics,
@@ -549,7 +552,7 @@ const TableKpi = ({
     return <TableArea>{input}<NoRuns new_batch={new_batch}/></TableArea>;
   if (several_shown(sides))
     return <TableSides {...{ sides, ref_batch, outputs, metrics_, hidden_count, added_hints, input, sorting, onSort, stickyTop }}/>;
-  const with_refs = new_batch.metrics_with_refs ?? no_refs;
+  const with_refs = hide_reference ? no_refs : new_batch.metrics_with_refs ?? no_refs;
   const runs = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length, missed: outputs.filter(([, o]) => misses_targets(o)).length });
   const tsv = () => kpi_tsv({
     rows: outputs.map(([, output]) => ({ output, output_ref: ref_batch?.outputs?.[output.reference_id] })),

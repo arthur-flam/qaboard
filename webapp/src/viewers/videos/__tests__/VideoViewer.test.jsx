@@ -348,7 +348,7 @@ describe('VideoViewer', () => {
     expect(http.post).toHaveBeenCalledWith('/api/v1/output/video/diff', expect.objectContaining({
       path: 'video.mp4', output_dir_url_ref: '/s/data/clips', path_ref: 'aisle drive.mp4',
     }), expect.anything());
-    expect(http.get).toHaveBeenCalledWith('/api/v1/output/video/info', expect.objectContaining({ params: { video_url: '/s/data/clips/aisle drive.mp4' } }));
+    expect(http.get).toHaveBeenCalledWith('/api/v1/output/video/info', expect.objectContaining({ params: { video_url: '/s/data/clips/aisle%20drive.mp4' } }));
     // c goes back to the reference, then to the video picked last
     screen.getByRole('application').focus();
     fireEvent.keyDown(document.activeElement, { key: 'c' });

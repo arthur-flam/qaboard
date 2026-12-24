@@ -254,6 +254,14 @@ class TestMetrics(unittest.TestCase):
     m.define_metric("latency", smaller_is_better=False)
     self.assertEqual(self.sent({"latency": 1.0}), {"latency": {"smaller_is_better": False}})
 
+  def test_a_tolerance_in_another_unit(self):
+    m = metrics_module()
+    self.assertEqual(m.clean_definition({'suffix': ' dB', 'tolerance': '0.10dB'}), ({'suffix': ' dB', 'tolerance': '0.1 dB'}, []))
+    self.assertEqual(m.clean_definition({'suffix': '%', 'tolerance': '2 pts'}), ({'suffix': '%', 'tolerance': '2 pts'}, []))
+    self.assertEqual(m.clean_definition({'suffix': ' ms', 'tolerance': '0.1 dB'}), ({'suffix': ' ms'}, ['tolerance']))
+    # its unit may be declared elsewhere
+    self.assertEqual(m.clean_definition({'tolerance': '0.1 dB'}), ({'tolerance': '0.1 dB'}, []))
+
   def test_definitions_file(self):
     m = metrics_module()
     self.assertEqual(m.read_definitions_file(self.output_dir), {})

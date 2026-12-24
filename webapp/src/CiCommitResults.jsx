@@ -502,6 +502,7 @@ const CiCommitResults = () => {
                   available_metrics={available_metrics}
                   input={metricTableSelect}
                   labels={table_labels}
+                  hide_reference={!!controls.hide_reference}
                   {...table_props}
                 />
               </Card>}

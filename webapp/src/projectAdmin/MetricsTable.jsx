@@ -18,7 +18,7 @@ import { format_metric, tolerance_text } from "../components/metrics";
 import { projectMetricsQuery, saveMetrics } from "./api";
 import { useUnsavedWarning } from "./useUnsavedWarning";
 import {
-  blocks_text, direction_text, form_from_metrics, invalid_tolerances, latest_text, metrics_from_form, move_star, quality_rows,
+  blocks_text, direction_text, form_from_metrics, is_tolerance_invalid, latest_text, metrics_from_form, move_star, quality_rows,
   set_direction, set_tolerance, toggle_star, usual_change_text,
 } from "./quality";
 import styles from "./MetricsTable.module.css";
@@ -79,7 +79,7 @@ const Direction = ({ row, onChange }) => {
 };
 
 // Changes within the tolerance are neither better nor worse. What the metric usually moves by helps to choose it
-const Tolerance = ({ row, text, onChange }) => {
+const Tolerance = ({ row, text, invalid, onChange }) => {
   const { metric, measured, tolerance, code_tolerance, info } = row;
   if (measured && measured.kind !== 'number') return <span className={styles.muted}>–</span>;
   const usual = usual_change_text(measured?.usual_change, info);
@@ -91,7 +91,7 @@ const Tolerance = ({ row, text, onChange }) => {
         size="small" className={styles.tolerance} aria-label={`Tolerance of ${metric}`}
         placeholder={code_tolerance === null ? 'none' : `${code_tolerance} (the code)`}
         value={text ?? ''} onChange={e => onChange(e.target.value)}
-        intent={tolerance === null ? Intent.DANGER : undefined} aria-invalid={tolerance === null}
+        intent={invalid ? Intent.DANGER : undefined} aria-invalid={invalid}
       />
       : tolerance === undefined ? <span className={styles.muted}>–</span> : tolerance_text(info)}
     {onChange && in_unit && in_unit !== String(tolerance) && <span className={styles.hint}>± {in_unit}</span>}
@@ -117,7 +117,7 @@ const Star = ({ row, can_manage, toggle, move }) => {
   </>;
 };
 
-const Row = ({ row, can_manage, onAddRule, toggle, move, setDirection, tolerance_typed, setTolerance, drag }) => {
+const Row = ({ row, can_manage, onAddRule, toggle, move, setDirection, tolerance_typed, tolerance_invalid, setTolerance, drag }) => {
   const { metric, info, measured, rules, problems, rank, direction } = row;
   const latest = latest_text(measured, info);
   const draggable = can_manage && rank !== null;
@@ -136,7 +136,7 @@ const Row = ({ row, can_manage, onAddRule, toggle, move, setDirection, tolerance
       {problems.map(problem => <span key={problem} className={styles.problem}>{problem}</span>)}
     </th>
     <td><Direction row={row} onChange={can_manage ? setDirection : undefined}/></td>
-    <td><Tolerance row={row} text={tolerance_typed} onChange={can_manage ? setTolerance : undefined}/></td>
+    <td><Tolerance row={row} text={tolerance_typed} invalid={tolerance_invalid} onChange={can_manage ? setTolerance : undefined}/></td>
     <td>
       {latest === null ? <span className={styles.muted}>–</span> : <>
         {latest}{' '}
@@ -179,9 +179,10 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
     if (same(form, form_from_metrics(base))) setForm(saved);
   }
   const changed = !same(form, saved);
-  const invalid = invalid_tolerances(form).length > 0;
   useUnsavedWarning(changed);
   const { default_key } = recap;
+  const rows = quality_rows({ recap, form, gate, reference });
+  const invalid = rows.some(row => is_tolerance_invalid(row, form, saved));
 
   const submit = event => {
     event.preventDefault();
@@ -197,7 +198,6 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
       .finally(() => setSaving(false));
   };
 
-  const rows = quality_rows({ recap, form, gate, reference });
   const query = filter.trim().toLowerCase();
   const matching = rows.filter(({ metric, info }) => `${metric} ${info.label}`.toLowerCase().includes(query));
   // what's chosen, required or wrong always shows
@@ -236,6 +236,7 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
             toggle={() => setForm(toggle_star(form, default_key, row.metric))}
             move={index => setForm(move_star(form, default_key, row.metric, index))}
             tolerance_typed={form.tolerances[row.metric]}
+            tolerance_invalid={is_tolerance_invalid(row, form, saved)}
             setTolerance={text => setForm(set_tolerance(form, row.metric, text))}
             setDirection={direction => setForm(set_direction(form, row.metric, direction))}
           />)}

@@ -13,6 +13,7 @@ import {
   Tooltip,
 } from "@blueprintjs/core";
 import { is_image } from "../viewers/images/utils";
+import { ALL_PLOTS, is_plot } from "../viewers/plotly/choice";
 import { has_run_view, is_visualization_shown, run_shown } from "../viewers/runView";
 import { DEFAULT_MODE, MODES } from "../image-viewer/modes";
 import DynamicOptionControl from "./DynamicOptionControl";
@@ -94,6 +95,11 @@ const comparison_details_options = [
   { value: 'line', label: 'One line' },
   { value: 'matrices', label: 'Matrices' },
 ];
+const plot_view_options = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'overlay', label: 'Overlay' },
+  { value: 'side-by-side', label: 'Side by side' },
+];
 const matrix_layout_options = [
   { value: 'auto', label: 'Metrics matrix: the longer list down the rows' },
   { value: 'results', label: 'Metrics matrix: a row per result' },
@@ -169,6 +175,8 @@ const ViewOptionsPanel = ({
   const setComparisonDetails = usePrefsStore(state => state.setComparisonDetails);
   const matrix_layout = usePrefsStore(state => state.metricsMatrixLayout);
   const setMatrixLayout = usePrefsStore(state => state.setMetricsMatrixLayout);
+  const plot_view = usePrefsStore(state => state.plotViews?.[project ?? '']?.[ALL_PLOTS]) ?? 'auto';
+  const setPlotView = usePrefsStore(state => state.setPlotView);
   const run_name_origin = useRunNameOrigin();
   const setRunNameOrigin = usePrefsStore(state => state.setRunNameOrigin);
 
@@ -188,6 +196,7 @@ const ViewOptionsPanel = ({
   const shows_files = selected_views.includes('output-files') && nb_runs !== 0;
   const file_options_on = file_options_summary(file_options);
   const has_images = visualizations.some(v => is_image(v));
+  const has_plots = shows_cards && visualizations.some(is_plot);
   // `diff` is how URLs said "difference" before there were comparison modes
   const image_mode = controls.image_mode ?? (controls.diff ? 'difference' : DEFAULT_MODE);
   const image_mode_label = MODES.find(m => m.value === image_mode)?.label ?? image_mode;
@@ -367,6 +376,9 @@ const ViewOptionsPanel = ({
     );
   });
 
+  // the Metrics table has two columns per metric. With several references, people uncheck those they don't want
+  const can_hide_reference = selected_views.includes('metrics-table') && !compares_several && new_batch.metrics_with_refs?.size > 0;
+
   // What differs from the project's defaults, whatever the view: counted in the header, a dot on the rail's icons
   const changes = {
     visualizations: [...automatic, ...visualizations]
@@ -392,13 +404,14 @@ const ViewOptionsPanel = ({
       ...(shared?.collapse && !hide_shared ? ['Shared settings shown in each run'] : []),
       ...(!shorten_long ? ['Long settings shown in full'] : []),
     ],
-    display: [],
+    display: can_hide_reference && controls.hide_reference ? ['Reference hidden in the table'] : [],
     files: file_options_on.map(option => `Output files: ${option}`),
   };
 
   const viewers_on = controls_extra.filter(control => !!controls[control.name]).map(control => control.label || humanize(control.name));
   const viewers_summary = [
     ...(has_images && has_sheet ? [contact_sheet ? 'Images as a contact sheet' : 'Contact sheet off'] : []),
+    ...(has_plots && plot_view !== 'auto' ? [`Plots ${plot_view === 'overlay' ? 'on the same axes' : 'side by side'}`] : []),
     ...(viewers_on.length > 0 ? [`${viewers_on.join(', ')} on`] : controls_extra.length > 0 ? ['others off'] : []),
   ].join(', ');
   const sections = [
@@ -452,13 +465,32 @@ const ViewOptionsPanel = ({
       </PopoverNext>,
       content: option_rows,
     },
-    shows_cards && viewer_switches.length > 0 && {
+    shows_cards && (viewer_switches.length > 0 || has_plots) && {
       id: 'viewers',
       title: 'Viewers',
       short: 'Viewers',
       icon: 'eye-open',
       summary: viewers_summary,
-      content: viewer_switches,
+      content: <>
+        {viewer_switches}
+        {has_plots && <OptionGroup>
+          <OptionHeader>
+            <Explained
+              className="option-label"
+              label="Plots"
+              explanation="Overlay: on the same axes, the references' curves dashed. Side by side: a plot each, that zoom together. Auto: what qaboard.yaml says for each plot, else the same axes, unless plots would hide each other. Replaces what you chose above each plot. Remembered in this browser, for this project."
+            />
+          </OptionHeader>
+          <SegmentedControl
+            aria-label="Plots: overlay or side by side"
+            size="small"
+            fill
+            options={plot_view_options}
+            value={plot_view}
+            onValueChange={view => setPlotView(project, ALL_PLOTS, view === 'auto' ? undefined : view)}
+          />
+        </OptionGroup>}
+      </>,
     },
     shows_files && {
       id: 'files',
@@ -490,9 +522,17 @@ const ViewOptionsPanel = ({
       short: 'Display',
       icon: 'list-detail-view',
       summary: [
+        can_hide_reference && controls.hide_reference && 'reference hidden',
         `batch & database in names: ${run_name_origin_options.find(o => o.value === run_name_origin)?.label.toLowerCase()}`,
       ].filter(Boolean).join(', '),
       content: <>
+        {can_hide_reference && <OptionGroup>
+          <Switch
+            checked={!!controls.hide_reference}
+            onChange={() => onUpdateControls({ hide_reference: controls.hide_reference ? undefined : true })}
+            labelElement={<Explained label="Hide the reference" explanation="A column per metric instead of two in the Metrics table: only the new runs' values. The Diff view shows the changes." />}
+          />
+        </OptionGroup>}
         {/* with 3 results or more shown (src/comparison/sides.js) */}
         {shows_cards && compares_several && <OptionGroup>
           <OptionHeader>

@@ -68,6 +68,8 @@ MAX_ADDED_TEXT = 500
 MAX_PROGRESS_METRICS = 2000
 MAX_PROGRESS_PARAMS_SIZE = 100_000
 MAX_RESOURCES_SIZE = 20_000
+# "stopped by SIGTERM after 3 min 5 s (Slurm job 1234)"
+MAX_STOPPED_TEXT = 300
 
 
 def checked_resources(resources) -> Optional[dict]:
@@ -1210,6 +1212,11 @@ def save_output(data):
     output.metrics = with_added_metrics(output, metrics, current_data(output))
     # False when the metrics don't say: batches count NULL as neither valid nor failed
     output.is_failed = bool(data.get('is_failed', False) or metrics.get('is_failed'))
+  # why the run says it was stopped (qaboard/stopped.py), shown on its card: only what this end says
+  output.data.pop('stopped', None)
+  why = sent_data.get('stopped')
+  if output.is_failed and isinstance(why, str) and why.strip():
+    output.data['stopped'] = why.strip()[:MAX_STOPPED_TEXT]
   # and whether it misses its targets, by the definitions it comes with: they're saved below
   save_missed(output, batch, ci_commit, declared=data.get('metrics_definitions'))
 

@@ -69,6 +69,112 @@ describe('TuningAnalysis', () => {
     expect(Object.values(marks)).toEqual([{ label: 'Best' }]);
   });
 
+  it("says which of the CI's tests it didn't try, and runs the best on them", () => {
+    const batch = as_batch(grid());
+    const ci = inputs => ({ batches: { default: as_batch(inputs.map(input => run(input, {}, {}, { data: { batch: 'ci' } })), 'default') } });
+    const { unmount } = show(batch, { commit: ci(['chart.png', 'night.png', 'face.png']) });
+    expect(screen.queryByTestId('insight-untried_tests')).not.toBeInTheDocument();
+    unmount();
+    show(batch, { commit: ci(['chart.png', 'night.png', 'face.png', 'indoor.png', 'sky.png', 'sky.png']) });
+    expect(screen.getByTestId('insight-untried_tests')).toHaveTextContent('Not tried on 2 tests of your CI');
+    expect(screen.getByTestId('insight-untried_tests')).toHaveTextContent('Your CI runs 5 tests');
+    fireEvent.click(screen.getByTestId('run-best-on-ci'));
+    const { selected_group, experiment_name, parameter_search } = usePrefsStore.getState().tuning['isp/denoise'];
+    expect({ selected_group, experiment_name }).toEqual({ selected_group: 'ci', experiment_name: 'tune-denoise-best' });
+    expect(parameter_search).toContain('strength');
+  });
+
+  it("names each dot of the trade-offs, and lists the sets that are beaten too", () => {
+    history.replace('/isp/denoise/commit/c0ffee?selected_views=optimization&goal2=max');
+    // strength 4 is worse than 2 on both
+    show(as_batch(grid()));
+    const { data } = plots.find(({ layout }) => layout.yaxis?.title?.text?.startsWith('Sharpness') && layout.xaxis?.title?.text?.startsWith('Noise'));
+    expect(data.find(trace => trace.name === 'Parameter set')).toMatchObject({ mode: 'markers+text', text: ['4'] });
+    expect(data.find(trace => trace.name === 'Best trade-offs').text.toSorted()).toEqual(['0.5', '1', '2']);
+    const [, ...rows] = within(screen.getByTestId('tradeoffs')).getAllByRole('row');
+    expect(rows).toHaveLength(4);
+    expect(rows.at(-1)).toHaveClass('qa-optim-beaten');
+    expect(rows.at(-1)).toHaveTextContent('#4');
+  });
+
+  // the trade-offs of error and size, over 4 sizes on 2 tests
+  const trees = () => as_batch([[153, 30], [1200, 12], [4800, 8], [21940, 7]].flatMap(([leaves, error]) =>
+    ['a.csv', 'b.csv'].map(input => run(input, { leaves }, { error, nodes: leaves }))));
+  const show_trees = () => show(trees(), {
+    selected_metrics: ['error', 'nodes'],
+    available_metrics: { error: { key: 'error', label: 'Error', smaller_is_better: true }, nodes: { key: 'nodes', label: 'Nodes', smaller_is_better: true } },
+  });
+  const tradeoffs_plot = () => plots.findLast(({ layout }) => layout.yaxis?.title?.text?.startsWith('Nodes') && layout.xaxis?.title?.text?.startsWith('Error'));
+  const in_link = key => new URLSearchParams(history.location.search).get(key);
+
+  it("shows the trade-offs' axes on a log scale when values need it, or as the link says", async () => {
+    show_trees();
+    const box = name => within(screen.getByTestId('tradeoffs')).getByRole('checkbox', { name });
+    expect(tradeoffs_plot().layout).toMatchObject({ xaxis: { type: 'linear' }, yaxis: { type: 'log' } });
+    expect(box('Nodes')).toBeChecked();
+    await act(async () => fireEvent.click(box('Nodes')));
+    expect(tradeoffs_plot().layout.yaxis.type).toBe('linear');
+    // the link also says of which metrics
+    expect(['scale', 'scale2', 'selected_metric', 'selected_metric2'].map(in_link)).toEqual([null, 'linear', 'error', 'nodes']);
+    await act(async () => fireEvent.click(box('Error')));
+    expect(tradeoffs_plot().layout.xaxis.type).toBe('log');
+    // back to the default: nothing to keep
+    await act(async () => fireEvent.click(box('Nodes')));
+    expect(in_link('scale2')).toBeNull();
+    // another metric starts from its own default
+    await act(async () => fireEvent.change(screen.getByLabelText('Compare parameter sets by'), { target: { value: 'nodes' } }));
+    expect(in_link('scale')).toBeNull();
+  });
+
+  it('gives the star to the best set within a limit on the other metric', async () => {
+    show_trees();
+    const star = () => tradeoffs_plot().data.find(({ marker }) => marker.symbol === 'star');
+    expect(star()).toMatchObject({ name: 'Best Error', x: [7] });
+    expect(tradeoffs_plot().layout.shapes).toEqual([]);
+    const limit = value => act(async () => {
+      const input = screen.getByRole('textbox', { name: 'Limit on Nodes: at most' });
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    await limit('5,000');
+    expect(star()).toMatchObject({ name: 'Best Error within the limit', x: [8], y: [4800] });
+    expect(tradeoffs_plot().layout.shapes).toMatchObject([{ y0: 5000, y1: 5000 }]);
+    expect(screen.getByTestId('tradeoffs-picked')).toHaveTextContent('Best Error within it: #3, 8');
+    expect(['limit2', 'selected_metric', 'selected_metric2'].map(in_link)).toEqual(['5000', 'error', 'nodes']);
+    // not a number: nothing changes
+    await limit('5k');
+    expect(in_link('limit2')).toBe('5000');
+    await limit('100');
+    expect(star()).toBeUndefined();
+    expect(screen.getByTestId('tradeoffs-picked')).toHaveTextContent('No parameter set is within it');
+    await limit('');
+    expect(in_link('limit2')).toBeNull();
+    expect(star()).toMatchObject({ x: [7] });
+  });
+
+  it("starts Test by test with the best trade-offs", () => {
+    // 9 sets with ever fewer errors and more nodes, all beaten on the nodes by the last one
+    const outputs = Array.from({ length: 10 }, (_, i) => ['a.csv', 'b.csv'].map(input => run(input, { depth: i + 1 }, { error: i + 1, nodes: i === 9 ? 1 : 50 + i }))).flat();
+    show(as_batch(outputs), { selected_metrics: ['error', 'nodes'], available_metrics: Object.fromEntries(['error', 'nodes'].map(key => [key, { key, label: key, smaller_is_better: true }])) });
+    const section = screen.getByTestId('test-by-test');
+    expect(section).toHaveTextContent('first the 2 best trade-offs with nodes, in bold, then the best of the others on error');
+    expect(within(section).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Test', '#1', '#10', '#2', '#3', '#4', '#5', '#6', '#7']);
+  });
+
+  it('says when the gain over the defaults could be chance', () => {
+    // a pass/fail metric on 10 tests: the defaults fail `fixed` of them, the other prompt fails the last `broken`
+    const prompts = (fixed, broken) => as_batch(Array.from({ length: 10 }, (_, i) => [
+      run(`${i}.txt`, {}, { passed: i < fixed ? 0 : 1 }), run(`${i}.txt`, { prompt: 'v2' }, { passed: i >= 10 - broken ? 0 : 1 }),
+    ]).flat());
+    const props = { selected_metrics: ['passed'], available_metrics: { passed: { key: 'passed', label: 'Passed', smaller_is_better: false } } };
+    const { unmount } = show(prompts(4, 3), props);
+    expect(within(screen.getByTestId('tile-baseline')).getByTestId('tests-agree')).toHaveTextContent('4 better, 3 worse: could be chance');
+    expect(screen.getByText('could be chance')).toHaveAttribute('title', expect.stringContaining('toss 7 coins, and every time they split at least as unevenly as 4 to 3'));
+    unmount();
+    show(prompts(8, 0), props);
+    expect(screen.queryByTestId('tests-agree')).toBeNull();
+  });
+
   it('runs the best parameters, and sets up a search from the ranges tried', () => {
     show(as_batch(grid()));
     fireEvent.click(screen.getByTestId('run-best'));

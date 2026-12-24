@@ -21,7 +21,8 @@ import { useViewerControls, config_visualizations } from "./viewers/controls";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { hash_color, average, median, metric_info, make_output_filter } from "./utils";
 import { matching_output } from "./matching/match";
-import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, short_date, testName, rangeWithoutEarlyOutliers } from "./evolutionAxis";
+import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers } from "./evolutionAxis";
+import { full_date } from "./trends/dates";
 import { Link } from "./router";
 import { list_metric_keys } from "./keyMetrics";
 import { Callout } from "./components/headings";
@@ -295,7 +296,7 @@ const Dot = ({ color }) => <span aria-hidden style={{ display: 'inline-block', w
 const CommitName = ({ commit }) => <span style={{ minWidth: 0 }}>
   <code>{commit.id.slice(0, 7)}</code>{" "}
   <span>{(commit.message ?? '').split('\n')[0]}</span>{" "}
-  <span className={Classes.TEXT_MUTED}>{short_date(commit.authored_datetime)}</span>
+  <span className={Classes.TEXT_MUTED}>{full_date(commit.authored_datetime)}</span>
 </span>;
 
 // The tests' lines, named: the first ones (the highest at the latest commit), then "N more". Hovering one highlights

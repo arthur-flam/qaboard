@@ -19,5 +19,5 @@ class TestTolerance(unittest.TestCase):
   def test_changes(self):
     for case in FIXTURE['changes']:
       with self.subTest(case['what']):
-        self.assertEqual(within_tolerance(case['new'], case['ref'], {'tolerance': case['tolerance']}), case['within'])
+        self.assertEqual(within_tolerance(case['new'], case['ref'], case), case['within'])
     self.assertFalse(within_tolerance(1, 1, None))

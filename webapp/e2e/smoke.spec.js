@@ -476,7 +476,7 @@ const user_management_api = {
     gate_updated: { at: '2026-09-01T10:00:00Z', by: 'alice' },
     reference: {
       exists: true, branch: 'master', has_config: true, has_gate: true, error: null, reference: 'master', batches: ['default'],
-      rules: [{ metric: 'psnr', kind: 'max_regression', limit: 0.01, aggregate: 'median' }],
+      rules: [{ metric: 'psnr', kind: 'max_regression', limit: 0.01, unit: '%', aggregate: 'median' }],
       max_failed_runs: 0, require_bit_accuracy: false,
     },
   },

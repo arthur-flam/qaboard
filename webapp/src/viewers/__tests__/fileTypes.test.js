@@ -3,7 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { is_junit, is_test_report, is_allure_result, is_benchmarks, is_flame_graph, is_audio, is_transcript, is_recording, is_volume } from '../fileTypes';
+import { is_junit, is_test_report, is_allure_result, is_benchmarks, is_flame_graph, is_audio, is_transcript, is_recording, is_volume, is_prose } from '../fileTypes';
 import { is_series } from '../series/series';
 
 const names = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../../tests/fixtures/file-types.json'), 'utf8'));
@@ -25,6 +25,11 @@ describe('transcripts', () => {
   it.each(['transcript.txt', 'mytranscript.json', 'transcript.json.bak', '2026-11-27T14-00-24_fleet_abc.json', '', undefined])("%s isn't", name => expect(is_transcript(name)).toBe(false));
 });
 
+describe('text that wraps', () => {
+  it.each(['transcript.txt', 'out/notes.MD', 'run.log', 'cmake.err', 'out.d/README'])('%s is prose', name => expect(is_prose(name)).toBe(true));
+  it.each(['run.py', 'metrics.json', 'table.csv', 'config.yaml', '.gitignore', 'out.d/run.py', '', undefined])("%s isn't", name => expect(is_prose(name)).toBe(false));
+});
+
 describe('robotics recordings', () => {
   it.each(['recording.mcap', 'out/drive.MCAP', 'run.rrd', 'a/b/sim.rrd'])('%s is one', name => expect(is_recording(name)).toBe(true));
   // ROS 1 bags and ROS 2's SQLite bags aren't read: they need `mcap convert`
@@ -32,7 +37,7 @@ describe('robotics recordings', () => {
 });
 
 describe('volumes', () => {
-  it.each(['volume.nii', 'volume.nii.gz', 'out/labels.truth.NII.GZ', 'case-12/ct.nii'])('%s is one', name => expect(is_volume(name)).toBe(true));
+  it.each(['volume.nii', 'volume.nii.gz', 'out/labels.truth.NII.GZ', 'case-12/ct.nii', 'map.mrc', 'emd_1234.map.gz', 'density.MAP'])('%s is one', name => expect(is_volume(name)).toBe(true));
   // NIfTI pairs and other formats aren't read
-  it.each(['volume.hdr', 'volume.img', 'volume.nrrd', 'volume.nii.json', 'nii', 'scan.gz', '', undefined])("%s isn't", name => expect(is_volume(name)).toBe(false));
+  it.each(['volume.hdr', 'volume.img', 'volume.nrrd', 'volume.nii.json', 'nii', 'app.js.map', 'app.css.map', 'scan.gz', '', undefined])("%s isn't", name => expect(is_volume(name)).toBe(false));
 });

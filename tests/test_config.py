@@ -225,6 +225,15 @@ class TestReadingTheConfiguration(unittest.TestCase):
     self.assertTrue(out.stdout.startswith(str(self.storage)), out.stdout)
     self.assertFalse(self.storage.exists())
 
+  def test_the_commit_has_the_date_git_gives_it(self):
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '--date', '2024-02-03T04:05:06+00:00', '-m', 'an old commit', cwd=self.project)
+    read = ('-c', 'from qaboard.config import commit_authored_datetime as date; print(date)')
+    self.assertRegex(self.python(*read).stdout, '^2024-02-03T04:05:06')
+    # what the CI says first
+    self.assertEqual(self.python(*read, GIT_AUTHORED_DATETIME='2023-01-01T00:00:00Z').stdout.strip(), '2023-01-01T00:00:00Z')
+    # a commit that a shallow clone doesn't have: a date all the same
+    self.assertRegex(self.python(*read, GIT_COMMIT='c' * 40).stdout, r'^20\d\d-')
+
   def test_commands_that_dont_use_the_project_create_nothing(self):
     for args in (['--help'], ['batch', '--help'], ['--version'], ['version'], ['doctor'], ['init'], ['auth', 'status']):
       with self.subTest(args=args):

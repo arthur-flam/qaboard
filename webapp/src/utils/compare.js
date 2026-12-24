@@ -2,6 +2,7 @@
 // The backend computes the same for GET /api/v1/commit/<sha>/compare, that `qa gate` uses (backend/backend/compare.py):
 // both are tested against tests/fixtures/metrics-compare.json. Change one, change the other.
 import { median } from "../utils";
+import { has_tolerance, within_tolerance } from "./tolerance";
 
 
 // Metric values that are numbers: not strings like badges, nor missing values, nor booleans like is_failed
@@ -63,49 +64,81 @@ export const pass_rate = (values, metric) => {
 };
 
 
-// The Summary's numbers for a metric: medians, their change, and the share of runs that meet the target
-export const summary_stats = (new_values, ref_values, metric) => {
-  const new_med = median(new_values);
-  const ref_med = median(ref_values);
-  const delta = new_med - ref_med;
+// A change between two values: a run's and its reference run's, or the Summary's two numbers. All the views use it.
+// delta_relative: like the backend's (relative_change in backend/backend/compare.py). Relative to the reference's magnitude,
+// so that its sign says if the metric went up or down, also for negative values (dB, slack, energies). null from a reference
+// of 0 with a change: a relative change from 0 means nothing. 0 from 0 to 0. Nothing is added to the reference to avoid
+// dividing by 0: metrics can be tiny (a bit error rate of 1e-6), and their changes would look small.
+// tolerated: whether it's within the metric's tolerance. Only with its definition, `metric`, and if it has one.
+export const diff_cell = (metric_new, metric_ref, metric) => {
+  const delta = metric_new - metric_ref;
   return {
-    new_med,
-    ref_med,
     delta,
-    // relative to the reference's magnitude, so that the sign says whether the metric went up or down.
-    // Like relative_change in backend/backend/compare.py: 0 from 0 to 0, null from 0 to anything else
-    delta_relative: ref_med === 0 ? (delta === 0 ? 0 : null) : delta / Math.abs(ref_med),
+    delta_relative: metric_ref === 0 ? (delta === 0 ? 0 : null) : delta / Math.abs(metric_ref),
+    ...(has_tolerance(metric) ? { tolerated: within_tolerance(metric_new, metric_ref, metric) } : {}),
+  };
+};
+
+// Near a reference of 0, percentages are huge and say nothing ("+520,481%" from 0.0003 to 1.5): past this change (1000%),
+// views show the two values, or the change itself, as they do from 0
+const max_relative = 10;
+// Metrics whose definition says `change: absolute` (dB, temperatures, energies) never do: "+4.7 dB", not "+12%"
+export const is_absolute = metric => metric?.change === 'absolute';
+export const reads_as_percent = (delta_relative, metric) => !is_absolute(metric) && is_number(delta_relative) && Math.abs(delta_relative) <= max_relative;
+
+// Which way a change goes: 'better' | 'worse' | 'same' | 'changed' (we don't know which way is better).
+// Too small to matter is the 'same': within the metric's tolerance (diff_cell needs its definition), else up to `threshold`,
+// 1% except for pass/fail metrics. From 0 a change has no relative size: any change counts.
+export const change_direction = ({ delta, delta_relative, tolerated }, metric, threshold = metric.target_passfail ? 0 : 0.01) => {
+  const size = delta_relative ?? Math.sign(delta);
+  if (size === 0 || (tolerated ?? Math.abs(size) <= threshold)) return 'same';
+  if (metric.smaller_is_better === null || metric.smaller_is_better === undefined) return 'changed';
+  return (size < 0) === metric.smaller_is_better ? 'better' : 'worse';
+};
+
+
+// How the Summary makes one number of a metric's values over the runs: the `aggregation` of its definition, else the median.
+// The average when all values are 0 or 1, as pass/fail metrics have: 5 runs of 12 that pass are 42%, their median is 0.
+// Like aggregation_of in backend/backend/compare.py.
+export const summary_aggregation = (metric, values) => {
+  if (metric.aggregation in aggregations) return metric.aggregation;
+  return values.length > 0 && values.every(value => value === 0 || value === 1) ? 'average' : 'median';
+};
+const sum = values => values.reduce((total, value) => total + value, 0);
+const aggregations = {
+  median,
+  average: values => values.length > 0 ? sum(values) / values.length : null,
+  sum: values => values.length > 0 ? sum(values) : null,
+};
+
+// The Summary's numbers for a metric: each side's value over its runs, their change, and the share of runs that meet the target
+export const summary_stats = (new_values, ref_values, metric) => {
+  const aggregation = summary_aggregation(metric, [...new_values, ...ref_values]);
+  const new_value = aggregations[aggregation](new_values);
+  const ref_value = aggregations[aggregation](ref_values);
+  return {
+    aggregation,
+    new_value,
+    ref_value,
+    ...(new_value === null || ref_value === null ? { delta: null, delta_relative: null } : diff_cell(new_value, ref_value, metric)),
     new_pc_good: pass_rate(new_values, metric),
     ref_pc_good: pass_rate(ref_values, metric),
   };
 };
 
 
-// A Metrics diff cell: the change between a run and its reference run.
-// delta_relative: like the backend's (diff_cell in backend/backend/compare.py), but null from a reference of 0 with a
-// change, like summary_stats: a relative change from 0 means nothing (0 to 2 isn't "+20,000,000%"). 0 from 0 to 0.
-export const diff_cell = (metric_new, metric_ref) => {
-  const delta = metric_new - metric_ref;
-  return {
-    delta,
-    delta_relative: metric_ref === 0 ? (delta === 0 ? 0 : null) : delta / (Math.abs(metric_ref) + 0.00001),
-  };
-};
-
-
-// Not worth summarizing by default: it changes a lot between runs and says little about the results
-
-// How much the median of each metric changed vs the reference, relative to the larger median: from 0 to 2.
+// How much the Summary's number of each metric changed vs the reference, relative to the larger one: from 0 to 2.
 // Map(key => change), -1 without reference values, only for metrics with values. Orders those the Summary picks (keyMetrics.js).
-export const metric_changes = (outputs_new, outputs_ref, keys) => {
+// metrics: their definitions
+export const metric_changes = (outputs_new, outputs_ref, keys, metrics = {}) => {
   const changes = new Map();
   for (const key of keys) {
     const new_values = metric_values(outputs_new, key);
     if (new_values.length === 0) continue;
     const ref_values = metric_values(outputs_ref, key);
-    const { new_med, ref_med, delta } = ref_values.length > 0 ? summary_stats(new_values, ref_values, {}) : {};
+    const { new_value, ref_value, delta } = ref_values.length > 0 ? summary_stats(new_values, ref_values, metrics[key] ?? {}) : {};
     // relative to the larger of both: also when the reference is 0
-    changes.set(key, ref_values.length === 0 ? -1 : delta === 0 ? 0 : Math.abs(delta) / Math.max(Math.abs(new_med), Math.abs(ref_med)));
+    changes.set(key, ref_values.length === 0 ? -1 : delta === 0 ? 0 : Math.abs(delta) / Math.max(Math.abs(new_value), Math.abs(ref_value)));
   }
   return changes;
 };

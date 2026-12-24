@@ -825,6 +825,22 @@ def check_retention_setting(config: dict[str, Any]) -> Check | None:
                    f"Servers older than June 2027 still read it: keep it until yours is upgraded.\nDocs: {docs('storage/deleting-old-data')}")
 
 
+def check_visualizations(config: dict[str, Any]) -> Check | None:
+  """A WARNING for visualizations whose `type` no viewer knows: the web app shows a message instead of the file"""
+  from .evidence_outputs import closest_viewer_type, has_viewer, visualizations_of
+  problems = []
+  for view in visualizations_of({'qatools_config': config}):
+    declared = view.get('type')
+    if not declared or (isinstance(declared, str) and has_viewer(declared)):
+      continue
+    close = closest_viewer_type(str(declared))
+    problems.append(f"  {view.get('name') or view.get('path') or 'a visualization'}: type: {declared}" + (f", did you mean {close}?" if close else ''))
+  if not problems:
+    return None
+  return Check("Visualizations", WARNING, "The web app has no viewer for these types, in outputs.visualizations:\n" + '\n'.join(problems),
+               fix=f"Fix `type` in qaboard.yaml, or remove it: the file's extension picks the viewer.\nTypes: {docs('visualizations')}#available-file-viewers")
+
+
 SLOW_LOCAL_CHANGES_MS = 3000
 
 
@@ -1145,6 +1161,9 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
     if state['has_project']:
       yield from check_project(project, project_root, subproject, config, root)
       yield check_batches_files(list(qaboard_config.default_batches_files), root)
+      visualizations_check = check_visualizations(config)
+      if visualizations_check:
+        yield visualizations_check
       yield check_git(qaboard_config.is_in_git_repo, qaboard_config.commit_id, qaboard_config.commit_branch, is_ci, qaboard_config.local_commit_placeholder)
 
   def server_checks() -> Iterator[Check]:

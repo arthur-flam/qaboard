@@ -50,8 +50,11 @@ Do the integration right rather than fast: the people reviewing results will liv
     pipelines, simulators, benchmarks: anything that processes an input and writes files.
   - **Import**: results already exist (a benchmark, a vendor's outputs): `run()` copies or links them and computes
     metrics. See https://samsung.github.io/qaboard/docs/running-your-code#import-existing-results
-  - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH or
-    `go test -bench`. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
+  - **Import a table** (CSV, TSV: hap.py's extended.csv, a sweep): a run per row, without code:
+    `qa upload --each-row results.csv --input-from scene` (`--config-from lr,seed`, `--where Filter=PASS`; `qa --dryrun upload`
+    prints what the columns become). https://samsung.github.io/qaboard/docs/upload-results#each-row
+  - **Import a benchmark suite**: the project has pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH,
+    BenchmarkDotNet, Catch2 or `go test -bench`, or load tests with k6, vegeta or Locust. Don't convert results by hand: `run()` runs the harness, saves its file in `output_dir`, lists
     it in `outputs.visualizations`, and returns `benchmark_metrics(path)` (`from qaboard.benchmarks import
     benchmark_metrics`). One input per suite or binary is enough. Configure the harness to repeat measurements:
     QA-Board calls changes within the reported spread noise, it doesn't repeat runs.
@@ -61,7 +64,9 @@ Do the integration right rather than fast: the people reviewing results will liv
     `start_run(x={"val/*": "epoch"})` to plot validation metrics by it), `run.log_metrics()` at the end
     (https://samsung.github.io/qaboard/docs/log-from-code). Name experiments `<area>/<question>`
     (`experiment="backbone/lr-sweep"`), seeds in `configs`, and save checkpoints under
-    `run.output_dir / "checkpoints"`: the web app's Runs page lists them. Evaluate the trained model with a `run()`
+    `run.output_dir / "checkpoints"`: the web app's Runs page lists them. What describes the input (device, scene, activity)
+    goes in `metadata={...}`: the web app groups runs by it, and it doesn't identify the run
+    (https://samsung.github.io/qaboard/docs/log-from-code#metadata). Evaluate the trained model with a `run()`
     that takes the model id as a tuning parameter (https://samsung.github.io/qaboard/docs/deep-learning).
     Trainings on machines without network: `start_run(share="later")`, then `qa sync <run folder>` from a machine
     that reaches the server; runs whose server was away are kept to send the same way
@@ -124,6 +129,10 @@ def run(context):
   `define_metric` for a metric the run doesn't return does nothing. Don't write `metrics_definitions.json` from
   Python: `qa` writes it at the end of the run. Strings become tags; `"params": {...}` adds configuration tags (e.g.
   the model evaluated), `"badges": [...]` links (model card, training run).
+- Don't write a field's usual scores yourself: `from qaboard.scoring import bd_rate, x_at, ranking_metrics, coco_metrics`
+  gives the BD-rate of a codec, where a curve reaches a value (SNR at 10% BLER), NDCG/recall/MRR with the count of
+  unjudged documents, and COCO's AP per size and class (`qaboard[coco]`). What wasn't measured is `None` or left out:
+  don't turn it into 0. https://samsung.github.io/qaboard/docs/scoring
 - Return `"is_failed": True` when the output is unusable; don't raise for expected failures. A bad result isn't a
   failure: give the metric a pass/fail target (`target=30, target_passfail=True`), or return `"missed": "why"`.
 - Code in another language: run it with `subprocess`, stream its output (it goes to the run's `log.txt`), and read
@@ -158,11 +167,11 @@ into `context.params`). Check with `qa --dryrun batch ci`, then run `qa batch ci
 ## 4. Visualizations
 List the files `run()` writes that people should see, in `outputs.visualizations`. The extension picks the viewer:
 images (`.png`, `.jpg`, `.tif`...), videos, Plotly plots (`*.plotly.json`: `{"data": [...], "layout": {...}}`), flame
-graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, `*.cpuprofile`; `perf script` and pprof through
+graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, pprof's `*.pb.gz`, `*.cpuprofile`; `perf script` through
 `qaboard.flamegraphs.save_flame_graph`, https://samsung.github.io/qaboard/docs/flame-graphs), benchmark files
 (`*.benchmarks.json`, `*-bench.json`...), LLM conversations (`transcript.json`: `{"messages": [...]}` in OpenAI's, Anthropic's or Inspect's shape; Inspect
-JSON logs with `type: transcript`), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, `.nii.gz`; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
-(`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), text (diffed).
+JSON logs with `type: transcript`; promptfoo's `results.json`: `qa upload results.json` makes a run per test, with its pass rate and cost), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, MRC `.mrc` and `.map`, gzipped too; `unit: Å` when the file can't say it; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
+(`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), CSV and TSV (`.csv`, `.tsv`; other names with `type: csv`: signals over time open as curves on the reference's axes, lists as a table; `key: peak` matches rows, https://samsung.github.io/qaboard/docs/viewers#csv), S-parameters (`.s2p`...) and ngspice's or LTspice's `.raw` as curves (`columns: [V(out)]` picks the signals, https://samsung.github.io/qaboard/docs/viewers#signals), text (diffed; `path_groundtruth: truth.txt` marks the words of transcripts and translations that are wrong).
 `path: "frames/:frame.png"` makes one visualization with a slider over the files; `default_hidden: true` for debug
 files. https://samsung.github.io/qaboard/docs/visualizations
 
@@ -191,8 +200,9 @@ Once CI saves the artifacts (`qa save-artifacts`), anyone can run a batch on a p
 `qa --label <name> batch --commit <sha> <batch>`, without a checkout of that commit.
 https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#from-the-command-line
 
-Rules about regressions need the metric's `smaller_is_better`. A rule with `batch: perf` checks only the runs of
-`qa batch perf`: the gate can't decide until those exist. `qa gate --post-status github --post-comment github`
+Rules about regressions need the metric's `smaller_is_better`; `max_change` and `per_test_max_change` don't, for
+results that shouldn't move either way. A rule with `batch: perf` checks only the runs of
+`qa batch perf`, one with `input: metals/*` only the runs on those inputs: the gate can't decide until those exist. `qa gate --post-status github --post-comment github`
 reports on the pull request. From a laptop, `qa --label X batch ci` saves `@<user>| X`: `qa gate --label X
 --reference-label default` compares it with the reference branch's CI results. Without `gate.rules` on metrics, PASS
 only means no run failed. https://samsung.github.io/qaboard/docs/quality-gate#local

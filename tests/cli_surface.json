@@ -3019,6 +3019,21 @@
             "required": false,
             "secondary_opts": []
           },
+          "config_from": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_CONFIG_FROM",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--config-from"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "each": {
             "choices": null,
             "count": false,
@@ -3030,6 +3045,21 @@
             "nargs": 1,
             "opts": [
               "--each"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "each_row": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_EACH_ROW",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--each-row"
             ],
             "required": false,
             "secondary_opts": []
@@ -3049,6 +3079,21 @@
             "required": false,
             "secondary_opts": []
           },
+          "input_from": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_INPUT_FROM",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--input-from"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "input_name": {
             "choices": null,
             "count": false,
@@ -3061,6 +3106,36 @@
             "opts": [
               "--input",
               "-i"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "metadata_from": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_METADATA_FROM",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--metadata-from"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "metadata_pairs": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_METADATA_PAIRS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--metadata"
             ],
             "required": false,
             "secondary_opts": []
@@ -3152,6 +3227,21 @@
             "nargs": 1,
             "opts": [
               "--as"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "where": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_WHERE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--where"
             ],
             "required": false,
             "secondary_opts": []

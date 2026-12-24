@@ -278,15 +278,18 @@ def interrupted_by_sigterm():
   second would interrupt the `except` clause that saves that the run failed, before it ignores signals itself
   (mark_aborted). LSF sends SIGINT then SIGTERM; in Kubernetes pods, `qa run` gets SIGTERM from the pod's script
   and from `timeout` (runners/kubernetes.py run_script). A second SIGINT (Ctrl+C) still interrupts.
-  Does nothing outside of the main thread, where Python can't handle signals.
+  What was stopped, and when, is in stopped.reason(). Does nothing outside of the main thread, where Python can't handle signals.
   """
   import signal
+  from . import stopped
   interrupted = False
-  def raise_interrupt(_signo, _stackframe):
+  @stopped.interrupts
+  def raise_interrupt(signo, _stackframe):
     nonlocal interrupted
     if interrupted:
       return
     interrupted = True
+    stopped.note(signo)
     raise KeyboardInterrupt
   try:
     previous = signal.signal(signal.SIGTERM, raise_interrupt)
@@ -305,7 +308,8 @@ def interrupted_by_sigterm():
   try:
     yield
   finally:
-    if previous is not None:
+    # not over a handler the block installed for later
+    if previous is not None and signal.getsignal(signal.SIGTERM) is raise_interrupt:
       signal.signal(signal.SIGTERM, previous)
     if previous_sigint is not None:
       signal.signal(signal.SIGINT, previous_sigint)

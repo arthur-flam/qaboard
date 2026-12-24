@@ -334,6 +334,7 @@ class TestQaCli(unittest.TestCase):
           process.kill()
         self.assertEqual(process.returncode, 1, output)
         self.assertIn('The run was aborted', output)
+        self.assertEqual('stopped by SIGTERM after' in output, signo == signal.SIGTERM, output)
         self.assertEqual(json.loads((output_dir / 'metrics.json').read_text()), {"is_failed": True})
 
   def test_aborted_run_updates_qaboard(self):

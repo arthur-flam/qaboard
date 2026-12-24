@@ -234,7 +234,6 @@ export const Table = styled(HTMLTable)`
     position: sticky;
     left: 0;
     z-index: 1;
-    /* next to the run pane, at most half of the table's box, as long as names and their tag fit */
     max-width: min(420px, 40vw, max(50cqi, 300px));
     background: var(--qa-table-surface);
     text-align: left;
@@ -242,6 +241,47 @@ export const Table = styled(HTMLTable)`
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* long names lose their start, their folders: their end tells runs apart. Then the tags, if there is room */
+  && .run-header {
+    display: flex;
+    gap: 5px;
+  }
+  && .run-header > .run-name-target {
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+  /* what failed always says it */
+  && tr[data-failed] .run-name-target {
+    max-width: calc(100% - 56px);
+  }
+  /* the end of long names stays out of the row's button. As max-width: the column keeps its width */
+  &&[data-opens-runs] tr:hover .run-name-target,
+  &&[data-opens-runs] tr[aria-current] .run-name-target {
+    max-width: calc(100% - 28px);
+  }
+  && .run-name-keep-end {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    direction: rtl;
+    text-align: left;
+  }
+  && .run-tags {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* narrow boxes, e.g. next to the run pane: room for the metrics, as people came for them */
+  @container (max-width: 640px) {
+    && td, && th {
+      padding-left: 7px;
+      padding-right: 7px;
+    }
+    && tbody th {
+      max-width: max(35cqi, 160px);
+    }
   }
   && thead tr > th:first-child {
     position: sticky;

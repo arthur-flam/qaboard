@@ -133,6 +133,36 @@ test('says when the batch has no runs, without visualization toggles', () => {
   expect(screen.queryByRole('button', { name: 'Visualizations' })).not.toBeInTheDocument();
 });
 
+describe("hiding the Metrics table's reference", () => {
+  const props = { selected_views: ['metrics-table'], new_batch: { used_metrics: new Set(['loss']), metrics_with_refs: new Set(['loss']), outputs: { 1: { id: 1 } } } };
+  // the last section starts folded
+  const hide_switch = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    return screen.queryByRole('checkbox', { name: 'Hide the reference' });
+  };
+
+  test('is a display option of the table, in the controls that links keep', () => {
+    const onUpdateControls = vi.fn();
+    const { unmount } = panel({}, { ...props, onUpdateControls });
+    const hide = hide_switch();
+    expect(hide).not.toBeChecked();
+    fireEvent.click(hide);
+    expect(onUpdateControls).toHaveBeenCalledWith({ hide_reference: true });
+    unmount();
+    panel({ hide_reference: true }, { ...props, onUpdateControls });
+    fireEvent.click(hide_switch());
+    expect(onUpdateControls).toHaveBeenLastCalledWith({ hide_reference: undefined });
+  });
+
+  test("isn't offered in other views, or without a reference to hide", () => {
+    const { unmount } = panel({}, { ...props, selected_views: ['metrics-diff'] });
+    expect(hide_switch()).toBeNull();
+    unmount();
+    panel({}, { ...props, new_batch: { ...props.new_batch, metrics_with_refs: new Set() } });
+    expect(hide_switch()).toBeNull();
+  });
+});
+
 test('sections tell whether they are expanded', () => {
   panel({});
   const section = screen.getByRole('button', { name: 'Files to show' });
@@ -158,6 +188,20 @@ test('the contact sheet is the Sheet layout; tiles and rows, which show covers, 
   unmount();
   render(<RunsLayoutContext value="tiles"><Panel {...panel_props({})} /></RunsLayoutContext>);
   expect(screen.queryByRole('checkbox', { name: /Images as a contact sheet/ })).not.toBeInTheDocument();
+});
+
+test("plots: on the same axes or side by side, for all those of the project", () => {
+  const { unmount } = panel({}, { project: 'group/repo' });
+  expect(screen.queryByRole('radiogroup', { name: 'Plots: overlay or side by side' })).not.toBeInTheDocument();
+  unmount();
+  usePrefsStore.getState().setPlotView('group/repo', 'Loss', 'overlay');
+  panel({}, { project: 'group/repo', visualizations: [{ name: 'Loss', path: 'loss.plotly.json' }] });
+  expect(screen.getByRole('radio', { name: 'Auto' })).toBeChecked();
+  fireEvent.click(screen.getByRole('radio', { name: 'Side by side' }));
+  // it replaces the choices made plot by plot
+  expect(usePrefsStore.getState().plotViews).toEqual({ 'group/repo': { '*': 'side-by-side' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Auto' }));
+  expect(usePrefsStore.getState().plotViews).toEqual({ 'group/repo': {} });
 });
 
 test('options chosen per run are set in each run card', () => {

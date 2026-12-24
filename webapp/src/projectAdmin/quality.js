@@ -3,8 +3,8 @@
 // Design: docs/rfcs/metrics.md
 import { metrics_fill_defaults, metric_info } from "../utils";
 import { format_metric, tolerance_text } from "../components/metrics";
-import { clean_tolerance } from "../utils/tolerance";
-import { default_aggregate, is_regression_kind, limit_text, rule_rows, scope_text } from "./rules";
+import { allowed_change, clean_tolerance } from "../utils/tolerance";
+import { default_aggregate, is_change_kind, limit_change, limit_text, rule_rows, scope_text } from "./rules";
 
 
 // What owners edit. key: the metrics shown first, in order, null when they leave it to the code.
@@ -22,8 +22,11 @@ export const metrics_from_form = ({ key, directions, tolerances }) => {
     definitions[metric] = { ...definitions[metric], tolerance: clean_tolerance(text) };
   return { key: key ?? [], definitions };
 };
-// The metrics whose tolerance doesn't read: nothing is saved until they are fixed
-export const invalid_tolerances = ({ tolerances }) => Object.keys(tolerances).filter(metric => clean_tolerance(tolerances[metric]) === null);
+// Whether owners must fix a row's tolerance before they save: it doesn't read, or they just gave it another unit than the
+// metric's, and it would do nothing. One saved before the code changed the unit only shows a problem.
+export const is_tolerance_invalid = ({ metric, tolerance, info }, form, saved) =>
+  tolerance === null
+  || (tolerance !== undefined && form.tolerances[metric] !== saved.tolerances[metric] && allowed_change(tolerance, info) === null);
 
 // The metrics with a star: the owners', else those the code or the metrics file choose. Those QA-Board picks have none
 export const starred = (form, default_key) => form.key ?? (default_key.source === 'automatic' ? [] : default_key.metrics);
@@ -56,6 +59,9 @@ export const set_tolerance = (form, metric, text) => {
 export const direction_text = smaller_is_better => smaller_is_better === true ? 'lower' : smaller_is_better === false ? 'higher' : 'not declared';
 
 
+// Rules on getting worse need to know which way is better, those on any change don't
+const is_regression_kind = kind => kind === 'max_regression' || kind === 'per_test_max_regression';
+
 // "median 31.2 dB", "94% pass", "ship 16 · hold 2"
 export const latest_text = (measured, info) => {
   if (!measured) return null;
@@ -71,10 +77,12 @@ export const latest_text = (measured, info) => {
 export const blocks_text = (rule, info) => {
   const aggregate = !rule.aggregate || rule.aggregate === default_aggregate ? '' : `${rule.aggregate} `;
   const scope = scope_text(rule);
-  const limit = is_regression_kind(rule.kind) || !Number.isFinite(Number(rule.limit)) ? limit_text(rule.kind, rule.limit) : format_metric(Number(rule.limit), info);
+  const limit = is_change_kind(rule.kind) || !Number.isFinite(Number(rule.limit)) ? limit_text(rule.kind, rule.limit, rule.unit, info) : format_metric(Number(rule.limit), info);
   const text = {
     max_regression: `if ${aggregate}worse by over ${limit}`,
     per_test_max_regression: `if a test is worse by over ${limit}`,
+    max_change: `if ${aggregate}changed by over ${limit}`,
+    per_test_max_change: `if a test changed by over ${limit}`,
     min: `if ${aggregate}under ${limit}`,
     max: `if ${aggregate}over ${limit}`,
   }[rule.kind];
@@ -86,17 +94,19 @@ const percent_text = fraction => `${Number((100 * fraction).toPrecision(2))}%`;
 // How much the metric usually moves between two commits: "0.8%", or "0.05 dB" next to a tolerance in its unit. null when unknown
 export const usual_change_text = (usual, info) => {
   if (!usual) return null;
-  if (typeof info.tolerance !== 'number' && usual.relative !== null) return percent_text(usual.relative);
+  if (allowed_change(info.tolerance, info)?.absolute === undefined && usual.relative !== null) return percent_text(usual.relative);
   return tolerance_text({ ...info, tolerance: usual.absolute });
 };
-const is_under_usual = (tolerance, usual) => {
-  if (!usual || tolerance === null || parseFloat(tolerance) === 0) return false;
-  return typeof tolerance === 'number' ? usual.absolute > tolerance : usual.relative !== null && 100 * usual.relative > parseFloat(tolerance);
+// allowed: allowed_change of the tolerance
+const is_under_usual = (allowed, usual) => {
+  if (!usual || !allowed) return false;
+  if (allowed.absolute !== undefined) return allowed.absolute > 0 && usual.absolute > allowed.absolute;
+  return allowed.relative > 0 && usual.relative !== null && usual.relative > allowed.relative;
 };
-// The rules about getting worse that block changes the tolerance calls too small to matter: only percentages compare
-const is_under_tolerance = ({ kind, limit }, tolerance) => {
-  if (!is_regression_kind(kind) || typeof tolerance !== 'string') return false;
-  return parseFloat(limit_text(kind, limit)) < parseFloat(tolerance);
+// The rules that block changes the tolerance calls too small to matter: a percentage and a value don't compare
+const is_under_tolerance = (rule, allowed, info) => {
+  const limit = is_change_kind(rule.kind) && allowed ? limit_change(rule, info) : null;
+  return !!limit && (limit.relative < allowed.relative || limit.absolute < allowed.absolute);
 };
 
 const has_number = value => typeof value === 'number' && Number.isFinite(value);
@@ -113,10 +123,14 @@ const problems_of = ({ measured, complete, starred_by, rank, code, direction, is
   else if (direction === null && !is_set && rank !== null && (measured?.kind ?? 'number') === 'number')
     problems.push('Say which way is better: until then no change counts as a regression.');
   if (tolerance === null) {
-    problems.push('Its tolerance is a percentage, like 2%, or a number in its unit, like 0.05.');
+    problems.push('Its tolerance is a percentage, like 2%, or a value in its unit, like 0.05.');
+  } else if (tolerance !== undefined && allowed_change(tolerance, info) === null) {
+    const unit = info.suffix?.trim();
+    problems.push(`Its tolerance isn't used: ${unit ? `the metric is in ${unit === '%' ? '%, that change by pts' : unit}` : 'the metric has no unit'}.`);
   } else {
-    if (rules.some(rule => is_under_tolerance(rule, tolerance))) problems.push('A rule blocks changes that are within its tolerance.');
-    if (is_under_usual(tolerance ?? null, measured?.usual_change))
+    const allowed = tolerance === undefined ? null : allowed_change(tolerance, info);
+    if (rules.some(rule => is_under_tolerance(rule, allowed, info))) problems.push('A rule blocks changes that are within its tolerance.');
+    if (is_under_usual(allowed, measured?.usual_change))
       problems.push(`It usually moves by ${usual_change_text(measured.usual_change, info)} between commits, more than its tolerance.`);
   }
   if (has_number(info.target)) {

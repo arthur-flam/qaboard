@@ -2,11 +2,11 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 
 import { renderWithProviders } from "../../../test-utils";
-import SlamOutputCard from "../SlamOutputCard";
+import SlamOutputCard, { scene3d } from "../SlamOutputCard";
 
 // Plotly doesn't run in jsdom: we only check what would be plotted
 vi.mock("../../../components/Plot", () => ({
-  default: ({ data, config, layout }) => <div data-testid="plot" data-traces={data.map(t => t.name).join(",")} data-cloud={String(!!config.showSendToCloud)} data-width={layout.width} />,
+  default: ({ data, config, layout }) => <div data-testid="plot" data-traces={data.map(t => t.name).join(",")} data-cloud={String(!!config.showSendToCloud)} data-width={layout.width} data-layout={JSON.stringify(layout)} data-legend={data.filter(t => t.showlegend).length} />,
 }));
 
 const poses = "t\tx\ty\tz\n0\t0\t0\t0\n1\t1\t1\t1\n2\t2\t2\t2\n";
@@ -41,6 +41,46 @@ describe("SlamOutputCard", () => {
     room = 830;
     renderWithProviders(<SlamOutputCard {...props}/>);
     await waitFor(() => expect(screen.getAllByTestId("plot").map(plot => plot.dataset.width)).toEqual(["407", "407"]));
+  });
+
+  it("names each axis above it, apart from the others, and each run once", async () => {
+    const columns = ["x", "y", "z", "throttle", "speed_down"];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(`t\t${columns.join("\t")}\n0\t0\t0\t0\t0\t0\n1\t1\t1\t1\t1\t1\n2\t2\t2\t2\t2\t2\n`)));
+    renderWithProviders(<SlamOutputCard
+      output_new={{ output_dir_url: "/s/new", test_input_path: "a", metrics: { translation_aape: null } }}
+      output_ref={{ output_dir_url: "/s/ref", test_input_path: "a", metrics: {} }}
+    />);
+    await waitFor(() => expect(screen.getAllByTestId("plot")).toHaveLength(2));
+    const [plot] = screen.getAllByTestId("plot");
+    const layout = JSON.parse(plot.dataset.layout);
+    expect(layout.annotations.map(note => note.text)).toEqual(columns);
+    const domains = columns.map((_, i) => layout[`yaxis${i === 0 ? "" : i + 1}`].domain);
+    domains.slice(1).forEach(([start], i) => expect(start - domains[i][1]).toBeGreaterThan(0.03));
+    expect(plot.dataset.legend).toBe("2");
+  });
+
+  it("keeps some width to a path that climbs, with one scale on x and y", () => {
+    const { aspectratio } = scene3d([{ x: [0, 100], y: [0, 50], z: [0, 3000] }]);
+    expect(aspectratio).toEqual({ x: 0.4, y: 0.2, z: 1 });
+    expect(scene3d([{ x: [0, 100], y: [0, 50], z: [0, 2] }]).aspectratio).toEqual({ x: 1, y: 0.5, z: 0.25 });
+  });
+
+  it("looks from as far as it takes to see the box whole", () => {
+    // whether the corners are in what Plotly's camera sees, 45° high
+    const sees = traces => {
+      const { aspectratio: size, camera: { eye } } = scene3d(traces);
+      const distance = Math.hypot(eye.x, eye.y, eye.z), across = Math.hypot(eye.x, eye.y);
+      const [x, y, z] = [eye.x, eye.y, eye.z].map(v => v / distance), h = across / distance;
+      return [-0.5, 0.5].flatMap(i => [-0.5, 0.5].flatMap(j => [-0.5, 0.5].map(k => [i * size.x, j * size.y, k * size.z]))).every(([a, b, c]) => {
+        const depth = distance - (a * x + b * y + c * z);
+        const right = (-y * a + x * b) / h, up = (-z * x * a - z * y * b) / h + h * c;
+        return Math.max(Math.abs(right), Math.abs(up)) < depth * Math.tan(Math.PI / 8);
+      });
+    };
+    // KITTI's poses: x to the right, y down, z forward
+    expect(sees([{ x: [-300, 300], y: [-2, 2], z: [0, 600] }])).toBe(true);
+    expect(sees([{ x: [0, 100], y: [0, 100], z: [0, 2] }])).toBe(true);
+    expect(sees([{ x: [0, 100], y: [0, 100], z: [0, 100] }])).toBe(true);
   });
 
   it("names the traces after what the commit page compares", async () => {

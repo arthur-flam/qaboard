@@ -792,10 +792,14 @@ export const ImageViewer = ({
   const sizes_differ = comparing && !n_way && sizesDiffer(snapshot.a, snapshot.b);
   const resolution = name => sizes_differ ? <span className="qiv-label-detail">{formatSize(snapshot[name])}</span> : null;
   const sizeTitle = name => formatSize(snapshot[name]) ? ` ${names[name]}: ${formatSize(snapshot[name])}.` : '';
-  const label = (name, position) => !comparing ? null : <button
+  // Side by side, the names are above the images, whose top left corner often has a title. Not in contact sheets, where each
+  // pixel counts
+  const names_above = comparing && !n_way && side_by_side && !(compact && !fullscreen);
+  const label = (name, position, style) => !comparing ? null : <button
     key={`label-${name}-${position}`}
     type="button"
     className={`qiv-label qiv-label-${position} ${hidden ? 'qiv-neutral' : name === 'a' ? 'qiv-primary' : 'qiv-warning'}`}
+    style={style}
     title={`${flip_title} (t). ${hidden ? 'Blind test: which is new? Reveal with h' : 'Blind test: h'}.${hidden ? '' : sizeTitle(name)}`}
     onClick={flip}
     onPointerDown={event => event.stopPropagation()}
@@ -876,7 +880,7 @@ export const ImageViewer = ({
     {show_analysis && <GuideLine controller={controller} guide={guide} />}
     {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title={`The anchor: the other images are compared with it. Click another image's name to make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.${sizeTitle('a')}`}>
       <Icon icon="anchor" size={12} className="qiv-label-icon" /><ImageName image={images.a} name={names.a} files={files} />{resolution('a')}
-    </span> : apart && label(name, 'left')}
+    </span> : apart && !names_above && label(name, 'left')}
     {pane_error(name)}
   </div>;
 
@@ -1118,6 +1122,9 @@ export const ImageViewer = ({
       labeled={!single && comparing}
       unavailable={getPixels ? null : imageValuesUnavailable}
     />}
+    {names_above && <div className="qiv-names" style={{ width: stage_width }}>
+      {[first, second].map(name => label(name, 'left', { left: paneStyle(name).left, maxWidth: pane_width }))}
+    </div>}
     </div>
     <div
       ref={stage}

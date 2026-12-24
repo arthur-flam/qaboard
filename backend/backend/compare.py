@@ -142,6 +142,24 @@ def median(values: List[float]) -> Optional[float]:
   return statistics.median(values) if values else None
 
 
+AGGREGATIONS = {
+  'median': statistics.median,
+  'average': lambda values: sum(values) / len(values),
+  'sum': sum,
+}
+
+
+def aggregation_of(metric: Dict, values: List[float]) -> str:
+  """
+  How the Summary makes one number of a metric's values: its definition's `aggregation`, else the median. The average
+  when all values are 0 or 1, as pass/fail metrics have: 5 runs of 12 that pass are 42%, their median is 0.
+  Like `summary_aggregation` in `webapp/src/utils/compare.js`.
+  """
+  if metric.get('aggregation') in AGGREGATIONS:
+    return metric['aggregation']
+  return 'average' if values and all(value in (0, 1) for value in values) else 'median'
+
+
 def pass_rate(values: List[float], metric: Dict) -> Optional[float]:
   """The share of runs that meet the metric's target, like the Summary's success bar"""
   target = metric.get('target')
@@ -171,8 +189,7 @@ def diff_cell(new, ref) -> Optional[Dict]:
     'new': new,
     'ref': ref,
     'delta': delta,
-    # the web app divides by |ref| + 0.00001
-    'delta_relative': delta / (abs(ref) + 0.00001),
+    'delta_relative': finite(relative_change(new, ref)),
   }
 
 
@@ -212,6 +229,9 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
       'smaller_is_better': smaller_is_better(m) if declared else None,
       'target': m.get('target'),
       'tolerance': tolerance_of(m),
+      'aggregation': m.get('aggregation'),
+      # 'absolute': changes make sense in the metric's unit, not in percent. For the gate and `qa mcp`
+      'change': m.get('change'),
       'declared': declared,
     }
   return info
@@ -229,7 +249,8 @@ def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[L
 
 def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None) -> Dict[str, Any]:
   """
-  Per metric, the Summary's numbers: {median, count, pass_rate} of the new and reference runs, and the change.
+  Per metric, the Summary's numbers: {value, median, count, pass_rate} of the new and reference runs. `value` is what the
+  Summary shows, `aggregation` says how it's computed. `delta` and `delta_relative` are the medians', for `qa gate`.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
   `metrics` restricts the metrics, by default all those with numbers in the new runs.
   """
@@ -251,10 +272,13 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     new_values = [o['metrics'][key] for o in new if is_number((o.get('metrics') or {}).get(key))]
     ref_values = [o['metrics'][key] for o in ref if is_number((o.get('metrics') or {}).get(key))]
     new_median, ref_median = median(new_values), median(ref_values)
+    aggregation = aggregation_of(m, new_values + ref_values)
+    aggregate = AGGREGATIONS[aggregation]
     summary[key] = {
       **m,
-      'new': {'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
-      'ref': {'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(ref_values, m)},
+      'aggregation': aggregation,
+      'new': {'value': finite(aggregate(new_values)) if new_values else None, 'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
+      'ref': {'value': finite(aggregate(ref_values)) if ref_values else None, 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(ref_values, m)},
       'delta': finite(new_median - ref_median) if new_median is not None and ref_median is not None else None,
       'delta_relative': finite(relative_change(new_median, ref_median)),
       # neither better nor worse: too small to matter to the project. The gate's limits don't depend on it

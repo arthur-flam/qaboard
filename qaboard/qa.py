@@ -33,7 +33,7 @@ from . import input_previews
 from . import bucket_inputs
 from .utils import save_outputs_manifest, total_storage
 from .utils import redirect_std_streams, clean_output_dir, interrupted_by_sigterm, ignored_signals
-from . import attempts
+from . import attempts, stopped
 from .utils import getenvs
 from .compat import url_to_dir
 from .payloads import serialize_paths
@@ -496,6 +496,8 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           runtime_metrics['compute_time'] = time.time() - start
           # we measure run(): postprocess() comes after, and system.series.json is final when the outputs' manifest is made
           stop_system_metrics()
+          # those the project wants as metrics. What run() returns wins
+          runtime_metrics = {**measured_metrics(), **runtime_metrics}
 
           # avoid issues if code in run() changes cwd
           if os.getcwd() != cwd:
@@ -579,6 +581,18 @@ def stop_system_metrics():
   """The last sample: the summary stays the same after"""
   if _system_metrics is not None:
     _system_metrics.stop()
+
+
+def measured_metrics() -> dict:
+  """What qa measured that is a metric of the run: `outputs: {system_metrics: [peak_memory]}`, none by default"""
+  if _system_metrics is None:
+    return {}
+  from . import system_metrics
+  from .config import config
+  names, unknown = system_metrics.metrics_asked(config)
+  if unknown:
+    ui.warning(f"outputs.system_metrics in qaboard.yaml: {', '.join(unknown)} can't be a metric. Use: {', '.join(system_metrics.METRICS)}")
+  return system_metrics.run_metrics(_system_metrics.summary(), names)
 
 
 def resources_report() -> dict:
@@ -860,6 +874,10 @@ def send_results(run_context, **kwargs):
     except Exception as e:  # the run's files are what matters, and they are there
       ui.warning(f"Could not save the run to send it later with `qa sync`: {e!r}")
 
+  # why the run failed, when it was stopped. Not when it's only the sending that was
+  if getattr(run_context, 'results', None) is None and (kwargs.get('is_failed') or (kwargs.get('metrics') or {}).get('is_failed')):
+    if why := stopped.reason(getattr(run_context, 'started_at', None)):
+      kwargs['data'] = {**(kwargs.get('data') or {}), 'stopped': why}
   # if it's interrupted, mark_aborted ends it with those
   run_context.results = kwargs
   shared = is_ci or obj.get('share')
@@ -925,7 +943,8 @@ def mark_aborted(run_context, message=None):
       send_results(run_context, **results)
       stop_system_metrics()
       return
-    ui.error(message or 'The run was aborted: marked as failed.')
+    why = stopped.reason(getattr(run_context, 'started_at', None))
+    ui.error(message or f"The run was aborted{f', {why}' if why else ''}: marked as failed.")
     metrics_path = run_context.output_dir / 'metrics.json'
     metrics = {}
     try:
@@ -980,6 +999,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
   `print_summary`: print the metrics, and whether the run failed, before the results are sent: runs that send their
   files to the server send their log with them, and a finished run's files don't change.
   """
+  from . import system_metrics
   from .config import config, project, commit_id, available_metrics
   from .utils import file_info
   from .compat import windows_to_linux_path
@@ -1036,6 +1056,10 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
     # qa measures it: say how to show it, unless the project did
     if 'compute_time' in metrics and 'compute_time' not in definitions and 'compute_time' not in (available_metrics or {}):
       definitions['compute_time'] = {'label': 'Run time', 'short_label': 'Run time', 'suffix': ' s', 'smaller_is_better': True}
+    for key, definition in system_metrics.METRICS.items():
+      # only when the project asked for them: else a metric of this name is its own
+      if key in metrics and key in system_metrics.metrics_asked(config)[0] and key not in definitions and key not in (available_metrics or {}):
+        definitions[key] = dict(definition)
     write_definitions_file(run_context.output_dir, definitions)
     metrics_definitions = with_default_direction(definitions, available_metrics)
   except Exception as e:

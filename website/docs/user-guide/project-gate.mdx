@@ -22,8 +22,8 @@ one their runs have. As an owner:
 2. **Drag the rows** to order them, or select the handle next to the star and press <kbd>↑</kbd> or <kbd>↓</kbd>.
 3. Under **Better**, choose *higher*, *lower* or *neither* when the code doesn't say it, or is wrong. Your choice then
    replaces the code's everywhere: colors, comparisons, targets and the gate, also for the rules of *qaboard.yaml*.
-4. Under **Tolerance**, say how much a metric may change before it matters: `2%` of the reference's value, or a number in
-   the metric's own unit, before its scale. Smaller changes are neither better nor worse, and don't make a run regress.
+4. Under **Tolerance**, say how much a metric may change before it matters: `2%` of the reference's value, or `0.1 dB`
+   in the metric's unit. A number alone is a value like those the code returns. Smaller changes are neither better nor worse, and don't make a run regress.
 5. **Save the metrics.**
 
 To help you choose a tolerance, the page says how much each metric usually **moves by** between commits: the median of
@@ -55,7 +55,7 @@ be bit-accurate. A commit is checked against the rules in its own *qaboard.yaml*
 the rules it starts from.
 
 When a rule only checks some runs, the table has a **Runs** column: *only `qa batch perf`* for the runs of one batch
-of tests, *only the label nightly* for the results of one label, *every run* for the others. **Waits for runs
+of tests, *only the label nightly* for the results of one label, *only the input metals/\** for some inputs, *every run* for the others. **Waits for runs
 from** lists the batches that must have runs before the gate decides.
 
 To change them, edit *qaboard.yaml*: see [Quality gate](/docs/quality-gate#rules).
@@ -67,15 +67,18 @@ of its own rules, and only owners change them, here.
 1. Click **Add a rule**, under the rules or in the row of a metric.
 2. Type the **metric**'s name, as your runs return it, e.g. `latency_p99`.
 3. Choose what to check:
-   - the median (or the mean, the smallest, the largest value) *may get worse by at most* a percentage of the
-     reference's;
-   - *each test may get worse by at most* a percentage;
+   - the median (or the mean, a percentile, the largest value...) *may get worse by at most* some amount,
+     compared with the reference's;
+   - *each test may get worse by at most* some amount;
+   - the median, or each test, *may change by at most* some amount, up or down;
    - a value it must stay *at least* or *at most*.
-4. Type the **limit**: `5%` for the first two, a number in the metric's unit for the others.
+4. Type the **limit**: `5%`, or `1 dB` in the metric's unit, when it's compared with the reference; a number in the metric's
+   unit for the others.
 5. Optionally, click **Only for…** (the filter button) to check only some runs. Click it again to check every run. Type
    either:
    - the **batches**, as named after `qa batch` (`perf`, or `unit, integration`);
-   - the **labels** of the results, as the batch selector shows them (`nightly`; the CI's is `default`).
+   - the **labels** of the results, as the batch selector shows them (`nightly`; the CI's is `default`);
+   - the **inputs**, by their path or their label (`metals/*`).
 
    Separate several with commas. Patterns like `perf-*` work too.
 6. Optionally, set how many **failed runs** are allowed, how many **runs may [miss their targets](/docs/computing-quantitative-metrics#missed-targets)**,
@@ -110,9 +113,11 @@ metric with a rule on regressions. Your project rules don't follow such changes:
 ## Good to know
 - For project rules, which way is better comes from your choice on this page, else from the reference commit's code.
 - Project rules need a version of `qa` that reads them, in your CI: older versions ignore them. Rules for some
-  batches or labels, and batches to wait for, need a version from November 2026: older ones stop with an error
-  that asks to upgrade, rather than check part of the rules. Versions from before May 2027 let each commit choose its
-  targets and which way is better.
+  batches or labels, and batches to wait for, need a version from November 2026, percentiles, geometric means, sums,
+  limits on changes and rules for some inputs a version from June 2027: older ones stop with an error, rather than check
+  part of the rules. Versions from before May 2027 let each commit choose its targets and which way is better.
+- Versions of `qa` from before June 2027 read plain numbers in limits on regressions as fractions, `0.05` for 5%. Newer ones
+  read them [in the metric's unit](/docs/quality-gate#rules). Write `5%` or `1 dB`: all versions with units agree on it.
 - Rules are per project. In a repository with several projects, each has its own.
 - The gate runs in your CI: see [what project rules guarantee](/docs/quality-gate#project-rules).
 

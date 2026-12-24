@@ -1671,6 +1671,9 @@ def test_readable_file(tmp_path, monkeypatch, dummy_app):
   with dummy_app.test_request_context("/"):
     path, denied = api_files.readable_file(f"/s{storage}/run", "out.png")
     assert denied is None and path == storage / "run" / "out.png"
+    # names under the folder aren't URLs: their %, # and ? are their own
+    path, denied = api_files.readable_file(f"/s{storage}/run", "gt/100% #1?%2e.png")
+    assert denied is None and path == storage / "run" / "gt" / "100% #1?%2e.png"
     for url, parts in [
       (f"/s{storage}/run", ("../../secret.png",)),
       (f"/s{storage}/../secret.png", ()),

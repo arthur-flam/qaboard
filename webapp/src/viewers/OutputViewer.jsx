@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_maybe_volume, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
 import { ViewerLoading } from "./ViewerStates"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -26,7 +26,7 @@ const LoadableBitAccuracyViewer = viewer(() => import('./bit_accuracy/bitAccurac
 const LoadablePlotlyViewer = viewer(() => import('./plotly' /* webpackChunkName: "plotly-viewer" */));
 const LoadableTofViewer = viewer(() => import('./tof/TofOutputCard' /* webpackChunkName: "tof-viewer" */));
 const LoadablePointCloudViewer = viewer(() => import('./pointcloud/PointCloudViewer' /* webpackChunkName: "pointcloud-viewer" */));
-// 3D volumes (NIfTI): slices of the new run's and the reference's, with label maps over them
+// 3D volumes (NIfTI, MRC): slices of the new run's and the reference's, with label maps over them
 const LoadableVolumeViewer = viewer(() => import('./volume/VolumeViewer'));
 const LoadableSlamViewer = viewer(() => import('./slam/SlamOutputCard' /* webpackChunkName: "slam-viewer" */));
 const LoadableFlameGraphViewer = viewer(() => import('./flame-graph' /* webpackChunkName: "flame-graph-viewer" */));
@@ -47,11 +47,17 @@ const LoadableRecordingViewer = viewer(() => import('./recording-viewer'));
 const LoadableSeriesViewer = viewer(() => import('./series'));
 // What runs logged at their steps besides numbers: images, audio, tables, histograms... (media.jsonl, qaboard/media.py)
 const LoadableLoggedMedia = viewer(() => import('./media/LoggedMedia'));
+// Tables saved as text (.csv, .tsv): curves on the reference's axes, or a table whose rows are matched with its rows
+const LoadableCsvViewer = viewer(() => import('./csv-viewer'));
+// Curves from the files of circuits: S-parameters (Touchstone), and SPICE's raw files
+const LoadableSignalsViewer = viewer(() => import('./signals-viewer'));
+// Files named .raw: SPICE's, else `other`
+const LoadableRawViewer = viewer(() => import('./raw-viewer'));
 
 // labels: what the viewers call the new and reference results, and their colors, by default those of the page
 // (useComparison().labels): milestones' names, what users called them...
 // others: the references shown together with the one compared, with their run and its files (see OutputCard). Only the
-// image viewer shows them: the other viewers compare with the reference, and don't get them.
+// image, Plotly, CSV and signals viewers show them: the other viewers compare with the reference, and don't get them.
 const OutputViewer = props_ => {
     const [image_viewer, setImageViewer] = useState('image')
     const { docs_root } = useSiteConfig();
@@ -60,8 +66,11 @@ const OutputViewer = props_ => {
     const { type, output_ref, others, ...props_rest } = props_;
     const props = { ...props_rest, labels: props_.labels ?? comparison?.labels };
     const maybe_output_ref = (props_.show_reference === undefined || props_.show_reference) ? output_ref : undefined;
+    const maybe_others = props_.show_reference === undefined || props_.show_reference ? others : undefined;
     let shown;
-    if (is_image(props_)) {
+    if (!type && is_touchstone(props_.path)) {
+      shown = <LoadableSignalsViewer {...props} format="touchstone" output_ref={maybe_output_ref} others={maybe_others}/>;
+    } else if (is_image(props_)) {
       if (props_.path.endsWith('hex')) {
         shown = <>
           <div><Button size="small" variant="minimal" icon={image_viewer === 'image' ? 'numerical' : 'media'} onClick={() => setImageViewer(image_viewer === 'image' ? 'text' : 'image')}>{image_viewer === 'image' ? 'Show as text' : 'Show as image'}</Button></div>
@@ -76,6 +85,7 @@ const OutputViewer = props_ => {
         shown =  <LoadableImageViewer {...props} output_ref={maybe_output_ref} others={others}/>
       }
     } else
+    // the types it knows: also VIEWER_TYPES in qaboard/evidence_outputs.py, for `qa doctor`
     if (!!type) {
       if (type === "6dof/txt")
         shown =  <LoadableSlamViewer {...props} output_ref={maybe_output_ref}/>
@@ -86,15 +96,15 @@ const OutputViewer = props_ => {
       else if (type === 'volume' || type.startsWith('volume/'))  // volume/nifti
         shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === "plotly/json" || type === "plotly/html")
-        shown = <LoadablePlotlyViewer {...props} output_ref={maybe_output_ref}/>
+        shown = <LoadablePlotlyViewer {...props} output_ref={maybe_output_ref} others={maybe_others}/>
       else if (type === 'audio' || type.startsWith('audio/'))
         shown = <LoadableAudioViewer {...props} output_ref={maybe_output_ref}/>
       else if (type.startsWith('video'))
         shown = <LoadableVideoViewer {...props} type={type} output_ref={maybe_output_ref}/>
       else if (type.startsWith('image'))
         shown = <LoadableImageViewer {...props} type={type} output_ref={maybe_output_ref} others={others}/>
-      else if (type === 'text/plain')
-        shown = <LoadableTextViewer {...props} type={type} output_ref={output_ref}/>
+      else if (type === 'text' || type === 'text/plain')
+        shown = <LoadableTextViewer {...props} type="text/plain" output_ref={output_ref}/>
       else if (type === 'text/html')
         shown = <LoadableHtmlViewer {...props} type={type} output_ref={maybe_output_ref}/>
       else if (type.startsWith('flame'))  // flame/json, flame/folded...: the viewer reads the content
@@ -109,6 +119,8 @@ const OutputViewer = props_ => {
         shown = <LoadableRecordingViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'series')
         shown = <LoadableSeriesViewer {...props} output_ref={maybe_output_ref}/>
+      else if (type === 'csv' || type === 'text/csv')
+        shown = <LoadableCsvViewer {...props} output_ref={maybe_output_ref} others={maybe_others}/>
       else if (type === 'media')
         shown = <LoadableLoggedMedia {...props} output_ref={maybe_output_ref}/>
       else if (type === 'files/bit-accuracy')
@@ -119,11 +131,11 @@ const OutputViewer = props_ => {
     } else {
       const { path='' } = props_;
       if (path.endsWith('plotly.json') || path.endsWith('plotly.html')) {
-        shown = <LoadablePlotlyViewer {...props} type={type} output_ref={maybe_output_ref}/>
+        shown = <LoadablePlotlyViewer {...props} type={type} output_ref={maybe_output_ref} others={maybe_others}/>
       } else if (/\.(pcd|ply|las)$/i.test(path)) {
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_volume(path)) {
-        shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref}/>
+        shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref} fallback_to_text={is_maybe_volume(path)}/>
       } else if (is_flame_graph(path)) {
         shown = <LoadableFlameGraphViewer {...props} type={type} output_ref={maybe_output_ref}/>
       } else if (is_test_report(path) || is_allure_result(path)) {
@@ -136,6 +148,8 @@ const OutputViewer = props_ => {
         shown = <LoadableRecordingViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_series(path)) {
         shown = <LoadableSeriesViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>
+      } else if (is_csv(path)) {
+        shown = <LoadableCsvViewer {...props} output_ref={maybe_output_ref} others={maybe_others} fallback_to_text/>
       } else if (path.endsWith('html')) {
         shown = <LoadableHtmlViewer {...props} type={type} output_ref={maybe_output_ref}/>
       } else if (is_audio(path)) {
@@ -146,6 +160,8 @@ const OutputViewer = props_ => {
         shown = <LoadableTextViewer {...props} type={type} output_ref={output_ref}/>
       }
     }
+  if (!type && is_maybe_spice(props_.path))
+    shown = <LoadableRawViewer {...props} output_ref={maybe_output_ref} others={maybe_others} other={shown}/>;
   // a viewer that crashes, e.g. on a file it doesn't expect, doesn't take the run's card or the page with it.
   // It renders again when it shows another file.
   return (

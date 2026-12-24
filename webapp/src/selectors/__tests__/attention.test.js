@@ -13,12 +13,12 @@ const of = (metrics, ref_metrics, rest, ref_rest) => attention_of(run(metrics, r
 
 describe('attention_of', () => {
   test('a regression decides, even when another metric improves more', () => {
-    expect(of({ psnr: 40, halo: 0.11 }, { psnr: 30, halo: 0.1 })).toMatchObject({ kind: 'regressed', change: { key: 'halo', direction: 'worse' }, others: 0 });
+    expect(of({ psnr: 40, halo: 0.11 }, { psnr: 30, halo: 0.1 })).toMatchObject({ kind: 'regressed', change: { key: 'halo', direction: 'worse' }, others: [] });
   });
 
-  test('names the largest change, and counts the others', () => {
-    expect(of({ psnr: 36, halo: 0.2 }, { psnr: 40, halo: 0.1 })).toMatchObject({ kind: 'regressed', change: { key: 'halo' }, others: 1 });
-    expect(of({ psnr: 44, halo: 0.1 }, { psnr: 40, halo: 0.1 })).toMatchObject({ kind: 'improved', change: { key: 'psnr' }, others: 0 });
+  test('names the largest change, then the others', () => {
+    expect(of({ psnr: 36, halo: 0.2 }, { psnr: 40, halo: 0.1 })).toMatchObject({ kind: 'regressed', change: { key: 'halo' }, others: [{ key: 'psnr' }] });
+    expect(of({ psnr: 44, halo: 0.1 }, { psnr: 40, halo: 0.1 })).toMatchObject({ kind: 'improved', change: { key: 'psnr' }, others: [] });
   });
 
   test('metrics without a better direction only say that runs changed', () => {
@@ -39,7 +39,7 @@ describe('attention_of', () => {
     expect(with_tolerance({ psnr: 31.9 }, { psnr: 32.1 }, '2%').kind).toBe('small');
     expect(with_tolerance({ psnr: 31.9 }, { psnr: 32.1 }, undefined)).toMatchObject({ kind: 'regressed', missed: 'psnr' });
     // the other metrics still decide
-    expect(with_tolerance({ psnr: 39.5, halo: 0.2 }, { psnr: 40, halo: 0.1 }, '2%')).toMatchObject({ kind: 'regressed', change: { key: 'halo' }, others: 0 });
+    expect(with_tolerance({ psnr: 39.5, halo: 0.2 }, { psnr: 40, halo: 0.1 }, '2%')).toMatchObject({ kind: 'regressed', change: { key: 'halo' }, others: [] });
   });
 
   test('small changes and equal metrics', () => {

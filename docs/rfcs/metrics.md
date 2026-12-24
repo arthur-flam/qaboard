@@ -142,8 +142,12 @@ moves by 0.8%: a tolerance of 0.5% will report changes that aren't".
 - The noise of one test isn't the noise of the median over the tests: say which one a number is about.
 
 As built in step 5:
-- `"2%"` is relative to the reference, a number is in the metric's own unit (like `target`): −0.05 dB is how people think
-  of a PSNR, and percentages mean nothing around 0. The gate's `max_regression: 0.05` still means 5%.
+- `"2%"` is relative to the reference, `"0.1 dB"` in the unit we show, `0.05` a value like those runs return (like `target`):
+  −0.05 dB is how people think of a PSNR, and percentages mean nothing around 0. **The gate's limits are written the same
+  way**, with the same code (`qaboard/tolerance.py`): `max_regression: 0.05` isn't 5% anymore. `qa gate` warns about those it
+  could have been.
+- How much a metric changed has one rule too, `diff_cell` in `webapp/src/utils/compare.js`: relative to the reference's
+  magnitude, and nothing relative from 0. Whether it matters is `change_direction`, next to it: the tolerance decides, else 1%.
 - **The gate never uses it**, it only says "within tolerance". Tolerances come from the commit too: one that raised its own
   would pass. A rule limited to the tolerance would need the owners' only (`docs/todo/webapp.md`).
 - The same tolerance judges each test and the median over the tests.

@@ -238,6 +238,14 @@ def format_change(relative: Optional[float]) -> str:
   return f"{relative * 100:+.2f}%" if abs(relative) < 10 else f"{relative:+.1f}x"
 
 
+def format_delta(delta: Optional[float], suffix: str = '', scale: float = 1.0) -> str:
+  """A change in the metric's unit, for metrics whose changes are (`change: absolute`): +4.7 dB, or +2 pts for percentages"""
+  if delta is None or not math.isfinite(delta):
+    return '-'
+  text = format_number(delta, ' pts' if suffix.strip() == '%' else suffix, scale)
+  return text if text.startswith('-') else f"+{text}"
+
+
 def format_bytes(size: Optional[float]) -> str:
   if size is None:
     return '?'
@@ -283,8 +291,11 @@ def consistency(better: int, worse: int, threshold: float = 0.05) -> Tuple[str, 
 
 
 def verdict(relative: Optional[float], smaller_is_better: Optional[bool], within_tolerance: bool = False) -> str:
-  """better, worse, same, within tolerance (too small to matter), changed (QA-Board doesn't know which way is better) or unknown"""
-  if relative is None or not math.isfinite(relative):
+  """
+  better, worse, same, within tolerance (too small to matter), changed (QA-Board doesn't know which way is better) or
+  unknown. Infinite: from a reference of 0
+  """
+  if relative is None or math.isnan(relative):
     return 'unknown'
   if abs(relative) <= EPSILON:
     return 'same'

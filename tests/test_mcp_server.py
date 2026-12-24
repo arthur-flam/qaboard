@@ -187,6 +187,45 @@ class TestCompare(FakeServer):
     # in the metric's unit
     self.assertIn('(psnr 1.500 dB)', answer_with(1.5).text)
 
+  def test_tiny_metrics_and_references_of_zero(self):
+    answer = fake.compare_answer()
+    answer['metrics']['psnr'] = {**answer['metrics']['psnr'], 'smaller_is_better': True}
+    # a bit error rate that doubles, one that halves, errors where there were none, and no change
+    tests = [t for t in answer['tests'] if not t['is_failed']]
+    for test, (new, ref) in zip(tests, ((2e-6, 1e-6), (5e-7, 1e-6), (3e-6, 0.0), (0.0, 0.0))):
+      # what older servers say
+      test['metrics'] = {'psnr': {'new': new, 'ref': ref, 'delta': new - ref, 'delta_relative': (new - ref) / (ref + 0.00001)}}
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      data = evidence.compare(self.api, self.selection()).data
+    row = data['metrics'][0]
+    self.assertEqual((row['tests'], row['compared']), ({'better': 1, 'worse': 2, 'same': 1}, 4))
+    self.assertAlmostEqual(row['paired_change'], 0.0)  # the median of +100%, -50% and 0%: from 0 there is no percentage
+    regressions = data['movers'][0]['regressions']
+    self.assertEqual([r['ref'] for r in regressions], [0.0, 1e-6])
+    self.assertIsNone(regressions[0]['delta_relative'])
+    self.assertAlmostEqual(regressions[1]['delta_relative'], 1.0)
+    self.assertAlmostEqual(data['movers'][0]['improvements'][0]['delta_relative'], -0.5)
+    json.dumps(data, allow_nan=False)  # infinities would break the app
+
+  def test_changes_in_the_metric_unit(self):
+    answer = fake.compare_answer()
+    answer['metrics']['psnr']['change'] = 'absolute'
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      result = evidence.compare(self.api, self.selection())
+    row = result.data['metrics'][0]
+    self.assertEqual((row['change'], row['delta']), ('absolute', -1.5))
+    self.assertRegex(result.text, r'`psnr` \| higher \| 31.50 dB \| 30.00 dB \| -1.500 dB worse \| [+-][0-9.]+ dB \|')
+
+  def test_metrics_that_are_not_summarized_by_their_median(self):
+    answer = fake.compare_answer()
+    psnr = answer['metrics']['psnr']
+    answer['metrics']['psnr'] = {**psnr, 'aggregation': 'average', 'new': {**psnr['new'], 'value': 0.42}, 'ref': {**psnr['ref'], 'value': 0.84}}
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      result = evidence.compare(self.api, self.selection())
+    row = result.data['metrics'][0]
+    self.assertEqual((row['aggregation'], row['new'], row['ref'], row['delta_relative']), ('average', 0.42, 0.84, -0.5))
+    self.assertIn('| `psnr` (average) |', result.text)
+
   def test_runs_that_miss_their_targets(self):
     with fake.runs_that_miss_their_targets():
       answer = evidence.compare(self.api, self.selection())
@@ -583,6 +622,15 @@ class TestOutputTypes(unittest.TestCase):
     self.assertEqual(self.kind('a.png', [{'path': 'a.png', 'type': 'text/plain'}]), 'image')
     self.assertEqual(evidence_outputs.output_type('timings.json', [{'path': 'timings.json', 'type': 'benchmarks/jmh'}]).declared, 'benchmarks/jmh')
 
+  def test_types_with_a_viewer_like_the_web_app(self):
+    types = json.loads((Path(__file__).parent / 'fixtures' / 'file-types.json').read_text(encoding='utf-8'))['viewer_type']
+    self.assertEqual([t for t in types['yes'] if not evidence_outputs.has_viewer(t)], [])
+    self.assertEqual([t for t in types['no'] if evidence_outputs.has_viewer(t)], [])
+    self.assertEqual([t for t in evidence_outputs.VIEWER_TYPES if t not in types['yes'] and t != 'flame/json'], [])
+    self.assertEqual({t: evidence_outputs.closest_viewer_type(t) for t in ('Text', 'plotly', 'json', 'serie', 'xyz')},
+                     {'Text': 'text', 'plotly': 'plotly/json', 'json': 'plotly/json', 'serie': 'series', 'xyz': None})
+    self.assertEqual(self.kind('notes', [{'path': 'notes', 'type': 'text'}]), 'text')
+
   def test_visualization_paths_like_the_web_app(self):
     # path-to-regexp 1.x, not exact, not case sensitive
     matches = evidence_outputs.path_matches
@@ -655,6 +703,20 @@ class TestHistoryAndLists(FakeServer):
       self.assertEqual([s['metric'] for s in evidence.metric_history(self.api, fake.PROJECT, label='nightly').data['series']], ['psnr'])
     with mock.patch.object(self.api, 'project', return_value={}), self.assertRaisesRegex(evidence.EvidenceError, 'Which metrics?'):
       evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+
+  def test_history_of_a_tiny_metric(self):
+    commits = fake.history_answer()  # the newest first
+    for commit, value in zip(commits, (4e-6, 1e-6, 0.0)):
+      commit['batches']['nightly']['aggregated_metrics'] = {'psnr_median': value}
+    with mock.patch.object(fake, 'history_answer', return_value=commits):
+      answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+    series = answer.data['series'][0]
+    steps = series['best_steps']  # higher is better
+    self.assertEqual([s['commit'] for s in steps], [fake.REF, fake.NEW])  # from 0 first
+    self.assertIsNone(steps[0]['delta_relative'])
+    self.assertAlmostEqual(steps[1]['delta_relative'], 3.0)
+    self.assertAlmostEqual(series['typical_step'], 3.0)
+    json.dumps(answer.data, allow_nan=False)
 
   def test_runs_that_miss_their_targets(self):
     self.assertIn('| runs (failed) |', evidence.metric_history(self.api, fake.PROJECT, label='nightly').text)

@@ -13,6 +13,7 @@ import { commit_page } from './components/CommitRow';
 import { make_output_filter } from './utils';
 import { hasGroups, describesTrends } from './metricGroups';
 import { history, Link } from './router';
+import { useSelected, useUrlText, updateSelected } from './hooks';
 import { usePrefsStore } from './stores/prefs';
 import { path_segment } from './selection';
 import { is_test_report } from './viewers/fileTypes';
@@ -105,6 +106,24 @@ export const with_tolerances = available_metrics => {
     [key, { ...metric, tolerates: (value, ref_value) => within_tolerance(value, ref_value, metric) }])) };
 };
 
+// What people see of the list of tests (Trends.jsx TestsSection), in the page's link: ?tests=flaky&tests_filter=camera,
+// and the package they opened, &tests_in=tests&tests_in=maps. "all" before they pick a view, null while it's closed.
+const TESTS_DEFAULTS = { tests_filter: '' };
+export function useTestsList() {
+  const { query } = useSelected();
+  const [search, setSearch] = useUrlText(query.tests_filter ?? '', text => updateSelected({ tests_filter: text }, { replace: true, defaults: TESTS_DEFAULTS }));
+  const list = !query.tests ? null : {
+    view: query.tests,
+    search,
+    path: query.tests_in === undefined ? undefined : [].concat(query.tests_in),
+  };
+  const onChange = changed => {
+    if ((changed.search ?? '') !== search) setSearch(changed.search ?? '');
+    else updateSelected({ tests: changed.view ?? 'all', tests_in: changed.path }, { replace: true });
+  };
+  return [list, onChange];
+}
+
 const select = point => history.push(point.href);
 const Loading = () => <div className={Classes.SKELETON} style={{ height: 120 }}/>;
 
@@ -116,9 +135,10 @@ export function HistoryTrends({ project, commits, batch_label, available_metrics
   const trends = useMemo(() => trendsOf(points, with_tolerances(available_metrics)), [points, available_metrics]);
   const loadTests = useLoadTests();
   const shown = hasTrends(trends);
-  // links from the tiles: /trends/main#trends-total-tests
+  const [tests, onTestsChange] = useTestsList();
+  // links from the tiles, /trends/main#trends-total-tests, and to the list of tests
   useEffect(() => {
-    const anchor = window.location.hash.slice(1);
+    const anchor = window.location.hash.slice(1) || (new URLSearchParams(window.location.search).has('tests') ? 'trends-each-test' : '');
     if (!shown || !anchor.startsWith('trends-')) return undefined;
     const timer = setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }), 300);
     return () => clearTimeout(timer);
@@ -126,8 +146,8 @@ export function HistoryTrends({ project, commits, batch_label, available_metrics
   if (!shown) return null;
   return children(<SectionErrorBoundary>
     <Suspense fallback={<Loading/>}>
-      {/* another batch or filter: other runs, whose test reports are read again when asked */}
-      <TrendsReport key={`${batch_label}|${filter ?? ''}`} points={points} trends={trends} loadTests={loadTests} onSelect={select}/>
+      {/* another batch or filter: other runs, whose test reports are read again */}
+      <TrendsReport key={`${batch_label}|${filter ?? ''}`} points={points} trends={trends} loadTests={loadTests} onSelect={select} tests={tests} onTestsChange={onTestsChange}/>
     </Suspense>
   </SectionErrorBoundary>);
 }
