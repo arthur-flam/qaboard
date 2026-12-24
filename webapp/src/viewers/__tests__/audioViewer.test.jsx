@@ -1,6 +1,6 @@
 // The audio viewer in QA-Board: qaboard.yaml's options, the page's controls, the runs' preset regions.
 import { useEffect, useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import AudioFileViewer, { timeRegions } from '../audio-viewer';
 import { presetRegions } from '../images/regionProviders';
@@ -30,6 +30,16 @@ it('opens on the view of qaboard.yaml, until people choose for all the sounds of
   fireEvent.click(screen.getAllByRole('radio', { name: 'Waveform' })[0]);
   expect(controls()).toEqual({ audio_view: 'waveform' });
   expect(spectrograms()).toEqual(['false', 'false']);
+});
+
+it('opens on the difference with `mode: difference`, as images do, until people choose', async () => {
+  render(<Page runs={[run(1)]} output_ref={run(2)} mode="difference"/>);
+  await screen.findAllByText(/8 kHz/);
+  const difference = screen.getByLabelText('Difference');
+  await waitFor(() => expect(difference).toBeChecked());
+  fireEvent.click(difference);
+  expect(controls()).toEqual({ audio_difference: false });
+  expect(difference).not.toBeChecked();
 });
 
 it("shows the page's region on its own run only, and keeps the last one", async () => {
