@@ -699,7 +699,7 @@ def _find_commit(p: Project) -> None:
     commit_id = commit_id or fallback_id
   p.commit_id, p.commit_branch = commit_id, commit_branch
 
-  p.commit_authored_datetime = os.environ.get("GIT_AUTHORED_DATETIME", datetime.datetime.now(datetime.UTC).isoformat())
+  p.commit_authored_datetime = os.environ.get("GIT_AUTHORED_DATETIME") or ''
   p.commit_message = os.environ.get("GIT_MESSAGE")
   if commit_id and p.is_in_git_repo:
     try:
@@ -714,6 +714,8 @@ def _find_commit(p: Project) -> None:
       # The commit can be missing from the clone (shallow CI clones, the first commit in a repo like in our tests...),
       # or come from the CI's environment variables: we do without what git would tell us about it.
       logger.info("git doesn't know the commit %s: %s", commit_id, e)
+  # the server needs a date
+  p.commit_authored_datetime = p.commit_authored_datetime or datetime.datetime.now(datetime.UTC).isoformat()
 
 
 def _find_commit_folders(p: Project) -> None:
