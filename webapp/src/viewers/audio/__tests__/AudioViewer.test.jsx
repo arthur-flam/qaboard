@@ -169,6 +169,18 @@ describe('the audio viewer', () => {
     expect(onRegionChange).toHaveBeenLastCalledWith(null);
   });
 
+  it('draws waveforms in dB, on demand, and tells the app that remembers it', async () => {
+    const onWaveformDb = vi.fn();
+    render(<AudioViewer src="/quiet.wav" labels={labels} onWaveformDb={onWaveformDb}/>);
+    await screen.findByText(/8 kHz/);
+    fireEvent.click(screen.getByLabelText('dB scale'));
+    expect(screen.getByLabelText('dB scale')).toBeChecked();
+    expect(onWaveformDb).toHaveBeenCalledWith(true);
+    // it's the waveform's
+    fireEvent.click(screen.getByRole('radio', { name: 'Spectrogram' }));
+    expect(screen.queryByLabelText('dB scale')).not.toBeInTheDocument();
+  });
+
   it('subtracts the sounds once aligned, on demand', async () => {
     render(<AudioViewer src="/late.wav" src_ref="/noise.wav" labels={labels}/>);
     await screen.findAllByText(/8 kHz/);

@@ -82,9 +82,11 @@ const Shortcuts = ({ onClose }) => <div className="qa-audio-help" role="dialog" 
 // - region: { start, end, loop }, in seconds, selected when the viewer opens. loop: false when it doesn't loop.
 //   onRegionChange(region, or null): when people select one, or change whether it loops. Not while they drag or play
 // - regions: [{ label, start, end }], presets to select in a click
+// - waveform_db, onWaveformDb(on): whether waveforms are in dB, for apps that remember it
 export const FullAudioViewer = ({
   src, src_ref, labels, caption, caption_ref, height = 96, onError, onCollapse, version, version_ref, live,
   view: page_view, onViewChange, difference: page_difference, onDifferenceChange, region: first_region, onRegionChange, regions: presets = no_regions,
+  waveform_db, onWaveformDb,
 }) => {
   const root = useRef(null);
   const position = useRef(null);
@@ -109,6 +111,9 @@ export const FullAudioViewer = ({
     setOwnDifference(value);
     onDifferenceChange?.(value);
   };
+  const [own_db, setOwnDb] = useState(false);
+  const in_db = waveform_db ?? own_db;
+  const setInDb = on => { setOwnDb(on); onWaveformDb?.(on); };
   const [aligns, setAligns] = useState(false);
   const [match_loudness, setMatchLoudness] = useState(true);
   const [zoom, setZoom] = useState(null);
@@ -320,7 +325,7 @@ export const FullAudioViewer = ({
   const percent = t => `${(t - shown.start) / span * 100}%`;
   const ticks = timeTicks(shown.start, shown.end, width);
   const axis_color = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(17, 20, 24, 0.14)';
-  const lane_deps = [view, width, height, shown.start, shown.end, dark, top_db];
+  const lane_deps = [view, in_db, width, height, shown.start, shown.end, dark, top_db];
   const rows = [
     { side: 'new', loaded: loaded_new, track: track_new, caption },
     src_ref && { side: 'reference', loaded: loaded_ref, track: track_ref, caption: caption_ref },
@@ -383,6 +388,9 @@ export const FullAudioViewer = ({
         size="small" aria-label="View" value={view} onValueChange={setView}
         options={[{ value: 'waveform', label: 'Waveform' }, { value: 'spectrogram', label: 'Spectrogram' }]}
       />
+      {view === 'waveform' && <Tooltip content="The waveform's height in dB, down to −60 dBFS: quiet sounds show" placement="bottom" openOnTargetFocus={false}>
+        <Switch inline className="qa-audio-switch" label="dB scale" checked={in_db} onChange={event => setInDb(event.target.checked)}/>
+      </Tooltip>}
       {onCollapse && <Button icon="minimize" size="small" variant="minimal" aria-label="Collapse" title="Back to the compact row" onClick={onCollapse}/>}
     </div>
     {playback.error && <Callout compact intent={Intent.WARNING} icon="warning-sign" className="qa-audio-callout">
@@ -454,7 +462,7 @@ export const FullAudioViewer = ({
               const range = { width, height, start: shown.start, end: shown.end };
               if (view === 'spectrogram' && difference_lane) drawSpectrogram(canvas, computed.compared[0], { ...range, top_db, reference: computed.compared[1] });
               else if (view === 'spectrogram') drawSpectrogram(canvas, track, { ...range, top_db });
-              else drawWaveform(canvas, track, { ...range, color, axis_color });
+              else drawWaveform(canvas, track, { ...range, color, axis_color, in_db });
             }}/>}
             {loaded.status === 'loading' && <div className={`qa-audio-placeholder ${Classes.SKELETON}`}/>}
             {loaded.status === 'error' && <div className="qa-audio-lane-message">
