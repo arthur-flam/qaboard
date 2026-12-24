@@ -710,7 +710,7 @@ for each frame listed in the run's metrics. Use `pointcloud/pcd` for anything el
 
 ## Fields of numbers {/* #fields */}
 **Files:** NumPy arrays (*.npy*, *.npz*), NetCDF (*.nc*, *.nc4*), FITS images (*.fits*, *.fts*), and *.tif* files of numbers. Nothing to
-configure: they open by their name.
+configure: they open by their name. Other names, like *state.h5*, need `type: field`: the viewer reads the format from the content.
 
 For 2D grids of values: a simulation's temperature, a weather forecast, elevations, a telescope's image, any array. A picture
 made with matplotlib picks its own colors at each run, and has no values anymore. Save the numbers instead:

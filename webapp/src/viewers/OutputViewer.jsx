@@ -123,6 +123,8 @@ const OutputViewer = props_ => {
         shown = <LoadableRecordingViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'series')
         shown = <LoadableSeriesViewer {...props} output_ref={maybe_output_ref}/>
+      else if (type === 'field')
+        shown = <LoadableFieldViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'csv' || type === 'text/csv')
         shown = <LoadableCsvViewer {...props} output_ref={maybe_output_ref} others={maybe_others}/>
       else if (type === 'media')
