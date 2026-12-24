@@ -17,6 +17,8 @@ change with it.
   read or write files after a query. The migrations' logs now name them ("waits for a lock held by session"). [M]
 - `tests/test_input_catalog.py` alone, with `QABOARD_TEST_DATABASE_URL`: `test_added_inputs_are_those_of_their_scope` fails
   ("cannot import name 'create_engine'"). It passes with the whole suite, thanks to what other tests import. [S]
+- `integration_tests/test_agents.py::test_a_batch_waits_for_an_agent_that_runs_it` fails after `test_access.py` in the same
+  process: the batches files saved there stay in the data folder, shared by the tests. [S]
 - An empty *manifest.outputs.json* (`{}`) as the reference makes `qa check-bit-accuracy` pass without `--strict`, with
   "0 files compared" (`is_bit_accurate`), and the server's comparison too: a missing folder fails. [S]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
