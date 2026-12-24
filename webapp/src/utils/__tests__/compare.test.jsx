@@ -10,7 +10,7 @@ import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../
 import { normalize_commit } from '../../api/normalize';
 import { compute_batches } from '../../selectors/batches';
 import { rules_from_query } from '../../matching/rules';
-import { summary_outputs, metric_values, summary_stats, diff_cell, mixed_parameters, pass_rate, changed_metrics } from '../compare';
+import { summary_outputs, metric_values, summary_stats, diff_cell, change_direction, reads_as_percent, mixed_parameters, pass_rate, changed_metrics } from '../compare';
 import { TableCompare } from '../../components/tables';
 import fixture from '../../../../tests/fixtures/metrics-compare.json';
 
@@ -45,13 +45,18 @@ describe('the Summary', () => {
       expect(new_values.length).toBe(expected.new.count);
       expect(ref_values.length).toBe(expected.ref.count);
       const stats = summary_stats(new_values, ref_values, available_metrics[key]);
-      expectClose(stats.new_med, expected.new.median);
-      expectClose(stats.ref_med, expected.ref.median);
+      expectClose(stats.new_value, expected.new.median);
+      expectClose(stats.ref_value, expected.ref.median);
       expectClose(stats.new_pc_good, expected.new.pass_rate);
       expectClose(stats.ref_pc_good, expected.ref.pass_rate);
       expectClose(stats.delta, expected.delta);
       expectClose(stats.delta_relative, expected.delta_relative);
     });
+  });
+
+  it('aggregates metrics as their definition says, and averages those that are 0 or 1', () => {
+    fixture.expected.aggregations.forEach(({ aggregation, new: new_values, ref: ref_values, used, new_value, ref_value }) =>
+      expect(summary_stats(new_values, ref_values, { aggregation })).toMatchObject({ aggregation: used, new_value, ref_value }));
   });
 
   it('shows the change relative to the magnitude of the reference', () => {
@@ -105,6 +110,24 @@ describe('the Metrics diff', () => {
     expect(diff_cell(-1, 0)).toEqual({ delta: -1, delta_relative: null });
     expect(diff_cell(0, 0)).toEqual({ delta: 0, delta_relative: 0 });
     expect(diff_cell(3, 2).delta_relative).toBe(0.5);
+  });
+
+  it('says which way a change goes, also for negative values', () => {
+    const slack = { smaller_is_better: false };
+    expect(change_direction(diff_cell(7.1, -4.1), slack)).toBe('better');
+    expect(change_direction(diff_cell(-20, -18), slack)).toBe('worse');
+    expect(change_direction(diff_cell(-20, -18), { smaller_is_better: true })).toBe('better');
+    expect(change_direction(diff_cell(-20, -18), { smaller_is_better: null })).toBe('changed');
+    expect(change_direction(diff_cell(2, 0), slack)).toBe('better');
+    // up to 1% is the same, except for pass/fail metrics
+    expect(change_direction(diff_cell(100.5, 100), slack)).toBe('same');
+    expect(change_direction(diff_cell(100.5, 100), { ...slack, target_passfail: true })).toBe('better');
+    expect(change_direction(diff_cell(1, 1), { ...slack, target_passfail: true })).toBe('same');
+  });
+
+  it('gives no percentage near a reference of 0', () => {
+    expect([diff_cell(3, 2), diff_cell(-10, -1), diff_cell(1.5, 0.0003), diff_cell(1, 0)].map(c => reads_as_percent(c.delta_relative)))
+      .toEqual([true, true, false, false]);
   });
 
   it("doesn't hide the changes of tiny metrics", () => {
@@ -178,7 +201,7 @@ describe('metrics that were not declared', () => {
     expect(changed_metrics(outputs_new, outputs_ref, ['c', 'e', 'b', 'a', 'd', 'compute_time'])).toEqual(['a', 'b', 'c']);
     expect(changed_metrics(outputs([{ e: 1 }]), outputs_ref, ['c', 'e', 'b', 'a'])).toEqual(['e']);
     // without reference, in the order we're given
-    expect(changed_metrics(outputs_new, [], ['c', 'b', 'a'], 2)).toEqual(['c', 'b']);
+    expect(changed_metrics(outputs_new, [], ['c', 'b', 'a'], {}, 2)).toEqual(['c', 'b']);
     // a reference at 0 doesn't make the change infinite: 0 → 1 (1) is ranked with 1 → 4 (0.75) and 10 → 20 (0.5)
     expect(changed_metrics(outputs([{ x: 1, y: 4, z: 20 }]), outputs([{ x: 0, y: 1, z: 10 }]), ['z', 'y', 'x'])).toEqual(['x', 'y', 'z']);
   });

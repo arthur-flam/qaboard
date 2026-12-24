@@ -9366,6 +9366,12 @@ components:
               declared: {type: boolean, description: Whether the metric has a definition.}
               new: {$ref: "#/components/schemas/MetricStats"}
               ref: {$ref: "#/components/schemas/MetricStats"}
+              aggregation:
+                type: string
+                enum: [sum, average, median]
+                description: >-
+                  How the **Summary** makes one number (`value`) of the runs' values: as the metric's definition says, by
+                  default the median, or the average when all values are 0 or 1.
               delta: {type: [number, "null"], description: New median minus reference median.}
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
         tests:
@@ -9445,6 +9451,7 @@ components:
     MetricStats:
       type: object
       properties:
+        value: {type: [number, "null"], description: "What the **Summary** shows: the metric's `aggregation` over the runs."}
         median: {type: [number, "null"]}
         count: {type: integer, description: Runs with a number for this metric.}
         pass_rate: {type: [number, "null"], description: Share of runs that meet the target (0 to 1).}

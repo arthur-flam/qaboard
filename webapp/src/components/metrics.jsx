@@ -19,7 +19,10 @@ import { box_stats, linear_ticks, jittered_points, spaced_ticks } from "./boxPlo
 import { RunBadge } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
-import { summary_outputs, metric_values, summary_stats, mixed_parameters, changed_metrics, is_number } from "../utils/compare";
+import {
+  summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, changed_metrics, is_number,
+  diff_cell, change_direction, reads_as_percent,
+} from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
@@ -54,6 +57,9 @@ const percent_formatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0
 });
 
+// Next to a value, where the change in percent says nothing ("+520,481%"): what it changed from
+const from_text = (value_ref, metric, options) => `from ${format_metric(value_ref, metric, options)}`;
+
 // For metrics that don't say which way is better, e.g. those that were not declared
 const direction_unknown = "QA-Board doesn't know if higher or lower values are better: it shows changes in neutral colors.";
 const is_direction_unknown = metric => metric.smaller_is_better === null;
@@ -85,18 +91,10 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
   // compare tag
   let compare_tag = <span/>;
   const value_ref = metrics_ref?.[metric_info.key];
-  if (value_ref && value_ref !== value) {
-    const delta_relative = (value - value_ref) / value_ref;
-    const neutral_threshold = metric_info.target_passfail ? 0 : 0.01
-    let intent_compare;
-    if (is_direction_unknown(metric_info))
-      intent_compare = Intent.DEFAULT;
-    else if (delta_relative > neutral_threshold)
-      intent_compare = metric_info.smaller_is_better ? Intent.DANGER : Intent.SUCCESS;
-    else if (delta_relative < -neutral_threshold)
-      intent_compare = metric_info.smaller_is_better ? Intent.SUCCESS : Intent.DANGER;
-    else intent_compare = Intent.DEFAULT;
-    compare_tag = <Tag round minimal intent={intent_compare} htmlTitle="vs the reference run">{format_delta(delta_relative)}</Tag>;
+  if (is_number(value) && is_number(value_ref) && value_ref !== value) {
+    const change = diff_cell(value, value_ref);
+    const text = reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
+    compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle="vs the reference run">{text}</Tag>;
   }
 
   // Colors are for what needs a look: a metric that misses its target is red, one that meets it stays neutral (it's
@@ -104,12 +102,11 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
   const misses_target =
     (value > metric_info.target && metric_info.smaller_is_better) ||
     (value < metric_info.target && !metric_info.smaller_is_better);
-  const has_target = !!metric_info.target && !is_direction_unknown(metric_info);
   const { key: _key, ...metric_info_rest } = metric_info;
   return <CompoundTag
     style={{margin: '3px', paddingTop: "0px", paddingBottom: "0px"}}
     minimal
-    intent={has_target && misses_target ? Intent.DANGER : null}
+    intent={has_target(metric_info) && misses_target ? Intent.DANGER : null}
     leftContent={<MetricHeader condensed {...metric_info_rest}/>}
   >
     {value_component}
@@ -143,7 +140,8 @@ const MetricsTags = memo(({ metrics_new, metrics_ref, available_metrics = {}, se
 
 
 // The Summary: a table with a row per metric, so that many metrics can be scanned. The number that matters first
-// (new's median) and its change, then the reference's, the target, and the runs' distribution, each in its column.
+// (new's median, or the metric's `aggregation`) and its change, then the reference's, the target, and the runs'
+// distribution, each in its column.
 const SummaryTable = styled.table`
   width: 100%;
   border-collapse: collapse;
@@ -177,6 +175,7 @@ const SummaryTable = styled.table`
   }
   & td.new .value { font-size: 16px; font-weight: 600; color: var(--qa-text); }
   & td.reference .value { color: var(--qa-text-secondary); }
+  & td .aggregation { margin-left: 6px; font-size: 12px; color: var(--qa-text-muted); }
   & td.change { padding-left: 0; }
   & td.target { font-size: 13px; color: var(--qa-text-muted); }
   & td.target .misses { color: var(--qa-text-danger); font-weight: 600; }
@@ -244,7 +243,7 @@ const BoxPlotsSvg = ({ series, labels, colors, metric, width, show_labels }) => 
   const max = all.reduce((a, b) => Math.max(a, b));
   // the values' range on each side of the target: red where runs miss it, green where they meet it
   const zones = [];
-  if (metric.target && !is_direction_unknown(metric)) {
+  if (has_target(metric)) {
     const target = metric.target * metric.scale;
     const [miss, meet] = metric.smaller_is_better ? [[target, max], [min, target]] : [[min, target], [target, max]];
     if (miss[0] < miss[1]) zones.push({ range: miss, fill: Colors.RED5, opacity: 0.16 });
@@ -377,7 +376,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
   const configured_keys = selected_metrics_?.map(m => m.key) ?? (Array.isArray(summary_metrics) && summary_metrics.length > 0 ? summary_metrics : null);
   const is_automatic = configured_keys === null;
   const changed_keys = useMemo(
-    () => is_automatic ? changed_metrics(outputs_new, outputs_ref, Object.keys(available_metrics).filter(k => used_metrics?.has(k))) : [],
+    () => is_automatic ? changed_metrics(outputs_new, outputs_ref, Object.keys(available_metrics).filter(k => used_metrics?.has(k)), available_metrics) : [],
     [is_automatic, outputs_new, outputs_ref, available_metrics, used_metrics],
   );
   const default_keys = is_automatic ? changed_keys : configured_keys;
@@ -413,10 +412,18 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     title={is_filtered && !has_runs ? "No finished run matches the filter" : "No finished run to summarize yet"}
     description={has_runs ? "The summary appears once runs finish." : undefined}
   />;
+  // the header says what the numbers are ("new median"), unless metrics have different ones: then each says its own
+  const aggregations = [...new Set(selected_metrics
+    .map(m => [m, metric_values(outputs_new, m.key)])
+    .filter(([, values]) => values.length > 0)
+    .map(([m, values]) => summary_aggregation(m, breakdown_by_tag ? values : [...values, ...metric_values(outputs_ref, m.key)])))];
+  const aggregation = aggregations.length === 1 ? aggregations[0] : null;
+  const number_title = side => aggregation ? `The ${aggregation} of ${side}'s runs` : `Over ${side}'s runs`;
   // the same columns on every row. Broken down by tag, the reference isn't shown
   const columns = {
     reference: !breakdown_by_tag && outputs_ref.length > 0,
     target: selected_metrics.some(has_target),
+    aggregation: aggregation === null,
   };
   return (
     <div>
@@ -444,13 +451,13 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         <thead>
           <tr>
             <th scope="col">Metric</th>
-            <th scope="col" className="number" title={`The median of ${labels.new}'s runs`}>
-              <span aria-hidden style={swatch(labels.colors.new.css)}/>{labels.new} median
+            <th scope="col" className="number" title={number_title(labels.new)}>
+              <span aria-hidden style={swatch(labels.colors.new.css)}/>{labels.new}{aggregation && ` ${aggregation}`}
             </th>
             {columns.reference && <>
               <th scope="col">Change</th>
-              <th scope="col" className="number" title={`The median of ${labels.reference}'s runs`}>
-                <span aria-hidden style={swatch(labels.colors.reference.css)}/>{labels.reference} median
+              <th scope="col" className="number" title={number_title(labels.reference)}>
+                <span aria-hidden style={swatch(labels.colors.reference.css)}/>{labels.reference}{aggregation && ` ${aggregation}`}
               </th>
             </>}
             {columns.target && <th scope="col">Target</th>}
@@ -598,6 +605,7 @@ const MetricSelect = ({ available_metrics = {}, used_metrics, selected, onChange
   />;
 };
 
+export const signed = text => text.startsWith('-') ? text : `+${text}`;
 // e.g. "+3%", and "0%" for tiny changes, not "-0%"
 const format_delta = delta_relative => {
   const percent = 100 * delta_relative;
@@ -607,11 +615,11 @@ const format_delta = delta_relative => {
 
 // How a value changed vs the anchor's, where several results are compared (metric_cells in src/comparison/sides.js):
 // "+4%", colored when better or worse, and in words on hover: which way deltas read depends on the anchor.
-// From an anchor's 0, the change itself: "+2"
+// From an anchor's 0, or close to it, the change itself: "+2"
 const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' }) => {
   if (cell.delta_relative === undefined) return null;
-  if (cell.delta_relative === null) {
-    const words = `${label} is ${format_metric(Math.abs(cell.delta), metric)} ${cell.delta > 0 ? 'higher' : 'lower'} than ${anchor_label}, the anchor, which is 0`;
+  if (!reads_as_percent(cell.delta_relative)) {
+    const words = `${label} is ${format_metric(Math.abs(cell.delta), metric)} ${cell.delta > 0 ? 'higher' : 'lower'} than ${anchor_label}, the anchor, which is ${format_metric(cell.value - cell.delta, metric)}`;
     return <span className={`${className} ${cell.change}`} title={words}>
       {cell.delta > 0 ? '+' : ''}{format_metric(cell.delta, metric, { unit: false })}
     </span>;
@@ -621,12 +629,7 @@ const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' })
   </span>;
 };
 
-const delta_intent = (delta_relative, smaller_is_better) => {
-  if (smaller_is_better === null) return Intent.DEFAULT;
-  if (delta_relative > 0.01) return smaller_is_better ? Intent.DANGER : Intent.SUCCESS;
-  if (delta_relative < -0.01) return smaller_is_better ? Intent.SUCCESS : Intent.DANGER;
-  return Intent.DEFAULT;
-};
+const change_intent = (change, metric) => ({ better: Intent.SUCCESS, worse: Intent.DANGER })[change_direction(change, metric)] ?? Intent.DEFAULT;
 
 // A side's color in the plots, next to its numbers
 const swatch = color => ({ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: color, marginRight: 8, verticalAlign: 'middle' });
@@ -639,8 +642,9 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
   const new_values = metric_values(outputs_new, m.key);
   if (new_values.length === 0) return null;
   const ref_values = breakdown_by_tag ? [] : metric_values(outputs_ref, m.key);
-  const { new_med, ref_med, delta_relative, new_pc_good, ref_pc_good } = summary_stats(new_values, ref_values, m);
-  const delta_absolute = ref_values.length > 0 ? new_med - ref_med : NaN;
+  const { aggregation, new_value, ref_value, delta, delta_relative, new_pc_good, ref_pc_good } = summary_stats(new_values, ref_values, m);
+  // e.g. 100 tests in 10 runs against 80 in 8: more, neither better nor worse
+  const other_runs = aggregation === 'sum' && new_values.length !== ref_values.length;
   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
   const { key: _key, ...header } = m;
   const direction = is_direction_unknown(m) ? undefined : `${m.smaller_is_better ? 'Lower' : 'Higher'} is better.`;
@@ -652,24 +656,29 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
       </th>
       {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the value is in the tooltip's target */}
       <td className="new number">
-        <Tooltip content={`${m.label}: median ${m.scale * new_med}${m.suffix ?? ''} over ${runs(new_values.length)}`}>
-          <span className="value">{format_metric(new_med, m)}</span>
+        <Tooltip content={`${m.label}: ${aggregation} ${m.scale * new_value}${m.suffix ?? ''} over ${runs(new_values.length)}`}>
+          <span className="value">{format_metric(new_value, m)}</span>
         </Tooltip>
+        {columns.aggregation && <span className="aggregation">{aggregation}</span>}
       </td>
       {columns.reference && <>
         <td className="change">
-          {Number.isFinite(delta_relative) && <Tooltip content={`Change of the median vs ${sides.reference}: ${delta_relative > 0 ? '+' : ''}${metric_formatter(100 * delta_relative)}%. ${direction ?? direction_unknown}`}>
-            <Tag intent={delta_intent(delta_relative, m.smaller_is_better)} minimal round>{format_delta(delta_relative)}</Tag>
-          </Tooltip>}
-          {/* from 0 a relative change means nothing (0.5 failed tests vs 0): the difference then */}
-          {!Number.isFinite(delta_relative) && Number.isFinite(delta_absolute) && <Tooltip content={`Change of the median vs ${sides.reference}, from 0: ${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}. ${direction ?? direction_unknown}`}>
-            <Tag intent={delta_intent(Math.sign(delta_absolute), m.smaller_is_better)} minimal round>{delta_absolute === 0 ? '=' : `${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}`}</Tag>
+          {/* near 0 a relative change means nothing (0.5 failed tests vs 0): the difference then */}
+          {delta !== null && <Tooltip content={[
+            `Change of the ${aggregation} vs ${sides.reference}: ${delta === 0 ? 'none' : signed(format_metric(delta, m))}${delta !== 0 && reads_as_percent(delta_relative) ? ` (${signed(metric_formatter(100 * delta_relative))}%)` : ''}.`,
+            direction ?? direction_unknown,
+            other_runs && `They don't have the same number of runs: ${new_values.length} and ${ref_values.length}.`,
+          ].filter(Boolean).join(' ')}>
+            <Tag intent={other_runs ? Intent.DEFAULT : change_intent({ delta, delta_relative }, m)} minimal round>
+              {reads_as_percent(delta_relative) ? format_delta(delta_relative) : signed(format_metric(delta, m))}
+            </Tag>
           </Tooltip>}
         </td>
         <td className="reference number">
-          {ref_values.length > 0 && <Tooltip content={`${sides.reference}'s median: ${m.scale * ref_med}${m.suffix ?? ''} over ${runs(ref_values.length)}`}>
-            <span className="value">{format_metric(ref_med, m)}</span>
+          {ref_values.length > 0 && <Tooltip content={`${sides.reference}'s ${aggregation}: ${m.scale * ref_value}${m.suffix ?? ''} over ${runs(ref_values.length)}`}>
+            <span className="value">{format_metric(ref_value, m)}</span>
           </Tooltip>}
+          {ref_values.length > 0 && columns.aggregation && <span className="aggregation">{aggregation}</span>}
         </td>
       </>}
       {columns.target && <td className="target">
@@ -714,5 +723,6 @@ export {
   MetricHeader,
   metric_formatter,
   format_metric,
+  from_text,
   percent_formatter,
 };

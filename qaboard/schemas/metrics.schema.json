@@ -34,7 +34,7 @@
         "target_passfail": {"type": "boolean", "description": "The target is pass/fail: show results as passed or failed."},
         "scale": {"type": "number", "description": "Values are multiplied by it when shown, e.g. 100 for a percentage. Default: 1."},
         "suffix": {"type": "string", "description": "Shown after the values, e.g. `%` or ` ms`."},
-        "precision": {"type": "integer", "description": "Significant digits shown. Default: 3."},
+        "precision": {"type": "integer", "description": "Significant digits shown. 0 shows whole numbers. Default: 3."},
         "plot_scale": {"enum": ["log", "linear"], "description": "The scale of the axis in plots. Default: log in the Summary's box plots, linear on the History page."},
         "group": {"type": "string", "pattern": "^[^/]*[^/\\s][^/]*(/[^/]*[^/\\s][^/]*)*$", "maxLength": 200, "description": "Metrics shown together, a path of levels separated by `/`, e.g. `Tests` or `Benchmarks/codec/encode`."},
         "aggregation": {"enum": ["sum", "average", "median"], "description": "How a commit's value is computed from its runs' values: `sum` for counts like tests. Default: median."},

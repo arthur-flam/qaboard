@@ -1,9 +1,9 @@
 // The metrics of a run in Rows and in the tiles without images: values and changes like the cards' tags
-import { format_metric } from "../components/metrics";
+import { format_metric, from_text } from "../components/metrics";
 import { relative_text } from "../attention/text";
 import { metric_change, misses_target } from "../selectors/attention";
 import { metric_info, with_undeclared_metrics } from "../utils";
-import { is_number } from "../utils/compare";
+import { change_direction, is_number } from "../utils/compare";
 
 // The metrics worth a column: the project's main ones, else the first few, that these runs have
 const max_metrics = 6;
@@ -15,9 +15,6 @@ export const list_metrics = ({ metrics, outputs }) => {
   return (has_main ? keys : keys.slice(0, max_metrics)).map(key => metric_info(available_metrics, key));
 };
 
-// Changes up to 1% aren't colored, as in the cards' tags. Metrics with a pass/fail target: any change is
-const neutral_change = 0.01;
-
 // { value, misses, change, tone, title }, null when the run doesn't have the metric.
 // change: "-5%", "=" when it's the same, null without a reference. tone: 'worse', 'better', 'same', or null
 export const metric_cell = (output, output_ref, metric, reference = 'reference') => {
@@ -28,13 +25,15 @@ export const metric_cell = (output, output_ref, metric, reference = 'reference')
   const cell = { value: text, misses: misses_target(value, metric), change: null, tone: null, title };
   const compared = output_ref && output_ref.id !== output.id ? metric_change(metric.key, value, output_ref.metrics?.[metric.key], metric) : null;
   if (!compared) return cell;
-  const { delta, size, direction } = compared;
+  const { delta } = compared;
+  const direction = change_direction(compared, metric);
   cell.title = `${title}\n${reference}: ${format_metric(output_ref.metrics[metric.key], metric)}`;
   if (delta === 0) return { ...cell, change: '=', tone: 'same' };
   return {
     ...cell,
-    change: relative_text(compared) ?? 'from 0',
-    tone: size > (metric.target_passfail ? 0 : neutral_change) ? direction : null,
+    change: relative_text(compared) ?? from_text(output_ref.metrics[metric.key], metric, { unit: false }),
+    // changes up to 1% aren't colored, as in the cards' tags
+    tone: direction === 'better' || direction === 'worse' ? direction : null,
   };
 };
 

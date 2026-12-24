@@ -268,7 +268,8 @@ describe('helpers', () => {
   });
   it('formats values as their definition says', () => {
     expect(formatValue(0.0042, { scale: 1000, suffix: ' ms' })).toBe('4.2 ms');
-    expect(formatValue(31.4159, { precision: 1, suffix: ' dB' })).toBe('31.4 dB');
+    expect(formatValue(31.4159, { precision: 4, suffix: ' dB' })).toBe('31.42 dB');
+    expect(formatValue(80.0859, { precision: 0, suffix: ' MB' })).toBe('80 MB');
     expect(formatValue(null, {})).toBe('–');
   });
   it('formats ratios', () => {
