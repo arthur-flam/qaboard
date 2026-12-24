@@ -533,11 +533,14 @@ def make_loss(options, smaller_is_better: bool):
 def make_reduce(options):
   """
   Return a reduce/aggregation function used to aggregate many losses from different tests into a single number.
-  We normalize by the number of outputs to make it more easily human-understandable.
+  We normalize by the number of outputs to make it more easily human-understandable, but for `max`: the worst test's loss.
   """
   reduce_type = options['reduce']
   if reduce_type == 'sum':
     return lambda x: sum(x) / len(x)
+  if reduce_type == 'max':
+    # losses are minimized: the largest is the worst, whichever way is better for the metric
+    return max
   if reduce_type == 'relu':
     return lambda x: relu(sum(x)) / len(x)
   from numpy.linalg import norm
