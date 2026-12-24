@@ -6,6 +6,8 @@ import { fileQuery } from "../../api/queries";
 import { is_running } from "../../runStatus";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
+import { useOptionFile } from "../namedFiles";
+import { NamedFileNote } from "../NamedFileNote";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { draw_pane } from "./pane";
 import { AXES, clamp_position, COLORMAPS, format_size, format_value, gradient_css, label_css, lut_of, pane_to_slice, pane_transform, PLANES, value_at } from "./slices";
@@ -197,14 +199,12 @@ const describe = volume => [
 ].filter(Boolean).join(' · ');
 
 const same_grid = (a, b) => !!a && !!b && a.dims.every((n, i) => n === b.dims[i]);
-// the files of a run we know: we don't ask for files it doesn't have
-const has_file = (manifest, file) => !!file && (!manifest || !!manifest[file]);
 
 // 3D volumes (NIfTI files: medical scans, microscopy stacks, simulation fields) of the new run and its reference: the
 // three slices through a point, the same point, zoom and window on both. Label maps (path_labels, a ground truth)
 // are drawn over them. Click or drag to move the point, scroll through the slices, Ctrl+scroll to zoom.
 const VolumeViewer = ({
-  output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, manifests, style, labels: labels_,
+  output_new, output_ref, path, path_ref = path, path_labels, path_groundtruth, path_parts, manifests, project, style, labels: labels_,
   window: initial_window, colormap: initial_colormap = 'gray', opacity: initial_opacity = 0.3, plane: initial_plane = 'all',
 }) => {
   const labels = useLabels(labels_);
@@ -213,13 +213,16 @@ const VolumeViewer = ({
   const url = (output, file) => output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
   const running_new = is_running(output_new);
   const running_ref = is_running(output_ref);
-  const has_new_labels = has_file(manifests?.new, path_labels);
-  const has_groundtruth = has_file(manifests?.new, path_groundtruth);
+  // each run has its own labels; the ground truth is the new run's
+  const context_new = { project, output: output_new, path, parts: path_parts, manifest: manifests?.new };
+  const file_labels = useOptionFile(path_labels, context_new);
+  const file_ref_labels = useOptionFile(path_labels, { project, output: output_ref, path: path_ref, parts: path_parts, manifest: manifests?.reference });
+  const file_groundtruth = useOptionFile(path_groundtruth, context_new);
   const query_new = useVolume(url(output_new, path), running_new);
   const query_ref = useVolume(url(output_ref, path_ref), running_ref);
-  const query_labels = useVolume(has_new_labels ? url(output_new, path_labels) : undefined, running_new, 'labels');
-  const query_ref_labels = useVolume(has_file(manifests?.reference, path_labels) ? url(output_ref, path_labels) : undefined, running_ref, 'labels');
-  const query_groundtruth = useVolume(has_groundtruth ? url(output_new, path_groundtruth) : undefined, running_new, 'labels');
+  const query_labels = useVolume(file_labels.url, running_new, 'labels');
+  const query_ref_labels = useVolume(file_ref_labels.url, running_ref, 'labels');
+  const query_groundtruth = useVolume(file_groundtruth.url, running_new, 'labels');
 
   const [position_chosen, setPosition] = useState(null);
   const [hover, setHover] = useState(null);
@@ -323,15 +326,14 @@ const VolumeViewer = ({
   const has_overlays = maps.length > 0;
   const different_grid = reference && !same_grid(reference, volume);
   const labels_grid_errors = [
-    new_labels && !same_grid(new_labels, volume) && path_labels,
-    groundtruth && !same_grid(groundtruth, volume) && path_groundtruth,
+    new_labels && !same_grid(new_labels, volume) && file_labels.path,
+    groundtruth && !same_grid(groundtruth, volume) && file_groundtruth.path,
   ].filter(Boolean);
 
   return <div className="volume-viewer" data-state="ready" ref={attach} style={{ width: '100%', maxWidth: style?.width, minWidth: 320 }}>
     {query_ref.isError && <ViewerError path={path_ref} error={query_ref.error}/>}
-    {query_labels.isError && <ViewerError path={path_labels} error={query_labels.error}/>}
-    {query_groundtruth.isError && <ViewerError path={path_groundtruth} error={query_groundtruth.error}/>}
-    {path_labels && !has_new_labels && <div className="bp6-text-muted" style={{ fontSize: 12 }}>This run has no <code>{path_labels}</code>.</div>}
+    <NamedFileNote what="labels" file={file_labels} error={query_labels.error}/>
+    <NamedFileNote what="ground truth" file={file_groundtruth} error={query_groundtruth.error}/>
     {labels_grid_errors.map(file => <div key={file} className="bp6-text-muted" style={{ fontSize: 12 }}>
       <code>{file}</code> isn't drawn: its grid isn't the volume's ({volume.dims.join(' × ')} voxels).
     </div>)}

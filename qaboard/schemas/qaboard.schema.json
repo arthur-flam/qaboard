@@ -215,6 +215,8 @@
           "compare": {"type": "string", "description": "Images and videos: a file they are compared with instead of the reference. Named like `target`, which wins."},
           "mode": {"type": "string", "description": "Images and videos: how they are compared when the page opens.", "examples": ["side-by-side", "wipe", "single", "difference"]},
           "diff": {"type": ["object", "boolean"], "description": "Images: the difference's settings, e.g. `{method: deltaE, max: 3, scale: log}`. `method`: perceptual, deltaE, absolute, signed or exact."},
+          "path_groundtruth": {"type": "string", "description": "Plots, point clouds and volumes: a ground truth drawn with the new run's file. Named like `target`."},
+          "path_labels": {"type": "string", "description": "Volumes: a label map drawn over each run's volume. Named like `target`."},
           "analysis": {"type": "string", "description": "Images: opens the analysis panel.", "examples": ["histogram", "profiles", "stats"]}
         },
         "additionalProperties": true

@@ -46,6 +46,16 @@ describe('PlotlyViewer', () => {
     expect(screen.getByRole('button', { name: 'reference', pressed: true })).toBeInTheDocument();
   });
 
+  it('draws the ground truth it names, or says which file it looked for', async () => {
+    const input = { output_dir_url: '/s/new', test_input_database: '/data/set', test_input_path: 'night/0001.png' };
+    const { unmount } = render({ output_new: input, path_groundtruth: '{input.dir}/gt/{input.stem}.plotly.json' });
+    expect(await screen.findByTestId('plot')).toHaveAttribute('data-traces', expect.stringContaining('Ground truth · p99'));
+    expect(fetch.mock.calls.map(([url]) => String(url?.url ?? url))).toContainEqual(expect.stringMatching(/\/s\/data\/set\/night\/gt\/0001\.plotly\.json$/));
+    unmount();
+    render({ manifests: { new: { 'plot.plotly.json': {} } }, path_groundtruth: 'truth/{name}' });
+    expect(await screen.findByText('No ground truth. truth/plot.plotly.json: this run doesn’t have it.')).toBeInTheDocument();
+  });
+
   it('uses the names and colors of what the commit page compares', async () => {
     render({ labels: { new: 'ISP v2', reference: 'v1.4', colors: { new: side_color(0), reference: side_color(2) } } });
     expect(await screen.findByTestId('plot')).toHaveAttribute('data-traces', expect.stringMatching(/^v1\.4 · p99 #(d|c)\w{5} dash,p99 #2d72d2 solid$/));

@@ -4,6 +4,8 @@ import { Colors } from "@blueprintjs/core";
 
 import { usePrefsStore } from "../stores/prefs";
 import { fileQuery } from "../api/queries";
+import { useOptionFile } from "./namedFiles";
+import { NamedFileNote } from "./NamedFileNote";
 import PlotComparison from "./plotly/PlotComparison";
 import { ViewerError } from "./ViewerStates";
 import { OUTPUT_FRAME_SANDBOX } from "./htmlDocument";
@@ -46,7 +48,7 @@ const files_of = queries => queries.map(({ data, isPending, isFetching }) => ({ 
 // others: the references shown together with the one compared (see OutputCard), with their run and its files.
 // name, project, config: of the visualization, to remember how people want to see it. config_path: its path in
 // qaboard.yaml when it isn't the file's, e.g. for logged media.
-const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_ref = path, path_groundtruth, style, side_by_side, layout, labels: labels_, project, config, name, config_path }) => {
+const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_ref = path, path_groundtruth, path_parts, manifests, style, side_by_side, layout, labels: labels_, project, config, name, config_path }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const together = usePrefsStore(state => state.plotsZoomTogether !== false);
@@ -67,9 +69,11 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
   const has_ref = !!output_ref;
   const url = (output, file) => can_fetch && output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
   const query_new = useQuery(fileQuery(url(output_new, path), { is_running: output_new?.is_running }));
-  // we don't really care about errors for reference / groundtruth outputs
+  // we don't really care about errors for the reference: a note says it isn't there
   const query_ref = useQuery(fileQuery(url(output_ref, path_ref), { is_running: output_ref?.is_running }));
-  const query_groundtruth = useQuery(fileQuery(url(output_new, path_groundtruth), { is_running: output_new?.is_running }));
+  const file_groundtruth = useOptionFile(path_groundtruth, { project, output: output_new, path, parts: path_parts, manifest: manifests?.new });
+  const url_groundtruth = can_fetch ? file_groundtruth.url : undefined;
+  const query_groundtruth = useQuery(fileQuery(url_groundtruth, { is_running: output_new?.is_running }));
   // the runs that aren't there, or don't have the file, aren't compared: a note says so
   const has_file = other => !!other.output?.output_dir_url && !!other.manifest?.[path];
   const files_others = useQueries({
@@ -85,8 +89,8 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
     ...others.flatMap((other, i) => files_others[i]?.data
       ? [{ id: `reference ${other.id ?? other.key}`, label: other.label, color: plot_color(other.color, is_dark), figure: files_others[i].data, url: `${other.output.output_dir_url}/${path}` }]
       : []),
-    ...(figure_groundtruth ? [{ id: 'groundtruth', label: 'Ground truth', color: Colors.GREEN2, figure: figure_groundtruth, url: path_groundtruth }] : []),
-  ], [labels, is_dark, figure_new, figure_ref, figure_groundtruth, others, files_others, url_new, url_ref, path, path_groundtruth]);
+    ...(figure_groundtruth ? [{ id: 'groundtruth', label: 'Ground truth', color: Colors.GREEN2, figure: figure_groundtruth, url: url_groundtruth }] : []),
+  ], [labels, is_dark, figure_new, figure_ref, figure_groundtruth, others, files_others, url_new, url_ref, path, url_groundtruth]);
 
   if (is_html) {
     // as wide as the configured width, narrower to fit side by side in the card: a fixed width would make the run's
@@ -108,6 +112,7 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
 
   return <>
     {ruler}
+    <NamedFileNote what="ground truth" file={file_groundtruth} error={query_groundtruth.error}/>
     <PlotComparison
       sides={sides}
       missing={[...(has_ref && !figure_ref ? [labels.reference] : []), ...others.filter((other, i) => !files_others[i]?.data).map(other => other.label)]}

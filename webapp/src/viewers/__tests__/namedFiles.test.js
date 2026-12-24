@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 
-import { resolve_file, shown_location, with_answer } from '../namedFiles';
+import { option_file, refusal, resolve_file, shown_location, with_answer } from '../namedFiles';
 
 const { buckets, cases } = JSON.parse(readFileSync(path.join(import.meta.dirname, '../../../../tests/fixtures/file-references.json'), 'utf8'));
 const run = (test_input_database, test_input_path) => ({ test_input_database, test_input_path });
@@ -66,5 +66,26 @@ describe('the files that options name', () => {
     expect(with_answer(named, 401).problem.detail).toContain('sign in');
     for (const status of [200, undefined]) expect(with_answer(named, status)).toBe(named);
     expect(with_answer(null, 404)).toBeNull();
+  });
+});
+
+describe('the files that viewers download, like path_groundtruth', () => {
+  const output = { ...run('/data/set', 'a b/0001.pcd'), output_dir_url: '/s/runs/1' };
+  const file = (reference, manifest) => option_file(resolve_file(reference, { output, path: 'out/map.pcd', manifest }), output, manifest);
+
+  it('have a URL, or say why not', () => {
+    expect(file('out/map.truth.pcd')).toEqual({ url: '/s/runs/1/out/map.truth.pcd', path: 'out/map.truth.pcd' });
+    expect(file('{dir}/{stem}.truth.pcd', { 'out/map.truth.pcd': {} })).toMatchObject({ url: '/s/runs/1/out/map.truth.pcd' });
+    expect(file('truth #1.pcd').url).toBe('/s/runs/1/truth%20%231.pcd');
+    expect(file('truth.pcd', { 'out/map.pcd': {} })).toEqual({ path: 'truth.pcd', missing: 'truth.pcd: this run doesn’t have it.' });
+    expect(file('{input.dir}/{input.stem}.truth.pcd', {})).toEqual({ url: '/s/data/set/a%20b/0001.truth.pcd', path: '/data/set/a b/0001.truth.pcd', file: '/data/set/a b/0001.truth.pcd' });
+    expect(file('s3://team/truth.pcd').missing).toBeUndefined();
+    for (const nothing of [undefined, '', 'reference']) expect(file(nothing)).toEqual({});
+  });
+
+  it('say what the server answered, for those outside of the run', () => {
+    expect(refusal(file('/data/truth.pcd'), 404)).toMatch(/^\/data\/truth\.pcd: it isn’t there\./);
+    expect(refusal(file('/data/truth.pcd'), 500)).toBeUndefined();
+    expect(refusal(file('truth.pcd'), 404)).toBeUndefined();
   });
 });

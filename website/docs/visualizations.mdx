@@ -165,7 +165,9 @@ Videos take `compare` and `mode`.
 ```
 
 ### Name a file {/* #name-a-file */}
-Wherever you name a second file, you can write:
+Wherever you name a second file (`target`, `compare`, and the `path_groundtruth` and `path_labels` of
+[plots](/docs/viewers#plots), [point clouds](/docs/viewers#point-clouds-and-trajectories) and
+[volumes](/docs/viewers#volumes)), you can write:
 
 | You write | The file |
 |---|---|
@@ -182,7 +184,8 @@ Wherever you name a second file, you can write:
 - **The server must read the file.** Files of the run always work. The input and the files elsewhere must be in the storage,
   a data folder or a connected bucket: not in your project's repository, nor only on the machine that ran. People see the
   files they are allowed to open, like anywhere in QA-Board.
-- **When the file isn't there**, the viewer says which one it looked for, and compares with the reference.
+- **When the file isn't there**, the viewer says which one it looked for, and shows the rest: images are compared with the
+  reference.
 - `..` works from `{input.dir}` (`{input.dir}/../labels/{input.name}`), but doesn't leave the run's directory, or a bucket.
 
 ### For everyone, a batch or one input {/* #where-to-say-it */}

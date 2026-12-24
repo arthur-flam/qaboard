@@ -185,7 +185,7 @@ set. Subplots with titles are matched by their titles, and traces by their names
 |---|---|
 | `side_by_side` | Only the view people see first: they switch above each plot, and their choice wins. `true`: a plot per result, next to each other. `false`: on the same axes. Most plots don't need it: without it, they are on the same axes unless they would hide each other, see below. |
 | `layout` | Plotly layout settings that replace the figure's settings of the same name, e.g. `title` or `yaxis`. |
-| `path_groundtruth` | A file of the new run's folder whose traces are drawn too, as the ground truth. |
+| `path_groundtruth` | A figure whose traces are drawn too, as the ground truth: a file of the new run, or [another file](/docs/visualizations#name-a-file), like `{input.dir}/gt/{input.stem}.plotly.json`. |
 
 How each kind of trace shares its axes:
 
@@ -482,10 +482,13 @@ outputs:
   visualizations:
   - name: Map
     path: map.pcd                     # or .ply, .las; or a pattern, like keyframes/:id/cloud.pcd: a select picks the file
-    path_groundtruth: map.truth.pcd   # optional, in the new run's folder
+    path_groundtruth: map.truth.pcd   # optional: a file of the new run, or another file (below)
     point_size: 2                     # pixels
     color_by: cloud                   # how the points are colored at first: height, groundtruth... (below)
 ```
+
+`path_groundtruth` can also be next to the run's input, in a bucket or on the server, like
+`{input.dir}/{input.stem}.truth.pcd`: see [name a file](/docs/visualizations#name-a-file).
 
 <Shot
   id="commit/pointcloud"
@@ -571,7 +574,7 @@ outputs:
   - name: Scan
     path: volume.nii.gz
     path_labels: labels.nii.gz              # optional: a label map, in each run's folder
-    path_groundtruth: labels.truth.nii.gz   # optional: another, in the new run's folder, outlined in green
+    path_groundtruth: "{input.dir}/{input.stem}.seg.nii.gz"   # optional: another, outlined in green
     window: [-160, 240]                     # the values from black to white at first; default: 1st and 99th percentiles
     colormap: gray                          # or inverted, viridis, inferno, turbo
     opacity: 0.3                            # of the labels' fill; 0 for their outlines only
@@ -581,7 +584,10 @@ outputs:
 - The new run's labels are filled and outlined on its slices, the reference's on the reference's. When both have
   labels, the reference's outlines are also drawn dashed on the new slices: a segmentation that shrank or moved shows
   at a glance. Under the slices, each label has the volume it takes in each map, from the voxels' size.
-- A run without the labels' file shows its volume alone; so does a reference without the volume.
+- `path_labels` and `path_groundtruth` take a file of the run, or one next to its input, in a bucket or on the server: see
+  [name a file](/docs/visualizations#name-a-file).
+- A run without the labels' file shows its volume alone, and says which file it looked for; so does a reference without the
+  volume.
 
 Write the files with your usual library, for instance [nibabel](https://nipy.org/nibabel/):
 

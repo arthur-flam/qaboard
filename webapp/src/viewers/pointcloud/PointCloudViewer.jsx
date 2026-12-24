@@ -6,6 +6,8 @@ import { fileQuery } from "../../api/queries";
 import { plot_color } from "../../sideColors";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
+import { useOptionFile } from "../namedFiles";
+import { NamedFileNote } from "../NamedFileNote";
 import { ViewerError } from "../ViewerStates";
 import { MAX_POINTS } from "./cloud";
 import { color_labels, color_normals, color_values, COLORMAPS, format_value, gradient_css, label_counts, label_css, lut_of, value_range } from "./colors";
@@ -130,7 +132,7 @@ const RangeInput = ({ value, onChange, label }) => {
 // Point clouds (PCD, PLY, LAS files) of the new run, its reference and an optional ground truth, on the same 3D axes,
 // z up. Drag to orbit, right-drag to pan, scroll to zoom. Colored by cloud, height, intensity, RGB, label, normals or
 // distance to the ground truth or the reference; overlaid, or side by side with one camera.
-const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, style, point_size: initial_point_size = 2, color_by = 'cloud', labels: labels_ }) => {
+const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, path_parts, manifests, project, style, point_size: initial_point_size = 2, color_by = 'cloud', labels: labels_ }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const layers = pointCloudLayers(labels, is_dark);
@@ -139,7 +141,8 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
   const url = (output, file) => output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
   const query_new = useCloud(url(output_new, path), output_new?.is_running);
   const query_reference = useCloud(url(output_ref, path), output_ref?.is_running);
-  const query_groundtruth = useCloud(url(output_new, path_groundtruth), output_new?.is_running);
+  const file_groundtruth = useOptionFile(path_groundtruth, { project, output: output_new, path, parts: path_parts, manifest: manifests?.new });
+  const query_groundtruth = useCloud(file_groundtruth.url, output_new?.is_running);
   const data_new = query_new.data?.count ? query_new.data : undefined;
   const data_reference = query_reference.data?.count ? query_reference.data : undefined;
   const data_groundtruth = query_groundtruth.data?.count ? query_groundtruth.data : undefined;
@@ -247,7 +250,7 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
   const computing = !!distance && distances.isFetching;
   return <div className="pointcloud-viewer" data-state={is_ready ? 'ready' : 'loading'} style={{ width }}>
     {query_reference.isError && <ViewerError path={path} error={query_reference.error}/>}
-    {query_groundtruth.isError && <ViewerError path={path_groundtruth} error={query_groundtruth.error}/>}
+    <NamedFileNote what="ground truth" file={file_groundtruth} error={query_groundtruth.error}/>
     {webgl_error && <ViewerError path={path} error={new Error(`3D views need WebGL, which this browser doesn't give: ${webgl_error.message}`)}/>}
 
     <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 4 }}>
