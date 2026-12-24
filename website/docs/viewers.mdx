@@ -367,7 +367,7 @@ duration, sample rate, channels and levels. Formats the browser can't decode pla
 
 ## Transcripts {/* #transcripts */}
 **Files:** *transcript.json*, *\*.transcript.json* (or *.jsonl*), or any file with `type: transcript`, like the
-logs of [Inspect](https://inspect.aisi.org.uk/).
+logs of [Inspect](https://inspect.aisi.org.uk/) and the results of [promptfoo](https://www.promptfoo.dev/).
 
 The viewer shows a conversation with an LLM next to the reference run's: messages, tool calls and their results,
 reasoning, scores. How people read it: [Conversations with LLMs](/docs/user-guide/other-viewers#transcripts).
@@ -377,6 +377,8 @@ It reads:
   explanations, the tools the model was given, and the tokens and time of each model call. Write them with
   `inspect eval --log-format json`, or convert with `inspect log convert --to json`. The default *.eval* files aren't
   read yet.
+- **promptfoo's results** (`promptfoo eval -o results.json`): a sample per test, provider, prompt and repeat, with its
+  assertions as scores, its tokens and time. [`qa upload results.json`](/docs/upload-results#promptfoo) makes a run of each test.
 - **Chat messages**, as `{"messages": [...]}`, a list of messages, or one message per line, in the shapes of Inspect,
   OpenAI (chat completions and responses) or Anthropic. Optional keys next to `messages`: `tools` (their definitions),
   `scores` (`{"name": {"value": ..., "explanation": "..."}}`, with Inspect's values: `"C"` correct, `"I"` incorrect,

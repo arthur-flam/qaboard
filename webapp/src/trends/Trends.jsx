@@ -238,8 +238,9 @@ const TestFact = ({ view, test, points, loaded }) => {
 };
 
 // A name whose folders are cut before it is, from their start: rows that share a prefix are still told apart
+// (a plain space at the end would move to the left, with the text's direction)
 const Name = ({ folders, name }) => <span className="qa-trends-name">
-  {folders && <span className="qa-trends-name-folders qa-trends-muted"><bdi>{folders}</bdi></span>}
+  {folders && <span className="qa-trends-name-folders qa-trends-muted"><bdi>{folders.replace(/ $/, '\u00a0')}</bdi></span>}
   <span className="qa-trends-name-last">{name}</span>
 </span>;
 

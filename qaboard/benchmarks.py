@@ -521,7 +521,7 @@ def parse_benchmarkdotnet(data: dict) -> Benchmarks:
     ), 1e-9)
     benchmarks.append(Benchmark(
       name=name, group='.'.join(str(b[k]) for k in ('Namespace', 'Type') if b.get(k)) or None,
-      params=dict(p.split('=', 1) for p in (b.get('Parameters') or '').split('&') if '=' in p),
+      params={k: v for k, is_set, v in (p.partition('=') for p in (b.get('Parameters') or '').split('&')) if is_set},
       value=stats['mean'], statistic='mean', stats=stats,
     ))
   return Benchmarks(benchmarks, 'benchmarkdotnet', context)
