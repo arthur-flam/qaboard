@@ -93,7 +93,7 @@ describe('reading tables', () => {
     await expect(read_table('')).rejects.toThrow('it has no rows');
     await expect(read_table('a,b\n')).rejects.toThrow('it has no rows');
     await expect(read_table('Done in 3 s\nall good\nbye\n')).rejects.toThrow('no columns');
-    await expect(read_table('one, two\nthree\nfour, five, six\nseven\neight\nnine, ten\n')).rejects.toThrow();
+    await expect(read_table('one, two\nthree\nfour, five, six\nseven\neight\nnine, ten\n')).rejects.toThrow('columns');
     await expect(read_table('a\0b,c\n')).rejects.toThrow('binary');
   });
 
@@ -109,7 +109,7 @@ describe('reading tables', () => {
     const controller = new AbortController();
     const reading = read_table(text, { signal: controller.signal });
     controller.abort();
-    await expect(reading).rejects.toThrow();
+    await expect(reading).rejects.toThrow('aborted');
   });
 });
 
