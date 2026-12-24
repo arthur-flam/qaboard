@@ -497,6 +497,7 @@ describe('Quality gate page, for owners', () => {
     expect(save).toBeDisabled();
     fireEvent.change(rule(1).getByLabelText('Only the batches'), { target: { value: ' unit, integration-* ' } });
     fireEvent.change(rule(1).getByLabelText('Only the labels'), { target: { value: 'nightly' } });
+    fireEvent.change(rule(1).getByLabelText('Only the inputs'), { target: { value: 'night/*' } });
     // closing it checks every run again
     fireEvent.click(rule(2).getByRole('button', { name: 'Only for…' }));
     expect(rule(2).queryByLabelText('Only the batches')).not.toBeInTheDocument();
@@ -504,7 +505,7 @@ describe('Quality gate page, for owners', () => {
     fireEvent.click(save);
     await waitFor(() => expect(calls(fetch, 'POST', gate_api)).toHaveLength(1));
     expect(body(calls(fetch, 'POST', gate_api)[0]).gate).toStrictEqual({
-      rules: [{ metric: 'psnr', max_regression: '1%', batch: ['unit', 'integration-*'], label: 'nightly' }, { metric: 'latency', max: 12 }],
+      rules: [{ metric: 'psnr', max_regression: '1%', batch: ['unit', 'integration-*'], label: 'nightly', input: 'night/*' }, { metric: 'latency', max: 12 }],
       max_failed_runs: 0, require_bit_accuracy: false, on_looser_rules: 'warn', expect_batches: ['ci', 'perf'],
     });
   });
@@ -577,7 +578,7 @@ describe('gate rules', () => {
 
   it('writes scopes and the batches to wait for back as it read them', () => {
     const gate = {
-      rules: [{ metric: 'latency', max_regression: '10%', batch: 'perf' }, { metric: 'coverage', min: 80, batch: ['unit', 'integration-*'], label: ['nightly', 'weekly'] }],
+      rules: [{ metric: 'latency', max_regression: '10%', batch: 'perf' }, { metric: 'coverage', min: 80, batch: ['unit', 'integration-*'], label: ['nightly', 'weekly'], input: 'night/*' }],
       max_failed_runs: null, require_bit_accuracy: false, on_looser_rules: 'warn', expect_batches: { default: ['ci', 'perf'], nightly: ['all'] },
     };
     const form = form_from_gate(gate);
@@ -593,6 +594,7 @@ describe('gate rules', () => {
     expect(expect_batches_from_text('nightly: all')).toStrictEqual({ nightly: ['all'] });
     expect(scope_text({ batch: ['perf'] })).toBe('only qa batch perf');
     expect(scope_text({ label: 'nightly' })).toBe('only the label nightly');
+    expect(scope_text({ batch: 'perf', input: ['metals/*', 'oxides/*'] })).toBe('only qa batch perf, only the inputs metals/*, oxides/*');
     expect(scope_text({ batch: null, label: [] })).toBe(null);
     expect(rule_rows([{ metric: 'a', min: 1, batch: 'perf' }])).toEqual([{ metric: 'a', kind: 'min', limit: 1, aggregate: 'median', batch: ['perf'] }]);
   });

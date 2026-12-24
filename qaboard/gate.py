@@ -37,8 +37,8 @@ RULE_KINDS = ('max_regression', 'per_test_max_regression', 'max_change', 'per_te
 CHANGE_KINDS = ('max_change', 'per_test_max_change')
 # Limits on each run: they don't aggregate them
 PER_TEST_KINDS = ('per_test_max_regression', 'per_test_max_change')
-# What a rule can be limited to: the runs of some `qa batch <name>`, or some labels (`qa --label`)
-RULE_SCOPES = ('batch', 'label')
+# What a rule can be limited to: the runs of some `qa batch <name>`, some labels (`qa --label`), or some inputs
+RULE_SCOPES = ('batch', 'label', 'input')
 # How the rules on all the runs (min, max, max_regression) aggregate them. The server gives medians, the others are
 # computed from each test's values: e.g. `max` for 0/1 metrics that no test may have.
 # Percentiles too: p99, p5, p99.9 (parse_percentile).
@@ -57,6 +57,15 @@ def matches(name: str | None, patterns: list[str]) -> bool:
   return name is not None and any(fnmatchcase(str(name), pattern) for pattern in patterns)
 
 
+def matches_input(test: dict[str, Any], patterns: list[str]) -> bool:
+  """
+  Whether a run's input is one of the inputs or patterns: by its path in the database, or by its label, which is what
+  the gate's tables call it. Whatever the case, like batches' `only` and `exclude` (iterators.py).
+  """
+  names = [str(name).casefold() for name in (test.get('test_input_path'), test.get('label')) if name]
+  return any(matches(name, [pattern.casefold() for pattern in patterns]) for name in names)
+
+
 @dataclass
 class Rule:
   metric: str
@@ -66,6 +75,7 @@ class Rule:
   # None: every run of every label checked. Else names or patterns
   batch: list[str] | None = None
   label: list[str] | None = None
+  input: list[str] | None = None
 
   def to_dict(self) -> dict[str, Any]:
     rule: dict[str, Any] = {'metric': self.metric, 'kind': self.kind, 'limit': self.limit}
@@ -75,7 +85,17 @@ class Rule:
       rule['batch'] = self.batch
     if self.label is not None:
       rule['label'] = self.label
+    if self.input is not None:
+      rule['input'] = self.input
     return rule
+
+  @property
+  def only_some_runs(self) -> bool:
+    """Whether it checks some of the label's runs, not all"""
+    return self.batch is not None or self.input is not None
+
+  def checks_run(self, test: dict[str, Any]) -> bool:
+    return (self.batch is None or matches(test.get('batch'), self.batch)) and (self.input is None or matches_input(test, self.input))
 
   def applies_to(self, label_names: list[str]) -> bool:
     """Whether the rule is about the label being checked (any of its names, see names_of_label)"""
@@ -84,7 +104,7 @@ class Rule:
   @property
   def identity(self) -> tuple[Any, ...]:
     """What makes it the same rule in another qaboard.yaml: its limit can change, not what it checks"""
-    return (self.metric, self.kind, self.aggregate, tuple(self.batch or ()), tuple(self.label or ()))
+    return (self.metric, self.kind, self.aggregate, tuple(self.batch or ()), tuple(self.label or ()), tuple(self.input or ()))
 
 
 def names_of_label(requested: str | None, resolved: str | None = None) -> list[str]:
@@ -290,7 +310,7 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
       else:
         limit = parse_fraction(rule[kind], f"{where}.{kind}")
       rule_aggregate = None if kind in PER_TEST_KINDS else aggregate or 'median'
-      rules.append(Rule(metric=str(rule['metric']), kind=kind, limit=limit, aggregate=rule_aggregate, batch=scope['batch'], label=scope['label']))
+      rules.append(Rule(metric=str(rule['metric']), kind=kind, limit=limit, aggregate=rule_aggregate, **scope))
 
   max_failed_runs = gate.get('max_failed_runs', 0)
   # none by default: projects had targets before the gate could check them
@@ -313,7 +333,7 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
 
 
 def parse_names(value: Any, where: str) -> list[str]:
-  """A name, or a list of names, of batches or labels. Shell patterns like `perf-*` work too."""
+  """A name, or a list of names, of batches, labels or inputs. Shell patterns like `perf-*` work too."""
   names = [value] if isinstance(value, (str, int)) and not isinstance(value, bool) else value
   if not isinstance(names, list) or not names or not all(isinstance(n, (str, int)) and not isinstance(n, bool) and str(n) for n in names):
     raise GateConfigError(f"{where}: expected a name, a list of names, or patterns like \"perf-*\", got {value!r}")
@@ -335,6 +355,13 @@ def parse_expect_batches(value: Any) -> dict[str, list[str]]:
 def batches_text(patterns: list[str]) -> str:
   """`qa batch perf` or `qa batch perf-*`"""
   return ' or '.join(f"`qa batch {p}`" for p in patterns)
+
+
+def runs_text(rule: Rule) -> str:
+  """from `qa batch perf` on the input `metal-*`"""
+  parts = [f"from {batches_text(rule.batch)}"] if rule.batch else []
+  parts += [f"on the input{'s' if len(rule.input) > 1 else ''} {' or '.join(f'`{p}`' for p in rule.input)}"] if rule.input else []
+  return ' '.join(parts)
 
 
 def knows_batches(tests: list[dict[str, Any]]) -> bool:
@@ -487,21 +514,20 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     check.update(label=info.get('label') or rule.metric, scale=info.get('scale') or 1, suffix=info.get('suffix') or '')
   all_tests = data.get('tests') or []
   tests = all_tests
-  scoped = rule.batch is not None
+  scoped = rule.only_some_runs
   if scoped:
-    assert rule.batch is not None
-    # Only the runs of some `qa batch`: until they're there, the gate can't decide
-    if all_tests and not knows_batches(all_tests):
+    # Only the runs of some `qa batch`, or on some inputs: until they're there, the gate can't decide
+    if rule.batch is not None and all_tests and not knows_batches(all_tests):
       return {**check, 'status': 'unknown', 'message': upgrade_server(f"rules for {batches_text(rule.batch)}")}
-    tests = [t for t in all_tests if matches(t.get('batch'), rule.batch)]
+    tests = [t for t in all_tests if rule.checks_run(t)]
     check['tests_matched'] = len(tests)
     if not tests:
-      return {**check, 'status': 'unknown', 'message': f"no runs from {batches_text(rule.batch)} yet"}
-  where = f"the runs from {batches_text(rule.batch)}" if rule.batch else "the new runs"
+      return {**check, 'status': 'unknown', 'message': f"no runs {runs_text(rule)} yet"}
+  where = f"the runs {runs_text(rule)}" if scoped else "the new runs"
   if not info or not info['new']['count']:
     return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
   # Medians of all the runs are the server's numbers, those of the Summary. Other aggregates, and the aggregates
-  # of some batches, come from each test's values, as the Metrics diff shows them.
+  # of some runs only, come from each test's values, as the Metrics diff shows them.
   aggregate = rule.aggregate or 'median'
   if aggregate == 'median' and not scoped:
     check['new'] = info['new']['median']
@@ -720,6 +746,8 @@ def scope_text(rule: Rule) -> str:
     parts.append(f"only {batches_text(rule.batch)}")
   if rule.label is not None:
     parts.append(f"only the label{'s' if len(rule.label) > 1 else ''} {', '.join(rule.label)}")
+  if rule.input is not None:
+    parts.append(f"only the input{'s' if len(rule.input) > 1 else ''} {', '.join(rule.input)}")
   return ', '.join(parts) or 'every run'
 
 
@@ -730,6 +758,10 @@ def scope_marker(batch: list[str] | None, *more: str) -> str:
   return f" [{', '.join(parts)}]" if parts else ''
 
 
+def input_marker(patterns: list[str] | None) -> str:
+  return f"input {' or '.join(patterns)}" if patterns else ''
+
+
 def rule_label(rule: Rule, with_scope: bool = True) -> str:
   if rule.kind in PER_TEST_KINDS:
     label = f"{rule.metric}, each test{', max change' if rule.kind in CHANGE_KINDS else ''}"
@@ -737,7 +769,7 @@ def rule_label(rule: Rule, with_scope: bool = True) -> str:
     label = f"{rule.metric}, {rule.aggregate or 'median'}, {rule.kind.replace('_', ' ')}"
   if not with_scope:
     return label
-  return label + scope_marker(rule.batch, *([f"label {' or '.join(rule.label)}"] if rule.label else []))
+  return label + scope_marker(rule.batch, input_marker(rule.input), *([f"label {' or '.join(rule.label)}"] if rule.label else []))
 
 
 def rule_limit(rule: Rule) -> str:
@@ -783,10 +815,10 @@ def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> li
     if same is not None and abs(same.limit - rule.limit) > EPSILON:
       changes.append({'text': f"{rule_label(rule)}: {rule_limit(same)} → {rule_limit(rule)}", 'looser': limit_looser(same, rule)})
   for old, rule in rescoped:
-    # checking fewer runs or labels is looser, checking more isn't
+    # checking fewer runs, labels or inputs is looser, checking more isn't
     narrower = any(old_scope is None and new_scope is not None or
                    (old_scope is not None and new_scope is not None and not set(old_scope) <= set(new_scope))
-                   for old_scope, new_scope in ((old.batch, rule.batch), (old.label, rule.label)))
+                   for old_scope, new_scope in ((old.batch, rule.batch), (old.label, rule.label), (old.input, rule.input)))
     limit_changed = abs(old.limit - rule.limit) > EPSILON
     text = f"{rule_label(rule, with_scope=False)}: {scope_text(old)} → {scope_text(rule)}"
     if limit_changed:
@@ -1454,7 +1486,7 @@ def check_label(check: dict[str, Any]) -> str:
   else:
     label = f"{check['metric']}, {check.get('aggregate') or 'median'}"
   # Rules for some labels only are in those labels' tables: they don't need saying
-  return label + scope_marker(check.get('batch'), 'project rule' if check.get('source') == 'project' else '')
+  return label + scope_marker(check.get('batch'), input_marker(check.get('input')), 'project rule' if check.get('source') == 'project' else '')
 
 
 def check_limit(check: dict[str, Any]) -> str:

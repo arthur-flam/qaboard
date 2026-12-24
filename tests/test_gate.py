@@ -1215,6 +1215,27 @@ class TestGateLabels(unittest.TestCase):
     check = evaluate([{'metric': 'runtime', 'min': 0, 'batch': 'perf'}], with_batches())['checks'][0]
     self.assertEqual((check['status'], check['message']), ('fail', 'no values of runtime in the runs from `qa batch perf`'))
 
+  def test_rules_on_some_inputs(self):
+    g = gate_module()
+    rules = [{'metric': 'latency_p99', 'max_regression': '5%', 'input': 'photos/*'},
+             {'metric': 'psnr', 'min': 0, 'aggregate': 'mean', 'input': ['CHARTS/*']},
+             {'metric': 'psnr', 'per_test_max_regression': '5%', 'input': 'charts/*'}]
+    # the server doesn't need to say which batch runs come from
+    photos, charts, per_test = evaluate(rules, fixture_comparison())['checks']
+    # the same runs as in test_rules_on_the_runs_of_a_batch
+    self.assertEqual((photos['status'], photos['new'], photos['ref'], photos['tests_matched'], photos['input']), ('fail', 11, 10, 4, ['photos/*']))
+    self.assertEqual(g.check_label(photos), 'latency_p99, median [input photos/*]')
+    self.assertEqual((charts['status'], charts['new']), ('pass', 30))
+    self.assertEqual((per_test['status'], per_test['tests_compared']), ('pass', 2))
+    # by the label the tables show, with a batch, and in the project's rules
+    check = evaluate([{'metric': 'psnr', 'min': 0, 'input': 'Scene 7', 'batch': 'perf'}], with_batches())['checks'][0]
+    self.assertEqual((check['tests_matched'], g.check_label(check)), (1, 'psnr, median [perf, input Scene 7]'))
+    self.assertEqual(g.check_label({**check, 'source': 'project'}), 'psnr, median [perf, input Scene 7, project rule]')
+    # a typo, a renamed input, or a batch that didn't run: the rule isn't switched off
+    evaluation = evaluate([{'metric': 'psnr', 'min': 0, 'input': 'chart'}, {'metric': 'psnr', 'min': 0, 'input': ['charts/*', 'x'], 'batch': 'perf'}], with_batches())
+    self.assertEqual([c['message'] for c in evaluation['checks']], ['no runs on the input `chart` yet', 'no runs from `qa batch perf` on the inputs `charts/*` or `x` yet'])
+    self.assertEqual(evaluation['verdict'], 'undecidable')
+
   def test_older_servers_dont_say_which_batch(self):
     # fixture_comparison() is what servers from before November 2026 answer: tests without `batch`
     evaluation = evaluate([{'metric': 'psnr', 'min': 0, 'batch': 'perf'}, {'metric': 'psnr', 'min': 0}], expect_batches=['ci'])
@@ -1347,6 +1368,9 @@ class TestGateLabels(unittest.TestCase):
     self.assertEqual(changes({'rules': [{**perf, 'max_regression': '5%', 'batch': ['perf', 'nightly']}]}, {'rules': [perf]}),
                      [('latency, median, max regression: only `qa batch perf` → only `qa batch perf` or `qa batch nightly`, 10% → 5%', False)])
     self.assertEqual(changes({'rules': [{**everywhere, 'label': 'nightly'}]}, {'rules': [everywhere]}), [('latency, median, max regression: every run → only the label nightly', True)])
+    self.assertEqual(changes({'rules': [{**everywhere, 'input': 'night/*'}]}, {'rules': [everywhere]}), [('latency, median, max regression: every run → only the input night/*', True)])
+    self.assertEqual(changes({'rules': [everywhere, {**everywhere, 'input': 'night/*', 'max_regression': '20%'}]}, {'rules': [everywhere]}),
+                     [('latency, median, max regression [input night/*]: new (20%)', False)])
     # the same metric for another batch, next to the rule for all: a new rule
     self.assertEqual(changes({'rules': [everywhere, {**perf, 'max_regression': '20%'}]}, {'rules': [everywhere]}), [('latency, median, max regression [perf]: new (20%)', False)])
     self.assertEqual(changes({'rules': [everywhere]}, {'rules': [everywhere, perf]}), [('latency, median, max regression [perf]: removed (was 10%)', True)])

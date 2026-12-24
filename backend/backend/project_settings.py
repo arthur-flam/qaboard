@@ -63,8 +63,8 @@ def clean_gate(gate: Any) -> Optional[Dict[str, Any]]:
 
 
 def rule_row(rule: Rule) -> Dict[str, Any]:
-  """A limit of a rule, and which runs it checks: `batch` and `label` are names or patterns, None for all"""
-  return {'metric': rule.metric, 'kind': rule.kind, 'limit': rule.limit, 'aggregate': rule.aggregate, 'batch': rule.batch, 'label': rule.label}
+  """A limit of a rule, and which runs it checks: `batch`, `label` and `input` are names or patterns, None for all"""
+  return {'metric': rule.metric, 'kind': rule.kind, 'limit': rule.limit, 'aggregate': rule.aggregate, 'batch': rule.batch, 'label': rule.label, 'input': rule.input}
 
 
 def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:

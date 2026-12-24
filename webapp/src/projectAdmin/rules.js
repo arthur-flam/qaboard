@@ -39,7 +39,7 @@ export const limit_text = (kind, limit) => {
   return Number.isFinite(fraction) ? percent(fraction) : String(limit);
 };
 
-// A rule's `batch` and `label`: a name, a list, or shell patterns ("perf-*"). null: every run, every label
+// A rule's `batch`, `label` and `input`: a name, a list, or shell patterns ("perf-*"). null: every run, every label
 export const names_of = value => {
   if (value === null || value === undefined || value === '') return null;
   const names = (Array.isArray(value) ? value : [value]).map(name => String(name).trim()).filter(name => name !== '');
@@ -47,12 +47,14 @@ export const names_of = value => {
 };
 
 // Which runs a rule checks, for people: "only `qa batch perf`", "only the label nightly", null for all
-export const scope_parts = ({ batch, label }) => {
+export const scope_parts = ({ batch, label, input }) => {
   const batches = names_of(batch);
   const labels = names_of(label);
+  const inputs = names_of(input);
   return [
     ...(batches ? [{ what: 'batch', text: 'only ', names: batches.map(name => `qa batch ${name}`) }] : []),
     ...(labels ? [{ what: 'label', text: labels.length > 1 ? 'only the labels ' : 'only the label ', names: labels }] : []),
+    ...(inputs ? [{ what: 'input', text: inputs.length > 1 ? 'only the inputs ' : 'only the input ', names: inputs }] : []),
   ];
 };
 export const scope_text = rule => {
@@ -69,14 +71,16 @@ export const rule_rows = rules => (Array.isArray(rules) ? rules : [])
     // a rule without a limit isn't valid: still a row, to give it one
     const batch = names_of(rule.batch);
     const label = names_of(rule.label);
+    const input = names_of(rule.input);
     return (kinds.length > 0 ? kinds : [rule_kinds[0]]).map(kind => ({
       metric: String(rule.metric ?? ''),
       kind,
       limit: rule[kind] ?? '',
       aggregate: has_aggregate(kind) ? rule.aggregate ?? default_aggregate : null,
-      // only for rules on some batches or labels
+      // only for rules on some batches, labels or inputs
       ...(batch ? { batch } : {}),
       ...(label ? { label } : {}),
+      ...(input ? { input } : {}),
     }));
   });
 
@@ -109,12 +113,12 @@ export const expect_batches_from_text = text => {
 
 
 // What the editor holds: the limits and the failed runs as the text owners type
-export const new_rule = () => ({ metric: '', kind: 'max_regression', limit: '', aggregate: default_aggregate, batch: '', label: '' });
+export const new_rule = () => ({ metric: '', kind: 'max_regression', limit: '', aggregate: default_aggregate, batch: '', label: '', input: '' });
 
 export const form_from_gate = gate => ({
   rules: rule_rows(gate?.rules).map(row => ({
     ...row, limit: String(row.limit), aggregate: row.aggregate ?? default_aggregate,
-    batch: (row.batch ?? []).join(', '), label: (row.label ?? []).join(', '),
+    batch: (row.batch ?? []).join(', '), label: (row.label ?? []).join(', '), input: (row.input ?? []).join(', '),
   })),
   // empty: no limit from the project
   max_failed_runs: String(gate?.max_failed_runs ?? ''),
@@ -146,9 +150,10 @@ export const gate_from_form = form => {
     rules: form.rules
       .map(row => ({ ...row, metric: row.metric.trim(), limit: row.limit.trim() }))
       .filter(row => row.metric !== '' || row.limit !== '')
-      .map(({ metric, kind, limit, aggregate, batch, label }) => {
+      .map(({ metric, kind, limit, aggregate, batch, label, input }) => {
         const batches = names_value(batch);
         const labels = names_value(label);
+        const inputs = names_value(input);
         return {
           metric,
           [kind]: is_relative_kind(kind) ? limit : number_or_text(limit),
@@ -156,6 +161,7 @@ export const gate_from_form = form => {
           ...(has_aggregate(kind) && aggregate && aggregate !== default_aggregate ? { aggregate } : {}),
           ...(batches ? { batch: batches } : {}),
           ...(labels ? { label: labels } : {}),
+          ...(inputs ? { input: inputs } : {}),
         };
       }),
     max_failed_runs: form.max_failed_runs.trim() === '' ? null : number_or_text(form.max_failed_runs.trim()),
