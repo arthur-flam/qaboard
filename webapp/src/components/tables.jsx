@@ -60,8 +60,9 @@ const RowHeaderCell = ({ output, metrics, opens }) => {
   if (output === undefined || output === null)
     return <th scope="row"><span className="qa-sr-only">No run</span></th>
   return (
-    <th scope="row">
-      <RunName output={output}/>{' '}
+    <th scope="row"><div className="run-header">
+      <RunName output={output} keep_end/>
+      <span className="run-tags">
       {/* first: in narrow columns, what comes last is cut */}
       {output.is_failed && <Tag style={{marginRight: '5px'}} intent={Intent.DANGER}>Failed</Tag>}
       <MissedTag output={output} metrics={metrics}/>
@@ -69,8 +70,9 @@ const RowHeaderCell = ({ output, metrics, opens }) => {
       <PlatformTag platform={output.platform}/>
       <ConfigurationsTags configurations={output.configurations} tuning={output.extra_parameters} mismatch={output.reference_mismatch}/>
       <MismatchTags mismatch={output.reference_mismatch} configurations={output.configurations} tuning={output.extra_parameters}/>
+      </span>
       {opens && <OpenRunButton output={output}/>}
-    </th>
+    </div></th>
   );
 };
 
