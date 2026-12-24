@@ -546,14 +546,17 @@ describe('TuningForm', () => {
     expect(screen.getByTestId('optimize-no-metrics')).toHaveTextContent("This commit's runs return no metrics yet");
   });
 
-  it('asks before starting the automated tuning over', async () => {
+  it('starts the automated tuning over, with an Undo', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
     usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', optimize_mode: 'yaml', parameter_search_auto: 'my: edits' });
-    renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
+    const { unmount } = renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
     fireEvent.click(screen.getByText('Start over'));
-    expect(screen.getByTestId('editor-tuning-auto')).toHaveValue('my: edits');
-    await act(async () => fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Start over')));
-    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).not.toBe('my: edits');
+    expect(screen.getByTestId('editor-tuning-auto').value).toContain('search_space: []');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // also once people left the form
+    unmount();
+    vi.mocked(toaster.show).mock.lastCall[0].action.onClick();
+    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toBe('my: edits');
   });
 
   it('builds the automated tuning step by step, and starts it once it is complete', async () => {

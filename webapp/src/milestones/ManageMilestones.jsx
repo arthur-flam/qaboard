@@ -293,6 +293,11 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
     open(m);
   };
   const done = () => setChecked(new Set());
+  // the table shows the change at once
+  const updateChecked = (fields, what) => {
+    updateMany(editable, fields, what);
+    done();
+  };
 
   return <Dialog
     isOpen={isOpen}
@@ -421,10 +426,10 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
                   inputProps={{ size: 'small', placeholder: 'Group', 'aria-label': 'Move to the group', style: { width: 160 } }}
                   fill={false}
                 />
-                <Button size="small" text={move_to.trim() ? 'Move' : 'Remove from group'} onClick={() => updateMany(editable, { group: normalize_group(move_to) }, move_to.trim() ? `Moved to ${normalize_group(move_to)}` : 'Removed from their group').then(done)}/>
+                <Button size="small" text={move_to.trim() ? 'Move' : 'Remove from group'} onClick={() => updateChecked({ group: normalize_group(move_to) }, move_to.trim() ? `Moved to ${normalize_group(move_to)}` : 'Removed from their group')}/>
               </ControlGroup>
-              <Button size="small" icon="people" text="Share" onClick={() => updateMany(editable, { shared: true }, 'Shared with the project').then(done)}/>
-              <Button size="small" icon="person" text="Make personal" onClick={() => updateMany(editable, { shared: false }, 'Made personal').then(done)}/>
+              <Button size="small" icon="people" text="Share" onClick={() => updateChecked({ shared: true }, 'Shared with the project')}/>
+              <Button size="small" icon="person" text="Make personal" onClick={() => updateChecked({ shared: false }, 'Made personal')}/>
               <Button size="small" icon="trash" intent={Intent.DANGER} text="Delete" onClick={() => setConfirmDelete(true)}/>
             </>}
             {not_editable > 0 && <span className={Classes.TEXT_MUTED}>{not_editable} not yours: only their owner can change them</span>}
