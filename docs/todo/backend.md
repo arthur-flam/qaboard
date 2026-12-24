@@ -15,6 +15,8 @@ change with it.
   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
   read or write files after a query. The migrations' logs now name them ("waits for a lock held by session"). [M]
+- `tests/test_input_catalog.py` alone, with `QABOARD_TEST_DATABASE_URL`: `test_added_inputs_are_those_of_their_scope` fails
+  ("cannot import name 'create_engine'"). It passes with the whole suite, thanks to what other tests import. [S]
 - An empty *manifest.outputs.json* (`{}`) as the reference makes `qa check-bit-accuracy` pass without `--strict`, with
   "0 files compared" (`is_bit_accurate`), and the server's comparison too: a missing folder fails. [S]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
