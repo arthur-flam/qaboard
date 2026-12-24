@@ -59,6 +59,10 @@ export const pass_rate = (values, metric) => {
   return passed.length / values.length;
 };
 
+// Whether a value misses the metric's target. Never without a target, or when we don't know which way is better.
+// Values and targets are both in the metric's own unit, before its `scale`
+export const misses_target = (value, metric) => is_number(value) && pass_rate([value], metric) === 0;
+
 
 // A change between two values: a run's and its reference run's, or the Summary's two numbers. All the views use it.
 // delta_relative: like the backend's (relative_change in backend/backend/compare.py). Relative to the reference's magnitude,

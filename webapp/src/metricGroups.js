@@ -1,3 +1,6 @@
+import { format } from "./utils";
+import { misses_target } from "./utils/compare";
+
 // What the metrics' definitions say about how they group (`group`, `part_of`, `aggregation`: qaboard/metrics.py),
 // for the app's requests: which metrics lists of commits ask the server to aggregate, and whether a project has
 // groups that need its runs. The trends (src/trends/, loaded on demand) draw them.
@@ -37,4 +40,18 @@ export const headlineAggregate = (info, aggregated = {}) => {
   const sum = info?.aggregation === 'sum';
   const value = aggregated?.[`${info?.key}_${sum ? 'sum' : 'average'}`];
   return value === undefined || value === null ? null : { value, sum };
+};
+
+// Whether a batch's average or median misses the metric's target, and the target in words for its tooltip: lists color
+// the ones that miss it, like run cards (MetricTag in components/metrics.jsx). Not by how far they are: relative to
+// the target, a dB under it hardly shows. Null when there's nothing to say: no target, or we don't know which way is
+// better. Never for totals: targets are for a run's value.
+export const aggregateTarget = (info, value) => {
+  if (info?.aggregation === 'sum' || typeof value !== 'number' || typeof info?.target !== 'number') return null;
+  if (typeof info.smaller_is_better !== 'boolean') return null;
+  const target = `${format((info.scale ?? 1) * info.target, { precision: info.precision ?? 3 })}${info.suffix ?? ''}`;
+  // averages of runs that are all at the target can be a rounding error away from it: (0.1 + 0.1 + 0.1) / 3 > 0.1
+  const at_target = Math.abs(value - info.target) <= 1e-9 * Math.abs(info.target);
+  const misses = !at_target && misses_target(value, info);
+  return { misses, text: `${misses ? 'misses' : 'meets'} the target, ${info.smaller_is_better ? '≤' : '≥'} ${target}` };
 };

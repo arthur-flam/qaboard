@@ -18,7 +18,7 @@ import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
 import { batch_name, commit_branch, commit_message, format, is_placeholder_commit, metric_info, placeholder_hint, shortId } from "./utils";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
-import { headlineAggregate } from "./metricGroups";
+import { aggregateTarget, headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
 import { toRelative, formatDateTime } from './utils/dates';
 import { missed_text, nb_missed } from "./missed";
@@ -153,19 +153,20 @@ const DeletedStatus = ({ project, batch, small }) => <Tooltip content={`${delete
 </Tooltip>;
 
 // The project's default metric, averaged over the batch's finished runs (aggregated by the server, see useBatchesList)
-// quiet: as text, without a tag
+// Red when that average misses the metric's target. quiet: as text, without a tag
 export const DefaultMetric = ({ batch, qatools_metrics, quiet = false }) => {
   const { available_metrics = {}, default_metric } = qatools_metrics ?? {};
   if (!default_metric || !batch.valid_outputs) return null;
   const info = metric_info(available_metrics, default_metric);
   const headline = headlineAggregate(info, batch.aggregated_metrics);
   if (!headline) return null;
-  const title = `${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs`;
+  const target = aggregateTarget(info, headline.value);
+  const title = `${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs${target ? `, ${target.text}` : ''}`;
   const value = `${format(info.scale * headline.value, { precision: info.precision ?? 3 })}${info.suffix}`;
   const name = `${headline.sum ? '' : 'avg '}${info.short_label}`;
-  if (quiet) return <span title={title}>{value} {name}</span>;
+  if (quiet) return <span title={title} className={target?.misses ? 'qa-misses-target' : undefined}>{value} {name}</span>;
   return <Tooltip content={title}>
-    <Tag minimal><strong>{value}</strong> {name}</Tag>
+    <Tag minimal intent={target?.misses ? Intent.DANGER : undefined}><strong>{value}</strong> {name}</Tag>
   </Tooltip>;
 };
 

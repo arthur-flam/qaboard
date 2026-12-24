@@ -148,6 +148,21 @@ describe('CommitRow, compact', () => {
     expect(screen.getByText(/avg PSNR/).closest('.bp6-tag')).toHaveTextContent('37.4 dB avg PSNR');
   });
 
+  it.each(['compact', 'comfortable'])('colors the main metric only when it misses its target (%s)', density => {
+    const psnr = { key: 'psnr', label: 'PSNR', short_label: 'PSNR', scale: 1, suffix: ' dB', smaller_is_better: false };
+    const batches = { default: { ...commit.batches.nightly, label: 'default', aggregated_metrics: { psnr_median: 37.6, psnr_average: 37.4 } } };
+    const tag = metric => {
+      const data = { ...project_data.data, qatools_metrics: { available_metrics: { psnr: metric }, default_metric: 'psnr' } };
+      const { unmount } = renderCompact({ density, commit: { ...commit, batches }, project_data: { data } });
+      const is_red = screen.getByText(/avg PSNR/).closest('.bp6-tag').classList.contains('bp6-intent-danger');
+      unmount();
+      return is_red;
+    };
+    expect(tag({ ...psnr, target: 37.5 })).toBe(true);
+    expect(tag({ ...psnr, target: 37 })).toBe(false);
+    expect(tag(psnr)).toBe(false);
+  });
+
   it("says when there are no results yet", () => {
     renderCompact({ commit: { ...commit, is_recent: true, batches: {} } });
     expect(screen.getAllByText('Waiting for results').length).toBeGreaterThan(0);

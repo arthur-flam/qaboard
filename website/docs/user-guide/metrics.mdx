@@ -154,7 +154,8 @@ so, and the Summary lists them. Ask the project's maintainers to
 
 ## Targets {/* #targets */}
 A target is the value a metric should reach: a mAP of at least 0.15, a latency under 25 ms. The Summary and the Metrics table show
-who meets it, and on the run cards, a metric that misses it is red. Some targets are pass or fail: their cells are green or red,
+who meets it, and on the run cards, a metric that misses it is red. So is a batch's average in the lists of commits and batches: some
+runs can miss the target while their average meets it. Some targets are pass or fail: their cells are green or red,
 without shades. The Metrics diff doesn't use targets: it compares with the reference.
 
 The project sets them, with the metric's definition: see

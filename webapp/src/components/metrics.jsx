@@ -21,7 +21,7 @@ import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
 import {
   summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, changed_metrics, is_number,
-  diff_cell, change_direction, reads_as_percent, is_absolute,
+  diff_cell, change_direction, reads_as_percent, is_absolute, misses_target,
 } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
@@ -100,14 +100,11 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
 
   // Colors are for what needs a look: a metric that misses its target is red, one that meets it stays neutral (it's
   // the expected case, and most metrics are in it). How it changed vs the reference has its own colors, in compare_tag.
-  const misses_target =
-    (value > metric_info.target && metric_info.smaller_is_better) ||
-    (value < metric_info.target && !metric_info.smaller_is_better);
   const { key: _key, ...metric_info_rest } = metric_info;
   return <CompoundTag
     style={{margin: '3px', paddingTop: "0px", paddingBottom: "0px"}}
     minimal
-    intent={has_target(metric_info) && misses_target ? Intent.DANGER : null}
+    intent={misses_target(value, metric_info) ? Intent.DANGER : null}
     leftContent={<MetricHeader condensed {...metric_info_rest}/>}
   >
     {value_component}
