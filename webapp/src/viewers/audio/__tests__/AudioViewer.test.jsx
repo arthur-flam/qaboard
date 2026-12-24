@@ -6,11 +6,16 @@ import { AudioViewer, CompactAudioViewer } from '../AudioViewer';
 import { encodeWav } from '../wav';
 
 const sine = (seconds, rate, amplitude) => Float32Array.from({ length: seconds * rate }, (_, i) => amplitude * Math.sin(2 * Math.PI * 440 * i / rate));
+// the same noise, late by some samples
+const noise = (length, late) => Float32Array.from({ length }, (_, i) => i < late ? 0 : 0.5 * Math.sin((i - late) ** 2));
 const files = {
   '/new.wav': encodeWav([sine(2, 8000, 0.5), sine(2, 8000, 0.5)], 8000),
   '/ref.wav': encodeWav([sine(3, 8000, 1)], 16000),
   '/same.wav': encodeWav([sine(2, 8000, 0.5), sine(2, 8000, 0.5)], 8000),
   '/quiet.wav': encodeWav([sine(2, 8000, 0.25), sine(2, 8000, 0.25)], 8000),
+  // 4 samples late
+  '/late.wav': encodeWav([noise(8000, 4)], 8000),
+  '/noise.wav': encodeWav([noise(8000, 0)], 8000),
   '/song.mp3': new TextEncoder().encode('ID3 not really an mp3').buffer,
 };
 
@@ -162,6 +167,18 @@ describe('the audio viewer', () => {
     expect(presets.getByRole('button', { name: 'Double talk' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(presets.getByRole('button', { name: 'Double talk' }));
     expect(onRegionChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('subtracts the sounds once aligned, on demand', async () => {
+    render(<AudioViewer src="/late.wav" src_ref="/noise.wav" labels={labels}/>);
+    await screen.findAllByText(/8 kHz/);
+    expect(screen.queryByLabelText('Align')).not.toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByLabelText('Difference')));
+    expect(await screen.findByText(/^peak -?\d/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Align')).not.toBeChecked();
+    await act(async () => fireEvent.click(screen.getByLabelText('Align')));
+    expect(await screen.findByText('aligned: my-branch is 4 samples (0.5 ms) late')).toBeInTheDocument();
+    expect(screen.getByText('identical samples')).toBeInTheDocument();
   });
 
   it('shows the file alone without a reference, or when it is missing', async () => {
