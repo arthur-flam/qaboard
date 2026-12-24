@@ -33,6 +33,7 @@ import json
 import math
 import re
 import xml.etree.ElementTree as ET
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -911,9 +912,12 @@ def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], stat
   suffix, scale = DISPLAY_UNITS[unit or _display_unit(times)]
   keys = metric_keys(list(values), prefix)
   metrics = {}
+  shorts = Counter(short_name(b) for b, _ in values.values())
   for name, (b, value) in values.items():
     label = name if len(name) <= MAX_TEXT_LENGTH else name[:MAX_TEXT_LENGTH - 1] + '…'
-    short_label = short_name(b)[:MAX_TEXT_LENGTH]
+    # "p50" says nothing when each scenario of a load test has one: "checkout/p50"
+    short = short_name(b)
+    short_label = (name if shorts[short] > 1 and len(name) <= 40 else short)[:MAX_TEXT_LENGTH]
     shown_in = metric_group(b, group)
     if b.unit == 's':
       metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=suffix, scale=scale, smaller_is_better=b.smaller_is_better, group=shown_in)
