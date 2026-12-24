@@ -192,7 +192,7 @@ def send(run_dir: str | Path, *, server: str | None = None, token: str | None = 
     from .credentials import default_server
     server = default_server()[0] or ''
   if not server:
-    raise SendError("which server? Set QABOARD_URL, sign in with `qa auth login --server <url>`, or give --server")
+    raise SendError("which server? Sign in with `qa auth login --server <url>`, set QABOARD_URL, or give --server")
   uploads_files = bool(record.get('uploads_files'))
   final: dict[str, Any] = {**record['payload'], 'sent_later': _sent_later(record)}
   if uploads_files:

@@ -556,7 +556,7 @@ def defaults_chosen(plan: RunPlan) -> list[str]:
   if plan.share and plan.batch != plan.raw_batch:
     lines.append(f"outside the CI, your runs go to your own batch, {plan.batch!r}, so that they don't mix with the CI's")
   if plan.local_because == 'no_server':
-    lines.append("not shown in the web app: no QA-Board server is set. Set QABOARD_URL, or sign in with `qa auth login --server <url>`; share=False keeps runs here without this message.")
+    lines.append("not shown in the web app: no QA-Board server is set. Sign in with `qa auth login --server <url>`, or set QABOARD_URL; share=False keeps runs here without this message.")
   elif plan.local_because == 'no_storage':
     lines.append("not shown in the web app: QA-Board's settings here name a storage this machine doesn't have. Set QA_STORAGE=upload to send the files to the server.")
   if not setup.has_qaboard_yaml and plan.share:

@@ -182,8 +182,8 @@ def may_send_to(url: str | None) -> bool:
 
 NOT_CONFIGURED = "No QA-Board server is configured: qa sent nothing, results stay on this machine."
 NOT_CONFIGURED_HINTS = [
-  "Set QABOARD_URL to your QA-Board server (e.g. https://qaboard.example.com), or install your organization's site package.",
-  "Or sign in to a server with `qa auth login --server <url>`.",
+  "Sign in to your QA-Board server with `qa auth login --server <url>`.",
+  "Or set QABOARD_URL to it (e.g. https://qaboard.example.com), or install your organization's site package.",
 ]
 # Set once qa said it, so that the qa processes it starts don't say it again
 NOT_CONFIGURED_SHOWN_ENV = 'QA_NOT_CONFIGURED_SHOWN'
@@ -196,6 +196,25 @@ def say_not_configured() -> None:
   os.environ[NOT_CONFIGURED_SHOWN_ENV] = '1'
   from .ui import warning
   warning(NOT_CONFIGURED, hint=NOT_CONFIGURED_HINTS)
+
+
+def which_server(ci: bool) -> tuple[str, list[str]]:
+  """
+  What a command that needs a server says when default_server() doesn't know which: the error, and how to fix it.
+  On people's machines, signing in is enough: it also says which server. A CI job can't: it needs both variables.
+  """
+  if ci:
+    return "Which QA-Board server? This CI job doesn't say.", [
+      "Set QABOARD_URL to your server's address, and QABOARD_TOKEN to a token with the read and ingest scopes.",
+      "How: https://samsung.github.io/qaboard/docs/ci-integration#tokens",
+    ]
+  logins = [url for url, _ in _saved_logins()]
+  if len(logins) > 1:
+    return f"Which QA-Board server? You are signed in to several: {', '.join(logins)}.", [f"Choose one: export QABOARD_URL={logins[0]}"]
+  return "Which QA-Board server? You aren't signed in to one yet.", [
+    "Sign in once, with the address where you open QA-Board: qa auth login --server https://qaboard.example.com",
+    "No server yet? https://samsung.github.io/qaboard/docs/faq#no-server",
+  ]
 
 
 def warn_default_server() -> None:

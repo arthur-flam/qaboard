@@ -516,11 +516,11 @@ def default_share(offline: bool = False) -> tuple[bool, str | None]:
   from .credentials import default_server, may_send_to
   server, source = default_server()
   if not may_send_to(server):
-    return False, "no QA-Board server is configured: set QABOARD_URL, or sign in with `qa auth login --server <url>`"
+    return False, "no QA-Board server is configured: sign in with `qa auth login --server <url>`, or set QABOARD_URL"
   if is_ci:
     return True, None
   if source is None:
-    return False, "no QA-Board server is set: set QABOARD_URL, or sign in with `qa auth login --server <url>`"
+    return False, "no QA-Board server is set: sign in with `qa auth login --server <url>`, or set QABOARD_URL"
   if p.missing_storage and not p.uploads_files:
     paths = ', '.join(str(path) for path in p.missing_storage)
     return False, f"the shared storage isn't on this machine ({paths}): set QA_STORAGE=upload to send the files to the server, or mount it"
