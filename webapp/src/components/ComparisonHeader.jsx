@@ -47,6 +47,8 @@ import {
 import { sider_width } from "../AppSider";
 import { useComparison, updateSelected, useRefreshCommit, useUrlText } from "../hooks";
 import { usePrefsStore } from "../stores/prefs";
+import { usePageCommands } from "../palette/pageCommands";
+import { copyLink } from "../utils/clipboard";
 import {
   add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, resolved_selection, set_base, set_together_mode,
   handover_of, show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference,
@@ -1048,6 +1050,16 @@ export const ComparisonHeader = () => {
     const row = picker_rows.find(row => row.key === key);
     return { ...row, rows: picker_rows, other_row: row.other === null ? null : picker_rows.find(other => other.key === row.other) ?? null };
   };
+
+  // in the command palette
+  const can_compare = show_refs && references.length > 0;
+  usePageCommands(() => [
+    { key: 'copy-link', title: 'Copy a link to this page', icon: 'link', keywords: 'share url', run: () => copyLink(link, { what: 'the link to this page' }) },
+    can_compare && several && { key: 'next-reference', title: 'Compare with the next reference', icon: 'comparison', shortcut: 'r', keywords: 'other', run: () => show(selected.ref_index + 1) },
+    can_compare && { key: 'swap', title: `Swap ${compared[0].label} and ${compared[1].label}`, icon: 'swap-vertical', keywords: 'new reference switch exchange', run: () => updateSelected(switch_new_and_reference(selected)) },
+    can_compare && { key: 'add-reference', title: 'Add a reference', icon: 'add', keywords: 'compare with another commit branch milestone', run: () => setAdding(true) },
+    { key: 'refresh', title: 'Refresh the results', icon: 'refresh', keywords: 'reload update', run: refreshAll },
+  ]);
 
   // r / shift r: the next / previous reference
   useEffect(() => {
