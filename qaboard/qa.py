@@ -1015,7 +1015,9 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
   # define_metric, only for the metrics the run returned. See qaboard/metrics.py
   metrics, inline_definitions = split_metrics(metrics)
   # numpy scalars and arrays (np.float32(0.1)), paths... as JSON: else the run would end without telling QA-Board
-  metrics = json.loads(json.dumps(metrics, default=metric_value))
+  # NaN and infinity as null, like what we send: they aren't JSON, other tools couldn't read metrics.json
+  from .api import json_ready
+  metrics = json_ready(json.loads(json.dumps(metrics, default=metric_value)))
   # written at once: a half-written metrics.json fails the run when `qa batch` reads it
   (run_context.output_dir / 'metrics.json').write_text(json.dumps(metrics, sort_keys=True, indent=2, separators=(',', ': ')))
   metrics_definitions = {}

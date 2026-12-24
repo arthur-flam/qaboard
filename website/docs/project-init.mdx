@@ -22,9 +22,8 @@ host.
    your-repository/
    ├── qaboard.yaml       # your project: its name, where the inputs are, what to show
    └── qa/
-       ├── main.py        # runs your code: its run() function is what you edit
-       ├── batches.yaml   # batches: lists of inputs and configurations to run together
-       └── metrics.yaml   # optional: how to show your metrics
+       ├── main.py        # runs your code, returns its metrics: its run() function is what you edit
+       └── batches.yaml   # batches: lists of inputs and configurations to run together
    ```
 
    In a git repository, `qa init` fills in the project's name and URL from your git remote, and the reference branch
@@ -46,10 +45,12 @@ host.
      .input_path:  /etc/hostname
    [...]
    /etc/hostname => <your-repository>/output/linux/etc-hostname
-   {'is_failed': False, 'compute_time': 0.017203330993652344}
+   {"compute_time": 0.017203330993652344, "is_failed": false, "output_size": 0.0}
    ```
 
-   `<your-repository>` is where you ran `qa init`. The last line is what the run returned: its metrics.
+   `<your-repository>` is where you ran `qa init`. The last line is what the run returned: its
+   metrics. *qa/main.py* declares `output_size` with its unit and which way is better: replace it with
+   [your metrics](/docs/computing-quantitative-metrics).
 3. Commit *qaboard.yaml* and `qa/` with your code: every commit runs with its own.
 
 Next, make `run()` run your code: see [Running your code](/docs/running-your-code).
@@ -98,7 +99,7 @@ project in the repository:
 | `project.entrypoint` | The Python file with your `run()` function. | [Running your code](/docs/running-your-code) |
 | `project.reference_branch` | The branch whose latest results every commit is compared with. QA-Board also reads the project's settings from [that branch's *qaboard.yaml*](#reference-branch-settings). | [References](/docs/references-and-milestones) |
 | `inputs` | Where your inputs are, how to recognize them, and the files that list your batches. | [Inputs](/docs/inputs), [Batches](/docs/batches-running-on-multiple-inputs) |
-| `outputs` | Your metrics file, and which output files the web app shows, and how. | [Metrics](/docs/computing-quantitative-metrics), [Visualizations](/docs/visualizations) |
+| `outputs` | Which output files the web app shows, and how. Optional: a file with the metrics to show by default. | [Metrics](/docs/computing-quantitative-metrics), [Visualizations](/docs/visualizations) |
 | `storage` | Optional: a folder that the QA-Board server mounts too, for big outputs. Without it, results are [sent to the server](/docs/storage/uploads). | [Where is the data?](/docs/storage/where-is-the-data) |
 | `runners` | Where `qa batch` runs: on this machine, or on a cluster. | [Runners](/docs/runners) |
 

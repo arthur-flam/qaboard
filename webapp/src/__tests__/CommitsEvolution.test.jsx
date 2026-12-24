@@ -94,11 +94,11 @@ describe('a metric over commits, a line per test', () => {
 describe("a branch's chart: a metric over its commits, aggregated", () => {
   const available_metrics = { p99: { key: 'p99', label: 'p99 latency', suffix: ' ms', scale: 1000, smaller_is_better: true } };
   // in seconds, oldest first
-  const renderBranch = values => renderWithProviders(
-    <MemoryRouter initialEntries={['/p/commits/main']}>
+  const renderBranch = (values, definition = {}, search = '') => renderWithProviders(
+    <MemoryRouter initialEntries={[`/p/commits/main${search}`]}>
       <CommitsEvolution
         project="p"
-        project_data={{ data: { qatools_metrics: { available_metrics, main_metrics: ['p99'] } } }}
+        project_data={{ data: { qatools_metrics: { available_metrics: { p99: { ...available_metrics.p99, ...definition } }, main_metrics: ['p99'] } } }}
         commits={values.map((p99, i) => ({
           id: `${i}`.padStart(9, 'c'), message: `commit ${i}`, authored_datetime: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
           batches: { default: { label: 'default', outputs: {}, aggregated_metrics: { p99_median: p99, p99_average: p99 } } },
@@ -117,6 +117,12 @@ describe("a branch's chart: a metric over its commits, aggregated", () => {
     expect(plot.props.data[0].y).toEqual([5, 4]);
     expect(yaxis()).toMatchObject({ ticksuffix: ' ms', type: 'linear' });
     expect(yaxis().range).toBeUndefined();
+  });
+
+  it('shows a target of 0', async () => {
+    renderBranch([0.004, 0.005], { target: 0 }, '?relative=false');
+    await screen.findByTestId('plot');
+    expect(JSON.stringify(plot.props.layout.shapes)).toContain('"y0":0');
   });
 
   it("keeps the first commits' extreme values out of its scale, says so, and shows them on demand", async () => {

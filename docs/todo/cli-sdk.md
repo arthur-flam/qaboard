@@ -16,6 +16,8 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### CLI
+- `qa upload --metrics` with the *metrics.json* of a run leaves a failed run: `compute_time` and lists are refused after the run
+  started. Check the file before, and leave out what `qa` measures itself. [S, behaviour]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
   (`reserve_or_keep`), before the job starts. While the job waits in a queue (LSF...), or for good if it never starts
   (batch killed, job lost), `latest_dir()` and its readers (`qa batch --list-output-dirs`, `qa get output_dir`,
@@ -41,6 +43,9 @@ What each section means: [README.md](README.md).
   after a SIGKILL. [S, behaviour]
 
 ### Runs created from code
+- A *metrics.json* that the code writes during `start_run()` is overwritten when it ends, without a word (`qa run` merges it).
+  Badges (`{"text", "href"}`) given to `log_metrics()` are flattened into three texts. Both go away with one normalization
+  of metrics for every way in: [docs/rfcs/metrics.md](../rfcs/metrics.md). [M, behaviour]
 - No screenshot shows plotting by epoch (`start_run(x=)`): the demo trainings (`docs-media/demo/training_runs.py`)
   don't log with an axis. `runs/by-epoch` is planned in `docs-media/shots.yaml` once they do. [S, docs]
 - The Summary's comparison of runs' series (`SeriesComparison.jsx`) downloads one `series.json` per run, up to 40,

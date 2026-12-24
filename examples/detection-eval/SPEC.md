@@ -70,7 +70,6 @@ There is no well-known detection dataset under CC0, so the labels are ours.
 | `ap_person`, `ap_bicycle`, `ap_car`, `ap_truck`, `ap_chair`, `ap_bottle`, `ap_backpack`, `ap_potted_plant` | AP person... | | false | |
 | `latency_ms` | Latency per image | ` ms` | true | 25 |
 | `model_mb` | Model size | ` MB` | true | |
-| `is_failed` | Crashed | `%`, scale 100 | true | 0 |
 
 `default_metric: map`; `summary_metrics: [map, ap_small, recall_small, model_mb]` (what decides which runs regressed: not the latency, noise here);
 `main_metrics: [map, map50, ap_small, latency_ms]`. Per-class AP is available in the metrics selector.

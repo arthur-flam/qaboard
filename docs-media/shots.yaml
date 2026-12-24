@@ -286,7 +286,7 @@ shots:
     shows: 'Metrics diff of merge-bilateral against isp-4.1 (PSNR and Overshoot, the linux runs), its first row clicked: the slanted edge''s outputs in the pane on the right, saying Misses its targets, Overshoot 11%, target ≤ 5%, then its metrics, its images new and reference zoomed on the edge, and the edge profile where the new curve overshoots.'
     pages: [user-guide/metrics]
     features: [run-pane, missed-targets]
-    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/metrics.yaml)
+    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/measures.py)
     phase: 3
     status: planned
   - id: commit/compare-tour
@@ -414,7 +414,7 @@ shots:
     shows: 'Visualizations of merge-bilateral against isp-4.1, the linux runs, as Tiles: Sort and Group next to the title, the layouts (Cards, Sheet, Tiles, Rows); the sections Miss their targets (the slanted edge, in amber: Overshoot 11%, target ≤ 5%), Regressed (3) and Improved (15), an image per run and the metric that changed most.'
     pages: [user-guide/commit-page]
     features: [needs-a-look, runs-layouts, missed-targets]
-    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/metrics.yaml)
+    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/measures.py)
     phase: 3
     status: planned
   - id: commit/rows

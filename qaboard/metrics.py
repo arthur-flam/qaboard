@@ -197,10 +197,24 @@ def _metric(value, definition):
   return Metric(value, **definition)
 
 
+def _has_metric(value: Any) -> bool:
+  """Whether it's a dict with a Metric in it, at any depth"""
+  return isinstance(value, dict) and any(isinstance(v, Metric) or _has_metric(v) for v in value.values())
+
+
 def split_metrics(metrics: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-  """The metrics as plain values, and the definitions of those returned as Metric"""
+  """
+  The metrics as plain values, and the definitions of those returned as Metric. Definitions are by name: a Metric in a
+  nested dict, {"latency": {"p99": Metric(12)}}, is the metric latency/p99, like with run.log() (series.flatten).
+  Nested dicts of plain values stay as they are, e.g. rich metrics.
+  """
   values, definitions = {}, {}
   for key, value in metrics.items():
+    if _has_metric(value):
+      nested_values, nested_definitions = split_metrics({f'{key}/{name}': nested for name, nested in value.items()})
+      values.update(nested_values)
+      definitions.update(nested_definitions)
+      continue
     if isinstance(value, Metric):
       definitions[key] = dict(value.definition)
       value = float(value)

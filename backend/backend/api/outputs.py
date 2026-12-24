@@ -27,7 +27,7 @@ from ..run_folders import SharedFolderError, describe
 from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, limits, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
-from ..metrics_definitions import save_metrics_definitions
+from ..metrics_definitions import completed_definitions, save_metrics_definitions
 from ..missed import save_missed
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
@@ -413,6 +413,7 @@ def add_output_metrics(output_id):
   # only for the metrics added: not a way to redefine the others
   definitions = data.get('metrics_definitions')
   definitions = {k: v for k, v in definitions.items() if k in metrics} if isinstance(definitions, dict) else {}
+  definitions = completed_definitions(definitions, ci_commit)
   save_missed(output, output.batch, ci_commit, declared=definitions, keep_reasons=True)
   db_session.add(output)
   db_session.commit()

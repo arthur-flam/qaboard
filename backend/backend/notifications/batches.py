@@ -237,6 +237,8 @@ def send_batch_notification(session, notification):
     metrics_config = ((batch.data or {}).get('qatools_metrics') if batch is not None else None) \
                      or (ci_commit.data or {}).get('qatools_metrics') \
                      or (project.data or {}).get('qatools_metrics')
+    # with the metrics declared in code, like the web app
+    metrics_config = {**(metrics_config if isinstance(metrics_config, dict) else {}), 'available_metrics': definitions_of(batch, ci_commit)}
     runs = command_runs(session, notification)
     summary = summarize(runs, metrics_config)
     finished_at = notification.finished_at or clock.utcnow()

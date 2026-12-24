@@ -50,6 +50,14 @@ class TestMetrics(unittest.TestCase):
     self.assertIs(type(values["latency"]), float)
     self.assertEqual(definitions, {"latency": {"suffix": " ms"}})
 
+  def test_split_nested_metrics(self):
+    # definitions are by name: they were lost in nested dicts
+    m = metrics_module()
+    badge = {"text": "v2", "href": "https://example.com"}
+    values, definitions = m.split_metrics({"latency": {"p99": m.Metric(12, suffix=" ms"), "runs": 3, "cold": {"p99": m.Metric(40)}}, "model": badge})
+    self.assertEqual(values, {"latency/p99": 12, "latency/runs": 3, "latency/cold/p99": 40, "model": badge})
+    self.assertEqual(definitions, {"latency/p99": {"suffix": " ms"}, "latency/cold/p99": {}})
+
   def sent(self, metrics, inline=None, metrics_file=None):
     """What `qa` sends to QA-Board at the end of a run"""
     m = metrics_module()

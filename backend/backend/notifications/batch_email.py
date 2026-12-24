@@ -18,6 +18,8 @@ MAX_FAILED_RUNS = 8
 MAX_MISSED_RUNS = 8
 MAX_COMBINATIONS = 5
 MAX_METRICS = 6
+# every run has them, they say nothing about its results
+AUTOMATIC_METRICS = ('is_failed', 'compute_time')
 
 # Blueprint's palette, like the web app
 colors = {
@@ -62,10 +64,15 @@ def smaller_is_better(info) -> bool:
   return bool(value)
 
 
+def has_direction(info) -> bool:
+  """Not for metrics that aren't declared. smaller_is_better: null says that neither is better, or that we don't know"""
+  return isinstance(info, dict) and info.get('smaller_is_better', True) is not None
+
+
 def meets_target(value, info):
   """True/False, or None without target"""
   target = info.get('target')
-  if value is None or not isinstance(target, (int, float)) or isinstance(target, bool):
+  if value is None or not has_direction(info) or not isinstance(target, (int, float)) or isinstance(target, bool):
     return None
   return value <= target if smaller_is_better(info) else value >= target
 
@@ -112,7 +119,7 @@ def summarize(runs, metrics_config=None) -> dict:
   """
   runs: [{id, input, platform, batch, params, is_failed, missed, metrics}], the runs of the command. `missed`: why the run
   misses its targets, as text (None if it doesn't). Those runs succeeded: they count in `succeeded`, not in `failed`.
-  metrics_config: the project's metrics.yaml ({available_metrics, main_metrics})
+  metrics_config: the project's metrics ({available_metrics, main_metrics}): its metrics file, and those declared in code
   """
   metrics_config = metrics_config if isinstance(metrics_config, dict) else {}
   available = metrics_config.get('available_metrics') or {}
@@ -124,10 +131,13 @@ def summarize(runs, metrics_config=None) -> dict:
   succeeded = [r for r in runs if not r.get('is_failed')]
   missed = [r for r in succeeded if r.get('missed')]
 
-  # the main metrics, or else those all runs have in common
   def values(name, of=succeeded):
     return [r['metrics'].get(name) for r in of if isinstance(r.get('metrics'), dict)]
-  shown_metrics = [m for m in main_metrics if median(values(m)) is not None][:MAX_METRICS]
+  # the main metrics, else those declared that all the runs have: the others may not be about quality
+  def has_all(name):
+    return bool(succeeded) and all(median([value]) is not None for value in values(name)) and len(values(name)) == len(succeeded)
+  chosen = main_metrics or [m for m in available if m not in AUTOMATIC_METRICS and has_all(m)]
+  shown_metrics = [m for m in chosen if median(values(m)) is not None][:MAX_METRICS]
   metrics = []
   for name in shown_metrics:
     info = available.get(name) if isinstance(available.get(name), dict) else {}
@@ -141,14 +151,15 @@ def summarize(runs, metrics_config=None) -> dict:
       'meets_target': meets_target(value, info),
     })
 
-  # Tuning: which parameters did best, on the first main metric
+  # Tuning: which parameters did best, on the first main metric, else on the first that says which way is better
   combinations = {}
   for run in runs:
     key = json.dumps(run.get('params') or {}, sort_keys=True)
     combinations.setdefault(key, []).append(run)
   ranking = None
-  if len(combinations) > 1 and shown_metrics:
-    name = shown_metrics[0]
+  ranked = [m for m in shown_metrics if has_direction(available.get(m))]
+  if len(combinations) > 1 and ranked:
+    name = ranked[0]
     info = available.get(name) if isinstance(available.get(name), dict) else {}
     rows = []
     for key, combination_runs in combinations.items():

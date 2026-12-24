@@ -16,10 +16,10 @@ import { MultiSelect } from "@blueprintjs/select";
 
 import { logTickValues } from "./logTicks";
 import { box_stats, linear_ticks, jittered_points, spaced_ticks } from "./boxPlots";
-import { RunBadge } from "./tags";
+import { RunBadge, badge_text } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
-import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
-import { summary_outputs, metric_values, summary_stats, mixed_parameters, changed_metrics, is_number } from "../utils/compare";
+import { format, plotly_palette, match_query, metric_info, is_run_status, with_undeclared_metrics } from "../utils";
+import { summary_outputs, metric_values, summary_stats, mixed_parameters, changed_metrics, is_number, is_same_value } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
@@ -85,7 +85,11 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
   // compare tag
   let compare_tag = <span/>;
   const value_ref = metrics_ref?.[metric_info.key];
-  if (value_ref && value_ref !== value) {
+  if (value_ref && (isNaN(value) || isNaN(value_ref))) {
+    // strings, badges... changed: we can't say by how much, nor if it's for the better
+    if (!is_same_value(value, value_ref))
+      compare_tag = <Tag round minimal htmlTitle="The reference run's value">was {badge_text(value_ref)}</Tag>;
+  } else if (value_ref && value_ref !== value) {
     const delta_relative = (value - value_ref) / value_ref;
     const neutral_threshold = metric_info.target_passfail ? 0 : 0.01
     let intent_compare;
@@ -104,7 +108,7 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
   const misses_target =
     (value > metric_info.target && metric_info.smaller_is_better) ||
     (value < metric_info.target && !metric_info.smaller_is_better);
-  const has_target = !!metric_info.target && !is_direction_unknown(metric_info);
+  const has_target = is_number(metric_info.target) && !is_direction_unknown(metric_info); // 0 is a target, e.g. of failed tests
   const { key: _key, ...metric_info_rest } = metric_info;
   return <CompoundTag
     style={{margin: '3px', paddingTop: "0px", paddingBottom: "0px"}}
@@ -119,16 +123,20 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
 };
 
 
+// null: the run could not compute it, e.g. NaN
+const has_value = (metrics, key) => metrics[key] !== undefined && metrics[key] !== null;
+
 // The metrics run cards show: those picked, else the run's first few, declared or not
 const card_metric_keys = (selected_metrics, available_metrics, metrics_new) => selected_metrics?.length > 0
   ? selected_metrics
-  : Object.keys(with_undeclared_metrics(available_metrics, Object.keys(metrics_new))).filter(key => metrics_new[key] !== undefined).slice(0, 6);
+  : Object.keys(with_undeclared_metrics(available_metrics, Object.keys(metrics_new)))
+    .filter(key => has_value(metrics_new, key) && !is_run_status(key)).slice(0, 6);
 
 // The run's metrics, with how they changed vs the reference run's
 const MetricsTags = memo(({ metrics_new, metrics_ref, available_metrics = {}, selected_metrics, added_metrics }) => {
   const keys = card_metric_keys(selected_metrics, available_metrics, metrics_new);
   return keys
-    .filter(key => metrics_new[key] !== undefined)
+    .filter(key => has_value(metrics_new, key))
     .map(key =>
       <MetricTag key={key}
         metrics_new={metrics_new}
@@ -244,7 +252,7 @@ const BoxPlotsSvg = ({ series, labels, colors, metric, width, show_labels }) => 
   const max = all.reduce((a, b) => Math.max(a, b));
   // the values' range on each side of the target: red where runs miss it, green where they meet it
   const zones = [];
-  if (metric.target && !is_direction_unknown(metric)) {
+  if (has_target(metric)) {
     const target = metric.target * metric.scale;
     const [miss, meet] = metric.smaller_is_better ? [[target, max], [min, target]] : [[min, target], [target, max]];
     if (miss[0] < miss[1]) zones.push({ range: miss, fill: Colors.RED5, opacity: 0.16 });

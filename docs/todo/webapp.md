@@ -10,6 +10,10 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
+- The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it
+  (`target_line`, CommitsEvolution.jsx), though only the tests' lines are relative. [S, behaviour]
+- **The Summary shows medians of metrics that add up** (`aggregation: sum`, e.g. failed tests): Trends and the lists of commits
+  sum them. Its picks, and Trends', are lost on reload, unlike the tables' (`?selected_metrics=`). [M, behaviour]
 - Since Together is the default, each stacked reference that stays ticked loads all its runs (slow for commits with
   thousands of runs), and adds one or two tiled image viewers per run card: past a handful of references, the page gets
   slow. Loading only the runs matched to the cards shown would help. [M, no change]
@@ -41,6 +45,9 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### Pages and viewers
+- **Which metrics a project highlights**: one ordered list of key metrics instead of `default_metric`, `main_metrics`,
+  `summary_metrics` and `dashboard_*`, set on a Quality page with the gate, labels as real values, and more. Its four
+  decisions are at the end of [docs/rfcs/metrics.md](../rfcs/metrics.md). [L, behaviour]
 - Found by an agent integrating a new project from the docs only (November 2026):
   - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
     Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,

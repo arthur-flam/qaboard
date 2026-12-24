@@ -4,6 +4,9 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## To fix
 
+- **A commit chooses which way is better for the owners' gate rules**: `max_regression` rules use the definitions of the commit
+  under review, so a change that flips `smaller_is_better` passes with a worse metric, unreported. Use the project's or
+  the reference commit's: step 1 of [docs/rfcs/metrics.md](../rfcs/metrics.md). [S, behaviour]
 - SIRC's `metabase.yml` (its site repository, qaboard-site-sirc) has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on port 5434 of the production server. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]

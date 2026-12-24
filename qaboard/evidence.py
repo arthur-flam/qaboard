@@ -1028,6 +1028,9 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     if not metrics and qatools_metrics.get('default_metric'):
       metrics = [qatools_metrics['default_metric']]
     if not metrics:
+      # those declared that say which way is better, as this looks for what got worse
+      metrics = [m for m, definition in definitions.items() if m not in ('is_failed', 'compute_time') and direction_of(definition) is not None][:4]
+    if not metrics:
       raise EvidenceError(f"Which metrics? {project} declares no main metrics. Known metrics: {', '.join(sorted(definitions)[:40]) or 'none'}.")
   metrics = list(metrics)[:8]
   if branch is None:

@@ -14,8 +14,8 @@ import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } fr
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
 import { metric_formatter, percent_formatter, format_metric, AnchorDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
-import { diff_cell, is_number } from "../utils/compare"
-import { metric_info } from "../utils"
+import { diff_cell, is_number, is_same_value } from "../utils/compare"
+import { metric_info, is_run_status } from "../utils"
 import { useLabels, useSides, updateSelected } from "../hooks"
 import { metric_cells, several_shown, side_runs } from "../comparison/sides"
 import { copyWithToast } from "../utils/clipboard"
@@ -88,10 +88,10 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
   if (!metrics_ref || metric_ref === undefined || metric_ref === null)
     return <EmptyCell/>;
 
-  const is_numeric = !isNaN(metric_new) || !isNaN(metric_ref)
+  const is_numeric = !isNaN(metric_new) && !isNaN(metric_ref)
   if (is_numeric) {
-    // The same numbers as GET /api/v1/commit/<sha>/compare, see utils/compare.js
-    const { delta, delta_relative } = diff_cell(metric_new, metric_ref);
+    // The same numbers as GET /api/v1/commit/<sha>/compare, see utils/compare.js. Booleans count as 0 and 1
+    const { delta, delta_relative } = diff_cell(Number(metric_new), Number(metric_ref));
     const title = `${labels[0]}: ${metric_new * metric.scale}${metric.suffix}\n${labels[1]}: ${metric_ref * metric.scale}${metric.suffix}`;
     // nothing to look at: not colored
     if (delta === 0)
@@ -112,7 +112,7 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
     </td>
   } else {
     return <td>
-        {metric_new === metric_ref ? <span className="same">=</span> : <ul>
+        {is_same_value(metric_new, metric_ref) ? <span className="same">=</span> : <ul>
           <li><RunBadge badge={metric_new}/></li>
           <li><RunBadge badge={metric_ref}/></li>
         </ul>}
@@ -167,7 +167,7 @@ const useTableData = ({ new_batch, metrics, available_metrics, with_refs_only })
   const used_metrics = new_batch?.used_metrics;
   const metrics_with_refs = new_batch?.metrics_with_refs;
   const { metrics_, hidden_count } = useMemo(() => {
-    const keys = metrics_key ? metrics_key.split('\n') : Object.keys(available_metrics);
+    const keys = metrics_key ? metrics_key.split('\n') : Object.keys(available_metrics).filter(key => !is_run_status(key));
     const shown = keys
       .filter(m => used_metrics?.has(m) && (!with_refs_only || metrics_with_refs?.has(m)))
       .map(m => metric_info(available_metrics, m));

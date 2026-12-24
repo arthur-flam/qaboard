@@ -57,9 +57,10 @@ inputs:
 
 
 outputs:
-  # Each metric should have a label, a quality threshold, a scale, unit...
-  # It is all defined in this file
-  metrics: qa/metrics.yaml
+  # Metrics are declared in your code, with their label, unit, target... See `Metric` in qa/main.py
+  # Optional: a file that lists those to show by default, when runs return many
+  # https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default
+  # metrics: qa/metrics.yaml
 
   # To learn more about how to describe how results should be visualized:
   # https://samsung.github.io/qaboard/docs/visualizations

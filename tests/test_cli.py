@@ -110,6 +110,14 @@ class TestQaCli(unittest.TestCase):
     metrics = json.loads(result.stdout.splitlines()[-1])
     self.assertIs(metrics['is_failed'], False)
     self.assertIn('compute_time', metrics)
+    self.assertEqual(metrics['output_size'], 0)
+    # the sample shows how to declare metrics in code: `qa init` copies it
+    result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo hello > out.txt')
+    output_dir = Path(self.qa('get', '-i', 'cli_tests/a.jpg', 'output_dir').output.strip())
+    size = len((output_dir / 'out.txt').read_bytes())
+    self.assertEqual(json.loads(result.stdout.splitlines()[-1])['output_size'], size / 1e6)
+    self.assertEqual(json.loads((output_dir / 'metrics_definitions.json').read_text())['output_size'],
+                     {"label": "Output size", "suffix": " MB", "smaller_is_better": True})
     result = self.qa('run', '-i', '/dev/null', 'echo "{input_path} => {output_dir}"')
     assert result.exit_code == 0
     assert '/dev/null =>' in result.output
@@ -351,7 +359,7 @@ class TestQaCli(unittest.TestCase):
     from types import SimpleNamespace
     from unittest import mock
     qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
-    entrypoint = SimpleNamespace(run=lambda context: {"loss": np.float32(0.5), "frames": np.int64(3), "curve": np.arange(2), "is_failed": False})
+    entrypoint = SimpleNamespace(run=lambda context: {"loss": np.float32(0.5), "frames": np.int64(3), "curve": np.arange(2), "ratio": float("nan"), "is_failed": False})
     with tempfile.TemporaryDirectory() as tmp, \
          mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
          mock.patch.object(qa_module, 'notify_qa_database') as notify:
@@ -360,8 +368,8 @@ class TestQaCli(unittest.TestCase):
       (output_dir / 'metrics.json').write_text('{"partial": ')
       result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp)
       assert result.exit_code == 0, result.output
-      metrics = json.loads((output_dir / 'metrics.json').read_text())
-      self.assertEqual({k: metrics[k] for k in ('loss', 'frames', 'curve', 'is_failed')}, {"loss": 0.5, "frames": 3, "curve": [0, 1], "is_failed": False})
+      metrics = json.loads((output_dir / 'metrics.json').read_text(), parse_constant=self.fail)
+      self.assertEqual({k: metrics[k] for k in ('loss', 'frames', 'curve', 'ratio', 'is_failed')}, {"loss": 0.5, "frames": 3, "curve": [0, 1], "ratio": None, "is_failed": False})
 
   def test_runs_end_when_qa_fails_to_save_their_results(self):
     import tempfile

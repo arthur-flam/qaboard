@@ -1,6 +1,6 @@
 // The numbers of the metrics tables' column summaries, and how their cells format values.
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
-import { is_number, diff_cell } from "../../utils/compare";
+import { is_number, is_same_value, diff_cell } from "../../utils/compare";
 
 
 // The numbers among values, sorted. Typed arrays sort numbers natively: much faster than with a comparator.
@@ -78,7 +78,7 @@ export const changes = (values, values_ref, metric) => {
       if (delta_relative !== null) relative[n++] = delta_relative;
       if (known && (metric.smaller_is_better ? delta < 0 : delta > 0)) better++;
       else if (known) worse++;
-    } else if (JSON.stringify(value) === JSON.stringify(value_ref)) {
+    } else if (is_same_value(value, value_ref)) {
       unchanged++;
     } else {
       // e.g. badges: they changed, we can't say if for the better
@@ -173,7 +173,7 @@ export const has_changes = (output, output_ref, metrics) => metrics.some(m => {
   const value = output.metrics?.[m.key];
   const value_ref = output_ref?.metrics?.[m.key];
   if (value === undefined || value === null || value_ref === undefined || value_ref === null) return false;
-  return is_number(value) && is_number(value_ref) ? value !== value_ref : JSON.stringify(value) !== JSON.stringify(value_ref);
+  return is_number(value) && is_number(value_ref) ? value !== value_ref : !is_same_value(value, value_ref);
 });
 
 

@@ -7,6 +7,9 @@ import { median } from "../utils";
 // Metric values that are numbers: not strings like badges, nor missing values, nor booleans like is_failed
 export const is_number = x => typeof x === 'number' && Number.isFinite(x);
 
+// Whether two runs have the same value: also for rich metrics, objects like {text: "ok", icon: "tick"}
+export const is_same_value = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
 export const metric_values = (outputs, key) => outputs.map(o => o.metrics?.[key]).filter(is_number);
 
 

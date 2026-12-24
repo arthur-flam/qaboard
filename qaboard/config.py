@@ -810,7 +810,7 @@ def _read_metrics(p: Project) -> None:
     metrics_file_path = Path(p.root_qatools / metrics_file)
     if not metrics_file_path.exists():
       p.config_warnings.append((f"The metrics file {metrics_file} doesn't exist (outputs.metrics in qaboard.yaml): QA-Board shows your metrics without their names and units.",
-                              f"Create it, or fix outputs.metrics in qaboard.yaml. `qa init` writes an example: qa/metrics.yaml"))
+                              "Create it, or fix outputs.metrics in qaboard.yaml. If your code declares its metrics, you can remove outputs.metrics: https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default"))
     else:
       with metrics_file_path.open(encoding="utf-8", errors="surrogateescape") as f:
         try:
@@ -819,7 +819,7 @@ def _read_metrics(p: Project) -> None:
           from .ui import yaml_problem
           p.config_errors.append((f"Can't parse the metrics file {metrics_file}: {yaml_problem(e)}", f"Fix the YAML syntax in {metrics_file_path}."))
         if p._metrics is not None and not isinstance(p._metrics, dict):
-          p.config_errors.append((f"The metrics file {metrics_file} must be a mapping, with available_metrics: and main_metrics:.", f"Fix {metrics_file_path}. `qa init` writes an example."))
+          p.config_errors.append((f"The metrics file {metrics_file} must be a mapping, with available_metrics: and main_metrics:.", f"Fix {metrics_file_path}: https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default"))
           p._metrics = {}
         # an empty file, or `available_metrics:` with only comments under it, are null
         p.available_metrics = (p._metrics or {}).get('available_metrics') or {}

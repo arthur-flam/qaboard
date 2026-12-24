@@ -93,3 +93,32 @@ def test_sub_projects_are_in_their_parents_repository(client, logged_in, opened,
     project = project_row(project_id)
     project.repo
     assert (opened[-1], project.id_git, project.id_relative) == (root, root, relative)
+
+
+def test_pushes_that_remove_the_metrics_file(client, logged_in, monkeypatch, tmp_path):
+  """The project's metrics are those its reference branch declares now: they used to stay forever"""
+  import git
+  repo = git.Repo.init(tmp_path, initial_branch='main')
+  repo.git.config('user.name', 'ci')
+  repo.git.config('user.email', 'ci@example.com')
+  module = sys.modules['backend.models.Project']
+  monkeypatch.setattr(module.repos, 'get', lambda path, **kwargs: repo)
+  monkeypatch.setattr(module, 'git_pull', lambda repo: None)
+  policy(monkeypatch, projects_create='anywhere')
+
+  def push_files(**files):
+    from backend.database import db_session
+    for name in ('qaboard.yaml', 'metrics.yaml'):
+      (tmp_path / name).unlink(missing_ok=True)
+    for name, content in files.items():
+      (tmp_path / f'{name}.yaml').write_text(content)
+    repo.git.add('--all')
+    repo.git.commit('-m', 'x')
+    module.update_project({"ref": "refs/heads/main", "checkout_sha": repo.head.commit.hexsha, "project": {
+      "path_with_namespace": "camera/isp", "host": GITLAB, "hosting_type": "gitlab", "web_url": f"{GITLAB}/camera/isp", "default_branch": "main",
+    }}, db_session)
+    db_session.remove()
+    return project_row("camera/isp").data["qatools_metrics"]
+  config = "project: {name: camera/isp, reference_branch: main}\n"
+  assert push_files(qaboard=config + "outputs: {metrics: metrics.yaml}\n", metrics="main_metrics: [psnr]\n") == {"main_metrics": ["psnr"]}
+  assert push_files(qaboard=config) == {}

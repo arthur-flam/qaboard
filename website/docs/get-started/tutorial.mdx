@@ -81,8 +81,8 @@ qa auth login   # opens a link to sign in
 [Installation](/docs/installation#signing-in).
 
 ## 3. Wrap your code
-At the root of your repository, `qa init` creates *qaboard.yaml* and a `qa/` folder: `qa/main.py` (the wrapper),
-`qa/batches.yaml` (your test sets) and `qa/metrics.yaml` (optional: which metrics to show by default).
+At the root of your repository, `qa init` creates *qaboard.yaml* and a `qa/` folder: `qa/main.py` (the wrapper, which
+also returns your metrics) and `qa/batches.yaml` (your test sets).
 
 ```bash
 qa init
@@ -104,14 +104,21 @@ writes files in `context.output_dir`, and returns metrics.
 Import your code and call it:
 
 ```python title="qa/main.py"
+from qaboard import Metric
 from my_project import process  # your code
 
 
 def run(context):
     result = process(context.input_path, params=context.params)
     result.image.save(context.output_dir / "out.png")
-    return {"psnr": result.psnr, "is_failed": False}
+    return {
+        "psnr": Metric(result.psnr, label="PSNR", suffix=" dB", smaller_is_better=False, target=30),
+        "is_failed": False,
+    }
 ```
+
+`Metric` says how to show the number and which way is better, so that QA-Board shows improvements in green and
+regressions in red. A plain number works too: see [Metrics](/docs/computing-quantitative-metrics).
 
 `context.params` merges your configurations and tuning parameters. The
 [camera ISP example](https://github.com/Samsung/qaboard/tree/master/examples/image-quality) is a complete project to
@@ -273,7 +280,7 @@ changes are shaded in blue. To compare with a release instead, make it a
 
 To fail CI when quality regresses, add rules under `gate:` in *qaboard.yaml*, and run `qa gate` after `qa batch ci`.
 It compares the commit's metrics with the reference's, and fails the CI job when a rule fails. Rules about
-regressions also need declared metrics. The camera ISP example declares its metrics in *qa/metrics.yaml*, and allows
+regressions also need declared metrics. The camera ISP example declares its metrics in *qa/measures.py*, and allows
 PSNR to get at most 1% worse, and the halos 20%:
 
 <RepoFile path="examples/image-quality/qaboard.yaml" title="qaboard.yaml" section="gate" />

@@ -9,6 +9,16 @@ change with it.
 ## To fix
 
 ### Server
+- **The project's configuration isn't updated when the server already knows the commit** (`CiCommit.get_or_create` only does
+  it for new commits): after a fast-forward merge, or when a developer's runs came before the CI's, the project keeps the
+  old *qaboard.yaml*, gate and metrics file until the next commit. Update it from the reference branch's latest commit
+  only: re-running an old commit must not bring its old configuration back. [M, behaviour]
+- **Push webhooks read a subproject's metrics file from the repository's root** (`parsed_content(commit_id, metrics_path)`
+  in `update_project`, models/Project.py): `outputs.metrics` is relative to the project's folder. [S, behaviour]
+- Lists of commits aggregate at most 20 metrics (`max_aggregated_metrics`, models/Batch.py) and drop the others without
+  saying so: the charts of a project with more are empty for some. Say which ones in the answer. [S, API]
+- `POST /api/v1/output` answers 500 when metrics have a bare `NaN` (other clients than `qa`: PostgreSQL's JSON refuses it).
+  Save null, like `qa` sends. [S, API]
 - **Deleting a commit's artifacts can delete its runs' files**: when `storage` is a single path, the artifacts' folder
   holds the outputs too, and `CiCommit.delete` removes the whole folder when it has no manifests (`qa save-artifacts`
   never ran). The runs aren't marked as deleted, and `delete_artifacts` only leaves the `job.create` event. A milestone

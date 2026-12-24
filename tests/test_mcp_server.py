@@ -625,6 +625,13 @@ class TestHistoryAndLists(FakeServer):
     self.assertIn('Typical step between commits', answer.text)
     self.assertIn('(other runs: some failed or were added)', answer.text)
 
+  def test_history_without_main_metrics(self):
+    declared = {'frames': {'smaller_is_better': None}, 'is_failed': {'smaller_is_better': True}, 'psnr': {'smaller_is_better': False}}
+    with mock.patch.object(self.api, 'project', return_value={'metrics_definitions': declared}):
+      self.assertEqual([s['metric'] for s in evidence.metric_history(self.api, fake.PROJECT, label='nightly').data['series']], ['psnr'])
+    with mock.patch.object(self.api, 'project', return_value={}), self.assertRaisesRegex(evidence.EvidenceError, 'Which metrics?'):
+      evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+
   def test_runs_that_miss_their_targets(self):
     self.assertIn('| runs (failed) |', evidence.metric_history(self.api, fake.PROJECT, label='nightly').text)
     with fake.runs_that_miss_their_targets():

@@ -459,6 +459,69 @@ describe('MetricsTags', () => {
     expect(screen.getByText('zoom')).toBeInTheDocument();
     expect(screen.queryByText('loss')).not.toBeInTheDocument();
   });
+
+  it('gives no room to metrics without a value, nor to is_failed when projects declare it', () => {
+    const declared = { is_failed: metric('is_failed'), ...available_metrics };
+    const metrics_new = { is_failed: false, nothing: null, ...Object.fromEntries('abcdef'.split('').map(key => [key, 1])) };
+    const { container } = renderWithProviders(<MetricsTags metrics_new={metrics_new} available_metrics={declared}/>);
+    expect([...container.querySelectorAll(`.${Classes.COMPOUND_TAG_LEFT}`)].map(tag => tag.textContent)).toEqual([...'abcdef']);
+  });
+
+  it("says the reference's value of strings and badges that changed, not a percentage", () => {
+    const tags = (value, value_ref) => {
+      const { container, unmount } = renderWithProviders(<MetricsTags metrics_new={{ status: value }} metrics_ref={{ status: value_ref }} available_metrics={available_metrics}/>);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect(tags('found', 'none')).toBe('statusfoundwas none');
+    expect(tags('found', 'found')).toBe('statusfound');
+    expect(tags({ text: 'v2', icon: 'tag' }, { text: 'v2', icon: 'tag' })).toBe('statusv2');
+    expect(tags({ text: 'v2' }, { text: 'v1' })).toBe('statusv2was v1');
+    expect(tags('found', 3)).toBe('statusfoundwas 3');
+  });
+
+  it('colors the values that miss a target of 0', () => {
+    const failed = { failed: metric('failed', { target: 0 }) };
+    const { container } = renderWithProviders(<><MetricsTags metrics_new={{ failed: 3 }} available_metrics={failed}/><MetricsTags metrics_new={{ failed: 0 }} available_metrics={failed}/></>);
+    expect([...container.querySelectorAll(`.${Classes.COMPOUND_TAG}`)].map(tag => tag.classList.contains(Classes.INTENT_DANGER))).toEqual([true, false]);
+  });
+});
+
+
+describe('values that are not numbers in the Metrics diff', () => {
+  const diff = (value, value_ref) => {
+    const new_batch = { outputs: { a: output('a', { status: value }, { reference_id: 'r' }) }, filtered: { outputs: ['a'] }, used_metrics: new Set(['status']), metrics_with_refs: new Set(['status']) };
+    const { container, unmount } = renderWithProviders(<TableCompare new_batch={new_batch} ref_batch={{ outputs: { r: output('r', { status: value_ref }) } }} metrics={['status']} available_metrics={available_metrics} labels={['new', 'ref']}/>);
+    // people can hide the runs that didn't change
+    const text = container.querySelector('tbody td')?.textContent;
+    unmount();
+    return text;
+  };
+  it('says what changed', () => {
+    expect(diff('ok', 'failed')).toBe('okfailed');
+    expect(diff({ text: 'v2' }, { text: 'v1' })).toBe('v2v1');
+    expect(diff('ok', 3)).toBe('ok3');
+    // from 0, a change has no relative size
+    expect(diff(true, false)).toBe('1 (from 0)');
+  });
+  it('knows that badges are equal', () => {
+    expect(diff({ text: 'v2', icon: 'tag' }, { text: 'v2', icon: 'tag' })).toBe('=');
+  });
+});
+
+
+describe('is_failed, when projects declare it', () => {
+  const declared = { is_failed: metric('is_failed', { label: 'Crashed' }), ...available_metrics };
+  const runs = { ...new_batch, outputs: { a: output('a', { is_failed: false, loss: 1 }) }, filtered: { outputs: ['a'] }, used_metrics: new Set(['is_failed', 'loss']) };
+  it('is not a column of the Metrics table, unless people pick it', () => {
+    const { unmount } = renderWithProviders(<TableKpi new_batch={runs} ref_batch={ref_batch} metrics={[]} available_metrics={declared}/>);
+    expect(screen.getByText('loss')).toBeInTheDocument();
+    expect(screen.queryByText(/is_failed|Crashed/)).not.toBeInTheDocument();
+    unmount();
+    renderWithProviders(<TableKpi new_batch={runs} ref_batch={ref_batch} metrics={['is_failed']} available_metrics={declared}/>);
+    expect(screen.getByText('is_failed')).toBeInTheDocument();
+  });
 });
 
 
