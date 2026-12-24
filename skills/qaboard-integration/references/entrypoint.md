@@ -60,9 +60,11 @@ def run(context):
 ## Metrics
 - A flat dict. Numbers are plotted and compared; strings are tags; `is_failed` is a boolean.
 - Declare with `Metric(value, label=, short_label=, description=, suffix=, scale=, precision=, smaller_is_better=,
-  target=, target_passfail=, plot_scale=)`, or once with `define_metric(key, ...)` at module level, or in the metrics
+  target=, target_passfail=, plot_scale=, change=)`, or once with `define_metric(key, ...)` at module level, or in the metrics
   file under `available_metrics`, or from another language with `metrics_definitions.json`. Without
   `smaller_is_better`, changes show in neutral colors and gate regression rules fail.
+- dB, temperatures, energies: `change="absolute"` shows changes in the metric's unit (-4.7 dB), not in percent, and
+  gate limits can be `max_regression: 1 dB`.
 - Definitions only apply to the metrics the run returns: `define_metric` records how to show a metric *if* it's
   returned, and declaring more is harmless. At the end of the run (after `postprocess()`), `qa` merges them
   (`metrics_definitions.json` < `define_metric` < `Metric`) and writes them to `output_dir/metrics_definitions.json`,
@@ -81,7 +83,11 @@ def run(context):
 - Plotly: write `{"data": [traces], "layout": {...}}` to `*.plotly.json`. HTML reports: static HTML (scripts are
   stripped). Flame graphs: what the profiler writes (`*.folded`, `*.speedscope.json`,
   `*.cpuprofile`), or `qaboard.flamegraphs.save_flame_graph()` for `perf script` and pprof. Point clouds: `.pcd`, `.ply` or `.las`
+<<<<<<< HEAD
   (`path_groundtruth: truth.pcd`, or `"{input.dir}/{input.stem}.truth.pcd"` next to the input, for a ground truth, `color_by: groundtruth` to color by distance to it). Volumes (3D scans, stacks): NIfTI `.nii` or `.nii.gz`, e.g. with nibabel, shown slice by slice
+=======
+  (`path_groundtruth: truth.pcd` for a ground truth, `color_by: groundtruth` to color by distance to it). Volumes (3D scans, stacks): NIfTI `.nii` or `.nii.gz`, from an array with `write_volume(output_dir / "volume.nii.gz", stack, spacing=(dz, dy, dx))` (`from qaboard.volumes import write_volume`; `run.log_volume(name, stack, spacing=)` with `start_run()`), shown slice by slice
+>>>>>>> qm/target-videos
   (`path_labels: labels.nii.gz` for the run's label map, `path_groundtruth` for the true one, same grid:
   https://samsung.github.io/qaboard/docs/viewers#volumes). Trajectories:
   text with a `type: 6dof/txt` visualization. Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
