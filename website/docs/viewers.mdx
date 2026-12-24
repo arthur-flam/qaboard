@@ -545,6 +545,23 @@ transcript.
 | `max_lines` | How many lines show before the editor scrolls. Default: 40. |
 | `language` | The editor's highlighting, e.g. `json`, `yaml`, `python`. Default: from the extension. |
 | `renderSideBySide` | `false` shows the diff inline. Default: `true`. |
+| `path_groundtruth` | A file of the new run's folder, the text as it should be: see below. |
+
+### Texts with a ground truth {/* #text-ground-truth */}
+For transcripts, texts read in scans, or translations, give the right text with `path_groundtruth`:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Transcript
+    path: transcript.txt
+    path_groundtruth: truth.txt   # in the new run's folder
+```
+
+The viewer then compares both the new text and the reference's with it, word by word, and marks the errors that only one of
+them makes. It counts errors like the usual word error rate: words are what's between spaces, with their case and
+punctuation, and errors are the fewest words to change, add or remove. If your metric ignores case or punctuation, save
+both files without them. Chinese, Japanese, Thai, Lao, Khmer and Burmese are compared character by character.
 
 ## HTML reports {/* #html-reports */}
 **Files:** *.html*, e.g. reports your code renders.
