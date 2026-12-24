@@ -192,7 +192,8 @@ Once CI saves the artifacts (`qa save-artifacts`), anyone can run a batch on a p
 `qa --label <name> batch --commit <sha> <batch>`, without a checkout of that commit.
 https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#from-the-command-line
 
-Rules about regressions need the metric's `smaller_is_better`. A rule with `batch: perf` checks only the runs of
+Rules about regressions need the metric's `smaller_is_better`; `max_change` and `per_test_max_change` don't, for
+results that shouldn't move either way. A rule with `batch: perf` checks only the runs of
 `qa batch perf`: the gate can't decide until those exist. `qa gate --post-status github --post-comment github`
 reports on the pull request. From a laptop, `qa --label X batch ci` saves `@<user>| X`: `qa gate --label X
 --reference-label default` compares it with the reference branch's CI results. Without `gate.rules` on metrics, PASS
