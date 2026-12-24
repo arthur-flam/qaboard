@@ -6,6 +6,7 @@ import { repo_url } from "./git";
 import { ref } from './publicIds';
 import { fill_template } from './templates';
 import { misses_targets } from "./missed";
+import { has_best } from "./utils/better";
 
 
 const calendarStrings = {
@@ -420,6 +421,8 @@ const event_value = e => (e?.target && e.target.value !== undefined) ? e.target.
 // Metrics files leave it out when smaller is better. `null` says neither is (e.g. a count of frames).
 // The backend does the same (smaller_is_better in backend/backend/compare.py).
 const parse_smaller_is_better = m => {
+  // its best value isn't an end: utils/better.js
+  if (has_best(m)) return null;
   const value = m.smaller_is_better;
   if (value === undefined) return true;
   if (value === null) return null;
@@ -441,6 +444,8 @@ const metrics_fill_defaults = available_metrics => {
       scale: m.scale || 1.0,
       suffix: m.suffix || '',
       smaller_is_better: parse_smaller_is_better(m),
+      // a percentage of a signed error means nothing
+      ...(has_best(m) && !m.change ? { change: 'absolute' } : {}),
       declared: true,
     };
   });

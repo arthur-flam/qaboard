@@ -242,7 +242,17 @@ export const varying_metrics = (analysis, preferred = []) => {
   return [...preferred.filter(m => varying.includes(m)), ...varying.filter(m => !preferred.includes(m)).sort()];
 };
 
-const better_than = goal => goal === 'max' ? (a, b) => a > b : (a, b) => a < b;
+// goals: 'min', 'max', or a number, the best value when it isn't an end (src/utils/better.js): the closest to it is better
+export const better_than = goal => typeof goal === 'number' ? (a, b) => Math.abs(a - goal) < Math.abs(b - goal)
+  : goal === 'max' ? (a, b) => a > b : (a, b) => a < b;
+
+// What sets are ranked by, the smaller the better. With a best value, how far from it each test is, combined like the metric
+// is: tests that are off by -5 and by 5 are 0 on average, and as bad as it gets. Not the average that people read.
+export const set_cost = (set, metric, goal, aggregation = 'average') => {
+  if (typeof goal !== 'number') return goal === 'max' ? -set.metrics[metric] : set.metrics[metric];
+  const distances = [...set.tests.values()].map(output => output.metrics?.[metric]).filter(is_number).map(value => Math.abs(value - goal));
+  return distances.length ? aggregations[aggregation](distances) : Math.abs(set.metrics[metric] - goal);
+};
 
 // How much of the metric's variation between parameter sets a parameter explains on its own, from 0 to 1 (epsilon squared,
 // a less optimistic eta squared: en.wikipedia.org/wiki/Effect_size). Numbers with many values are binned.
@@ -276,21 +286,20 @@ const impact = (parameter, points) => {
   return Math.min(1, Math.max(0, (between - (k - 1) * within / (n - k)) / total));
 };
 
-// Parameter sets none of the others beats on both metrics: [ids]. goals: 'min' or 'max' for each metric.
-export const pareto_front = (sets, [mx, my], [gx, gy]) => {
+// Parameter sets none of the others beats on both metrics: [ids]. goals: 'min', 'max' or a best value for each metric.
+export const pareto_front = (sets, [mx, my], [gx, gy], aggregation) => {
   const points = sets.filter(s => is_number(s.metrics[mx]) && is_number(s.metrics[my]));
-  const sign = goal => goal === 'max' ? -1 : 1;
-  const cost = s => [sign(gx) * s.metrics[mx], sign(gy) * s.metrics[my]];
+  const costs = new Map(points.map(s => [s, [set_cost(s, mx, gx, aggregation), set_cost(s, my, gy, aggregation)]]));
   return points.filter(s => {
-    const [x, y] = cost(s);
+    const [x, y] = costs.get(s);
     return !points.some(other => {
-      const [ox, oy] = cost(other);
+      const [ox, oy] = costs.get(other);
       return ox <= x && oy <= y && (ox < x || oy < y);
     });
   }).map(s => s.id);
 };
 
-// The parameter sets compared on a metric. goal: 'min', 'max', or null when we don't know which way is better: then
+// The parameter sets compared on a metric. goal: 'min', 'max', a best value, or null when we don't know which way is better: then
 // there is no best.
 // - ranked: the sets that have the metric on as many tests as the most complete one, the best first. The others are
 //   `partial`: comparing their average with the others' wouldn't be fair.
@@ -301,14 +310,16 @@ export const compare = (analysis, metric, goal) => {
   const coverage = Math.max(0, ...with_metric.map(s => s.counts[metric]));
   const complete = with_metric.filter(s => s.counts[metric] === coverage);
   const partial = with_metric.filter(s => s.counts[metric] < coverage);
-  const better = goal ? better_than(goal) : null;
-  const ranked = better ? [...complete].sort((a, b) => better(a.metrics[metric], b.metrics[metric]) ? -1 : better(b.metrics[metric], a.metrics[metric]) ? 1 : a.id - b.id) : complete;
+  const better = goal !== null && goal !== undefined ? better_than(goal) : null;
+  const costs = better ? new Map(complete.map(s => [s, set_cost(s, metric, goal, analysis.aggregation)])) : null;
+  const ranked = better ? [...complete].sort((a, b) => costs.get(a) - costs.get(b) || a.id - b.id) : complete;
   const best = better ? ranked[0] ?? null : null;
   const values = complete.map(s => s.metrics[metric]);
   const low = Math.min(...values), high = Math.max(...values);
   const baseline = complete.find(s => s.is_default) ?? null;
 
-  const points = complete.map(s => ({ params: s.params, value: s.metrics[metric] }));
+  const points = complete.map(s => ({ params: s.params, // what the parameters change: how good it is, when that isn't the value
+    value: typeof goal === 'number' ? costs.get(s) : s.metrics[metric] }));
   const importances = analysis.parameters.length >= 2
     ? Object.fromEntries(analysis.parameters.map(p => [p.name, impact(p, points)]).filter(([, v]) => v !== null))
     : {};
@@ -327,10 +338,11 @@ export const compare = (analysis, metric, goal) => {
       if (test_best.set === best) wins += 1;
       else regrets.push({ test, value, best: test_best.value, set: test_best.set });
     }
-    regrets.sort((a, b) => Math.abs(b.value - b.best) - Math.abs(a.value - a.best));
+    const regret = r => typeof goal === 'number' ? Math.abs(r.value - goal) - Math.abs(r.best - goal) : Math.abs(r.value - r.best);
+    regrets.sort((a, b) => regret(b) - regret(a));
   }
   return {
-    metric, goal: goal ?? null, coverage, ranked, partial, best, baseline,
+    metric, goal: goal ?? null, costs, coverage, ranked, partial, best, baseline,
     worst: better ? ranked[ranked.length - 1] ?? null : null,
     low: values.length ? low : null, high: values.length ? high : null,
     // how much the choice of parameters matters, relative to the metric's size

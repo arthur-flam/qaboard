@@ -71,8 +71,9 @@ const SortHeader = ({ column, sort, onSort, children, className, title, help }) 
 
 const MetricHeader = ({ metric, available_metrics }) => {
   const info = metric_info(available_metrics, metric);
-  const { smaller, guessed } = metric_direction(metric, available_metrics?.[metric]);
-  const direction = smaller === null ? "We don't know if lower is better: declare the metric to highlight the best runs."
+  const { smaller, best, guessed } = metric_direction(metric, available_metrics?.[metric]);
+  const direction = best !== undefined ? `The closest to ${Number((best * (info.scale ?? 1)).toPrecision(6))}${info.suffix ?? ''} is best. The best value is in bold.`
+    : smaller === null ? "We don't know if lower is better: declare the metric to highlight the best runs."
     : `${smaller ? 'Lower' : 'Higher'} is better${guessed ? ' (guessed from its name: declare the metric to be sure)' : ''}. The best value is in bold.`;
   return <Tooltip content={<span><strong>{info.label ?? metric}</strong>{info.description ? <> {info.description}</> : null}<br/>{direction}</span>} hoverOpenDelay={400}>
     <span>{info.short_label ?? info.label ?? metric}{info.suffix ? <span className={Classes.TEXT_MUTED}> [{info.suffix}]</span> : null}</span>

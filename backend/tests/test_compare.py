@@ -149,6 +149,19 @@ def test_relative_change_of_each_test(new, ref, expected):
     assert cell['delta_relative'] == (None if expected is None else approx(expected))
 
 
+@pytest.mark.parametrize('case', json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'metrics' / 'best-value.json').read_text())['cases'], ids=lambda case: case['name'])
+def test_metrics_whose_best_value_is_not_an_end(case):
+  def output(id, value):
+    return {'id': id, 'test_input_path': 'a', 'test_input_database': '/db', 'configurations': [], 'platform': 'linux', 'metrics': {'m': value}}
+  metric = compare_outputs([output(1, case['new'])], [output(2, case['ref'])], {'m': case['definition']})['metrics']['m']
+  # who doesn't know `best` takes no side. The signed value and its change stay
+  assert (metric['best'], metric['smaller_is_better'], metric['change']) == (case['definition']['best'], None, 'absolute')
+  assert (metric['new']['median'], metric['delta']) == (case['new'], case['new'] - case['ref'])
+  assert metric['new']['pass_rate'] == (None if case['meets'] is None else float(case['meets']))
+  from backend.notifications.batch_email import meets_target
+  assert meets_target(case['new'], case['definition']) == case['meets']
+
+
 def test_js_stringify():
   assert js_stringify(["base", {"b": 1, "a": [1.5, None, True]}]) == '["base",{"b":1,"a":[1.5,null,true]}]'
   # integer-like keys come first in JavaScript objects

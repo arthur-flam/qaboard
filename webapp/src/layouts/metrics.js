@@ -26,7 +26,7 @@ export const metric_cell = (output, output_ref, metric, reference = 'reference')
   const compared = output_ref && output_ref.id !== output.id ? metric_change(metric.key, value, output_ref.metrics?.[metric.key], metric) : null;
   if (!compared) return cell;
   const { delta } = compared;
-  const direction = change_direction(compared, metric);
+  const direction = change_direction(compared, metric, [value, output_ref.metrics[metric.key]]);
   cell.title = `${title}\n${reference}: ${format_metric(output_ref.metrics[metric.key], metric)}`;
   if (delta === 0) return { ...cell, change: '=', tone: 'same' };
   return {

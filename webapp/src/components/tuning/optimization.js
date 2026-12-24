@@ -10,6 +10,8 @@
 //   `importances`, `pareto_front`, `evaluations_completed`, `evaluations_failed`.
 // Batches tuned before Optuna have no status, config nor importances: we infer what we can.
 
+import { cost, has_best } from "../../utils/better";
+
 const is_number = x => typeof x === 'number' && Number.isFinite(x);
 
 // The evaluations, by iteration: [{iteration, objective, failed, params, metrics}]
@@ -170,15 +172,18 @@ export const objective_definitions = (available_metrics, data) => {
     ...Object.fromEntries(goals.map(([m, o]) => [m, {
       ...(available_metrics?.[m] ?? { key: m, label: m, short_label: m, scale: 1, suffix: '' }),
       smaller_is_better: o.goal === 'min',
+      // the objective says min or max: it wins over a best value
+      best: undefined,
     }])),
   };
 };
 
 export const metric_bests = (evaluations, metrics, available_metrics) => Object.fromEntries(metrics.map(m => {
-  const higher = available_metrics?.[m]?.smaller_is_better === false;
+  const info = available_metrics?.[m];
+  const definition = has_best(info) ? info : { smaller_is_better: info?.smaller_is_better !== false };
   let best = null;
   for (const e of evaluations)
-    if (!e.failed && is_number(e.metrics[m]) && (best === null || (higher ? e.metrics[m] > best.value : e.metrics[m] < best.value)))
+    if (!e.failed && is_number(e.metrics[m]) && (best === null || cost(e.metrics[m], definition) < cost(best.value, definition)))
       best = { value: e.metrics[m], iteration: e.iteration };
   return [m, best];
 }));

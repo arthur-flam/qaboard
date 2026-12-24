@@ -459,14 +459,26 @@ class Directions:
     goal = self.objective[metric]['goal']
     if goal is not None:
       return goal == 'min'
+    # losses compare how far values are from the best one: the smaller, the better
+    if self.best(metric) is not None:
+      return True
     from .gate import smaller_is_better
     from .config import available_metrics
     declared = self.code.get(metric)
     return smaller_is_better(metric, available_metrics, {"declared": True, **declared} if declared else None)
 
+  def best(self, metric: str) -> float | None:
+    """The metric's best value when it isn't an end (qaboard/best_value.py), unless the objective says min or max"""
+    if self.objective[metric]['goal'] is not None:
+      return None
+    from .best_value import best_of
+    from .config import available_metrics
+    best = best_of(self.code.get(metric))
+    return best if best is not None else best_of(available_metrics.get(metric))
+
   def goals(self) -> dict[str, str | None]:
-    """{metric: 'max', 'min' or None}, for the web app"""
-    directions = {m: self.smaller_is_better(m) for m in self.objective}
+    """{metric: 'max', 'min' or None}, for the web app. None too with a best value: it reads the definition"""
+    directions = {m: None if self.best(m) is not None else self.smaller_is_better(m) for m in self.objective}
     return {m: None if d is None else ('min' if d else 'max') for m, d in directions.items()}
 
   def target(self, metric: str) -> float | None:
@@ -597,7 +609,10 @@ def batch_objective_components(project, commit_id, batch_label, config_objective
         ui.error(f"A run failed: {output['output_dir_url'][2:]}")
       else:
         try:
-          losses.append(loss(output['metrics'][metric], metric_target) )
+          value, best = output['metrics'][metric], directions.best(metric)
+          if best is not None:
+            value, metric_target = abs(value - best), None if metric_target is None else abs(metric_target - best)
+          losses.append(loss(value, metric_target))
         except Exception:
           ui.error(f"No {metric} in the metrics of {output['output_dir_url'][2:]}")
     if not losses:

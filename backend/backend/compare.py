@@ -17,6 +17,7 @@ import fnmatch
 import statistics
 from typing import Any, Dict, List, Optional, Tuple
 
+from qaboard.best_value import best_of, change_of, within
 from qaboard.matching import config_distance
 from qaboard.same_content import same_content
 
@@ -162,7 +163,11 @@ def aggregation_of(metric: Dict, values: List[float]) -> str:
 def pass_rate(values: List[float], metric: Dict) -> Optional[float]:
   """The share of runs that meet the metric's target, like the Summary's success bar"""
   target = metric.get('target')
-  if not is_number(target) or not values or metric['smaller_is_better'] is None:
+  if not is_number(target) or not values:
+    return None
+  if (best := best_of(metric)) is not None:
+    return sum(1 for v in values if within(v, target, best)) / len(values)
+  if metric['smaller_is_better'] is None:
     return None
   if metric['smaller_is_better']:
     return sum(1 for v in values if v <= target) / len(values)
@@ -199,6 +204,9 @@ def smaller_is_better(definition: Optional[Dict]) -> Optional[bool]:
   code that declares metrics (`qaboard.Metric`, metrics_definitions.json) says null when it doesn't tell.
   """
   definition = definition or {}
+  # the best value isn't an end (qaboard/best_value.py)
+  if best_of(definition) is not None:
+    return None
   if 'smaller_is_better' not in definition:
     return True
   value = definition['smaller_is_better']
@@ -226,10 +234,11 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
       'suffix': m.get('suffix') or '',
       'scale': m.get('scale') or 1.0,
       'smaller_is_better': smaller_is_better(m) if declared else None,
+      **({'best': best_of(m)} if best_of(m) is not None else {}),
       'target': m.get('target'),
       'aggregation': m.get('aggregation'),
       # 'absolute': changes make sense in the metric's unit, not in percent. For the gate and `qa mcp`
-      'change': m.get('change'),
+      'change': change_of(m),
       'declared': declared,
     }
   return info

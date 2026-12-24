@@ -11,7 +11,9 @@ Design: docs/rfcs/missed-targets.md
 """
 import math
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, TypeGuard
+
+from .best_value import best_of, within
 
 KEY = 'missed'
 # they're shown in a few words, next to the run
@@ -19,7 +21,7 @@ MAX_REASONS = 20
 MAX_REASON_LENGTH = 300
 
 
-def _is_number(value: Any) -> bool:
+def _is_number(value: Any) -> TypeGuard[float]:
   return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
@@ -44,7 +46,8 @@ def split_reasons(metrics: Mapping[str, Any]) -> tuple[dict[str, Any], list[str]
 
 def missed_targets(metrics: Mapping[str, Any], definitions: Mapping[str, Any] | None) -> list[dict[str, Any]]:
   """
-  The pass/fail targets that these metrics miss: [{metric, value, target, smaller_is_better}].
+  The pass/fail targets that these metrics miss: [{metric, value, target, smaller_is_better}], with `best` instead of
+  smaller_is_better for those that have one.
   `definitions`: the metrics file's available_metrics with those from code. Leaving smaller_is_better out means True,
   as everywhere in them; with null neither is better, and nothing can be missed.
   """
@@ -53,7 +56,14 @@ def missed_targets(metrics: Mapping[str, Any], definitions: Mapping[str, Any] | 
     if not isinstance(definition, Mapping) or definition.get('target_passfail') is not True:
       continue
     value, target, smaller_is_better = metrics.get(key), definition.get('target'), definition.get('smaller_is_better', True)
-    if not _is_number(value) or not _is_number(target) or not isinstance(smaller_is_better, bool):
+    if not _is_number(value) or not _is_number(target):
+      continue
+    if (best := best_of(definition)) is not None:
+      if not within(value, target, best):
+        # null, and not missing: what reads it without knowing `best` must not take it for "larger is better"
+        missed.append({'metric': key, 'value': value, 'target': target, 'smaller_is_better': None, 'best': best})
+      continue
+    if not isinstance(smaller_is_better, bool):
       continue
     if value > target if smaller_is_better else value < target:
       missed.append({'metric': key, 'value': value, 'target': target, 'smaller_is_better': smaller_is_better})
@@ -86,6 +96,11 @@ def describe(missed: Iterable[Mapping[str, Any]], definitions: Mapping[str, Any]
     scale, suffix = definition.get('scale'), definition.get('suffix') or ''
     show = lambda value: f"{value * (scale if _is_number(scale) else 1):.4g}{suffix}"  # noqa: E731
     name = definition.get('short_label') or definition.get('label') or miss['metric']
+    if (best := best_of(miss)) is not None:
+      # "Bias -3.1 mm (target ± 2 mm)", "Frequency bias 1.4 (target 1 ± 0.1)"
+      around = f"{show(best)} " if best else ''
+      texts.append(f"{name} {show(miss['value'])} (target {around}± {show(abs(miss['target'] - best))})")
+      continue
     # "Failed 3 (target 0)": nothing is under it
     sign = '' if miss['smaller_is_better'] and miss['target'] == 0 else '≤ ' if miss['smaller_is_better'] else '≥ '
     texts.append(f"{name} {show(miss['value'])} (target {sign}{show(miss['target'])})")

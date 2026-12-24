@@ -14,6 +14,7 @@ import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } fr
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
 import { metric_formatter, percent_formatter, format_metric, from_text, delta_text, AnchorDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
+import { has_best, improvement } from "../utils/better"
 import { diff_cell, is_number, reads_as_percent, is_absolute } from "../utils/compare"
 import { metric_info } from "../utils"
 import { useLabels, useSides, updateSelected } from "../hooks"
@@ -103,7 +104,7 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
     const strength = delta_relative ?? Math.sign(delta);
     const colors = is_direction_unknown(metric)
       ? (Number.isFinite(strength) ? neutral_cell(change_strength(strength)) : {})
-      : quality_cell(improvement_quality(strength, metric.smaller_is_better));
+      : quality_cell(has_best(metric) ? improvement_quality(improvement(metric_new, metric_ref, metric), false) : improvement_quality(strength, metric.smaller_is_better));
     // close to 0, a percentage says nothing: "1.5 (from 0.0003)"
     const change = reads_as_percent(delta_relative) ? `${format_percent(100 * delta_relative)}%` : from_text(metric_ref, metric, { unit: false });
     // native tooltips: tables can have thousands of cells

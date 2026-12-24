@@ -9,6 +9,7 @@ import {
 
 import Plot from "../Plot";
 import { format } from "../../utils";
+import { has_best, verdict } from "../../utils/better";
 import { useIsDark } from "../../theme";
 import { updateSelected, useRefreshCommit, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
@@ -247,7 +248,7 @@ const ParetoPlot = ({ evaluations, space, data, available_metrics, dark }) => {
   const front = completed.filter(e => front_ids.has(e.iteration)).sort((a, b) => a.metrics[mx] - b.metrics[mx]);
   const primary = dark ? Colors.BLUE4 : Colors.BLUE3;
   const hover = e => hover_params(e.params, space);
-  const direction = m => available_metrics?.[m]?.smaller_is_better === false ? 'higher is better' : 'lower is better';
+  const direction = m => has_best(available_metrics?.[m]) ? `best at ${metric_value(available_metrics, m, available_metrics[m].best)}` : available_metrics?.[m]?.smaller_is_better === false ? 'higher is better' : 'lower is better';
   const traces = [
     { type: 'scatter', mode: 'markers', name: 'Evaluation', x: completed.map(e => e.metrics[mx] * scale(mx)), y: completed.map(e => e.metrics[my] * scale(my)), text: completed.map(hover), marker: { color: Colors.GRAY3, size: 7, opacity: 0.6 }, hovertemplate: 'Iteration %{customdata}<br>%{text}<extra></extra>', customdata: completed.map(e => e.iteration) },
     { type: 'scatter', mode: 'lines+markers', name: 'Best trade-offs', x: front.map(e => e.metrics[mx] * scale(mx)), y: front.map(e => e.metrics[my] * scale(my)), text: front.map(hover), customdata: front.map(e => e.iteration), line: { color: primary, width: 2, dash: 'dot' }, marker: { color: primary, size: 11 }, hovertemplate: 'Iteration %{customdata}<br>%{text}<extra></extra>' },
@@ -357,7 +358,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
     if (!best || !summary.first || typeof best.metrics[m] !== 'number' || typeof summary.first.metrics[m] !== 'number') return null;
     const delta = best.metrics[m] - summary.first.metrics[m];
     const info = available_metrics?.[m] ?? {};
-    const better = info.smaller_is_better === false ? delta > 0 : delta < 0;
+    const better = verdict(best.metrics[m], summary.first.metrics[m], has_best(info) ? info : { smaller_is_better: info.smaller_is_better !== false }) === 'better';
     if (Math.abs(delta) < 1e-12) return null;
     return <span style={{ color: better ? (dark ? Colors.GREEN5 : Colors.GREEN3) : (dark ? Colors.RED5 : Colors.RED3), fontWeight: 600 }}>
       {delta > 0 ? '+' : '−'}{format(Math.abs(delta) * (info.scale ?? 1), { precision: 3 })}{info.suffix ?? ''}
@@ -506,7 +507,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
                   const info = available_metrics?.[m] ?? {};
                   return <tr key={m}>
                     <td>{metric_label(available_metrics, m)}</td>
-                    <td className={Classes.TEXT_MUTED}>{info.smaller_is_better === false ? <><Icon icon="arrow-up" size={12}/> higher</> : info.smaller_is_better ? <><Icon icon="arrow-down" size={12}/> lower</> : '—'}</td>
+                    <td className={Classes.TEXT_MUTED}>{has_best(info) ? `closest to ${metric_value(available_metrics, m, info.best)}` : info.smaller_is_better === false ? <><Icon icon="arrow-up" size={12}/> higher</> : info.smaller_is_better ? <><Icon icon="arrow-down" size={12}/> lower</> : '—'}</td>
                     {!pareto && <td className="qa-optim-num">{num(data.optimization_config?.objective?.[m]?.weight ?? 1)}</td>}
                     <td className="qa-optim-num">{metric_value(available_metrics, m, pareto ? bests[m]?.value : (best?.metrics[m] ?? data.best_metrics?.[m]))}</td>
                   </tr>;

@@ -1,6 +1,7 @@
 // How the metrics tables color their cells. The legends under the tables (legend.jsx) say it in words, and show
 // these colors: change one, check the other.
 import { interpolateRdYlGn, interpolateBlues } from "d3-scale-chromatic";
+import { cost, has_best, meets_target } from "../../utils/better";
 
 
 // Cells colored by quality (App.css .heat-cell): in the light theme, light colors with dark text; in the dark theme,
@@ -26,7 +27,12 @@ export const neutral_cell = strength => ({
 // at 80% from it. Pass/fail targets (target_passfail): green or red.
 export const target_quality = (metric, value) => {
   if (metric.target_passfail)
-    return Number(metric.smaller_is_better ? value <= metric.target : value >= metric.target);
+    return Number(meets_target(value, metric));
+  // how far from the best value, vs how far is fine
+  if (has_best(metric)) {
+    const allowed = cost(metric.target, metric), from_best = cost(value, metric);
+    return 0.5 + (allowed ? (allowed - from_best) / allowed : -Math.sign(from_best)) / 2;
+  }
   // to the target's magnitude: targets can be negative. From a target of 0, how far doesn't say much: any miss counts
   const delta_relative = metric.target ? (metric.target - value) / Math.abs(metric.target) : Math.sign(metric.target - value);
   return metric.smaller_is_better ? 0.5 + delta_relative / 2 : 0.5 - delta_relative / 2;

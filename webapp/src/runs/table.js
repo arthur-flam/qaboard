@@ -5,6 +5,7 @@ import { run_labels, run_params } from "../viewers/series/comparison";
 import { sorted_keys } from "../viewers/series/series";
 import { run_status } from "../runStatus";
 import { value_text } from "./format";
+import { best_of, cost, has_best } from "../utils/better";
 
 // Run statuses and bookkeeping, not metrics to show
 const NOT_METRICS = new Set(['is_failed', 'compute_time', 'params']);
@@ -52,10 +53,11 @@ export const metric_columns = (runs, { chosen, main_metrics = [], params = [] } 
 };
 
 // Lower is better? From the metric's definition, else guessed from its name, so that the best run stands out even
-// for metrics nobody declared. { smaller: true | false | null, guessed }
+// for metrics nobody declared. { smaller: true | false | null, guessed }, with `best` for those whose best value isn't an end
 const SMALLER = /(^|[/_.\- ])(loss|err|error|errors|mse|mae|rmse|nll|perplexity|ppl|latency|time|duration|wer|cer|fid|epe|fpr|fnr|miss)([/_.\- ]|$)/i;
 const LARGER = /(^|[/_.\- ])(acc|accuracy|map|ap|ap50|ap75|auc|f1|precision|recall|iou|miou|dice|psnr|ssim|bleu|rouge|score|top1|top5|tpr|throughput|fps)([/_.\- @]|$)/i;
 export const metric_direction = (key, info) => {
+  if (has_best(info)) return { smaller: null, best: info.best, guessed: false };
   if (info && info.smaller_is_better !== null && info.smaller_is_better !== undefined && info.declared !== false)
     return { smaller: !!info.smaller_is_better, guessed: false };
   if (SMALLER.test(key)) return { smaller: true, guessed: true };
@@ -68,11 +70,11 @@ export const metric_direction = (key, info) => {
 export const best_values = (runs, keys, available_metrics) => {
   const best = {};
   for (const key of keys) {
-    const { smaller } = metric_direction(key, available_metrics?.[key]);
-    if (smaller === null) continue;
+    const { smaller, best: closest_to } = metric_direction(key, available_metrics?.[key]);
+    if (smaller === null && closest_to === undefined) continue;
     const values = runs.map(run => run.metrics?.[key]).filter(is_number);
     if (values.length < 2) continue;
-    best[key] = smaller ? Math.min(...values) : Math.max(...values);
+    best[key] = best_of(values, { smaller_is_better: smaller, best: closest_to });
   }
   return best;
 };
@@ -122,7 +124,7 @@ export const started = run => run.started_at ?? (run.created_date ? `${run.creat
 const status_order = ['running', 'pending', 'succeeded', 'missed', 'failed'];
 
 // What a column sorts by. Missing values last, whatever the direction.
-const sort_value = (run, key, labels) => {
+const sort_value = (run, key, labels, available_metrics) => {
   if (key === 'name') return labels[run.id] ?? '';
   if (key === 'experiment') return run.batch?.experiment ?? '';
   if (key === 'user') return run.batch?.user_name ?? '';
@@ -130,16 +132,20 @@ const sort_value = (run, key, labels) => {
   if (key === 'duration') return duration_seconds(run);
   if (key === 'commit') return run.commit?.authored_datetime ?? '';
   if (key === 'status') return status_order.indexOf(run_status(run));
-  if (key.startsWith('metrics.')) return run.metrics?.[key.slice('metrics.'.length)];
+  if (key.startsWith('metrics.')) {
+    const metric = key.slice('metrics.'.length), value = run.metrics?.[metric];
+    // by how far from its best value, when it isn't an end
+    return has_best(available_metrics?.[metric]) && is_number(value) ? cost(value, available_metrics[metric]) : value;
+  }
   if (key.startsWith('params.')) return run_params(run)[key.slice('params.'.length)];
   return undefined;
 };
 const missing = value => value === undefined || value === null || value === '' || (typeof value === 'number' && !Number.isFinite(value));
-export const sort_runs = (runs, sort, labels = {}) => {
+export const sort_runs = (runs, sort, labels = {}, available_metrics = undefined) => {
   if (!sort) return runs;
   const direction = sort.desc ? -1 : 1;
   return [...runs].sort((a, b) => {
-    const va = sort_value(a, sort.key, labels), vb = sort_value(b, sort.key, labels);
+    const va = sort_value(a, sort.key, labels, available_metrics), vb = sort_value(b, sort.key, labels, available_metrics);
     if (missing(va) || missing(vb)) return missing(va) - missing(vb);
     if (typeof va === 'number' && typeof vb === 'number') return direction * (va - vb);
     return direction * String(va).localeCompare(String(vb), undefined, { numeric: true });

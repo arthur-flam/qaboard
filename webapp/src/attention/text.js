@@ -1,6 +1,7 @@
 // Why a run is where it is, in words: what attention_of (selectors/attention.js) found, for the cards, the run pane,
 // the tiles, the rows and the sections' headers. Numbers read like the cards' metrics: same scale, precision and unit.
 import { reads_as_percent } from "../utils/compare";
+import { has_best, target_words } from "../utils/better";
 import { attention_kinds } from "../selectors/attention";
 import { delta_text, format_metric, signed } from "../components/metrics";
 import { metric_info } from "../utils";
@@ -18,8 +19,9 @@ export const missed_reason_text = (reason, available_metrics) => {
   if (!('metric' in reason)) return reason.reason;
   const metric = metric_info(available_metrics, reason.metric);
   // nothing is under 0 failures
-  const sign = reason.smaller_is_better && reason.target === 0 ? '' : reason.smaller_is_better ? '≤ ' : '≥ ';
-  return `${metric.short_label} ${format_metric(reason.value, metric)}, target ${sign}${format_metric(reason.target, metric)}`;
+  const show = value => format_metric(value, metric);
+  const target = !has_best(reason) && reason.smaller_is_better && reason.target === 0 ? show(0) : target_words(reason, show);
+  return `${metric.short_label} ${show(reason.value)}, target ${target}`;
 };
 const missed_text_of = ({ reasons, change, like_reference, fixed }, available_metrics, reference) => {
   const [first, ...rest] = reasons;
@@ -58,7 +60,7 @@ export const attention_text = (attention, available_metrics, reference = 'the re
   if (fixed) return { label: 'Fixed', text: `Failed in ${reference}`, more: '', detail: '' };
   if (!change) return { label, text: '', more: '', detail: '' };
   const metric = metric_info(available_metrics, change.key);
-  const target = missed && `now misses its target ${metric.smaller_is_better ? '≤' : '≥'} ${format_metric(metric.target, metric)}`;
+  const target = missed && `now misses its target ${target_words(metric, value => format_metric(value, metric))}`;
   const how = { regressed: 'worse', improved: 'better' }[kind] ?? 'changed';
   const more = [target, others > 0 && `${others} other metric${others === 1 ? '' : 's'} ${how}`].filter(Boolean).join(', ');
   return {

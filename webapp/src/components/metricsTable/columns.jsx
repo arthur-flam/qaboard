@@ -5,23 +5,24 @@ import { Classes, Colors, Tooltip } from "@blueprintjs/core";
 import { metric_formatter, delta_text } from "../metrics";
 import { default_sort_order, order_labels } from "../../selectors/sorting";
 import { is_number, reads_as_percent } from "../../utils/compare";
+import { direction_words, has_best, target_words } from "../../utils/better";
 import { format_fixed } from "./stats";
 
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
-export const is_direction_unknown = metric => metric.smaller_is_better === null;
+export const is_direction_unknown = metric => metric.smaller_is_better === null && !has_best(metric);
 export const has_target = metric => metric.target !== undefined && metric.target !== null;
 
 const unit = metric => (metric.suffix ?? '').trim();
 // e.g. "26.7 dB", for tooltips
 export const with_unit = (value, metric) => `${metric_formatter(value * (metric.scale ?? 1), metric)}${metric.suffix ?? ''}`;
-// e.g. "≥ 30 dB"
-export const target_text = metric => `${is_direction_unknown(metric) ? '' : metric.smaller_is_better ? '≤ ' : '≥ '}${with_unit(metric.target, metric)}`;
+// e.g. "≥ 30 dB", "± 2 mm"
+export const target_text = metric => target_words(metric, value => with_unit(value, metric));
 
-const direction_glyph = metric => is_direction_unknown(metric) ? '?' : metric.smaller_is_better ? '↓' : '↑';
+const direction_glyph = metric => is_direction_unknown(metric) ? '?' : has_best(metric) ? `→ ${with_unit(metric.best, { ...metric, suffix: '' })}` : metric.smaller_is_better ? '↓' : '↑';
 const direction_text = metric => is_direction_unknown(metric)
   ? "Higher or lower is better? QA-Board doesn't know: declare it where your code computes the metric, to color cells green or red."
-  : metric.smaller_is_better ? 'Lower is better.' : 'Higher is better.';
+  : direction_words(metric, value => with_unit(value, metric));
 
 
 // sorting: { by, order } (useComparison().sorting), onSort({ by, order }): without it, headers don't sort

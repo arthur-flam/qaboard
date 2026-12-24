@@ -12,8 +12,8 @@ function Metric({ m }) {
   const total = t ? t.better + t.worse + t.same : 0;
   const consistency = text(m.consistency);
   return <tr>
-    <td className="qa-name" title={text(m.label)}>{text(m.metric)} <span className="qa-muted" title={`better when ${m.smaller_is_better ? "lower" : "higher"}`}>
-      {m.smaller_is_better === true ? "↓" : m.smaller_is_better === false ? "↑" : "?"}</span></td>
+    <td className="qa-name" title={text(m.label)}>{text(m.metric)} <span className="qa-muted" title={typeof m.best === "number" ? `better when closer to ${number(m.best, m.suffix, m.scale)}` : `better when ${m.smaller_is_better ? "lower" : "higher"}`}>
+      {typeof m.best === "number" ? `→ ${number(m.best, "", m.scale)}` : m.smaller_is_better === true ? "↓" : m.smaller_is_better === false ? "↑" : "?"}</span></td>
     <td className="qa-num">{number(m.ref, m.suffix, m.scale)}</td><td className="qa-num">{number(m.new, m.suffix, m.scale)}</td>
     <td className={`qa-num ${verdictClass(m.median)}`}>{m.change === "absolute" ? delta(m.delta, m) : change(m.delta_relative)}</td>
     <td className="qa-num">{m.change === "absolute" ? delta(m.paired_delta, m) : change(m.paired_change)}</td>

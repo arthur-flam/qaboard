@@ -23,6 +23,7 @@ import {
   summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, changed_metrics, is_number,
   diff_cell, change_direction, reads_as_percent, is_absolute,
 } from "../utils/compare";
+import { direction_words, has_best, meets_target, target_words as target_condition } from "../utils/better";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
@@ -68,13 +69,13 @@ const from_text = (value_ref, metric, options) => `from ${format_metric(value_re
 
 // For metrics that don't say which way is better, e.g. those that were not declared
 const direction_unknown = "QA-Board doesn't know if higher or lower values are better: it shows changes in neutral colors.";
-const is_direction_unknown = metric => metric.smaller_is_better === null;
+const is_direction_unknown = metric => metric.smaller_is_better === null && !has_best(metric);
 
 // `hint`: how the view shows the metric
-const MetricHeader = ({short_label, label, description, condensed=false, suffix, show_suffix=false, smaller_is_better, hint}) => {
+const MetricHeader = ({short_label, label, description, condensed=false, suffix, show_suffix=false, smaller_is_better, best, hint}) => {
     return <Tooltip content={<span>
       <strong>{label}</strong> {description}
-      {smaller_is_better === null && <><br/>{direction_unknown}</>}
+      {is_direction_unknown({ smaller_is_better, best }) && <><br/>{direction_unknown}</>}
       {hint && <><br/>{hint}</>}
     </span>}>
           <>
@@ -101,19 +102,17 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
     const change = diff_cell(value, value_ref);
     const text = is_absolute(metric_info) ? delta_text(change.delta, metric_info)
       : reads_as_percent(change.delta_relative) ? format_delta(change.delta_relative) : from_text(value_ref, metric_info);
-    compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle="vs the reference run">{text}</Tag>;
+    compare_tag = <Tag round minimal intent={change_intent(change, metric_info, [value, value_ref])} htmlTitle="vs the reference run">{text}</Tag>;
   }
 
   // Colors are for what needs a look: a metric that misses its target is red, one that meets it stays neutral (it's
   // the expected case, and most metrics are in it). How it changed vs the reference has its own colors, in compare_tag.
-  const misses_target =
-    (value > metric_info.target && metric_info.smaller_is_better) ||
-    (value < metric_info.target && !metric_info.smaller_is_better);
+  const misses_target = has_target(metric_info) && is_number(value) && !meets_target(value, metric_info);
   const { key: _key, ...metric_info_rest } = metric_info;
   return <CompoundTag
     style={{margin: '3px', paddingTop: "0px", paddingBottom: "0px"}}
     minimal
-    intent={has_target(metric_info) && misses_target ? Intent.DANGER : null}
+    intent={misses_target ? Intent.DANGER : null}
     leftContent={<MetricHeader condensed {...metric_info_rest}/>}
   >
     {value_component}
@@ -252,8 +251,14 @@ const BoxPlotsSvg = ({ series, labels, colors, metric, width, show_labels }) => 
   const zones = [];
   if (has_target(metric)) {
     const target = metric.target * metric.scale;
-    const [miss, meet] = metric.smaller_is_better ? [[target, max], [min, target]] : [[min, target], [target, max]];
-    if (miss[0] < miss[1]) zones.push({ range: miss, fill: Colors.RED5, opacity: 0.16 });
+    let misses, meet;
+    if (has_best(metric)) {
+      // fine as far as the target, on both sides of the best value
+      const best = metric.best * metric.scale, allowed = Math.abs(target - best);
+      misses = [[min, best - allowed], [best + allowed, max]];
+      meet = [best - allowed, best + allowed];
+    } else [misses, meet] = metric.smaller_is_better ? [[[target, max]], [min, target]] : [[[min, target]], [target, max]];
+    for (const miss of misses) if (miss[0] < miss[1]) zones.push({ range: miss, fill: Colors.RED5, opacity: 0.16 });
     if (meet[0] < meet[1]) zones.push({ range: meet, fill: Colors.GREEN2, opacity: 0.1 });
   }
   const low = Math.min(min, ...zones.map(zone => zone.range[0]));
@@ -280,7 +285,7 @@ const BoxPlotsSvg = ({ series, labels, colors, metric, width, show_labels }) => 
   return <svg width={width} height={axis + axis_height} role="img" aria-label={`Box plots of ${metric.label}`}
     style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
     {zones.map(({ range: [from, to], fill, opacity }) =>
-      <rect key={fill} x={x(from)} width={x(to) - x(from)} y={plot_top} height={axis - plot_top} fill={fill} opacity={opacity}/>
+      <rect key={from} x={x(from)} width={x(to) - x(from)} y={plot_top} height={axis - plot_top} fill={fill} opacity={opacity}/>
     )}
     <g fill="var(--qa-text-muted)" stroke="var(--qa-border)" fontSize={11}>
       <line x1={margin.left} x2={margin.left + plot_width} y1={axis} y2={axis}/>
@@ -320,7 +325,7 @@ const BoxPlotsSvg = ({ series, labels, colors, metric, width, show_labels }) => 
 
 const has_target = m => is_number(m.target) && !is_direction_unknown(m);
 // e.g. "≥ 32 dB"
-const target_words = m => `${m.smaller_is_better ? '≤' : '≥'} ${format_metric(m.target, m)}`;
+const target_words = m => target_condition(m, value => format_metric(value, m));
 // e.g. "80% of new's runs meet the target (≤ 10ms)"
 const success_words = (success_frac, side, m) =>
   `${percent_formatter.format(100 * success_frac)}% of ${side}'s runs meet the target (${target_words(m)})`;
@@ -635,7 +640,7 @@ const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' })
   </span>;
 };
 
-const change_intent = (change, metric) => ({ better: Intent.SUCCESS, worse: Intent.DANGER })[change_direction(change, metric)] ?? Intent.DEFAULT;
+const change_intent = (change, metric, values) => ({ better: Intent.SUCCESS, worse: Intent.DANGER })[change_direction(change, metric, values)] ?? Intent.DEFAULT;
 
 // A side's color in the plots, next to its numbers
 const swatch = color => ({ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: color, marginRight: 8, verticalAlign: 'middle' });
@@ -653,7 +658,7 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
   const other_runs = aggregation === 'sum' && new_values.length !== ref_values.length;
   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
   const { key: _key, ...header } = m;
-  const direction = is_direction_unknown(m) ? undefined : `${m.smaller_is_better ? 'Lower' : 'Higher'} is better.`;
+  const direction = direction_words(m, value => format_metric(value, m)) ?? undefined;
 
   return (
     <tr>
@@ -675,7 +680,7 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
             direction ?? direction_unknown,
             other_runs && `They don't have the same number of runs: ${new_values.length} and ${ref_values.length}.`,
           ].filter(Boolean).join(' ')}>
-            <Tag intent={other_runs ? Intent.DEFAULT : change_intent({ delta, delta_relative }, m)} minimal round>
+            <Tag intent={other_runs ? Intent.DEFAULT : change_intent({ delta, delta_relative }, m, [new_value, ref_value])} minimal round>
               {reads_as_percent(delta_relative, m) ? format_delta(delta_relative) : delta_text(delta, m)}
             </Tag>
           </Tooltip>}

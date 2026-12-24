@@ -6,6 +6,7 @@
 // messages for the same problems are then the same, so the form shows them once.
 import { parseDocument, isSeq } from "yaml";
 import { with_undeclared_metrics } from "../../utils";
+import { has_best } from "../../utils/better";
 
 export const KINDS = ['Real', 'Integer', 'Categorical'];
 export const KIND_LABELS = { Real: 'Number', Integer: 'Whole number', Categorical: 'Choice' };
@@ -156,11 +157,13 @@ export const renameObjectiveMetric = (text, from, to, goal) => edit(text, doc =>
 });
 
 // Which way is better for a metric of the objective: what the configuration says, else what the code that computes it
-// or the metrics file declares. {goal: 'max', 'min' or null, from: 'config', 'declared' or null}
+// or the metrics file declares. {goal: 'max', 'min' or null, from: 'config', 'declared' or null}. from: 'best', without a goal,
+// when what's declared is a best value that isn't an end: qa optimize then takes how far from it the runs are
 export const objective_goal = (config, metric, metrics) => {
   const goal = objective_options(config, metric).goal;
   if (goal !== undefined && goal !== null) return { goal: as_goal(goal), from: 'config' };
   const direction = metric_direction(metric, metrics);
+  if (direction === 'best') return { goal: null, from: 'best' };
   if (direction === 'higher' || direction === 'lower') return { goal: direction === 'higher' ? 'max' : 'min', from: 'declared' };
   return { goal: null, from: null };
 };
@@ -193,6 +196,7 @@ export const suggest_log = p => p.kind !== 'Categorical' && !p.log && is_num(p.l
 export const metric_direction = (metric, metrics) => {
   const definition = metrics?.available_metrics?.[metric];
   if (definition === undefined) return 'undeclared';
+  if (has_best(definition)) return 'best';
   if (!('smaller_is_better' in (definition ?? {}))) return 'lower';
   if (definition.smaller_is_better === null) return 'none';
   return definition.smaller_is_better === false || String(definition.smaller_is_better).toLowerCase() === 'false' ? 'higher' : 'lower';
@@ -248,7 +252,7 @@ const check_options = (config, metrics) => {
     if ('margin' in options && !is_num(options.margin)) error(['objective', metric, 'margin'], `\`objective.${metric}.margin\` must be a number, not \`${py(options.margin)}\`.`);
     if (options.target !== undefined && options.target !== null && !is_num(options.target)) error(['objective', metric, 'target'], `\`objective.${metric}.target\` must be a number, not \`${py(options.target)}\`.`);
     // Without a goal, which way is better must be declared: by the code that computes the metric, or the metrics file
-    if (metrics && !objective_goal(config, metric, metrics).goal)
+    if (metrics && !objective_goal(config, metric, metrics).goal && objective_goal(config, metric, metrics).from !== 'best')
       error(['objective', metric], `Say whether higher or lower values of ${metric} are better: \`${metric}: max\` or \`${metric}: min\`.`);
   }
   return errors;

@@ -277,7 +277,12 @@ export function changeOf(series, { baseline = 'first', from = 0, to = series.val
   let direction = 'same';
   if (relative >= MIN_CHANGE) {
     const smaller_is_better = series.definition.smaller_is_better;
-    if (smaller_is_better === true) direction = last < first ? 'better' : 'worse';
+    const { best } = series.definition;
+    // a best value that isn't an end (src/utils/better.js, that this folder can't import): the closest is better
+    if (Number.isFinite(best)) {
+      const from = Math.abs(first - best), to = Math.abs(last - best);
+      direction = Math.abs(to - from) <= 1e-9 * Math.max(to, from, Math.abs(best)) ? 'changed' : to < from ? 'better' : 'worse';
+    } else if (smaller_is_better === true) direction = last < first ? 'better' : 'worse';
     else if (smaller_is_better === false) direction = last > first ? 'better' : 'worse';
     else direction = 'changed';
   }
@@ -341,7 +346,8 @@ export function groupIndex(series_list, count, { same_scope = true } = {}) {
 
 // Whether a group's metrics all go the same way: its summary is then better or worse, not only different
 export function groupDirection(series_list) {
-  const directions = new Set(series_list.map(s => s.definition.smaller_is_better));
+  // with a best value, a mean of ratios says nothing of how far from it they are
+  const directions = new Set(series_list.map(s => Number.isFinite(s.definition.best) ? null : s.definition.smaller_is_better));
   return directions.size === 1 ? [...directions][0] : undefined;
 }
 

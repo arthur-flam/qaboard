@@ -10,10 +10,11 @@ import {
 
 import Plot from "../Plot";
 import { format, metric_info } from "../../utils";
+import { cost, has_best } from "../../utils/better";
 import { useIsDark } from "../../theme";
 import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
-import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, as_search_space, set_filter, params_to_run } from "./analysis";
+import { analyze, better_than, compare, insights as get_insights, varying_metrics, pareto_front, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
@@ -32,8 +33,8 @@ const goal_options = [
 const url_defaults = { aggregation: 'average' };
 const select = changes => updateSelected(changes, { defaults: url_defaults, replace: true });
 
-// which way is better: what the project declares, else what the user says
-const declared_goal = info => info?.smaller_is_better === true ? 'min' : info?.smaller_is_better === false ? 'max' : null;
+// which way is better: what the project declares (its best value, when it isn't an end), else what the user says
+const declared_goal = info => has_best(info) ? info.best : info?.smaller_is_better === true ? 'min' : info?.smaller_is_better === false ? 'max' : null;
 
 const TestTable = styled(HTMLTable)`
   && td, && th { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -202,13 +203,13 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
 const MAX_NAMED = 20, MAX_ROWS = 8;
 
 // Two metrics against each other: the parameter sets nothing else beats on both are the choices worth considering
-const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, dark, onRun }) => {
+const TradeOffs = ({ comparison, aggregation, parameters, metrics, info_of, goal_of, second, dark, onRun }) => {
   const [all, setAll] = useState(false);
   const mx = comparison.metric, my = second;
   const gx = comparison.goal, gy = goal_of(my);
   const sets = comparison.ranked.filter(s => typeof s.metrics[my] === 'number');
   const scale = m => info_of(m).scale ?? 1;
-  const front_ids = useMemo(() => gx && gy ? new Set(pareto_front(sets, [mx, my], [gx, gy])) : new Set(), [sets, mx, my, gx, gy]);
+  const front_ids = useMemo(() => gx !== null && gy !== null ? new Set(pareto_front(sets, [mx, my], [gx, gy], aggregation)) : new Set(), [sets, mx, my, gx, gy, aggregation]);
   const front = sets.filter(s => front_ids.has(s.id)).sort((a, b) => a.metrics[mx] - b.metrics[mx]);
   const primary = dark ? Colors.BLUE4 : Colors.BLUE3;
   // the best trade-offs, then the sets they beat
@@ -219,7 +220,8 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   const named = sets.length <= MAX_NAMED;
   const dot_name = s => parameters.length !== 1 ? `#${s.id}` : s.params[parameters[0].name] === undefined ? 'default' : distinct_label(s.params[parameters[0].name], parameters[0]);
   const names = list => ({ hovertext: list.map(hover), hovertemplate: '%{hovertext}<extra></extra>', ...(named ? { text: list.map(dot_name), textposition: 'top center', textfont: { size: 11 }, cliponaxis: false } : {}) });
-  const direction = g => g === 'max' ? 'higher is better' : g === 'min' ? 'lower is better' : 'which way is better?';
+  const value = (m, v) => typeof v === 'number' ? `${format(v * scale(m), { precision: 3 })}${info_of(m).suffix ?? ''}` : '—';
+  const direction = (g, m) => typeof g === 'number' ? `best at ${value(m, g)}` : g === 'max' ? 'higher is better' : g === 'min' ? 'lower is better' : 'which way is better?';
   const traces = [
     { type: 'scatter', mode: named ? 'markers+text' : 'markers', name: 'Parameter set', x: beaten.map(s => s.metrics[mx] * scale(mx)), y: beaten.map(s => s.metrics[my] * scale(my)), marker: { color: Colors.GRAY3, size: 8, opacity: 0.6 }, ...names(beaten) },
     ...(front.length ? [{ type: 'scatter', mode: named ? 'lines+markers+text' : 'lines+markers', name: 'Best trade-offs', x: front.map(s => s.metrics[mx] * scale(mx)), y: front.map(s => s.metrics[my] * scale(my)), line: { color: primary, width: 2, dash: 'dot' }, marker: { color: primary, size: 11 }, ...names(front) }] : []),
@@ -228,10 +230,9 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   const layout = {
     height: 360, margin: { t: 24, r: 16, b: 50, l: 70 }, hovermode: 'closest',
     legend: { orientation: 'h', x: 1, xanchor: 'right', y: 1.1 },
-    xaxis: { title: { text: `${info_of(mx).label} (${direction(gx)})` }, ticksuffix: info_of(mx).suffix ?? '', zeroline: false },
-    yaxis: { title: { text: `${info_of(my).label} (${direction(gy)})` }, ticksuffix: info_of(my).suffix ?? '', zeroline: false },
+    xaxis: { title: { text: `${info_of(mx).label} (${direction(gx, mx)})` }, ticksuffix: info_of(mx).suffix ?? '', zeroline: false },
+    yaxis: { title: { text: `${info_of(my).label} (${direction(gy, my)})` }, ticksuffix: info_of(my).suffix ?? '', zeroline: false },
   };
-  const value = (m, v) => typeof v === 'number' ? `${format(v * scale(m), { precision: 3 })}${info_of(m).suffix ?? ''}` : '—';
   return <section className="qa-optim-section" aria-labelledby="tuning-tradeoffs" data-testid="tradeoffs">
     <header>
       <h4 id="tuning-tradeoffs"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Trade-offs with another metric <Learn topic="pareto"/></h4>
@@ -240,9 +241,9 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
       Each dot is a parameter set. {front.length > 0
         ? <>The highlighted ones are the best trade-offs: nothing else is better on both metrics. If the best {info_of(mx).label} costs too much {info_of(my).label}, pick another one on the line. The table has them first, then the sets they beat, in gray.</>
-        : <>Say which way is better for {info_of(gy ? mx : my).label} to highlight the best trade-offs.</>}
+        : <>Say which way is better for {info_of(gy !== null ? mx : my).label} to highlight the best trade-offs.</>}
     </p>
-    {!gy && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+    {gy === null && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
       <span>For {info_of(my).label}:</span>
       <SegmentedControl size="small" aria-label={`Which way is better for ${info_of(my).label}`} options={goal_options} value={''} onValueChange={goal2 => select({ goal2 })}/>
     </div>}
@@ -273,18 +274,18 @@ const see_outputs = (test_name, params) => updateSelected({
 });
 
 // Each test's metric for the best parameter sets: where the best on average loses
-const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
+const TestByTest = ({ analysis, comparison, value, better, cost_of, onSee }) => {
   const [all, setAll] = useState(false);
   const { best, metric } = comparison;
   const columns = comparison.ranked.slice(0, 8);
   const baseline = comparison.baseline;
   if (baseline && !columns.includes(baseline)) columns.push(baseline);
   const rows = useMemo(() => {
-    const regret = new Map(comparison.regrets.map(r => [r.test, Math.abs(r.value - r.best)]));
+    const regret = new Map(comparison.regrets.map(r => [r.test, Math.abs(cost_of(r.value) - cost_of(r.best))]));
     return analysis.tests
       .filter(test => comparison.ranked.some(s => typeof s.tests.get(test)?.metrics?.[metric] === 'number'))
       .sort((a, b) => (regret.get(b) ?? 0) - (regret.get(a) ?? 0));
-  }, [analysis, comparison, metric]);
+  }, [analysis, comparison, metric, cost_of]);
   const shown = all ? rows : rows.slice(0, 12);
   return <section className="qa-optim-section" aria-labelledby="tuning-tests" data-testid="test-by-test">
     <header><h4 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h4></header>
@@ -306,12 +307,12 @@ const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
           const numbers = values.filter(v => typeof v === 'number');
           const row_best = numbers.reduce((a, b) => better(b, a) ? b : a, numbers[0]);
           const row_worst = numbers.reduce((a, b) => better(a, b) ? b : a, numbers[0]);
-          const range = Math.abs(row_worst - row_best);
+          const range = Math.abs(cost_of(row_worst) - cost_of(row_best));
           return <tr key={test}>
             <td className="qa-tuning-test" title={analysis.names[test]}>{analysis.names[test]}</td>
             {columns.map((s, i) => {
               const v = values[i];
-              const heat = typeof v === 'number' && range > 0 ? Math.abs(v - row_best) / range : 0;
+              const heat = typeof v === 'number' && range > 0 ? Math.abs(cost_of(v) - cost_of(row_best)) / range : 0;
               return <td
                 key={s.id}
                 className={`qa-tuning-heat${onSee ? ' qa-tuning-see' : ''}${s === best ? ' qa-tuning-best' : ''}`}
@@ -348,7 +349,7 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
         <thead><tr>
           <th>Set</th>
           <th><span className="qa-sr-only">Actions</span></th>
-          {metrics.map(m => <th key={m} style={{ whiteSpace: 'nowrap' }}>{info_of(m).label}{m === metric && comparison.goal && <Icon icon={comparison.goal === 'max' ? 'sort-desc' : 'sort-asc'} size={12} style={{ marginLeft: 4 }}/>}</th>)}
+          {metrics.map(m => <th key={m} style={{ whiteSpace: 'nowrap' }}>{info_of(m).label}{m === metric && typeof comparison.goal === 'string' && <Icon icon={comparison.goal === 'max' ? 'sort-desc' : 'sort-asc'} size={12} style={{ marginLeft: 4 }}/>}</th>)}
           {analysis.parameters.map(p => <th key={p.name}><Code>{p.name}</Code></th>)}
           <th>Tests</th>
         </tr></thead>
@@ -420,18 +421,20 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
   const scale = info.scale ?? 1;
   const value_of = (m, v) => typeof v === 'number' ? `${format(v * (info_of(m).scale ?? 1), { precision: 3 })}${info_of(m).suffix ?? ''}` : '—';
   const value = v => value_of(metric, v);
-  const better = goal === 'max' ? (a, b) => a > b : (a, b) => a < b;
+  // on each test. Between sets: comparison.costs
+  const better = better_than(goal);
+  const cost_of = useMemo(() => value => cost(value, typeof goal === 'number' ? { best: goal } : { smaller_is_better: goal !== 'max' }), [goal]);
   const by_importance = [...analysis.parameters].sort((a, b) => (importances[b.name] ?? -1) - (importances[a.name] ?? -1));
   const best_params = best ? best.params : {};
 
   // without what describes the test it ran on (a crop, the annotation...): it would apply to every test
   const runSet = set => tryParameters(params_to_run(set, analysis.inputs));
-  const automate = goal ? () => {
+  const automate = goal !== null ? () => {
     updateTuning(project, {
       search_type: 'optimize',
       optimize_mode: 'guided',
       experiment_name: `${label}-auto`,
-      parameter_search_auto: from_space(as_search_space(analysis, comparison), { [metric]: goal }),
+      parameter_search_auto: from_space(as_search_space(analysis, comparison), { [metric]: typeof goal === 'number' ? {} : goal }),
     });
     updateSelected({ selected_views: 'tuning' });
   } : null;
@@ -501,10 +504,16 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       <SetsTable analysis={analysis} comparison={comparison} metrics={[]} info_of={info_of} value_of={value_of} selection={null} onRun={runSet}/>
     </Report>;
 
-  const delta = (from, to) => {
-    const d = to - from;
+  // a set's tests, by how far they are from the best value when it isn't an end: their average can hide it
+  const how_far = set => `${format(comparison.costs.get(set) * scale, { precision: 3 })}${info.suffix ?? ''} from ${value(goal)} on ${aggregation}`;
+  const delta = (from_set, to_set) => {
+    if (typeof goal === 'number') {
+      const closer = comparison.costs.get(from_set) - comparison.costs.get(to_set);
+      return closer === 0 ? <span>the same</span> : <span style={{ color: dark ? Colors.GREEN5 : Colors.GREEN3, fontWeight: 600 }}>{format(closer * scale, { precision: 3 })}{info.suffix ?? ''} closer</span>;
+    }
+    const d = to_set.metrics[metric] - from_set.metrics[metric];
     if (Math.abs(d) < 1e-12) return <span>the same</span>;
-    return <span style={{ color: better(to, from) ? (dark ? Colors.GREEN5 : Colors.GREEN3) : (dark ? Colors.RED5 : Colors.RED3), fontWeight: 600 }}>
+    return <span style={{ color: comparison.costs.get(to_set) < comparison.costs.get(from_set) ? (dark ? Colors.GREEN5 : Colors.GREEN3) : (dark ? Colors.RED5 : Colors.RED3), fontWeight: 600 }}>
       {d > 0 ? '+' : '−'}{format(Math.abs(d) * scale, { precision: 3 })}{info.suffix ?? ''}
     </span>;
   };
@@ -515,8 +524,8 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
     <Controls>
       <label htmlFor="tuning-metric">Compare parameter sets by</label>
       <HTMLSelect id="tuning-metric" value={metric} onChange={e => select({ selected_metric: e.target.value, goal: undefined })} options={metrics.map(m => ({ value: m, label: info_of(m).label }))}/>
-      {declared_goal(info)
-        ? <span className={Classes.TEXT_MUTED}><Icon icon={goal === 'max' ? 'arrow-up' : 'arrow-down'} size={12}/> {goal === 'max' ? 'higher' : 'lower'} is better</span>
+      {declared_goal(info) !== null
+        ? <span className={Classes.TEXT_MUTED}>{typeof goal === 'number' ? <>the closest to {value(goal)} is best</> : <><Icon icon={goal === 'max' ? 'arrow-up' : 'arrow-down'} size={12}/> {goal === 'max' ? 'higher' : 'lower'} is better</>}</span>
         : <SegmentedControl size="small" aria-label={`Which way is better for ${info.label}`} options={goal_options} value={goal ?? ''} intent={goal ? Intent.NONE : Intent.PRIMARY} onValueChange={g => select({ goal: g })}/>}
       <span style={{ flex: 1 }}/>
       <span className={Classes.TEXT_MUTED}>over each set's tests:</span>
@@ -524,7 +533,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       <Learn topic="aggregation"/>
     </Controls>
 
-    {!goal && <Callout intent={Intent.PRIMARY} icon="help" title={<>Is a higher or a lower {info.label} better?</>} data-testid="tuning-goal">
+    {goal === null && <Callout intent={Intent.PRIMARY} icon="help" title={<>Is a higher or a lower {info.label} better?</>} data-testid="tuning-goal">
       <p style={{ marginBottom: 8 }}>The project doesn't say, so QA-Board can't tell which parameter set is the best. Choose here; to stop being asked, declare it with the metric.</p>
       <ButtonGroup>
         <Button icon="arrow-up" text="Higher is better" onClick={() => select({ goal: 'max' })}/>
@@ -537,18 +546,18 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       <Card compact data-testid="tile-best">
         <div className={`label ${Classes.TEXT_MUTED}`}>Best {info.label}</div>
         <div className="value">{value(best.metrics[metric])}</div>
-        <div className={`detail ${Classes.TEXT_MUTED}`}>{aggregation} over {plural(comparison.coverage, 'test')}, parameter set #{best.id}</div>
+        <div className={`detail ${Classes.TEXT_MUTED}`}>{aggregation} over {plural(comparison.coverage, 'test')}, parameter set #{best.id}{typeof goal === 'number' && `. Its tests are ${how_far(best)}`}</div>
       </Card>
       {baseline && baseline !== best
         ? <Card compact data-testid="tile-baseline">
             <div className={`label ${Classes.TEXT_MUTED}`}>Compared with the defaults</div>
-            <div className="value">{delta(baseline.metrics[metric], best.metrics[metric])}</div>
-            <div className={`detail ${Classes.TEXT_MUTED}`}>the runs without these parameters get {value(baseline.metrics[metric])}</div>
+            <div className="value">{delta(baseline, best)}</div>
+            <div className={`detail ${Classes.TEXT_MUTED}`}>the runs without these parameters get {value(baseline.metrics[metric])}{typeof goal === 'number' && `: their tests are ${how_far(baseline)}`}</div>
           </Card>
         : comparison.worst && comparison.worst !== best && <Card compact data-testid="tile-spread">
             <div className={`label ${Classes.TEXT_MUTED}`}>From worst to best</div>
-            <div className="value">{delta(comparison.worst.metrics[metric], best.metrics[metric])}</div>
-            <div className={`detail ${Classes.TEXT_MUTED}`}>the worst parameter set gets {value(comparison.worst.metrics[metric])}</div>
+            <div className="value">{delta(comparison.worst, best)}</div>
+            <div className={`detail ${Classes.TEXT_MUTED}`}>the worst parameter set gets {value(comparison.worst.metrics[metric])}{typeof goal === 'number' && `: its tests are ${how_far(comparison.worst)}`}</div>
           </Card>}
       {comparison.wins !== null && <Card compact data-testid="tile-wins">
         <div className={`label ${Classes.TEXT_MUTED}`}>Best on</div>
@@ -662,9 +671,9 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       {by_importance.length > 12 && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>The 12 parameters with the most impact, of {by_importance.length}.</p>}
     </section>}
 
-    {second && comparison.ranked.length > 2 && <TradeOffs comparison={comparison} parameters={analysis.parameters} metrics={metrics} info_of={info_of} goal_of={goal_of} second={second} dark={dark} onRun={runSet}/>}
+    {second && comparison.ranked.length > 2 && <TradeOffs comparison={comparison} aggregation={aggregation} parameters={analysis.parameters} metrics={metrics} info_of={info_of} goal_of={goal_of} second={second} dark={dark} onRun={runSet}/>}
 
-    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} value={value} better={better} onSee={explorable(batch) ? see_outputs : null}/>}
+    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} value={value} better={better} cost_of={cost_of} onSee={explorable(batch) ? see_outputs : null}/>}
 
     <SetsTable
       analysis={analysis} comparison={comparison} metrics={[metric, ...metrics.filter(m => m !== metric)].slice(0, 5)} info_of={info_of} value_of={value_of}

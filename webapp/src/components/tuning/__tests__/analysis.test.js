@@ -245,6 +245,19 @@ describe('helpers', () => {
     expect(params_to_run(plain.sets[0], plain.inputs)).toEqual(plain.sets[0].all_params);
   });
 
+  it('ranks sets by how far each test is from a best value that is not an end', () => {
+    // off by -5 and 5: 0 on average, and the worst
+    const outputs = [[1, [-5, 5]], [2, [1, 2]], [3, [-1, -1]]].flatMap(([gain, biases]) => biases.map((bias, i) => run(`${i}.jpg`, { gain }, { bias, time: 10 - gain })));
+    const analysis = analyze(outputs);
+    const { ranked, best, costs, regrets } = compare(analysis, 'bias', 0);
+    expect(ranked.map(s => s.params.gain)).toEqual([3, 2, 1]);
+    expect([best.metrics.bias, costs.get(best), costs.get(ranked[2]), ranked[2].metrics.bias]).toEqual([-1, 1, 5, 0]);
+    // as far on the other side: no regret
+    expect(regrets).toEqual([]);
+    // the closest and the fastest: on the average, the first set would be on the front too
+    expect(pareto_front(analysis.sets, ['bias', 'time'], [0, 'min'])).toEqual([best.id]);
+  });
+
   it("filters a parameter set's runs exactly", () => {
     const outputs = [run('a.jpg', { x: 0.3, mode: 'fast' }, {}), run('a.jpg', { x: 0.35, mode: 'fast' }, {}), run('a.jpg', { x: 0.3, mode: 'faster' }, {})];
     const analysis = analyze(outputs);

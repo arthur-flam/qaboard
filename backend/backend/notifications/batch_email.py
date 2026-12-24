@@ -13,6 +13,8 @@ from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from qaboard.best_value import best_of, distance, within
+
 
 MAX_FAILED_RUNS = 8
 MAX_MISSED_RUNS = 8
@@ -67,6 +69,8 @@ def meets_target(value, info):
   target = info.get('target')
   if value is None or not isinstance(target, (int, float)) or isinstance(target, bool):
     return None
+  if (best := best_of(info)) is not None:
+    return within(value, target, best)
   return value <= target if smaller_is_better(info) else value >= target
 
 
@@ -164,14 +168,18 @@ def summarize(runs, metrics_config=None) -> dict:
         'failed': len(combination_runs) - len(ok),
         'missed': missed_text(n) if (n := sum(1 for r in ok if r.get('missed'))) else None,
       })
-    rows.sort(key=lambda row: row['raw_value'], reverse=not smaller_is_better(info))
+    best = best_of(info)
+    if best is not None:
+      rows.sort(key=lambda row: distance(row['raw_value'], best))
+    else:
+      rows.sort(key=lambda row: row['raw_value'], reverse=not smaller_is_better(info))
     for index, row in enumerate(rows):
       row['rank'] = index + 1
       del row['raw_value']
     if rows:
       ranking = {
         'metric': info.get('short_label') or info.get('label') or name,
-        'direction': 'lower is better' if smaller_is_better(info) else 'higher is better',
+        'direction': f"closest to {format_metric(best, info)} is better" if best is not None else 'lower is better' if smaller_is_better(info) else 'higher is better',
         'rows': rows[:MAX_COMBINATIONS],
         'more': max(0, len(rows) - MAX_COMBINATIONS),
       }

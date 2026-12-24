@@ -8,6 +8,7 @@ import { get as _get } from "es-toolkit/compat";
 import { runName } from "../utils/runName";
 import { configurationSummary } from "../configurations/tokens";
 import { diff_cell, is_absolute } from "../utils/compare";
+import { cost, has_best } from "../utils/better";
 import { misses_targets } from "../missed";
 import { compare_attention } from "./attention";
 
@@ -56,6 +57,9 @@ export const sort_label = (sort_by, available_metrics = {}) => {
 // whether a metric says which way is better. Runs' own keys win nothing here: only metrics have a definition
 const direction_of = (sort_by, available_metrics) => available_metrics?.[sort_by]?.smaller_is_better;
 
+// metrics whose best value isn't an end are sorted by how far from it they are
+const with_best = (sort_by, available_metrics) => has_best(available_metrics?.[sort_by]) ? available_metrics[sort_by] : null;
+
 // [ascending, descending]
 export const order_labels = (sort_by, available_metrics) => {
   if (sort_by === 'attention') return ['Needs a look first', 'Needs a look last'];
@@ -65,6 +69,11 @@ export const order_labels = (sort_by, available_metrics) => {
   if (sort_by === 'data.storage') return ['Smallest first', 'Largest first'];
   if (run_sort_keys[sort_by]?.text) return ['A to Z', 'Z to A'];
   const smaller_is_better = direction_of(sort_by, available_metrics);
+  const info = with_best(sort_by, available_metrics);
+  if (info) {
+    const best = `${Number((info.best * (info.scale ?? 1)).toPrecision(6))}${info.suffix ?? ''}`;
+    return [`Closest to ${best} (best) first`, `Furthest from ${best} (worst) first`];
+  }
   if (smaller_is_better === true) return ['Lowest (best) first', 'Highest (worst) first'];
   if (smaller_is_better === false) return ['Lowest (worst) first', 'Highest (best) first'];
   return ['Lowest first', 'Highest first'];
@@ -104,7 +113,10 @@ export const sort_value = (output, id, sort_by, ref_outputs, spread, available_m
     return spread ? spread(output, output_ref, changed) : change_size(output.metrics?.[changed], output_ref?.metrics?.[changed], available_metrics?.[changed]);
   }
   const metric = output.metrics?.[sort_by];
-  if (metric !== undefined && metric !== null) return metric;
+  if (metric !== undefined && metric !== null) {
+    const info = with_best(sort_by, available_metrics);
+    return info && typeof metric === 'number' ? cost(metric, info) : metric;
+  }
   const key = run_sort_keys[sort_by];
   if (key) return key.value(output, id);
   return output.params?.[sort_by] ?? _get(output.params, sort_by) ?? _get(output, sort_by);

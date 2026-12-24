@@ -12,6 +12,7 @@ import { SideLabel } from "../components/SideLabel";
 import { RunBadge } from "../components/tags";
 import { AnchorDelta, card_metric_keys, format_metric } from "../components/metrics";
 import { is_number } from "../utils/compare";
+import { has_best, has_direction } from "../utils/better";
 import { metric_info } from "../utils";
 import { usePrefsStore } from "../stores/prefs";
 import { useReferencePicker } from "../matching/pickerStore";
@@ -139,9 +140,9 @@ const Wrap = styled.div`
 const side_style = side => ({ '--side-color': side.color.css });
 const Side = ({ side }) => <SideLabel color={side.color.css} label={side.label} editable={false}/>;
 
-const direction_text = metric => metric.smaller_is_better === null || metric.smaller_is_better === undefined
-  ? null
-  : metric.smaller_is_better ? 'lower is better' : 'higher is better';
+const direction_text = metric => has_best(metric)
+  ? `best at ${format_metric(metric.best, metric)}`
+  : !has_direction(metric) ? null : metric.smaller_is_better ? 'lower is better' : 'higher is better';
 // ⚓ after the anchor's name
 const AnchorMark = ({ side }) => side.is_base
   ? <span className="qa-anchor-mark" role="img" aria-label="the anchor" title={`${side.label} is the anchor: the other results are compared to it`}><Icon icon="anchor" size={10}/></span>

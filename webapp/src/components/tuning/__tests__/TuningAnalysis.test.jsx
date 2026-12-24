@@ -82,6 +82,24 @@ describe('TuningAnalysis', () => {
     expect(rows.at(-1)).toHaveTextContent('#4');
   });
 
+  it('ranks by how far from a best value that is not an end, and shows the signed values', () => {
+    const outputs = [[1, [-5, 5]], [2, [1, 2]], [3, [-1, -1.5]]].flatMap(([gain, biases]) => biases.map((bias, i) => run(`${i}.csv`, { gain }, { bias, time: gain })));
+    show(as_batch(outputs), {
+      selected_metrics: ['bias', 'time'],
+      available_metrics: { bias: { key: 'bias', label: 'Bias', suffix: ' mm', smaller_is_better: null, best: 0 }, time: { key: 'time', label: 'Time', smaller_is_better: true } },
+    });
+    expect(screen.queryByTestId('tuning-goal')).toBeNull();
+    expect(screen.getByText('the closest to 0 mm is best')).toBeInTheDocument();
+    // not the set whose errors cancel out, 0 on average
+    expect(screen.getByTestId('tile-best')).toHaveTextContent('-1.25 mm');
+    expect(screen.getByTestId('tile-best')).toHaveTextContent('Its tests are 1.25 mm from 0 mm on average');
+    expect(screen.getByTestId('tile-spread')).toHaveTextContent('3.75 mm closerthe worst parameter set gets 0 mm: its tests are 5 mm from 0 mm on average');
+    expect(plots.at(-1).layout.xaxis.title.text).toBe('Bias (best at 0 mm)');
+    fireEvent.click(screen.getByTestId('search-automatically'));
+    // without a goal: qa optimize reads the definition
+    expect(parse(usePrefsStore.getState().tuning['isp/denoise'].parameter_search_auto).config.objective).toEqual({ bias: {} });
+  });
+
   it('runs the best parameters, and sets up a search from the ranges tried', () => {
     show(as_batch(grid()));
     fireEvent.click(screen.getByTestId('run-best'));

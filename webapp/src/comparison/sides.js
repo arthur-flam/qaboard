@@ -5,6 +5,7 @@
 // and matrices and the Metrics table all read it, and each side's run from side_runs(): nothing else decides who is
 // shown, which is the anchor, or which run of a reference a new run is compared with.
 import { change_direction, diff_cell, is_number } from "../utils/compare";
+import { as_good, best_of, has_direction } from "../utils/better";
 import { format_value, is_hidden } from "../configurations/tokens";
 
 
@@ -85,17 +86,16 @@ export const side_warning = run => {
 export const metric_cells = (runs, metric) => {
   const values = runs.map(run => run.output?.metrics?.[metric.key]);
   const numbers = values.filter(is_number);
-  const known = metric.smaller_is_better !== null && metric.smaller_is_better !== undefined;
-  const best = known && numbers.length > 1 && new Set(numbers).size > 1
-    ? (metric.smaller_is_better ? Math.min(...numbers) : Math.max(...numbers))
+  const best = has_direction(metric) && numbers.length > 1 && new Set(numbers).size > 1
+    ? best_of(numbers, metric)
     : undefined;
   const base_index = runs.findIndex(run => run.is_base);
   const base_value = values[base_index];
   return values.map((value, index) => {
-    const cell = { value, is_best: best !== undefined && value === best };
+    const cell = { value, is_best: best !== undefined && is_number(value) && as_good(value, best, metric) };
     if (index === base_index || !is_number(value) || !is_number(base_value)) return cell;
     const { delta, delta_relative } = diff_cell(value, base_value);
-    return { ...cell, delta, delta_relative, change: change_direction({ delta, delta_relative }, metric) };
+    return { ...cell, delta, delta_relative, change: change_direction({ delta, delta_relative }, metric, [value, base_value]) };
   });
 };
 

@@ -1,6 +1,7 @@
 // The numbers of the metrics tables' column summaries, and how their cells format values.
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
 import { is_number, diff_cell, is_absolute } from "../../utils/compare";
+import { has_direction, meets_target, verdict } from "../../utils/better";
 
 
 // The numbers among values, sorted. Typed arrays sort numbers natively: much faster than with a comparator.
@@ -20,9 +21,9 @@ const median_of_sorted = sorted => {
 // Whether a value meets the metric's target, like the Summary (pass_rate in utils/compare.js).
 // null without a target, or when we don't know which way is better.
 export const target_check = metric => {
-  if (!is_number(metric.target) || metric.smaller_is_better === null || metric.smaller_is_better === undefined)
+  if (!is_number(metric.target) || !has_direction(metric))
     return null;
-  return metric.smaller_is_better ? value => value <= metric.target : value => value >= metric.target;
+  return value => meets_target(value, metric);
 };
 
 const bins_count = 12;
@@ -60,7 +61,7 @@ export const distribution = (values, metric) => {
 // A change is any difference, like the cells, that show "=" only for the same value.
 // values, values_ref: the runs' values, and their reference runs', in the same order
 export const changes = (values, values_ref, metric) => {
-  const known = metric.smaller_is_better !== null && metric.smaller_is_better !== undefined;
+  const known = has_direction(metric);
   let better = 0, worse = 0, changed = 0, unchanged = 0, missing = 0;
   const relative = new Float64Array(values.length);
   const deltas = is_absolute(metric) ? [] : null;
@@ -79,8 +80,10 @@ export const changes = (values, values_ref, metric) => {
       changed++;
       // from 0, a change has no relative size: counted, but not in the median change
       if (delta_relative !== null) relative[n++] = delta_relative;
-      if (known && (metric.smaller_is_better ? delta < 0 : delta > 0)) better++;
-      else if (known) worse++;
+      // neither, when it's as far on the other side of its best value
+      const way = verdict(value, value_ref, metric);
+      if (way === 'better') better++;
+      else if (way === 'worse') worse++;
     } else if (JSON.stringify(value) === JSON.stringify(value_ref)) {
       unchanged++;
     } else {

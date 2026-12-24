@@ -24,6 +24,7 @@ from urllib.parse import quote, urlencode
 import click
 
 from .http_client import LOG_HOOKS, credentials_stay_on_host
+from .best_value import best_of, change_of, distance
 from .targets import count_text, describe
 
 
@@ -387,6 +388,8 @@ def smaller_is_better(metric: str, local_metrics: dict[str, Any], server_info: d
   Whether a smaller value is better. Like the web app, from what the server knows: the commit's metrics file with the
   metrics declared in code, which win. Else from the local metrics file (outputs.metrics in qaboard.yaml). None if unknown.
   """
+  if best_value(metric, local_metrics, server_info) is not None:
+    return None
   if server_info and server_info.get('declared') and server_info.get('smaller_is_better') is not None:
     return bool(server_info['smaller_is_better'])
   if metric in local_metrics:
@@ -403,6 +406,12 @@ def smaller_is_better(metric: str, local_metrics: dict[str, Any], server_info: d
   return None
 
 
+def best_value(metric: str, local_metrics: dict[str, Any], server_info: dict[str, Any] | None) -> float | None:
+  """The metric's best value when it isn't an end (qaboard/best_value.py), from the server, else the metrics file"""
+  best = best_of(server_info)
+  return best if best is not None else best_of(local_metrics.get(metric))
+
+
 # ---------------------------------------------------------------------------- evaluating the rules
 
 # Percentages change by points: "2 pts" of a metric in %, since 2% is relative
@@ -416,7 +425,7 @@ def is_absolute(rule: Rule, info: dict[str, Any], definition: dict[str, Any] | N
   if rule.unit:
     return rule.unit != '%'
   # older servers don't say it: the metrics file does
-  return (info.get('change') or (definition or {}).get('change')) == 'absolute'
+  return (info.get('change') or change_of(definition)) == 'absolute'
 
 
 def absolute_limit(rule: Rule, info: dict[str, Any]) -> float:
@@ -590,14 +599,18 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     return {**check, 'status': 'fail'}
 
   both_ways = rule.kind in CHANGE_KINDS
-  is_smaller_better = None if both_ways else smaller_is_better(rule.metric, local_metrics, info)
+  # regressions of metrics with a best value: how much further from it, whichever side. The numbers shown stay signed
+  best = None if both_ways else best_value(rule.metric, local_metrics, info)
+  is_smaller_better = None if both_ways else True if best is not None else smaller_is_better(rule.metric, local_metrics, info)
+  if best is not None:
+    check['best'] = best
   if is_smaller_better is None and not both_ways:
     raise GateConfigError(
       f"gate: declare whether smaller values of {rule.metric} are better, so that the gate knows what a regression is: "
-      f"qaboard.Metric(value, smaller_is_better=...) where your code computes it, or `smaller_is_better` in your metrics file. "
+      f"qaboard.Metric(value, smaller_is_better=...) where your code computes it, or `smaller_is_better` in your metrics file, or `best` if the best value isn't an end. "
       f"If it shouldn't move either way, use {'per_test_max_change' if rule.kind in PER_TEST_KINDS else 'max_change'}"
     )
-  if is_smaller_better is not None:
+  if is_smaller_better is not None and best is None:
     check['smaller_is_better'] = is_smaller_better
   absolute = is_absolute(rule, info, local_metrics.get(rule.metric))
   limit, tolerance = rule.limit, EPSILON
@@ -613,7 +626,10 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, tests, 'ref', all_tests)}
     if check['ref'] is None or (not scoped and not info['ref']['count']):
       return {**check, 'status': 'skip', 'message': f"the reference has no values of {rule.metric}"}
-    if aggregate == 'median' and not scoped:
+    if best is not None:
+      new, ref = distance(check['new'], best), distance(check['ref'], best)
+      change, delta = relative_change(new, ref), new - ref
+    elif aggregate == 'median' and not scoped:
       change, delta = info.get('delta_relative'), info.get('delta')
     else:
       change, delta = relative_change(check['new'], check['ref']), check['new'] - check['ref']
@@ -634,8 +650,9 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     if cell.get('delta') is None:
       continue
     # not the cell's delta_relative: older servers divide by |ref| + 0.00001, and hide what happens to tiny metrics
-    change = relative_change(cell['new'], cell['ref'])
-    delta = cell['delta']
+    new, ref = (cell['new'], cell['ref']) if best is None else (distance(cell['new'], best), distance(cell['ref'], best))
+    change = relative_change(new, ref)
+    delta = cell['delta'] if best is None else new - ref
     regression = size_of_change(change, delta, absolute) if is_smaller_better is None else regression_of(change, delta, is_smaller_better, absolute)
     if regression is not None:
       regressions.append((regression, change, test, cell))
@@ -1502,16 +1519,24 @@ def format_value(value: float | None, check: dict[str, Any]) -> str:
   return f"{text}{check.get('suffix') or ''}"
 
 
+def worse_or_better(regression: float, check: dict[str, Any]) -> str:
+  """`worse`, or `further from 0 mm` for metrics with a best value"""
+  best = check.get('best')
+  if best is None:
+    return 'worse' if regression > 0 else 'better'
+  return f"{'further from' if regression > 0 else 'closer to'} {format_value(best, {**check, 'kind': None})}"
+
+
 def format_regression(regression: float | None, check: dict[str, Any]) -> str:
   if regression is None:
     return ''
   if check.get('absolute'):
-    return f"{format_in_unit(regression, check)} {'worse' if regression > 0 else 'better'}" if regression else 'no change'
+    return f"{format_in_unit(regression, check)} {worse_or_better(regression, check)}" if regression else 'no change'
   if math.isinf(regression):
-    return 'worse (reference: 0)' if regression > 0 else 'better (reference: 0)'
+    return f"{worse_or_better(regression, check)} (reference: {'0' if check.get('best') is None else 'there'})"
   if abs(regression) < 0.0005:
     return 'no change'
-  return f"{abs(regression):.1%} {'worse' if regression > 0 else 'better'}"
+  return f"{abs(regression):.1%} {worse_or_better(regression, check)}"
 
 
 def format_in_unit(value: float, check: dict[str, Any]) -> str:
@@ -1570,7 +1595,7 @@ def check_label(check: dict[str, Any]) -> str:
 def check_limit(check: dict[str, Any]) -> str:
   kind = check['kind']
   if kind in ('max_regression', 'per_test_max_regression'):
-    return f"{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])} worse"
+    return f"{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])} {worse_or_better(1, check)}"
   if kind in CHANGE_KINDS:
     return f"±{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])}"
   if kind == 'min':

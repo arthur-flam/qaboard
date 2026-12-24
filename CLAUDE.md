@@ -84,6 +84,8 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   `webapp/src/components/LocalChanges/` shows them.
 - **Whether a run misses its targets**: `qaboard/targets.py`, used by `qa` and by `backend/backend/missed.py`, which saves it
   (`outputs.missed`).
+- **Which way is better with a `best` value** that isn't an end: `qaboard/best_value.py` / `webapp/src/utils/better.js` (and a line in
+  `webapp/src/trends/model.js`), tested on `tests/fixtures/metrics/best-value.json`.
 - **Refusal codes** (`Reason`) and the names agents' exports use (`EXPORT_ROOT_NAME`, `ExportFailure`):
   `qaboard/conventions.py`, imported by the backend.
 - **Exports agents write**: `qaboard/export_agent.py` / `backend/backend/export_agents.py` and `api/export_agents.py`.

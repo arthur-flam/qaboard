@@ -101,7 +101,7 @@ worse than in the reference.
   smaller value is worse. Regression rules need to know which way is better: they fail with an error for metrics that
   were not declared, declared in code without `smaller_is_better`, or with `smaller_is_better: null`. In a metrics
   file, metrics without `smaller_is_better` are "smaller is better". `min`, `max` and the limits on changes work with
-  any metric.
+  any metric. With a [`best` value](/docs/computing-quantitative-metrics#best-value) that isn't an end, a regression is getting further from it.
 - Give regressions and changes as percentages (`5%`) or fractions (`0.05`), relative to the magnitude of the reference's value.
   From a reference of 0, any change for the worse fails, and any change at all for `max_change`.
 - When a percentage means nothing, as for decibels or temperatures, give the limit in the metric's unit, its `suffix`:

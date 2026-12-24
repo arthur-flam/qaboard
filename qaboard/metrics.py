@@ -31,7 +31,7 @@ from typing import Any, Literal, get_args
 DEFINITIONS_FILE = 'metrics_definitions.json'
 
 FIELDS = (
-  'label', 'short_label', 'description', 'smaller_is_better', 'target', 'target_passfail',
+  'label', 'short_label', 'description', 'smaller_is_better', 'best', 'target', 'target_passfail',
   'scale', 'suffix', 'precision', 'plot_scale', 'change',
   'group', 'aggregation', 'part_of', 'intent',
 )
@@ -82,7 +82,7 @@ def _clean_field(field: str, value: Any) -> tuple[bool, Any]:
     if isinstance(value, str) and value.lower() in ('true', 'false'):
       return True, value.lower() == 'true'
     return False, None
-  if field in ('target', 'scale'):
+  if field in ('best', 'target', 'scale'):
     return _is_number(value), value
   if field == 'precision':
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 20, value
@@ -138,7 +138,7 @@ _declared: dict[str, dict[str, Any]] = {}
 
 
 def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
-                  smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
+                  smaller_is_better: bool | None = UNSET, best: float = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
                   scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET, change: Change = UNSET,
                   group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET) -> None:
   """
@@ -146,7 +146,9 @@ def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, des
   top of the module that computes the metric. It only records the definition: nothing is written or sent for metrics
   a run doesn't return.
   - smaller_is_better: which way is better (True, False). Leave it out, or None, when neither is.
-  - target: the value to reach. Results are colored by how they compare to it.
+  - best: the best value, when it isn't an end: 0 for a signed error, 1 for a frequency bias. The closer to it, the better,
+    on both sides. Instead of smaller_is_better.
+  - target: the value to reach. Results are colored by how they compare to it. With `best`, how far is fine, on both sides.
   - suffix, scale, precision: how values are shown, e.g. suffix="%", scale=100.
   - change: "absolute" when percentages of the value say nothing (dB, temperatures, energies): changes are then shown
     in the metric's unit, "+4.7 dB". Default: "relative", "+12%".
@@ -158,7 +160,7 @@ def define_metric(key: str, *, label: str = UNSET, short_label: str = UNSET, des
   - intent: the color of a part in those stacks: "success", "warning", "danger" or "none".
   """
   _declared[key] = {**_declared.get(key, {}), **_definition(
-    label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
+    label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better, best=best,
     target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale, change=change,
     group=group, aggregation=aggregation, part_of=part_of, intent=intent,
   )}
@@ -179,12 +181,12 @@ class Metric(float):
   definition: dict[str, Any]
 
   def __new__(cls, value: float, *, label: str = UNSET, short_label: str = UNSET, description: str = UNSET,
-              smaller_is_better: bool | None = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
+              smaller_is_better: bool | None = UNSET, best: float = UNSET, target: float = UNSET, target_passfail: bool = UNSET,
               scale: float = UNSET, suffix: str = UNSET, precision: int = UNSET, plot_scale: str = UNSET, change: Change = UNSET,
               group: str = UNSET, aggregation: Aggregation = UNSET, part_of: str = UNSET, intent: Intent = UNSET):
     metric = super().__new__(cls, value)
     metric.definition = _definition(
-      label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better,
+      label=label, short_label=short_label, description=description, smaller_is_better=smaller_is_better, best=best,
       target=target, target_passfail=target_passfail, scale=scale, suffix=suffix, precision=precision, plot_scale=plot_scale, change=change,
       group=group, aggregation=aggregation, part_of=part_of, intent=intent,
     )

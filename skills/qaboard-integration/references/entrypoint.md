@@ -59,10 +59,11 @@ def run(context):
 
 ## Metrics
 - A flat dict. Numbers are plotted and compared; strings are tags; `is_failed` is a boolean.
-- Declare with `Metric(value, label=, short_label=, description=, suffix=, scale=, precision=, smaller_is_better=,
+- Declare with `Metric(value, label=, short_label=, description=, suffix=, scale=, precision=, smaller_is_better=, best=,
   target=, target_passfail=, plot_scale=, change=)`, or once with `define_metric(key, ...)` at module level, or in the metrics
   file under `available_metrics`, or from another language with `metrics_definitions.json`. Without
-  `smaller_is_better`, changes show in neutral colors and gate regression rules fail.
+  `smaller_is_better`, changes show in neutral colors and gate regression rules fail. When the best value isn't an end, give
+  `best=0` (a signed error) or `best=1` (a ratio) instead: https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#best-value
 - dB, temperatures, energies: `change="absolute"` shows changes in the metric's unit (-4.7 dB), not in percent, and
   gate limits can be `max_regression: 1 dB`.
 - Definitions only apply to the metrics the run returns: `define_metric` records how to show a metric *if* it's

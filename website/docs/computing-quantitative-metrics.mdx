@@ -89,6 +89,7 @@ All the fields are optional:
 | Field | What it does |
 |---|---|
 | `smaller_is_better` | `True` if smaller values are better (an error, a run time), `False` if larger values are (PSNR, accuracy). Without it, changes stay neutral, e.g. for a count of frames. In a metrics file, leaving it out means `True`: write `null` when neither is better. |
+| `best` | The best value, when it isn't an end: `0` for a signed error, `1` for a frequency bias. Instead of `smaller_is_better`: see [below](#best-value). |
 | `target` | The value to reach. Table cells are colored by how far they are from it, and the Summary shows the share of runs that meet it. Needs `smaller_is_better`. |
 | `target_passfail` | With `True`, the target is a requirement: runs that don't reach it [miss their targets](#missed-targets). In tables, values that meet it are green, the others red, without shades. |
 | `label` | A readable name. Default: the metric's key. |
@@ -348,6 +349,30 @@ These runs come right after the failed ones on the [commit page](/docs/user-guid
 
 In code that [starts its own runs](/docs/log-from-code), call `run.missed("no face found")`. This needs `qa` and
 a QA-Board server from version 2.1.0.
+
+## Metrics whose best value isn't an end {/* #best-value */}
+A bias of -3 mm is as bad as one of 3 mm, and going from -1 to -4 isn't an improvement. Give the `best` value, and QA-Board
+compares how far from it the results are, on both sides. You still read the signed values.
+
+```python title="qa/main.py"
+return {
+    "bias": Metric(bias, suffix=" mm", best=0, target=2),              # within ± 2 mm
+    "frequency_bias": Metric(ratio, label="Frequency bias", best=1),   # 1: as many events as observed
+    "exceedances": Metric(n, best=5),                                  # as many as expected
+}
+```
+
+- **Better and worse, colors, the runs that need a look, sorting and tuning** follow the distance to the best value.
+- **`target`** says how far from it is fine, on both sides: around 1, `1.1` accepts 0.9 to 1.1.
+- **Changes** are in the metric's unit, *+0.3 mm*, as a percentage of a signed error means nothing. `change="relative"` shows them
+  in percent.
+- **In the [quality gate](/docs/quality-gate#rules)**, `max_regression` and `per_test_max_regression` limit how much further from
+  the best value results may go. Prefer limits in the metric's unit: close to the best value, a few percent of the distance is tiny.
+- **A median or an average can hide errors that cancel out**: tests off by -5 and 5 have an average of 0. Check each test with
+  `per_test_max_regression`, or log the absolute error as another metric. Tuning isn't fooled: it ranks parameters by how
+  far each test is from the best value.
+- `best` wins over `smaller_is_better`. Servers and versions of `qa` from before it show these metrics in neutral colors when they're
+  declared in code. In a metrics file, add `smaller_is_better: null` for them.
 
 ## Failed runs {/* #failed-runs */}
 Return `"is_failed": True` when a run didn't work: it crashed, or its output is unusable. For a result that isn't good

@@ -1,0 +1,146 @@
+{
+  "about": "Metrics whose best value isn't an end. verdict: new vs ref, null when it changed and is neither better nor worse. meets: whether new meets the target, null without one. Read by tests/test_best_value.py, backend/tests/test_compare.py and webapp/src/utils/__tests__/better.test.js",
+  "cases": [
+    {
+      "name": "a bias that shrinks is better, on the same side",
+      "definition": {
+        "best": 0,
+        "target": 2
+      },
+      "new": 1.5,
+      "ref": 3,
+      "verdict": "better",
+      "meets": true
+    },
+    {
+      "name": "or on the other side",
+      "definition": {
+        "best": 0,
+        "target": 2
+      },
+      "new": -1,
+      "ref": 3,
+      "verdict": "better",
+      "meets": true
+    },
+    {
+      "name": "a bias that grows under 0 is worse, though it's lower",
+      "definition": {
+        "best": 0,
+        "target": 2
+      },
+      "new": -4,
+      "ref": -1,
+      "verdict": "worse",
+      "meets": false
+    },
+    {
+      "name": "as far on the other side is neither",
+      "definition": {
+        "best": 0,
+        "target": 2
+      },
+      "new": 2,
+      "ref": -2,
+      "verdict": null,
+      "meets": true
+    },
+    {
+      "name": "as far on the other side, but for the noise of floating point",
+      "definition": {
+        "best": 1,
+        "target": 1.2
+      },
+      "new": 1.15,
+      "ref": 0.85,
+      "verdict": null,
+      "meets": true
+    },
+    {
+      "name": "from the best value, any change is worse",
+      "definition": {
+        "best": 0
+      },
+      "new": 0.5,
+      "ref": 0,
+      "verdict": "worse",
+      "meets": null
+    },
+    {
+      "name": "back to it, better",
+      "definition": {
+        "best": 0
+      },
+      "new": 0,
+      "ref": -0.5,
+      "verdict": "better",
+      "meets": null
+    },
+    {
+      "name": "a frequency bias, too low",
+      "definition": {
+        "best": 1,
+        "target": 1.1
+      },
+      "new": 0.8,
+      "ref": 0.95,
+      "verdict": "worse",
+      "meets": false
+    },
+    {
+      "name": "0.9 is as far from 1 as 1.1",
+      "definition": {
+        "best": 1,
+        "target": 1.1
+      },
+      "new": 0.9,
+      "ref": 0.8,
+      "verdict": "better",
+      "meets": true
+    },
+    {
+      "name": "the target can be on either side",
+      "definition": {
+        "best": 1,
+        "target": 0.9
+      },
+      "new": 1.1,
+      "ref": 1.2,
+      "verdict": "better",
+      "meets": true
+    },
+    {
+      "name": "expected exceedances",
+      "definition": {
+        "best": 5,
+        "target": 7
+      },
+      "new": 3,
+      "ref": 9,
+      "verdict": "better",
+      "meets": true
+    },
+    {
+      "name": "best wins over smaller_is_better",
+      "definition": {
+        "best": 5,
+        "smaller_is_better": true
+      },
+      "new": 1,
+      "ref": 4,
+      "verdict": "worse",
+      "meets": null
+    },
+    {
+      "name": "the same value",
+      "definition": {
+        "best": 0,
+        "target": 2
+      },
+      "new": 3,
+      "ref": 3,
+      "verdict": "same",
+      "meets": false
+    }
+  ]
+}

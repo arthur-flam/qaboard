@@ -152,6 +152,7 @@ const Empty = ({ state, experiment, docs_root, user, has_runs }) => {
   />;
 };
 
+const no_definitions = {};
 const RunsPage = () => {
   const { project } = useSelected();
   const { match, location } = useRouter();
@@ -175,7 +176,8 @@ const RunsPage = () => {
   const varying = useMemo(() => varying_params(loaded), [loaded]);
   const params = param_columns(varying, loaded).slice(0, MAX_PARAM_COLUMNS);
   const group_by = varying.includes(state.group_by) ? state.group_by : '';
-  const runs = useMemo(() => sort_runs(loaded, state.sort, labels), [loaded, state.sort, labels]);
+  const available_metrics = project_data.data?.qatools_metrics?.available_metrics ?? no_definitions;
+  const runs = useMemo(() => sort_runs(loaded, state.sort, labels, available_metrics), [loaded, state.sort, labels, available_metrics]);
 
   // The plots: the runs started from code (only they log series), the selected ones if any, at most MAX_RUNS
   const selected = state.selected.filter(id => loaded.some(run => run.id === id));
@@ -196,7 +198,6 @@ const RunsPage = () => {
 
   // metrics: the columns, the best values among the runs looked at
   const metrics_config = project_data.data?.qatools_metrics ?? {};
-  const available_metrics = metrics_config.available_metrics ?? {};
   const all_metric_keys = metric_keys(loaded, metrics_config.main_metrics ?? []);
   const metrics = metric_columns(loaded, { chosen: state.metrics, main_metrics: metrics_config.main_metrics ?? [], params: varying });
   const looked_at = selected.length > 0 ? runs.filter(run => selected.includes(run.id)) : runs.filter(run => !state.hidden.has(run.id));

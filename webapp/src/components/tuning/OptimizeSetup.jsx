@@ -93,6 +93,8 @@ const RowErrors = ({ messages }) => messages.length > 0 && <div className="qa-se
   {messages.map(m => <div key={m}><Icon icon="error" size={12}/> <Message text={m}/></div>)}
 </div>;
 
+const format_best = info => `${Number((info.best * (info.scale ?? 1)).toPrecision(6))}${info.suffix ?? ''}`;
+
 const goal_options = [
   { value: 'max', label: 'Higher is better', icon: 'arrow-up' },
   { value: 'min', label: 'Lower is better', icon: 'arrow-down' },
@@ -314,14 +316,14 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
                   ...(available.some(([key]) => key === metric) ? [] : [{ value: metric, label: metric }]),
                 ]}
               />
-              <SegmentedControl
+              {from === 'best' ? <span className={Classes.TEXT_MUTED}>the closest to {format_best(choices[metric])} is best</span> : <SegmentedControl
                 size="small"
                 aria-label={`Which way is better for ${label}`}
                 options={goal_options}
                 value={goal ?? ''}
                 intent={goal ? Intent.NONE : Intent.DANGER}
                 onValueChange={g => onChange(setObjectiveMetric(value, metric, { ...options, goal: g }))}
-              />
+              />}
               {/* one metric: its weight changes nothing */}
               {!pareto && (objective_names.length > 1 || weight !== 1) && <>
                 <span className={Classes.TEXT_MUTED} style={{ marginLeft: 8 }}>weight</span>

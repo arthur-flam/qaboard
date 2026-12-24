@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import quote, unquote
 
 from . import evidence_outputs
+from .best_value import best_of, distance
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES, EPSILON, MAX_ITEMS, MIN_SIGN_TEST, TEXTS,
                             code, consistency, extension, format_bytes, format_change, format_delta, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
                             is_public_id)
@@ -188,6 +189,13 @@ def change_of(new: Optional[float], ref: Optional[float]) -> Optional[float]:
   return (new - ref) / abs(ref)
 
 
+def judged_change(new: Optional[float], ref: Optional[float], best: Optional[float]) -> Optional[float]:
+  """The change that says better or worse: the value's, or with a best value (qaboard/best_value.py) that of its distance, then smaller is better"""
+  if best is None or new is None or ref is None:
+    return change_of(new, ref)
+  return change_of(distance(new, best), distance(ref, best))
+
+
 def delta_of(new: Optional[float], ref: Optional[float]) -> Optional[float]:
   return new - ref if new is not None and ref is not None else None
 
@@ -197,12 +205,12 @@ def finite(change: Optional[float]) -> Optional[float]:
   return change if change is not None and math.isfinite(change) else None
 
 
-def improvement(cell: Dict[str, Any], smaller_is_better: bool) -> Optional[float]:
+def improvement(cell: Dict[str, Any], smaller_is_better: Optional[bool], best: Optional[float] = None) -> Optional[float]:
   """How much a test got better (> 0) or worse (< 0), relatively"""
-  change = change_of(cell.get('new'), cell.get('ref'))
+  change = judged_change(cell.get('new'), cell.get('ref'), best)
   if change is None:
     return None
-  return -change if smaller_is_better else change
+  return -change if smaller_is_better or best is not None else change
 
 
 def metric_order(metrics: Dict[str, Any], project_data: Dict[str, Any], asked: Optional[Sequence[str]] = None) -> List[str]:
@@ -330,11 +338,13 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   unknown_metrics(metrics, list(infos) or list(metric_definitions(api.project(project))))
   order = metric_order(infos, api.project(project), metrics)
   # one test per metric and direction: correct for testing several metrics (Bonferroni)
-  tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None]) or 1
+  tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None or best_of(infos[m]) is not None]) or 1
   rows: List[Dict[str, Any]] = []
   for name in order:
     info = infos[name]
-    direction = info.get('smaller_is_better')
+    best = best_of(info)
+    # what verdicts are about: the distance to the best value, the smaller the better, when there is one
+    direction = info.get('smaller_is_better') if best is None else True
     counts = {'better': 0, 'worse': 0, 'same': 0}
     # in the metric's unit, for dB, temperatures... (`change: absolute`)
     absolute = info.get('change') == 'absolute'
@@ -347,7 +357,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       if math.isfinite(change):  # as in the Metrics diff: from 0, counted, but not in the median change
         changes.append(change)
       deltas.append(cell['new'] - cell['ref'])
-      v = verdict(change, direction if direction is not None else True)
+      v = verdict(change if best is None else judged_change(cell['new'], cell['ref'], best), direction if direction is not None else True)
       counts[v if v in counts else 'same'] += 1
     paired = median_of(changes)
     # what the Summary shows: the median over the runs, else the average or the sum (older servers only give medians)
@@ -361,7 +371,8 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'label': info.get('label') or name,
       'suffix': info.get('suffix') or '',
       'scale': info.get('scale') or 1.0,
-      'smaller_is_better': direction,
+      'smaller_is_better': direction if best is None else None,
+      **({'best': best} if best is not None else {}),
       'target': info.get('target'),
       'aggregation': aggregation,
       'new': new_values.get(key),
@@ -370,7 +381,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'ref_pass_rate': ref_values.get('pass_rate'),
       # how those two numbers changed, and the median of each test's change (paired)
       'delta_relative': finite(relative),
-      'median': verdict(finite(relative), direction),
+      'median': verdict(finite(relative) if best is None else judged_change(new_values.get(key), ref_values.get(key), best), direction),
       'paired_change': paired,
       **({'change': 'absolute', 'delta': delta_of(new_values.get(key), ref_values.get(key)), 'paired_delta': median_of(deltas)} if absolute else {}),
       'compared': sum(counts.values()),
@@ -382,11 +393,11 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
 
   # The tests that moved most, on the first metrics whose direction we know
   movers = []
-  for row in [r for r in rows if r['smaller_is_better'] is not None][:3]:
+  for row in [r for r in rows if r['smaller_is_better'] is not None or 'best' in r][:3]:
     scored = []
     for test in tests:
       cell = (test.get('metrics') or {}).get(row['metric'])
-      gain = improvement(cell, row['smaller_is_better']) if cell else None
+      gain = improvement(cell, row['smaller_is_better'], row.get('best')) if cell else None
       if gain is not None and abs(gain) > EPSILON:
         scored.append((gain, test, cell))
     scored.sort(key=lambda s: s[0])
@@ -476,7 +487,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append('| metric | better when | reference | new | change | median change per test | tests better/worse/same | tests moved |')
     lines.append('|---|---|---|---|---|---|---|---|')
     for row in rows[:max_metrics]:
-      direction = {True: 'lower', False: 'higher', None: '?'}[row['smaller_is_better']]
+      direction = f"closest to {format_number(row['best'], row['suffix'], row['scale'])}" if 'best' in row else {True: 'lower', False: 'higher', None: '?'}[row['smaller_is_better']]
       tests_text = ('{better}/{worse}/{same}'.format(**row['tests']) + f" of {row['tests_total']}") if row['tests'] else '-'
       moved = row['consistency'] + (f" (p={row['sign_test_p']:.2g})" if row['sign_test_p'] is not None else '')
       fmt = lambda v: format_number(v, row['suffix'], row['scale'])  # noqa: E731
@@ -487,9 +498,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       lines.append(f"| {code(row['metric'])}{how} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {paired_text} | {tests_text} | {moved} |")
     if len(rows) > max_metrics:
       lines.append(f"({len(rows) - max_metrics} more metrics: {', '.join(r['metric'] for r in rows[max_metrics:max_metrics + 15])}{'…' if len(rows) > max_metrics + 15 else ''}; ask for them with `metrics`.)")
-    unknown = [r['metric'] for r in rows[:max_metrics] if r['smaller_is_better'] is None]
+    unknown = [r['metric'] for r in rows[:max_metrics] if r['smaller_is_better'] is None and 'best' not in r]
     if unknown:
-      lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
+      lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`, or `best`).")
     lines.append("Reference and new are medians over the runs, unless the metric says otherwise.")
     lines.append(f"Per-test columns count the tests with a value in both runs: failed runs and tests without a reference run are left out. "
                  f"\"Tests moved\" is a sign test, corrected for the {tested} metric(s) tested; with fewer than {MIN_SIGN_TEST} tests it can't say anything.")
@@ -1049,7 +1060,7 @@ def metric_definitions(project_data: Dict[str, Any]) -> Dict[str, Dict[str, Any]
 
 def direction_of(definition: Optional[Dict[str, Any]]) -> Optional[bool]:
   """smaller_is_better, like backend/compare.py: declared metrics without it are smaller-is-better"""
-  if definition is None:
+  if definition is None or best_of(definition) is not None:
     return None
   value = definition.get('smaller_is_better', True)
   if value is None:
@@ -1100,13 +1111,13 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   series: List[Dict[str, Any]] = []
   for m in metrics:
     definition = definitions.get(m)
-    direction = direction_of(definition)
+    direction, best = direction_of(definition), best_of(definition)
     values = [(p, p['values'].get(m)) for p in points if isinstance(p['values'].get(m), (int, float))]
     changes: List[Dict[str, Any]] = []
     for (before, a), (after, b) in zip(values, values[1:]):
       relative = change_of(b, a)
       changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': finite(relative),
-                      'verdict': verdict(relative, direction), 'message': after['message'], 'url': after['url'],
+                      'verdict': verdict(relative, direction) if best is None else verdict(judged_change(b, a, best), True), 'message': after['message'], 'url': after['url'],
                       # a median over other tests: runs failed or were added
                       'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed'])})
     by_size = sorted(changes, key=lambda c: -abs(change_of(c['after'], c['before']) or 0))
@@ -1116,7 +1127,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     typical = median_of([abs(c['delta_relative']) for c in changes if c['delta_relative'] is not None])
     series.append({
       'metric': m, 'label': (definition or {}).get('label') or m, 'suffix': (definition or {}).get('suffix') or '', 'scale': (definition or {}).get('scale') or 1.0,
-      'smaller_is_better': direction, 'target': (definition or {}).get('target'), 'points': len(values),
+      'smaller_is_better': direction, **({'best': best} if best is not None else {}), 'target': (definition or {}).get('target'), 'points': len(values),
       'first': values[0][1] if values else None, 'last': values[-1][1] if values else None,
       'worst_steps': adverse, 'best_steps': favorable, 'biggest_steps': unsigned, 'typical_step': typical,
     })
@@ -1147,9 +1158,10 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     if s['first'] is None:
       lines.append(f"\n{s['metric']}: no values.")
       continue
-    better_when = {True: 'lower is better', False: 'higher is better', None: "QA-Board doesn't know which way is better"}[s['smaller_is_better']]
+    best = s.get('best')
+    better_when = f"best at {format_number(best)}" if best is not None else {True: 'lower is better', False: 'higher is better', None: "QA-Board doesn't know which way is better"}[s['smaller_is_better']]
     overall = change_of(s['last'], s['first'])
-    lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better'])}) over {s['points']} commits.")
+    lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better']) if best is None else verdict(judged_change(s['last'], s['first'], best), True)}) over {s['points']} commits.")
     if s['typical_step'] is not None:
       lines.append(f"Typical step between commits: {format_change(s['typical_step']).lstrip('+')}. Steps much larger than that are worth a look; QA-Board has no noise floor per metric yet.")
     for title, steps_list in (('Biggest steps the wrong way', s['worst_steps']), ('Biggest improvements', s['best_steps']), ('Biggest changes', s['biggest_steps'])):

@@ -2,6 +2,7 @@
 // sections, the marks of its rail, the edges of its tiles. The one place that decides it; design: docs/design/exploring-runs.md
 // Pure functions. Numbers come from diff_cell, like the Metrics diff's.
 import { diff_cell, is_number } from "../utils/compare";
+import { has_direction, meets_target, verdict } from "../utils/better";
 import { automatic_metrics } from "../defaultViews";
 import { missed_of } from "../missed";
 
@@ -45,9 +46,8 @@ export const attention_metrics = (metrics, used_metrics) => {
   return [];
 };
 
-const has_direction = info => info?.smaller_is_better === true || info?.smaller_is_better === false;
 export const misses_target = (value, info) => is_number(value) && is_number(info?.target) && has_direction(info)
-  && (info.smaller_is_better ? value > info.target : value < info.target);
+  && !meets_target(value, info);
 
 // How a metric changed: { key, delta, delta_relative, size, direction }. null without both values.
 // size: of the relative change; from 0 any change is larger than all others. direction: 'worse', 'better', or null.
@@ -55,7 +55,7 @@ export const metric_change = (key, value, ref_value, info) => {
   if (!is_number(value) || !is_number(ref_value)) return null;
   const { delta, delta_relative } = diff_cell(value, ref_value);
   const size = delta_relative === null ? Infinity : Math.abs(delta_relative);
-  const direction = delta === 0 || !has_direction(info) ? null : (delta < 0) === info.smaller_is_better ? 'better' : 'worse';
+  const direction = verdict(value, ref_value, info);
   return { key, delta, delta_relative, size, direction };
 };
 

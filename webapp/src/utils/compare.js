@@ -2,6 +2,7 @@
 // The backend computes the same for GET /api/v1/commit/<sha>/compare, that `qa gate` uses (backend/backend/compare.py):
 // both are tested against tests/fixtures/metrics-compare.json. Change one, change the other.
 import { median } from "../utils";
+import { has_best, has_direction, meets_target, verdict } from "./better";
 
 
 // Metric values that are numbers: not strings like badges, nor missing values, nor booleans like is_failed
@@ -53,9 +54,9 @@ const has_key = (params, key) => {
 export const pass_rate = (values, metric) => {
   if (!is_number(metric.target) || values.length === 0)
     return null;
-  if (metric.smaller_is_better === null || metric.smaller_is_better === undefined)
+  if (!has_direction(metric))
     return null;
-  const passed = metric.smaller_is_better ? values.filter(x => x <= metric.target) : values.filter(x => x >= metric.target);
+  const passed = values.filter(x => meets_target(x, metric));
   return passed.length / values.length;
 };
 
@@ -81,11 +82,13 @@ export const is_absolute = metric => metric?.change === 'absolute';
 export const reads_as_percent = (delta_relative, metric) => !is_absolute(metric) && is_number(delta_relative) && Math.abs(delta_relative) <= max_relative;
 
 // Which way a change goes: 'better' | 'worse' | 'same' | 'changed' (we don't know which way is better).
+// values: [new, ref], for metrics with a best value, whose change doesn't say it. As far on its other side is 'changed'.
 // Changes up to 1% are the 'same', except for pass/fail metrics. From 0 a change has no relative size: any change counts.
-export const change_direction = ({ delta, delta_relative }, metric) => {
+export const change_direction = ({ delta, delta_relative }, metric, values) => {
   const size = delta_relative ?? Math.sign(delta);
   if (Math.abs(size) <= (metric.target_passfail ? 0 : 0.01)) return 'same';
-  if (metric.smaller_is_better === null || metric.smaller_is_better === undefined) return 'changed';
+  if (has_best(metric)) return (values && verdict(...values, metric)) ?? 'changed';
+  if (!has_direction(metric)) return 'changed';
   return (size < 0) === metric.smaller_is_better ? 'better' : 'worse';
 };
 
