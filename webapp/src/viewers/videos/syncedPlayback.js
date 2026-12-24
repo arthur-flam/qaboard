@@ -86,7 +86,8 @@ const sameSnapshot = (a, b) => Object.keys(a).every(key =>
 
 
 export class SyncedPlayback {
-  constructor({ fps } = {}) {
+  // `time`: where the videos start, once they load
+  constructor({ fps, time = 0 } = {}) {
     this.leader = null;
     this.follower = null;
     this.configuredFrameDuration = fps > 0 ? 1 / fps : null;
@@ -109,7 +110,7 @@ export class SyncedPlayback {
     // element => the last frame it presented {mediaTime, presentedFrames, seeks}
     this.presented = new Map();
     this.seeks = 0;
-    this.resumeAt = 0;
+    this.resumeAt = time;
     this.learning = null;
     this.frameWaiters = [];
     this.cleanups = [];

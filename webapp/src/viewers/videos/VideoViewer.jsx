@@ -10,6 +10,7 @@ import { useLabels, useUser } from '../../hooks';
 import { at_most, is_same_data } from '../../utils';
 import { asked_view } from '../images/askedView';
 import { candidatesGroup, COMPARE_SCOPES, compareCandidates, isVideoFile, notReadCandidate, useCompared, useComparedStore } from '../images/compareWith';
+import { file_state, state_of_file } from '../fileState';
 import { INPUT, shown_location } from '../namedFiles';
 import { presetRegions } from '../images/regionProviders';
 import '../images/image-viewer-theme.css';
@@ -120,6 +121,11 @@ const VideoViewer = ({
   path_parts,
   // what people picked in the "vs" menu, in the page's link
   compared: picks,
+  // ...and how videos show, the same for all the page's: their mode and the difference's settings, and where people are
+  // in the last one they used (../fileState.js)
+  video_mode,
+  video_diff,
+  video_at,
   onControlsChange,
   // what to call the new and reference videos (useLabels)
   labels: labels_,
@@ -141,6 +147,7 @@ const VideoViewer = ({
   const { compared, alone, setCompared, input, not_read, named } = useCompared({
     output: output_new, path, parts: path_parts, manifest: manifests?.new, asked, source, image_servers: null, is: isVideoFile, noun: 'a video', picks, onControlsChange,
   });
+  const linked_position = state_of_file(video_at, output_new, path);
   const others = animation ? [] : otherVideos({ output_new, path, manifests, input, not_read, named, source });
   const compare_scope = useComparedStore(state => state.scope);
   const setCompareScope = useComparedStore(state => state.setScope);
@@ -256,6 +263,21 @@ const VideoViewer = ({
     compared={compared}
     onComparedChange={setCompared}
     defaultMode={asked.mode}
+    mode={video_mode}
+    onModeChange={onControlsChange && (value => onControlsChange({ video_mode: value }))}
+    diff={video_diff}
+    onDiffChange={onControlsChange && (value => onControlsChange({ video_diff: value }))}
+    defaultPosition={linked_position}
+    onPositionChange={onControlsChange && ((position, shown) => {
+      // back to how it opens: the link needs nothing, and keeps another video's
+      if (!position) return linked_position && onControlsChange({ video_at: undefined });
+      // the mode may come from this browser, where people picked it another day: who opens the link sees it too
+      onControlsChange({
+        video_at: file_state(output_new, path, position),
+        ...(shown.mode ? { video_mode: shown.mode } : {}),
+        ...(shown.diff ? { video_diff: shown.diff } : {}),
+      });
+    })}
     compareScopes={COMPARE_SCOPES}
     compareScope={compare_scope}
     onCompareScopeChange={setCompareScope}

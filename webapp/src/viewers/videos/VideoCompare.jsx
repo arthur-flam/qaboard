@@ -21,7 +21,7 @@ import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmente
 import '../../image-viewer/image-viewer.css';
 
 import { SyncedPlayback } from './syncedPlayback';
-import { FIT, clampView, fitRegion, panBy, transformOf, videoPointAt, zoomAt, zoomLimits, zoomTo } from './viewTransform';
+import { FIT, clampView, fitRegion, panBy, positionOf, readPosition, transformOf, videoPointAt, zoomAt, zoomLimits, zoomTo } from './viewTransform';
 import { Transport, RATES } from './Transport';
 import { DiffLayer, HighlightLayer, Minimap, PixelValues, RegionOutline } from './overlays';
 import { FrameBadge, InfoPanel, Readout, Shortcuts, ValuesBadge, ValuesPanel } from './panels';
@@ -87,6 +87,9 @@ const VideoError = ({ error, src, name }) => <div className="qiv-message qiv-pan
 // Keyboard shortcuts work for the viewer in full screen, else under the mouse, else with the focus
 let hovered_viewer = null;
 
+// people stopped playing, seeking and zooming, in ms
+const TELL_DELAY = 400;
+
 
 export const VideoCompare = ({
   // { url, label?, color?, textColor?, href?, info?, size? }: info is what's in the file (backend/videos.py), size its bytes
@@ -108,6 +111,15 @@ export const VideoCompare = ({
   comparedNote,
   // the mode it opens on, instead of the one people picked last
   defaultMode,
+  // the mode and the difference's settings, to keep them out of the viewer, e.g. in a link. Undefined: nobody picked
+  mode: mode_prop,
+  onModeChange,
+  diff: diff_prop,
+  onDiffChange,
+  // where it opens: { time, zoom, center } (./viewTransform.js), and where people are once they stop playing, seeking
+  // and zooming, with how the videos show: (position or null, { mode, diff? })
+  defaultPosition,
+  onPositionChange,
   // when the reference is the same file: shown once, and said
   same = false,
   fps,
@@ -142,7 +154,8 @@ export const VideoCompare = ({
   const the_reference = reference_name === 'reference' ? 'the reference' : reference_name;
   const comparing = !!reference;
   const labels = { new: video.label ?? 'new', reference: reference?.label ?? 'reference' };
-  const [controller] = useState(() => new SyncedPlayback({ fps: Number(fps) }));
+  const [opened_at] = useState(() => readPosition(defaultPosition));
+  const [controller] = useState(() => new SyncedPlayback({ fps: Number(fps), time: opened_at.time }));
   useEffect(() => controller.setFps(Number(fps)), [controller, fps]);
 
   // the <video> (or <img>) elements. The videos are attached to the controller
@@ -166,14 +179,20 @@ export const VideoCompare = ({
 
   const [preferred_mode, setPreferredMode] = usePreference('mode', 'side-by-side');
   const [picked_mode, setPickedMode] = useState(null);
-  const stored_mode = picked_mode ?? defaultMode ?? preferred_mode;
+  const stored_mode = (onModeChange ? mode_prop : picked_mode) ?? defaultMode ?? preferred_mode;
   const setMode = value => {
     setPickedMode(value);
+    onModeChange?.(value);
     setPreferredMode(value);
   };
   const modes = animation ? MODES.filter(m => m.value !== 'difference') : MODES;
   const mode = comparing ? (modes.some(m => m.value === stored_mode) ? stored_mode : 'side-by-side') : 'no-reference';
-  const [diff_setting, setDiff] = usePreference('diff', DEFAULT_DIFF);
+  const [preferred_diff, setPreferredDiff] = usePreference('diff', DEFAULT_DIFF);
+  const diff_setting = diff_prop ?? preferred_diff;
+  const setDiff = value => {
+    setPreferredDiff(value);
+    onDiffChange?.(value);
+  };
   const diff = normalizeDiff(diff_setting);
   const diff_layout = diff_setting?.layout === 'alone' ? 'alone' : 'between';
   const toggleDiffLayout = () => setDiff({ ...diff, layout: diff_layout === 'alone' ? 'between' : 'alone' });
@@ -205,7 +224,7 @@ export const VideoCompare = ({
     }
   };
   const [wipe, setWipe] = useState(0.5);
-  const [view, setView] = useState(FIT);
+  const [view, setView] = useState(opened_at.view);
   const [base, setBase] = useState(10);
   const [show_histogram, setShowHistogram] = useState(false);
   // The channels the histogram shows, and the range of values it highlights on the videos (with the channels shown)
@@ -332,6 +351,33 @@ export const VideoCompare = ({
     return { ...at, x: at.x + grid.margin.x, y: at.y + grid.margin.y, clientX: event.clientX, clientY: event.clientY };
   };
 
+  // Where people are, told once they stop: the app may render the whole page for it. Not what the viewer does on its
+  // own, e.g. going to the frame it opens on: only after they clicked, scrolled or used a key in it.
+  const touched = useRef(false);
+  const told = useRef(JSON.stringify(positionOf(opened_at)));
+  const tellPosition = () => {
+    if (!onPositionChange || !touched.current || controller.playing) return;
+    const position = positionOf({ time: controller.frameAt(controller.time) === 0 ? 0 : controller.time, view: layout.current.view });
+    if (JSON.stringify(position) === told.current) return;
+    told.current = JSON.stringify(position);
+    onPositionChange(position, comparing ? { mode, ...(mode === 'difference' ? { diff: { ...diff, layout: diff_layout } } : {}) } : {});
+  };
+  const latest_tell = useRef(tellPosition);
+  useEffect(() => { latest_tell.current = tellPosition; });
+  useEffect(() => {
+    let timer;
+    const tellSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => latest_tell.current(), TELL_DELAY);
+    };
+    if (touched.current) tellSoon();
+    const unsubscribe = controller.subscribe(tellSoon);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [controller, view]);
+
   // Only viewers near the screen compute their difference
   const [visible, setVisible] = useState(true);
   useEffect(() => {
@@ -422,6 +468,7 @@ export const VideoCompare = ({
     const onWheel = event => {
       if (event.target.closest('.qiv-minimap')) return;
       event.preventDefault();
+      touched.current = true;
       const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
       // trackpad pinches are wheel events with ctrlKey, and small deltas
       const factor = Math.exp(-event.deltaY * lines * (event.ctrlKey ? 0.01 : 0.002));
@@ -625,6 +672,7 @@ export const VideoCompare = ({
       if (!active || !onKey.current(event)) return;
       // it also stops the image viewers from handling the key (they listen on window, after document)
       event.preventDefault();
+      touched.current = true;
       handled_space = event.key === ' ';
     };
     // else a focused button would be clicked too
@@ -846,6 +894,7 @@ export const VideoCompare = ({
     ref={root}
     className={`qiv video-viewer ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !hidden ? 'qiv-vs-other' : ''} ${quietToolbar && !fullscreen ? 'qiv-quiet' : ''} ${className}`}
     style={{ ...imageColors(video, reference), ...style }}
+    onPointerDownCapture={() => { touched.current = true; }}
     onPointerEnter={() => { hovered_viewer = root.current; }}
     onPointerLeave={() => {
       if (hovered_viewer === root.current) hovered_viewer = null;

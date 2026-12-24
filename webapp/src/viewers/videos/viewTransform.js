@@ -8,6 +8,26 @@
 
 export const FIT = { zoom: 1, cx: 0.5, cy: 0.5 };
 
+// Where people are in the videos, to keep in a link: { time?, zoom?, center?: [x, y] }, in seconds, times the size that
+// fits, and in [0, 1] of the frame, so that it's the same part of the video on another screen. What's not there is
+// how videos open: null at the start of the videos, without zoom.
+const round = (value, digits) => Number(value.toFixed(digits));
+export const positionOf = ({ time, view }) => {
+  const zoomed = Math.abs(view.zoom - 1) > 0.005;
+  if (!(time > 0) && !zoomed) return null;
+  return {
+    ...(time > 0 ? { time: round(time, 3) } : {}),
+    ...(zoomed ? { zoom: round(view.zoom, 2), center: [round(view.cx, 4), round(view.cy, 4)] } : {}),
+  };
+};
+// ...and back, whatever the link says
+export const readPosition = position => {
+  const { time, zoom, center } = position ?? {};
+  const [cx, cy] = Array.isArray(center) ? center : [];
+  const is_view = Number.isFinite(zoom) && zoom > 0 && [cx, cy].every(c => c >= 0 && c <= 1);
+  return { time: Number.isFinite(time) && time > 0 ? time : 0, view: is_view ? { zoom, cx, cy } : FIT };
+};
+
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 
 // Where the video shows at zoom 1, in pane coordinates ("contain")

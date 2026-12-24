@@ -386,6 +386,45 @@ describe('VideoViewer', () => {
     expect(screen.getByLabelText('Reference video')).toHaveAttribute('src', '/s/outputs/new/gt/video.mp4');
   });
 
+  it("opens on what the page's link says, and keeps where people stop in it", () => {
+    vi.useFakeTimers();
+    try {
+      const onControlsChange = vi.fn();
+      const linked = { video_mode: 'wipe', video_at: { run: 'new', path: 'video.mp4', time: 4.02, zoom: 2, center: [0.3, 0.6] } };
+      const { container } = viewer({ output_ref: output('ref'), fps: 25, onControlsChange, ...linked });
+      const video = screen.getByLabelText('New video');
+      load(video);
+      load(screen.getByLabelText('Reference video'));
+      expect(video.currentTime).toBeCloseTo(4.02);
+      expect(container.querySelector('.video-wipe')).not.toBeNull();
+      act(() => vi.advanceTimersByTime(2000));
+      // opening it isn't using it
+      expect(onControlsChange).not.toHaveBeenCalled();
+
+      const stage = screen.getByRole('application');
+      stage.focus();
+      fireEvent.keyDown(stage, { key: 'ArrowRight' });
+      fireEvent.keyDown(stage, { key: 'ArrowRight' });
+      expect(onControlsChange).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(2000));
+      // once, with the mode
+      expect(onControlsChange).toHaveBeenCalledTimes(1);
+      expect(onControlsChange.mock.calls[0][0]).toMatchObject({ video_mode: 'wipe', video_at: { path: 'video.mp4', time: 4.1 } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the mode in the page's link, for all its videos, and doesn't open on another video's moment", () => {
+    const onControlsChange = vi.fn();
+    viewer({ output_ref: output('ref'), onControlsChange, video_at: { run: 'another', path: 'video.mp4', time: 4 } });
+    const video = screen.getByLabelText('New video');
+    load(video);
+    expect(video.currentTime).toBe(0);
+    fireEvent.click(screen.getByRole('radio', { name: 'Difference' }));
+    expect(onControlsChange).toHaveBeenCalledWith({ video_mode: 'difference' });
+  });
+
   it('compares a run without reference with its other videos', () => {
     const files = { 'out/video.mp4': { md5: 'a', st_size: 1 }, 'in/video.mp4': { md5: 'a', st_size: 1 } };
     viewer({ path: 'out/video.mp4', manifests: { new: files } });

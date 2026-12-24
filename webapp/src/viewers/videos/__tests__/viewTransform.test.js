@@ -1,9 +1,20 @@
-import { FIT, fitRect, zoomLimits, transformOf, zoomAt, zoomTo, panBy, videoPointAt } from '../viewTransform';
+import { FIT, fitRect, zoomLimits, transformOf, zoomAt, zoomTo, panBy, positionOf, readPosition, videoPointAt } from '../viewTransform';
 
 const pane = { width: 800, height: 450 };
 const media = { width: 1920, height: 1080 };
 
 describe('viewTransform', () => {
+  test('keeps where people are, in a link', () => {
+    expect(positionOf({ time: 0, view: FIT })).toBeNull();
+    expect(readPosition(null)).toEqual({ time: 0, view: FIT });
+    const position = positionOf({ time: 4.1234567, view: { zoom: 2.3456, cx: 0.312345, cy: 0.6 } });
+    expect(position).toEqual({ time: 4.123, zoom: 2.35, center: [0.3123, 0.6] });
+    expect(readPosition(position)).toEqual({ time: 4.123, view: { zoom: 2.35, cx: 0.3123, cy: 0.6 } });
+    // links are typed and cut
+    expect(readPosition({ time: '4', zoom: 2 })).toEqual({ time: 0, view: FIT });
+    expect(readPosition({ time: -1, zoom: 0, center: [0.5, 7] })).toEqual({ time: 0, view: FIT });
+  });
+
   test('fits videos in their pane', () => {
     expect(fitRect(pane, media)).toEqual({ x: 0, y: 0, width: 800, height: 450 });
     expect(fitRect(pane, { width: 100, height: 100 })).toEqual({ x: 175, y: 0, width: 450, height: 450 });
