@@ -24,6 +24,13 @@ outputs:
 **Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
 (*.raw*, *.dng*, *.hex*) need an image server that reads them.
 
+:::note[OpenEXR]
+The image server that comes with QA-Board doesn't read *.exr* files. Save a PNG next to them, always with the same exposure, e.g. with
+[OpenImageIO](https://openimageio.readthedocs.io/en/latest/oiiotool.html):
+`oiiotool render.exr --mulc 2 --colorconvert lin_srgb srgb -d uint8 -o render.png`. The *.exr* stays in **Output files**, to
+download. If your site has its own image server that reads them, set `type: image/exr` in *qaboard.yaml*.
+:::
+
 An [IIIF](https://iiif.io) image server decodes the images and sends them tile by tile: the viewer only loads what it
 shows, even for the 113 MP test wall of the camera ISP example.
 
@@ -413,6 +420,30 @@ run was killed, and kinds the web app doesn't know are skipped.
 The viewer draws the sound's waveform or its spectrogram, above the reference run's on the same time axis, and plays
 either at the same position: switch between them while it plays to hear the difference. It shows each sound's
 duration, sample rate, channels and levels. Formats the browser can't decode play in the browser's own player.
+
+Choose what people see first. They can change it in the viewer:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Echo canceller's output
+    path: out.wav
+    view: spectrogram    # default: waveform
+    difference: true     # also show new − reference. Default: false
+```
+
+### Moments to listen to {/* #audio-regions */}
+Name the moments that matter in a sound, and people loop them in one click. Give them under the key `roi`, in seconds:
+
+```yaml title="An input's metadata, for every run on it"
+roi:
+- {label: Double talk, start: 6, end: 8}
+- {label: Far end only, start: 0, end: 4.5}
+```
+
+They come from the same places as [the regions of images](#image-regions): the input's metadata, or a batch's
+configurations. A run can have both: regions with `x`, `y`, `w` and `h` are for its images and videos, those with `start` and
+`end` for its sounds. Moments after the end of a sound aren't shown.
 
 ## Transcripts {/* #transcripts */}
 **Files:** *transcript.json*, *\*.transcript.json* (or *.jsonl*), or any file with `type: transcript`, like the

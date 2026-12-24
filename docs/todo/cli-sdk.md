@@ -41,6 +41,17 @@ What each section means: [README.md](README.md).
   after a SIGKILL. [S, behaviour]
 
 ### Runs created from code
+- Results of past commits don't show on Trends. `qa upload --commit <sha>` and `start_run(commit=)` read the commit's date, message
+  and parents from the local clone (`_use_commit` in `qaboard/active_run.py`), so its date is right, but not its branch: the server
+  creates the commit without one, and Trends filters on the branch (checked in December 2026: a commit of 2024 got its date, and
+  an empty branch). Without a clone, the date is now. Missing: `--branch`, or finding it: a commit that `git merge-base
+  --is-ancestor` finds in the reference branch belongs to it. The server must also fill the branch of commits it already knows without
+  one. [S, behaviour]
+- Then, a reader for airspeed velocity's history, `qa upload .asv/results/`: one run per `results/<machine>/<commit>-<env>.json`, the
+  machine and the environment as configurations, the benchmarks in the benchmark viewer. What the files need: `commit_hash`,
+  `result_columns` (names the values of each entry of `results`), a value per combination of parameters, and the units, that
+  are in `results/benchmarks.json`. Projects have thousands of these files: send several at once, like `--each-row` does
+  (`upload_rows` in `qaboard/upload_command.py`), and make it safe to start again. [M, behaviour]
 - No screenshot shows plotting by epoch (`start_run(x=)`): the demo trainings (`docs-media/demo/training_runs.py`)
   don't log with an axis. `runs/by-epoch` is planned in `docs-media/shots.yaml` once they do. [S, docs]
 - The Summary's comparison of runs' series (`SeriesComparison.jsx`) downloads one `series.json` per run, up to 40,
