@@ -44,7 +44,7 @@ describe('whose file the image picked is', () => {
     ]}
     {...props}
   />;
-  const tags = container => [...container.querySelectorAll('.qiv-stage .qiv-label:not(.qiv-label-diff)')].map(tag => tag.textContent);
+  const tags = container => [...container.querySelectorAll('.qiv-label:not(.qiv-label-diff)')].map(tag => tag.textContent);
 
   it('names the files only when they differ', async () => {
     const { container, rerender } = render(named({ compared: null }));
