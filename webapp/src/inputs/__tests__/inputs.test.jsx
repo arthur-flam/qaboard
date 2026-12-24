@@ -1104,17 +1104,94 @@ describe('a collection', () => {
   });
 
   test('favorite', async () => {
+    let favorite = false;
     const calls = stubApi({
       'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
-      'GET /api/v1/collections/7': collection_answer(),
-      'GET /api/v1/collections': { collections: [collection()] },
-      'PUT /api/v1/collections/7/favorite': { id: 7, favorite: true },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ favorite })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ favorite })] }],
+      'PUT /api/v1/collections/7/favorite': () => { favorite = true; return [200, { id: 7, favorite }]; },
     });
     renderAt('collection', '/p/collections/7', <CollectionPage/>);
     fireEvent.click(await screen.findByRole('button', { name: 'Add to favorites' }));
     expect(await screen.findByRole('button', { name: 'Favorite' })).toHaveAttribute('aria-pressed', 'true');
     expect(calls.find(c => c.method === 'PUT').url).toBe('/api/v1/collections/7/favorite?project=p');
     expect(screen.getByText('This version has no inputs')).toBeInTheDocument();
+  });
+
+  test('archiving shows at once, with an Undo; it goes back if the server refuses', async () => {
+    let archived = false;
+    let refuses = false;
+    let answer;
+    const calls = stubApi({
+      'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ archived })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ archived })] }],
+      'PATCH /api/v1/collections/7': (url, init) => {
+        if (refuses) return [403, { error: 'Developers only' }];
+        archived = JSON.parse(init.body).archived;
+        return [200, collection_answer({ archived })];
+      },
+    });
+    const send = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') await new Promise(resolve => { answer = resolve; });
+      return send(url, init);
+    });
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    const archive = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+      expect(await screen.findByText(/Archived: it's hidden from lists/)).toBeInTheDocument();
+    };
+    await archive();
+    expect(toaster.show).not.toHaveBeenCalled();
+    await act(async () => answer());
+    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Archived night / hard-cases') })));
+    const { action } = vi.mocked(toaster.show).mock.lastCall[0];
+    expect(action.text).toBe('Undo');
+    await act(async () => { action.onClick(); });
+    await waitFor(() => expect(screen.queryByText(/Archived: it's hidden from lists/)).toBeNull());
+    await act(async () => answer());
+    expect(calls.filter(c => c.method === 'PATCH').map(c => c.body)).toEqual([{ archived: true }, { archived: false }]);
+    await waitFor(() => expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Unarchived night / hard-cases', action: undefined })));
+
+    refuses = true;
+    await archive();
+    await act(async () => answer());
+    await waitFor(() => expect(screen.queryByText(/Archived: it's hidden from lists/)).toBeNull());
+    expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Could not archive the collection: Developers only' }));
+  });
+
+  test('pins show at once: two quick ones, the first refused', async () => {
+    const groups = [{ id: 11, name: 'optics' }, { id: 12, name: 'isp' }];
+    let pinned_for = [];
+    const answers = {};
+    stubApi({
+      'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ pinned_for })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ pinned_for })], my_groups: groups }],
+    });
+    const send = fetch.getMockImplementation();
+    fetch.mockImplementation((url, init) => init?.method === 'PUT'
+      ? new Promise(resolve => { answers[JSON.parse(init.body).group] = (status, body) => resolve(new Response(JSON.stringify(body), { status })); })
+      : send(url, init));
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    const pin = async name => {
+      if (!screen.queryByRole('menuitem', { name })) fireEvent.click(await screen.findByRole('button', { name: 'Pin' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name }));
+    };
+    const meta = () => document.querySelector('.qa-meta');
+    await pin('optics');
+    await waitFor(() => expect(meta()).toHaveTextContent('optics'));
+    await pin('isp');
+    await waitFor(() => expect(meta()).toHaveTextContent('isp'));
+    await act(async () => answers[11](403, { error: 'Not in this group' }));
+    await waitFor(() => expect(meta()).not.toHaveTextContent('optics'));
+    expect(meta()).toHaveTextContent('isp');
+    pinned_for = [groups[1]];
+    await act(async () => answers[12](200, collection_answer({ pinned_for })));
+    await waitFor(() => expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Pinned night / hard-cases for isp' })));
+    expect(meta()).toHaveTextContent('isp');
   });
 
   test('a personal collection: no pins, its creator shares it', async () => {
