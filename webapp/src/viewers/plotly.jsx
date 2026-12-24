@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState } from "react";
+import { useId, useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Colors } from "@blueprintjs/core";
 
@@ -10,34 +10,11 @@ import { OUTPUT_FRAME_SANDBOX } from "./htmlDocument";
 import { plot_color } from "../sideColors";
 import { useIsDark } from "../theme";
 import { useLabels, useSiteConfig } from "../hooks";
+import { px, useRoom } from "./room";
 
 
 // The Plotly figures of a run, compared with those of its references: plotly/ decides how, and draws them. This loads
 // the files, and finds how wide the figures can be. Files are cached: switching between views doesn't fetch them again
-
-
-const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
-
-// Figures are drawn at a fixed width (Plotly's layout.width), and the card grows to fit them (OutputCard's minWidth):
-// on phones, the width configured (outputs.style.width) or saved in the figure would be wider than the page. They
-// are no wider than the room the card has, measured by an empty line above them (it adds nothing to the card's
-// width), or, until it's measured, than the window.
-const window_room = () => Math.max(280, (window.innerWidth || 840) - 48);
-const useRoom = () => {
-  const [room, setRoom] = useState(0);
-  // a callback ref: the line is a new element when the figures replace the loading state
-  const ref = useCallback(element => {
-    if (!element) return undefined;
-    const measure = () => setRoom(element.clientWidth);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, room > 0 ? room : window_room()];
-};
-
 
 const no_others = [];
 // TanStack Query keeps the same array while the files are the same

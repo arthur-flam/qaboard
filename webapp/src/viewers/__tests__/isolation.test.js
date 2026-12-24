@@ -1,5 +1,5 @@
 /**
- * The benchmark, flame graph, parallel coordinates, audio, transcript and recording viewers are standalone components, like the image viewer
+ * The benchmark, flame graph, parallel coordinates, audio, transcript, recording and CSV viewers are standalone components, like the image viewer
  * (src/image-viewer/): they import only third-party packages and their own files, the app reaches them only through
  * their adapter, they are loaded lazily, and their styles don't leak to the rest of the page.
  * Run with: cd webapp && npm test -- isolation
@@ -73,6 +73,14 @@ const viewers = {
     adapter: '../recording-viewer.jsx',
     lazy: { file: '../OutputViewer.jsx', specifier: './recording-viewer' },
   },
+  csv: {
+    sources: import.meta.glob(['../csv/*.{js,jsx}', '!../csv/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
+    css: stylesheets('csv'),
+    packages: ['react', 'ag-grid-community', 'ag-grid-react'],
+    prefixes: ['qa-csv'],
+    adapter: '../csv-viewer.jsx',
+    lazy: { file: '../OutputViewer.jsx', specifier: './csv-viewer' },
+  },
   parallel: {
     sources: import.meta.glob(['../parallel/*.{js,jsx}', '!../parallel/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
     css: stylesheets('parallel'),
@@ -85,7 +93,7 @@ const viewers = {
 };
 
 // Everything else in the app, but the viewers' own folders and the tests
-const app = import.meta.glob(['../../**/*.{js,jsx}', '!../../**/__tests__/**', '!../../**/*.test.{js,jsx}', '!../benchmarks/**', '!../flamegraph/**', '!../parallel/**', '!../audio/**', '!../transcript/**', '!../rerun/**'], { query: '?raw', import: 'default', eager: true });
+const app = import.meta.glob(['../../**/*.{js,jsx}', '!../../**/__tests__/**', '!../../**/*.test.{js,jsx}', '!../benchmarks/**', '!../flamegraph/**', '!../parallel/**', '!../audio/**', '!../transcript/**', '!../rerun/**', '!../csv/**'], { query: '?raw', import: 'default', eager: true });
 
 describe.each(Object.entries(viewers))('the %s viewer', (folder, { sources, css, packages, prefixes, adapter, lazy, shared = [] }) => {
   it("imports nothing from the app", () => {
