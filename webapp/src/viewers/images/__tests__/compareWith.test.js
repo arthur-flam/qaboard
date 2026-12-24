@@ -242,7 +242,7 @@ describe('what the runs compare with', () => {
     expect(linked_entry(pickCompared(undefined, 1, '{input.dir}/gt/{input.name}', 'all'))).toEqual({ all: '{input.dir}/gt/{input.name}' });
     expect(linked_entry(pickComparedAs(pickCompared(undefined, 1, null, 'run'), 1, 'target', 'all'))).toEqual({ runs: { 1: null }, as: 'target' });
     for (const nothing of [undefined, null, 'gt/a.png', 3, [], {}, { all: 3, runs: ['a'], as: 'best', as_runs: { 1: 'worst' } }, { runs: 'a' }])
-      expect(linked_entry(nothing), JSON.stringify(nothing)).toBeUndefined();
+      expect(linked_entry(nothing)).toBeUndefined();
     // read back, a run's id is text
     const entry = linked_entry(JSON.parse(JSON.stringify(pickCompared({ all: 'gt/a.png' }, 7, null, 'run'))));
     expect(comparedChoice(entry, 7)).toMatchObject({ compared: null, alone: true });
