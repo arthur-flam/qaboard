@@ -108,8 +108,10 @@ Designed in `docs/rfcs/project-admin.md` (step 2).
 Item 1 of the performance track, cut so that QA-Board still computes nothing across runs.
 - **A noise floor per metric**, in its definition: `noise: 2%` in the metrics file, or `Metric(value, noise=0.02)`
   from code. The Metrics diff grays changes within it; the gate's regression rules pass them, and say "within noise".
-- **From the harness, for free**: `benchmark_metrics()` sets each metric's `noise` from the spread its file reports.
-  Benchmark suites then get the same "within noise" in the Metrics diff, History and the gate as in the viewer.
+- **From the harness**: `benchmark_metrics(noise=True)` sets each metric's `noise` from the spread its file reports. Off by
+  default: it would loosen existing gates, a lot when the spread is large.
+  Benchmark suites then get the same "within noise" in the Metrics diff and the gate as in the viewer.
+- Not in Trends yet: its files import nothing from the app (`src/trends/__tests__/isolation.test.js`).
 - Raising a metric's `noise` loosens the gate, and `rules_changes` doesn't see it: it only compares the `gate` sections.
 - Not yet: a floor from the metric's history on the reference branch, and tests on samples. They wait for what
   runs can carry (`docs/rfcs/python-sdk-runs.md`).

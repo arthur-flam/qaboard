@@ -67,7 +67,7 @@ def run(context):
   gate limits can be `max_regression: 1 dB`.
 - Timings and other values that move when nothing changed: `noise="2%"` (or `"0.1 dB"`), from the spread of a few runs of the same
   commit. Changes within it are gray and pass the gate's limits on changes. Don't raise it to get a change through.
-  `benchmark_metrics()` sets it from the harness's spread.
+  `benchmark_metrics(path, noise=True)` takes it from the harness's spread: only for stable benchmarks.
 - Definitions only apply to the metrics the run returns: `define_metric` records how to show a metric *if* it's
   returned, and declaring more is harmless. At the end of the run (after `postprocess()`), `qa` merges them
   (`metrics_definitions.json` < `define_metric` < `Metric`) and writes them to `output_dir/metrics_definitions.json`,

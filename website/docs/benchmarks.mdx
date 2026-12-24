@@ -149,19 +149,28 @@ def run(context):
 - **Values** are in seconds, shown in the suite's typical unit (` µs`, ` ms`...), with `smaller_is_better=True`.
   JMH throughputs are in operations per second, larger is better. `unit="ms"` picks the unit shown.
 - `statistic="median"` returns another statistic from the file; benchmarks without it are left out.
-- **Noise**: the spread the harness reports, its standard deviation when it has one, becomes the metric's
-  [`noise`](/docs/computing-quantitative-metrics#noise), as a percentage rounded up to one digit (1.2% gives 2%). Changes
-  within it are gray, and pass the quality gate.
 - **Groups**: each metric is in the `Benchmarks` group, followed by the benchmark's family or group when it has one
   (`Benchmarks/BM_Encode`), so that [Trends](/docs/user-guide/trends#benchmarks) shows them over time without
   configuration. `group="Codec"` picks another top-level group, see
   [grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics).
 
-:::caution[Measure more than once]
-A harness that measures once reports no spread. A [gate rule](/docs/quality-gate#rules) like
-`{metric: codec_bm_encode_64, max_regression: 5%}` then fails on any slowdown over 5%, noise or not. And a harness with a large
-spread hides regressions: a benchmark that varies by 30% passes when it's 25% slower.
-:::
+### Ignore changes within the spread {/* #noise */}
+A [gate rule](/docs/quality-gate#rules) like `{metric: codec_bm_encode_64, max_regression: 5%}` compares the values, not
+their noise. Set limits larger than the spread your harness reports, or pass `noise=True`:
+
+```python title="qa/main.py"
+return benchmark_metrics(path, prefix="codec_", noise=True)
+```
+
+The spread, the standard deviation when the harness reports it, becomes each metric's
+[`noise`](/docs/computing-quantitative-metrics#noise): a percentage, rounded up to one digit (1.2% gives 2%). Changes within it
+are gray in the Metrics diff, as in the viewer, and pass the quality gate.
+
+- **Use it when your benchmarks are stable**, with a spread of a few percent: each benchmark gets its own tolerance, without a
+  rule for each.
+- **Don't when the spread is large**: with 30%, the gate passes a benchmark that got 25% slower. [Stabilize the
+  measurements](#stable-numbers) first.
+- Harnesses that measure once report no spread: any change still counts.
 
 ## Other harnesses, and Criterion's directory {/* #benchmarks-format */}
 `write_benchmarks` writes QA-Board's format, *\*.benchmarks.json*, that the viewer reads: from benchmarks you read with

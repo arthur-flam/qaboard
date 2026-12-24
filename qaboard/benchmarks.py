@@ -901,7 +901,7 @@ def _noise(benchmark: Benchmark, value: float) -> float:
   return float(f"{math.ceil(noise / digit * (1 - 1e-9)) * digit:.3g}")
 
 
-def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], statistic: str | None = None, prefix: str = '', unit: str | None = None, group: str = 'Benchmarks') -> dict[str, Metric]:
+def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], statistic: str | None = None, prefix: str = '', unit: str | None = None, group: str = 'Benchmarks', noise: bool = False) -> dict[str, Metric]:
   """
   Metrics to return from run(), one per benchmark: {key: Metric(value, label=..., suffix=..., smaller_is_better=...)}.
   - path_or_benchmarks: a harness's file (see read_benchmarks), or benchmarks you read.
@@ -911,8 +911,9 @@ def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], stat
   - unit: how to show times, ns, us, ms or s. By default, the unit of the suite's median time.
   - group: where the web app shows them, followed by each benchmark's own group (`metric_group`), e.g.
     "Benchmarks/BM_Encode": the web app charts them over commits without configuration.
-  Their `noise` is the spread their harness reports, relative to the value, like the benchmark viewer's: changes
-  within it are neither better nor worse. None without a spread, or when it's 0: it was likely measured once.
+  - noise: use the spread that the harness reports, relative to the value, as each metric's `noise`: changes within it
+    are neither better nor worse, and pass the quality gate. For stable benchmarks: with a spread of 30%, a gate no
+    longer sees a slowdown of 25%. Benchmarks without a spread, or with 0 (likely measured once), get none.
   Times are returned in seconds, whatever the unit they are shown in (with the metric's `scale`): values stay
   comparable across commits, even if the suite's typical unit changes.
   """
@@ -935,9 +936,9 @@ def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], stat
     label = name if len(name) <= MAX_TEXT_LENGTH else name[:MAX_TEXT_LENGTH - 1] + '…'
     short_label = short_name(b)[:MAX_TEXT_LENGTH]
     shown_in = metric_group(b, group)
-    noise = _noise(b, value)
+    floor = _noise(b, value) if noise else UNSET
     if b.unit == 's':
-      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=suffix, scale=scale, smaller_is_better=b.smaller_is_better, group=shown_in, noise=noise)
+      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=suffix, scale=scale, smaller_is_better=b.smaller_is_better, group=shown_in, noise=floor)
     else:
-      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=f' {b.unit}'[:MAX_TEXT_LENGTH], smaller_is_better=b.smaller_is_better, group=shown_in, noise=noise)
+      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=f' {b.unit}'[:MAX_TEXT_LENGTH], smaller_is_better=b.smaller_is_better, group=shown_in, noise=floor)
   return metrics

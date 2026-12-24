@@ -126,7 +126,7 @@ return {"latency": Metric(latency, suffix=" ms", smaller_is_better=True, noise="
 ```
 
 A run whose latency goes from 10 to 10.15 ms is no longer *Regressed*:
-- **In the web app**, changes within the noise are gray, neither better nor worse. Hover them to read why. Larger changes
+- **On run cards, in the Summary and the Metrics diff**, changes within the noise are gray, neither better nor worse. Hover them to read why. Larger changes
   are green or red, even under 1%.
 - **The [quality gate](/docs/quality-gate#rules)** passes them, whatever the limit, and says *within noise (2%)*.
 
@@ -136,7 +136,7 @@ nobody cares. For such small values, or when a percentage means nothing, write a
 `change="absolute"`, it's an amount like those your runs return.
 
 To choose it, run the same commit a few times, and take the largest change you see. Too large, it hides regressions. QA-Board
-doesn't measure it for you, except for [benchmarks](/docs/benchmarks#benchmark-metrics), whose files say their spread.
+doesn't measure it for you. [Benchmarks](/docs/benchmarks#noise) can take it from the spread in their file.
 
 ### Grouping metrics, and how they add up over a commit's runs {/* #grouping-metrics */}
 To follow metrics over commits, QA-Board computes one value per commit from its runs: by default their median. The last
