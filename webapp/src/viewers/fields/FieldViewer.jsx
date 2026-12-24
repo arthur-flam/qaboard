@@ -36,6 +36,7 @@ const FieldViewer = ({
   window: initial_window,
   colormap: initial_colormap = DEFAULT_COLORMAP,
   unit,
+  variable: initial_variable,
 }) => {
   const labels = useLabels(labels_);
   const [accepted, setAccepted] = useState(false);
@@ -48,7 +49,7 @@ const FieldViewer = ({
   const file_new = useFieldFile(url(output_new, path), { is_running: is_running(output_new), enabled });
   const file_ref = useFieldFile(has_reference ? url(output_ref, path_ref) : undefined, { is_running: is_running(output_ref), enabled });
 
-  const [variable_chosen, setVariable] = useState(null);
+  const [variable_chosen, setVariable] = useState(initial_variable ?? null);
   // by variable: the indices of its steps
   const [steps, setSteps] = useState({});
   const [window_chosen, setWindow] = useState(Array.isArray(initial_window) && initial_window.length === 2 ? initial_window.map(Number) : null);

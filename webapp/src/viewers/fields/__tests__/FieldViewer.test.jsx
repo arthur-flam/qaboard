@@ -131,6 +131,11 @@ describe('the viewer of fields', () => {
     expect(await screen.findByTestId('field-difference')).toHaveTextContent('largest −3 K');
   });
 
+  it('starts with the variable the project asks for', async () => {
+    render('both.npz', null, { variable: 'speed' });
+    expect(await screen.findByLabelText('Variable')).toHaveDisplayValue('speed');
+  });
+
   it("says why it can't show a file, and waits for a click before downloading a large one", async () => {
     const { unmount } = render('objects.npy');
     expect(await screen.findByText(/Python objects \(pickle\)/)).toBeInTheDocument();
