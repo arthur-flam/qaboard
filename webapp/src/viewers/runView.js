@@ -89,7 +89,7 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 //   list it in their visualizations to see it, e.g. hidden by default
 // - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings
 // - 3D volumes (run.log_volume(), qaboard/volumes.py), with the label map and the ground truth next to them drawn over: volume_views
-// - when qaboard.yaml lists no visualization: the images, videos, plots and HTML pages they saved (`qa upload <folder>`,
+// - when qaboard.yaml lists no visualization: the images, videos, plots, fields of numbers and HTML pages they saved (`qa upload <folder>`,
 //   run.log_artifact()), see run_file_views
 // Projects that list such files themselves, by path or by type, choose where they go and whether they start hidden.
 const SERIES_FILES = ['series.json', 'series.jsonl'];
@@ -189,8 +189,8 @@ export const with_run_files = (views, manifest, output) => {
 // files of a folder with the same extension (cat.png, dog.png...) become one visualization with a menu of their names.
 // The rest are in the output files.
 export const MAX_FILE_VIEWS = 4;
-const FILE_KINDS = new Set(['image', 'video', 'plot', 'audio', 'point cloud']);
-const OPTION_NAMES = { image: 'image', video: 'video', plot: 'plot', audio: 'audio', 'point cloud': 'cloud' };
+const FILE_KINDS = new Set(['image', 'video', 'plot', 'audio', 'point cloud', 'field']);
+const OPTION_NAMES = { image: 'image', video: 'video', plot: 'plot', audio: 'audio', 'point cloud': 'cloud', field: 'field' };
 export const run_file_views = (manifest, views = []) => {
   // the test reports, benchmarks and profiles are added above, by their name. Not the files views show already.
   let groups = suggest_views([manifest], views, { max: Infinity }).filter(group => FILE_KINDS.has(group.kind));

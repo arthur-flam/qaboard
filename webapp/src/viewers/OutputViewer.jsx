@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_maybe_volume, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_maybe_volume, is_field, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
 import { ViewerLoading } from "./ViewerStates"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -28,6 +28,8 @@ const LoadableTofViewer = viewer(() => import('./tof/TofOutputCard' /* webpackCh
 const LoadablePointCloudViewer = viewer(() => import('./pointcloud/PointCloudViewer' /* webpackChunkName: "pointcloud-viewer" */));
 // 3D volumes (NIfTI, MRC): slices of the new run's and the reference's, with label maps over them
 const LoadableVolumeViewer = viewer(() => import('./volume/VolumeViewer'));
+// 2D fields of numbers (NumPy arrays...): the image viewer, with their values, one color scale, and their difference in their unit
+const LoadableFieldViewer = viewer(() => import('./fields/FieldViewer'));
 const LoadableSlamViewer = viewer(() => import('./slam/SlamOutputCard' /* webpackChunkName: "slam-viewer" */));
 const LoadableFlameGraphViewer = viewer(() => import('./flame-graph' /* webpackChunkName: "flame-graph-viewer" */));
 const LoadableJunitViewer = viewer(() => import('./junit/JunitViewer'));
@@ -136,6 +138,8 @@ const OutputViewer = props_ => {
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_volume(path)) {
         shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref} fallback_to_text={is_maybe_volume(path)}/>
+      } else if (is_field(path)) {
+        shown = <LoadableFieldViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_flame_graph(path)) {
         shown = <LoadableFlameGraphViewer {...props} type={type} output_ref={maybe_output_ref}/>
       } else if (is_test_report(path) || is_allure_result(path)) {
