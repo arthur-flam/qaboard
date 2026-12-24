@@ -482,8 +482,15 @@
   pointer-events: none;
 }
 .qiv-diff-pane {
+  container-type: inline-size;
   pointer-events: none;
   background: transparent;
+}
+/* three images on a phone: no room for the legend, the settings above say the same */
+@container (max-width: 160px) {
+  .qiv-diff-pane .qiv-legend {
+    display: none;
+  }
 }
 /* between the images, it moves them like they do */
 .qiv-diff-pane.qiv-diff-between {
