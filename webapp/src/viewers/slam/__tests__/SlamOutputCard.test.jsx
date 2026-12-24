@@ -65,6 +65,24 @@ describe("SlamOutputCard", () => {
     expect(scene3d([{ x: [0, 100], y: [0, 50], z: [0, 2] }]).aspectratio).toEqual({ x: 1, y: 0.5, z: 0.25 });
   });
 
+  it("looks from as far as it takes to see the box whole", () => {
+    // whether the corners are in what Plotly's camera sees, 45° high
+    const sees = traces => {
+      const { aspectratio: size, camera: { eye } } = scene3d(traces);
+      const distance = Math.hypot(eye.x, eye.y, eye.z), across = Math.hypot(eye.x, eye.y);
+      const [x, y, z] = [eye.x, eye.y, eye.z].map(v => v / distance), h = across / distance;
+      return [-0.5, 0.5].flatMap(i => [-0.5, 0.5].flatMap(j => [-0.5, 0.5].map(k => [i * size.x, j * size.y, k * size.z]))).every(([a, b, c]) => {
+        const depth = distance - (a * x + b * y + c * z);
+        const right = (-y * a + x * b) / h, up = (-z * x * a - z * y * b) / h + h * c;
+        return Math.max(Math.abs(right), Math.abs(up)) < depth * Math.tan(Math.PI / 8);
+      });
+    };
+    // KITTI's poses: x to the right, y down, z forward
+    expect(sees([{ x: [-300, 300], y: [-2, 2], z: [0, 600] }])).toBe(true);
+    expect(sees([{ x: [0, 100], y: [0, 100], z: [0, 2] }])).toBe(true);
+    expect(sees([{ x: [0, 100], y: [0, 100], z: [0, 100] }])).toBe(true);
+  });
+
   it("names the traces after what the commit page compares", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(poses, { status: 200 })));
     const labels = { new: "ISP v2", reference: "v1.4", colors: { new: { hex: "#2d72d2" }, reference: { hex: "#9752fe" } } };
