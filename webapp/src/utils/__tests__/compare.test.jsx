@@ -10,9 +10,10 @@ import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../
 import { normalize_commit } from '../../api/normalize';
 import { compute_batches } from '../../selectors/batches';
 import { rules_from_query } from '../../matching/rules';
-import { summary_outputs, metric_values, summary_stats, diff_cell, change_direction, reads_as_percent, mixed_parameters, pass_rate, changed_metrics } from '../compare';
+import { summary_outputs, metric_values, summary_stats, diff_cell, change_direction, reads_as_percent, mixed_parameters, pass_rate, changed_metrics, noise_floor, is_within_noise } from '../compare';
 import { TableCompare } from '../../components/tables';
 import fixture from '../../../../tests/fixtures/metrics-compare.json';
+import noise_fixture from '../../../../tests/fixtures/metric-noise.json';
 
 
 // The batches as the commit page has them (api/normalize.js and selectors/batches.js), runs sorted by id
@@ -204,5 +205,22 @@ describe('metrics that were not declared', () => {
     expect(changed_metrics(outputs_new, [], ['c', 'b', 'a'], {}, 2)).toEqual(['c', 'b']);
     // a reference at 0 doesn't make the change infinite: 0 → 1 (1) is ranked with 1 → 4 (0.75) and 10 → 20 (0.5)
     expect(changed_metrics(outputs([{ x: 1, y: 4, z: 20 }]), outputs([{ x: 0, y: 1, z: 10 }]), ['z', 'y', 'x'])).toEqual(['x', 'y', 'z']);
+  });
+});
+
+describe("a metric's noise", () => {
+  // the gate's, in qaboard/metrics.py, is tested on the same cases
+  it.each(noise_fixture.cases.map(({ definition, changes }) => [JSON.stringify(definition), definition, changes]))('%s', (_, definition, changes) => {
+    expect(changes.map(([value, ref]) => is_within_noise(diff_cell(value, ref), definition))).toEqual(changes.map(([, , within]) => within));
+  });
+
+  it('decides which changes are better or worse, instead of 1%', () => {
+    const direction = (value, ref, noise) => change_direction(diff_cell(value, ref), { smaller_is_better: true, noise });
+    expect([direction(10.2, 10), direction(10.2, 10, '3%'), direction(10.4, 10, '3%'), direction(10.05, 10), direction(10.05, 10, '0.1%')]).toEqual(['worse', 'same', 'worse', 'same', 'worse']);
+    expect(direction(10, 10, 0)).toBe('same');
+  });
+
+  it("is ignored when it can't be read", () => {
+    expect(['low', '-2%', '', '3 ms', null, undefined].map(noise => noise_floor({ noise, suffix: ' dB' }))).toEqual([null, null, null, null, null, null]);
   });
 });

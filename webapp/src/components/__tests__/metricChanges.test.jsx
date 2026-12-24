@@ -14,12 +14,13 @@ const available_metrics = metrics_fill_defaults({
   failures: { label: 'Failures', smaller_is_better: true, target: 0, aggregation: 'sum' },
   sdr: { label: 'SDR', suffix: ' dB', smaller_is_better: false, change: 'absolute' },
   accuracy: { label: 'Accuracy', suffix: '%', scale: 100, smaller_is_better: false, change: 'absolute' },
+  latency: { label: 'Latency', suffix: ' ms', smaller_is_better: true, noise: '3%' },
   passed: { label: 'Passed', suffix: '%', scale: 100, smaller_is_better: false },
 });
 
 const card = (key, value, value_ref) => {
   const { container } = renderWithProviders(<MetricTag metrics_new={{ [key]: value }} metrics_ref={{ [key]: value_ref }} metric_info={available_metrics[key]}/>);
-  const tag = container.querySelector('[title="vs the reference run"]')?.closest(`.${Classes.ROUND}`);
+  const tag = container.querySelector('[title^="vs the reference run"]')?.closest(`.${Classes.ROUND}`);
   if (!tag) return null;
   const color = tag.classList.contains(Classes.INTENT_SUCCESS) ? 'green' : tag.classList.contains(Classes.INTENT_DANGER) ? 'red' : 'gray';
   return [tag.textContent, color];
@@ -42,6 +43,12 @@ describe('run cards', () => {
     expect(card('sdr', 21.9, 26.6)).toEqual(['-4.7 dB', 'red']);
     expect(card('sdr', 1, 0)).toEqual(['+1 dB', 'green']);
     expect(card('accuracy', 0.87, 0.9)).toEqual(['-3 pts', 'red']);
+  });
+
+  it("are gray for changes within the metric's noise, and say why", () => {
+    expect(card('latency', 10.2, 10)).toEqual(['+2%', 'gray']);
+    expect(document.querySelector('[title="vs the reference run, within its noise (3%)"]')).not.toBeNull();
+    expect(card('latency', 10.5, 10)).toEqual(['+5%', 'red']);
   });
 
   it('say nothing without a change, or without numbers', () => {
@@ -98,6 +105,16 @@ it("shows changes in the metric's unit in the Summary and in the Metrics diff", 
   unmount();
   renderWithProviders(<TableCompare metrics={[]} available_metrics={available_metrics} new_batch={new_batch} ref_batch={ref_batch}/>);
   expect(texts(within(screen.getAllByRole('row').at(-1)).getAllByRole('cell'))).toEqual(['-4.7 dB']);
+});
+
+it("the Metrics diff doesn't color changes within the metric's noise, nor count them", () => {
+  renderWithProviders(<TableCompare metrics={[]} available_metrics={available_metrics}
+    new_batch={batch([{ latency: 10.2 }, { latency: 11 }, { latency: 10 }], 'n')} ref_batch={batch([{ latency: 10 }, { latency: 10 }, { latency: 10 }], 'r')}/>);
+  const cell = text => screen.getAllByRole('cell').find(element => element.textContent === text);
+  expect(cell('0.2 (2%)')).not.toHaveClass('heat-cell');
+  expect(cell('0.2 (2%)').title).toContain('The change is within its noise (3%)');
+  expect(cell('1 (10%)')).toHaveClass('heat-cell');
+  expect(cell('1 worse').title).toContain("0 better, 1 worse, 1 the same\n1 changed within the metric's noise, 3%");
 });
 
 it('a precision of 0 gives whole numbers', () => {

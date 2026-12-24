@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Iterable
 
-from .metrics import Metric, MAX_TEXT_LENGTH
+from .metrics import Metric, MAX_TEXT_LENGTH, UNSET
 
 
 FORMATS = ('pytest-benchmark', 'google-benchmark', 'hyperfine', 'criterion', 'jmh', 'go', 'benchmarkdotnet', 'catch2', 'k6', 'vegeta', 'locust', 'qaboard')
@@ -887,18 +887,18 @@ def metric_group(benchmark: Benchmark, group: str = 'Benchmarks') -> str:
 SPREADS = ('stddev', 'iqr', 'mad', 'error')
 
 
-def _noise(benchmark: Benchmark, value: float) -> dict[str, float]:
+def _noise(benchmark: Benchmark, value: float) -> float:
   """
-  {noise: 0.02}, or nothing. Rounded up to a digit: the spread is itself noisy, and the metric's definition
+  0.02, or UNSET. Rounded up to a digit: the spread is itself noisy, and the metric's definition
   shouldn't change with every commit.
   """
   spread = next((benchmark.stats[key] for key in SPREADS if key in benchmark.stats), None)
   if not spread or not value:
-    return {}
+    return UNSET
   noise = abs(spread / value)
   digit = 10.0 ** math.floor(math.log10(noise))
   # 0.03 / 0.01 is 3.0000000000000004
-  return {'noise': float(f"{math.ceil(noise / digit * (1 - 1e-9)) * digit:.3g}")}
+  return float(f"{math.ceil(noise / digit * (1 - 1e-9)) * digit:.3g}")
 
 
 def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], statistic: str | None = None, prefix: str = '', unit: str | None = None, group: str = 'Benchmarks') -> dict[str, Metric]:
@@ -937,7 +937,7 @@ def benchmark_metrics(path_or_benchmarks: str | Path | Iterable[Benchmark], stat
     shown_in = metric_group(b, group)
     noise = _noise(b, value)
     if b.unit == 's':
-      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=suffix, scale=scale, smaller_is_better=b.smaller_is_better, group=shown_in, **noise)
+      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=suffix, scale=scale, smaller_is_better=b.smaller_is_better, group=shown_in, noise=noise)
     else:
-      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=f' {b.unit}'[:MAX_TEXT_LENGTH], smaller_is_better=b.smaller_is_better, group=shown_in, **noise)
+      metrics[keys[name]] = Metric(value, label=label, short_label=short_label, suffix=f' {b.unit}'[:MAX_TEXT_LENGTH], smaller_is_better=b.smaller_is_better, group=shown_in, noise=noise)
   return metrics

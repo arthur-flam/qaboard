@@ -7,6 +7,7 @@
     {"definition": {"noise": "2 pts", "suffix": "%", "scale": 100}, "text": "2 pts", "changes": [[0.52, 0.5, true], [0.53, 0.5, false]]},
     {"definition": {"noise": "0.1 dB", "suffix": " dB"}, "text": "0.1 dB", "changes": [[30.1, 30, true], [30.2, 30, false], [0.05, 0, true]]},
     {"definition": {"noise": "0.5ms", "suffix": " ms", "scale": 1000}, "text": "0.5 ms", "changes": [[0.0104, 0.01, true], [0.0106, 0.01, false]]},
+    {"definition": {"noise": "0.1 ms", "suffix": " ms"}, "text": "0.1 ms", "changes": [[0.0021, 0.002, true], [0.09, 0.002, true], [5.018, 5, true], [5.2, 5, false]]},
     {"definition": {"noise": 0.1, "suffix": " dB", "change": "absolute"}, "text": "0.1 dB", "changes": [[30.1, 30, true], [33, 30, false]]},
     {"definition": {"noise": "1%", "suffix": " dB", "change": "absolute"}, "text": "1%", "changes": [[30.3, 30, true], [30.4, 30, false]]},
     {"definition": {"noise": 0}, "text": "0%", "changes": [[100.0001, 100, false], [100, 100, true]]},

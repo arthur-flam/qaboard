@@ -115,8 +115,12 @@ worse than in the reference.
   a new one, skips its rules on regressions and changes.
 
 Medians and per-test limits keep noisy metrics from failing the gate: one slow run moves a mean, not a median. Use
-`per_test_max_regression` for regressions that only hurt a few inputs, which a median hides. The gate doesn't measure
-your metrics' noise: set limits above the run-to-run variation you see in **Trends**.
+`per_test_max_regression` for regressions that only hurt a few inputs, which a median hides.
+
+Changes within a metric's [`noise`](/docs/computing-quantitative-metrics#noise), which its definition says, pass the four
+limits on regressions and changes, even over the limit: the result reads *pass, within noise (2%)*. `min` and `max`
+don't use it. The gate doesn't measure the noise: for metrics that don't say it, set limits above the run-to-run
+variation you see in **Trends**.
 
 ### Results that shouldn't move {/* #max-change */}
 Some results have no better direction: the highest temperature of a simulation, the drag of a known case. A refactoring,
@@ -373,7 +377,8 @@ Checks that aggregate with `max` or `min` have `new_run`: the run whose value it
 the runs that break it and `over_limit_tests` lists the 10 worst. Limits on regressions have the `regression`, those on
 changes only the signed `change`, both as fractions; `null` when the reference is 0 and the value isn't.
 Limits in the metric's unit have `"absolute": true`: their `limit`, and the `regression` or signed `delta`, are as your
-runs return the metric, before `scale`.
+runs return the metric, before `scale`. Checks that pass since the change is within the metric's noise have
+`within_noise`, the noise as text (`"2%"`).
 A `max_missed_runs` check that fails has `missed_tests`: the first 10 runs that miss their targets, each with its `reason`.
 The count is in `commit.runs.missed` of each label's results, with or without a limit.
 

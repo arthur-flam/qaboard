@@ -18,7 +18,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 - **Hide nothing silently.** Folded sections keep a header with their count and, for small changes, the largest one.
   When nothing needs a look, the page says so, and shows the runs.
 - **Say only what we know.** "Same metrics" is not "identical": the page knows the files of the cards that loaded theirs.
-  Nor do we say "within noise": metrics have no noise level yet.
+  "Within noise" is only said of metrics whose definition gives their `noise`.
 - **Red is worse, green is better**, as in the Metrics diff and the cards' tags. Amber is for runs that miss their targets
   (`webapp/src/missed.js`), with a triangle: they worked. Failed runs differ by their icon and a
   darker red, not by another hue. Colors never speak alone: a word, a sign or an icon says the same.

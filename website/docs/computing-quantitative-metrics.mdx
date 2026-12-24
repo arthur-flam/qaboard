@@ -98,6 +98,7 @@ All the fields are optional:
 | `scale` | Values are multiplied by it when shown, e.g. `100` to show a fraction in percent. |
 | `precision` | The number of significant digits shown. `0` shows whole numbers. Default: 3. |
 | `change` | `"absolute"` shows changes in the metric's unit, `"relative"` in percent. Default: relative. See [below](#changes-in-the-metrics-unit). |
+| `noise` | How much the metric changes from run to run by itself: `"2%"` or `0.02` of its value, or `"0.1 dB"` in its unit. See [below](#noise). |
 | `plot_scale` | `"log"` or `"linear"`, for the axis of the plots. Default: log in the Summary's box plots, linear on the Trends page. The box plots are linear when some values are 0 or negative. |
 | `group` | Metrics shown together, as a path with `/` between levels, e.g. `"Tests"` or `"Benchmarks/codec/encode"`. |
 | `aggregation` | How a commit's value comes from its runs' values, in the Summary and Trends: `"sum"`, `"average"` or `"median"`. Default: median. The Summary averages metrics that are only 0 or 1, for pass rates. |
@@ -116,6 +117,26 @@ return {"sdr": Metric(sdr, label="SDR", suffix=" dB", smaller_is_better=False, c
 
 Run cards, the Summary, the Metrics diff and Trends then show *-4.7 dB*. For a metric in `%`, they show points: *-2 pts*. In a
 [quality gate](/docs/quality-gate#rules), write limits the same way: `max_regression: 1 dB`.
+
+### Metrics that change by themselves {/* #noise */}
+Run the same code twice: a latency can move by 2%. Say it, so that nobody looks at regressions that aren't there:
+
+```python title="qa/main.py"
+return {"latency": Metric(latency, suffix=" ms", smaller_is_better=True, noise="2%")}
+```
+
+A run whose latency goes from 10 to 10.15 ms is no longer *Regressed*:
+- **In the web app**, changes within the noise are gray, neither better nor worse. Hover them to read why. Larger changes
+  are green or red, even under 1%.
+- **The [quality gate](/docs/quality-gate#rules)** passes them, whatever the limit, and says *within noise (2%)*.
+
+Percentages are of the reference's value: from 2 to 2.1 µs is 5%, and from 0.0010% to 0.0012% of errors is 20%, though
+nobody cares. For such small values, or when a percentage means nothing, write an amount in the metric's unit, its
+`suffix`: `noise="0.1 ms"`, `"0.1 dB"`, or `"0.1 pts"` for a metric in `%`. A plain number is a fraction, `0.02` for 2%. For metrics with
+`change="absolute"`, it's an amount like those your runs return.
+
+To choose it, run the same commit a few times, and take the largest change you see. Too large, it hides regressions. QA-Board
+doesn't measure it for you, except for [benchmarks](/docs/benchmarks#benchmark-metrics), whose files say their spread.
 
 ### Grouping metrics, and how they add up over a commit's runs {/* #grouping-metrics */}
 To follow metrics over commits, QA-Board computes one value per commit from its runs: by default their median. The last

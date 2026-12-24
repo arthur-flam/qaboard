@@ -149,14 +149,18 @@ def run(context):
 - **Values** are in seconds, shown in the suite's typical unit (` µs`, ` ms`...), with `smaller_is_better=True`.
   JMH throughputs are in operations per second, larger is better. `unit="ms"` picks the unit shown.
 - `statistic="median"` returns another statistic from the file; benchmarks without it are left out.
+- **Noise**: the spread the harness reports, its standard deviation when it has one, becomes the metric's
+  [`noise`](/docs/computing-quantitative-metrics#noise), as a percentage rounded up to one digit (1.2% gives 2%). Changes
+  within it are gray, and pass the quality gate.
 - **Groups**: each metric is in the `Benchmarks` group, followed by the benchmark's family or group when it has one
   (`Benchmarks/BM_Encode`), so that [Trends](/docs/user-guide/trends#benchmarks) shows them over time without
   configuration. `group="Codec"` picks another top-level group, see
   [grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics).
 
-:::caution[The gate doesn't know the spread]
-A [gate rule](/docs/quality-gate#rules) like `{metric: codec_bm_encode_64, max_regression: 5%}` compares the values,
-not their noise: set limits larger than the spread your harness reports, or the gate fails on noise.
+:::caution[Measure more than once]
+A harness that measures once reports no spread. A [gate rule](/docs/quality-gate#rules) like
+`{metric: codec_bm_encode_64, max_regression: 5%}` then fails on any slowdown over 5%, noise or not. And a harness with a large
+spread hides regressions: a benchmark that varies by 30% passes when it's 25% slower.
 :::
 
 ## Other harnesses, and Criterion's directory {/* #benchmarks-format */}

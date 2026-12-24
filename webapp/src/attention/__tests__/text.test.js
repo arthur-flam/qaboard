@@ -18,6 +18,12 @@ test('the change that decided, then its size, the target and the other metrics',
   expect(text({ psnr: 40.04 }, { psnr: 40 })).toMatchObject({ label: 'Small changes', text: 'PSNR +0.04 dB', detail: '+0.1%' });
 });
 
+test("says when the change is within the metric's noise", () => {
+  const noisy = { latency: { key: 'latency', label: 'Latency', short_label: 'Latency', scale: 1, suffix: ' ms', smaller_is_better: true, noise: 0.02 } };
+  const attention = attention_of(run({ latency: 10.15 }), run({ latency: 10 }), ['latency'], noisy);
+  expect(attention_sentence(attention, noisy, 'main')).toBe('Small changes: Latency +0.15 ms (+2%, within its noise (2%))');
+});
+
 test('percentages change by points', () => {
   expect(text({ halo: 0.09 }, { halo: 0.05 })).toMatchObject({ text: 'Halo +4 pts', detail: '+80%' });
 });

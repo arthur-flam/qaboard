@@ -44,7 +44,7 @@ instructions as a metric covers it.
 ## Performance track, by value over effort
 | # | Item | Status |
 |---|---|---|
-| 1 | **Noise-aware gate and Metrics diff.** First a static floor per metric (`noise: 2%` in its definition), used by the gate and to gray out changes within it. Then a floor from the metric's history on the reference branch (robust spread: MAD or IQR, same input, configuration and platform). A test on samples only once runs can carry them. | Not started. Waits for the design of what runs return (see principles). The static floor can go first. |
+| 1 | **Noise-aware gate and Metrics diff.** First a static floor per metric (`noise: 2%` in its definition), used by the gate and to gray out changes within it. Then a floor from the metric's history on the reference branch (robust spread: MAD or IQR, same input, configuration and platform). A test on samples only once runs can carry them. | The static floor is done: `noise` (`noise_floor` in `qaboard/metrics.py` and `webapp/src/utils/compare.js`), also in a metric's unit (`0.1 dB`). The floor from the history isn't started. |
 | 2 | **Benchmark files: viewers and metrics.** pytest-benchmark and Google Benchmark JSON first, then Criterion and hyperfine: a table against the reference, each benchmark a metric. An "import a benchmark suite" shape in the integration skill. Still inside `run()`; the HTTP API will later make "upload one file" easy. | Done: `qaboard/benchmarks.py` (`benchmark_metrics`, `read_benchmarks`, `write_benchmarks` and a `*.benchmarks.json` format) and the benchmark viewer (`webapp/src/viewers/benchmarks/`), for pytest-benchmark, Google Benchmark, hyperfine, Criterion (messages and `target/criterion`), JMH and `go test -bench`. "Within noise" uses the files' own spread; item 1's floors can refine it. |
 | 3 | **The gate's table as a pull request comment**, updated in place, saying when runs passed after being done again. | Done: `qa gate --post-comment github\|gitlab`. Experimental, like the gate. |
 | 4 | **Regression alerts.** After each CI batch of the reference branch, flag metrics that stepped against their trailing window, mark them in History, list them per project, notify (Slack, Teams, email). | Not started. Needs the project admin page to configure it. |
@@ -104,12 +104,13 @@ Designed in `docs/rfcs/project-admin.md` (step 2).
 - Then: *the gate recovered*, and *a batch of the reference branch has failed runs*.
 - Needs step 1. Reuses `backend/notifications/mail.py` and the webhook code of sign-in access requests.
 
-### 3. Noise, the simple way
+### 3. Noise, the simple way (done)
 Item 1 of the performance track, cut so that QA-Board still computes nothing across runs.
 - **A noise floor per metric**, in its definition: `noise: 2%` in the metrics file, or `Metric(value, noise=0.02)`
   from code. The Metrics diff grays changes within it; the gate's regression rules pass them, and say "within noise".
 - **From the harness, for free**: `benchmark_metrics()` sets each metric's `noise` from the spread its file reports.
   Benchmark suites then get the same "within noise" in the Metrics diff, History and the gate as in the viewer.
+- Raising a metric's `noise` loosens the gate, and `rules_changes` doesn't see it: it only compares the `gate` sections.
 - Not yet: a floor from the metric's history on the reference branch, and tests on samples. They wait for what
   runs can carry (`docs/rfcs/python-sdk-runs.md`).
 

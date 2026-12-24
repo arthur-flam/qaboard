@@ -24,6 +24,12 @@ test('changes are colored when they matter', () => {
   expect(metric_cell(run(1, { psnr: 40 }), run(2, { psnr: 40 }), psnr)).toMatchObject({ change: '=', tone: 'same' });
 });
 
+test("changes within the metric's noise aren't colored, and say why", () => {
+  const cell = metric_cell(run(1, { psnr: 36 }), run(2, { psnr: 40 }), { ...psnr, noise: '5 dB' });
+  expect(cell).toMatchObject({ change: '-10%', tone: null });
+  expect(cell.title).toContain('The change is within its noise (5 dB)');
+});
+
 test('a change from 0 or close to it has no percentage, and a missed target shows', () => {
   expect(metric_cell(run(1, { failed: 1 }), run(2, { failed: 0 }), failed)).toMatchObject({ change: 'from 0', tone: 'worse', misses: true });
   expect(metric_cell(run(1, { psnr: 30 }), run(2, { psnr: 0.25 }), psnr)).toMatchObject({ change: 'from 0.25', tone: 'better' });

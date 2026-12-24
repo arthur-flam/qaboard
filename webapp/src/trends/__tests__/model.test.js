@@ -134,6 +134,9 @@ describe('changes', () => {
     expect(change.notable).toBe(true);
     expect(change.stepped).toBe(true);
     expect(changeOf(series([10, 10.1, 9.9, 10, 13, 13.1, 12.9], false)).direction).toBe('better');
+    // within the noise the metric says
+    const noisy = series([10, 10.1, 9.9, 10, 13, 13.1, 12.9]);
+    expect(changeOf({ ...noisy, definition: { ...noisy.definition, noise: '30%' } })).toMatchObject({ direction: 'same', notable: false });
     expect(changeOf(series([10, 10.1, 9.9, 10, 13, 13.1, 12.9], null)).direction).toBe('changed');
   });
   it('compares with the commit before when asked', () => {

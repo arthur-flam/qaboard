@@ -39,6 +39,22 @@ describe('attention_of', () => {
     expect(of({ psnr: 31 }, { psnr: 31 })).toMatchObject({ kind: 'same', missed: null });
   });
 
+  test("changes within a metric's noise don't make a regression", () => {
+    const metrics = { mAP: { smaller_is_better: false }, latency: { smaller_is_better: true, noise: '2%', target: 10 } };
+    const with_noise = (values, ref_values) => attention_of(run(values), run(ref_values), ['mAP', 'latency'], metrics);
+    // the mAP rose by 27%, and the latency by less than its noise
+    expect(with_noise({ mAP: 0.47, latency: 5.018 }, { mAP: 0.37, latency: 5 })).toMatchObject({ kind: 'improved', change: { key: 'mAP' }, others: 0 });
+    expect(with_noise({ mAP: 0.37, latency: 5.05 }, { mAP: 0.37, latency: 5 })).toMatchObject({ kind: 'small', change: { key: 'latency', within_noise: true } });
+    expect(with_noise({ mAP: 0.37, latency: 5.2 }, { mAP: 0.37, latency: 5 })).toMatchObject({ kind: 'regressed', change: { key: 'latency', within_noise: false } });
+    // far inside its target, +0.0002 points are 20% of almost nothing: a noise in the metric's unit says so
+    const errors = noise => ({ errors: { smaller_is_better: true, suffix: '%', scale: 100, target: 0.02, noise } });
+    const kind = noise => attention_of(run({ errors: 0.000012 }), run({ errors: 0.00001 }), ['errors'], errors(noise)).kind;
+    expect([kind(undefined), kind('5%'), kind('0.1 pts')]).toEqual(['regressed', 'regressed', 'small']);
+    // around the target too
+    expect(with_noise({ latency: 10.05 }, { latency: 9.95 }).kind).toBe('small');
+    expect(with_noise({ latency: 10.5 }, { latency: 9.95 })).toMatchObject({ kind: 'regressed', missed: 'latency' });
+  });
+
   test('any change from 0 is larger than the others', () => {
     expect(of({ halo: 0.01, psnr: 20 }, { halo: 0, psnr: 40 }).change).toMatchObject({ key: 'psnr' }); // a target newly missed comes first
     expect(of({ halo: 0.01, psnr: 35 }, { halo: 0, psnr: 40 }).change).toMatchObject({ key: 'halo', size: Infinity });
