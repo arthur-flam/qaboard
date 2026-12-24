@@ -407,6 +407,9 @@ changes for every run at once.
   caption="One slider over the ISP's stages, from the raw mosaic to the tone-mapped image: new and reference change together, in every run's card."
 />
 
+- **Find the first stage that changed**: under the slider, each step has a dot, filled when its file differs from the reference's,
+  hollow when it's identical. **First difference** goes to the first one that differs. When stages have names, the menu says
+  *(differs)*. A step without a dot has no file in the reference, or QA-Board doesn't know its hash.
 - **Follow one spot stage after stage**: zoom in on an image first. The image viewers keep their zoom as you change files.
 - **To choose it run by run**, turn off **Same for all runs** on a card.
 - **Until you pick a value**, each run shows its last one when the values are numbers (its last frame, for instance), else its
