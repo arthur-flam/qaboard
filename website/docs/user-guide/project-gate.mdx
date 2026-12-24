@@ -65,7 +65,8 @@ the thresholds people tune in *qaboard.yaml*, where they're reviewed with the co
 
 ## Decide what happens when a commit loosens its rules {/* #looser-rules */}
 The gate compares a commit's rules with those of the reference's *qaboard.yaml*, and says when they're looser: a
-higher allowed regression, a lower floor, a removed rule.
+higher allowed regression, a lower floor, a removed rule. A commit that changes which way is better for a metric with a
+rule on regressions counts as looser too. Your project rules don't follow it: they're checked the reference's way.
 
 - **Say so in the gate's output and comment** (default): reviewers see it on the pull request.
 - **Fail the gate**: the commit fails until its rules are no looser than the reference's. The looser rules reach
@@ -74,7 +75,8 @@ higher allowed regression, a lower floor, a removed rule.
 ## Good to know
 - Project rules need a version of `qa` that reads them, in your CI: older versions ignore them. Rules for some
   batches or labels, and batches to wait for, need a version from November 2026: older ones stop with an error
-  that asks to upgrade, rather than check part of the rules.
+  that asks to upgrade, rather than check part of the rules. Versions from before May 2027 let each commit say which way
+  is better.
 - Rules are per project. In a repository with several projects, each has its own.
 - The gate runs in your CI: see [what project rules guarantee](/docs/quality-gate#project-rules).
 

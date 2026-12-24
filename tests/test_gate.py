@@ -548,6 +548,36 @@ class TestProjectGate(unittest.TestCase):
     result = self.run_gate(fixture_comparison(), rules, policy, reference_gate=None, max_failed_runs=None)
     self.assertEqual((result['batches'][0]['checks'][-1]['status'], result['verdict']), ('unknown', 'undecidable'))
 
+  def test_commits_that_say_worse_is_better(self):
+    g = gate_module()
+    def flipped(now, reference=False):
+      # psnr's median got worse by a lot, and the commit changes which way is better in its code
+      comparison = fixture_comparison()
+      psnr = comparison['metrics']['psnr']
+      psnr.update(delta=-6.0, delta_relative=-0.2, smaller_is_better=now, reference_smaller_is_better=reference)
+      return comparison
+    rules = [{'metric': 'psnr', 'max_regression': '1%'}]
+    options = dict(max_failed_runs=None, reference_gate={'rules': [], 'max_failed_runs': None})
+    # an owner's rule keeps the reference's direction, also when the commit doesn't declare one anymore
+    for now, words in ((True, 'smaller is better'), (None, 'not declared which way is better')):
+      result = self.run_gate(flipped(now), [], {'rules': rules}, **options)
+      check = result['batches'][0]['checks'][0]
+      self.assertEqual((check['source'], check['status'], check['smaller_is_better']), ('project', 'fail', False))
+      self.assertAlmostEqual(check['regression'], 0.2)
+      self.assertEqual(result['rules_changes'], [{'text': f"psnr: larger is better → {words}, project rules keep the reference's", 'looser': True}])
+      self.assertIn(f"  psnr: larger is better → {words}, project rules keep the reference's (looser)", g.render(result, 'text'))
+    # the commit's own rules follow the commit: it says so, and fails if the owners chose that
+    result = self.run_gate(flipped(True), rules, {'rules': []}, **options)
+    self.assertEqual((result['verdict'], [c['text'] for c in result['rules_changes'] if 'better' in c['text']]), ('pass', ["psnr: larger is better → smaller is better"]))
+    for reference_gate in ({'rules': rules, 'max_failed_runs': None}, None):
+      # also without the reference's qaboard.yaml
+      result = self.run_gate(flipped(True), rules, {'rules': [], 'on_looser_rules': 'fail'}, max_failed_runs=None, reference_gate=reference_gate)
+      self.assertEqual((result['batches'][0]['checks'][-1]['status'], result['verdict']), ('fail', 'fail'))
+    # absolute limits don't depend on it; nothing to say when the reference doesn't declare it, or the server is older
+    self.assertEqual(self.run_gate(flipped(True), [], {'rules': [{'metric': 'psnr', 'min': 1}]}, **options)['rules_changes'], [])
+    result = self.run_gate(flipped(True, reference=None), [], {'rules': rules}, **options)
+    self.assertEqual((result['verdict'], result['rules_changes']), ('pass', []))
+
   def test_settings_this_version_cant_read(self):
     g = gate_module()
     for project_gate, message in [

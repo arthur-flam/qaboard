@@ -9041,6 +9041,11 @@ components:
               label: {type: string}
               short_label: {type: string}
               suffix: {type: string}
+              reference_smaller_is_better:
+                type: [boolean, "null"]
+                description: >-
+                  Which way is better as the reference declares it, `null` if it doesn't. `qa gate` checks the project's
+                  rules this way, whatever the commit declares.
               scale: {type: number}
               smaller_is_better: {type: [boolean, "null"], description: "null: QA-Board doesn't know which way is better."}
               target: {type: [number, "null"]}

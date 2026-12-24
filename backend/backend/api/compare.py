@@ -24,7 +24,7 @@ from backend import app, db_session
 from .auth import is_authorized_user, forbidden_project
 from ..models import CiCommit, Batch, Milestone
 from ..reference_branch import reference_branch_of
-from ..compare import compare_outputs, run_counts, compare_manifests
+from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests
 from ..missed import definitions_of
 from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
@@ -261,6 +261,11 @@ def compare_commit(commit_id):
   messages += notes
 
   comparison = compare_outputs(new_dicts, ref_dicts, definitions_of(batch, commit), metrics)
+  # Which way was better at the reference: a commit that says otherwise doesn't change how `qa gate` checks the
+  # project's rules. null when the reference doesn't declare the metric.
+  ref_info_of = metrics_info(definitions_of(ref_batch, ref_commit) if ref_commit else {}, comparison['metrics'])
+  for key, metric in comparison['metrics'].items():
+    metric['reference_smaller_is_better'] = ref_info_of[key]['smaller_is_better']
 
   bit_accuracy = None
   if request.args.get('bit_accuracy', '').lower() in ('1', 'true', 'yes'):

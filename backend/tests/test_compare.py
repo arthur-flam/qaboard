@@ -237,6 +237,19 @@ def test_compare_endpoint_metrics_declared_in_code(compare_api, dummy_app):
   assert metrics['runtime']['declared'] is False
 
 
+def test_compare_says_which_way_was_better_at_the_reference(compare_api, dummy_app):
+  """For `qa gate`: a commit that says worse is better doesn't change how the project's rules are checked"""
+  new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={'metrics_definitions': {'psnr': {'smaller_is_better': True}}})
+  ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data={'metrics_definitions': {'psnr': {'smaller_is_better': False}}})
+  query = 'project=kitefin/camera-isp&reference=main'
+  metrics = call(compare_api, dummy_app, {HEXSHA: new}, query, branch_commit=ref).get_json()['metrics']
+  assert (metrics['psnr']['smaller_is_better'], metrics['psnr']['reference_smaller_is_better']) == (True, False)
+  # not declared at the reference, or no reference
+  assert metrics['runtime']['reference_smaller_is_better'] is None
+  metrics = call(compare_api, dummy_app, {HEXSHA: new}, query).get_json()['metrics']
+  assert metrics['psnr']['reference_smaller_is_better'] is None
+
+
 def test_pass_rate_needs_a_numeric_target():
   # e.g. `target: "30"` in a metrics file
   comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), {'psnr': {'smaller_is_better': False, 'target': '30'}}, metrics=['psnr'])

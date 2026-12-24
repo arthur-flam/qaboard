@@ -354,6 +354,35 @@ def smaller_is_better(metric: str, local_metrics: dict[str, Any], server_info: d
   return None
 
 
+def reference_direction(server_info: dict[str, Any] | None) -> bool | None:
+  """smaller_is_better as the reference declares it. None if it doesn't, or if the server is too old to say"""
+  value = (server_info or {}).get('reference_smaller_is_better')
+  return None if value is None else bool(value)
+
+
+def direction_changes(data: dict[str, Any], gate: GateConfig, local_metrics: dict[str, Any], label: str | None = None) -> list[dict[str, Any]]:
+  """
+  The metrics with rules on regressions for which the commit and the reference don't agree on which way is better, like
+  rules_changes. Saying that worse is better is the cheapest way to pass: the project's rules don't follow (check_rule).
+  """
+  names = names_of_label(label, (data.get('commit') or {}).get('batch'))
+  def metrics_of(rules: list[Rule]) -> list[str]:
+    return [r.metric for r in rules if r.kind in ('max_regression', 'per_test_max_regression') and r.applies_to(names)]
+  project_metrics = metrics_of(gate.project.rules) if gate.project else []
+  words = {True: 'smaller is better', False: 'larger is better', None: 'not declared which way is better'}
+  changes = []
+  for metric in dict.fromkeys([*metrics_of(gate.rules), *project_metrics]):
+    info = (data.get('metrics') or {}).get(metric)
+    # without values the rule fails anyway, and definitions come with values
+    if not info or not (info.get('new') or {}).get('count'):
+      continue
+    before, now = reference_direction(info), smaller_is_better(metric, local_metrics, info)
+    if before is not None and now != before:
+      kept = ", project rules keep the reference's" if metric in project_metrics else ''
+      changes.append({'text': f"{metric}: {words[before]} → {words[now]}{kept}", 'looser': True})
+  return changes
+
+
 # ---------------------------------------------------------------------------- evaluating the rules
 
 def regression_of(change: float | None, delta: float | None, is_smaller_better: bool) -> float | None:
@@ -412,7 +441,8 @@ def name_of_test(test: dict[str, Any], tests: list[dict[str, Any]]) -> str:
   return name
 
 
-def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) -> dict[str, Any]:
+def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], from_project: bool = False) -> dict[str, Any]:
+  """`from_project`: a rule of the project's owners. No commit changes it, nor which way is better: the reference says it"""
   info = (data.get('metrics') or {}).get(rule.metric)
   # `label` is the metric's name for people: the rule's labels are `scope_label`
   check: dict[str, Any] = {**{k: v for k, v in rule.to_dict().items() if k != 'label'}, 'status': 'pass', 'message': ''}
@@ -452,7 +482,9 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     ok = check['new'] >= rule.limit - EPSILON * abs(rule.limit) if rule.kind == 'min' else check['new'] <= rule.limit + EPSILON * abs(rule.limit)
     return {**check, 'status': 'pass' if ok else 'fail'}
 
-  is_smaller_better = smaller_is_better(rule.metric, local_metrics, info)
+  is_smaller_better = reference_direction(info) if from_project else None
+  if is_smaller_better is None:
+    is_smaller_better = smaller_is_better(rule.metric, local_metrics, info)
   if is_smaller_better is None:
     raise GateConfigError(
       f"gate: declare whether smaller values of {rule.metric} are better, so that the gate knows what a regression is: "
@@ -523,17 +555,18 @@ def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, A
 
 
 def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[str, Any], changes: list[dict[str, Any]] | None = None,
-                   label: str | None = None) -> dict[str, Any]:
+                   label: str | None = None, directions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
   """
   The checks of one label's results, and their verdict: pass, fail or undecidable.
   `changes`: how our rules differ from the reference's (rules_changes), None when we can't tell.
+  `directions`: the metrics whose direction isn't the reference's (direction_changes), known even when `changes` isn't.
   `label`: the label as the gate was asked to check it. Rules for other labels are left out.
   """
   names = names_of_label(label, (data.get('commit') or {}).get('batch'))
   checks = [check_rule(rule, data, local_metrics) for rule in gate.rules if rule.applies_to(names)]
   # the project's rules, set by its owners in the web app: checked like ours, whatever ours say
   if gate.project:
-    checks += [{**check_rule(rule, data, local_metrics), 'source': 'project'} for rule in gate.project.rules if rule.applies_to(names)]
+    checks += [{**check_rule(rule, data, local_metrics, from_project=True), 'source': 'project'} for rule in gate.project.rules if rule.applies_to(names)]
   expected, only_project = gate.expected_batches(names)
   if expected:
     checks.append({**check_expected_batches(expected, data.get('tests') or []), **({'source': 'project'} if only_project else {})})
@@ -553,9 +586,9 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
                    **({'source': max_missed_runs_source} if max_missed_runs_source else {})})
   if gate.on_looser_rules == 'fail':
     # the project doesn't let a commit loosen its own rules: its owners change the reference's
-    looser = [change['text'] for change in changes or [] if change.get('looser')]
+    looser = [change['text'] for change in [*(changes or []), *(directions or [])] if change.get('looser')]
     check: dict[str, Any] = {'kind': 'rules', 'metric': None, 'limit': None, 'looser': looser, 'source': 'project', 'message': ''}
-    if changes is None:
+    if changes is None and not looser:
       check.update(status='unknown', message="QA-Board doesn't have the reference's qaboard.yaml to compare the rules with")
     else:
       check['status'] = 'fail' if looser else 'pass'
@@ -1595,7 +1628,8 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[[str],
       continue
     reference = data.get('reference') or {}
     changes = rules_changes(gate, reference.get('gate')) if reference_rules_known(reference.get('gate')) else None
-    evaluation = evaluate_batch(data, gate, local_metrics, changes, label=label)
+    directions = direction_changes(data, gate, local_metrics, label)
+    evaluation = evaluate_batch(data, gate, local_metrics, changes, label=label, directions=directions)
     messages = data.get('messages') or []
     # a PASS without rules on metrics is easy to read as "nothing regressed"
     if evaluation['verdict'] == 'pass' and not any(c.get('metric') or c['kind'] == 'require_bit_accuracy' for c in evaluation['checks']):
@@ -1616,9 +1650,8 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[[str],
       'reruns': reruns_summary(data),
       'url': url,
     })
-    # the reference is the same for every batch
-    if not result['rules_changes']:
-      result['rules_changes'] = changes or []
+    # the reference is the same for every batch, but each has its metrics
+    result['rules_changes'] += [change for change in [*(changes or []), *directions] if change not in result['rules_changes']]
   if gate.project is not None:
     result['project_rules'] = [r.to_dict() for r in gate.project.rules]
     result['on_looser_rules'] = gate.on_looser_rules

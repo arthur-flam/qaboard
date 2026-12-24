@@ -1,7 +1,7 @@
 # RFC: metrics that are easy to define, and the few that matter
 
-Status: **proposal**, December 2026. Nothing under "Proposal" is built. The bugs found by the audit that needed no
-design decision are fixed; the others are in `docs/todo/`. "Decisions" lists what the owner has to choose.
+Status: **accepted**, December 2026. Step 1 of "Order of work" is done, the others aren't started. The bugs found by the
+audit that needed no design decision are fixed; the others are in `docs/todo/`.
 
 ## Summary
 1. **A metric is described where it's computed.** One set of fields, written the same way in Python and in
@@ -38,8 +38,8 @@ design decision are fixed; the others are in `docs/todo/`. "Decisions" lists wha
   better", code says "we don't know".
 - The project keeps the definitions its reference branch sent, forever: metrics that were removed stay, and a partial
   definition replaces a complete one.
-- **A commit says which way is better for its own gate.** With an owner's rule "psnr: no regression over 1%", a change
-  that also flips `smaller_is_better` in the code passes with a worse PSNR, and nothing reports it.
+- **A commit said which way is better for its own gate** (fixed, step 1). With an owner's rule "psnr: no regression over
+  1%", a change that also flipped `smaller_is_better` in the code passed with a worse PSNR, and nothing reported it.
 - A limit can be written in 7 places (target in the file, target in code, `target_passfail`, the gate's min/max in
   *qaboard.yaml*, project rules, `max_missed_runs`, a tuning's objective). Nothing compares them.
 
@@ -128,7 +128,8 @@ Nothing more is stored. Measured on the development database: 14 ms for 100 runs
 runs. Over 1000 runs, it takes 1000 and says so.
 
 **Direction**: owners' rules use the project's direction, from this section, else from the reference commit, never from
-the commit under review. This closes the hole above.
+the commit under review. This closes the hole above. Done with the reference commit's; the section comes with step 3.
+The commit's own rules follow the commit, and the gate reports the change like a looser rule.
 
 **Definitions of the project** become those of that latest batch, instead of a merge of everything ever sent.
 
@@ -165,7 +166,7 @@ the metrics file move to a "Projects with a metrics file" page.
 ## Order of work
 | Step | What | Size |
 |---|---|---|
-| 1 | Direction of owners' rules from the project or the reference | S |
+| 1 | Direction of owners' rules from the reference (**done**: `direction_changes` in `qaboard/gate.py`) | S |
 | 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input | M |
 | 3 | `project_settings.metrics`, the recap endpoint, the Quality page, `key=True` | L |
 | 4 | *metrics.json* with fields, patterns, one normalization; the docs page | M |
@@ -187,6 +188,7 @@ them. Metrics files keep working throughout: `qa doctor` suggests the move once 
 - **Removing the metrics file.** Projects have used it for years, and it costs little to read.
 
 ## Decisions
+All accepted as proposed.
 1. **Who wins when the settings and `key=True` disagree?** Proposed: the settings, and the page shows the difference.
 2. **Do verdicts depend on key metrics only?** Proposed: yes, said on the page. The alternative, any declared metric,
    finds more and is noisier until `tolerance` exists.
