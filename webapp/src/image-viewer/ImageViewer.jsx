@@ -20,7 +20,7 @@ import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
 import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
-import { DiffValuesLayer, LevelsLayer, levelsCandidates } from './serverLayers';
+import { DiffValuesLayer, LevelsLayer, levelsCandidates, NumericDifferenceLayer } from './serverLayers';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from './ui';
 import './image-viewer.css';
 
@@ -181,6 +181,11 @@ export const ImageViewer = ({
   getLevelsTile,
   getDiffTile,
   imageValuesUnavailable,
+  // For images drawn from numbers (their `tiles`), whose colors only stand for them: { getDifferenceTile, differenceKey,
+  // refused, renderHeader }. The difference is then the app's, of the numbers, or `refused`, why there's none. The tools
+  // about colors (adjustments, measures of the difference, analysis) go; renderHeader(...) shows in place of the values
+  // under the pointer.
+  numeric = null,
   // Told when users use a feature: 'pixel_pin', 'histogram' or 'analysis' (the panel opens). Apps count usage with it.
   onUse,
   // Told the region of the image in view ({ x, y, w, h } in its pixels, with its width and height) once users stop
@@ -258,7 +263,7 @@ export const ImageViewer = ({
   const adjustments = normalizeAdjustments(adjustments_setting);
   // Which values are written on the pixels: the images' own ('image', with getPixels), the displayed ones, or 'off'
   const [values_setting, setValuesSetting] = useControllable(pixel_values_prop, defaultPixelValues, onPixelValuesChange);
-  const pixel_source = values_setting === 'off' ? 'off' : (values_setting === 'display' || !getPixels) ? 'display' : 'image';
+  const pixel_source = values_setting === 'off' ? 'off' : numeric ? 'image' : (values_setting === 'display' || !getPixels) ? 'display' : 'image';
   const last_values = useRef('image');
   const [values_drawn, setValuesDrawn] = useState(null);
   const [tiles] = useState(() => new PixelTiles());
@@ -715,6 +720,7 @@ export const ImageViewer = ({
           controller.unpin();
           return true;
         case 'a':
+          if (numeric) return false;
           toggleAnalysis();
           return true;
         case 'f':
@@ -895,11 +901,11 @@ export const ImageViewer = ({
   const export_menu = ({ close }) => <div className="qiv-menu" role="menu">
     <MenuItem icon="duplicate" text={`Copy the ${names.a} image`} disabled={!can_copy('a')} onClick={() => { copy(controller.canvas('a'), `${names.a} image`); close(); }} />
     {comparing && <MenuItem icon="duplicate" text={`Copy the ${names.b} image`} disabled={!can_copy('b')} onClick={() => { copy(controller.canvas('b'), `${names.b} image`); close(); }} />}
-    {mode === 'difference' && <MenuItem icon="duplicate" text="Copy the difference" onClick={() => { copy(diff_canvas.current, 'difference', false); close(); }} />}
+    {mode === 'difference' && !numeric?.refused && <MenuItem icon="duplicate" text="Copy the difference" onClick={() => { copy(diff_canvas.current, 'difference', false); close(); }} />}
     <MenuDivider />
     <MenuItem icon="download" text={`Save the ${names.a} view (PNG)`} disabled={!can_copy('a')} onClick={() => { saveCanvas(controller.canvas('a'), filter, `${base_name}.${names.a}.png`); close(); }} />
     {comparing && <MenuItem icon="download" text={`Save the ${names.b} view (PNG)`} disabled={!can_copy('b')} onClick={() => { saveCanvas(controller.canvas('b'), filter, `${base_name}.${names.b}.png`); close(); }} />}
-    {mode === 'difference' && <MenuItem icon="download" text="Save the difference (PNG)" onClick={() => { saveCanvas(diff_canvas.current, undefined, `${base_name}.difference.png`); close(); }} />}
+    {mode === 'difference' && !numeric?.refused && <MenuItem icon="download" text="Save the difference (PNG)" onClick={() => { saveCanvas(diff_canvas.current, undefined, `${base_name}.difference.png`); close(); }} />}
     {/* their URLs would tell which is which during a blind test */}
     {!hidden && (images.a?.href || images.b?.href) && <MenuDivider />}
     {!hidden && images.a?.href && <MenuItem icon="media" text={`Open the ${names.a} file`} href={images.a.href} onClick={close} />}
@@ -1013,7 +1019,7 @@ export const ImageViewer = ({
         aria-pressed={!!blind}
         onClick={nextBlindStep}
       />}
-      {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} aggregations={diff_values} />}
+      {mode === 'difference' && !numeric && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} aggregations={diff_values} />}
       <span className="qiv-notice">{notice}</span>
       <span className="qiv-spacer" />
       <span className="qiv-tools">
@@ -1039,19 +1045,29 @@ export const ImageViewer = ({
       />}>
         {({ close }) => <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
       </Popover>
-      <Popover align="end" button={props => <Button {...props} icon="flash" title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
-        <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
-      </Popover>
-      <Popover align="end" button={props => <Button
-        {...props}
+      {numeric ? <Button
         icon="numerical"
-        label="Pixel values"
-        title={`Values written on the pixels when zoomed in: ${pixel_source === 'image' ? "the image's own" : pixel_source === 'display' ? 'the displayed ones' : 'off'} (p)`}
-        className={`${pixel_source !== 'off' ? 'qiv-intent' : ''} ${SECONDARY}`}
-      />}>
-        <ValuesPanel source={pixel_source} available={!!getPixels} unavailable={imageValuesUnavailable} onChange={setValues} />
-      </Popover>
-      <Button
+        label="Values on the pixels"
+        title={`${pixel_source === 'off' ? 'Write' : "Don't write"} the values on the pixels when zoomed in (p)`}
+        className={SECONDARY}
+        active={pixel_source !== 'off'}
+        aria-pressed={pixel_source !== 'off'}
+        onClick={toggleValues}
+      /> : <>
+        <Popover align="end" button={props => <Button {...props} icon="flash" title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
+          <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
+        </Popover>
+        <Popover align="end" button={props => <Button
+          {...props}
+          icon="numerical"
+          label="Pixel values"
+          title={`Values written on the pixels when zoomed in: ${pixel_source === 'image' ? "the image's own" : pixel_source === 'display' ? 'the displayed ones' : 'off'} (p)`}
+          className={`${pixel_source !== 'off' ? 'qiv-intent' : ''} ${SECONDARY}`}
+        />}>
+          <ValuesPanel source={pixel_source} available={!!getPixels} unavailable={imageValuesUnavailable} onChange={setValues} />
+        </Popover>
+      </>}
+      {!numeric && <Button
         icon="properties"
         label="Values under the pointer"
         title={`${show_details ? 'Hide' : 'Show'} the values under the pointer${n_way ? ', and how far apart the images are' : ''}`}
@@ -1059,15 +1075,15 @@ export const ImageViewer = ({
         active={show_details}
         aria-pressed={show_details}
         onClick={() => setDetails(!show_details)}
-      />
-      <Button
+      />}
+      {!numeric && <Button
         icon={ANALYSIS_ICONS[analysis]}
         title={`${show_analysis ? 'Hide' : 'Show'} the analysis of the view: histogram, row and column profiles, statistics (a)`}
         className={SECONDARY}
         active={show_analysis}
         aria-pressed={show_analysis}
         onClick={toggleAnalysis}
-      />
+      />}
       <span className={`qiv-group ${SECONDARY}`}>
         <Button icon="search" className="qiv-zoom" text={zoom ? `${zoom < 0.1 ? (100 * zoom).toFixed(1) : Math.round(100 * zoom)}%` : '–'} title="Fit (0). Scroll or pinch to zoom, + and − too, drag to pan. 100%: one image pixel per screen pixel" onClick={() => controller.fit()} />
         <Button text="1:1" title="Actual pixels: one image pixel per screen pixel" onClick={() => controller.actualSize()} />
@@ -1105,7 +1121,8 @@ export const ImageViewer = ({
       onPair={(i, j) => setPair([imageKey(list[i]), imageKey(list[j])])}
       unavailable={getPixels ? null : imageValuesUnavailable}
     />}
-    {!n_way && show_details && <Readout
+    {numeric && numeric.renderHeader?.({ controller, tiles, images, sizes, names, order: [first, second], comparing, mode, neutral: hidden, active: visible })}
+    {!numeric && !n_way && show_details && <Readout
       controller={controller}
       tiles={tiles}
       images={images}
@@ -1239,7 +1256,19 @@ export const ImageViewer = ({
         onPointerMove={diff_between ? event => controller.hover('diff', event.clientX, event.clientY, event.currentTarget) : undefined}
         onPointerLeave={diff_between ? () => controller.unhover() : undefined}
       >
-        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} maskRef={diff_values ? diff_mask : undefined} versus={versus ? (tile_controllers['versus-a'] ? { controller: tile_controllers['versus-a'], pane: 'b' } : null) : undefined} />
+        {numeric ? !numeric.refused && <NumericDifferenceLayer
+          controller={controller}
+          first={images[first]}
+          second={images[second]}
+          size={size_a}
+          numeric={numeric}
+          active={visible}
+          width={pane_width}
+          height={pane_height}
+          canvasRef={diff_canvas}
+          onState={({ status, error }) => setDiffError(status === 'failed' ? error : null)}
+        />
+          : <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} maskRef={diff_values ? diff_mask : undefined} versus={versus ? (tile_controllers['versus-a'] ? { controller: tile_controllers['versus-a'], pane: 'b' } : null) : undefined} />}
         {diff_values && <DiffValuesLayer
           controller={controller}
           first={images[first]}
@@ -1253,19 +1282,20 @@ export const ImageViewer = ({
           onState={setDiffValuesState}
           maskRef={diff_mask}
         />}
-        {pixelValues('diff')}
+        {!numeric?.refused && pixelValues('diff')}
         {regionOutlines('diff')}
         <Crosshair controller={controller} pane="diff" />
         {show_analysis && <GuideLine controller={controller} guide={guide} />}
         {diff_between && <>
           <span className="qiv-label qiv-label-left qiv-label-diff" title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>{versus ? 'which is further' : 'difference'}</span>
-          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus ? target.label : null} /></div>
+          {!numeric && <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus ? target.label : null} /></div>}
         </>}
+        {numeric?.refused && <div className="qiv-message qiv-pane-message"><strong>No difference</strong><span>{numeric.refused}</span></div>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
       </div>}
       <div className="qiv-stage-notes" style={n_way ? { left: slot(anchor_index).left + 6, bottom: stage_height - slot(anchor_index).top - pane_height + (versus ? 30 : 6), maxWidth: pane_width - 12 } : undefined}>
-        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? (versus ? ['each image', target.label] : ['the earlier image', 'the later one']) : [names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus && !n_way ? target.label : null} />}
-        <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />
+        {mode === 'difference' && !numeric && !diff_between && <DiffLegend diff={diff} names={n_way ? (versus ? ['each image', target.label] : ['the earlier image', 'the later one']) : [names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus && !n_way ? target.label : null} />}
+        {!numeric && <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />}
       </div>
       {mode === 'wipe' && !n_way && <>
         {label(first, 'left')}
