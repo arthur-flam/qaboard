@@ -32,12 +32,17 @@ EXPERIMENTAL_NOTICE = "qa gate is experimental: its configuration and output may
 
 # `labels` was named `batches`, which reads like `qa batch <name>`: still accepted
 GATE_KEYS = {'reference', 'labels', 'batches', 'expect_batches', 'rules', 'max_failed_runs', 'max_missed_runs', 'require_bit_accuracy'}
-RULE_KINDS = ('max_regression', 'per_test_max_regression', 'min', 'max')
-# What a rule can be limited to: the runs of some `qa batch <name>`, or some labels (`qa --label`)
-RULE_SCOPES = ('batch', 'label')
+RULE_KINDS = ('max_regression', 'per_test_max_regression', 'max_change', 'per_test_max_change', 'min', 'max')
+# Limits in both directions, for results that shouldn't move (a simulation's): they don't need to know which way is better
+CHANGE_KINDS = ('max_change', 'per_test_max_change')
+# Limits on each run: they don't aggregate them
+PER_TEST_KINDS = ('per_test_max_regression', 'per_test_max_change')
+# What a rule can be limited to: the runs of some `qa batch <name>`, some labels (`qa --label`), or some inputs
+RULE_SCOPES = ('batch', 'label', 'input')
 # How the rules on all the runs (min, max, max_regression) aggregate them. The server gives medians, the others are
 # computed from each test's values: e.g. `max` for 0/1 metrics that no test may have.
-AGGREGATES = ('median', 'mean', 'min', 'max')
+# Percentiles too: p99, p5, p99.9 (parse_percentile).
+AGGREGATES = ('median', 'mean', 'geomean', 'min', 'max')
 
 # Floating point noise should not decide a verdict: a 10.0000000001% regression is a 10% regression
 EPSILON = 1e-9
@@ -52,16 +57,26 @@ def matches(name: str | None, patterns: list[str]) -> bool:
   return name is not None and any(fnmatchcase(str(name), pattern) for pattern in patterns)
 
 
+def matches_input(test: dict[str, Any], patterns: list[str]) -> bool:
+  """
+  Whether a run's input is one of the inputs or patterns: by its path in the database, or by its label, which is what
+  the gate's tables call it. Whatever the case, like batches' `only` and `exclude` (iterators.py).
+  """
+  names = [str(name).casefold() for name in (test.get('test_input_path'), test.get('label')) if name]
+  return any(matches(name, [pattern.casefold() for pattern in patterns]) for name in names)
+
+
 @dataclass
 class Rule:
   metric: str
   kind: str  # one of RULE_KINDS
   limit: float
-  aggregate: str | None = None  # one of AGGREGATES, None for per_test_max_regression
+  aggregate: str | None = None  # one of AGGREGATES or a percentile like p99, None for PER_TEST_KINDS
   # None: every run of every label checked. Else names or patterns
   batch: list[str] | None = None
   label: list[str] | None = None
-  # of regressions: '%' (limit is then a fraction), the metric's unit (`1 dB`), '' for a plain number: see is_absolute
+  input: list[str] | None = None
+  # of limits on changes: '%' (limit is then a fraction), the metric's unit (`1 dB`), '' for a plain number: see is_absolute
   unit: str = ''
 
   def to_dict(self) -> dict[str, Any]:
@@ -74,7 +89,17 @@ class Rule:
       rule['batch'] = self.batch
     if self.label is not None:
       rule['label'] = self.label
+    if self.input is not None:
+      rule['input'] = self.input
     return rule
+
+  @property
+  def only_some_runs(self) -> bool:
+    """Whether it checks some of the label's runs, not all"""
+    return self.batch is not None or self.input is not None
+
+  def checks_run(self, test: dict[str, Any]) -> bool:
+    return (self.batch is None or matches(test.get('batch'), self.batch)) and (self.input is None or matches_input(test, self.input))
 
   def applies_to(self, label_names: list[str]) -> bool:
     """Whether the rule is about the label being checked (any of its names, see names_of_label)"""
@@ -83,7 +108,7 @@ class Rule:
   @property
   def identity(self) -> tuple[Any, ...]:
     """What makes it the same rule in another qaboard.yaml: its limit can change, not what it checks"""
-    return (self.metric, self.kind, self.aggregate, tuple(self.batch or ()), tuple(self.label or ()))
+    return (self.metric, self.kind, self.aggregate, tuple(self.batch or ()), tuple(self.label or ()), tuple(self.input or ()))
 
 
 def names_of_label(requested: str | None, resolved: str | None = None) -> list[str]:
@@ -192,7 +217,8 @@ def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
       'expect_batches': project_gate.get('expect_batches'),
     }})
   except GateConfigError as e:
-    raise GateConfigError(f"the project's gate settings, set in the web app: {e}")
+    # the server accepted them with its own version of parse_config
+    raise GateConfigError(f"the project's gate settings, set in the web app: {e}. The server accepts them, this version of qa doesn't: upgrade qaboard")
   on_looser_rules = project_gate.get('on_looser_rules') or 'warn'
   if on_looser_rules not in ON_LOOSER_RULES:
     raise GateConfigError(f"the project's gate settings: on_looser_rules is {on_looser_rules!r}, this version of qa knows {', '.join(ON_LOOSER_RULES)}: upgrade qaboard")
@@ -235,6 +261,12 @@ def parse_number(value: Any, where: str) -> float:
   return number
 
 
+def parse_percentile(aggregate: Any) -> float | None:
+  """99 for p99, 99.9 for p99.9, None for what isn't a percentile between 0 and 100"""
+  match = re.fullmatch(r'p(\d{1,2}(?:\.\d+)?)', aggregate, re.ASCII) if isinstance(aggregate, str) else None
+  return float(match.group(1)) or None if match else None
+
+
 def parse_config(config: dict[str, Any]) -> GateConfig:
   """The `gate:` section of qaboard.yaml"""
   gate = config.get('gate')
@@ -273,20 +305,21 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
     if not kinds:
       raise GateConfigError(f"{where}: give a limit for {rule['metric']}: {', '.join(RULE_KINDS)}")
     aggregate = rule.get('aggregate')
-    if aggregate is not None and aggregate not in AGGREGATES:
-      raise GateConfigError(f"{where}.aggregate: expected one of {', '.join(AGGREGATES)}, got {aggregate!r}")
-    if aggregate is not None and 'per_test_max_regression' in rule:
+    if aggregate is not None and aggregate not in AGGREGATES and parse_percentile(aggregate) is None:
+      raise GateConfigError(f"{where}.aggregate: expected one of {', '.join(AGGREGATES)}, or a percentile like p99, got {aggregate!r}")
+    per_test = next((k for k in kinds if k in PER_TEST_KINDS), None)
+    if aggregate is not None and per_test:
       raise GateConfigError(
-        f"{where}.aggregate: per_test_max_regression checks each test, it doesn't aggregate them. "
-        f"Give it its own rule, without aggregate, e.g. {{metric: {rule['metric']}, per_test_max_regression: 5%}}"
+        f"{where}.aggregate: {per_test} checks each test, it doesn't aggregate them. "
+        f"Give it its own rule, without aggregate, e.g. {{metric: {rule['metric']}, {per_test}: 5%}}"
       )
     for kind in kinds:
       if kind in ('min', 'max'):
         limit, unit = parse_number(rule[kind], f"{where}.{kind}"), ''
       else:
         limit, unit = parse_change(rule[kind], f"{where}.{kind}")
-      rule_aggregate = None if kind == 'per_test_max_regression' else aggregate or 'median'
-      rules.append(Rule(metric=str(rule['metric']), kind=kind, limit=limit, aggregate=rule_aggregate, batch=scope['batch'], label=scope['label'], unit=unit))
+      rule_aggregate = None if kind in PER_TEST_KINDS else aggregate or 'median'
+      rules.append(Rule(metric=str(rule['metric']), kind=kind, limit=limit, aggregate=rule_aggregate, **scope, unit=unit))
 
   max_failed_runs = gate.get('max_failed_runs', 0)
   # none by default: projects had targets before the gate could check them
@@ -309,7 +342,7 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
 
 
 def parse_names(value: Any, where: str) -> list[str]:
-  """A name, or a list of names, of batches or labels. Shell patterns like `perf-*` work too."""
+  """A name, or a list of names, of batches, labels or inputs. Shell patterns like `perf-*` work too."""
   names = [value] if isinstance(value, (str, int)) and not isinstance(value, bool) else value
   if not isinstance(names, list) or not names or not all(isinstance(n, (str, int)) and not isinstance(n, bool) and str(n) for n in names):
     raise GateConfigError(f"{where}: expected a name, a list of names, or patterns like \"perf-*\", got {value!r}")
@@ -331,6 +364,13 @@ def parse_expect_batches(value: Any) -> dict[str, list[str]]:
 def batches_text(patterns: list[str]) -> str:
   """`qa batch perf` or `qa batch perf-*`"""
   return ' or '.join(f"`qa batch {p}`" for p in patterns)
+
+
+def runs_text(rule: Rule) -> str:
+  """from `qa batch perf` on the input `metal-*`"""
+  parts = [f"from {batches_text(rule.batch)}"] if rule.batch else []
+  parts += [f"on the input{'s' if len(rule.input) > 1 else ''} {' or '.join(f'`{p}`' for p in rule.input)}"] if rule.input else []
+  return ' '.join(parts)
 
 
 def knows_batches(tests: list[dict[str, Any]]) -> bool:
@@ -407,6 +447,12 @@ def regression_of(change: float | None, delta: float | None, is_smaller_better: 
   return math.copysign(math.inf, sign * delta)
 
 
+def size_of_change(change: float | None, delta: float | None, absolute: bool = False) -> float | None:
+  """How much it moved, whatever the direction: like regression_of"""
+  moved = regression_of(change, delta, True, absolute)
+  return None if moved is None else abs(moved)
+
+
 def relative_change(new: float, ref: float) -> float | None:
   """(new - ref) / |ref|, like the server's for medians. None for a reference of 0 with a change: see regression_of"""
   if ref == 0:
@@ -414,7 +460,17 @@ def relative_change(new: float, ref: float) -> float | None:
   return (new - ref) / abs(ref)
 
 
-def aggregate_of(values: list[float], how: str) -> float:
+def aggregate_of(values: list[float], how: str) -> float | None:
+  """None when it can't be computed: the geometric mean of values that aren't all above 0"""
+  if how == 'geomean':
+    return math.exp(statistics.fmean(math.log(v) for v in values)) if min(values) > 0 else None
+  percentile = parse_percentile(how)
+  if percentile is not None:
+    # between the two closest values, like numpy.percentile's default
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * percentile / 100
+    low, high = ordered[math.floor(position)], ordered[math.ceil(position)]
+    return low + (high - low) * (position - math.floor(position))
   if how == 'mean':
     return sum(values) / len(values)
   if how == 'min':
@@ -448,6 +504,17 @@ def run_with_value(tests: list[dict[str, Any]], metric: str, value: float, all_t
   if not same:
     return None
   return {'id': same[0].get('id'), 'reference_id': same[0].get('reference_id'), 'test': name_of_test(same[0], all_tests), 'others': len(same) - 1}
+
+
+def no_geomean(metric: str, tests: list[dict[str, Any]], side: str, all_tests: list[dict[str, Any]]) -> str:
+  """Why there is no geometric mean, on a side: `new` or `ref`"""
+  cells = [((t.get('metrics') or {}).get(metric) or {}, t) for t in tests]
+  # reference runs without a new value aren't compared (tests_values)
+  bad = [(cell[side], t) for cell, t in cells if cell.get('new') is not None and cell.get(side) is not None and cell[side] <= 0]
+  value, test = bad[0]
+  others = f", and {len(bad) - 1} more" if len(bad) > 1 else ''
+  return (f"the geometric mean needs values above 0: {metric} is {value:g} on {name_of_test(test, all_tests)}"
+          f"{' in the reference' if side == 'ref' else ''}{others}. Use another aggregate, like median or mean")
 
 
 def runs_over_limit(rule: Rule, tests: list[dict[str, Any]], all_tests: list[dict[str, Any]]) -> dict[str, Any]:
@@ -486,21 +553,20 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     check.update(label=info.get('label') or rule.metric, scale=info.get('scale') or 1, suffix=info.get('suffix') or '')
   all_tests = data.get('tests') or []
   tests = all_tests
-  scoped = rule.batch is not None
+  scoped = rule.only_some_runs
   if scoped:
-    assert rule.batch is not None
-    # Only the runs of some `qa batch`: until they're there, the gate can't decide
-    if all_tests and not knows_batches(all_tests):
+    # Only the runs of some `qa batch`, or on some inputs: until they're there, the gate can't decide
+    if rule.batch is not None and all_tests and not knows_batches(all_tests):
       return {**check, 'status': 'unknown', 'message': upgrade_server(f"rules for {batches_text(rule.batch)}")}
-    tests = [t for t in all_tests if matches(t.get('batch'), rule.batch)]
+    tests = [t for t in all_tests if rule.checks_run(t)]
     check['tests_matched'] = len(tests)
     if not tests:
-      return {**check, 'status': 'unknown', 'message': f"no runs from {batches_text(rule.batch)} yet"}
-  where = f"the runs from {batches_text(rule.batch)}" if rule.batch else "the new runs"
+      return {**check, 'status': 'unknown', 'message': f"no runs {runs_text(rule)} yet"}
+  where = f"the runs {runs_text(rule)}" if scoped else "the new runs"
   if not info or not info['new']['count']:
     return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
   # Medians of all the runs are the server's numbers, those of the Summary. Other aggregates, and the aggregates
-  # of some batches, come from each test's values, as the Metrics diff shows them.
+  # of some runs only, come from each test's values, as the Metrics diff shows them.
   aggregate = rule.aggregate or 'median'
   if aggregate == 'median' and not scoped:
     check['new'] = info['new']['median']
@@ -511,6 +577,8 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
     check['new'] = aggregate_of(new_values, aggregate)
     check['ref'] = aggregate_of(ref_values, aggregate) if ref_values else None
+    if check['new'] is None:
+      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, tests, 'new', all_tests)}
     if aggregate in ('min', 'max'):
       check['new_run'] = run_with_value(tests, rule.metric, check['new'], all_tests)
 
@@ -521,21 +589,28 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       check.update(runs_over_limit(rule, tests, all_tests))
     return {**check, 'status': 'fail'}
 
-  is_smaller_better = smaller_is_better(rule.metric, local_metrics, info)
-  if is_smaller_better is None:
+  both_ways = rule.kind in CHANGE_KINDS
+  is_smaller_better = None if both_ways else smaller_is_better(rule.metric, local_metrics, info)
+  if is_smaller_better is None and not both_ways:
     raise GateConfigError(
       f"gate: declare whether smaller values of {rule.metric} are better, so that the gate knows what a regression is: "
-      f"qaboard.Metric(value, smaller_is_better=...) where your code computes it, or `smaller_is_better` in your metrics file"
+      f"qaboard.Metric(value, smaller_is_better=...) where your code computes it, or `smaller_is_better` in your metrics file. "
+      f"If it shouldn't move either way, use {'per_test_max_change' if rule.kind in PER_TEST_KINDS else 'max_change'}"
     )
-  check['smaller_is_better'] = is_smaller_better
+  if is_smaller_better is not None:
+    check['smaller_is_better'] = is_smaller_better
   absolute = is_absolute(rule, info, local_metrics.get(rule.metric))
   limit, tolerance = rule.limit, EPSILON
   if absolute:
     limit = absolute_limit(rule, info)
-    # metrics can be tiny
-    tolerance = EPSILON * limit
     check.update(limit=limit, absolute=True)
-  if rule.kind == 'max_regression':
+  if absolute or both_ways:
+    # they can be tiny
+    tolerance = EPSILON * limit
+  if rule.kind not in PER_TEST_KINDS:
+    if check['ref'] is None and aggregate == 'geomean' and ref_values:
+      # skipped, not failed: the commit that removes the zeros must be able to pass
+      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, tests, 'ref', all_tests)}
     if check['ref'] is None or (not scoped and not info['ref']['count']):
       return {**check, 'status': 'skip', 'message': f"the reference has no values of {rule.metric}"}
     if aggregate == 'median' and not scoped:
@@ -543,11 +618,16 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
     else:
       change, delta = relative_change(check['new'], check['ref']), check['new'] - check['ref']
     check['change'] = change
-    check['regression'] = regression_of(change, delta, is_smaller_better, absolute)
-    ok = check['regression'] is not None and check['regression'] <= limit + tolerance
+    if is_smaller_better is None:
+      moved = size_of_change(change, delta, absolute)
+      if absolute:
+        check['delta'] = delta
+    else:
+      moved = check['regression'] = regression_of(change, delta, is_smaller_better, absolute)
+    ok = moved is not None and moved <= limit + tolerance
     return {**check, 'status': 'pass' if ok else 'fail'}
 
-  # per_test_max_regression, on the tests in scope
+  # each test in scope: how much worse it is, or with per_test_max_change how much it moved
   regressions = []
   for test in tests:
     cell = (test.get('metrics') or {}).get(rule.metric) or {}
@@ -555,7 +635,8 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
       continue
     # not the cell's delta_relative: older servers divide by |ref| + 0.00001, and hide what happens to tiny metrics
     change = relative_change(cell['new'], cell['ref'])
-    regression = regression_of(change, cell['delta'], is_smaller_better, absolute)
+    delta = cell['delta']
+    regression = size_of_change(change, delta, absolute) if is_smaller_better is None else regression_of(change, delta, is_smaller_better, absolute)
     if regression is not None:
       regressions.append((regression, change, test, cell))
   if not regressions:
@@ -563,11 +644,16 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
   regressions.sort(key=lambda r: r[0], reverse=True)
   worst_regression, worst_change, worst, cell = regressions[0]
   over = [r for r in regressions if r[0] > limit + tolerance]
+
+  def how_much(regression: float, change: float | None, cell: dict[str, Any]) -> dict[str, Any]:
+    if not both_ways:
+      return {'regression': regression}
+    return {'change': change, **({'delta': cell['delta']} if absolute else {})}
   check.update(
-    new=cell.get('new'), ref=cell.get('ref'), change=worst_change, regression=worst_regression,
+    new=cell.get('new'), ref=cell.get('ref'), **{'change': worst_change, **how_much(worst_regression, worst_change, cell)},
     worst={'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)},
     tests_compared=len(regressions), over_limit=len(over),
-    over_limit_tests=[{'test': name_of_test(t, all_tests), 'regression': r} for r, _, t, _ in over[:MAX_LISTED]],
+    over_limit_tests=[{'test': name_of_test(t, all_tests), **how_much(r, c, cell)} for r, c, t, cell in over[:MAX_LISTED]],
   )
   return {**check, 'status': 'fail' if over else 'pass'}
 
@@ -715,6 +801,8 @@ def scope_text(rule: Rule) -> str:
     parts.append(f"only {batches_text(rule.batch)}")
   if rule.label is not None:
     parts.append(f"only the label{'s' if len(rule.label) > 1 else ''} {', '.join(rule.label)}")
+  if rule.input is not None:
+    parts.append(f"only the input{'s' if len(rule.input) > 1 else ''} {', '.join(rule.input)}")
   return ', '.join(parts) or 'every run'
 
 
@@ -725,26 +813,30 @@ def scope_marker(batch: list[str] | None, *more: str) -> str:
   return f" [{', '.join(parts)}]" if parts else ''
 
 
+def input_marker(patterns: list[str] | None) -> str:
+  return f"input {' or '.join(patterns)}" if patterns else ''
+
+
 def rule_label(rule: Rule, with_scope: bool = True) -> str:
-  if rule.kind == 'per_test_max_regression':
-    label = f"{rule.metric}, each test"
+  if rule.kind in PER_TEST_KINDS:
+    label = f"{rule.metric}, each test{', max change' if rule.kind in CHANGE_KINDS else ''}"
   else:
     label = f"{rule.metric}, {rule.aggregate or 'median'}, {rule.kind.replace('_', ' ')}"
   if not with_scope:
     return label
-  return label + scope_marker(rule.batch, *([f"label {' or '.join(rule.label)}"] if rule.label else []))
+  return label + scope_marker(rule.batch, input_marker(rule.input), *([f"label {' or '.join(rule.label)}"] if rule.label else []))
 
 
 def rule_limit(rule: Rule) -> str:
-  if rule.kind not in ('max_regression', 'per_test_max_regression'):
+  if rule.kind in ('min', 'max'):
     return f"{rule.limit:g}"
   # a plain number can be a fraction or in the metric's unit: as written
   return format_percent(rule.limit) if rule.unit == '%' else f"{rule.limit:g} {rule.unit}".strip()
 
 
 def same_limit(old: Rule, new: Rule) -> bool:
-  # 5% and 0.05 are the same, as far as we can tell without the metric's definition
-  return abs(old.limit - new.limit) <= EPSILON and old.unit.strip('%') == new.unit.strip('%')
+  # 5% and 0.05 are the same, as far as we can tell without the metric's definition. Limits can be tiny, like 1e-11
+  return math.isclose(old.limit, new.limit, rel_tol=EPSILON) and old.unit.strip('%') == new.unit.strip('%')
 
 
 def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -789,10 +881,10 @@ def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> li
     if same is not None and not same_limit(same, rule):
       changes.append({'text': f"{rule_label(rule)}: {rule_limit(same)} → {rule_limit(rule)}", 'looser': limit_looser(same, rule)})
   for old, rule in rescoped:
-    # checking fewer runs or labels is looser, checking more isn't
+    # checking fewer runs, labels or inputs is looser, checking more isn't
     narrower = any(old_scope is None and new_scope is not None or
                    (old_scope is not None and new_scope is not None and not set(old_scope) <= set(new_scope))
-                   for old_scope, new_scope in ((old.batch, rule.batch), (old.label, rule.label)))
+                   for old_scope, new_scope in ((old.batch, rule.batch), (old.label, rule.label), (old.input, rule.input)))
     limit_changed = not same_limit(old, rule)
     text = f"{rule_label(rule, with_scope=False)}: {scope_text(old)} → {scope_text(rule)}"
     if limit_changed:
@@ -1414,7 +1506,7 @@ def format_regression(regression: float | None, check: dict[str, Any]) -> str:
   if regression is None:
     return ''
   if check.get('absolute'):
-    return f"{format_change(regression, check)} {'worse' if regression > 0 else 'better'}" if regression else 'no change'
+    return f"{format_in_unit(regression, check)} {'worse' if regression > 0 else 'better'}" if regression else 'no change'
   if math.isinf(regression):
     return 'worse (reference: 0)' if regression > 0 else 'better (reference: 0)'
   if abs(regression) < 0.0005:
@@ -1422,10 +1514,31 @@ def format_regression(regression: float | None, check: dict[str, Any]) -> str:
   return f"{abs(regression):.1%} {'worse' if regression > 0 else 'better'}"
 
 
-def format_change(value: float, check: dict[str, Any]) -> str:
-  """In the metric's unit: `4.7 dB`, `2 pts` for percentages"""
+def format_in_unit(value: float, check: dict[str, Any]) -> str:
+  """How much it changed, in the metric's unit: `4.7 dB`, `2 pts` for percentages"""
   suffix = ' pts' if (check.get('suffix') or '').strip() == '%' else check.get('suffix')
   return format_value(abs(value), {**check, 'suffix': suffix})
+
+
+def format_change(change: float | None) -> str:
+  """A change that isn't better or worse. With its digits: limits on those can be tiny. None: from a reference of 0"""
+  if change is None:
+    return 'changed (reference: 0)'
+  if change == 0:
+    return 'no change'
+  size = abs(change) * 100
+  return f"{f'{size:,.0f}' if size >= 1000 else f'{size:.3g}'}% {'higher' if change > 0 else 'lower'}"
+
+
+def check_change(check: dict[str, Any], test: dict[str, Any] | None = None) -> str:
+  """The Change column, or how much a test over the limit changed"""
+  changed = check if test is None else test
+  if check['kind'] not in CHANGE_KINDS:
+    return format_regression(changed.get('regression'), check)
+  delta = changed.get('delta')
+  if delta:
+    return f"{format_in_unit(delta, check)} {'higher' if delta > 0 else 'lower'}"
+  return format_change(changed['change']) if 'change' in changed else ''
 
 
 def format_percent(fraction: float) -> str:
@@ -1445,19 +1558,21 @@ def check_label(check: dict[str, Any]) -> str:
     label = "the gate's rules"
   elif kind == 'expect_batches':
     label = 'batches with runs'
-  elif kind == 'per_test_max_regression':
+  elif kind in PER_TEST_KINDS:
     worst = check.get('worst')
-    label = f"{check['metric']}, each test" + (f" (worst: {worst['test']})" if worst else '')
+    label = f"{check['metric']}, each test" + (f" ({'moved most' if kind in CHANGE_KINDS else 'worst'}: {worst['test']})" if worst else '')
   else:
     label = f"{check['metric']}, {check.get('aggregate') or 'median'}"
   # Rules for some labels only are in those labels' tables: they don't need saying
-  return label + scope_marker(check.get('batch'), 'project rule' if check.get('source') == 'project' else '')
+  return label + scope_marker(check.get('batch'), input_marker(check.get('input')), 'project rule' if check.get('source') == 'project' else '')
 
 
 def check_limit(check: dict[str, Any]) -> str:
   kind = check['kind']
   if kind in ('max_regression', 'per_test_max_regression'):
-    return f"{format_change(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])} worse"
+    return f"{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])} worse"
+  if kind in CHANGE_KINDS:
+    return f"±{format_in_unit(check['limit'], check) if check.get('absolute') else format_percent(check['limit'])}"
   if kind == 'min':
     return f"at least {format_value(check['limit'], check)}"
   if kind == 'max':
@@ -1494,7 +1609,7 @@ def describe_check(check: dict[str, Any]) -> str:
   """One line, for statuses and messages"""
   if check.get('message'):
     return check['message']
-  change = format_regression(check.get('regression'), check)
+  change = check_change(check)
   details = f"{check_new(check)}" + (f" vs {format_value(check.get('ref'), check)}" if check.get('ref') is not None and check['kind'] not in ('max_failed_runs', 'max_missed_runs') else '')
   if change and check.get('new_run'):
     change = f"{change}, {check_new(check)}"
@@ -1508,7 +1623,7 @@ def table_rows(batch: dict[str, Any]) -> list[list[str]]:
     if check.get('message'):
       result = f"{result}: {check['message']}"
     ref = '' if check['kind'] in ('min', 'max', 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
-    rows.append([check_label(check), check_new(check), ref, format_regression(check.get('regression'), check), check_limit(check), result])
+    rows.append([check_label(check), check_new(check), ref, check_change(check), check_limit(check), result])
   return rows
 
 
@@ -1517,7 +1632,7 @@ def over_limit_lines(check: dict[str, Any]) -> list[str]:
   tests = check.get('over_limit_tests') or []
   if len(tests) == 1 and 'value' in tests[0]:
     return []
-  lines = [f"{check['metric']} on {test['test']}: " + (format_value(test['value'], check) if 'value' in test else format_regression(test['regression'], check)) for test in tests]
+  lines = [f"{check['metric']} on {test['test']}: {format_value(test['value'], check) if 'value' in test else check_change(check, test)}" for test in tests]
   more = (check.get('over_limit') or 0) - len(tests)
   return [*lines, *([f"and {more} more"] if tests and more > 0 else [])]
 

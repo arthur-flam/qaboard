@@ -98,7 +98,7 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    changed the gate's rules: report both, and never loosen a rule to make the gate pass without saying so.
    Checks with `"source": "project"` are the project owners' rules, set in the web app: nothing in the repository
    changes them, so fix the regression or ask an owner. A check with `batch` only looked at the runs of those
-   `qa batch` names; `unknown` with "no runs from `qa batch perf` yet" means the results aren't complete: wait or run
+   `qa batch` names, one with `input` at those on some inputs; `unknown` with "no runs from `qa batch perf` yet" means the results aren't complete: wait or run
    that batch, don't conclude. `qa gate --label nightly` checks other results (`gate.labels`).
 3. For other labels, or another reference, use the compare API the gate uses:
    ```bash

@@ -10734,11 +10734,14 @@ components:
         metric: {type: string}
         max_regression: {description: "e.g. `1%`, `1 dB` in the metric's unit, or a number.", oneOf: [{type: string}, {type: number}]}
         per_test_max_regression: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
+        max_change: {description: "e.g. `0.1%` or `0.5 dB`, or a number: how much it may move, up or down.", oneOf: [{type: string}, {type: number}]}
+        per_test_max_change: {description: The same, test by test., oneOf: [{type: string}, {type: number}]}
         min: {type: number}
         max: {type: number}
-        aggregate: {type: string, enum: [median, mean, min, max], description: "How runs are aggregated (not with `per_test_max_regression`). Default: median."}
+        aggregate: {type: string, description: "How runs are aggregated: `median` (the default), `mean`, `geomean`, `min`, `max`, or a percentile like `p99`. Not with per-test limits."}
         batch: {description: "Only the runs of these batches (`qa batch <name>`): names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
         label: {description: "Only the runs with these labels (`qa --label`): names or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        input: {description: "Only the runs on these inputs: paths, labels or patterns.", oneOf: [{type: string}, {type: array, items: {type: string}}]}
 
     GateSettings:
       type: object
@@ -10849,12 +10852,13 @@ components:
                 type: object
                 properties:
                   metric: {type: string}
-                  kind: {type: string, enum: [max_regression, per_test_max_regression, min, max]}
+                  kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max]}
                   limit: {type: number}
-                  unit: {type: string, description: "Of regressions given in the metric's unit, e.g. `dB`. Without it they are fractions."}
+                  unit: {type: string, description: "Of regressions and changes limited in the metric's unit, e.g. `dB`. Without it they are fractions."}
                   aggregate: {type: [string, "null"]}
                   batch: {type: [array, "null"], items: {type: string}}
                   label: {type: [array, "null"], items: {type: string}}
+                  input: {type: [array, "null"], items: {type: string}}
             max_failed_runs: {type: [integer, "null"]}
             max_missed_runs: {type: [integer, "null"], description: "How many runs may miss their targets, `null`: not checked."}
             require_bit_accuracy: {type: boolean}
