@@ -207,7 +207,7 @@ def is_small(new: Any, ref: Any, info: Dict[str, Any], threshold: float) -> bool
   return change is None or abs(change) <= threshold
 
 
-def changes_of(tests: Sequence[Dict[str, Any]], key: str, info: Dict[str, Any], threshold: float, traits: Dict[Any, Sequence[str]]) -> List[Change]:
+def changes_of(tests: Sequence[Dict[str, Any]], key: str, info: Dict[str, Any], threshold: float, traits: Dict[Any, Tuple[str, ...]]) -> List[Change]:
   changes = []
   for test in tests:
     cell = (test.get('metrics') or {}).get(key) or {}
