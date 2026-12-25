@@ -68,6 +68,7 @@ import { VIEWS, is_metrics_view, metrics_views, results_views } from "./views";
 import { default_sort_order } from "./selectors/sorting";
 import { several_shown } from "./comparison/sides";
 import { RunsToolbar } from "./attention/RunsToolbar";
+import { usePointOfView } from "./pointOfView/PointOfView";
 import { usePrefsStore } from "./stores/prefs";
 import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
 import { HeadingLevel } from "./components/headings";
@@ -238,6 +239,7 @@ const CiCommitResults = () => {
     onChange={keys => updateSelected({ selected_metrics: keys }, { defaults: { selected_metrics: chosen_metrics(metrics) } })}
   />;
 
+  const point_of_view = usePointOfView(comparison);
   const warning_messages = <CommitWarningMessages project={new_project} commit={new_commit} />;
   const config_outputs = views_config.outputs || {};
   const controls_extra = config_outputs.controls || []
@@ -479,7 +481,7 @@ const CiCommitResults = () => {
             <Messages key="filters">
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
-              {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} />}
+              {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
               {/* a batch that tried several parameters: the analysis compares them */}
               {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} on_cards={views.includes('visualizations')}/>}
