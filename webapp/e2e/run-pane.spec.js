@@ -171,6 +171,11 @@ test('on phones, it takes the whole screen', async ({ page }) => {
     const { x, y, width, height } = await pane(page).boundingBox();
     return [x, y, width, height].map(Math.round);
   }).toEqual([0, 0, 390, 844]);
+  // the menus show over it: a trial click fails when something covers the item
+  await pane(page).getByRole('button', { name: 'Run actions' }).first().click();
+  await page.getByRole('menuitem').first().click({ trial: true });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem')).toHaveCount(0);
   await pane(page).getByRole('button', { name: "Close the run's outputs" }).click();
   await expect(pane(page)).toHaveCount(0);
 });

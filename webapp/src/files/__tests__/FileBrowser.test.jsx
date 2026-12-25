@@ -149,6 +149,43 @@ describe('FileBrowser', () => {
     expect(screen.getByRole('columnheader', { name: /Size/ })).toHaveAttribute('aria-sort', 'descending')
   })
 
+  it('resizes the columns, and remembers their widths', async () => {
+    const { unmount } = renderAt('/s/algo/project/')
+    await screen.findByText('frame2.png')
+    const width = name => document.querySelector(`col.fb-col-${name}`).style.width
+    const handle = name => screen.getByRole('separator', { name: `Width of the column ${name}` })
+    // jsdom has no layout: the names are 500px wide, the other columns 100px
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      return { width: this.matches('.fb-col-name') ? 500 : 100, top: 0, left: 0, right: 0, bottom: 0, height: 0 }
+    })
+    const drag = (name, dx) => {
+      fireEvent.pointerDown(handle(name), { button: 0, clientX: 300 })
+      fireEvent.pointerMove(handle(name), { clientX: 300 + dx })
+      fireEvent.pointerUp(handle(name))
+    }
+    drag('Size', -50)
+    expect(width('size')).toBe('150px')
+    // the names keep some room, and columns can't disappear
+    drag('Modified', -1000)
+    expect(width('mtime')).toBe('504px')
+    drag('Owner', 1000)
+    expect(width('owner')).toBe('32px')
+    // nor sorted, nor moved to the parent folder
+    fireEvent.keyDown(handle('Size'), { key: 'ArrowLeft' })
+    expect(width('size')).toBe('112px')
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute('aria-sort', 'ascending')
+    expect(screen.getByText('frame2.png')).toBeInTheDocument()
+
+    unmount()
+    renderAt('/s/algo/project/')
+    await screen.findByText('frame2.png')
+    expect(width('mtime')).toBe('504px')
+    fireEvent.doubleClick(handle('Modified'))
+    expect(width('mtime')).toBe('')
+    expect(width('size')).toBe('112px')
+    rects.mockRestore()
+  });
+
   it('navigates without reloading the page, and back', async () => {
     renderAt('/s/algo/project/')
     fireEvent.click(await screen.findByRole('link', { name: 'outputs/' }))

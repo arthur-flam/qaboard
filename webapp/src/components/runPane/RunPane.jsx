@@ -54,9 +54,10 @@ const Aside = styled.aside`
   .bp6-dark &[data-overlay] {
     box-shadow: -4px 0 16px rgba(0, 0, 0, 0.5);
   }
-  /* phones: over the page's header, the feedback and the options' buttons too */
+  /* phones: over the page's header, the feedback and the options' buttons too. Not above 20, the z-index of Blueprint's
+     overlays: they come later in the page, so its menus and dialogs show over it */
   &[data-phone] {
-    z-index: 21;
+    z-index: 20;
     border-left: none;
     box-shadow: none;
     padding-bottom: env(safe-area-inset-bottom);
