@@ -54,6 +54,9 @@ What each section means: [README.md](README.md).
 - **A `%`, `#` or `?` in the name of a run's file** (inputs, ground truths, images and videos are fine): plots, point clouds,
   volumes and the text viewers build its URL without encoding it (`${output_dir_url}/${path}`), and don't find it. One helper
   should write these URLs, like `fileUrl` of the videos. [S]
+- **The image viewer's analysis panel can open partly out of the window** on a slow machine: `useRevealAnalysis` (`ImageViewer.jsx`) decides whether to
+  scroll 60 ms after the panel opens, and it may not have its height yet. Seen in e2e tests under load, about 1 time in 20: the histogram stayed below
+  the window. Decide again when the panel's height changes, until people scroll. [S, behaviour]
 
 ## To decide
 
@@ -90,6 +93,12 @@ What each section means: [README.md](README.md).
 ### The app of qa mcp
 - **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
   Plotly (4 MB). Audio and video don't open. [L, MCP]
+
+- **Fields of numbers in the image viewer's other places** (`webapp/src/viewers/fields/`): with several references, only the one compared
+  shows (the image viewer's `numeric` isn't in its tiles, `tiles.jsx`). No row and column profiles nor histogram: the analysis panel is off, its
+  *Image values* would work with `getImageAnalysis` from the fields' worker. Fields aren't covers in the Tiles and Rows layouts. [M, behaviour]
+- **The colors of fields are each card's**: two runs next to each other don't have the same scale unless people type it, and stepping along
+  time changes it, since it comes from the step shown. A page-wide or file-wide scale needs every file, or every step, read. [M, behaviour]
 
 ## To check
 
@@ -129,6 +138,12 @@ What each section means: [README.md](README.md).
 
 ## Known limits
 
+- **Fields of numbers** (`webapp/src/viewers/fields/`): files are downloaded whole, also for one time step of a large NetCDF file (HDF5 and
+  Cloud-Optimized GeoTIFF could be read in parts, with range requests). Values are drawn as squares, whatever the grid's steps, and curvilinear
+  grids by row and column. FITS: sky coordinates only for `TAN` without distortions; not fpack's compressed images. NetCDF-4: only HDF5's own
+  filters (gzip, shuffle, szip). `.npz` files over 4 GB (zip64) are refused. 64-bit integers beyond 2^53 are rounded.
+  When only one of two files says its unit, they're still subtracted. Zoomed out in the difference, a value only one side has hides the differences
+  around it. [M, behaviour]
 ### Pages and viewers
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to

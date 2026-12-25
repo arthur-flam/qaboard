@@ -76,12 +76,6 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   Kubernetes (`KubeCluster`), the server starting batches on a cluster with a shared storage. Try them on a real cluster before
   advertising them. `run_as: user` with a non-root UID first runs for real in CI. [M, no change]
 
-### Kubernetes
-- `test_stopped_with_timeout_exiting_124` (tests/test_runner_kubernetes.py) hung once in CI (Ubuntu 26.04, uutils'
-  `timeout`, bash): the pod's script still ran 10s after SIGTERM. Not reproduced in ~6400 stops under load, also with
-  that `timeout` and bash 5.3. The test now lists the processes left: if it comes back, find out whether the script
-  or the test's fake `timeout` missed the signal. [S, unknown]
-
 ### Site runners
 - The windows runner's PowerShell (`powershell_line`) was run with PowerShell 7 on Linux only, in its "legacy" way of
   passing programs' arguments, which the script sets to match Windows PowerShell 5.1: never on a Windows host, through

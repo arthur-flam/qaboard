@@ -83,6 +83,9 @@ algorithms... The labels say which is which.
 > **CORS**: the viewer reads the pixels it displays (for the difference, the values and the histograms). Images served
 > from another origin need an `Access-Control-Allow-Origin` header.
 
+An image can also be drawn by your app, tile by tile, e.g. numbers through a colormap: `{ key, tiles: { width, height, load } }`.
+See [images drawn from numbers](#images-drawn-from-numbers).
+
 ### Comparison modes
 Users pick the mode in the toolbar, or with the keys 1 to 4. To control it, e.g. to apply it to all the viewers of a
 page or to save it in the URL:
@@ -273,6 +276,20 @@ that leave it, waits for sliders to stay still 250 ms, and shows a new setting's
 arrived: until then, its own rendering. Zoomed in or out, tiles of other scales stand in for those on their way.
 QA-Board's server computes them (`backend/backend/api/value_tiles.py`); the playground fakes them in JavaScript.
 
+### Images drawn from numbers
+The colors of a simulation's field or of elevations only stand for its values: a difference of colors means nothing. Give images your
+app draws (`{ key, tiles }`: `load({ scale, x, y }, { signal })` resolves to a canvas of 256×256 cells, like the tiles above), `getPixels` for
+the values, and `numeric`, that says what the viewer can't know:
+- `getDifferenceTile(first, second, { scale, x, y }, { signal })`: the difference, drawn by your app from the numbers. `differenceKey`:
+  what it depends on besides the images, e.g. its scale.
+- `refused`: a sentence that says why there's no difference (e.g. other grids), instead of it.
+- `renderHeader({ controller, tiles, images, sizes, names, order, comparing, mode })`: shows above the images, instead of the values under the
+  pointer, e.g. a color bar.
+
+What's about colors goes: the adjustments, the measures of the difference, the analysis panel. The modes, the zoom, the sync, the
+regions and the keys are the same as for other images. It's for an image and its reference: not yet for `more` images. QA-Board's viewer of
+fields (`src/viewers/fields/`) uses it.
+
 ### Raw images: analysis by channel of the sensor
 With `getPixels`, the analysis panel (<kbd>a</kbd>) measures the image's own values too: **Image values**, next to
 its views. Its histograms, row and column profiles and statistics are then per channel of the sensor's color filter
@@ -420,6 +437,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `getPixels` | `(image, { x, y, w, h }, { signal }) => Promise<{ data, width, height, channels?, mode? } \| { values, mode? }>` | | The image's own values, by tiles of 64×64 |
 | `getLevelsTile`, `getDiffTile` | `(image, { scale, x, y, tone }, { signal }) => Promise<CanvasImageSource>`, `(image, other, { scale, x, y, aggregation }, { signal }) => Promise<{ width, height, codes }>` | | [Tiles computed from the images' own values](#tiles-from-the-images-own-values): the adjustments' tone, the difference |
 | `getImageAnalysis`, `getImageHighlight` | `(image, request, { signal }) => Promise<ImageAnalysis \| null>`, `Promise<ImageHighlight>` | | The [analysis of the image values](#raw-images-analysis-by-channel-of-the-sensor) of the view, and the pixels in a range, computed by the app, e.g. on its server: the viewer doesn't read the view with `getPixels`. `null` when the app can't for that image: the viewer reads it with `getPixels` |
+| `numeric` | `{ getDifferenceTile, differenceKey, refused?, renderHeader? }` | | For [images drawn from numbers](#images-drawn-from-numbers) |
 | `imageValuesUnavailable` | `string` | | Without `getPixels`, why the image's own values aren't available, e.g. "Log in to read the images' own values" |
 | `onViewChange` | `({ x, y, w, h, width, height }) => void` | | Told the region of the image in view, in its pixels (and the image's size), once users stop zooming and panning. Give a stable function |
 | `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`), flip through more than two images (`'flip'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |

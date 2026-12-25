@@ -3,7 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { is_junit, is_test_report, is_allure_result, is_benchmarks, is_flame_graph, is_audio, is_transcript, is_recording, is_volume, is_prose } from '../fileTypes';
+import { is_junit, is_test_report, is_allure_result, is_benchmarks, is_flame_graph, is_audio, is_transcript, is_recording, is_field, is_maybe_field, is_volume, is_prose } from '../fileTypes';
 import { is_series } from '../series/series';
 
 const names = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../../tests/fixtures/file-types.json'), 'utf8'));
@@ -40,4 +40,14 @@ describe('volumes', () => {
   it.each(['volume.nii', 'volume.nii.gz', 'out/labels.truth.NII.GZ', 'case-12/ct.nii', 'map.mrc', 'emd_1234.map.gz', 'density.MAP'])('%s is one', name => expect(is_volume(name)).toBe(true));
   // NIfTI pairs and other formats aren't read
   it.each(['volume.hdr', 'volume.img', 'volume.nrrd', 'volume.nii.json', 'nii', 'app.js.map', 'app.css.map', 'scan.gz', '', undefined])("%s isn't", name => expect(is_volume(name)).toBe(false));
+});
+
+describe('fields of numbers', () => {
+  it.each(['temperature.npy', 'out/state.npz', 'era5.nc', 'wrf.nc4', 'm31.fits', 'm31.FITS.gz'])('%s is one', name => expect(is_field(name)).toBe(true));
+  // .fit files are sports watches'. HDF5 files can be anything
+  it.each(['run.fit', 'model.h5', 'a.npy.json', 'npy', 'elevation.tif', '', undefined])("%s isn't", name => expect(is_field(name)).toBe(false));
+  it("isn't sure of .nc files, that CNC machines have too", () => {
+    expect(is_maybe_field('part.nc')).toBe(true);
+    expect(is_maybe_field('part.npy')).toBe(false);
+  });
 });
