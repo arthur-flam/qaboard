@@ -1,5 +1,6 @@
 """
-What the commit page says of its results at a glance, by rules (qaboard/point_of_view/).
+What the commit page says of its results at a glance, by rules (qaboard/point_of_view/), for `qa gate` and scripts: the page computes
+it itself (webapp/src/pointOfView/).
 
 GET /api/v1/commit/<sha>/point-of-view?project=&batch=&reference=&reference_batch=
      {status, tone, failures, text, start: {run_id, name, what} | null, details: [text]}

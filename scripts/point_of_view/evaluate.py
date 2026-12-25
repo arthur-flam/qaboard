@@ -11,14 +11,19 @@ Does the commit page's glance name what matters? On the cases of cases/ (recorde
 constructed), against the answers written in cases/expected.yaml. Regular expressions judge the texts: read them too.
 
   uv run scripts/point_of_view/evaluate.py
+  uv run scripts/point_of_view/evaluate.py --write    # also keeps what it says for the web app's tests: it must say the same
 """
+import json
 import re
+import sys
 
 import yaml
 
 from qaboard.point_of_view.rules import view_of
 from replay import CASES, case_names, facts_of_case
 
+# what the rules say of each case, in Python and in the web app (webapp/src/pointOfView)
+ANSWERS = CASES.parent.parent.parent / 'tests' / 'fixtures' / 'point-of-view.json'
 EXPECTED = yaml.safe_load((CASES / 'expected.yaml').read_text())
 
 
@@ -35,7 +40,16 @@ def judge(name, facts, view):
   return missing, [p for p in expected.get('false', []) if re.search(p, said, re.IGNORECASE)]
 
 
+def answer(name):
+  facts = facts_of_case(name)
+  view = view_of(facts)
+  start = facts.run(view.start) if view.start else None
+  return {'tone': view.tone, 'text': view.text, 'failures': view.failures, 'details': view.details, 'start': start and {'name': start.name, 'what': start.what}}
+
+
 def main():
+  if '--write' in sys.argv:
+    ANSWERS.write_text(json.dumps({name: answer(name) for name in case_names()}, indent=1, ensure_ascii=False) + '\n')
   for title, held_out in (('Cases the rules were written with', False), ('Held out', True)):
     names = [n for n in case_names() if bool(EXPECTED[n].get('held_out')) == held_out]
     named = false_ = 0

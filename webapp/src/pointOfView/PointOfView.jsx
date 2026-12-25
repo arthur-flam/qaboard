@@ -1,14 +1,14 @@
-// What to say of the results at a glance: a sentence or two, and the run to open first. Not a list: the page has the runs. The
-// server writes it, by rules (backend/api/point_of_view.py, qaboard/point_of_view/). The page never waits for it.
+// What to say of the results at a glance: a sentence or two, and the run to open first. Not a list: the page has the runs. Rules
+// write it (rules.js) from what the page has already (facts.js): it follows the filter.
 //
 // When runs failed, it goes in the box that lists them (FailedRunsCallout in components/messages.jsx), else in its own.
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { Button, Icon } from "@blueprintjs/core";
 
-import { pointOfViewQuery } from "../api/queries";
 import { goToRun, run_element } from "../currentRun";
-import { updateSelected } from "../selection";
+import { is_default_name, updateSelected } from "../selection";
+import { facts_of } from "./facts";
+import { view_of } from "./rules";
 import styles from "./PointOfView.module.css";
 
 // The colors of the page's sections (App.css --qa-kind-*). Never a tick: it isn't a verdict
@@ -18,24 +18,22 @@ const tones = {
   fine: { icon: 'info-sign', color: 'var(--qa-kind-unmatched)' },
 };
 
-const no_outputs = {};
-
-// What the server says of the results compared, or null: not yet, nothing to say, or not about what the page shows
-export const usePointOfView = ({ new_commit, ref_commit, new_batch, selected, selected_batch_new, selected_batch_ref }) => {
-  const { new_project, ref_project, filter_batch_new } = selected;
-  const outputs = Object.values(new_batch?.outputs ?? no_outputs);
+// What to say of the results shown (useComparison()), or null: not loaded, or nothing to say. `about`: how many runs, with a filter
+export const usePointOfView = ({ new_commit, ref_commit, new_batch, ref_batch, attention, metrics, labels, selected, selected_batch_new, selected_batch_ref }) => {
+  const { new_project, ref_project, filter_batch_new, filter_batch_ref } = selected;
+  const same_label = selected_batch_new === selected_batch_ref;
   // a batch compared with itself, e.g. of a project's first commit, says nothing
-  const is_itself = new_commit?.id === ref_commit?.id && selected_batch_new === selected_batch_ref;
-  // it's about all the runs, of one project
-  const enabled = !!new_commit?.id && !!ref_commit?.id && new_project === ref_project && !is_itself && !filter_batch_new && outputs.length > 0;
-  const { data } = useQuery({
-    ...pointOfViewQuery({
-      project: new_project, commit: new_commit?.id, batch: selected_batch_new, reference: ref_commit?.id, reference_batch: selected_batch_ref,
-      progress: outputs.filter(o => o.is_pending).length,
-    }),
-    enabled,
-  });
-  return enabled && data && (data.text || data.failures) ? data : null;
+  const is_itself = new_commit?.id === ref_commit?.id && same_label;
+  const is_loaded = !!new_commit?.is_loaded && !!ref_commit?.is_loaded;
+  const nb_shown = new_batch?.filtered?.outputs.length ?? 0;
+  // the runs are of one project. Of a single run among others, its card says as much
+  const enabled = is_loaded && new_project === ref_project && !is_itself && nb_shown > (filter_batch_new ? 1 : 0);
+  const reference = is_default_name(labels?.reference) ? 'the reference' : labels.reference;
+  return useMemo(() => {
+    if (!enabled) return null;
+    const view = view_of(facts_of({ new_batch, ref_batch, attention, metrics, reference, same_label, filtered: !!filter_batch_new || !!filter_batch_ref }));
+    return view.text || view.failures ? { ...view, about: filter_batch_new ? nb_shown : null } : null;
+  }, [enabled, new_batch, ref_batch, attention, metrics, reference, same_label, filter_batch_new, filter_batch_ref, nb_shown]);
 };
 
 // To the run's card, tile or row when the page has it, else to its card in Visualizations
@@ -53,7 +51,7 @@ const Text = ({ view, className, children }) => {
     {open ? 'Less' : 'Details'}
   </Button>;
   return <div className={className} data-testid="point-of-view">
-    <p>{[view.failures, view.text].filter(Boolean).join(' ')}{!children && <> {toggle}</>}</p>
+    <p>{!!view.about && <span className={styles.about}>Of the {view.about} runs shown: </span>}{[view.failures, view.text].filter(Boolean).join(' ')}{!children && <> {toggle}</>}</p>
     {children && <div className={styles.row}>{children}{toggle}</div>}
     {open && <ul className={styles.details}>{view.details.map(text => <li key={text}>{text}</li>)}</ul>}
   </div>;

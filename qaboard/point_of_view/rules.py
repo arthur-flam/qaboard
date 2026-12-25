@@ -2,6 +2,8 @@
 What a reviewer who knows the usual traps would say of the facts, in this order: runs that crash, tests that are gone, what got
 worse (where, and whether the summary hides it) and what it bought, else what got better, else that nothing notable changed.
 
+Like webapp/src/pointOfView/rules.js, that the commit page uses, tested on the same cases: change one, change the other.
+
 It describes and doesn't judge: no advice on what deserves people's time, no verdict on shipping. And it's short: the page has
 the runs, in order, and ways to go through them.
 """

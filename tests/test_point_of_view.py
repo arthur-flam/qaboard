@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent.parent / 'scripts' / 'point_of_view'
 sys.path.insert(0, str(SCRIPTS))
-from evaluate import judge  # noqa: E402
+from evaluate import ANSWERS, answer, judge  # noqa: E402
 from replay import CASES, ReplayApi, case_names, facts_of_case  # noqa: E402
 
 from qaboard import evidence  # noqa: E402
@@ -30,6 +30,10 @@ class TestRules(unittest.TestCase):
         self.assertEqual(false, [])
         if name not in MISSED:
           self.assertEqual(missing, [])
+
+  def test_the_web_app_says_the_same(self):
+    # webapp/src/pointOfView/__tests__/parity.test.js reads this file. To update it: scripts/point_of_view/evaluate.py --write
+    self.assertEqual(json.loads(ANSWERS.read_text()), {name: answer(name) for name in case_names()})
 
   def test_it_stays_short(self):
     for name in case_names():

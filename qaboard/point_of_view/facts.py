@@ -5,6 +5,8 @@ new failures), and adds what a list of averages doesn't say:
 - **hidden regressions**: a metric whose summary is the same or better, and that gets much worse on some runs;
 - **runs that are gone**: the reference has runs that nothing here matches;
 - **other settings**: whether runs are compared with runs of the same settings, and if not, what changed.
+For `qa gate`. The web app has the same in JavaScript, to follow filters without asking the server: webapp/src/pointOfView/facts.js,
+tested on the same cases (tests/fixtures/point-of-view.json). Change one, change the other.
 """
 import copy
 import json
@@ -17,7 +19,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from .. import evidence
 from ..key_metrics import AUTOMATIC_METRICS, with_key_metrics
 from ..tolerance import within_tolerance
-from ..evidence_base import Api, format_number, reference_ref, run_ref
+from ..evidence_base import Api, reference_ref, run_ref
 
 # Relative changes up to this are small, like the web app's (small_change in webapp/src/selectors/attention.js)
 SMALL_CHANGE = 0.002
@@ -132,12 +134,17 @@ def in_units(info: Dict[str, Any]) -> bool:
 
 
 def number_text(value: Optional[float], info: Dict[str, Any]) -> str:
-  """Like the web app's, and counts without decimals"""
+  """Four digits, and counts in full"""
   suffix, scale = info.get('suffix') or '', info.get('scale') or 1.0
-  if isinstance(value, (int, float)) and math.isfinite(value) and float(value * scale).is_integer() and abs(value * scale) < 1e6 and not suffix:
-    return str(int(value * scale))
+  if value is None or not isinstance(value, (int, float)) or not math.isfinite(value):
+    return '-'
+  shown = float(value * scale)
+  size = abs(shown)
+  if shown.is_integer() and size < 1e6:
+    return f"{int(shown)}{suffix}"
+  text = f"{shown:.4g}" if size < 1 or size >= 1e6 else f"{shown:.{max(0, 3 - int(math.log10(size)))}f}"
   # 4.000% says no more than 4%
-  return re.sub(r'(\.\d*?)0+(?!\d)', r'\1', format_number(value, suffix, scale)).replace('. ', ' ').replace('.%', '%')
+  return (re.sub(r'\.?0+$', '', text) if '.' in text and 'e' not in text else text) + suffix
 
 
 def rounded(value: float) -> float:
@@ -157,7 +164,7 @@ def change_text(new: float, ref: float, info: Dict[str, Any]) -> str:
     return f"{rounded(delta):+g}{unit}"
   relative = 100 * (new - ref) / abs(ref)
   if relative >= 900 and ref > 0:
-    return f"×{new / ref:.3g}"
+    return f"×{rounded(new / ref):g}"
   return f"{relative:+.0f}%" if abs(relative) >= 10 else f"{relative:+.2g}%"
 
 
