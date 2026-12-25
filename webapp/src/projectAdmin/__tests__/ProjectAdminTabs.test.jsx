@@ -19,7 +19,7 @@ const renderTabs = props => {
 test('links to the Admin pages, and says which one is shown', () => {
   const tabs = renderTabs({ project: 'group/repo', current: 'gate' });
   const access = tabs.getByRole('link', { name: 'Access' });
-  const gate = tabs.getByRole('link', { name: 'Quality gate' });
+  const gate = tabs.getByRole('link', { name: 'Quality' });
   const retention = tabs.getByRole('link', { name: 'Retention' });
   const storage = tabs.getByRole('link', { name: 'Storage' });
   const secrets = tabs.getByRole('link', { name: 'Secrets' });
@@ -39,7 +39,7 @@ test('navigates within the app', () => {
   const tabs = renderTabs({ project: 'group/repo', current: 'access' });
   expect(tabs.getByRole('link', { name: 'Access' })).toHaveAttribute('aria-current', 'page');
   // handled by the router: the browser doesn't reload the app
-  expect(fireEvent.click(tabs.getByRole('link', { name: 'Quality gate' }))).toBe(false);
+  expect(fireEvent.click(tabs.getByRole('link', { name: 'Quality' }))).toBe(false);
   expect(window.location.pathname).toBe('/group/repo/admin/gate');
 });
 

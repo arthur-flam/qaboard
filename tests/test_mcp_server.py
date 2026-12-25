@@ -168,6 +168,25 @@ class TestCompare(FakeServer):
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
 
+  def test_changes_the_project_tolerates(self):
+    def answer_with(tolerance):
+      compared = fake.compare_answer()
+      compared['metrics']['psnr'].update(tolerance=tolerance, within_tolerance=True)
+      for test in compared['tests']:
+        if 'psnr' in test['metrics']:
+          # only run 2 changes by more
+          test['metrics']['psnr']['within_tolerance'] = test['id'] != 2
+      with mock.patch.object(fake, 'compare_answer', return_value=compared):
+        return evidence.compare(self.api, self.selection())
+    answer = answer_with('5%')
+    psnr = answer.data['metrics'][0]
+    self.assertEqual((psnr['median'], psnr['tolerance'], psnr['tests']['worse'], psnr['tests']['better']), ('within tolerance', '5%', 1, 0))
+    self.assertIn('-4.76% within tolerance', answer.text)
+    self.assertIn('tolerates small changes (psnr 5%)', answer.text)
+    self.assertEqual(answer.data['movers'][0]['improvements'], [])
+    # in the metric's unit
+    self.assertIn('(psnr 1.500 dB)', answer_with(1.5).text)
+
   def test_tiny_metrics_and_references_of_zero(self):
     answer = fake.compare_answer()
     answer['metrics']['psnr'] = {**answer['metrics']['psnr'], 'smaller_is_better': True}
@@ -672,6 +691,18 @@ class TestHistoryAndLists(FakeServer):
     self.assertEqual(len(evidence.metric_history(self.api, fake.PROJECT, label='nightly', limit=2).data['points']), 2)
     self.assertIn('Typical step between commits', answer.text)
     self.assertIn('(other runs: some failed or were added)', answer.text)
+    project = {'metrics_definitions': {'psnr': {'smaller_is_better': False}}, 'metrics_settings': {'key': ['psnr'], 'definitions': {'psnr': {'tolerance': '10%'}}}}
+    with mock.patch.object(self.api, 'project', return_value=project):
+      answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+    self.assertEqual(answer.data['series'][0]['worst_steps'], [])
+    self.assertIn('The project tolerates changes up to 10%.', answer.text)
+
+  def test_history_without_main_metrics(self):
+    declared = {'frames': {'smaller_is_better': None}, 'is_failed': {'smaller_is_better': True}, 'psnr': {'smaller_is_better': False}}
+    with mock.patch.object(self.api, 'project', return_value={'metrics_definitions': declared}):
+      self.assertEqual([s['metric'] for s in evidence.metric_history(self.api, fake.PROJECT, label='nightly').data['series']], ['psnr'])
+    with mock.patch.object(self.api, 'project', return_value={}), self.assertRaisesRegex(evidence.EvidenceError, 'Which metrics?'):
+      evidence.metric_history(self.api, fake.PROJECT, label='nightly')
 
   def test_history_of_a_tiny_metric(self):
     commits = fake.history_answer()  # the newest first

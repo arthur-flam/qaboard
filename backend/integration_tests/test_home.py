@@ -131,6 +131,16 @@ def test_each_projects_default_metric(logged_in, client):
   }
 
 
+def test_projects_that_didnt_choose_a_metric(logged_in, client):
+  """Their first declared one: with a target, then with a direction (qaboard/key_metrics.py)"""
+  alice = logged_in('alice')
+  declared = {"compute_time": {"smaller_is_better": True}, "frames": {"smaller_is_better": None}, "loss": {"smaller_is_better": True},
+              "psnr": {"smaller_is_better": False, "target": 30}}
+  run(client, batch_label='a', user='alice', metrics={"loss": 2.0, "psnr": 31, "frames": 9}, metrics_definitions=declared)
+  [batch] = alice.get('/api/v1/batches', query_string={"scope": "mine", "metrics": "default"}).get_json()
+  assert (batch['default_metric'], batch['default_metric_info']['target'], batch['aggregated_metrics']['psnr_average']) == ('psnr', 30, 31.0)
+
+
 def test_my_projects(logged_in, client):
   alice = logged_in('alice', email='alice@example.com')
   run(client, batch_label='@alice| try', user='alice')

@@ -228,6 +228,24 @@ test('the default date range is the last days', () => {
   expect(date_range_from_query({ from: 'yesterday' })[0]).toEqual(from);
 });
 
+test('dates relative to today, for links that keep showing the latest commits', () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 24, 15) });
+  try {
+    const from = value => date_range_from_query({ from: value })[0];
+    expect(from('30d')).toEqual(new Date(2026, 10, 24));
+    expect(from('6w')).toEqual(new Date(2026, 10, 12));
+    expect(from('3m')).toEqual(new Date(2026, 8, 24));
+    expect(from('1y')).toEqual(new Date(2025, 11, 24));
+    // up to today, or another day
+    expect(date_range_from_query({ from: '6w' })[1]).toEqual(new Date(2026, 11, 24, 23, 59, 59, 999));
+    expect(date_range_from_query({ from: '6w', to: '2w' })[1]).toEqual(new Date(2026, 11, 10, 23, 59, 59, 999));
+    // not a range: the default
+    expect(from('6 weeks')).toEqual(new Date(2026, 11, 21));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 
 describe('several references', () => {
   const ids = selected => selected.references.map(r => r.commit_id);

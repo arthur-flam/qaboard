@@ -132,7 +132,7 @@ class Api:
     return self._config
 
   def project(self, project: str) -> Dict[str, Any]:
-    """The project's data: its qaboard.yaml (qatools_config), metrics (qatools_metrics, metrics_definitions)"""
+    """The project's data: its qaboard.yaml (qatools_config), metrics (qatools_metrics, metrics_definitions, metrics_settings)"""
     if project not in self._projects:
       try:
         self._projects[project] = self.get('project', {'project': project}) or {}
@@ -290,12 +290,17 @@ def consistency(better: int, worse: int, threshold: float = 0.05) -> Tuple[str, 
   return ('consistently better' if better > worse else 'consistently worse'), p
 
 
-def verdict(relative: Optional[float], smaller_is_better: Optional[bool]) -> str:
-  """better, worse, same, changed (QA-Board doesn't know which way is better) or unknown. Infinite: from a reference of 0"""
+def verdict(relative: Optional[float], smaller_is_better: Optional[bool], within_tolerance: bool = False) -> str:
+  """
+  better, worse, same, within tolerance (too small to matter), changed (QA-Board doesn't know which way is better) or
+  unknown. Infinite: from a reference of 0
+  """
   if relative is None or math.isnan(relative):
     return 'unknown'
   if abs(relative) <= EPSILON:
     return 'same'
+  if within_tolerance:
+    return 'within tolerance'
   if smaller_is_better is None:
     return 'changed'
   return 'better' if (relative < 0) == smaller_is_better else 'worse'

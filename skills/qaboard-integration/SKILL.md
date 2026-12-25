@@ -95,7 +95,6 @@ inputs:
   use_parent_folder: true      # the input is the folder containing the matched file
   batches: qa/batches.yaml
 outputs:
-  metrics: qa/metrics.yaml     # optional: which metrics to show by default
   visualizations: []           # what each run card shows, see step 4
 # no `storage`: runs save their files in output/ and send them to the server
 ```

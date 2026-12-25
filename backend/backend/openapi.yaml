@@ -5977,7 +5977,7 @@ paths:
         The quality gate rules the project's owners set (`gate`, `null` if none), who changed them last, and the `gate:`
         of the qaboard.yaml its reference branch last sent (`reference`), as `qa gate` reads them. `qa gate` checks the
         project's rules on top of each commit's own: a commit can't change them. In the web app, the project's
-        **Admin → Quality gate**. `agents`: how long its batches wait for an agent (**Admin → Access**, Agents).
+        **Admin → Quality**, with `metrics`: the metrics its owners show first, and the directions they set. `agents`: how long its batches wait for an agent (**Admin → Access**, Agents).
         Anyone who can read the project.
       parameters:
         - $ref: "#/components/parameters/project"
@@ -6031,6 +6031,67 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ProjectSettings"}
         "400": {description: "`gate` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/metrics:
+    post:
+      tags: [Project settings]
+      operationId: setProjectMetrics
+      summary: Set or remove a project's metrics settings
+      description: >-
+        Replaces which metrics come first on every page, in emails and in `qa mcp`, and which way is better for those
+        the owners decide, or removes both with `metrics: null`. They win over what commits declare: `qa gate` judges with these
+        directions, and the metrics marked `key=True` in code or listed in the metrics file only show first when `key`
+        is empty. Owners (the `project.access` permission) and admins. Recorded in the audit log
+        (`project_settings.update`, when something changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, metrics]
+              properties:
+                project: {type: string}
+                metrics:
+                  oneOf:
+                    - {$ref: "#/components/schemas/MetricsSettings"}
+                    - {type: "null"}
+            example:
+              project: kitefin/detector
+              metrics:
+                key: [mAP, latency_ms]
+                definitions:
+                  mAP: {smaller_is_better: false}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`metrics` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/metrics:
+    get:
+      tags: [Project settings]
+      operationId: getProjectMetrics
+      summary: Get what a project measures
+      description: >-
+        The metrics of the latest finished `default` batch of the reference branch, over its runs that worked (the first 1000), as
+        its code defines them. Without one, those of the project's latest batch with results (`batch.is_reference: false`).
+        Computed on each call. Anyone who can read the project.
+      parameters:
+        - $ref: "#/components/parameters/project"
+      responses:
+        "200":
+          description: The metrics, those shown first at the top.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectMetrics"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -6229,7 +6290,7 @@ paths:
                     type: [object, "null"]
                     description: "`null` when it can't be known: `error` says why, and the cleanups skip the project."
                     properties:
-                      commits: {type: integer}
+                      changes: {type: integer, description: How many changes this is the median of.}
                       runs: {type: integer}
                       bytes: {type: integer, description: The recorded sizes of the runs.}
                       runs_unmeasured: {type: integer, description: The runs of unknown size.}
@@ -6984,7 +7045,7 @@ paths:
                             bytes: {type: integer}
                             runs: {type: integer}
                             batches: {type: integer}
-                            commits: {type: integer}
+                            changes: {type: integer, description: How many changes this is the median of.}
                             last_run_at: {type: [string, "null"], format: date-time}
                             deleted: {type: object, properties: {runs: {type: integer}, bytes: {type: integer}}}
                       top_folders:
@@ -9197,7 +9258,7 @@ components:
                 message: {type: string}
                 committer_name: {type: string}
                 authored_datetime: {type: [string, "null"], format: date-time}
-            default_metric: {type: [string, "null"], description: "With `metrics=default`: the project's default metric."}
+            default_metric: {type: [string, "null"], description: "With `metrics=default`: the project's `default_metric`, else its first main or summary metric, else the first that QA-Board picks: with a target, then a direction."}
             default_metric_info:
               description: "With `metrics=default`: how to show it."
               oneOf:
@@ -9363,9 +9424,16 @@ components:
               label: {type: string}
               short_label: {type: string}
               suffix: {type: string}
+              reference_smaller_is_better:
+                type: [boolean, "null"]
+                description: >-
+                  Which way is better as the reference declares it, `null` if it doesn't. `qa gate` checks the project's
+                  rules this way, whatever the commit declares.
               scale: {type: number}
               smaller_is_better: {type: [boolean, "null"], description: "null: QA-Board doesn't know which way is better."}
               target: {type: [number, "null"]}
+              tolerance: {type: [number, string, "null"], description: "How much the metric may change before it matters: `2%` of the reference's value, `0.1 dB` in the unit QA-Board shows, or a number, a value like those runs return."}
+              within_tolerance: {type: boolean, description: "The change of the medians is within `tolerance`: neither better nor worse. The gate's limits don't use it."}
               change: {type: [string, "null"], enum: [relative, absolute, null], description: "absolute: its changes make sense in its unit, not in percent."}
               declared: {type: boolean, description: Whether the metric has a definition.}
               new: {$ref: "#/components/schemas/MetricStats"}
@@ -9378,6 +9446,21 @@ components:
                   default the median, or the average when all values are 0 or 1.
               delta: {type: [number, "null"], description: New median minus reference median.}
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
+        target_changes:
+          type: array
+          description: The pass/fail targets of the reference that the commit changes, among the metrics its runs return.
+          items:
+            type: object
+            properties:
+              metric: {type: string}
+              label: {type: string}
+              suffix: {type: string}
+              scale: {type: number}
+              reference: {type: object, properties: {target: {type: number}, smaller_is_better: {type: boolean}}}
+              commit:
+                type: [object, "null"]
+                description: "`null` when its runs can't miss a target for this metric anymore."
+                properties: {target: {type: number}, smaller_is_better: {type: boolean}}
         tests:
           type: array
           description: The **Metrics diff**'s rows, one per run of the commit.
@@ -9407,6 +9490,12 @@ components:
                 type: [array, "null"]
                 items: {type: object, additionalProperties: true}
                 description: The same for its reference run.
+              missed_by_reference:
+                type: [array, "null"]
+                items: {type: object, additionalProperties: true}
+                description: >-
+                  The pass/fail targets the reference declares that the run misses, whatever the commit's own are. `qa gate`
+                  counts them for the project's limit on missed targets.
               batch:
                 type: [string, "null"]
                 description: >-
@@ -9428,6 +9517,7 @@ components:
                     ref: {type: [number, "null"]}
                     delta: {type: [number, "null"]}
                     delta_relative: {type: [number, "null"]}
+                    within_tolerance: {type: boolean, description: Only for metrics with a `tolerance`.}
               bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared."}
               bit_accuracy_mismatch: {type: array, items: {type: string}, description: The files that differ.}
               bit_accuracy_unknown:
@@ -9447,7 +9537,7 @@ components:
         project_gate:
           type: [object, "null"]
           description: >-
-            The gate settings the project's owners set in the web app (**Admin → Quality gate**), `null` if they set
+            The gate settings the project's owners set in the web app (**Admin → Quality**), `null` if they set
             none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `max_missed_runs` (only when
             set), `require_bit_accuracy`, and `on_looser_rules` (`warn` or `fail`). `qa gate` checks them on top of the commit's own rules.
           additionalProperties: true
@@ -10765,6 +10855,67 @@ components:
             - {type: array, items: {type: string}}
             - {type: object, additionalProperties: {type: array, items: {type: string}}}
 
+    MetricsSettings:
+      type: object
+      properties:
+        key:
+          type: array
+          maxItems: 20
+          items: {type: string}
+          description: "The metrics shown first, the most important first. Empty: those the code marks, else the metrics file's."
+        definitions:
+          type: object
+          description: What the owners decide about metrics, by name.
+          additionalProperties:
+            type: object
+            properties:
+              smaller_is_better: {type: [boolean, "null"], description: "`null`: neither way is better."}
+              tolerance: {type: [number, string], description: "How much it may change before it matters: `2%` of the reference's value, `0.1 dB` in the unit QA-Board shows, or a number, a value like those runs return. The gate only uses its own limits."}
+    ProjectMetrics:
+      type: object
+      properties:
+        project: {type: string}
+        branch: {type: [string, "null"], description: The project's reference branch.}
+        batch:
+          type: [object, "null"]
+          description: Whose runs these are, `null` when the project has no results.
+          properties:
+            label: {type: string}
+            commit: {type: string}
+            message: {type: string}
+            branch: {type: [string, "null"]}
+            authored_datetime: {type: [string, "null"], format: date-time}
+            is_reference: {type: boolean}
+            runs: {type: integer, description: The runs read.}
+            more_runs: {type: boolean, description: The batch has more runs than those.}
+        metrics:
+          type: array
+          description: At most 500.
+          items:
+            type: object
+            properties:
+              metric: {type: string}
+              definition: {type: [object, "null"], description: "What the code and the metrics file say about it, without what the owners set. `null`: nothing."}
+              kind: {type: string, enum: [number, check, label]}
+              runs: {type: integer, description: How many runs have it.}
+              aggregation: {type: string, enum: [median, average, sum]}
+              value: {type: [number, "null"], description: "Numbers: over the runs, by `aggregation`. Checks: the share of the runs that pass."}
+              usual_change:
+                type: [object, "null"]
+                description: "Numbers, for the first 20: how much it usually moves between two commits of the reference branch, over at most 20 commits. `null`: too few commits."
+                properties:
+                  relative: {type: [number, "null"], description: "0.01 is 1%. `null`: from 0."}
+                  absolute: {type: number}
+                  changes: {type: integer, description: How many changes this is the median of.}
+              distinct: {type: integer, description: "Labels: how many different values."}
+              values: {type: [array, "null"], items: {type: object}, description: "Labels: `{value, runs}`, the most common first. `null` over 20 values."}
+        total: {type: integer, description: How many metrics the runs have.}
+        default_key:
+          type: object
+          description: The metrics shown first when the owners don't choose them.
+          properties:
+            source: {type: string, enum: [code, file, automatic]}
+            metrics: {type: array, items: {type: string}}
     RetentionSettings:
       type: object
       properties:
@@ -10832,6 +10983,16 @@ components:
           properties:
             at: {type: string, format: date-time}
             by: {type: [string, "null"], description: A user name.}
+        metrics:
+          description: "What the owners set about the project's metrics, `null` if nothing."
+          oneOf:
+            - {$ref: "#/components/schemas/MetricsSettings"}
+            - {type: "null"}
+        metrics_updated:
+          type: [object, "null"]
+          properties:
+            at: {type: string, format: date-time}
+            by: {type: [string, "null"], description: A user name.}
         agents:
           type: object
           properties:
@@ -10856,7 +11017,7 @@ components:
                   metric: {type: string}
                   kind: {type: string, enum: [max_regression, per_test_max_regression, max_change, per_test_max_change, min, max]}
                   limit: {type: number}
-                  unit: {type: string, description: "Of limits on changes: `%` (`limit` is then a fraction), or the metric's unit, e.g. `dB`. Without it, a fraction, or in the metric's unit when it has `change: absolute`."}
+                  unit: {type: string, description: "Of limits on changes: `%` (`limit` is then a fraction), or the metric's unit, e.g. `dB`. Without it, a value like those runs return."}
                   aggregate: {type: [string, "null"]}
                   batch: {type: [array, "null"], items: {type: string}}
                   label: {type: [array, "null"], items: {type: string}}

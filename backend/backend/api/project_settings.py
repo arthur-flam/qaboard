@@ -1,6 +1,7 @@
 """
-A project's settings, from its Admin pages (docs/rfcs/project-admin.md): the quality gate's project rules, how long its
-batches wait for an agent, and how long its results are kept (backend/retention.py).
+A project's settings, from its Admin pages (docs/rfcs/project-admin.md): the quality gate's project rules, which metrics
+come first and how changes are judged (the Quality page), how long its batches wait for an agent, and how long its
+results are kept (backend/retention.py).
 Reading needs project.read: the rules a project is held to are not a secret for those who see its results.
 Changing them needs project.access, like its Access page: owners, and the server's admins. Only admins override the retention.
 """
@@ -10,7 +11,8 @@ from backend import app, db_session
 from .. import retention
 from ..audit import audit, diff
 from ..access import authorize, can, denied
-from ..project_settings import SettingsError, clean_agents, clean_gate, describe_yaml_gate, gate_changes, get_settings, save_section
+from ..project_settings import SettingsError, METRICS_KEYS, clean_agents, clean_gate, clean_metrics, describe_yaml_gate, gate_changes, get_settings, save_section
+from ..metrics_recap import metrics_recap
 from .access import project_param, may_manage
 from .auth import login_required, reads_only
 from ..clock import utcnow
@@ -42,6 +44,8 @@ def serialize(project_id):
     "can_manage": can('project.access', project_id),
     "gate": data.get('gate'),
     "gate_updated": last_change('gate'),
+    "metrics": data.get('metrics'),
+    "metrics_updated": last_change('metrics'),
     # null: the server's applies
     "agents": {"wait_minutes": (data.get('agents') or {}).get('wait_minutes'), "server_wait_minutes": setting('agents.wait_minutes')},
     "agents_updated": last_change('agents'),
@@ -84,6 +88,44 @@ def set_project_gate():
     audit('project_settings.update', 'project', project_id, project_id, project_id=project_id, changes=changes, meta={"section": "gate"})
   db_session.commit()
   return jsonify(serialize(project_id))
+
+
+@app.route('/api/v1/project/settings/metrics', methods=['POST'])
+@app.route('/api/v1/project/settings/metrics/', methods=['POST'])
+@login_required
+def set_project_metrics():
+  """The metrics shown first, in order, and which way is better for those the owners decide: null removes them"""
+  body = request.get_json(silent=True) or {}
+  project_id, error = project_param(body.get('project'))
+  if error:
+    return error
+  if forbidden := may_manage(project_id):
+    return forbidden
+  if 'metrics' not in body:
+    return jsonify({"error": "`metrics` is required: {key, definitions}, or null to remove them"}), 400
+  try:
+    metrics = clean_metrics(body['metrics'])
+  except SettingsError as e:
+    return jsonify({"error": str(e)}), 400
+  before, after = save_section(db_session, project_id, 'metrics', metrics, user=g.actor.user)
+  changes = gate_changes(before, after, METRICS_KEYS)
+  if changes:
+    audit('project_settings.update', 'project', project_id, project_id, project_id=project_id, changes=changes, meta={"section": "metrics"})
+  db_session.commit()
+  return jsonify(serialize(project_id))
+
+
+@app.route('/api/v1/project/metrics', methods=['GET'])
+@app.route('/api/v1/project/metrics/', methods=['GET'])
+def project_metrics():
+  """What the project measures, and how its reference branch does: for its Quality page (backend/metrics_recap.py)"""
+  project_id, error = project_param(request.args.get('project'))
+  if error:
+    return error
+  decision = authorize(g.actor, 'project.read', project_id)
+  if not decision.allowed:
+    return denied(decision)
+  return jsonify(metrics_recap(db_session, project_id))
 
 
 @app.route('/api/v1/project/settings/agents', methods=['POST'])

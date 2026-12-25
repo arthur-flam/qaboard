@@ -7,6 +7,7 @@ import { default_sort_by, effective_sort_order, sorted_by_attention, sorted_ids 
 import { attention_metrics, attention_of } from "./attention";
 import { default_group_by, grouped } from "./groups";
 import { misses_targets } from "../missed";
+import { chosen_metrics, with_key_metrics } from "../keyMetrics";
 
 
 // The batch to show: the selected one if the commit has it, else its only/first batch
@@ -26,7 +27,8 @@ export const compute_config = ({ new_batch, new_commit, project_data, selected }
   const project_config = project_data?.data?.qatools_config ?? {};
 
   const project_metrics = project_data?.data?.qatools_metrics;
-  const metrics = new_batch?.data?.qatools_metrics ?? new_commit?.data?.qatools_metrics ?? project_metrics ?? {};
+  // what the project's owners set wins over what commits say
+  const metrics = with_key_metrics(new_batch?.data?.qatools_metrics ?? new_commit?.data?.qatools_metrics ?? project_metrics ?? {}, project_data?.data?.metrics_settings, project_metrics);
   const defaults = { summary_metrics: [], available_metrics: {}, main_metrics: [] };
   return {
     git: project_data?.data?.git,
@@ -34,7 +36,7 @@ export const compute_config = ({ new_batch, new_commit, project_data, selected }
     config: batch_config ?? commit_config ?? project_config,
     project_metrics: { ...defaults, ...project_metrics },
     metrics: { ...defaults, ...metrics },
-    selected_metrics: selected?.selected_metrics ?? metrics.main_metrics ?? [],
+    selected_metrics: selected?.selected_metrics ?? chosen_metrics(metrics),
   };
 };
 
@@ -210,6 +212,8 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
     ...tuning_parameters(all_outputs),
     used_metrics,
     metrics_with_refs,
+    // the metrics that say what changed in the runs
+    judged_on: keys.filter(key => metrics_with_refs.has(key)),
   };
   // how the runs are sorted: { by, order, default_by }, and grouped: { by, default_by, sections } (see groups.js)
   const sorting = { by: sort_by, order: sort_order, default_by };

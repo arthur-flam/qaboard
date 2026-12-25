@@ -39,7 +39,7 @@ Your integration decides what the web app shows. Each row links to the page that
 
 | Make the web app show | With | See |
 |---|---|---|
-| Your metrics, with their label, unit, target and which way is better, in the tables and **Trends** | what `run()` returns, *qa/metrics.yaml* | [Metrics](/docs/computing-quantitative-metrics) |
+| Your metrics, with their label, unit, target and which way is better, in the tables and **Trends** | what `run()` returns | [Metrics](/docs/computing-quantitative-metrics) |
 | Your output files next to the reference's, in the viewer each needs: images, videos, plots, point clouds, text and HTML reports | `outputs.visualizations` | [Visualizations](/docs/visualizations), [Viewers and formats](/docs/viewers) |
 | Test reports, benchmark suites and profiles, against the reference's | the files your tools write | [Upload results](/docs/upload-results), [Benchmarks](/docs/benchmarks), [Flame graphs](/docs/flame-graphs) |
 | Batches on your computer, a cluster or Kubernetes, and every commit in CI | runners, a CI job | [Where runs execute](/docs/runners), [CI integration](/docs/ci-integration) |
@@ -95,7 +95,7 @@ project whose code already runs from a script.
    [Starting a server](/docs/deploy).
 2. **Create *qaboard.yaml***, about 5 minutes: run `qa init` at the root of your repository. Then check the project's
    name and its reference branch.
-   **You get:** *qaboard.yaml* and a `qa/` folder with *main.py*, *batches.yaml* and *metrics.yaml*. See
+   **You get:** *qaboard.yaml* and a `qa/` folder with *main.py* and *batches.yaml*. See
    [Project setup](/docs/project-init).
 3. **Point to your inputs**, about 10 minutes: set the folder they're in, `inputs.database`.
    **You get:** `qa` finds an input from its path in that folder. See [Inputs](/docs/inputs).

@@ -19,12 +19,13 @@ import json
 from typing import Optional
 
 from flask import request, jsonify
+from qaboard.targets import missed_targets
 
 from backend import app, db_session
 from .auth import is_authorized_user, forbidden_project
 from ..models import CiCommit, Batch, Milestone, Output, outputs_of_batches
 from ..reference_branch import reference_branch_of
-from ..compare import compare_outputs, run_counts, compare_manifests
+from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests, target_changes
 from ..missed import definitions_of
 from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
@@ -269,7 +270,18 @@ def compare_commit(commit_id):
     status = 'complete'
   messages += notes
 
-  comparison = compare_outputs(new_dicts, ref_dicts, definitions_of(batch, commit), metrics)
+  definitions = definitions_of(batch, commit)
+  ref_definitions = definitions_of(ref_batch, ref_commit) if ref_commit else {}
+  comparison = compare_outputs(new_dicts, ref_dicts, definitions, metrics)
+  # Which way was better at the reference: a commit that says otherwise doesn't change how `qa gate` checks the
+  # project's rules. null when the reference doesn't declare the metric.
+  ref_info_of = metrics_info(ref_definitions, comparison['metrics'])
+  for key, metric in comparison['metrics'].items():
+    metric['reference_smaller_is_better'] = ref_info_of[key]['smaller_is_better']
+  # ...and which of its targets the runs miss: `missed` was saved with the commit's own, which it can lower
+  metrics_by_id = {o['id']: o.get('metrics') or {} for o in new_dicts}
+  for test in comparison['tests']:
+    test['missed_by_reference'] = missed_targets(metrics_by_id[test['id']], ref_definitions) or None
 
   bit_accuracy = None
   if request.args.get('bit_accuracy', '').lower() in ('1', 'true', 'yes'):
@@ -297,6 +309,7 @@ def compare_commit(commit_id):
       'gate': own_gate_config(ref_commit),
     },
     'metrics': comparison['metrics'],
+    'target_changes': target_changes([o for o in new_dicts if o.get('output_type') != 'optim_iteration'], definitions, ref_definitions),
     'tests': comparison['tests'],
     'bit_accuracy': bit_accuracy,
     # The rules the project's owners set in the web app (docs/rfcs/project-admin.md): `qa gate` checks them on top of

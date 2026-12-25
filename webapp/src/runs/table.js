@@ -2,7 +2,7 @@
 // __tests__/runs.test.js. Runs are outputs from GET /api/v1/runs, with their `batch` and `commit`.
 import { path_segment, stringify_query } from "../selection";
 import { run_labels, run_params } from "../viewers/series/comparison";
-import { sorted_keys } from "../viewers/series/series";
+import { chosen_metrics, key_metrics } from "../keyMetrics";
 import { run_status } from "../runStatus";
 import { value_text } from "./format";
 
@@ -14,41 +14,36 @@ export const MAX_PARAM_COLUMNS = 8;
 
 const is_number = value => typeof value === 'number' && Number.isFinite(value);
 
-// What people look at first: the project's main metrics, then validation, then training, then the rest (learning
+// What people look at first: the project's metrics, those declared, then validation, then training, then the rest (learning
 // rates, system metrics last). Plots and columns use the same order.
-export const by_interest = (keys, main_metrics = []) => {
-  const rank = key => {
-    const main = main_metrics.indexOf(key);
-    if (main >= 0) return main;
-    if (/^(val|valid|validation|eval|test)[/_]/i.test(key)) return 100;
-    if (/^(train|training)[/_]/i.test(key)) return 200;
-    if (/^(system|sys|gpu|cpu)[/_]|(^|[/_])(lr|learning_rate|step|epoch)$/i.test(key)) return 400;
-    return 300;
-  };
-  const sorted = sorted_keys(keys);
-  return sorted.sort((a, b) => rank(a) - rank(b) || sorted.indexOf(a) - sorted.indexOf(b));
+// metrics: the project's, see keyMetrics.js
+export const by_interest = (keys, metrics) => {
+  const first = key_metrics(metrics, { used: new Set(keys) });
+  // those the project didn't choose come after
+  const { default_metric: _default, main_metrics: _main, summary_metrics: _summary, ...unlisted } = metrics ?? {};
+  return [...new Set([...first, ...key_metrics(unlisted, { used: new Set(keys) }), ...keys])];
 };
 
 // Every metric the runs have, by interest, the most common first
-export const metric_keys = (runs, main_metrics = []) => {
+export const metric_keys = (runs, metrics) => {
   const counts = new Map();
   for (const run of runs)
     for (const [key, value] of Object.entries(run.metrics ?? {}))
       if (!NOT_METRICS.has(key) && !key.startsWith('.') && (is_number(value) || typeof value === 'string'))
         counts.set(key, (counts.get(key) ?? 0) + 1);
-  const keys = by_interest([...counts.keys()], main_metrics);
+  const keys = by_interest([...counts.keys()], metrics);
   const most = Math.max(0, ...counts.values());
   // metrics only a few runs have come after
   return keys.sort((a, b) => (counts.get(b) * 2 >= most) - (counts.get(a) * 2 >= most) || keys.indexOf(a) - keys.indexOf(b));
 };
 
-// The metrics shown as columns: those people chose, else the project's main metrics the runs have, else the first few
+// The metrics shown as columns: those people chose, else the project's (chosen_metrics) that the runs have, else the first few
 // A metric named like a parameter (the learning rate a training logs) is left out: the parameter has a column.
-export const metric_columns = (runs, { chosen, main_metrics = [], params = [] } = {}) => {
+export const metric_columns = (runs, { chosen, metrics, params = [] } = {}) => {
   if (chosen) return chosen;
-  const keys = metric_keys(runs, main_metrics).filter(key => !params.includes(key));
-  const main = main_metrics.filter(key => keys.includes(key));
-  return main.length > 0 ? main : keys.slice(0, DEFAULT_METRIC_COLUMNS);
+  const keys = metric_keys(runs, metrics).filter(key => !params.includes(key));
+  const listed = chosen_metrics(metrics).filter(key => keys.includes(key));
+  return listed.length > 0 ? listed : keys.slice(0, DEFAULT_METRIC_COLUMNS);
 };
 
 // Lower is better? From the metric's definition, else guessed from its name, so that the best run stands out even

@@ -7,6 +7,7 @@ import { change_key, changed_metric, default_sort_order, order_labels, run_sort_
 import { group_options, no_group } from "../selectors/groups";
 import { updateSelected } from "../selection";
 import { useComparison } from "../hooks";
+import { metric_info } from "../utils";
 import { sorts_by_spread } from "../comparison/sides";
 import "./attention.css";
 
@@ -91,6 +92,19 @@ const GroupControl = ({ grouping, new_batch }) => {
   </label>;
 };
 
+// "Regressed" says something about these metrics only: the others can be worse too
+const JudgedOn = ({ new_batch, sorting, grouping, available_metrics }) => {
+  const keys = new_batch.judged_on ?? [];
+  if (keys.length === 0 || (sorting.by !== 'attention' && grouping?.by !== 'attention')) return null;
+  const labels = keys.map(key => metric_info(available_metrics, key).label);
+  return <Tooltip placement="bottom" content={<span style={{ display: 'block', maxWidth: 360 }}>
+    Runs count as regressed, improved or changed by {labels.slice(0, max_judged_labels).join(', ')}{labels.length > max_judged_labels ? ` and ${labels.length - max_judged_labels} more` : ''}. Other metrics can change too: see the Metrics diff.
+  </span>}>
+    <Button variant="minimal" size="small" className="qa-runs-toolbar-item" data-testid="judged-on" text={`judged on ${labels.length === 1 ? labels[0] : `${labels.length} metrics`}`}/>
+  </Tooltip>;
+};
+const max_judged_labels = 12;
+
 // While a batch runs, the runs hold still: this puts those that finished where they belong
 const Reorder = ({ moved, reorder }) => {
   // people who are still at the top of the page have no place to lose
@@ -109,6 +123,7 @@ export const RunsToolbar = ({ groups = false }) => {
   if (Object.keys(new_batch?.outputs ?? no_outputs).length < 2) return null;
   return <div className="qa-runs-toolbar" role="group" aria-label="Order of the runs">
     <SortControl {...{ sorting, new_batch, sides }} available_metrics={metrics.available_metrics}/>
+    <JudgedOn {...{ new_batch, sorting, grouping }} available_metrics={metrics.available_metrics}/>
     {/* tables and logs show no sections, but their runs are in this order: people must see why, and undo it */}
     {(groups || grouping.by !== grouping.default_by) && <GroupControl {...{ grouping, new_batch }}/>}
     <Reorder {...{ moved, reorder }}/>

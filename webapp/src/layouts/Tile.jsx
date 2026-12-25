@@ -10,6 +10,7 @@ import { RunName, runLabel, useRunNameShown } from "../components/runNames";
 import { metric_cell } from "./metrics";
 import { OpenButton, Why } from "./parts";
 import { InputCover } from "./InputCover";
+import { useIsPeeked } from "./peek";
 import { RunCover } from "./RunCover";
 import styles from "./layouts.module.css";
 
@@ -47,6 +48,7 @@ export const Tile = memo(function Tile({ list, output, output_ref, attention, in
   const name = runLabel(output, useRunNameShown(output));
   // with a mouse: touching a tile opens it
   const [hovered, setHovered] = useState(false);
+  const peeked = useIsPeeked(run);
   const settings = list.has_settings ? distinctSummary(output, list.shared) : '';
   const reference = list.labels?.reference;
   const no_cover = <InputCover {...{ output, side, ratio }} project={list.project} state={state_of(output)}>
@@ -64,7 +66,7 @@ export const Tile = memo(function Tile({ list, output, output_ref, attention, in
     <OpenButton output={output} className={styles.tileButton}/>
     <RunCover
       className={styles.cover}
-      {...{ output, output_ref, side, ratio, hovered }}
+      {...{ output, output_ref, side, ratio, hovered, peeked }}
       config={list.config} facts={list.cover_facts} controls={list.controls} labels={list.labels} onRegisterOutputOptions={list.onRegisterOutputOptions}
       fallback={no_cover}
     />

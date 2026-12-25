@@ -16,6 +16,9 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### CLI
+- `test_batch_chooses_the_public_ids_of_new_runs` (`tests/test_cli.py`) fails now and then (once in December 2026): its
+  fake server gives no public id to the third request, but `qa batch` sends them from threads (`qaboard/api.py`), in any
+  order. Choose by the run's input instead. [S, no change]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
   (`reserve_or_keep`), before the job starts. While the job waits in a queue (LSF...), or for good if it never starts
   (batch killed, job lost), `latest_dir()` and its readers (`qa batch --list-output-dirs`, `qa get output_dir`,
@@ -41,6 +44,8 @@ What each section means: [README.md](README.md).
   after a SIGKILL. [S, behaviour]
 
 ### Runs created from code
+- Badges (`{"text", "href"}`) given to `log_metrics()` show once the run ends: the server refuses them in the progress reports and
+  in what scripts add to finished runs (`invalid_added_metrics`), so `qa` leaves them out. [S, behaviour]
 - Results of past commits don't show on Trends. `qa upload --commit <sha>` and `start_run(commit=)` read the commit's date, message
   and parents from the local clone (`_use_commit` in `qaboard/active_run.py`), so its date is right, but not its branch: the server
   creates the commit without one, and Trends filters on the branch (checked in December 2026: a commit of 2024 got its date, and
@@ -123,6 +128,19 @@ What each section means: [README.md](README.md).
   Jupyter, checked by hand (November 2026: `jupyter nbconvert --execute`, ipykernel 7.4, against the tests' fake
   server): a cell run twice ends the first run, a run left running ends with the kernel, each cell's output shows
   under it. Not on Windows, or with a site package. [M, no change]
+- A program's own SIGTERM handler may not run in a `with start_run()` block: `test_a_program_that_handles_sigterm_keeps_its_handler`
+  (`tests/test_active_run.py`) failed once in CI (December 2026, Python 3.14, seed 13156, `--jobs 4`): the program ended
+  without printing *checkpoint*. Not reproduced in 24 runs under load: a slow machine, or a race in
+  `qaboard/stopped.py`? The test doesn't show the program's stderr, which would tell. [S, behaviour]
+
+## Waiting
+
+### Metrics
+- `plain_limits_warning` in `qaboard/gate.py` warns about limits on changes written as plain numbers under 1, that were
+  fractions until June 2027. Remove it, and its note in `quality-gate.mdx`, by mid 2028: it also shows for people who mean 0.05
+  in the metric's unit, and metrics without a unit can't say it otherwise. [S, cleanup]
+- `qa doctor` could suggest to move off a metrics file: definitions in code, `key=True` instead of its lists
+  (`website/docs/metrics-file.mdx` says how). Once the version that has them is released, or its advice breaks older `qa`. [S, behaviour]
 
 ## Known limits
 

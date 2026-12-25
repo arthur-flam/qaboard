@@ -65,17 +65,21 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 ## One place for each decision
 - **Views of the commit page**: ids, names and icons in `src/views.js`. Write the new ids only (`visualizations`,
   `output-files`...); `normalize_view` reads the older ones, that `qa` and the backend still put in links.
+- **Which metrics show** where there isn't room for all: `src/keyMetrics.js`, never a list of its own.
 - **Batch names**: `batch_name()` in `utils.js`. The CI's batch is called `default`, its label, never "CI batch".
 - **Who is compared**: which results are shown, which one is the anchor ⚓ and which run of a reference matches come from
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "anchor", never "base".
 - **The current run** (`?run=`) and the runs' order: `src/currentRun.js`. Views say which runs they show (`useShownRuns`) and
   mark their elements with `data-run`; rows open their run through `OpensRunsContext` (`metricsTable/openRuns.jsx`). The run
-  pane's keys are in `components/runPane/keys.js`, `j` and `k` in `src/attention/runKeys.js` and `viewers/runCards.js`.
+  pane's keys are in `components/runPane/keys.js`, `j` and `k` in `src/attention/runKeys.js` and `viewers/runCards.js`. Opening it from
+  a tile, and closing it, is animated: wrap them like `components/runPane/transition.js` says.
   Design: `docs/design/exploring-runs.md`.
 - **Layouts of the runs** in Visualizations (Cards, Sheet, Tiles, Rows): `src/layouts/layout.js` says which one shows
   (`?layout=`, else the preference `runsLayout`) and where each makes sense; images ask `useContactSheet()`. Tiles and rows
   render by the thousand: no component that measures itself, like Blueprint's `Tag` or `Text`. Which image stands for a run
   (its cover): `layouts/cover.js` and `coverNames.js`, one choice for all the runs of the page.
+- **Small edits that show before the server answers** (favorites, pins, archiving a collection...): `api/optimistic.js`,
+  never a hand-made rollback. Who can access what, and dialogs that keep what people typed, wait for the server.
 - **Server paths** (copy a folder's path, its Windows path): only through `useSharedPaths()` (`hooks.js`) and
   `components/logs/DirectoryActions.jsx`. Where people don't open the server's folders, offer links.
 - **Plots compared** (`viewers/plotly/`): on the same axes or side by side, `compare.js`; what people chose, `choice.js`; whose

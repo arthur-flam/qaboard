@@ -30,6 +30,20 @@ const query = () => Object.fromEntries(new URLSearchParams(history.location.sear
 describe('the order and the groups', () => {
   beforeEach(() => act(() => history.replace('/p/commit/abc')));
 
+  test('says which metrics decide what changed', () => {
+    const text = (judged_on, rest) => {
+      const { unmount } = toolbar({ new_batch: { ...comparison().new_batch, judged_on }, ...rest });
+      const found = screen.queryByTestId('judged-on')?.textContent;
+      unmount();
+      return found;
+    };
+    expect(text(['psnr'])).toBe('judged on PSNR');
+    expect(text(['psnr', 'time'])).toBe('judged on 2 metrics');
+    // no reference, or another order
+    expect(text([])).toBeUndefined();
+    expect(text(['psnr'], { sorting: { by: 'psnr', order: 1, default_by: 'attention' }, grouping: { by: 'none', default_by: 'none', sections: null } })).toBeUndefined();
+  });
+
   test('the default order needs no direction, and is not in the URL', () => {
     toolbar();
     expect(select('Sort runs by')).toHaveDisplayValue('What changed');

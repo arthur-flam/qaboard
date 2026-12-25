@@ -102,21 +102,29 @@ worse than in the reference.
   were not declared, declared in code without `smaller_is_better`, or with `smaller_is_better: null`. In a metrics
   file, metrics without `smaller_is_better` are "smaller is better". `min`, `max` and the limits on changes work with
   any metric.
-- Give regressions and changes as percentages (`5%`) or fractions (`0.05`), relative to the magnitude of the reference's value.
+- Percentages, like `5%`, are relative to the magnitude of the reference's value.
   From a reference of 0, any change for the worse fails, and any change at all for `max_change`.
 - When a percentage means nothing, as for decibels or temperatures, give the limit in the metric's unit, its `suffix`:
   `{metric: sdr, max_regression: 1 dB}`, or `2 pts` for a metric in `%`. All four limits on regressions and changes take
-  one. For metrics declared with
-  [`change: absolute`](/docs/computing-quantitative-metrics#changes-in-the-metrics-unit), a plain number like
-  `max_regression: 1` is also in their unit, before `scale` is applied.
-- Give `min` and `max` in the unit the runs return, like `target`: before `scale` is applied.
+  one.
+- Plain numbers are values like those the runs return, before `scale` is applied, for all the limits: `max_regression: 0.05`,
+  `min: 0.42`. They are never percentages.
 - Combine limits in one rule: `{metric: psnr, max_regression: 1%, per_test_max_regression: 5%}`.
 - A metric that none of the new runs return fails its rules. A metric that the reference's runs don't have yet, like
   a new one, skips its rules on regressions and changes.
 
 Medians and per-test limits keep noisy metrics from failing the gate: one slow run moves a mean, not a median. Use
-`per_test_max_regression` for regressions that only hurt a few inputs, which a median hides. The gate doesn't measure
-your metrics' noise: set limits above the run-to-run variation you see in **Trends**.
+`per_test_max_regression` for regressions that only hurt a few inputs, which a median hides. Set limits above what your
+metrics usually move by: **[Admin → Quality](/docs/user-guide/project-gate#metrics)** says it.
+
+A metric's [tolerance](/docs/computing-quantitative-metrics#tolerance) doesn't change the verdict: a commit could raise it to
+pass. The gate only says that a change is *within tolerance*. Between the tolerance and the limit, a change is worse
+and passes.
+
+:::warning[`0.05` was 5%]
+Until June 2027, `max_regression: 0.05` meant 5%, unless the metric had `change: absolute`. Write `5%` instead. `qa gate` warns
+about plain numbers under 1 in limits on regressions and changes, as they may have been written before.
+:::
 
 ### Results that shouldn't move {/* #max-change */}
 Some results have no better direction: the highest temperature of a simulation, the drag of a known case. A refactoring,
@@ -252,12 +260,17 @@ is *unknown*, with a message to upgrade it.
 
 ## Rules a commit can't change {/* #project-rules */}
 The rules above are in the commit they check: a change can loosen a rule in the same commit that breaks it. A
-project's owners can set rules that hold whatever the commit says, from the web app: **Admin → Quality gate**, in
+project's owners can set rules that hold whatever the commit says, from the web app: **Admin → Quality**, in
 the project's sidebar (see [Set a project's gate rules](/docs/user-guide/project-gate)).
 
 - **Project rules** use the same limits as *qaboard.yaml*'s, and can be for [some inputs](#inputs), batches or labels too.
   `qa gate` checks them on every commit, after the commit's own rules, and marks them `[project rule]` in its
   table. A metric can have a rule in both: each is checked with its own limit.
+- **Which way is better, and the targets,** come from the reference for project rules, not only from the commit. When
+  owners say which way is better [in the web app](/docs/user-guide/project-gate#metrics), that holds for all the rules. A
+  change that turns `smaller_is_better` around in its code is still checked the reference's way, and a run counts as
+  missing its targets when it misses the commit's or the reference's. The gate lists what the commit changed with the
+  [loosened rules](/docs/user-guide/project-gate#looser-rules), also when only the commit's own rules use it.
 - **Batches to wait for**: the project's are added to those of the commit's `expect_batches`.
 - **Failed runs, runs that miss their targets and bit accuracy**: the stricter of the commit's and the project's settings applies.
 - **When a commit loosens its own rules**, compared with the rules of the reference's *qaboard.yaml*, the gate says
@@ -371,7 +384,7 @@ them up, and check them with `qa --dryrun gate`: see [The gate on pull requests]
 ## From scripts and agents
 `qa gate --json` prints the verdict, each check with its values, and the link to the Metrics diff. `labels` lists
 the labels checked, and `batches` has each label's results (its name from before `labels`). It also has
-`rules_changes`, how the rules differ from the reference's (each with `looser`), and for each label `reruns`: how
+`rules_changes`, how the rules, and the directions and targets they use, differ from the reference's (each with `looser`), and for each label `reruns`: how
 many runs were done again, how many passed after a failed attempt, and which. Checks that come from the
 [project's rules](#project-rules) have `"source": "project"`, and `project_rules` lists them. Checks of rules for
 [some batches](#scopes) have `batch`, for [some inputs](#inputs) `input`, and `expect_batches` checks list the `missing` batches.
@@ -380,11 +393,12 @@ Checks that aggregate with `max` or `min` have `new_run`: the run whose value it
 the runs that break it and `over_limit_tests` lists the 10 worst. A `max` or `min` that passes on the median has them too when some
 runs are over it, with a `note` that says so, like sums over a different number of runs than the reference's. Limits on
 regressions have the `regression`, those on
-changes only the signed `change`, both as fractions; `null` when the reference is 0 and the value isn't.
+changes only the signed `change`, both as fractions, or in the metric's unit for checks with `absolute`; `null` when the reference is 0 and the value isn't.
 Limits in the metric's unit have `"absolute": true`: their `limit`, and the `regression` or signed `delta`, are as your
 runs return the metric, before `scale`.
 A `max_missed_runs` check that fails has `missed_tests`: the first 10 runs that miss their targets, each with its `reason`.
-The count is in `commit.runs.missed` of each label's results, with or without a limit.
+The count is in `commit.runs.missed` of each label's results, with or without a limit. For the project's limit, `by_reference`
+is how many more miss only the reference's targets.
 
 The numbers come from the server's comparison, `/api/v1/commit/<sha>/compare`, that scripts can read too: see
 [Compare with the reference](/docs/http-api#compare).

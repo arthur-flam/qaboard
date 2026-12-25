@@ -536,21 +536,28 @@ class TestLog(unittest.TestCase):
     self.assertEqual([type(v) for v in body.values()], [float, int, float, bool])
 
   def test_log_refuses_bad_values(self):
-    run, patched = self.run_and_patch()
+    run, _ = self.run_and_patch()
     with self.assertRaises(ValueError):
       run.log_metrics({})
-    stderr = io.StringIO()
-    with mock.patch('requests.Session.request', return_value=patched) as request, redirect_stderr(stderr):
-      self.assertEqual(run.log_metrics({'x': float('nan'), 'y': float('inf')}), {})
-    request.assert_not_called()
-    self.assertIn('NaN', stderr.getvalue())
-    # nested values and other types can't be metrics
-    for bad in ({'x': {'nested': 1}}, {'x': [1, 2]}, {'': 1}, {3: 1}):
+    # lists and other types can't be metrics
+    for bad in ({'x': [1, 2]}, {'x': {'text': 'badge'}}, {'': 1}, {3: 1}):
       with self.assertRaises(ValueError):
         run.log_metrics(bad)
     # a run the server doesn't know
     with self.assertRaises(ResultsError):
       Run(project='g/repo', commit=None, batch='default', input='a.jpg').log_metrics({'x': 1})
+
+  def test_log_metrics_like_run_returns_them(self):
+    from qaboard import define_metric
+    from qaboard._testing import reset_process_state
+    self.addCleanup(reset_process_state)
+    define_metric('ap/*', suffix='%', scale=100)
+    run, patched = self.run_and_patch()
+    with mock.patch('requests.Session.request', return_value=patched) as request:
+      run.log_metrics({'ap': {'cat': 0.5}, 'psnr': {'value': 31.2, 'suffix': ' dB'}, 'ratio': float('nan')})
+    sent = request.call_args.kwargs['json']
+    self.assertEqual(sent['metrics'], {'ap/cat': 0.5, 'psnr': 31.2, 'ratio': None})
+    self.assertEqual(sent['metrics_definitions'], {'ap/cat': {'suffix': '%', 'scale': 100}, 'psnr': {'suffix': ' dB'}})
 
   def test_log_errors_name_the_ingest_scope(self):
     run, _ = self.run_and_patch()

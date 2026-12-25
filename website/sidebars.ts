@@ -194,6 +194,7 @@ const sidebars: SidebarsConfig = {
       collapsed: false,
       items: [
         'computing-quantitative-metrics',
+        'metrics-file',
         // Scores computed the same way by a whole field: codecs, search, detection
         'scoring',
         {

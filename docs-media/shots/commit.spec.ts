@@ -1124,7 +1124,7 @@ const metricsView = (page: Page) => viewCard(page, 'Metrics');
 const metricsViewSwitch = (page: Page, view: 'Summary' | 'Table' | 'Diff') =>
   page.getByRole('radiogroup', { name: 'Metrics view' }).getByRole('radio', { name: view, exact: true });
 
-// The metrics a view shows: a tag input above it, its tags named by the metrics' short_label (metrics.yaml). Replaces
+// The metrics a view shows: a tag input above it, its tags named by the metrics' short_label. Replaces
 // one metric with another
 async function swapMetric(ui: Ui, scope: Locator, remove: string, add: string) {
   const input = scope.locator('.bp6-tag-input').first();

@@ -95,7 +95,8 @@ Runs that need a look come first, in sections you can fold:
 4. **Changed**: a metric changed, and the project doesn't say which way is better.
 5. **Improved**, or fixed: the reference's run failed.
 6. **Without a reference run**, or with no metric in common.
-7. **Small changes** (0.2% or less) and **Same metrics** start folded, with their count. Their files may still differ:
+7. **Small changes** (within the metric's [tolerance](/docs/computing-quantitative-metrics#tolerance), else 0.2% or less) and
+   **Same metrics** start folded, with their count. Their files may still differ:
    each card says whether its images are the same.
 
 <Shot
@@ -122,7 +123,7 @@ Above the runs of **Visualizations**, choose how they show:
 |---|---|
 | **Cards** | Judge runs one after the other, with all their viewers |
 | **Sheet** | Compare images down the page: each run's are in one row ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)) |
-| **Tiles** | Find the runs worth a look: a small image each, and what changed. Point at a tile, then at the reference's name on it, to see the reference's image in its place |
+| **Tiles** | Find the runs worth a look: a small image each, and what changed. Hold <kbd>Space</kbd> on a tile, or point at the reference's name on it, to see the reference's image in its place |
 | **Rows** | Go through many runs, or runs without images: a line each, with what changed and the main metrics |
 
 Click a tile or a row to open the run [next to the list](/docs/user-guide/metrics#run-pane), with all its viewers. With the
