@@ -4,9 +4,9 @@ from backend.metrics_recap import MAX_METRICS, describe_metric, describe_metrics
 
 def test_a_metric_over_the_runs():
   assert describe_metric('psnr', [30, 32.0, 40], {'label': 'PSNR'}) == \
-    {'metric': 'psnr', 'definition': {'label': 'PSNR'}, 'kind': 'number', 'runs': 3, 'aggregation': 'median', 'value': 32.0}
+    {'metric': 'psnr', 'definition': {'label': 'PSNR'}, 'kind': 'number', 'runs': 3, 'aggregation': 'average', 'value': 34.0}
   assert describe_metric('failed', [1, 2, None], {'aggregation': 'sum'})['value'] == 3
-  assert describe_metric('time', [1, 2], {'aggregation': 'average'})['value'] == 1.5
+  assert describe_metric('time', [1, 2, 9], {'aggregation': 'median'})['value'] == 2
   # checks and labels aren't numbers
   assert describe_metric('ok', [True, False, True, True], None) == {'metric': 'ok', 'definition': None, 'kind': 'check', 'runs': 4, 'value': 0.75}
   verdict = describe_metric('verdict', ['ship', 'hold', 'ship'], None)

@@ -21,7 +21,7 @@ Arjun quantized the detector to int8, so that it fits the K3 robot's accelerator
 (indoor, outdoor, warehouse, small objects) with both models. He compares it with the last fp32 release, the milestone
 `kd-1.2`, and types `int8` in the new bar's filter box to keep only the int8 runs.
 
-1. **Summary**: the medians over the int8 runs, against the release's. The model is 3.86 MB instead of 13.8 MB, 72%
+1. **Summary**: the medians over the int8 runs, which this project [asks for](/docs/computing-quantitative-metrics#fields), against the release's. The model is 3.86 MB instead of 13.8 MB, 72%
    smaller, in green. The median mAP even gains 4%, but small objects lose 6% of their AP and 8% of
    their recall, in red.
 
@@ -53,15 +53,15 @@ The verdict: int8 isn't ready to ship. The next commits fix the indoor slice: se
 [detection use case](/docs/use-cases/detection-eval).
 
 ## Summary {/* #summary */}
-One row per metric: the median over the new runs, its change vs the reference's, how many runs miss the [target](#targets), and the
+One row per metric: the average over the new runs, its change vs the reference's, how many runs miss the [target](#targets), and the
 distribution of both. Hover anything for the exact numbers.
 
-A median isn't always the right number: counts add up, and a test that passes in 5 runs of 12 has a pass rate of 42%. The Summary shows
-the sum or the average of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics), and the average of those that
-are only 0 or 1. The header, or a word next to the number, says which.
+An average isn't always the right number: counts add up, and one slow run can move the average of a latency. The Summary shows the
+sum or the median of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics). The header, or a word next to
+the number, says which. Trends, the lists of commits and emails show the same number.
 
 - **It compares like with like**: it only uses the finished runs, and the reference's runs on the same inputs.
-- **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust a median.
+- **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust an average.
 - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
 - **When the project doesn't choose its metrics**, you see up to 8: those with targets first, those that say
   which way is better, then those that changed the most. See [the order](/docs/computing-quantitative-metrics#what-qa-board-shows-by-default).

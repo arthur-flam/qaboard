@@ -182,7 +182,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   ReferenceLabel = Annotated[Optional[str], Field(description="The reference's label. Default: the same label, else the reference's CI runs (`default`) when it has none with that label.")]
 
   @app_tool(name='compare', title='Compare with the reference', annotations=read_only, description=(
-    "Is this commit better than its reference? Per metric: medians, the median change per test, how many tests got "
+    "Is this commit better than its reference? Per metric: averages over the runs (or the metric's own aggregation), the median change per test, how many tests got "
     "better or worse and whether that's consistent (a sign test), the tests that moved most (with run ids for "
     "look_at_output), failed runs and those that miss their targets (new or not), reruns, and the Metrics diff link for people. The same numbers as the "
     "web app's Summary and Metrics diff."))
@@ -240,7 +240,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
 
   @app_tool(name='metric_history', title='Metrics over commits', annotations=read_only, description=(
     "How did metrics evolve over the commits of a branch (e.g. the nightly, or your own experiments with a label)? "
-    "Medians per commit, like the History page, the biggest steps the wrong way and the commits that made them."))
+    "Averages per commit (or the metric's own aggregation), like the History page, the biggest steps the wrong way and the commits that made them."))
   @guarded
   def metric_history(
       project: Annotated[str, Field(description="The project, e.g. group/repo.")],

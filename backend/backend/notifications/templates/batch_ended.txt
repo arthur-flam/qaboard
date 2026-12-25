@@ -15,9 +15,9 @@ Runs: {{ '{:,}'.format(summary.total) }}   Succeeded: {{ '{:,}'.format(summary.s
 {% endif %}
 {% if summary.metrics %}
 
-MAIN METRICS (median of the successful runs)
+MAIN METRICS (average of the successful runs)
 {% for metric in summary.metrics %}
-- {{ metric.label }}: {{ metric.value }}{% if metric.meets_target is true %} (meets target {{ metric.target }}){% elif metric.meets_target is false %} (misses target {{ metric.target }}){% endif %}
+- {{ metric.label }}{% if metric.aggregation %} ({{ metric.aggregation }}){% endif %}: {{ metric.value }}{% if metric.meets_target is true %} (meets target {{ metric.target }}){% elif metric.meets_target is false %} (misses target {{ metric.target }}){% endif %}
 
 {% endfor %}
 {% endif %}

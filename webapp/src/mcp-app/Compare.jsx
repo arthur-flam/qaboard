@@ -13,7 +13,7 @@ function Metric({ m }) {
   const consistency = text(m.consistency);
   return <tr>
     <td className="qa-name" title={text(m.label)}>{text(m.metric)} <span className="qa-muted" title={`better when ${m.smaller_is_better ? "lower" : "higher"}`}>
-      {m.smaller_is_better === true ? "↓" : m.smaller_is_better === false ? "↑" : "?"}</span></td>
+      {m.smaller_is_better === true ? "↓" : m.smaller_is_better === false ? "↑" : "?"}{m.aggregation && m.aggregation !== "average" && ` ${text(m.aggregation)}`}</span></td>
     <td className="qa-num">{number(m.ref, m.suffix, m.scale)}</td><td className="qa-num">{number(m.new, m.suffix, m.scale)}</td>
     <td className={`qa-num ${verdictClass(m.median)}`}>{m.change === "absolute" ? delta(m.delta, m) : change(m.delta_relative)}</td>
     <td className="qa-num">{m.change === "absolute" ? delta(m.paired_delta, m) : change(m.paired_change)}</td>
@@ -63,7 +63,7 @@ export function Compare({ data }) {
         <th>tests better/worse/same</th><th title="a sign test: did tests move consistently one way?">tests moved</th></tr></thead>
       <tbody>{list(data.metrics).slice(0, 15).map((m, i) => <Metric key={i} m={m}/>)}</tbody>
     </table></div>
-    <div className="qa-muted qa-small">"change" compares the medians of the runs; "per test" is the median of each test's change.</div>
+    <div className="qa-muted qa-small">"change" compares the averages of the runs, unless the metric says otherwise; "per test" is the median of each test's change.</div>
     {movers.filter(mover => mover.regressions.length || mover.improvements.length).map((mover, i) => <div key={i}>
       <h3>{text(mover.metric)}: tests that moved most <span className="qa-muted qa-small">· click a test to see its outputs</span></h3>
       <div className="qa-scroll"><table>

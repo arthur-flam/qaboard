@@ -9,6 +9,7 @@ from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional
 
 from qaboard.key_metrics import key_metrics, marked_metrics, chosen_metrics, with_key_metrics
+from qaboard.metrics import aggregation_of
 
 from .compare import is_number
 
@@ -34,8 +35,7 @@ def describe_metric(key: str, values: List[Any], definition: Optional[Dict[str, 
   described = {'metric': key, 'definition': definition}
   numbers = [v for v in values if is_number(v)]
   if numbers:
-    aggregation = (definition or {}).get('aggregation')
-    aggregation = aggregation if aggregation in ('sum', 'average') else 'median'
+    aggregation = aggregation_of(definition)
     value = {'sum': sum, 'average': statistics.fmean, 'median': statistics.median}[aggregation](numbers)
     return {**described, 'kind': 'number', 'runs': len(numbers), 'aggregation': aggregation, 'value': value if is_number(value) else None}
   checks = [v for v in values if isinstance(v, bool)]
@@ -95,7 +95,7 @@ def usual_change(values: List[Optional[float]]) -> Optional[Dict[str, Any]]:
 
 
 def usual_changes(session, batches: List, metrics: List[Dict[str, Any]]) -> Dict[str, Any]:
-  """{metric: usual_change} for the first metrics, from the medians lists of commits show: they are cached"""
+  """{metric: usual_change} for the first metrics, from the numbers lists of commits show: they are cached"""
   from .models.Batch import batches_stats, max_aggregated_metrics
   numbers = [m for m in metrics if m['kind'] == 'number'][:max_aggregated_metrics]
   if len(batches) <= MIN_CHANGES or not numbers:
@@ -107,7 +107,7 @@ def usual_changes(session, batches: List, metrics: List[Dict[str, Any]]) -> Dict
     runs = None
     for batch in reversed(batches):
       batch_stats = stats.get(batch.id) or {}
-      # over other tests, a median moves for another reason
+      # over other tests, the number moves for another reason
       if runs is not None and batch_stats.get('valid_outputs') != runs:
         values.append(None)
       runs = batch_stats.get('valid_outputs')

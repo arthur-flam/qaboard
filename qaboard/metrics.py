@@ -54,6 +54,9 @@ Aggregation = Literal['sum', 'average', 'median']
 Change = Literal['relative', 'absolute']
 Intent = Literal['success', 'warning', 'danger', 'none']
 AGGREGATIONS = get_args(Aggregation)
+# In the web app: summary_aggregation in webapp/src/utils/compare.js, and src/trends/model.js. Not the quality gate's
+# default, the median (gate.py): its rules have their own `aggregate`.
+DEFAULT_AGGREGATION = 'average'
 CHANGES = get_args(Change)
 INTENTS = get_args(Intent)
 
@@ -65,6 +68,12 @@ MAX_DESCRIPTION_LENGTH = 2000
 MAX_TEXT_VALUE_LENGTH = 500
 # What a run returns with its metrics that isn't one: `params` (its parameters), `missed` (qaboard/targets.py)
 NOT_METRICS = ('params', 'missed')
+
+
+def aggregation_of(definition: Mapping[str, Any] | None) -> str:
+  """How the values of a metric over some runs make one number: its definition's `aggregation`, else the average"""
+  aggregation = definition.get('aggregation') if isinstance(definition, Mapping) else None
+  return aggregation if isinstance(aggregation, str) and aggregation in AGGREGATIONS else DEFAULT_AGGREGATION
 
 
 def _plain(value: Any) -> Any:
@@ -188,7 +197,7 @@ def define_metric(name: str = UNSET, /, *, label: str = UNSET, short_label: str 
   How the web app charts the metric over commits, without configuration:
   - group: metrics shown together, a path of levels separated by "/", e.g. "Tests" or "Benchmarks/codec/encode".
   - aggregation: how a commit's value comes from its runs' values: "sum" (counts, e.g. tests), "average" or
-    "median" (the default).
+    "median". Default: "average".
   - part_of: the key of the metric this one is a part of, e.g. "passed" is part of "tests": parts are stacked.
   - intent: the color of a part in those stacks: "success", "warning", "danger" or "none".
   """

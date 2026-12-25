@@ -152,7 +152,7 @@ const MetricsTags = memo(({ metrics_new, metrics_ref, available_metrics = {}, se
 
 
 // The Summary: a table with a row per metric, so that many metrics can be scanned. The number that matters first
-// (new's median, or the metric's `aggregation`) and its change, then the reference's, the target, and the runs'
+// (new's average, or the metric's `aggregation`) and its change, then the reference's, the target, and the runs'
 // distribution, each in its column.
 const SummaryTable = styled.table`
   width: 100%;
@@ -438,11 +438,11 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     title={is_filtered && !has_runs ? "No finished run matches the filter" : "No finished run to summarize yet"}
     description={has_runs ? "The summary appears once runs finish." : undefined}
   />;
-  // the header says what the numbers are ("new median"), unless metrics have different ones: then each says its own
+  // the header says what the numbers are ("new average"), unless metrics have different ones: then each says its own
   const aggregations = [...new Set(selected_metrics
     .map(m => [m, metric_values(outputs_new, m.key)])
     .filter(([, values]) => values.length > 0)
-    .map(([m, values]) => summary_aggregation(m, breakdown_by_tag ? values : [...values, ...metric_values(outputs_ref, m.key)])))];
+    .map(([m]) => summary_aggregation(m)))];
   const aggregation = aggregations.length === 1 ? aggregations[0] : null;
   const number_title = side => aggregation ? `The ${aggregation} of ${side}'s runs` : `Over ${side}'s runs`;
   // the same columns on every row. Broken down by tag, the reference isn't shown

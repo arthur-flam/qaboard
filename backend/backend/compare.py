@@ -1,6 +1,6 @@
 """
 Compares the runs of two batches with the same numbers as the web app's views:
-- **Summary** (`webapp/src/components/metrics.jsx`): the median of each metric over the runs, the change vs the
+- **Summary** (`webapp/src/components/metrics.jsx`): each metric's average over the runs (or its `aggregation`), the change vs the
   reference, and the share of runs that meet the metric's target;
 - **Metrics diff** (`webapp/src/components/tables.jsx`): each run next to its reference run, matched like the web app
   does by default (`matching_output` in `webapp/src/matching/match.js`, without the rules users add in the web app's
@@ -18,6 +18,7 @@ import statistics
 from typing import Any, Dict, List, Optional, Tuple
 
 from qaboard.matching import config_distance
+from qaboard.metrics import aggregation_of
 from qaboard.same_content import same_content
 from qaboard.tolerance import tolerance_of, within_tolerance
 
@@ -142,22 +143,13 @@ def median(values: List[float]) -> Optional[float]:
   return statistics.median(values) if values else None
 
 
+# How the Summary makes one number of a metric's values: aggregation_of. Like `summary_aggregation` in
+# `webapp/src/utils/compare.js`.
 AGGREGATIONS = {
   'median': statistics.median,
   'average': lambda values: sum(values) / len(values),
   'sum': sum,
 }
-
-
-def aggregation_of(metric: Dict, values: List[float]) -> str:
-  """
-  How the Summary makes one number of a metric's values: its definition's `aggregation`, else the median. The average
-  when all values are 0 or 1, as pass/fail metrics have: 5 runs of 12 that pass are 42%, their median is 0.
-  Like `summary_aggregation` in `webapp/src/utils/compare.js`.
-  """
-  if metric.get('aggregation') in AGGREGATIONS:
-    return metric['aggregation']
-  return 'average' if values and all(value in (0, 1) for value in values) else 'median'
 
 
 def pass_rate(values: List[float], metric: Dict) -> Optional[float]:
@@ -272,7 +264,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     new_values = [o['metrics'][key] for o in new if is_number((o.get('metrics') or {}).get(key))]
     ref_values = [o['metrics'][key] for o in ref if is_number((o.get('metrics') or {}).get(key))]
     new_median, ref_median = median(new_values), median(ref_values)
-    aggregation = aggregation_of(m, new_values + ref_values)
+    aggregation = aggregation_of(m)
     aggregate = AGGREGATIONS[aggregation]
     summary[key] = {
       **m,

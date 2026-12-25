@@ -1,5 +1,5 @@
 import { format } from "./utils";
-import { misses_target } from "./utils/compare";
+import { misses_target, summary_aggregation } from "./utils/compare";
 
 // What the metrics' definitions say about how they group (`group`, `part_of`, `aggregation`: qaboard/metrics.py),
 // for the app's requests: which metrics lists of commits ask the server to aggregate, and whether a project has
@@ -35,7 +35,7 @@ export const isGrouped = (definitions, key) => !!definitions?.[key]?.group || !!
 // backend/backend/metrics_aggregation.py). `prefix` goes before the metric's name.
 const headline_prefixes = { sum: '', median: 'median ', average: 'avg ' };
 export const headlineAggregate = (info, aggregated = {}) => {
-  const aggregation = Object.hasOwn(headline_prefixes, info?.aggregation ?? '') ? info.aggregation : 'average';
+  const aggregation = summary_aggregation(info);
   const value = aggregated?.[`${info?.key}_${aggregation}`];
   return value === undefined || value === null ? null
     : { value, aggregation, sum: aggregation === 'sum', prefix: headline_prefixes[aggregation] };

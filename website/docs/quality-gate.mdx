@@ -15,8 +15,7 @@ Tell us how it works for you in [GitHub issues](https://github.com/Samsung/qaboa
 
 `qa gate` fails your CI job when a commit's results regress against a reference: a metric's median gets worse than
 you allow, one test gets much worse, runs fail or miss their targets, or output files stop being bit-accurate. It
-decides on the numbers that the commit page's **Summary** and **Metrics diff** show, and links to the Metrics diff, so that whoever reviews
-the change sees why.
+compares the same runs as the commit page, and links to its **Metrics diff**, so that whoever reviews the change sees why.
 
 <Clip
   id="cli/gate"
@@ -149,7 +148,7 @@ When a change is expected, raise the limit in the same commit, and put it back i
 rule is looser, so reviewers see both. For outputs that must be the same to the last bit, use [`require_bit_accuracy`](#set-the-rules).
 
 ### What a rule computes over the runs {/* #aggregates */}
-Rules check the median over the runs. Choose something else with `aggregate`:
+Rules check the median over the runs, even for metrics that the web app averages. Choose something else with `aggregate`:
 
 ```yaml title="qaboard.yaml"
 gate:
@@ -300,9 +299,11 @@ The other keys of the `gate:` section:
 <details>
 <summary>Which numbers the gate compares</summary>
 
-The gate uses the numbers of the commit page, so that what it says is what reviewers see:
-- **Medians**, as in the **Summary**: over the commit's finished runs, including failed runs that returned the metric
-  (its tuning iterations are left out), and over the reference's runs on the same inputs.
+The gate compares the same runs as the commit page:
+- **Medians**, unless the rule has an [`aggregate`](#aggregates): over the commit's finished runs, including failed runs
+  that returned the metric (its tuning iterations are left out), and over the reference's runs on the same inputs. The
+  **Summary** shows averages by default. For the same number in both, set `aggregate: mean` in the rule, or
+  [`aggregation="median"`](/docs/computing-quantitative-metrics#fields) for the metric.
 - **The other aggregates, and rules with `batch` or `input`**: over the tests that have both a run and a reference run,
   so a scoped median can differ from the Summary's.
 - **Each test**, as in the **Metrics diff**: each run is compared with the reference run that matches it best (the

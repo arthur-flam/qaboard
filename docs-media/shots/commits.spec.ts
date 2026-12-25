@@ -39,7 +39,7 @@ shot('commits/feed', {
   // everyone's, the CI's included: "Hide the CI" is on by default in a project where people also start batches
   url: d => d.url(SL, 'commits', { from: day(d, -28), to: day(d, -20), scope: 'all', hide_ci: '0', view: 'commits' }),
   alt: 'The inference gateway\'s commits from all branches, grouped by day: each with its message, author, branch, the '
-    + 'median and p99 of its CI batch, and "1 failed" in red on the batcher change that panics under bursts.',
+    + 'median p99 of its CI batch, and "1 failed" in red on the batcher change that panics under bursts.',
   caption: 'The commits of every branch, grouped by day, with their CI batch\'s results: here a commit that crashed '
     + 'some runs.',
   actions: async ui => {

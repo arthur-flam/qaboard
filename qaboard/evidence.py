@@ -29,6 +29,7 @@ from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
 from .key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
+from .metrics import DEFAULT_AGGREGATION, aggregation_of
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from .targets import count_text, describe as describe_missed, missed_targets
 from .tolerance import tolerance_of, within_tolerance
@@ -355,7 +356,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       v = verdict(change, direction if direction is not None else True, cell.get('within_tolerance') is True)
       counts[v if v in counts else 'same'] += 1
     paired = median_of(changes)
-    # what the Summary shows: the median over the runs, else the average or the sum (older servers only give medians)
+    # what the Summary shows: the average over the runs, else the median or the sum (older servers only give medians)
     new_values, ref_values = (info.get('new') or {}), (info.get('ref') or {})
     aggregation = info.get('aggregation') if 'value' in new_values else 'median'
     key = 'value' if 'value' in new_values else 'median'
@@ -489,7 +490,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       absolute = row.get('change') == 'absolute'
       paired_text = format_delta(row['paired_delta'], row['suffix'], row['scale']) if absolute else format_change(row['paired_change'])
       median_text = (format_delta(row['delta'], row['suffix'], row['scale']) if absolute else format_change(row['delta_relative'])) + (f" {row['median']}" if row['median'] in ('better', 'worse', 'within tolerance') else '')
-      how = '' if row['aggregation'] == 'median' else f" ({row['aggregation']})"
+      how = '' if row['aggregation'] == DEFAULT_AGGREGATION else f" ({row['aggregation']})"
       lines.append(f"| {code(row['metric'])}{how} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {paired_text} | {tests_text} | {moved} |")
     if len(rows) > max_metrics:
       lines.append(f"({len(rows) - max_metrics} more metrics: {', '.join(r['metric'] for r in rows[max_metrics:max_metrics + 15])}{'…' if len(rows) > max_metrics + 15 else ''}; ask for them with `metrics`.)")
@@ -499,7 +500,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     unknown = [r['metric'] for r in rows[:max_metrics] if r['smaller_is_better'] is None]
     if unknown:
       lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
-    lines.append("Reference and new are medians over the runs, unless the metric says otherwise.")
+    lines.append("Reference and new are averages over the runs, unless the metric says otherwise.")
     lines.append(f"Per-test columns count the tests with a value in both runs: failed runs and tests without a reference run are left out. "
                  f"\"Tests moved\" is a sign test, corrected for the {tested} metric(s) tested; with fewer than {MIN_SIGN_TEST} tests it can't say anything.")
   for mover in movers:
@@ -1105,7 +1106,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       'commit': c['id'], 'date': c.get('authored_datetime'), 'message': one_line(c.get('message'), 72), 'committer': c.get('committer_name'),
       'branch': c.get('branch'), 'runs': batch.get('valid_outputs', 0) + batch.get('failed_outputs', 0) + batch.get('pending_outputs', 0), 'failed': batch.get('failed_outputs', 0),
       'missed': batch.get('missed_outputs') or 0, 'unfinished': batch.get('pending_outputs', 0),
-      'values': {m: aggregated.get(f"{m}_median") for m in metrics},
+      'values': {m: aggregated.get(f"{m}_{aggregation_of(definitions.get(m))}") for m in metrics},
       'url': api.page(project, 'commit', c['id'], batch=label),
     })
   points = points[-limit:]
@@ -1120,7 +1121,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       relative = change_of(b, a)
       changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': finite(relative),
                       'verdict': verdict(relative, direction, within_tolerance(b, a, definition)), 'message': after['message'], 'url': after['url'],
-                      # a median over other tests: runs failed or were added
+                      # a number over other tests: runs failed or were added
                       'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed'])})
     by_size = sorted(changes, key=lambda c: -abs(change_of(c['after'], c['before']) or 0))
     adverse = [c for c in by_size if c['verdict'] == 'worse'][:steps]
@@ -1128,7 +1129,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     unsigned = [c for c in by_size if c['verdict'] == 'changed'][:steps]
     typical = median_of([abs(c['delta_relative']) for c in changes if c['delta_relative'] is not None])
     series.append({
-      'metric': m, 'label': (definition or {}).get('label') or m, 'suffix': (definition or {}).get('suffix') or '', 'scale': (definition or {}).get('scale') or 1.0,
+      'metric': m, 'aggregation': aggregation_of(definition), 'label': (definition or {}).get('label') or m, 'suffix': (definition or {}).get('suffix') or '', 'scale': (definition or {}).get('scale') or 1.0,
       'smaller_is_better': direction, 'target': (definition or {}).get('target'), 'tolerance': tolerance_of(definition), 'points': len(values),
       'first': values[0][1] if values else None, 'last': values[-1][1] if values else None,
       'worst_steps': adverse, 'best_steps': favorable, 'biggest_steps': unsigned, 'typical_step': typical,
@@ -1137,18 +1138,19 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   if points and not any(isinstance(p['values'].get(m), (int, float)) for p in points for m in asked):
     undeclared = [m for m in asked if m not in definitions]
     raise EvidenceError(f"No values of {', '.join(asked)} in the runs labeled `{label}`" + (f" ({', '.join(undeclared)}: not a metric the project declares)" if undeclared else '')
-                        + f". Declared metrics: {', '.join(sorted(definitions)[:60]) or 'none'}. Only numbers have medians.")
+                        + f". Declared metrics: {', '.join(sorted(definitions)[:60]) or 'none'}. Only numbers are aggregated.")
   data = {'view': 'history', 'version': 1, 'server': api.public_url, 'project': project, 'branch': branch, 'label': label, 'metrics': metrics,
           'points': points, 'series': series, 'links': {'history': history_url}}
 
   lines = [f"## {', '.join(metrics)} on {project} {('branch ' + branch) if branch else '(all branches)'}, label `{label}`: {len(points)} commit(s) with results, last {days} days",
-           f"Medians over each commit's runs (as the History page). For people: {history_url}"]
+           f"Averages over each commit's runs, unless the metric says otherwise (as the History page). For people: {history_url}"]
   if not points:
     lines.append(f"No commit has results with the label `{label}` in that period.")
     return Answer('\n'.join(lines), data)
   any_missed = any(p['missed'] for p in points)
   lines.append('')
-  lines.append('| date | commit | ' + ' | '.join(metrics) + f" | runs ({'failed, miss their targets' if any_missed else 'failed'}) | message |")
+  names = [m if aggregation_of(definitions.get(m)) == DEFAULT_AGGREGATION else f"{m} ({aggregation_of(definitions.get(m))})" for m in metrics]
+  lines.append('| date | commit | ' + ' | '.join(names) + f" | runs ({'failed, miss their targets' if any_missed else 'failed'}) | message |")
   lines.append('|---|---|' + '---|' * len(metrics) + '---|---|')
   shown = points[-15:]
   for p in shown:

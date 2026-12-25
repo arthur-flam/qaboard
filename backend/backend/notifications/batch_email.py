@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from qaboard.key_metrics import chosen_metrics, key_metrics
+from qaboard.metrics import aggregation_of
 
 
 MAX_FAILED_RUNS = 8
@@ -28,9 +29,10 @@ colors = {
 }
 
 
-def median(values):
+def aggregate(values, aggregation='average'):
+  """The numbers among `values`, as one: None without any"""
   values = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
-  return statistics.median(values) if values else None
+  return {'average': statistics.fmean, 'median': statistics.median, 'sum': sum}[aggregation](values) if values else None
 
 
 def format_number(x) -> str:
@@ -132,21 +134,25 @@ def summarize(runs, metrics_config=None) -> dict:
     return [r['metrics'].get(name) for r in of if isinstance(r.get('metrics'), dict)]
   # those the project chose, else those declared that all the runs have: the others may not be about quality
   def has_all(name):
-    return bool(succeeded) and all(median([value]) is not None for value in values(name)) and len(values(name)) == len(succeeded)
-  with_values = {m for m in {*available, *chosen_metrics(metrics_config)} if median(values(m)) is not None}
+    return bool(succeeded) and all(aggregate([value]) is not None for value in values(name)) and len(values(name)) == len(succeeded)
+  with_values = {m for m in {*available, *chosen_metrics(metrics_config)} if aggregate(values(m)) is not None}
   used = with_values if with_values.intersection(chosen_metrics(metrics_config)) else {m for m in with_values if has_all(m)}
   shown_metrics = key_metrics({**metrics_config, 'available_metrics': available}, used)[:MAX_METRICS]
   metrics = []
   for name in shown_metrics:
     info = available.get(name) if isinstance(available.get(name), dict) else {}
-    value = median(values(name))
-    target = info.get('target')
+    aggregation = aggregation_of(info)
+    value = aggregate(values(name), aggregation)
+    # targets are for a run's value, not for a total over the runs
+    target = info.get('target') if aggregation != 'sum' else None
     metrics.append({
       'name': name,
       'label': info.get('short_label') or info.get('label') or name,
+      # said next to the metrics that aren't averaged
+      'aggregation': {'sum': 'total', 'median': 'median'}.get(aggregation),
       'value': format_metric(value, info),
       'target': format_metric(target, info) if isinstance(target, (int, float)) and not isinstance(target, bool) else None,
-      'meets_target': meets_target(value, info),
+      'meets_target': meets_target(value, info) if aggregation != 'sum' else None,
     })
 
   # Tuning: which parameters did best, on the first main metric, else on the first that says which way is better
@@ -159,10 +165,12 @@ def summarize(runs, metrics_config=None) -> dict:
   if len(combinations) > 1 and ranked:
     name = ranked[0]
     info = available.get(name) if isinstance(available.get(name), dict) else {}
+    # not totals: combinations may not have as many successful runs
+    aggregation = 'median' if aggregation_of(info) == 'median' else 'average'
     rows = []
     for key, combination_runs in combinations.items():
       ok = [r for r in combination_runs if not r.get('is_failed')]
-      value = median(values(name, ok))
+      value = aggregate(values(name, ok), aggregation)
       if value is None:
         continue
       rows.append({

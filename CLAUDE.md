@@ -78,6 +78,9 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   tested on `tests/fixtures/key-metrics.json`. What owners choose (`project_settings.metrics`) wins: `with_key_metrics` in both.
 - **Which changes are too small to matter**: `qaboard/tolerance.py` (comparisons, the gate's words, `qa mcp`) /
   `webapp/src/utils/tolerance.js`, tested on `tests/fixtures/tolerance.json`.
+- **How runs make one number** (a metric's `aggregation`, else the average): `aggregation_of` in `qaboard/metrics.py` /
+  `summary_aggregation` in `webapp/src/utils/compare.js` and `webapp/src/trends/model.js`, tested on
+  `tests/fixtures/metrics-compare.json`. The gate's own default is the median (`aggregate`, `qaboard/gate.py`).
 - **Reference branch** (`project.reference_branch`, else the repo's default branch sent as `git.default_branch`, else
   `main`): `backend/backend/reference_branch.py`, `reference_branch_of` in `webapp/src/defaults.js`,
   `reference_branch()` in `qaboard/config.py`.

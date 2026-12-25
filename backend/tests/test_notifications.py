@@ -69,12 +69,18 @@ def test_summary_counts_and_metrics():
   runs = [run(1, psnr=31, noise=0.01), run(2, psnr=29, noise=0.03), run(3, psnr=33, noise=0.01), run(4, failed=True)]
   summary = summarize(runs, metrics_config)
   assert (summary['total'], summary['succeeded'], summary['failed']) == (4, 3, 1)
-  # medians of the successful runs, only for metrics they have
+  # averages of the successful runs, only for metrics they have
   assert [m['name'] for m in summary['metrics']] == ['psnr', 'noise']
   psnr, noise = summary['metrics']
   assert (psnr['value'], psnr['target'], psnr['meets_target']) == ('31 dB', '30 dB', True)
   # smaller is better, as a string in metrics.yaml
-  assert (noise['value'], noise['target'], noise['meets_target']) == ('1%', '2%', True)
+  assert (noise['value'], noise['target'], noise['meets_target']) == ('1.67%', '2%', True)
+  # unless their definition says otherwise. A target is for a run, not for a total
+  available = metrics_config['available_metrics']
+  as_defined = {**metrics_config, 'available_metrics': {**available, 'noise': {**available['noise'], 'aggregation': 'median'}, 'psnr': {**available['psnr'], 'aggregation': 'sum'}}}
+  psnr, noise = summarize(runs, as_defined)['metrics']
+  assert (noise['value'], noise['aggregation'], noise['meets_target']) == ('1%', 'median', True)
+  assert (psnr['value'], psnr['aggregation'], psnr['target'], psnr['meets_target']) == ('93 dB', 'total', None, None)
   # a single combination of parameters: nothing to rank
   assert summary['ranking'] is None
   assert summary['failed_runs'][0]['input'] == 'scene_4.dng'

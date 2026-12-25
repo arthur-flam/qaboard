@@ -74,7 +74,7 @@ describe('the Summary', () => {
 
   it('says how each number is computed when they differ', () => {
     const rows = summary([{ passed: 1, drift: 3, failures: 1 }, { passed: 0, drift: 3, failures: 2 }], [{ passed: 1, drift: 0.001, failures: 1 }, { passed: 1, drift: 0.001, failures: 1 }]);
-    expect(rows).toEqual([['50%average', '-50%', '100%average'], ['3median', '+3', '0.001median'], ['3sum', '+50%', '2sum']]);
+    expect(rows).toEqual([['50%average', '-50%', '100%average'], ['3average', '+3', '0.001average'], ['3sum', '+50%', '2sum']]);
     expect(texts(screen.getAllByRole('columnheader')).slice(1, 4)).toEqual(['new', 'Change', 'reference']);
   });
 

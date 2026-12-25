@@ -283,14 +283,14 @@ describe('MetricsSummary', () => {
     // the summary compares runs on the same inputs
     const ref_batch = { outputs: { r1: output('a', { loss: 2 }) }, filtered: { outputs: ['r1'] } };
     const { unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={ref_batch}/>);
-    expect(screen.getByRole('columnheader', { name: 'reference median' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'reference average' })).toBeInTheDocument();
     unmount();
     const labels = { new: 'ISP v2', reference: 'v1.4', colors: { new: { css: 'var(--qa-side-0)', hex: '#2d72d2' }, reference: { css: 'var(--qa-side-2)', hex: '#cf0494' } } };
     renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={ref_batch} labels={labels}/>);
-    expect(screen.getByRole('columnheader', { name: 'ISP v2 median' }).querySelector('[aria-hidden]')).toHaveStyle({ background: 'var(--qa-side-0)' });
-    const header = screen.getByRole('columnheader', { name: 'v1.4 median' });
+    expect(screen.getByRole('columnheader', { name: 'ISP v2 average' }).querySelector('[aria-hidden]')).toHaveStyle({ background: 'var(--qa-side-0)' });
+    const header = screen.getByRole('columnheader', { name: 'v1.4 average' });
     expect(header.querySelector('[aria-hidden]')).toHaveStyle({ background: 'var(--qa-side-2)' });
-    // the medians, then how new changed, next to its value
+    // the averages, then how new changed, next to its value
     expect([...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual(['1.5', '-25%', '2']);
   });
 
@@ -438,7 +438,7 @@ describe('MetricsSummary', () => {
 
   it('has no reference columns without a reference, and no target column without targets', () => {
     renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['loss', 'time'] }} new_batch={new_batch} ref_batch={null}/>);
-    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Metric', 'new median', 'Runs']);
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Metric', 'new average', 'Runs']);
     expect(screen.getAllByRole('img', { name: /^Box plots of/ })[0].querySelectorAll('g[style] title')).toHaveLength(1);
   });
 
@@ -446,7 +446,7 @@ describe('MetricsSummary', () => {
     const tagged = (id, loss, tags) => output(id, { loss }, { test_input_metadata: { tags } });
     const batch = { ...new_batch, outputs: { a: tagged('a', 1, ['day']), b: tagged('b', 2, ['day', 'night']) }, filtered: { outputs: ['a', 'b'] } };
     renderWithProviders(<MetricsSummary breakdown_by_tag metrics={{ available_metrics, summary_metrics: ['loss'] }} new_batch={batch} ref_batch={ref_a}/>);
-    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Metric', 'new median', 'Runs by tag']);
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Metric', 'new average', 'Runs by tag']);
     const plot = screen.getByRole('img', { name: 'Box plots of loss' });
     expect([...plot.querySelectorAll('title')].map(title => title.textContent.split('\n')[0])).toEqual(['@day: 2 runs', '@night: 1 run']);
     expect(within(plot).getByText('@night')).toBeInTheDocument();

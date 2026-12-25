@@ -19,6 +19,7 @@ from urllib.parse import urlencode
 
 from .evidence import select
 from .evidence_base import Answer, Api, EvidenceError, MAX_ITEMS, code, format_number, one_line
+from .metrics import aggregation_of
 from .results import ResultsError
 from .targets import count_text
 
@@ -83,11 +84,12 @@ def runs_text(batch: Dict[str, Any]) -> str:
 
 def default_metric_text(batch: Dict[str, Any]) -> str:
   name = batch.get('default_metric')
-  value = (batch.get('aggregated_metrics') or {}).get(f"{name}_median") if name else None
+  info = batch.get('default_metric_info') or {}
+  aggregation = aggregation_of(info)
+  value = (batch.get('aggregated_metrics') or {}).get(f"{name}_{aggregation}") if name else None
   if value is None:
     return ''
-  info = batch.get('default_metric_info') or {}
-  return f", median {code(info.get('short_label') or info.get('label') or name)} {format_number(value, info.get('suffix') or '', info.get('scale') or 1.0)}"
+  return f", {'total' if aggregation == 'sum' else aggregation} {code(info.get('short_label') or info.get('label') or name)} {format_number(value, info.get('suffix') or '', info.get('scale') or 1.0)}"
 
 
 def is_them(me: Dict[str, Any], person: str) -> bool:

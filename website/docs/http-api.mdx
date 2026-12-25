@@ -205,7 +205,8 @@ On the machines that mount the storage, the same file is at the path after `/s`:
 `/mnt/qaboard/kitefin/detector/...`. Read it there instead of downloading large files.
 
 ### 4. Compare with the reference {/* #compare */}
-The numbers of the **Summary** and **Metrics diff** views: each metric's median against the reference's, and each run
+The numbers of the **Summary** and **Metrics diff** views: each metric's average (or its
+[`aggregation`](/docs/computing-quantitative-metrics#fields), here the median) against the reference's, and each run
 against the reference run of the same test. [`qa gate`](/docs/quality-gate) decides from them.
 
 ```bash

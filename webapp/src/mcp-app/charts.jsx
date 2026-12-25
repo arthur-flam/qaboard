@@ -53,7 +53,7 @@ export function Curves({ chart }) {
   </div>;
 }
 
-// A metric's medians over commits: the biggest steps the wrong way in red; a click opens the commit, shift-click asks why
+// A metric over commits (its average over the runs, or its own aggregation): the biggest steps the wrong way in red; a click opens the commit, shift-click asks why
 export function History({ series, points, data }) {
   const [ref, width] = useWidth();
   const [hovered, setHovered] = useState(null);
