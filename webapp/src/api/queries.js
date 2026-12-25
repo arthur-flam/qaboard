@@ -328,6 +328,16 @@ export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
   },
 });
 
+// What to say of a commit's results at a glance (backend/api/point_of_view.py), as `params` compare them: { project, batch,
+// reference, reference_batch }. `progress`: how many runs aren't finished, to ask again as they do.
+export const pointOfViewQuery = ({ commit, progress = 0, ...params }) => queryOptions({
+  queryKey: ['point-of-view', params.project, commit ?? null, params, progress],
+  queryFn: ({ signal }) => http.get(`/api/v1/commit/${commit}/point-of-view`, { params, signal }).then(r => r.data),
+  staleTime: 60 * 1000,
+  // extra: the page is complete without it
+  retry: false,
+});
+
 // What `qa save-artifacts` saved for a commit: { files: { path: { st_size, md5 | sha256, in_git, groups } }, groups, saved_at,
 // sent_by, problems, deleted }. See src/artifacts/artifacts.js
 export const artifactsQuery = (project, commit_id) => queryOptions({
