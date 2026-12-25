@@ -1,6 +1,6 @@
 // Metrics over a branch's commits, from what their definitions say (qaboard/metrics.py):
 // - `group`, a path like "Benchmarks/codec": metrics of a group are shown together, filtered and summarized at each level,
-// - `aggregation`: how a commit's value comes from its runs (sum, average, median),
+// - `aggregation`: how a commit's value comes from its runs (average by default, median, sum),
 // - `part_of` and `intent`: the parts of a total (passed, failed... of tests), stacked, and their color.
 // Nothing here knows about tests or benchmarks: `qa upload` describes their metrics that way, projects can do the same.
 //
@@ -20,7 +20,7 @@ export const AGGREGATIONS = {
 };
 // the keys of what the server aggregated: tests_sum, tests_median...
 const AGGREGATED = new RegExp(`_(${Object.keys(AGGREGATIONS).join('|')})$`);
-const aggregationOf = definition => AGGREGATIONS[definition?.aggregation] ? definition.aggregation : 'median';
+const aggregationOf = definition => AGGREGATIONS[definition?.aggregation] ? definition.aggregation : 'average';
 
 // "Benchmarks / codec" => ["Benchmarks", "codec"]
 const groupPath = group => typeof group === 'string' ? group.split('/').map(s => s.trim()).filter(Boolean) : [];

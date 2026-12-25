@@ -1464,7 +1464,7 @@ paths:
       operationId: compareCommit
       summary: Compare a commit's runs with a reference
       description: |
-        The numbers of the commit page's **Summary** and **Metrics diff**: each metric's median against the
+        The numbers of the commit page's **Summary** and **Metrics diff**: each metric's average (or its `aggregation`) against the
         reference's, and each run against its reference run. `qa gate` uses it.
 
         Check `status` first: the numbers are final only when it is `complete`.
@@ -9020,7 +9020,7 @@ components:
         scale: {type: number, description: Values are multiplied by it before they're shown.}
         group: {type: string, description: "Metrics shown together, levels separated by `/`, e.g. `Tests` or `Benchmarks/codec`."}
         change: {type: string, enum: [relative, absolute], description: "How changes are shown: in percent, or in the metric's unit. Default: relative."}
-        aggregation: {type: string, enum: [sum, average, median], description: "How a commit's value comes from its runs'. Default: median."}
+        aggregation: {type: string, enum: [sum, average, median], description: "How a commit's value comes from its runs'. Default: average."}
         part_of: {type: string, description: "The key of the metric this one is a part of, e.g. `passed` of `tests`."}
         intent: {type: string, enum: [success, warning, danger, none], description: The color of a part in stacked charts.}
       additionalProperties: true
@@ -9443,7 +9443,7 @@ components:
                 enum: [sum, average, median]
                 description: >-
                   How the **Summary** makes one number (`value`) of the runs' values: as the metric's definition says, by
-                  default the median, or the average when all values are 0 or 1.
+                  default the average.
               delta: {type: [number, "null"], description: New median minus reference median.}
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
         target_changes:

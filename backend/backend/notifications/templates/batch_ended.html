@@ -124,11 +124,11 @@
   {% if summary.metrics %}
   <tr>
     <td bgcolor="#FFFFFF" class="px" style="background-color:#FFFFFF;padding:20px 32px 4px 32px;">
-      {{ section_title('Main metrics · median of the successful runs') }}
+      {{ section_title('Main metrics · average of the successful runs') }}
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         {% for metric in summary.metrics %}
         <tr>
-          <td style="padding:8px 0;border-top:1px solid #E5E8EB;font-family:{{ font }};font-size:14px;line-height:20px;mso-line-height-rule:exactly;color:#404854;">{{ metric.label }}</td>
+          <td style="padding:8px 0;border-top:1px solid #E5E8EB;font-family:{{ font }};font-size:14px;line-height:20px;mso-line-height-rule:exactly;color:#404854;">{{ metric.label }}{% if metric.aggregation %} ({{ metric.aggregation }}){% endif %}</td>
           <td align="right" style="padding:8px 0 8px 12px;border-top:1px solid #E5E8EB;font-family:{{ font }};font-size:14px;line-height:20px;mso-line-height-rule:exactly;font-weight:600;color:#1C2127;white-space:nowrap;">{{ metric.value }}</td>
           <td align="right" width="150" style="width:150px;padding:8px 0 8px 12px;border-top:1px solid #E5E8EB;font-family:{{ font }};font-size:13px;line-height:20px;mso-line-height-rule:exactly;white-space:nowrap;{% if metric.meets_target is true %}color:#1C6E42;{% elif metric.meets_target is false %}color:#AC2F33;{% else %}color:#8F99A8;{% endif %}">
             {% if metric.meets_target is true %}&#9679;&nbsp;Meets target {{ metric.target }}{% elif metric.meets_target is false %}&#9679;&nbsp;Misses target {{ metric.target }}{% else %}&nbsp;{% endif %}

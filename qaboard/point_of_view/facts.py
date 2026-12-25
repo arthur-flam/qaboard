@@ -1,6 +1,6 @@
 """
 The facts a point of view is made from. `facts_of()` reads the server's comparison through qaboard/evidence.py (its numbers, its
-new failures), and adds what a list of medians doesn't say:
+new failures), and adds what a list of averages doesn't say:
 - **slices**: the runs that get worse have something in common the others don't have (a folder of inputs, a configuration);
 - **hidden regressions**: a metric whose summary is the same or better, and that gets much worse on some runs;
 - **runs that are gone**: the reference has runs that nothing here matches.

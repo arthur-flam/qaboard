@@ -202,10 +202,12 @@ def compare_answer(reference=None):
                   'runs': {'total': 7, 'valid': 6, 'failed': 1, 'missed': missed_count(REF_OUTPUTS), 'pending': 0, 'running': 0}, 'gate': None},
     'metrics': {
       'psnr': {'label': 'PSNR', 'short_label': 'PSNR', 'suffix': ' dB', 'scale': 1.0, 'smaller_is_better': False, 'target': 30, 'declared': True,
-               'new': {'median': 30.0, 'count': 4, 'pass_rate': 0.75}, 'ref': {'median': 31.5, 'count': 4, 'pass_rate': 0.5},
+               'aggregation': 'average',
+               'new': {'value': 30.0, 'median': 30.0, 'count': 4, 'pass_rate': 0.75}, 'ref': {'value': 31.5, 'median': 31.5, 'count': 4, 'pass_rate': 0.5},
                'delta': -1.5, 'delta_relative': -1.5 / 31.5},
       'latency_ms': {'label': 'latency', 'short_label': 'latency', 'suffix': ' ms', 'scale': 1.0, 'smaller_is_better': None, 'target': None, 'declared': False,
-                     'new': {'median': 9.75, 'count': 4, 'pass_rate': None}, 'ref': {'median': 9.75, 'count': 4, 'pass_rate': None},
+                     'aggregation': 'average',
+                     'new': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None}, 'ref': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None},
                      'delta': 0.0, 'delta_relative': 0.0},
     },
     'tests': tests, 'bit_accuracy': None, 'project_gate': None,
@@ -237,7 +239,7 @@ def my_batches():
   return [
     {'id': 21, 'commit_id': NEW, 'label': 'tuning/threshold', 'origin': 'webapp', 'user_name': 'alice', 'created_date': recently, 'latest_output_datetime': recently,
      'data': {'submissions': tuning}, 'valid_outputs': 10, 'failed_outputs': 1, 'missed_outputs': LISTED_MISSES['tuning/threshold'], 'pending_outputs': 1, 'running_outputs': 1,
-     'aggregated_metrics': {'psnr_median': 31.5}, 'project': PROJECT, 'commit': commit, 'default_metric': 'psnr', 'default_metric_info': {'label': 'PSNR', 'suffix': ' dB'}},
+     'aggregated_metrics': {'psnr_median': 31.0, 'psnr_average': 31.5}, 'project': PROJECT, 'commit': commit, 'default_metric': 'psnr', 'default_metric_info': {'label': 'PSNR', 'suffix': ' dB'}},
     {'id': 22, 'commit_id': OLDER, 'label': 'agent/try-1', 'origin': 'local', 'user_name': 'alice', 'created_date': recently, 'latest_output_datetime': recently,
      'data': {}, 'valid_outputs': 4, 'failed_outputs': 0, 'missed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
      'project': 'other/project', 'commit': {**commit, 'id': OLDER, 'branch': 'main', 'message': 'Try'}},

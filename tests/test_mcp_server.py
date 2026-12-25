@@ -148,7 +148,7 @@ class TestCompare(FakeServer):
   def test_compare(self):
     answer = evidence.compare(self.api, self.selection())
     text, data = answer.text, answer.data
-    # the medians moved one way, most tests the other: both are said, and 4 tests are too few to tell
+    # the averages moved one way, most tests the other: both are said, and 4 tests are too few to tell
     self.assertIn('| `psnr` | higher | 31.50 dB | 30.00 dB | -4.76% worse | +2.90% | 3/1/0 of 7 | too few tests |', text)
     self.assertIn('**3 failed** (2 new, 1 also failed in the reference)', text)
     # the new commit's runs by their public id, the reference's (older than public ids) by their integer id
@@ -216,15 +216,24 @@ class TestCompare(FakeServer):
     self.assertEqual((row['change'], row['delta']), ('absolute', -1.5))
     self.assertRegex(result.text, r'`psnr` \| higher \| 31.50 dB \| 30.00 dB \| -1.500 dB worse \| [+-][0-9.]+ dB \|')
 
-  def test_metrics_that_are_not_summarized_by_their_median(self):
+  def test_metrics_that_are_not_averaged(self):
     answer = fake.compare_answer()
     psnr = answer['metrics']['psnr']
-    answer['metrics']['psnr'] = {**psnr, 'aggregation': 'average', 'new': {**psnr['new'], 'value': 0.42}, 'ref': {**psnr['ref'], 'value': 0.84}}
+    answer['metrics']['psnr'] = {**psnr, 'aggregation': 'sum', 'new': {**psnr['new'], 'value': 0.42}, 'ref': {**psnr['ref'], 'value': 0.84}}
     with mock.patch.object(fake, 'compare_answer', return_value=answer):
       result = evidence.compare(self.api, self.selection())
     row = result.data['metrics'][0]
-    self.assertEqual((row['aggregation'], row['new'], row['ref'], row['delta_relative']), ('average', 0.42, 0.84, -0.5))
-    self.assertIn('| `psnr` (average) |', result.text)
+    self.assertEqual((row['aggregation'], row['new'], row['ref'], row['delta_relative']), ('sum', 0.42, 0.84, -0.5))
+    self.assertIn('| `psnr` (sum) |', result.text)
+
+  def test_servers_that_only_give_medians(self):
+    answer = fake.compare_answer()
+    for metric in answer['metrics'].values():
+      del metric['aggregation'], metric['new']['value'], metric['ref']['value']
+    with mock.patch.object(fake, 'compare_answer', return_value=answer):
+      result = evidence.compare(self.api, self.selection())
+    self.assertEqual((result.data['metrics'][0]['aggregation'], result.data['metrics'][0]['new']), ('median', 30.0))
+    self.assertIn('| `psnr` (median) |', result.text)
 
   def test_runs_that_miss_their_targets(self):
     with fake.runs_that_miss_their_targets():
@@ -707,7 +716,7 @@ class TestHistoryAndLists(FakeServer):
   def test_history_of_a_tiny_metric(self):
     commits = fake.history_answer()  # the newest first
     for commit, value in zip(commits, (4e-6, 1e-6, 0.0)):
-      commit['batches']['nightly']['aggregated_metrics'] = {'psnr_median': value}
+      commit['batches']['nightly']['aggregated_metrics'] = {'psnr_average': value}
     with mock.patch.object(fake, 'history_answer', return_value=commits):
       answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
     series = answer.data['series'][0]
@@ -716,6 +725,7 @@ class TestHistoryAndLists(FakeServer):
     self.assertIsNone(steps[0]['delta_relative'])
     self.assertAlmostEqual(steps[1]['delta_relative'], 3.0)
     self.assertAlmostEqual(series['typical_step'], 3.0)
+    self.assertEqual(series['aggregation'], 'average')
     json.dumps(answer.data, allow_nan=False)
 
   def test_runs_that_miss_their_targets(self):
@@ -765,7 +775,7 @@ class TestMyWork(FakeServer):
     self.assertIn("Alice's work", answer.text)
     self.assertIn(f"### `{fake.PROJECT}` on `feature`", answer.text)
     self.assertIn("`tuning/threshold` on a1b2c3d4", answer.text)
-    self.assertIn("12 runs, 1 failed, 1 unfinished, median `PSNR` 31.50 dB", answer.text)
+    self.assertIn("12 runs, 1 failed, 1 unfinished, average `PSNR` 31.50 dB", answer.text)
     self.assertIn("Tried `threshold`, `kernel`: 6 combinations", answer.text)
     self.assertIn(f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=tuning%2Fthreshold", answer.text)
     self.assertIn("### `other/project` on `main`", answer.text)

@@ -150,7 +150,7 @@ As built in step 5:
   magnitude, and nothing relative from 0. Whether it matters is `change_direction`, next to it: the tolerance decides, else 1%.
 - **The gate never uses it**, it only says "within tolerance". Tolerances come from the commit too: one that raised its own
   would pass. A rule limited to the tolerance would need the owners' only (`docs/todo/webapp.md`).
-- The same tolerance judges each test and the median over the tests.
+- The same tolerance judges each test and the number over the tests.
 - A goal (`target`) newly missed by less than the tolerance isn't a regression. Pass/fail targets are still missed.
 - Next to it, the Quality page shows the median change between the reference branch's commits, not the spread that
   benchmark files report: every project has a history. It includes real changes, so it reads "moves by", not "noise".
@@ -194,7 +194,7 @@ aren't in it.
 ### 4. Kinds of values
 | Kind | Example | Over the runs of a commit | A change |
 |---|---|---|---|
-| Number | `31.2` | median, average or sum | better or worse, by its direction |
+| Number | `31.2` | average, median or sum | better or worse, by its direction |
 | Check | `True` | share of runs that pass | pass → fail is worse |
 | Label | `"ship"` | count per value | better or worse if its values are ordered |
 | Link | `run.log_link("Model card", url)` | not a metric | never |

@@ -287,6 +287,10 @@ html:not(.bp6-dark) .bp6-callout .bp6-text-muted {
   color: #55606f;
 }
 
+/* A batch's metric that misses its target, where it's text and not a tag (DefaultMetric in BatchList.jsx) */
+.qa-misses-target { color: var(--bp-palette-red-2); }
+.bp6-dark .qa-misses-target { color: var(--bp-palette-red-5); }
+
 /* Highlighted code (components/CodeBlock.jsx) */
 .qa-code-keyword { color: var(--qa-code-keyword); }
 .qa-code-string { color: var(--qa-code-string); }

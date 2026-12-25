@@ -44,7 +44,10 @@ describe('the Summary', () => {
       const ref_values = metric_values(outputs_ref, key);
       expect(new_values.length).toBe(expected.new.count);
       expect(ref_values.length).toBe(expected.ref.count);
-      const stats = summary_stats(new_values, ref_values, available_metrics[key]);
+      const averages = summary_stats(new_values, ref_values, available_metrics[key]);
+      expectClose(averages.new_value, expected.new.value);
+      expectClose(averages.ref_value, expected.ref.value);
+      const stats = summary_stats(new_values, ref_values, { ...available_metrics[key], aggregation: 'median' });
       expectClose(stats.new_value, expected.new.median);
       expectClose(stats.ref_value, expected.ref.median);
       expectClose(stats.new_pc_good, expected.new.pass_rate);
@@ -54,7 +57,7 @@ describe('the Summary', () => {
     });
   });
 
-  it('aggregates metrics as their definition says, and averages those that are 0 or 1', () => {
+  it('aggregates metrics as their definition says, else by their average', () => {
     fixture.expected.aggregations.forEach(({ aggregation, new: new_values, ref: ref_values, used, new_value, ref_value }) =>
       expect(summary_stats(new_values, ref_values, { aggregation })).toMatchObject({ aggregation: used, new_value, ref_value }));
   });

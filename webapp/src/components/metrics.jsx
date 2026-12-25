@@ -21,7 +21,7 @@ import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info } from "../utils";
 import {
   summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, metric_changes, is_number, is_same_value,
-  diff_cell, change_direction, reads_as_percent, is_absolute,
+  diff_cell, change_direction, reads_as_percent, is_absolute, misses_target,
 } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
@@ -113,14 +113,11 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
 
   // Colors are for what needs a look: a metric that misses its target is red, one that meets it stays neutral (it's
   // the expected case, and most metrics are in it). How it changed vs the reference has its own colors, in compare_tag.
-  const misses_target =
-    (value > metric_info.target && metric_info.smaller_is_better) ||
-    (value < metric_info.target && !metric_info.smaller_is_better);
   const { key: _key, ...metric_info_rest } = metric_info;
   return <CompoundTag
     style={{margin: '3px', paddingTop: "0px", paddingBottom: "0px"}}
     minimal
-    intent={has_target(metric_info) && misses_target ? Intent.DANGER : null}
+    intent={misses_target(value, metric_info) ? Intent.DANGER : null}
     leftContent={<MetricHeader condensed {...metric_info_rest}/>}
   >
     {value_component}
@@ -155,7 +152,7 @@ const MetricsTags = memo(({ metrics_new, metrics_ref, available_metrics = {}, se
 
 
 // The Summary: a table with a row per metric, so that many metrics can be scanned. The number that matters first
-// (new's median, or the metric's `aggregation`) and its change, then the reference's, the target, and the runs'
+// (new's average, or the metric's `aggregation`) and its change, then the reference's, the target, and the runs'
 // distribution, each in its column.
 const SummaryTable = styled.table`
   width: 100%;
@@ -441,11 +438,11 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     title={is_filtered && !has_runs ? "No finished run matches the filter" : "No finished run to summarize yet"}
     description={has_runs ? "The summary appears once runs finish." : undefined}
   />;
-  // the header says what the numbers are ("new median"), unless metrics have different ones: then each says its own
+  // the header says what the numbers are ("new average"), unless metrics have different ones: then each says its own
   const aggregations = [...new Set(selected_metrics
     .map(m => [m, metric_values(outputs_new, m.key)])
     .filter(([, values]) => values.length > 0)
-    .map(([m, values]) => summary_aggregation(m, breakdown_by_tag ? values : [...values, ...metric_values(outputs_ref, m.key)])))];
+    .map(([m]) => summary_aggregation(m)))];
   const aggregation = aggregations.length === 1 ? aggregations[0] : null;
   const number_title = side => aggregation ? `The ${aggregation} of ${side}'s runs` : `Over ${side}'s runs`;
   // the same columns on every row. Broken down by tag, the reference isn't shown

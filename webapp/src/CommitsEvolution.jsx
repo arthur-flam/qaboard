@@ -20,6 +20,7 @@ import { OutputCard } from "./viewers/OutputCard";
 import { useViewerControls, config_visualizations } from "./viewers/controls";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { hash_color, average, median, metric_info, make_output_filter } from "./utils";
+import { summary_aggregation } from "./utils/compare";
 import { matching_output } from "./matching/match";
 import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers } from "./evolutionAxis";
 import { full_date } from "./trends/dates";
@@ -72,7 +73,7 @@ const hovertemplate = suffix => `<b>%{y:.4~g}${suffix}</b><br>%{text}<extra>%{fu
 
 // One trace per batch: a metric aggregated over all the outputs
 const traces_per_batch = ({ commits, position, metrics, aggregation, available_metrics, per_output_granularity, output_filter, shown_batches }) => {
-  let shown_aggregation = aggregation || "median";
+  let shown_aggregation = aggregation || "average";
   let traces = [];
   let traces_metadata = [];
   const output_filter_ = per_output_granularity ? make_output_filter(output_filter) : null;
@@ -87,7 +88,7 @@ const traces_per_batch = ({ commits, position, metrics, aggregation, available_m
       if (!per_output_granularity) {
         y = commits_with_batch.map(c => c.batches[label].aggregated_metrics[`${metric.key}_${shown_aggregation}`])
       } else {
-        let aggregation_func = { median, average, sum }[shown_aggregation] || median;
+        let aggregation_func = { median, average, sum }[shown_aggregation] || average;
         y = commits_with_batch
               .map(c => Object.values(c.batches[label].outputs || {}).filter(output_filter_))
               .map(outputs => aggregation_func(outputs.map(o => o.metrics[metric.key])))
@@ -568,7 +569,7 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
 
   const selected_metric = query.selected_metric || default_metric;
   // counts add up over a commit's runs: their definition says so (`aggregation`)
-  const default_aggregation = ['median', 'average', 'sum'].includes(available_metrics[selected_metric]?.aggregation) ? available_metrics[selected_metric].aggregation : 'median';
+  const default_aggregation = summary_aggregation(available_metrics[selected_metric]);
   const selected_aggregation = query.selected_aggregation || default_aggregation;
   const breakdown_per_test = flag('breakdown_per_test', !!default_breakdown_per_test);
   const relative = flag('relative', default_breakdown_per_test !== true);
@@ -628,8 +629,8 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
             onChange={update("selected_aggregation")}
             minimal
           >
-            <option key="median" value="median">median</option>
             <option key="average" value="average">average</option>
+            <option key="median" value="median">median</option>
             <option key="sum" value="sum">sum</option>
           </HTMLSelect>
         )}

@@ -14,15 +14,15 @@ describe('series over commits', () => {
   it('aggregates a commit\'s runs as the definition says', () => {
     const p = point('a', [{ tests: 10, time: 1 }, { tests: 30, time: 3 }, { time: 8 }]);
     expect(valueAt(p, 'tests', { aggregation: 'sum' })).toBe(40);
-    expect(valueAt(p, 'time', {})).toBe(3);
-    expect(valueAt(p, 'time', { aggregation: 'average' })).toBe(4);
+    expect(valueAt(p, 'time', {})).toBe(4);
+    expect(valueAt(p, 'time', { aggregation: 'median' })).toBe(3);
     expect(valueAt(p, 'missing', {})).toBeNull();
     // only some runs
     expect(valueAt(p, 'tests', { aggregation: 'sum' }, run => run.name === 'run1')).toBe(30);
   });
 
   it('reads what the server aggregated when commits come without runs', () => {
-    const points = [{ id: 'a', aggregated: { tests_sum: 40, tests_median: 20 } }, { id: 'b', aggregated: {} }];
+    const points = [{ id: 'a', aggregated: { tests_sum: 40, tests_average: 20 } }, { id: 'b', aggregated: {} }];
     const [series] = buildSeries(points, { tests: { group: 'Tests', aggregation: 'sum' } });
     expect(series.values).toEqual([40, null]);
   });

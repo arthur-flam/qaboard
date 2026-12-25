@@ -36,6 +36,7 @@ def check_summary(metrics, expected):
     for side in ('new', 'ref'):
       assert metrics[key][side]['count'] == numbers[side]['count'], (key, side)
       assert metrics[key][side]['median'] == approx(numbers[side]['median']), (key, side)
+      assert metrics[key][side]['value'] == approx(numbers[side]['value']), (key, side)
       if numbers[side]['pass_rate'] is None:
         assert metrics[key][side]['pass_rate'] is None, (key, side)
       else:

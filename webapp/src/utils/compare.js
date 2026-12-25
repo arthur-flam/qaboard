@@ -63,6 +63,10 @@ export const pass_rate = (values, metric) => {
   return passed.length / values.length;
 };
 
+// Whether a value misses the metric's target. Never without a target, or when we don't know which way is better.
+// Values and targets are both in the metric's own unit, before its `scale`
+export const misses_target = (value, metric) => is_number(value) && pass_rate([value], metric) === 0;
+
 
 // A change between two values: a run's and its reference run's, or the Summary's two numbers. All the views use it.
 // delta_relative: like the backend's (relative_change in backend/backend/compare.py). Relative to the reference's magnitude,
@@ -97,13 +101,9 @@ export const change_direction = ({ delta, delta_relative, tolerated }, metric, t
 };
 
 
-// How the Summary makes one number of a metric's values over the runs: the `aggregation` of its definition, else the median.
-// The average when all values are 0 or 1, as pass/fail metrics have: 5 runs of 12 that pass are 42%, their median is 0.
-// Like aggregation_of in backend/backend/compare.py.
-export const summary_aggregation = (metric, values) => {
-  if (metric.aggregation in aggregations) return metric.aggregation;
-  return values.length > 0 && values.every(value => value === 0 || value === 1) ? 'average' : 'median';
-};
+// How a metric's values over the runs make one number, on every page: the `aggregation` of its definition, else the average.
+// Like aggregation_of in qaboard/metrics.py. Not the quality gate's default, the median: its rules have their own `aggregate`.
+export const summary_aggregation = metric => Object.hasOwn(aggregations, metric?.aggregation ?? '') ? metric.aggregation : 'average';
 const sum = values => values.reduce((total, value) => total + value, 0);
 const aggregations = {
   median,
@@ -113,7 +113,7 @@ const aggregations = {
 
 // The Summary's numbers for a metric: each side's value over its runs, their change, and the share of runs that meet the target
 export const summary_stats = (new_values, ref_values, metric) => {
-  const aggregation = summary_aggregation(metric, [...new_values, ...ref_values]);
+  const aggregation = summary_aggregation(metric);
   const new_value = aggregations[aggregation](new_values);
   const ref_value = aggregations[aggregation](ref_values);
   return {

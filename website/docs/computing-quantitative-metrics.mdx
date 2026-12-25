@@ -336,14 +336,14 @@ All are optional:
 | `change` | `"absolute"` shows changes in the metric's unit, `"relative"` in percent. Default: relative. See [above](#changes-in-the-metrics-unit). |
 | `plot_scale` | `"log"` or `"linear"`, for the axis of the plots. Default: log in the Summary's box plots, linear on the Trends page. The box plots are linear when some values are 0 or negative. |
 | `group` | Metrics shown together, as a path with `/` between levels, e.g. `"Tests"` or `"Benchmarks/codec/encode"`. |
-| `aggregation` | How a commit's value comes from its runs' values, in the Summary and Trends: `"sum"`, `"average"` or `"median"`. Default: median. The Summary averages metrics that are only 0 or 1, for pass rates. |
+| `aggregation` | How a commit's value comes from its runs' values, in the Summary, Trends, the lists of commits and emails: `"average"`, `"median"` or `"sum"`. Default: average. Use the median when a few extreme runs shouldn't count much. The [quality gate](/docs/quality-gate#aggregates)'s rules have their own `aggregate`. |
 | `part_of` | The key of the metric this one is a part of, e.g. `passed` is part of `tests`. |
 | `intent` | What a part means, and its color: `"success"` or `"none"` for parts that are fine, `"warning"` or `"danger"` for those to look at, which Trends charts apart. `"danger"` parts count as failing. |
 
 [Quality gates](/docs/quality-gate) use the definitions too: rules about regressions need to know which way is better.
 
 ### Group metrics, and add them up over a commit's runs {/* #grouping-metrics */}
-To follow metrics over commits, QA-Board computes one value per commit from its runs: by default their median. The
+To follow metrics over commits, QA-Board computes one value per commit from its runs: by default their average. The
 fields `group`, `aggregation`, `part_of` and `intent` say how to chart them without configuration. Counts add up (`aggregation="sum"`), and parts of a
 total (`part_of`) are stacked. Their `intent` says which are fine (`success`, `none`) and which to look at
 (`warning`, `danger`): Trends charts those apart, where a few among thousands still show, and counts `danger` parts
