@@ -194,7 +194,10 @@ test('the swap button stays at the start of the first row with several reference
 
 test('the author is read once: the avatar next to the name is decorative', async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  await waitFor(() => expect(header().getAllByRole('button', { name: /^Ada, .* ago ?: recent batches$/ })).toHaveLength(2));
+  await waitFor(() => expect(header().getAllByText('Ada,')).toHaveLength(2));
+  // text, not a button: a row's commit field is what changes it
+  expect(header().queryByRole('button', { name: /Ada/ })).toBeNull();
+  expect(header().queryByRole('img', { name: /Ada/ })).toBeNull();
 });
 
 test('past 4 references, they scroll, the footer says how many are out of sight, and all can show', async () => {

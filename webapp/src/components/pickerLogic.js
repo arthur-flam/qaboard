@@ -93,6 +93,28 @@ export const parse_go = input => {
   return { branch: text.replace(/^origin\//, '') };
 };
 
+/**
+ * The branches whose commits a row can list, without duplicates: its own first, those of the page's other rows in the
+ * same project, then the project's reference branch: [{name, of: the row it's the branch of, unless it's this one's}]
+ */
+export const branches_of = row => {
+  const candidates = [
+    { name: row.branch },
+    ...(row.rows ?? []).filter(other => other.key !== row.key && other.project === row.project).map(other => ({ name: other.branch, of: other })),
+    ...(row.project === row.page_project ? [{ name: row.reference_branch }] : []),
+  ].filter(({ name }) => !!name);
+  return candidates.filter(({ name }, index) => candidates.findIndex(other => other.name === name) === index);
+};
+
+/**
+ * What a search found, by source ({commits: [groups], batches, milestones}), in one list: the open tab's first.
+ * An id or a link says which commit it wants: commits first.
+ */
+export const picker_groups = (found, tab, { is_id = false } = {}) => {
+  const first = is_id ? 'commits' : tab;
+  return [first, ...['commits', 'milestones', 'batches'].filter(source => source !== first)].flatMap(source => found[source] ?? []);
+};
+
 // The next option, for ↑ ↓ Home End PageUp PageDown, from `index` among `count`
 export const next_index = (key, index, count, page = 8) => {
   if (count === 0) return -1;

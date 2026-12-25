@@ -1,12 +1,14 @@
 // The commit page's header: what we compare, one row per side, like a chart's legend.
 //
-//   ⇅  ● new      [Denoise: lower the threshold          ▾]  D Dana, 2 hr. ago ▾  7e3b91c  [CI 1 failed of 47 ▾]  [⌕ Filter]  ☆ Change ▾ …  | 🔗 ⟳
-//   vs ● develop  [Latest on develop · Merge "AWB: faster" ▾]  N Noa, 5 hr. ago ▾   a3f9c21  [CI 48/48 ✓       ▾]  [⌕ Filter]  ☆ Change ▾ …  + Reference
+//   ⇅  ● new      [Denoise: lower the threshold               ▾]  D Dana, 2 hr. ago  7e3b91c  [CI 1 failed of 47 ▾]  [⌕ Filter]  ☆ …  | 🔗 ⟳
+//   vs ● develop  [Latest on develop · Merge "AWB: faster"     ▾]  N Noa, 5 hr. ago   a3f9c21  [CI 48/48 ✓       ▾]  [⌕ Filter]  ☆ …  + Reference
 //
 // - Every row has the same columns, aligned: the side's name, why it's there (src/comparison/provenance.js) and its
 //   commit's message, who and when, the commit's id, its batch, its filter, its actions. References are called by why
 //   they're there ("develop", "v2.3 release", "a3f9c21").
 // - What a row shows is in outlined fields: the commit, the batch, the filter. The rest is quiet: text, icons.
+// - One way to show other results in a row: its commit's field opens a picker (HeaderPickers.jsx), with the commits, the
+//   recent batches and the milestones. "+ Reference" opens the same one. The ⋯ menu is for what's done to the row.
 // - Narrower headers drop what matters least first: the author's name (their avatar stays), then the id and the date.
 // - The page's link and refresh (all the results compared) are once, at the end of the first row.
 // - In narrow headers the filter gives its room to the messages first: narrower, then an icon that opens on focus.
@@ -27,7 +29,6 @@
 //   HeaderPickers.jsx.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
-import { useQueryClient } from "@tanstack/react-query";
 import { Button, Classes, Icon, InputGroup, Menu, MenuDivider, MenuItem, Navbar, PopoverNext, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
@@ -36,8 +37,8 @@ import { CommitId } from "./CommitId";
 import { SideLabel } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { CopyLinkButton } from "./CopyLinkButton";
-import { AddReferencePanel, removeReference, useAddMenu, usePrefetchNeighbors } from "./AddReference";
-import { BatchesPick, CommitPick, PickerRow, usePickerFromMenu } from "./HeaderPickers";
+import { removeReference, usePrefetchNeighbors } from "./AddReference";
+import { AddReferencePick, PickerRow, ResultsPick, openAddReference, usePickerFromMenu } from "./HeaderPickers";
 import { is_typing } from "./HelpSheet";
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import {
@@ -53,13 +54,10 @@ import {
   add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, resolved_selection, set_base, set_together_mode,
   handover_of, show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference,
 } from "../selection";
-import { commitQuery } from "../api/queries";
-import { errorMessage } from "../api/http";
-import { is_milestone_side, owner_name, results_project } from "../milestones/api";
+import { is_milestone_side, milestone_selection_changes, owner_name } from "../milestones/api";
 import { available_batch } from "../selectors/batches";
 import { anchor_of, match_counts, match_summary } from "../comparison/sides";
 import { reference_branch_of } from "../defaults";
-import { toaster } from "../toaster";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
 import { formatDateTime, toRelative } from '../utils/dates';
 import { is_placeholder_commit, placeholder_hint } from "../utils";
@@ -226,12 +224,19 @@ const Ledger = styled(Navbar)`
     white-space: nowrap;
     color: var(--qa-text-muted);
   }
-  /* the parts of a row that open a picker (HeaderPickers.jsx): a caret says they're buttons. The commit and the batch,
-     what the row shows, are outlined like fields */
+  /* who and when: text, not a button. What opens something in a row looks like a field, or is in its actions */
+  .qa-who {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  /* the row's field, that opens its picker (HeaderPickers.jsx), and its batch: outlined, what the row shows. The field is
+     as wide as its column: the rows' fields line up */
   .qa-pick {
     all: unset;
     box-sizing: border-box;
     display: inline-flex;
+    flex: 1 1 auto;
     align-items: center;
     min-width: 0;
     overflow: hidden;
@@ -242,30 +247,18 @@ const Ledger = styled(Navbar)`
     color: inherit;
     transition: background .1s, box-shadow .1s;
   }
-  .qa-pick-commit, .qa-row-batch .bp6-button {
+  .qa-pick, .qa-row-batch .bp6-button {
     height: 24px;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qa-text) 18%, transparent);
-  }
-  /* as wide as its column: the rows' fields line up */
-  .qa-pick-commit {
-    flex: 1 1 auto;
-  }
-  .qa-pick-commit .qa-pick-caret {
-    margin-left: auto;
-    padding-left: 4px;
-  }
-  .qa-pick-batches {
-    flex: none;
-    gap: 5px;
   }
   .qa-pick:hover, .qa-pick.is-open {
     background: color-mix(in srgb, var(--qa-text) 7%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qa-text) 30%, transparent);
   }
-  /* says the part opens a list, clearer on the part hovered */
   .qa-pick-caret {
     flex: none;
-    margin-left: 2px;
+    margin-left: auto;
+    padding-left: 4px;
     color: var(--qa-text-muted);
     opacity: .75;
     transition: opacity .1s;
@@ -273,7 +266,7 @@ const Ledger = styled(Navbar)`
   .qa-pick:hover .qa-pick-caret, .qa-pick.is-open .qa-pick-caret, .qa-pick:focus-visible .qa-pick-caret {
     opacity: 1;
   }
-  .qa-pick:hover .qa-text, .qa-pick.is-open .qa-text, .qa-pick-batches:hover, .qa-pick-batches.is-open {
+  .qa-pick:hover .qa-text, .qa-pick.is-open .qa-text {
     color: var(--qa-text);
   }
   .qa-pick:focus-visible {
@@ -371,10 +364,6 @@ const Ledger = styled(Navbar)`
     display: inline-block;
     width: 24px;
     flex: none;
-  }
-  /* a row's Change menu: its caret like the pickers' (.qa-pick-caret) */
-  .qa-change .bp6-icon {
-    color: var(--qa-text-muted);
   }
   .qa-row-hover {
     opacity: 0;
@@ -554,16 +543,6 @@ const Ledger = styled(Navbar)`
       display: none;
     }
   }
-  /* the Change menu keeps its name as long as it can: a caret alone doesn't say what it opens */
-  @container commit-header (max-width: 760px) {
-    .qa-change .bp6-button-text {
-      display: none;
-    }
-    .qa-change {
-      padding: 0;
-      min-width: 24px;
-    }
-  }
   /* phones: the rows keep their name, batch, filter and menus. The commit's message and the milestone, link,
      reload and "+" buttons go away (the menus have the rest), names are cut, and the batch fades out at its end
      rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
@@ -572,7 +551,7 @@ const Ledger = styled(Navbar)`
       grid-template-columns: minmax(24px, max-content) fit-content(84px) 0 0 0 minmax(0, 1fr) max-content max-content;
       column-gap: 4px;
     }
-    /* (hidden, not gone: the pickers the menus open are placed from them) */
+    /* (hidden, not gone: the picker, that the ⋯ menus open here, is placed from it) */
     .qa-row-context, .qa-row-who {
       overflow: hidden;
       visibility: hidden;
@@ -596,7 +575,15 @@ const Ledger = styled(Navbar)`
       padding: 0 2px;
       gap: 2px;
     }
-    .qa-row-milestone, .qa-row-end, .qa-runs-total, .qa-runs-left, .qa-row-batch .qa-match {
+    /* (hidden, not gone, like the field: "+ Reference"'s picker is placed from it) */
+    .qa-row-end, .qa-row-end.has-actions {
+      width: 0;
+      margin: 0;
+      border: 0;
+      overflow: hidden;
+      visibility: hidden;
+    }
+    .qa-row-milestone, .qa-runs-total, .qa-runs-left, .qa-row-batch .qa-match {
       display: none;
     }
     /* the filter: an icon, or its text when there is one. Focused, it takes the whole row (the row's name, batch and
@@ -629,20 +616,19 @@ const Branch = ({ branch }) => branch
   ? <span className="qa-optional qa-branch qa-hide-medium" title={branch}><Sep/><Icon icon="git-branch" size={12} style={{ verticalAlign: '-1px', marginRight: 3 }}/>{branch}</span>
   : null;
 // "Noa, 5 hr. ago", the date in full in the tooltip
-// It opens recent batches (HeaderPickers.jsx)
 const WhoWhen = ({ commit }) => {
   const name = commit?.committer_name;
   const when = ago(commit?.authored_datetime);
   if (!name && !when) return null;
   const date = when && formatDateTime(DateTime.fromISO(commit.authored_datetime, { zone: 'utc' }).toLocal());
-  return <BatchesPick about={[name, date].filter(Boolean).join(', ')}>
+  return <span className="qa-who" title={[name, date].filter(Boolean).join(', ')}>
     {/* its title is the name too: it would be read twice */}
     {!!name && <span aria-hidden><CommitAvatar size="18px" commit={commit} alt=""/></span>}
     <span>
       {!!name && <span className="qa-who-name">{name}{when ? ',' : ''}</span>}{' '}
       {!!when && <span className="qa-hide-narrow">{when}</span>}
     </span>
-  </BatchesPick>;
+  </span>;
 };
 const Message = ({ commit }) => commit?.message
   ? <span className="qa-text qa-main" title={commit.message}>{commit.message.split('\n')[0]}</span>
@@ -650,15 +636,14 @@ const Message = ({ commit }) => commit?.message
 
 // What we say about the new commit: its message, its branch unless it's the reference branch.
 // The placeholder commit of runs outside git has none of those: whose runs they are (normalize_commit)
-const NewContext = ({ commit, reference_branch }) => {
-  if (!commit?.message) return null;
-  if (is_placeholder_commit(commit.id)) return <CommitPick>
-    <span className="qa-text qa-main" title={placeholder_hint}>{commit.message}</span>
-  </CommitPick>;
-  return <CommitPick>
+// Without a message (it loads, or can't), nothing: the row says why (CommitNavbar.jsx)
+const new_text = (commit, reference_branch) => {
+  if (!commit?.message) return undefined;
+  if (is_placeholder_commit(commit.id)) return <span className="qa-text qa-main" title={placeholder_hint}>{commit.message}</span>;
+  return <>
     <Message commit={commit}/>
     {commit.branch !== reference_branch && <Branch branch={commit.branch}/>}
-  </CommitPick>;
+  </>;
 };
 
 // What tells milestones apart, among those compared: their group, who saved them (when it's not the same for all)
@@ -690,8 +675,8 @@ const MilestoneSaved = ({ milestone, fields }) => {
 const why_text = (reference, commit, new_label, fields) => {
   const origin = reference?.origin;
   if (reference?.milestone) return <MilestoneContext milestone={reference.milestone} commit={commit} fields={fields}/>;
-  // why, then the commit's message: they open the branch's commits
-  const then = why => <CommitPick><b>{why}</b><Sep/><Message commit={commit}/></CommitPick>;
+  // why, then the commit's message
+  const then = why => <><b>{why}</b><Sep/><Message commit={commit}/></>;
   switch (origin?.kind) {
     case 'loading': return <span className={Classes.SKELETON}>Latest on the reference branch</span>;
     case 'error': return <><Tag minimal intent="danger" icon="error" style={{ marginRight: 6 }}>Error</Tag><span className="qa-text" title={String(reference.error ?? '')}>Could not load this commit{reference.error ? `: ${reference.error}` : ''}</span></>;
@@ -700,11 +685,11 @@ const why_text = (reference, commit, new_label, fields) => {
     case 'on-branch': return then(`On ${origin.branch}`);
     case 'earlier': return then('Earlier on this branch');
     case 'later': return then('Later on this branch');
-    case 'same-commit': return <CommitPick><b>Same commit as {new_label}</b><span className="qa-text">, another batch or filter</span></CommitPick>;
-    case 'same-runs': return <CommitPick><b>The same runs as {new_label}</b><span className="qa-text">: nothing to compare</span></CommitPick>;
+    case 'same-commit': return <><b>Same commit as {new_label}</b><span className="qa-text">, another batch or filter</span></>;
+    case 'same-runs': return <><b>The same runs as {new_label}</b><span className="qa-text">: nothing to compare</span></>;
     default: return commit?.message
-      ? <CommitPick><Message commit={commit}/><Branch branch={commit.branch}/></CommitPick>
-      : null;
+      ? <><Message commit={commit}/><Branch branch={commit.branch}/></>
+      : undefined;
   }
 };
 // Who and when, next to it: the commit's author, or who saved the milestone. Same commit as new: its row says it
@@ -800,8 +785,8 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) && !reference.milestone ? reference.label : '';
-  // "Other commits…", "Recent batches…": the row's pickers, once the menu has closed
-  const menu_picker = usePickerFromMenu(reference.index);
+  // phones, without the row's field: its picker, once the menu has closed
+  const menu_picker = usePickerFromMenu();
   // "Rename": its name field opens once the menu has closed
   const [rename_after_close, setRenameAfterClose] = useState(false);
   const [menu_open, setMenuOpen] = useState(false);
@@ -825,7 +810,9 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
       <SideLabel color={reference.color.css} label={label} fallback={reference.default_label} onRename={actions.rename}/>
       {hidden && <span className="qa-badge" title="Hidden from the image viewers and the metrics, still on the page: check its box to show it">hidden</span>}
     </span>
-    <span className="qa-row-context">{why_text(reference, reference.commit, new_label, fields)}</span>
+    <span className="qa-row-context"><ResultsPick>
+      {why_text(reference, reference.commit, new_label, fields) ?? <span className="qa-text">{reference.commit_id?.slice(0, 7)}</span>}
+    </ResultsPick></span>
     <span className="qa-row-who">{who_of(reference, reference.commit, fields)}</span>
     <CommitId id={reference.commit?.id ?? reference.commit_id}/>
     <span className="qa-row-batch">
@@ -851,9 +838,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         const focused = document.activeElement;
         if (!focused || focused === document.body || node?.contains(focused)) menu_button.current?.focus();
       }} content={<Menu>
-        <MenuItem icon="git-commit" text={reference.commit?.branch ? `Other commits on ${reference.commit.branch.replace(/^origin\//, '')}…` : 'Other commits…'} onClick={() => menu_picker.open('commits')}/>
-        <MenuItem icon="history" text="Recent batches…" onClick={() => menu_picker.open('batches')}/>
-        <MenuDivider/>
+        <MenuItem className="qa-phones-only" icon="search" text="Show other results…" onClick={() => menu_picker.open(reference.index)}/>
         <MenuItem icon="anchor" text="Make it the anchor" onClick={actions.setBase}/>
         <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>
         <MenuItem icon="swap-vertical" text={`Swap with ${new_label}`} disabled={!actions.swap} onClick={actions.swap}/>
@@ -914,12 +899,9 @@ const ScrollingReferences = ({ references, ref_index, children, add_button }) =>
 
 
 export const ComparisonHeader = () => {
-  const queryClient = useQueryClient();
   const comparison = useComparison();
   const { project, project_data, selected, selected_views, new_commit, ref_commit, new_batch, ref_batch, references, compared, together_mode, sides } = comparison;
   const setReferencesTogether = usePrefsStore(state => state.setReferencesTogether);
-  const adding = useAddMenu(state => state.open);
-  const setAdding = useAddMenu(state => state.setOpen);
   // the row dragged (its key: 'new' or a reference's index), where it would go: {key, kind: swap|before|after}
   const [dragging, setDragging] = useState(null);
   const [drop, setDrop] = useState(null);
@@ -982,45 +964,25 @@ export const ComparisonHeader = () => {
   const can_move = (index, by) => index + by >= 0 && index + by < references.length;
   const move = (index, by) => can_move(index, by) && updateSelected(move_reference(resolved, index, index + by));
   // copy: add it even if it's compared already, e.g. to change its batch or filter
-  const add = ({ copy = false, ...side }) => {
-    setAdding(false);
-    updateSelected(add_reference(resolved, side, { copy }));
-  };
-  const addBranch = async branch => {
-    try {
-      const commit = await queryClient.fetchQuery(commitQuery({ project, branch }));
-      queryClient.setQueryData(commitQuery({ project, id: commit.id }).queryKey, commit);
-      add({ project, commit_id: commit.id });
-    } catch (error) {
-      toaster.show({ message: `Could not find the latest commit on ${branch}: ${errorMessage(error)}`, intent: 'danger' });
-    }
-  };
-  const add_actions = {
-    add,
-    addBranch,
-    // a milestone already compared: a copy of it, to change its batch or filter
-    addMilestone: milestone => {
-      if (!milestone.commit && milestone.branch) return addBranch(milestone.branch);
-      const index = references.findIndex(r => is_milestone_side(milestone, r));
-      if (index >= 0) return add_actions.duplicate(index);
-      add({ project: results_project(milestone), commit_id: milestone.commit, batch: milestone.batch || 'default', filter: milestone.filter ?? '' });
-    },
-    duplicate: index => {
-      setAdding(false);
-      updateSelected(duplicate_reference(resolved, index, references[index].display_label));
-    },
-  };
-
+  const add = ({ copy = false, ...side }) => updateSelected(add_reference(resolved, side, { copy }));
   // What the rows' pickers need (HeaderPickers.jsx): where each row's results are, and how to change them
   const strip = branch => branch ? branch.replace(/^origin\//, '') : branch;
-  const new_changes = ({ project: commit_project, commit_id, batch }) => ({ new_project: commit_project, new_commit_id: commit_id, ...(batch ? { selected_batch_new: batch } : {}) });
+  const new_changes = ({ project: commit_project, commit_id, batch, milestone }) => milestone ? milestone_selection_changes(milestone, 'new', selected) : ({ new_project: commit_project, new_commit_id: commit_id, ...(batch ? { selected_batch_new: batch } : {}) });
+  const pickReference = (index, { milestone, ...side }) => {
+    // a milestone that is a reference already is shown, not added twice
+    const existing = milestone ? references.findIndex(reference => is_milestone_side(milestone, reference)) : -1;
+    if (existing >= 0) return existing === selected.ref_index ? undefined : select(existing);
+    // the name users gave the results it replaces said what those were: a milestone has its own
+    const label = milestone && !is_default_name(references[index].label) ? { label: '' } : {};
+    return updateSelected(update_reference(resolved, index, { ...side, ...label }));
+  };
   // the new row's other row: the reference compared
   const ref_key = show_refs && references.length ? (selected.ref_index ?? 0) : null;
   const picker_rows = [
     {
       key: 'new', label: new_side.label, color: new_side.color.css,
       project: selected.new_project ?? project, commit_id: new_commit?.id ?? selected.new_commit_id, branch: strip(new_commit?.branch), author: new_commit?.committer_name,
-      batch: new_batch?.label ?? selected.selected_batch_new,
+      batch: new_batch?.label ?? selected.selected_batch_new, filter: selected.filter_batch_new ?? '',
       other: ref_key,
       pick: side => updateSelected(new_changes(side)),
       // what new showed goes in the reference compared, under its default name
@@ -1040,15 +1002,26 @@ export const ComparisonHeader = () => {
       return {
         key: index, label: reference.is_shown ? ref_side.label : reference.display_label, color: reference.is_shown ? ref_side.color.css : reference.color.css,
         project: reference.project ?? project, commit_id: commit?.id ?? reference.commit_id, branch: strip(commit?.branch), author: commit?.committer_name,
-        batch: reference.batch || 'default',
+        batch: reference.batch || 'default', filter: reference.filter ?? '',
         other: 'new',
-        pick: ({ project: commit_project, commit_id, batch }) => updateSelected(update_reference(resolved, index, { project: commit_project, commit_id, ...(batch ? { batch } : {}) })),
+        pick: side => pickReference(index, side),
       };
     }),
   ];
+  const yaml_milestones = project_data?.data?.qatools_config?.project?.milestones;
+  const of_page = {
+    rows: picker_rows, page_project: project, reference_branch,
+    yaml_milestones: (Array.isArray(yaml_milestones) ? yaml_milestones : Object.values(yaml_milestones ?? {})).map(String),
+  };
+  // "+ Reference": what's picked is added. It starts from the reference branch, the new commit's branch and author are there too
+  const adding_row = {
+    ...of_page, key: 'add', adds: true, label: 'a new reference', color: 'var(--qa-text-muted)',
+    project, branch: reference_branch, author: new_commit?.committer_name, other_row: null,
+    pick: ({ milestone: _milestone, ...side }) => add(side),
+  };
   const picker_row = key => {
     const row = picker_rows.find(row => row.key === key);
-    return { ...row, rows: picker_rows, other_row: row.other === null ? null : picker_rows.find(other => other.key === row.other) ?? null };
+    return { ...row, ...of_page, other_row: row.other === null ? null : picker_rows.find(other => other.key === row.other) ?? null };
   };
 
   // in the command palette
@@ -1057,7 +1030,7 @@ export const ComparisonHeader = () => {
     { key: 'copy-link', title: 'Copy a link to this page', icon: 'link', keywords: 'share url', run: () => copyLink(link, { what: 'the link to this page' }) },
     can_compare && several && { key: 'next-reference', title: 'Compare with the next reference', icon: 'comparison', shortcut: 'r', keywords: 'other', run: () => show(selected.ref_index + 1) },
     can_compare && { key: 'swap', title: `Swap ${compared[0].label} and ${compared[1].label}`, icon: 'swap-vertical', keywords: 'new reference switch exchange', run: () => updateSelected(switch_new_and_reference(selected)) },
-    can_compare && { key: 'add-reference', title: 'Add a reference', icon: 'add', keywords: 'compare with another commit branch milestone', run: () => setAdding(true) },
+    can_compare && { key: 'add-reference', title: 'Add a reference', icon: 'add', keywords: 'compare with another commit branch milestone', run: openAddReference },
     { key: 'refresh', title: 'Refresh the results', icon: 'refresh', keywords: 'reload update', run: refreshAll },
   ]);
 
@@ -1126,16 +1099,7 @@ export const ComparisonHeader = () => {
     props: { ...row_props(key), onKeyDown: actions ? row_keys(actions) : undefined },
   });
 
-  const add_button = <PopoverNext
-    content={<AddReferencePanel actions={add_actions}/>}
-    isOpen={adding}
-    onInteraction={setAdding}
-    placement="bottom-end"
-  >
-    <Tooltip content="Compare with another reference too: a branch, a milestone, a commit" hoverOpenDelay={300}>
-      <Button size="small" variant="outlined" icon="plus" text="Reference" aria-label="Compare with another reference"/>
-    </Tooltip>
-  </PopoverNext>;
+  const add_button = <AddReferencePick row={adding_row}/>;
 
   const swap_button = <Tooltip content={`Swap ${compared[0].label} and ${compared[1].label}`} hoverOpenDelay={300}>
     <Button className="qa-swap" size="small" variant="outlined" icon="swap-vertical" aria-label={`Swap ${compared[0].label} and ${compared[1].label}`} onClick={() => updateSelected(switch_new_and_reference(selected))}/>
@@ -1191,7 +1155,6 @@ export const ComparisonHeader = () => {
         batch={ref_batch}
         filter={selected.filter_batch_ref}
         project={project}
-        project_data={project_data}
         selected={selected}
         type="ref"
         same_as_new={same_as_new && reference.origin?.kind !== 'same-runs'}
@@ -1204,6 +1167,7 @@ export const ComparisonHeader = () => {
           : <span aria-hidden>vs</span>}
         badge={anchor === index && <AnchorBadge/>}
         match={<MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
+        onCopy={() => updateSelected(duplicate_reference(resolved, index, reference.display_label))}
         context={reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
         who={who_of(reference, ref_commit, fields)}
         extra={<span className="qa-row-end">{add_here}</span>}
@@ -1219,7 +1183,6 @@ export const ComparisonHeader = () => {
         batch={new_batch}
         filter={selected.filter_batch_new}
         project={project}
-        project_data={project_data}
         selected={selected}
         type="new"
         side={new_side}
@@ -1227,7 +1190,9 @@ export const ComparisonHeader = () => {
         // the new results are always shown: no checkbox, the swap button is always there instead
         slot={show_refs && <>{swap_button}{several && anchor_button('new', new_label)}</>}
         badge={anchor === 'new' && <AnchorBadge/>}
-        context={<NewContext commit={new_commit} reference_branch={reference_branch}/>}
+        // the same results, as one more reference: to compare them with another of their batches, or another filter
+        onCopy={show_refs && resolved.new_commit_id ? () => add({ project: selected.new_project ?? project, commit_id: resolved.new_commit_id, batch: selected.selected_batch_new || 'default', filter: selected.filter_batch_new ?? '', copy: true }) : undefined}
+        context={new_text(new_commit, reference_branch)}
         who={!is_placeholder_commit(new_commit?.id) && <WhoWhen commit={new_commit}/>}
         extra={page_actions}
       /></PickerRow>

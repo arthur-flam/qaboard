@@ -25,7 +25,7 @@ const api = {
   '/api/v1/projects': { [project]: { id: project, data: { qatools_config: {} }, latest_commit_datetime: '2026-09-01T10:00:00Z', total_commits: 1 } },
   '/api/v1/project': { qatools_config: {} },
   '/api/v1/milestones': { milestones: [{ id: 1, project, commit: b, batch: 'default', label: 'release 1.0', is_mine: true, shared: false }], favorite_groups: [] },
-  '/api/v1/commits': Object.values(commits),
+  '/api/v1/batches': [],
 };
 
 test.beforeEach(async ({ page }, testInfo) => {
@@ -35,9 +35,13 @@ test.beforeEach(async ({ page }, testInfo) => {
   // the release notes' popup would hide the menus
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/**', route => {
-    const { pathname } = new URL(route.request().url());
+    const { pathname, searchParams } = new URL(route.request().url());
     const id = pathname.match(/^\/api\/v1\/commit\/([0-9a-f]+)$/)?.[1];
     if (id) return route.fulfill({ json: commits[id] });
+    // a branch's commits, or those whose id was typed in a picker
+    const typed_id = searchParams.get('q')?.match(/^id:(.*)$/)?.[1];
+    if (pathname.startsWith('/api/v1/commits')) return route.fulfill({ json: Object.values(commits).filter(({ id }) => !typed_id || id.startsWith(typed_id)) });
+    if (pathname.startsWith('/api/v1/project/branches')) return route.fulfill({ json: [] });
     if (pathname.startsWith('/api/v1/commit')) return route.fulfill({ json: commits[d] });
     const key = Object.keys(api).sort((x, y) => y.length - x.length).find(k => pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
@@ -80,7 +84,7 @@ test('add a reference, rename what we compare', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${b}`);
   await expect(page.getByText('Release 1.0').first()).toBeVisible();
   await header(page).getByRole('button', { name: 'Compare with another reference' }).click();
-  await page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }).fill(c);
+  await page.getByRole('combobox', { name: /Find a commit/ }).fill(c);
   await page.keyboard.press('Enter');
   await expect(header(page).getByText('Tuning the sharpening').first()).toBeVisible();
   await expect(checkboxes(page)).toHaveCount(2);
@@ -100,7 +104,7 @@ test('a reference has one name, in its row and the viewers', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'ccccccc: rename' })).toBeVisible();
 
   await header(page).getByRole('button', { name: 'Compare with another reference' }).click();
-  await page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }).fill(d);
+  await page.getByRole('combobox', { name: /Find a commit/ }).fill(d);
   await page.keyboard.press('Enter');
   // the one added is compared with
   await expect.poll(() => row_names(page)).toEqual(['new', 'ccccccc', 'ddddddd']);
@@ -192,13 +196,12 @@ test('drag the new results on a reference to swap them', async ({ page }) => {
   await page.waitForLoadState('networkidle');
 });
 
-// The reference's Change menu changes the reference compared, whichever it is in the list, and calls it by
-// the milestone's name. A milestone that is a reference already is shown, not added twice.
-test('a milestone picked in the Change menu replaces the reference compared, not another', async ({ page }) => {
+// The picker of the reference compared changes it, wherever it is in the list, and calls it by the milestone's name. A milestone that is a reference already is shown, not added twice.
+test('a milestone picked replaces the reference compared, not another', async ({ page }) => {
   const pick = async name => {
-    await page.getByRole('button', { name: 'Change what the reference row shows' }).click();
-    // once on the page, it's listed first, "On this page", and again in its section
-    await page.getByRole('menu', { name: 'Milestones' }).getByText(name, { exact: true }).first().click();
+    await header(page).locator('.qa-row.is-compared .qa-pick').click();
+    await page.getByRole('radio', { name: 'Milestones' }).click();
+    await page.getByRole('option', { name }).click();
   };
   // c, then d compared, named by users
   await page.goto(`/${project}/commit/${a}?reference=${d}&label_ref=night&compare=${c}&ref_index=1`);
@@ -219,8 +222,8 @@ test('a milestone picked in the Change menu replaces the reference compared, not
 });
 
 // Narrow windows drop parts of the rows: what's left stays named, in the screen, and lined up from a row to the next.
-// The pickers opened from the Change menu used to open in the page's corner when the part they open from was hidden
-test('narrow windows: the rows line up, Change keeps its name, its pickers open under their row', async ({ page }) => {
+// Phones hide the field that opens the picker: the ⋯ menu opens it, under its row and not in the page's corner
+test('narrow windows: the rows line up, their picker opens under them', async ({ page }) => {
   for (const width of [1600, 1280, 1000, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`/${project}/commit/${a}?reference=${c}`);
@@ -232,10 +235,12 @@ test('narrow windows: the rows line up, Change keeps its name, its pickers open 
       const [first, second] = await Promise.all(rows.map(row => row.locator(cell).evaluate(element => element.getBoundingClientRect().x)));
       expect(Math.abs(first - second), `${cell} at ${width}px`).toBeLessThan(1);
     }
-    const change = page.getByRole('button', { name: 'Change what the reference row shows' });
-    if (width >= 1000) await expect(change.getByText('Change')).toBeVisible();
-    await change.click();
-    await page.getByRole('menuitem', { name: 'Recent batches…' }).click();
+    if (width > 640) {
+      await rows[1].locator('.qa-pick').click();
+    } else {
+      await rows[1].getByRole('button', { name: 'Commit and batch actions' }).click();
+      await page.getByRole('menuitem', { name: 'Show other results…' }).click();
+    }
     const picker = page.locator('.qa-picker');
     await expect(picker).toBeVisible();
     const bottom = await rows[1].evaluate(element => element.getBoundingClientRect().bottom);

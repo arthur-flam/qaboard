@@ -1,6 +1,6 @@
-// The commit page header's pickers: a row's commit part lists its branch's commits and takes ids, links and branches;
-// its person part lists recent batches. Picking puts it in that row; Shift+Enter in the other row, Alt+Enter keeps what
-// new showed as the reference.
+// The commit page header's picker: a row's field opens it, with the commits, the recent batches and the milestones in
+// tabs, and a box that finds in all of them. Picking puts it in that row; Shift+Enter in the other row, Alt+Enter keeps
+// what new showed as the reference. "+ Reference" opens it too, to add one.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
@@ -33,11 +33,12 @@ const others_batches = [batch(14, 'denoise', 'webapp', c)];
 const lin_batches = [batch(15, 'default', 'ci', b), others_batches[0]];
 
 let requests;
-const show = (url, { logged = true } = {}) => {
+const show = (url, { logged = true, milestones = [], slow = {}, missing } = {}) => {
   requests = [];
   vi.stubGlobal('fetch', vi.fn(async input => {
     const { pathname, searchParams } = new URL(input, 'http://localhost');
     requests.push(`${pathname}?${searchParams}`);
+    await slow[pathname];
     if (pathname === '/api/v1/user/me/') return new Response(JSON.stringify(logged ? { is_authenticated: true, user_id: 1, user_name: 'ada', status: 'active' } : {}));
     if (pathname.startsWith('/api/v1/project/branches')) return new Response(JSON.stringify(['master', 'feature/denoise', 'feature/other'].filter(name => name.includes(searchParams.get('q') ?? ''))));
     if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: { project: { reference_branch: 'master' } } }));
@@ -60,13 +61,14 @@ const show = (url, { logged = true } = {}) => {
     const branch = pathname.match(/^\/api\/v1\/commits\/(.+)$/)?.[1];
     if (branch) return new Response(JSON.stringify([d, a, c, b].filter(id => branches[id] === branch).map(commit)));
     const id = pathname.match(/^\/api\/v1\/commit\/(\w+)$/)?.[1];
+    if (id && id === missing) return new Response('{}', { status: 404 });
     if (id) return new Response(JSON.stringify(commit(id)));
     if (pathname === '/api/v1/commit/') return new Response(JSON.stringify(commit(searchParams.get('branch') === 'feature/denoise' ? d : b)));
     return new Response('{}');
   }));
   act(() => history.replace(url));
   const queryClient = makeQueryClient();
-  queryClient.setQueryData(milestonesQuery('p').queryKey, index_milestones([]));
+  queryClient.setQueryData(milestonesQuery('p').queryKey, index_milestones(milestones));
   const Page = () => {
     const { pathname } = useLocation();
     const { match } = matchRoutes(routes, pathname);
@@ -77,6 +79,16 @@ const show = (url, { logged = true } = {}) => {
 const query = () => new URLSearchParams(window.location.search);
 const header = () => within(screen.getByRole('region', { name: 'What we compare' }));
 const listbox = () => screen.getByRole('listbox');
+const foot = () => document.querySelector('.qa-picker-foot');
+// opens the picker of the row whose field says `text`, maybe on a tab. Answers its search box
+const openPicker = async (text, tab) => {
+  fireEvent.click(await header().findByRole('button', { name: new RegExp(`${text}.*show other results`) }));
+  const input = await screen.findByRole('combobox', { name: /Find a commit/ });
+  if (tab) fireEvent.click(screen.getByRole('radio', { name: tab }));
+  return input;
+};
+const release = { id: 1, project: 'p', commit: c, batch: 'nightly', filter: 'indoor', label: 'release 1.0', notes: 'Shipped', shared: true, updated_at: '2026-09-04T10:00:00Z' };
+const best = { id: 2, project: 'p', commit: d, batch: 'default', label: 'best so far', group: 'tuning', is_mine: true, updated_at: '2026-09-05T10:00:00Z' };
 
 beforeEach(() => {
   vi.spyOn(toaster, 'show').mockImplementation(() => {});
@@ -86,38 +98,39 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("the commit part lists the branch's commits with runs, latest first, and picks one for its row", async () => {
+test("the commits tab lists the branch's commits with runs, latest first, and picks one for its row", async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  const part = await header().findByRole('button', { name: /Commit aaa.*other commits/ });
+  const part = await header().findByRole('button', { name: /Commit aaa.*show other results/ });
   fireEvent.click(part);
-  const input = await screen.findByRole('combobox', { name: /A commit id/ });
+  const input = await screen.findByRole('combobox', { name: /Find a commit/ });
   expect(input).toHaveFocus();
   const options = await within(listbox()).findAllByRole('option');
   expect(options.map(o => o.textContent)).toEqual([
     expect.stringContaining('Latest on feature/denoise'),
+    expect.stringContaining('Latest on master'),
     expect.stringContaining('Commit ddd'),
     expect.stringContaining('Commit aaa'),
   ]);
   // the whole history of the branch, not its last days
   expect(requests.some(r => r.startsWith('/api/v1/commits/feature/denoise?') && r.includes('limit=15') && r.includes('from=2000'))).toBe(true);
   // the row's commit is the one highlighted, and says it's on the page as new
-  expect(options[2]).toHaveAttribute('aria-selected', 'true');
-  expect(options[2]).toHaveTextContent('new');
+  expect(options[3]).toHaveAttribute('aria-selected', 'true');
+  expect(options[3]).toHaveTextContent('new');
   expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('Enter into new');
   expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('⇧ Enter into master');
   expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('Alt Enter into new and keep the current one as master');
   // ↑ then Enter: the commit above
   fireEvent.keyDown(input, { key: 'ArrowUp' });
-  expect(options[1]).toHaveAttribute('aria-selected', 'true');
-  expect(input).toHaveAttribute('aria-activedescendant', options[1].id);
+  expect(options[2]).toHaveAttribute('aria-selected', 'true');
+  expect(input).toHaveAttribute('aria-activedescendant', options[2].id);
   fireEvent.keyDown(input, { key: 'Enter' });
   await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${d}`));
   expect(query().get('reference')).toBe(b);
 });
 
-test("a reference's commit part: Latest puts the branch's latest commit in the reference", async () => {
+test("a reference's commits tab: Latest puts the branch's latest commit in the reference", async () => {
   show(`/p/commit/${a}?reference=${c}`);
-  const part = await header().findByRole('button', { name: /Commit ccc.*other commits/ });
+  const part = await header().findByRole('button', { name: /Commit ccc.*show other results/ });
   fireEvent.click(part);
   const latest = await screen.findByRole('option', { name: /Latest on master/ });
   // the reference, called by its commit
@@ -132,22 +145,22 @@ test("a reference's commit part: Latest puts the branch's latest commit in the r
 
 test('takes a commit id, checked by the server, or a branch name', async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*other commits/ }));
-  const input = await screen.findByRole('combobox', { name: /A commit id/ });
+  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*show other results/ }));
+  const input = await screen.findByRole('combobox', { name: /Find a commit/ });
   fireEvent.change(input, { target: { value: '0123456' } });
   const empty = () => document.querySelector('.qa-empty');
-  await waitFor(() => expect(empty()).toHaveTextContent('No commit of p starts with 0123456 (nor a branch name).'));
-  fireEvent.change(input, { target: { value: 'ccc' } });
+  await waitFor(() => expect(empty()).toHaveTextContent('No commit of p starts with 0123456, and nothing else matches.'));
+  fireEvent.change(input, { target: { value: 'fff' } });
   // too short to be an id: branches
-  await waitFor(() => expect(empty()).toHaveTextContent('No branch or author of p matches ccc.'));
+  await waitFor(() => expect(empty()).toHaveTextContent('No commit, branch, person, batch or milestone of p matches fff.'));
   fireEvent.change(input, { target: { value: 'cccc' } });
   const found = await screen.findByRole('option', { name: /Commit ccc/ });
   expect(found).toHaveAttribute('aria-selected', 'true');
   fireEvent.keyDown(input, { key: 'Enter' });
   await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${c}`));
 
-  fireEvent.click(await header().findByRole('button', { name: /Commit ccc.*other commits/ }));
-  fireEvent.change(await screen.findByRole('combobox', { name: /A commit id/ }), { target: { value: 'other' } });
+  fireEvent.click(await header().findByRole('button', { name: /Commit ccc.*show other results/ }));
+  fireEvent.change(await screen.findByRole('combobox', { name: /Find a commit/ }), { target: { value: 'other' } });
   fireEvent.click(await screen.findByRole('option', { name: /feature\/other/ }));
   // its latest commit, from the server
   await waitFor(() => expect(requests).toContain('/api/v1/commit/?project=p&branch=feature%2Fother'));
@@ -155,23 +168,23 @@ test('takes a commit id, checked by the server, or a branch name', async () => {
 
 test("finds commits by their author's name, next to branches", async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*other commits/ }));
-  const input = await screen.findByRole('combobox', { name: /an author/ });
+  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*show other results/ }));
+  const input = await screen.findByRole('combobox', { name: /Find a commit/ });
   // with spaces too: no branch has some
   fireEvent.change(input, { target: { value: 'lin ok' } });
   const group = await screen.findByRole('group', { name: 'Commits by lin ok' });
   expect(within(group).getAllByRole('option').map(o => o.textContent)).toEqual([expect.stringContaining('Commit ccc'), expect.stringContaining('Commit bbb')]);
   fireEvent.change(input, { target: { value: 'author:nobody' } });
-  await waitFor(() => expect(document.querySelector('.qa-empty')).toHaveTextContent('No commit of p is by nobody.'));
+  await waitFor(() => expect(document.querySelector('.qa-empty')).toHaveTextContent('No commit, branch, person, batch or milestone of p matches author:nobody.'));
   expect(requests.some(r => r.startsWith('/api/v1/project/branches') && r.includes('author'))).toBe(false);
   fireEvent.change(input, { target: { value: 'okafor' } });
   fireEvent.click(await screen.findByRole('option', { name: /Commit ccc/ }));
   await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${c}`));
 });
 
-test("the person part lists the batches of the commit's author, the CI's included", async () => {
+test("the batches tab lists the batches of the commit's author, the CI's included", async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click(await header().findByRole('button', { name: /Lin Okafor, .*recent batches/ }));
+  await openPicker('Commit bbb', 'Recent batches');
   await screen.findByRole('option', { name: /sweep/ });
   fireEvent.click(screen.getByRole('radio', { name: 'Lin Okafor’s' }));
   await waitFor(() => expect(within(listbox()).getAllByRole('option').map(o => o.textContent)).toEqual([expect.stringContaining('Commit bbb'), expect.stringContaining('Commit ccc')]));
@@ -179,23 +192,23 @@ test("the person part lists the batches of the commit's author, the CI's include
   expect(screen.getByRole('checkbox', { name: 'CI batches' })).toBeChecked();
 });
 
-test("typing a name in the person part finds that person's batches", async () => {
+const whose = () => within(screen.getByRole('radiogroup', { name: 'Whose batches' })).getAllByRole('radio').map(radio => radio.textContent);
+test("typing a name finds that person's batches", async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click((await header().findAllByRole('button', { name: /Ada, .*recent batches/ }))[0]);
+  await openPicker('Commit aaa', 'Recent batches');
   // your own commit: no scope for its author
   await screen.findByRole('option', { name: /sweep/ });
-  expect(screen.getAllByRole('radio').map(radio => radio.textContent)).toEqual(['Yours', 'Everyone’s']);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Filter the batches' }), { target: { value: 'lin' } });
+  expect(whose()).toEqual(['Yours', 'Everyone’s']);
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'lin' } });
+  // the CI's of their commits too, that aren't listed otherwise. Each batch is there once
   const group = await screen.findByRole('group', { name: 'Batches of people named lin' });
-  expect(within(group).getAllByRole('option')).toHaveLength(2);
-  expect(within(group).getAllByText('Lin Okafor')).toHaveLength(2);
+  expect(within(group).getAllByRole('option').map(o => o.textContent)).toEqual([expect.stringContaining('Commit bbb')]);
+  expect(within(screen.getByRole('group', { name: 'Recent batches' })).getAllByRole('option').map(o => o.textContent)).toEqual([expect.stringContaining('Commit ccc')]);
 });
 
-test('the person part lists your recent batches in the project, without the CI’s unless asked, and says where they are on the page', async () => {
+test('the batches tab lists your recent batches in the project, without the CI’s unless asked, and says where they are on the page', async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  await waitFor(() => expect(header().getAllByRole('button', { name: /(Ada|Lin Okafor), .*recent batches/ })).toHaveLength(2));
-  fireEvent.click(header().getAllByRole('button', { name: /(Ada|Lin Okafor), .*recent batches/ })[1]);
-  const input = await screen.findByRole('combobox', { name: 'Filter the batches' });
+  const input = await openPicker('Commit bbb', 'Recent batches');
   expect(input).toHaveFocus();
   let options = await within(listbox()).findAllByRole('option');
   // not those of other projects
@@ -209,8 +222,7 @@ test('the person part lists your recent batches in the project, without the CI�
   expect(options[1]).toHaveTextContent('new');
   // words filter them
   fireEvent.change(input, { target: { value: 'sweep' } });
-  options = within(listbox()).getAllByRole('option');
-  expect(options).toHaveLength(1);
+  await waitFor(() => expect(within(listbox()).getAllByRole('option').map(o => o.textContent)).toEqual([expect.stringContaining('sweep')]));
   expect(document.querySelector('.qa-picker-foot')).toHaveTextContent(/Enter into master/);
   // the reference row: its commit and batch
   fireEvent.keyDown(input, { key: 'Enter' });
@@ -221,7 +233,7 @@ test('the person part lists your recent batches in the project, without the CI�
 
 test('everyone’s batches in the project: who ran them', async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click((await header().findAllByRole('button', { name: /Ada, .*recent batches/ }))[0]);
+  await openPicker('Commit aaa', 'Recent batches');
   await screen.findByRole('option', { name: /sweep/ });
   fireEvent.click(screen.getByRole('radio', { name: 'Everyone’s' }));
   // theirs too, still not those of other projects
@@ -230,19 +242,18 @@ test('everyone’s batches in the project: who ran them', async () => {
   expect(requests).toContain('/api/v1/batches?project=p&origin=webapp%2Clocal&limit=30');
 });
 
-test('signed out, the person part lists the project’s batches', async () => {
+test('signed out, the batches tab lists the project’s batches', async () => {
   show(`/p/commit/${a}?reference=${b}`, { logged: false });
-  fireEvent.click((await header().findAllByRole('button', { name: /Ada, .*recent batches/ }))[0]);
-  await screen.findByRole('combobox', { name: 'Filter the batches' });
+  await openPicker('Commit aaa', 'Recent batches');
   // no "Yours": the author's, or everyone's
-  expect((await screen.findAllByRole('radio')).map(radio => radio.textContent)).toEqual(['Ada’s', 'Everyone’s']);
+  expect(whose()).toEqual(['Ada’s', 'Everyone’s']);
   await waitFor(() => expect(requests).toContain('/api/v1/batches?project=p&origin=webapp%2Clocal&limit=30'));
 });
 
-test("from new's commit part, Shift+Enter puts the commit in the reference compared, new stays", async () => {
+test("from new, Shift+Enter puts the commit in the reference compared, new stays", async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*other commits/ }));
-  const input = await screen.findByRole('combobox', { name: /A commit id/ });
+  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*show other results/ }));
+  const input = await screen.findByRole('combobox', { name: /Find a commit/ });
   await screen.findByRole('option', { name: /Commit ddd/ });
   fireEvent.keyDown(input, { key: 'ArrowUp' });
   fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
@@ -250,10 +261,10 @@ test("from new's commit part, Shift+Enter puts the commit in the reference compa
   expect(window.location.pathname).toBe(`/p/commit/${a}`);
 });
 
-test("from new's commit part, Alt+Enter shows the commit as new and keeps what new showed as the reference", async () => {
+test("from new, Alt+Enter shows the commit as new and keeps what new showed as the reference", async () => {
   show(`/p/commit/${a}?reference=${b}&batch=nightly`);
-  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*other commits/ }));
-  const input = await screen.findByRole('combobox', { name: /A commit id/ });
+  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*show other results/ }));
+  const input = await screen.findByRole('combobox', { name: /Find a commit/ });
   await screen.findByRole('option', { name: /Commit ddd/ });
   fireEvent.keyDown(input, { key: 'ArrowUp' });
   fireEvent.keyDown(input, { key: 'Enter', altKey: true });
@@ -265,7 +276,7 @@ test("from new's commit part, Alt+Enter shows the commit as new and keeps what n
 
 test("the highlighted option's button puts it in the other row: from a reference, in new", async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click(await header().findByRole('button', { name: /Commit bbb.*other commits/ }));
+  fireEvent.click(await header().findByRole('button', { name: /Commit bbb.*show other results/ }));
   // the reference's branch, master
   const option = await screen.findByRole('option', { name: /Commit ccc/ });
   fireEvent.mouseMove(option);
@@ -275,9 +286,9 @@ test("the highlighted option's button puts it in the other row: from a reference
   expect(query().get('reference')).toBe(b);
 });
 
-test("a reference's commit part also lists the commits of new's branch", async () => {
+test("a reference's commits tab also lists the commits of new's branch", async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click(await header().findByRole('button', { name: /Commit bbb.*other commits/ }));
+  fireEvent.click(await header().findByRole('button', { name: /Commit bbb.*show other results/ }));
   await screen.findByRole('option', { name: /Commit ccc/ });
   expect(screen.queryByRole('option', { name: /Commit ddd/ })).toBeNull();
   fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Whose branch' })).getByRole('radio', { name: 'feature/denoise · new' }));
@@ -286,26 +297,102 @@ test("a reference's commit part also lists the commits of new's branch", async (
   expect(window.location.pathname).toBe(`/p/commit/${a}`);
 });
 
-test('on the same branch, no branch to choose', async () => {
+test("on the same branch, only the project's reference branch is offered too", async () => {
   show(`/p/commit/${a}?reference=${d}`);
-  fireEvent.click(await header().findByRole('button', { name: /Commit ddd.*other commits/ }));
+  await openPicker('Commit ddd');
   await screen.findByRole('option', { name: /Commit aaa/ });
-  expect(screen.queryByRole('radiogroup', { name: 'Whose branch' })).toBeNull();
+  expect(within(screen.getByRole('radiogroup', { name: 'Whose branch' })).getAllByRole('radio').map(radio => radio.textContent)).toEqual(['feature/denoise', 'master']);
 });
 
-test('the Change menu opens the pickers too', async () => {
+test('the milestones tab: yours, then the shared ones; picking one shows its batch and filter', async () => {
+  show(`/p/commit/${a}?reference=${b}&label_ref=night`, { milestones: [release, best] });
+  await openPicker('Commit bbb', 'Milestones');
+  expect(within(listbox()).getAllByRole('group').map(group => group.getAttribute('aria-label'))).toEqual(['Yours', 'Shared with the project']);
+  fireEvent.click(screen.getByRole('option', { name: /release 1.0/ }));
+  await waitFor(() => expect(query().get('reference')).toBe(c));
+  expect(query().get('batch_ref')).toBe('nightly');
+  expect(query().get('filter_ref')).toBe('indoor');
+  // it has its own name, not the one of the results it replaces
+  expect(query().get('label_ref')).toBe(null);
+  expect(window.location.pathname).toBe(`/p/commit/${a}`);
+});
+
+test('a milestone in new: its batch and filter too', async () => {
+  show(`/p/commit/${a}?reference=${b}`, { milestones: [release] });
+  await openPicker('Commit aaa', 'Milestones');
+  fireEvent.click(screen.getByRole('option', { name: /release 1.0/ }));
+  await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${c}`));
+  expect(query().get('batch')).toBe('nightly');
+  expect(query().get('filter')).toBe('indoor');
+  expect(query().get('reference')).toBe(b);
+});
+
+test("the search finds in every tab, the open one's first", async () => {
+  show(`/p/commit/${a}?reference=${b}`, { milestones: [{ ...best, label: 'denoise' }] });
+  const input = await openPicker('Commit aaa');
+  const groups = () => within(listbox()).getAllByRole('group').map(group => group.getAttribute('aria-label'));
+  fireEvent.change(input, { target: { value: 'denoise' } });
+  await waitFor(() => expect(groups()).toEqual(['Branches', 'Milestones', 'Recent batches']));
+  fireEvent.click(screen.getByRole('radio', { name: 'Milestones' }));
+  await waitFor(() => expect(groups()).toEqual(['Milestones', 'Branches', 'Recent batches']));
+});
+
+test('Enter right after pasting an id waits for its commit, rather than pick what was there', async () => {
+  let answer;
+  show(`/p/commit/${a}?reference=${b}`, { milestones: [{ ...best, label: 'cccc' }], slow: { '/api/v1/commits': new Promise(resolve => { answer = resolve; }) } });
+  const input = await openPicker('Commit bbb');
+  fireEvent.change(input, { target: { value: 'cccc' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(requests.some(request => request.includes('id%3Acccc'))).toBe(true));
+  expect(query().get('reference')).toBe(b);
+  answer();
+  await waitFor(() => expect(query().get('reference')).toBe(c));
+});
+
+test('the tab is remembered, for new and for references', async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click(await header().findByRole('button', { name: 'Change what the new row shows' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: /Other commits on feature\/denoise/ }));
-  expect(await screen.findByRole('combobox', { name: /A commit id/ })).toBeInTheDocument();
-  expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('Enter into new');
+  const input = await openPicker('Commit bbb', 'Recent batches');
+  fireEvent.keyDown(input, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  await openPicker('Commit aaa');
+  expect(screen.getByRole('radio', { name: 'Commits' })).toBeChecked();
+  fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  await openPicker('Commit bbb');
+  expect(screen.getByRole('radio', { name: 'Recent batches' })).toBeChecked();
 });
 
-test("the menu of a reference that isn't compared opens its pickers", async () => {
+test('"+ Reference" adds what is picked to the references', async () => {
+  show(`/p/commit/${a}?reference=${b}`, { milestones: [release] });
+  await header().findByRole('button', { name: /Commit bbb/ });
+  fireEvent.click(header().getByRole('button', { name: 'Compare with another reference' }));
+  // from the reference branch
+  expect(await screen.findByRole('option', { name: /Latest on master/ })).toBeInTheDocument();
+  expect(foot()).toHaveTextContent('Enter adds a reference');
+  fireEvent.click(screen.getByRole('radio', { name: 'Milestones' }));
+  fireEvent.click(screen.getByRole('option', { name: /release 1.0/ }));
+  await waitFor(() => expect(query().get('reference')).toBe(c));
+  expect(query().get('batch_ref')).toBe('nightly');
+  expect(query().getAll('compare')).toEqual([b]);
+});
+
+test("a commit that can't load can still be replaced", async () => {
+  show(`/p/commit/${a}?reference=${'e'.repeat(40)}`, { missing: 'e'.repeat(40) });
+  await openPicker('Could not');
+  fireEvent.click(await screen.findByRole('option', { name: /Latest on master/ }));
+  await waitFor(() => expect(query().get('reference')).toBe(b));
+});
+
+test('phones: the ⋯ menus open the picker', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${c}`);
-  fireEvent.click(await header().findByRole('button', { name: 'Actions on ccccccc' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: /Recent batches/ }));
-  expect(await screen.findByRole('combobox', { name: 'Filter the batches' })).toBeInTheDocument();
-  expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('Enter into ccccccc');
-  expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('⇧ Enter into new');
+  fireEvent.click((await header().findAllByRole('button', { name: 'Commit and batch actions' }))[0]);
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Show other results…' }));
+  const input = await screen.findByRole('combobox', { name: /Find a commit/ });
+  expect(foot()).toHaveTextContent('Enter into new');
+  fireEvent.keyDown(input, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  fireEvent.click(header().getByRole('button', { name: 'Actions on ccccccc' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Show other results…' }));
+  await screen.findByRole('combobox', { name: /Find a commit/ });
+  expect(foot()).toHaveTextContent('Enter into ccccccc');
 });

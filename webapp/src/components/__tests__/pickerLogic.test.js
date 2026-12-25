@@ -1,6 +1,6 @@
 // What the commit page header's pickers list: recent batches, where they already are, what users paste
 import {
-  batch_counts, commit_counts, filter_batches, is_batch_of, is_ci, is_user, next_index, own_label, parse_go, parse_person, places_of,
+  batch_counts, branches_of, commit_counts, filter_batches, is_batch_of, is_ci, is_user, next_index, own_label, parse_go, parse_person, picker_groups, places_of,
 } from '../pickerLogic';
 
 const sha = '7e3b91c0a1b2c3d4e5f60718293a4b5c6d7e8f90';
@@ -79,4 +79,24 @@ test('moves in the list with the keys, wrapping around with the arrows', () => {
   expect(next_index('PageUp', 3, 20)).toBe(0);
   expect(next_index('ArrowDown', 0, 0)).toBe(-1);
   expect(next_index('a', 1, 3)).toBe(1);
+});
+
+test("a row lists its branch, those of the page's other rows in its project, then the reference branch, once each", () => {
+  const new_row = { key: 'new', project: 'p', branch: 'feature/denoise' };
+  const reference = { key: 0, project: 'p', branch: 'main' };
+  const fork = { key: 1, project: 'fork', branch: 'elsewhere' };
+  const of_page = { rows: [new_row, reference, fork], page_project: 'p', reference_branch: 'main' };
+  expect(branches_of({ ...new_row, ...of_page }).map(b => b.name)).toEqual(['feature/denoise', 'main']);
+  expect(branches_of({ ...reference, ...of_page })).toEqual([{ name: 'main' }, { name: 'feature/denoise', of: new_row }]);
+  // another project's reference branch is another one
+  expect(branches_of({ ...fork, ...of_page }).map(b => b.name)).toEqual(['elsewhere']);
+  // a commit without a branch, or that can't load
+  expect(branches_of({ ...new_row, ...of_page, rows: [new_row], branch: undefined }).map(b => b.name)).toEqual(['main']);
+});
+
+test("a search lists the open tab's matches first, but commits when people typed an id", () => {
+  const found = { commits: ['c'], batches: ['b'], milestones: ['m'] };
+  expect(picker_groups(found, 'commits')).toEqual(['c', 'm', 'b']);
+  expect(picker_groups(found, 'batches')).toEqual(['b', 'c', 'm']);
+  expect(picker_groups(found, 'milestones', { is_id: true })).toEqual(['c', 'm', 'b']);
 });
