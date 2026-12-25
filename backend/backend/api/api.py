@@ -19,15 +19,18 @@ from sqlalchemy.sql import label
 
 # Like the CLI: ENV > secrets > site package (e.g. qaboard-site-sirc) > default
 from qaboard.compat import mappings as _path_mappings
+from qaboard.key_metrics import key_metrics, with_key_metrics
 from qaboard.sentry_utils import traces_sample_rate
 
 from backend import app, db_session
-from ..models import Project, CiCommit, Batch, Output, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
+from ..models import Project, CiCommit, Batch, Output, ProjectSettings, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
 from ..metrics_aggregation import parse_metrics_arg
+from ..metrics_definitions import available_metrics
 from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
+from ..project_settings import metrics_settings
 from ..settings import app_name, setting, sandbox_html, source as settings_source
 from .. import data_folders, uploads, server_actions, server_runner, maintenance, storage, export_destinations, embeddings
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
@@ -478,7 +481,7 @@ def get_batches():
   - ?status=pending: with runs that wait or run, failed: with failed runs, missed: with runs that worked and
     miss their targets. ?since_days=7: with runs in the last days.
   - ?metrics={"name": target}: aggregate those metrics over each batch's runs, like /api/v1/commits.
-    ?metrics=default: each project's default metric (qaboard.yaml), its name is the batch's `default_metric`,
+    ?metrics=default: each project's first key metric (qaboard/key_metrics.py), its name is the batch's `default_metric`,
     its definition `default_metric_info` (label, unit...): lists across projects don't fetch each project
   - Pages: ?limit= (default 50) &offset=. The X-Has-More header says if there are more.
   - ?with_deleted=true, with ?project= and no ?status=: also the batches that had runs and were deleted
@@ -588,19 +591,22 @@ def get_batches():
   # deleted batches have no runs: no stats
   batches = [b for b in batches if not isinstance(b, DeletedBatch)]
   if default_metrics:
-    # one aggregation per default metric: projects often share theirs
+    # one aggregation per metric: projects often share theirs
     skipped = skip_metrics_aggregation()
     projects = {b.ci_commit.project_id for b in batches if not b.ci_commit.project_id.startswith(skipped)}
     metrics = Project.data['qatools_metrics']
     rows = (db_session
-            .query(Project.id, metrics['default_metric'].astext, metrics['available_metrics'], Project.data['metrics_definitions'])
+            .query(Project.id, metrics, Project.data['metrics_definitions'], ProjectSettings.data['metrics'])
+            .outerjoin(ProjectSettings, ProjectSettings.project_id == Project.id)
             .filter(Project.id.in_(projects))) if projects else []
     names, definitions = {}, {}
-    for id, name, available, declared in rows:
-      names[id] = name
+    for id, config, declared, settings in rows:
       # how to show it: its label, unit, scale, whether it adds up... from the metrics file and from the code
-      known, declared = [d.get(name) if name and isinstance(d, dict) else None for d in (available, declared)]
-      definitions[id] = {**known, **declared} if known and declared else declared or known
+      config = config if isinstance(config, dict) else {}
+      config = with_key_metrics({**config, 'available_metrics': available_metrics(config, declared)}, settings)
+      known = config['available_metrics']
+      names[id] = next(iter(key_metrics(config)), None)
+      definitions[id] = known.get(names[id]) if names[id] else None
     default_metric = {b.id: names[b.ci_commit.project_id] for b in batches if names.get(b.ci_commit.project_id)}
     stats = {}
     for name in set(default_metric.values()):
@@ -906,7 +912,11 @@ def get_project():
 
   # Milestones from older versions, kept for rollbacks: they are in their own table, see /api/v1/milestones
   # (data.has_runs_from_code: the project's code creates runs, the sidebar shows the Runs page, see backend/runs_list.py)
-  return jsonify({k: v for k, v in project.data.items() if k != 'milestones'})
+  data = {k: v for k, v in project.data.items() if k not in ('milestones', 'metrics_settings')}
+  # what its owners set about its metrics: every page needs it, to show them in that order
+  if settings := metrics_settings(db_session, project_id):
+    data['metrics_settings'] = settings
+  return jsonify(data)
 
 
 # Views are counted at most once an hour per user and project: enough to tell projects people look at

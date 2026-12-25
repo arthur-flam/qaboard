@@ -15,11 +15,6 @@ export function compositionKeys(definitions = {}) {
   return keys.sort((a, b) => rank(a) - rank(b));
 }
 
-// The ones lists of commits ask for, and so the ones charts over lists can show: the server aggregates a limited
-// number of metrics (max_aggregated_metrics in backend/backend/models/Batch.py), the project's own come first.
-export const MAX_LIST_METRICS = 10;
-export const listMetricKeys = definitions => compositionKeys(definitions).slice(0, MAX_LIST_METRICS);
-
 // Whether some metrics are grouped outside of a total's group, like benchmarks: they can be thousands, the server
 // doesn't aggregate them for lists
 export function hasGroups(definitions = {}) {

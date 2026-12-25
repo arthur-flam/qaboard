@@ -153,6 +153,20 @@ class TestGateRules(unittest.TestCase):
     self.assertAlmostEqual(latency['regression'], -0.041666666666666664)
     self.assertEqual((psnr['new'], psnr['ref']), (30.5, 29.75))
 
+  def test_the_tolerance_is_said_and_never_loosens_a_limit(self):
+    g = gate_module()
+    comparison = comparison_with('loss', [(1.03, 1)] * 5)
+    rules = [{'metric': 'loss', 'max_regression': '2%'}, {'metric': 'loss', 'max_regression': '5%'}, {'metric': 'loss', 'per_test_max_regression': '2%'}]
+    without = evaluate(rules, comparison)
+    comparison['metrics']['loss']['tolerance'] = '4%'
+    evaluation = evaluate(rules, comparison)
+    # a commit could raise its tolerance to pass
+    self.assertEqual([c['status'] for c in evaluation['checks']], ['fail', 'pass', 'fail'])
+    self.assertEqual([c['status'] for c in without['checks']], ['fail', 'pass', 'fail'])
+    self.assertEqual([c['within_tolerance'] for c in evaluation['checks']], [True] * 3)
+    self.assertEqual([g.check_change(c) for c in evaluation['checks']][:2], ['3.0% worse, within tolerance'] * 2)
+    self.assertEqual(g.check_change(without['checks'][0]), '3.0% worse')
+
   def test_direction_comes_from_the_metrics_definitions(self):
     # if a bigger latency were better, the 4.2% drop of the median would be a regression
     comparison = fixture_comparison()
@@ -253,10 +267,14 @@ class TestGateRules(unittest.TestCase):
     tests = check({'per_test_max_regression': '2 dB'})
     self.assertEqual((tests['status'], tests['over_limit'], tests['regression']), ('fail', 1, 2.5))
     self.assertIn('2.5 dB worse', g.describe_check(tests))
-    # plain numbers are fractions, unless the metric says that its changes are in its unit
-    self.assertEqual(check({'max_regression': 1})['status'], 'pass')
-    info['change'] = 'absolute'
-    self.assertEqual([check({'max_regression': limit})['status'] for limit in (1, 1.5, '4%', '6%')], ['fail', 'pass', 'fail', 'pass'])
+    # plain numbers too, whatever how its changes are shown: never a percentage
+    for change in (None, 'absolute'):
+      info['change'] = change
+      self.assertEqual([check({'max_regression': limit})['status'] for limit in (1, 1.5, '4%', '6%')], ['fail', 'pass', 'fail', 'pass'])
+    # ...as runs return the metric, before its scale. With a unit, as it's shown
+    info['scale'] = 10
+    self.assertEqual([check({'max_regression': limit})['status'] for limit in (1.5, '1.5 dB', '15 dB')], ['pass', 'fail', 'pass'])
+    info['scale'] = 1
     # from 0, how much worse is a number like any other
     zero = comparison_with('sdr', [(-0.5, 0.0)], smaller_is_better=False)
     zero['metrics']['sdr'].update(suffix=' dB')
@@ -266,6 +284,24 @@ class TestGateRules(unittest.TestCase):
     info['suffix'] = ''
     with self.assertRaisesRegex(g.GateConfigError, 'it has no unit'):
       check({'max_regression': '1 dB'})
+
+  def test_plain_numbers_that_may_have_been_percentages(self):
+    g = gate_module()
+    comparison = comparison_with('sdr', [(28.5, 30.0)], smaller_is_better=False)
+    comparison['metrics']['sdr']['suffix'] = ' dB'
+    def warnings(rules, project=None, local_metrics=None):
+      config = g.parse_config({'gate': {'reference': 'main', 'rules': [{'metric': 'sdr', **rule} for rule in rules]}})
+      data = {**comparison, **({'project_gate': project} if project else {})}
+      return g.run_gate(config, 'kitefin/camera-isp', SHA, lambda label: (data, None), local_metrics or {}, 'http://localhost:5151').get('warnings')
+    [text] = warnings([{'max_regression': 0.05}, {'min': 0.4}, {'per_test_max_change': '1%'}])
+    self.assertIn('(sdr, max_regression: 0.05)', text)
+    self.assertIn('write it: max_regression: 5%', text)
+    # the project's rules too
+    self.assertIn('per_test_max_regression: 0.1', warnings([], {'rules': [{'metric': 'sdr', 'per_test_max_regression': 0.1}]})[0])
+    # percentages, units, and numbers that can't have been fractions
+    self.assertIsNone(warnings([{'max_regression': '5%'}, {'max_change': '0.5 dB'}, {'max_regression': 2}, {'max_change': 0}, {'max': 0.5}]))
+    # these were in the unit already
+    self.assertIsNone(warnings([{'max_regression': 0.05}], local_metrics={'sdr': {'change': 'absolute'}}))
 
   def test_limits_in_points(self):
     # a pass rate shown in %: 2 pts is 0.02, 2% is relative
@@ -534,7 +570,7 @@ class TestGateAggregates(unittest.TestCase):
     self.assertIn('    drag on photos/night.jpg: 0.1% higher', text)
     self.assertEqual(g.status_description(result), 'fail: drag, each test (moved most: charts/flat.png): 0.3% lower (limit: ±0.01%)')
     # tiny limits, tiny changes: said with their digits
-    checks, text, _ = gate([(1 + 3e-11, 1)], [{'per_test_max_change': 1e-11}, {'per_test_max_change': 1e-10}, {'max_change': 0}], smaller_is_better=None)
+    checks, text, _ = gate([(1 + 3e-11, 1)], [{'per_test_max_change': '1e-9%'}, {'per_test_max_change': '1e-8%'}, {'max_change': '0%'}], smaller_is_better=None)
     self.assertEqual([c['status'] for c in checks], ['fail', 'pass', 'fail'])
     self.assertIn('3e-09% higher', text)
     # from 0
@@ -567,11 +603,11 @@ class TestGateAggregates(unittest.TestCase):
     checks, text = gate([(302, 300), (296, 300), (300, 300)], [{'per_test_max_change': '1 K'}])
     self.assertEqual([t['delta'] for t in checks[0]['over_limit_tests']], [-4, 2])
     self.assertRegex(text, r'temperature on [^:]+: 2 K higher')
-    # plain numbers are in the unit for metrics whose changes are, from 0 too
-    self.assertEqual([c['status'] for c in gate([(302, 300)], [{'max_change': 1}, {'per_test_max_change': 1}])[0]], ['pass', 'pass'])
-    for values in ([(302, 300)], [(2, 0)]):
-      checks, _ = gate(values, [{'max_change': 1}, {'per_test_max_change': 1}, {'max_change': 2}, {'max_change': 1, 'aggregate': 'max'}], change='absolute')
-      self.assertEqual([c['status'] for c in checks], ['fail', 'fail', 'pass', 'fail'])
+    # plain numbers are in the unit, however changes are shown, from 0 too
+    for change in ('absolute', 'relative', None):
+      for values in ([(302, 300)], [(2, 0)]):
+        checks, _ = gate(values, [{'max_change': 1}, {'per_test_max_change': 1}, {'max_change': 2}, {'max_change': 1, 'aggregate': 'max'}], change=change)
+        self.assertEqual([c['status'] for c in checks], ['fail', 'fail', 'pass', 'fail'])
     # points, for percentages
     for new, how in ((0.93, 'higher'), (0.87, 'lower')):
       checks, text = gate([(new, 0.90)], [{'max_change': '2 pts'}, {'per_test_max_change': '3.5 pts'}, {'max_change': '3%'}], suffix='%', scale=100)
@@ -779,6 +815,47 @@ class TestProjectGate(unittest.TestCase):
     self.assertEqual((result['verdict'], result['batches'][0]['checks'][1].get('source')), ('pass', None))
     self.assertIn('only the failed runs and those that miss their targets were checked.', g.render(result, 'text'))
 
+  def test_commits_that_lower_their_targets(self):
+    g = gate_module()
+    comparison = with_missed()
+    # new-scene.jpg's PSNR met the commit's target, not the reference's; edge.png misses both
+    scene = next(t for t in comparison['tests'] if t['test_input_path'] == 'photos/new-scene.jpg')
+    edge = next(t for t in comparison['tests'] if t['test_input_path'] == 'charts/edge.png')
+    miss = {'metric': 'psnr', 'value': 30, 'target': 35, 'smaller_is_better': False}
+    scene.update(missed=None, missed_by_reference=[miss])
+    edge['missed_by_reference'] = [{**miss, 'value': 28.1}]
+    comparison['target_changes'] = [{'metric': 'psnr', 'label': 'PSNR', 'suffix': ' dB', 'scale': 1,
+                                     'reference': {'target': 35, 'smaller_is_better': False}, 'commit': {'target': 30, 'smaller_is_better': False}}]
+    options = dict(max_failed_runs=1, reference_gate={'rules': [], 'max_failed_runs': 1})
+    # the owners' limit counts it
+    result = self.run_gate(comparison, [], {'rules': [], 'max_missed_runs': 2}, **options)
+    check = result['batches'][0]['checks'][1]
+    self.assertEqual((check['source'], check['new'], check['by_reference'], check['status']), ('project', 3, 1, 'fail'))
+    text = g.render(result, 'text')
+    self.assertIn("    Scene 7: by the reference's targets: PSNR 30", text)
+    self.assertEqual(sum('edge.png' in line and 'reference' in line for line in text.splitlines()), 0)
+    self.assertIn("  psnr, target: ≥ 35 dB → ≥ 30 dB, project rules keep the reference's (looser)", text)
+    # next to the commit's own limit, stricter and met
+    result = self.run_gate(comparison, [], {'rules': [], 'max_missed_runs': 2}, max_failed_runs=1, max_missed_runs=2, reference_gate=None)
+    self.assertEqual([(c.get('source'), c['new'], c['status']) for c in result['batches'][0]['checks'][1:]], [(None, 2, 'pass'), ('project', 3, 'fail')])
+    # the commit's own limit follows the commit: said, and refused where the owners chose that
+    options['max_missed_runs'] = 2
+    result = self.run_gate(comparison, [], {'rules': []}, **options)
+    self.assertEqual((result['verdict'], result['rules_changes'][-1]), ('pass', {'text': 'psnr, target: ≥ 35 dB → ≥ 30 dB', 'looser': True}))
+    self.assertEqual(self.run_gate(comparison, [], {'rules': [], 'on_looser_rules': 'fail'}, **options)['verdict'], 'fail')
+
+    def change(before, now):
+      targets = [{'target': t[0], 'smaller_is_better': t[1]} if t else None for t in (before, now)]
+      config = g.parse_config({'gate': {'max_missed_runs': 0}})
+      [found] = g.target_changes({'target_changes': [{'metric': 'errors', 'reference': targets[0], 'commit': targets[1]}]}, config)
+      return found['text'], found['looser']
+    self.assertEqual(change((0, True), (3, True)), ('errors, target: ≤ 0 → ≤ 3', True))
+    self.assertEqual(change((3, True), (0, True)), ('errors, target: ≤ 3 → ≤ 0', False))
+    self.assertEqual(change((3, True), (3, False)), ('errors, target: ≤ 3 → ≥ 3', True))
+    self.assertEqual(change((3, True), None), ('errors, target: ≤ 3 → none that runs can miss', True))
+    # without a limit on missed targets, nothing depends on them
+    self.assertEqual(self.run_gate(comparison, [], None, max_failed_runs=1)['rules_changes'], [])
+
   def test_the_stricter_limit_on_failed_runs_applies(self):
     # the commit's own is stricter: not a project rule
     result = self.run_gate(fixture_comparison(), [], {'rules': [], 'max_failed_runs': 5}, max_failed_runs=0)
@@ -825,6 +902,36 @@ class TestProjectGate(unittest.TestCase):
     # the server doesn't have the reference's qaboard.yaml: we can't tell
     result = self.run_gate(fixture_comparison(), rules, policy, reference_gate=None, max_failed_runs=None)
     self.assertEqual((result['batches'][0]['checks'][-1]['status'], result['verdict']), ('unknown', 'undecidable'))
+
+  def test_commits_that_say_worse_is_better(self):
+    g = gate_module()
+    def flipped(now, reference=False):
+      # psnr's median got worse by a lot, and the commit changes which way is better in its code
+      comparison = fixture_comparison()
+      psnr = comparison['metrics']['psnr']
+      psnr.update(delta=-6.0, delta_relative=-0.2, smaller_is_better=now, reference_smaller_is_better=reference)
+      return comparison
+    rules = [{'metric': 'psnr', 'max_regression': '1%'}]
+    options = dict(max_failed_runs=None, reference_gate={'rules': [], 'max_failed_runs': None})
+    # an owner's rule keeps the reference's direction, also when the commit doesn't declare one anymore
+    for now, words in ((True, 'smaller is better'), (None, 'not declared which way is better')):
+      result = self.run_gate(flipped(now), [], {'rules': rules}, **options)
+      check = result['batches'][0]['checks'][0]
+      self.assertEqual((check['source'], check['status'], check['smaller_is_better']), ('project', 'fail', False))
+      self.assertAlmostEqual(check['regression'], 0.2)
+      self.assertEqual(result['rules_changes'], [{'text': f"psnr: larger is better → {words}, project rules keep the reference's", 'looser': True}])
+      self.assertIn(f"  psnr: larger is better → {words}, project rules keep the reference's (looser)", g.render(result, 'text'))
+    # the commit's own rules follow the commit: it says so, and fails if the owners chose that
+    result = self.run_gate(flipped(True), rules, {'rules': []}, **options)
+    self.assertEqual((result['verdict'], [c['text'] for c in result['rules_changes'] if 'better' in c['text']]), ('pass', ["psnr: larger is better → smaller is better"]))
+    for reference_gate in ({'rules': rules, 'max_failed_runs': None}, None):
+      # also without the reference's qaboard.yaml
+      result = self.run_gate(flipped(True), rules, {'rules': [], 'on_looser_rules': 'fail'}, max_failed_runs=None, reference_gate=reference_gate)
+      self.assertEqual((result['batches'][0]['checks'][-1]['status'], result['verdict']), ('fail', 'fail'))
+    # absolute limits don't depend on it; nothing to say when the reference doesn't declare it, or the server is older
+    self.assertEqual(self.run_gate(flipped(True), [], {'rules': [{'metric': 'psnr', 'min': 1}]}, **options)['rules_changes'], [])
+    result = self.run_gate(flipped(True, reference=None), [], {'rules': rules}, **options)
+    self.assertEqual((result['verdict'], result['rules_changes']), ('pass', []))
 
   def test_settings_this_version_cant_read(self):
     g = gate_module()
@@ -1237,7 +1344,10 @@ class TestGateLedger(unittest.TestCase):
     in_db = {'rules': [{'metric': 'sdr', 'max_regression': '1 dB'}]}
     self.assertEqual(changes(in_db, {'rules': [{'metric': 'sdr', 'max_regression': '5%'}]}), [('sdr, median, max regression: 5% → 1 dB', True)])
     self.assertEqual(changes({'rules': [{'metric': 'sdr', 'max_regression': '0.5 dB'}]}, in_db), [('sdr, median, max regression: 1 dB → 0.5 dB', False)])
-    self.assertEqual(changes({'rules': [{'metric': 'sdr', 'max_regression': '5%'}]}, {'rules': [{'metric': 'sdr', 'max_regression': 0.05}]}), [])
+    self.assertEqual(changes({'rules': [{'metric': 'sdr', 'max_regression': '5%'}]}, {'rules': [{'metric': 'sdr', 'max_regression': '5.0 %'}]}), [])
+    # 0.05 isn't 5%, reviewers should look
+    self.assertEqual(changes({'rules': [{'metric': 'sdr', 'max_regression': '5%'}]}, {'rules': [{'metric': 'sdr', 'max_regression': 0.05}]}),
+                     [('sdr, median, max regression: 0.05 → 5%', True)])
     # stricter rules are changes too, not flagged as looser
     self.assertEqual(changes({'rules': [{'metric': 'psnr', 'max_regression': '0.5%'}], 'max_failed_runs': 0}, {'rules': [{'metric': 'psnr', 'max_regression': '1%'}], 'max_failed_runs': 2}), [
       ('psnr, median, max regression: 1% → 0.5%', False),

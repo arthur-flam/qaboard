@@ -5,6 +5,7 @@ import { Classes } from "@blueprintjs/core";
 
 import { closeRun, stepRun } from "../../currentRun";
 import { is_typing } from "../HelpSheet";
+import { shrink_to_tile } from "./transition";
 
 const steps = { ArrowUp: -1, ArrowDown: 1 };
 const uses_arrows = [
@@ -39,7 +40,7 @@ export const useRunPaneKeys = body => {
       if (!(event.key in steps) && event.key !== 'Escape') return;
       if (!takes_key(event, body.current)) return;
       event.preventDefault();
-      if (event.key === 'Escape') closeRun();
+      if (event.key === 'Escape') shrink_to_tile(closeRun);
       else stepRun(steps[event.key]);
     };
     window.addEventListener('keydown', onKeyDown);

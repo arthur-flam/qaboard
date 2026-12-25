@@ -10,7 +10,8 @@ import styled from "styled-components";
 import { commitCountsQuery } from "../api/queries";
 import { updateSelected } from "../selection";
 import { useUser } from "../hooks";
-import { usePrefsStore } from "../stores/prefs";
+import { usePageCommands } from "../palette/pageCommands";
+import { useCommitListDensity, usePrefsStore } from "../stores/prefs";
 
 
 const Toolbar = styled.div`
@@ -65,12 +66,27 @@ export const ListScopeToolbar = ({ list, branch, committer, view, children }) =>
     setListView(new_view);
     updateSelected({ list_view: new_view });
   };
+  const show_scope = has_scope && user.is_logged;
+  const density = useCommitListDensity();
+  const setDensity = usePrefsStore(state => state.setCommitListDensity);
+  // in the command palette: what the controls below do
+  usePageCommands(() => [
+    !search && show_scope && (scope !== 'mine' || !!someone) && { key: 'scope-mine', title: 'Show only yours', icon: 'person', keywords: 'my commits batches mine', suggested: true, run: () => onScope('mine') },
+    !search && show_scope && scope !== 'all' && { key: 'scope-all', title: "Show everyone's", icon: 'people', keywords: 'all commits batches team', suggested: true, run: () => onScope('all') },
+    !search && (hide_ci
+      ? { key: 'ci', title: "Show the CI's batches", icon: 'build', keywords: 'pipelines jobs', run: () => onHideCi(false) }
+      : { key: 'ci', title: 'Hide the CI', icon: 'build', keywords: 'pipelines jobs batches', run: () => onHideCi(true) }),
+    !search && view === 'commits' && { key: 'list-batches', title: 'List the batches', icon: 'layers', keywords: 'view', run: () => onView('batches') },
+    !search && view === 'batches' && { key: 'list-commits', title: 'List the commits', icon: 'git-commit', keywords: 'view', run: () => onView('commits') },
+    density === 'compact'
+      ? { key: 'density', title: 'Comfortable list', icon: 'list', keywords: 'density lines details', run: () => setDensity('comfortable') }
+      : { key: 'density', title: 'Compact list', icon: 'list-columns', keywords: 'density one line dense', run: () => setDensity('compact') },
+  ]);
   if (search)
     return <Toolbar>
       <span className="qa-scope-counts"/>
       {children}
     </Toolbar>;
-  const show_scope = has_scope && user.is_logged;
   return <Toolbar>
     {counted ? <Counts counts={counts} scope={scope} hide_ci={hide_ci} someone={someone}/> : <span className="qa-scope-counts"/>}
     {show_scope && <SegmentedControl

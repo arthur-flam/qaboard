@@ -95,6 +95,9 @@ const RunBadges = ({output}) => {
       </span>
   })
 }
+// What a metric that isn't a number says: a string, a rich metric's text, else its JSON
+const badge_text = badge => badge?.text ?? (typeof badge === "string" ? badge : JSON.stringify(badge));
+
 const RunBadge = ({badge}) => {
   const tag = <Tag
     icon={badge.icon}
@@ -103,7 +106,7 @@ const RunBadge = ({badge}) => {
     rightIcon={badge.href && "share"}
     style={badge.style}
     intent={badge.intent}>
-      {badge.text ?? (typeof badge==="string" ? badge : JSON.stringify(badge))}
+      {badge_text(badge)}
   </Tag>
   return <>{!!badge.href ? <a rel="noopener noreferrer" target="_blank" href={badge.href}>
     {tag}
@@ -394,4 +397,4 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
 }
 
 
-export { hidden_keys, RunActionsMenu, RunMenuButton, PlatformTag, ConfigurationsTags, MismatchTags, OutputActions, OutputTags, RunBadge, RunBadges, runName, style_skeleton };
+export { hidden_keys, RunActionsMenu, RunMenuButton, PlatformTag, ConfigurationsTags, MismatchTags, OutputActions, OutputTags, RunBadge, badge_text, RunBadges, runName, style_skeleton };

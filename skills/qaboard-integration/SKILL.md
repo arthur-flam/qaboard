@@ -95,7 +95,6 @@ inputs:
   use_parent_folder: true      # the input is the folder containing the matched file
   batches: qa/batches.yaml
 outputs:
-  metrics: qa/metrics.yaml     # optional: which metrics to show by default
   visualizations: []           # what each run card shows, see step 4
 # no `storage`: runs save their files in output/ and send them to the server
 ```
@@ -171,7 +170,7 @@ images (`.png`, `.jpg`, `.tif`...), videos, Plotly plots (`*.plotly.json`: `{"da
 graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, pprof's `*.pb.gz`, `*.cpuprofile`; `perf script` through
 `qaboard.flamegraphs.save_flame_graph`, https://samsung.github.io/qaboard/docs/flame-graphs), benchmark files
 (`*.benchmarks.json`, `*-bench.json`...), LLM conversations (`transcript.json`: `{"messages": [...]}` in OpenAI's, Anthropic's or Inspect's shape; Inspect
-JSON logs with `type: transcript`; promptfoo's `results.json`: `qa upload results.json` makes a run per test, with its pass rate and cost), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, MRC `.mrc` and `.map`, gzipped too; `unit: Å` when the file can't say it; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
+JSON logs with `type: transcript`; promptfoo's `results.json`: `qa upload results.json` makes a run per test, with its pass rate and cost), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 2D fields of numbers (`.npy`, `.npz`, NetCDF `.nc`, `.fits`, float or georeferenced `.tif`: save the array, not a PNG of it), 3D volumes (NIfTI `.nii`, MRC `.mrc` and `.map`, gzipped too; `unit: Å` when the file can't say it; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
 (`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), CSV and TSV (`.csv`, `.tsv`; other names with `type: csv`: signals over time open as curves on the reference's axes, lists as a table; `key: peak` matches rows, https://samsung.github.io/qaboard/docs/viewers#csv), S-parameters (`.s2p`...) and ngspice's or LTspice's `.raw` as curves (`columns: [V(out)]` picks the signals, https://samsung.github.io/qaboard/docs/viewers#signals), text (diffed; `path_groundtruth: truth.txt` marks the words of transcripts and translations that are wrong).
 `path: "frames/:frame.png"` makes one visualization with a slider over the files; `default_hidden: true` for debug
 files. https://samsung.github.io/qaboard/docs/visualizations

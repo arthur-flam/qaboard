@@ -286,7 +286,7 @@ shots:
     shows: 'Metrics diff of merge-bilateral against isp-4.1 (PSNR and Overshoot, the linux runs), its first row clicked: the slanted edge''s outputs in the pane on the right, saying Misses its targets, Overshoot 11%, target ≤ 5%, then its metrics, its images new and reference zoomed on the edge, and the edge profile where the new curve overshoots.'
     pages: [user-guide/metrics]
     features: [run-pane, missed-targets]
-    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/metrics.yaml)
+    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/measures.py)
     phase: 3
     status: planned
   - id: commit/compare-tour
@@ -414,7 +414,7 @@ shots:
     shows: 'Visualizations of merge-bilateral against isp-4.1, the linux runs, as Tiles: Sort and Group next to the title, the layouts (Cards, Sheet, Tiles, Rows); the sections Miss their targets (the slanted edge, in amber: Overshoot 11%, target ≤ 5%), Regressed (3) and Improved (15), an image per run and the metric that changed most.'
     pages: [user-guide/commit-page]
     features: [needs-a-look, runs-layouts, missed-targets]
-    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/metrics.yaml)
+    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/measures.py)
     phase: 3
     status: planned
   - id: commit/rows
@@ -1491,7 +1491,7 @@ shots:
   - id: project-admin/gate
     kind: still
     project: serving-latency
-    shows: 'Admin → Quality gate of the inference gateway, as its owner: the rules of the reference''s qaboard.yaml, then the project rules (p99 for every run, throughput only for `qa batch capacity`), the batches the gate waits for, and "Fail the gate" when a commit loosens its own rules.'
+    shows: 'Admin → Quality of the inference gateway, as its owner: the table of its metrics with their latest values and rules, the rules of the reference''s qaboard.yaml, then the project rules (p99 for every run, throughput only for `qa batch capacity`), the batches the gate waits for, and "Fail the gate" when a commit loosens its own rules.'
     pages: [use-cases/software-quality, user-guide/project-gate]
     needs: the demo stack's admin; project-admin.spec.ts saves the project rules before the shot and removes them after
     phase: 3

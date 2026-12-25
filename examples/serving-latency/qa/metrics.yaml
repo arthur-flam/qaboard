@@ -92,14 +92,6 @@ available_metrics:
     short_label: Batch size
     description: Requests per batch the workers ran, on average.
     smaller_is_better: false
-  is_failed:
-    label: Crashed
-    short_label: Crashed
-    description: The gateway crashed.
-    suffix: '%'
-    scale: 100
-    smaller_is_better: true
-    target: 0
 
 default_metric: latency_p99
 summary_metrics: [latency_p99, latency_p50, throughput, cpu_per_req]

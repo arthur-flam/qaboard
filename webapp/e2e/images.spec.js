@@ -414,6 +414,8 @@ test('fits each curve on its own, counts the pixels at a value, and makes the hi
   await expect.poll(drawn).not.toBe(shared);
 
   // hovering a value: the share of the pixels drawn at it, and how many
+  // on a slow machine, the panel can open before it knows its height, and stay partly out of the window
+  await plot.scrollIntoViewIfNeeded();
   const box = await settledBox(plot);
   await page.mouse.move(box.x + box.width * 128.5 / 256, box.y + box.height / 2);
   await expect(page.locator('.qiv-histogram-readout')).toContainText(/^128/);

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, ButtonGroup, Colors, HTMLSelect, InputGroup, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
+import { Button, ButtonGroup, Colors, HTMLSelect, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
 
 import { fileQuery } from "../../api/queries";
 import { is_running } from "../../runStatus";
 import { useIsDark } from "../../theme";
 import { useLabels } from "../../hooks";
 import { loadable } from "../../utils/loadable";
+import { LevelInput } from "../LevelInput";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { LabelsTable } from "./LabelsTable";
 import { measure_labels } from "./measures";
@@ -67,26 +68,6 @@ const useWidth = fallback => {
     return () => observer.disconnect();
   }, []);
   return [width || fallback, attach];
-};
-
-// A bound of the window, typed by people: applied on Enter or when they leave the field
-const LevelInput = ({ value, onChange, label }) => {
-  const [text, setText] = useState(null);
-  const commit = () => {
-    if (text === null) return;
-    const number = parseFloat(text);
-    if (Number.isFinite(number)) onChange(number);
-    setText(null);
-  };
-  return <InputGroup
-    size="small"
-    aria-label={label}
-    value={text ?? format_value(value)}
-    onChange={event => setText(event.target.value)}
-    onBlur={commit}
-    onKeyDown={event => event.key === 'Enter' && commit()}
-    style={{ width: 64, textAlign: 'center' }}
-  />;
 };
 
 const Dot = ({ color }) => <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: color, marginRight: 6, flex: 'none' }}/>;
@@ -366,9 +347,9 @@ const VolumeViewer = ({
       />
       <span style={{ display: 'flex', alignItems: 'center', gap: 6 }} aria-label="Window">
         <span title="The values drawn from the first to the last color of the colormap. By default, the 1st and 99th percentiles of the new volume.">Window</span>
-        <LevelInput label="Lowest value of the window" value={levels[0]} onChange={low => setLevels([low, levels[1]])}/>
+        <LevelInput format={format_value} label="Lowest value of the window" value={levels[0]} onChange={low => setLevels([low, levels[1]])}/>
         <span style={{ display: 'inline-block', width: 80, height: 10, borderRadius: 2, background: gradient_css(colormap) }}/>
-        <LevelInput label="Highest value of the window" value={levels[1]} onChange={high => setLevels([levels[0], high])}/>
+        <LevelInput format={format_value} label="Highest value of the window" value={levels[1]} onChange={high => setLevels([levels[0], high])}/>
         {levels_chosen && <Button size="small" variant="minimal" onClick={() => setLevels(null)}>Auto</Button>}
       </span>
       <HTMLSelect

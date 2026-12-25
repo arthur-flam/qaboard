@@ -124,6 +124,14 @@ describe('with_run_files: images and other files', () => {
     expect(views).toHaveLength(MAX_FILE_VIEWS);
   });
 
+  it('shows arrays after the rest: they can be anything', () => {
+    const names = Array.from({ length: 6 }, (_, i) => `weights/layer_${'abcdef'[i]}.npy`);
+    const views = with_run_files([], manifest([...names, 'state.npz', 'a.png', 'b.mp4', 'c.plotly.json', 'd.html']), from_code);
+    expect(views.map(view => view.path)).toEqual(expect.arrayContaining(['a.png', 'b.mp4', 'c.plotly.json', 'd.html']));
+    expect(views).toHaveLength(MAX_FILE_VIEWS);
+    expect(with_run_files([], manifest(['a.png', 'temperature.npy']), from_code).map(view => view.path)).toEqual(['a.png', 'temperature.npy']);
+  });
+
   it("doesn't show images the image server can't read", () => {
     const views = with_run_files([], manifest(['render.exr', 'render.png']), from_code);
     expect(views.map(view => view.path)).toEqual(['render.png']);

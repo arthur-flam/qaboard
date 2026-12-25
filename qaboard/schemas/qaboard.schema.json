@@ -205,7 +205,7 @@
           "type": {
             "type": "string",
             "description": "The viewer. Default: guessed from the extension.",
-            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "csv", "files/bit-accuracy"]
+            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "csv", "field", "files/bit-accuracy"]
           },
           "default_hidden": {"type": "boolean"},
           "cover": {"type": "boolean", "description": "The image or video that stands for each run in the Tiles and Rows layouts, instead of the one picked from the names. It can have `default_hidden: true`."},
@@ -213,7 +213,7 @@
           "style": {"type": "object", "description": "CSS for this visualization's container."},
           "path_groundtruth": {"type": "string", "description": "Texts, plots, point clouds and volumes: a file of the new run's folder, the ground truth."},
           "label_names": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Volumes: the names of the label map's labels, by number.", "examples": [{"1": "Lesion", "2": "Liver"}]},
-          "unit": {"type": "string", "description": "Volumes: the unit of the voxels' sizes, when the file can't say it. Flame graphs: the unit of the samples.", "examples": ["Å", "nm", "µm"]}
+          "unit": {"type": "string", "description": "Volumes: the unit of the voxels' sizes, when the file can't say it. Fields of numbers: the unit of the values. Flame graphs: the unit of the samples.", "examples": ["Å", "nm", "µm"]}
         },
         "additionalProperties": true
       }
@@ -351,7 +351,7 @@
             "type": "object",
             "properties": {
               "metric": {"type": "string"},
-              "max_regression": {"type": ["string", "number"], "description": "e.g. 5% or 0.05, or in the metric's unit, e.g. 1 dB, for the median (or `aggregate`) over the runs."},
+              "max_regression": {"type": ["string", "number"], "description": "e.g. 5%, or 1 dB in the metric's unit, for the median (or `aggregate`) over the runs."},
               "per_test_max_regression": {"type": ["string", "number"], "description": "e.g. 20%, or 1 dB, for each run vs its reference."},
               "max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, or 0.5 dB, up or down, for the median (or `aggregate`) over the runs: for results that shouldn't move, whichever way is better."},
               "per_test_max_change": {"type": ["string", "number"], "description": "e.g. 0.1%, or 0.5 dB, up or down, for each run vs its reference."},

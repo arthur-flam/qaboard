@@ -73,6 +73,7 @@ These show on the run's card without anything in *qaboard.yaml*, and three give 
 | [Test reports](/docs/viewers#test-reports): JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, the *allure-results/* folder | The tests, against the reference's | The counts of tests, and their time |
 | [Benchmark files](/docs/benchmarks#harnesses), and [load tests](/docs/benchmarks#load-tests) | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*, *\*.benchmarks.xml*, *locust_stats.csv* | Each benchmark, against the reference's | One per benchmark |
 | [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.pb.gz*, *\*.cpuprofile* | A differential flame graph | |
+| [Fields of numbers](/docs/viewers#fields) | *\*.npy*, *\*.npz*, *\*.nc*, *\*.fits*, when *qaboard.yaml* has no visualization | Their values as colors, next to the reference's, and their difference |
 | [3D volumes](/docs/viewers#volumes) | *\*.nii*, *\*.nii.gz*, with their label map (*\*label\**, *\*seg\**) and ground truth (*\*truth\**) next to them | Slices, next to the reference's, with the maps over them | |
 | [promptfoo's results](#promptfoo) | Any *.json* name | A run per test, with its conversation | The pass rate, score, cost, latency and tokens |
 | Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |
@@ -97,7 +98,8 @@ qa upload --input codec junit.xml pytest.benchmarks.json cpu.folded build/covera
 - **`--as` renames** the only file given, e.g. when a tool writes *results.xml*:
   `qa upload results.xml --as junit.xml`.
 - **Add metrics** with `-m name=value`, or from a JSON file with `--metrics metrics.json`. They win over those read
-  from the files. `--no-read` reads none.
+  from the files. `--no-read` reads none. The file can say [how to show them](/docs/computing-quantitative-metrics#declaring-metrics),
+  `{"psnr": {"value": 31.2, "suffix": " dB"}}`, or be the *metrics.json* of a `qa run`.
 - **Allure's *allure-results/* folder** is saved as it is, with its results in one file next to it,
   *allure-results.json*: the card shows that file as a test report, and the run gets the tests' metrics.
 - **Several test reports add up** in the metrics, like the report per class that Maven and Gradle write. A test in two

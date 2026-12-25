@@ -26,6 +26,22 @@ describe('attention_of', () => {
     expect(of({ size: 12, psnr: 44 }, { size: 10, psnr: 40 }).kind).toBe('changed');
   });
 
+  test("a metric's tolerance decides what is small", () => {
+    const with_tolerance = (metrics, ref_metrics, tolerance) =>
+      attention_of(run(metrics), run(ref_metrics), keys, { ...available_metrics, psnr: { ...available_metrics.psnr, tolerance } });
+    // 0.5 dB of 40 is over the usual 0.2%
+    expect(with_tolerance({ psnr: 39.5 }, { psnr: 40 }, '2%')).toMatchObject({ kind: 'small', change: { key: 'psnr', tolerated: true } });
+    expect(with_tolerance({ psnr: 39.5 }, { psnr: 40 }, 0.5).kind).toBe('small');
+    expect(with_tolerance({ psnr: 39 }, { psnr: 40 }, '2%').kind).toBe('regressed');
+    // stricter than usual
+    expect(with_tolerance({ psnr: 39.99 }, { psnr: 40 }, 0)).toMatchObject({ kind: 'regressed', change: { tolerated: false } });
+    // it crosses its goal by less than what the project cares about
+    expect(with_tolerance({ psnr: 31.9 }, { psnr: 32.1 }, '2%').kind).toBe('small');
+    expect(with_tolerance({ psnr: 31.9 }, { psnr: 32.1 }, undefined)).toMatchObject({ kind: 'regressed', missed: 'psnr' });
+    // the other metrics still decide
+    expect(with_tolerance({ psnr: 39.5, halo: 0.2 }, { psnr: 40, halo: 0.1 }, '2%')).toMatchObject({ kind: 'regressed', change: { key: 'halo' }, others: [] });
+  });
+
   test('small changes and equal metrics', () => {
     expect(of({ psnr: 40 * (1 - small_change / 2) }, { psnr: 40 })).toMatchObject({ kind: 'small', change: { key: 'psnr' } });
     // 0.4 dB is not small

@@ -17,8 +17,10 @@ const calendarStrings = {
   sameElse: "L"
 };
 
+// of the runs that have the metric, like the median
 const average = array => {
-  return array.filter(x => x !== undefined).reduce((a, b) => a + b, 0) / array.length;
+  const values = array.filter(x => x !== undefined && x !== null);
+  return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
 };
 const median = array => {
   const sorted = array.filter(x => x !== undefined && x !== null).sort((a, b) => a - b);
@@ -453,6 +455,8 @@ const metrics_fill_defaults = available_metrics => {
       suffix: m.suffix || '',
       smaller_is_better: parse_smaller_is_better(m),
       declared: true,
+      // `key` is the metric's name here. In definitions it marks the metrics shown first: Metric(..., key=True)
+      ...(m.key === true ? { is_key: true } : {}),
     };
   });
   return filled;
@@ -470,8 +474,9 @@ const undeclared_metric = key => {
 // A metric's definition, declared or not
 const metric_info = (available_metrics, key) => available_metrics?.[key] ?? undeclared_metric(key);
 
-// Run statuses, not metrics
+// Run statuses, not metrics. Projects can declare them (`qa init` used to): views don't pick them by default even so
 const not_metrics = new Set(['is_failed']);
+const is_run_status = key => not_metrics.has(key);
 
 // The definitions of all the metrics runs have: the declared ones, then the others in alphabetical order
 const with_undeclared_metrics = (available_metrics = {}, used_metrics) => {
@@ -564,6 +569,7 @@ export {
   make_eval_templates_recursively,
   metrics_fill_defaults,
   metric_info,
+  is_run_status,
   with_undeclared_metrics,
   merge_metrics_definitions,
   event_value,

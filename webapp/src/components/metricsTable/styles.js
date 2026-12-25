@@ -85,7 +85,7 @@ export const Table = styled(HTMLTable)`
     margin: 0;
     padding: 0;
   }
-  && .same {
+  && .same, && td.tolerated {
     color: var(--qa-text-muted);
   }
   && .empty {

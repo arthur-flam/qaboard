@@ -74,6 +74,9 @@ def test_without_an_agent_nothing_changes(team):
 
 def test_a_batch_waits_for_an_agent_that_runs_it(team, client, make_client):
   from backend.models import Batch, AuditEvent
+  from backend.api.tuning import get_groups_path
+  # other tests save the project's shared batches, on the disk: requests would bring them
+  get_groups_path(PROJECT, create=False).unlink(missing_ok=True)
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   # the agent never asked: people are told before they start anything
   checked = check(team['bob'])

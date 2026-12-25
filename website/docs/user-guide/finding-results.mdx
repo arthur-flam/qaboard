@@ -78,6 +78,13 @@ Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on macOS) on any
 go: a project (`k3den` finds `kitefin/k3/denoise`), one of your recent batches, or a page. On a project's pages, it also finds
 its branches, and commits by the start of their hash. <kbd>Ctrl</kbd> <kbd>Enter</kbd> opens the result in a new tab.
 
+It also does what the page you're on can do, listed first, under **On this page**. Type a word of it:
+- On a commit's page: go to the next failed, regressed or improved run (`regr`), show only the failed runs, show the runs as
+  tiles or rows, open a view (`logs`, `diff`), add a reference, swap the results or copy a link.
+- On a project's page: list yours or everyone's, batches or commits, with or without the CI's.
+
+Actions that have a keyboard shortcut show its key.
+
 <Shot
   id="projects/command-palette"
   caption="On the detector's page, “det” finds the project, a branch of the project, and your recent batches in it."

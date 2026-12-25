@@ -39,7 +39,7 @@ const toolbar_style = { display: 'flex', alignItems: 'center', gap: 14, flexWrap
 // - runs: those to plot: [{ id, label, style, output }], at most MAX_PLOTTED
 // - plotted: how many runs are plotted, hidden or not, and total: how many could be, to say when some are left out
 // - groups: when grouped by a parameter, [{ value, label, style, ids }]
-export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, lines, onState, options, setOptions, preview, register, main_metrics, selected_count, onClearSelection, onShowAll }) => {
+export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, lines, onState, options, setOptions, preview, register, metrics, selected_count, onClearSelection, onShowAll }) => {
   const queries = useQueries({ queries: runs.map(run => series_query(run.output)) });
   const [filter, setFilter] = useState('');
   const [show_all, setShowAll] = useState(false);
@@ -49,7 +49,7 @@ export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, line
   const logged = runs.map((run, index) => ({ ...run, model: queries[index]?.data }))
     .filter(run => run.model && Object.keys(run.model.series).length > 0);
   const counts = series_counts(logged.map(run => run.model));
-  const { curves: keys, singles } = split_series(by_interest(Object.keys(counts), main_metrics), logged);
+  const { curves: keys, singles } = split_series(by_interest(Object.keys(counts), metrics), logged);
   const needle = filter.trim().toLowerCase();
   const matching = needle ? keys.filter(key => key.toLowerCase().includes(needle)) : keys;
   const shown = show_all ? matching : matching.slice(0, SHOWN_AT_FIRST);

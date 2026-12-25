@@ -2,7 +2,7 @@
 id: other-viewers
 title: Plots, flame graphs, 3D and more
 sidebar_label: Plots, 3D and more
-description: "Compare plots, CSV files, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories, 3D volumes and robotics recordings with the reference's in the web app."
+description: "Compare plots, CSV files, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories, fields of numbers, 3D volumes and robotics recordings with the reference's in the web app."
 ---
 Runs show more than images and videos: plots, CPU profiles, conversations with LLMs, the reports your code writes, 3D maps and
 trajectories. Each viewer puts the reference's result next to the new one, or over it, so you see what the change did.
@@ -22,6 +22,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | Sounds: a TTS model's samples, a denoiser's outputs | [Audio](#audio): the waveform or spectrogram above the reference's; switch between them while it plays |
 | Reports your code writes as web pages | [HTML reports](#html-reports), the new one above the reference's |
 | A robot's maps and 6DoF trajectories | [Point clouds and trajectories](#point-clouds-and-trajectories), in 3D, with the ground truth |
+| 2D fields of numbers: a simulation's temperature, a weather forecast, elevations, a telescope's image, any NumPy array | [Fields of numbers](#fields): the same colors as the reference's, and the difference in the field's own unit |
 | 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, cryo-EM maps, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
 | Robotics recordings: MCAP files with ROS 2 or Foxglove messages, Rerun's *.rrd* | [Recordings](#recordings), replayed in the Rerun viewer next to the reference's, at the same time |
 | Many files per run: an ISP's stages, the frames of a sequence, the images of a test set | [A slider](#pipeline-stages-and-frames) that picks the file every card shows |
@@ -385,6 +386,31 @@ saves the camera as a video, it plays in sync with the reference's, in the
 
 Integrators: see [Point clouds and trajectories](/docs/viewers#point-clouds-and-trajectories) for the files it reads (PCD, PLY,
 LAS) and the options.
+
+## Fields of numbers {/* #fields */}
+Simulations, forecasts, elevations, images of the sky and any NumPy array show as maps of their values. The new run's field and the
+reference's have **the same colors for the same values**: the color bar above them says which, in the file's unit.
+
+| To... | Do |
+|---|---|
+| See where they differ, and by how much | **Difference**, or <kbd>4</kbd>. Red: new is higher. Blue: it's lower |
+| Go to the largest difference | Click its place, **at column … row …** |
+| Read a value | Point at it: its coordinates, the value on each side, and the difference (**Δ**). Click to keep it |
+| See the values on the pixels | Zoom in: **scroll**, or <kbd>+</kbd>. Both fields move together |
+| Look at a smaller range of values | Type the **Values** at the ends of the color bar. **Auto** goes back |
+| Change the variable, the time, the level | The menu and the sliders above the colors. With the keyboard: <kbd>←</kbd> <kbd>→</kbd> on a slider |
+
+The line above the maps sums up the difference, *new − reference*: the **largest** one with its sign, the **mean** (whether new is higher or
+lower overall) and the **RMS** (how far apart they are, whatever the sign).
+
+- **A gray checkerboard** is where there's no value. It's left out of the colors and the numbers. In the difference, orange is where
+  only the new field has a value, and green where only the reference has one.
+- **Arrows at the ends of the color bar** say that some values are out of it. **Full range** shows them all.
+- **Not subtracted** means that a difference would be wrong: the fields don't have the same shape, unit, coordinates or time. The message
+  says what differs.
+- The other [modes and keys of the image viewer](/docs/user-guide/image-viewer) work too: **Wipe**, **Single**, full screen.
+
+Integrators: see [Fields of numbers](/docs/viewers#fields) for the files it reads.
 
 ## Volumes {/* #volumes */}
 3D scans and stacks, like a CT or ultrasound volume, show as the three slices through one point: **XY**, **XZ** and

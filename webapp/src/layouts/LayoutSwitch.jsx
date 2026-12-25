@@ -42,17 +42,19 @@ const give_back = (at, top) => {
   kept = { id: at.id, scroll: window.scrollY };
 };
 
-// layouts: those offered. top: where the page's content starts, below its fixed headers (in px)
+// top: where the page's content starts, below its fixed headers (in px)
+export const changeRunsLayout = (value, top = 0) => {
+  const at = place(top);
+  setRunsLayout(value);
+  if (!at) return;
+  // after React's render, then once more after what's above it has its size
+  requestAnimationFrame(() => requestAnimationFrame(() => give_back(at, top)));
+  setTimeout(() => give_back(at, top), 300);
+};
+
+// layouts: those offered
 export const LayoutSwitch = ({ layouts, layout, top = 0 }) => {
   if (layouts.length < 2) return null;
-  const change = value => {
-    const at = place(top);
-    setRunsLayout(value);
-    if (!at) return;
-    // after React's render, then once more after what's above it has its size
-    requestAnimationFrame(() => requestAnimationFrame(() => give_back(at, top)));
-    setTimeout(() => give_back(at, top), 300);
-  };
   return <Tooltip
     content={<span style={{ display: 'block', maxWidth: 320 }}>
       {layouts.map(name => <span key={name} style={{ display: 'block' }}><strong>{about[name][0]}</strong>: {about[name][1]}</span>)}
@@ -65,7 +67,7 @@ export const LayoutSwitch = ({ layouts, layout, top = 0 }) => {
       size="small"
       options={options(layouts)}
       value={layout}
-      onValueChange={change}
+      onValueChange={value => changeRunsLayout(value, top)}
     />
   </Tooltip>;
 };
