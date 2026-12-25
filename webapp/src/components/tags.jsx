@@ -263,18 +263,25 @@ const open_in_webcde = async ({ output, commit, cde_sh }) => {
   }
 }
 
+// A menu's button, with its tooltip in the menu's target. Not around the menu: React would see the pointer enter the tooltip's
+// target when it's over the menu, and never leave it once the menu closes. The tooltip stayed, over the run pane's buttons.
+// Nor when the menu gives the focus back to its button.
+const MenuButton = ({ tooltip, ...props }) => tooltip
+  ? <Tooltip content={tooltip} hoverOpenDelay={300} placement="top" openOnTargetFocus={false}><Button {...props}/></Tooltip>
+  : <Button {...props}/>;
+
 // The run's menu: what we know about it (what hovering its name shows, see RunName), then what users can do with it.
 // The same in the run cards, the logs and the tables. Lists have 100s of runs: the menu is only created when opened.
 // `pick_reference`: on run cards, users can pick the reference run it compares with
-// `title`: null when a tooltip says it instead
-const RunMenuButton = ({ output, project, commit, type, style, pick_reference = false, title = "Run info, history and actions" }) => <LazyPopover placement="bottom-end" content={
+// `tooltip`: instead of the browser's
+const RunMenuButton = ({ output, project, commit, type, style, pick_reference = false, tooltip }) => <LazyPopover placement="bottom-end" content={
   <RunActionsMenu output={output} project={project} commit={commit}>
     {/* it changes what the run is compared with: first */}
     {pick_reference && <PickReferenceMenuItem output={output}/>}
     <RunInfoMenuItems project={project} commit={commit} output={output} type={type} />
   </RunActionsMenu>
 }>
-  <Button size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} style={style} aria-label="Run actions" title={title ?? undefined}/>
+  <MenuButton tooltip={tooltip} title={tooltip ? undefined : "Run info, history and actions"} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} style={style} aria-label="Run actions"/>
 </LazyPopover>
 
 // The run's tags, after its name in a run card: its platform and configuration, attempt, local changes...
@@ -385,14 +392,13 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
         </>}
       </Menu>}
     >
-      <Tooltip content={copy_folder} hoverOpenDelay={300} placement="top">
+      <Tooltip content={copy_folder} hoverOpenDelay={300} placement="top" openOnTargetFocus={false}>
         <Button size="small" variant="minimal" icon={shared_paths ? 'duplicate' : 'link'} className={Classes.TEXT_MUTED} aria-label={shared_paths ? 'Copy the output directory' : 'Copy the link to the output directory'}/>
       </Tooltip>
     </PopoverNext> : <CopyFolderButton url={output_dir_url} what="the output directory" size="small" variant="minimal" className={Classes.TEXT_MUTED} placement="top"/>}
 
-    {output_type !== "batch" && <Tooltip content="Run info and actions: who sent it, when, its input, its Trends, redo, delete…" hoverOpenDelay={300} placement="top">
-      <RunMenuButton output={output} project={project} commit={commit} type={type} pick_reference title={null}/>
-    </Tooltip>}
+    {output_type !== "batch" && <RunMenuButton output={output} project={project} commit={commit} type={type} pick_reference
+      tooltip="Run info and actions: who sent it, when, its input, its Trends, redo, delete…"/>}
   </span>
 }
 
