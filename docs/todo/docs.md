@@ -37,6 +37,10 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 
 ## Waiting
 
+### Screenshots
+- The Quality page (**Admin → Quality**) has a table of metrics, with stars and tolerances, since June 2027: retake its
+  screenshots once the version is released, on the demo server. [S, docs]
+
 ### Website
 - **Docusaurus 4** (canary only in November 2026). `future.v4` flags not on yet: `siteStorageNamespacing` (readers lose
   their saved theme and tabs once), `useCssCascadeLayers` (check the pages visually). `markdown.mdx1Compat.comments`

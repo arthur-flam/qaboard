@@ -34,7 +34,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from .compat import url_to_dir
 from .credentials import resolve_token, default_server, same_server, read_hosts, find_login, ENV_TOKENS
 from .filters import filter_runs, run_params
-from .metrics import split_metrics, declared_metrics
+from .metrics import declared_metrics, merge_definitions, normalize
 from .series import Point
 # how we talk to the server, shared with qaboard/upload.py, commit_artifacts.py, run_files.py...
 from .http_client import ResultsError, request_json, request as http_request  # noqa: F401 (ResultsError: imported from here)
@@ -340,8 +340,8 @@ class Run:
     Adds metrics to the run, e.g. computed by your script from its files: `run.log_metrics({"sharpness": 0.4})`.
 
     The server merges them into the run's metrics (the run's own metrics.json isn't changed) and remembers in the run's
-    `data["added_metrics"]` who added each one (the token's user), when and with which script. Values are finite
-    numbers, booleans, short texts or None; wrap them in `Metric(...)` to declare them (unit, which way is better...).
+    `data["added_metrics"]` who added each one (the token's user), when and with which script. Values are numbers,
+    booleans, short texts or None (NaN is None), nested mappings are flattened; wrap them in `Metric(...)` to declare them (unit, which way is better...).
     Metrics the run itself returned are refused unless `overwrite=True`: the run's value is then kept as `replaced`.
     If the run is run again and its code returns a metric of the same name, the run's value wins. Returns what was
     added, with its provenance.
@@ -351,20 +351,14 @@ class Run:
     """
     if not isinstance(metrics, Mapping) or not metrics:
       raise ValueError("run.log_metrics() takes a mapping of metrics, e.g. run.log_metrics({'sharpness': 0.4})")
-    values, definitions = split_metrics({k: _plain_value(v) for k, v in metrics.items()})
-    declared = declared_metrics()
-    definitions = {**{k: declared[k] for k in values if k in declared}, **definitions}
-    for key, value in values.items():
+    for key in metrics:
       if not isinstance(key, str) or not key:
         raise ValueError(f"metrics' names are non-empty strings, not {key!r}")
-      if isinstance(value, float) and not math.isfinite(value):
-        from .ui import warning
-        warning(f"Not logging {key}: NaN and infinity can't be saved.")
-      elif value is not None and not isinstance(value, (bool, int, float, str)):
+    values, definitions = normalize(metrics)
+    definitions = merge_definitions(values, declared_metrics(), definitions)
+    for key, value in values.items():
+      if value is not None and not isinstance(value, (bool, int, float, str)):
         raise ValueError(f"{key}: metrics added to runs are numbers, booleans, texts or None, not {type(value).__name__}")
-    values = {k: v for k, v in values.items() if not (isinstance(v, float) and not math.isfinite(v))}
-    if not values:
-      return {}
     if self._dry_run if dry_run is None else dry_run:
       source = _script_source(note)
       print(f"[dry run] would add to {self!r}: {values} (by {source.get('user')}, {source.get('script')})", file=sys.stderr)
@@ -505,16 +499,6 @@ class Runs(list):
   def __repr__(self) -> str:
     side = f" of {self.side.project}@{(self.commit or self.side.commit or self.side.branch or '')[:8]} batch={self.side.batch!r}" if self.side else ''
     return f"<Runs {len(self)}{side}>"
-
-
-def _plain_value(value: Any) -> Any:
-  """numpy scalars and 0-d arrays as Python numbers, like the CLI does for the metrics run() returns"""
-  if not isinstance(value, (str, bytes, bool, int, float)) and hasattr(value, 'item'):
-    try:
-      return value.item()
-    except Exception:
-      return value
-  return value
 
 
 def _script_source(note: str | None = None) -> dict[str, Any]:

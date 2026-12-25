@@ -173,7 +173,10 @@ describe('MilestonesPanel', () => {
   });
 
   test('favorite groups list their milestones first, even future ones', async () => {
-    const calls = stubApi({ 'POST /api/v1/milestones/groups/favorite': { section: 'mine', group: 'tuning', is_favorite: true } });
+    const calls = stubApi({
+      'POST /api/v1/milestones/groups/favorite': { section: 'mine', group: 'tuning', is_favorite: true },
+      'GET /api/v1/milestones?': { milestones, favorite_groups: [{ section: 'mine', group: 'tuning' }] },
+    });
     renderPanel();
     fireEvent.click(screen.getByLabelText('Add the group tuning to favorites'));
     await waitFor(() => expect(screen.getAllByText('Best denoiser')).toHaveLength(3));
@@ -256,11 +259,40 @@ describe('MilestonesPanel', () => {
   });
 
   test('favorites', async () => {
-    const calls = stubApi({ 'PUT /api/v1/milestones/3/favorite': { id: 3, is_favorite: true } });
+    const calls = stubApi({
+      'PUT /api/v1/milestones/3/favorite': { id: 3, is_favorite: true },
+      'GET /api/v1/milestones?': () => [200, { milestones: milestones.map(m => m.id === 3 ? { ...m, is_favorite: true } : m) }],
+    });
     renderPanel();
     fireEvent.click(within(screen.getByText('Quick check').closest('a')).getByLabelText('Add to favorites'));
     await waitFor(() => expect(screen.getAllByText('Quick check')).toHaveLength(2));
     expect(calls.some(c => c.method === 'PUT' && c.url === '/api/v1/milestones/3/favorite')).toBe(true);
+  });
+
+  test("favorites the server doesn't save go back, and only those", async () => {
+    vi.mocked(toaster.show).mockClear();
+    let refuse;
+    const group = { section: 'mine', group: 'tuning' };
+    const calls = stubApi({
+      'PUT /api/v1/milestones/3/favorite': { },
+      'POST /api/v1/milestones/groups/favorite': { ...group, is_favorite: true },
+      'GET /api/v1/milestones?': { milestones, favorite_groups: [group] },
+    });
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation((url, init) => url.includes('/3/favorite')
+      ? new Promise(resolve => { refuse = () => resolve(new Response('{"error": "No"}', { status: 500 })); })
+      : answer(url, init));
+    renderPanel();
+    fireEvent.click(within(screen.getByText('Quick check').closest('a')).getByLabelText('Add to favorites'));
+    fireEvent.click(screen.getByLabelText('Add the group tuning to favorites'));
+    // both show before the first is answered
+    await waitFor(() => expect(screen.getAllByText('Quick check')).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText('Best denoiser')).toHaveLength(3));
+    expect(calls.some(c => c.method === 'GET')).toBe(false);
+    await act(async () => refuse());
+    await waitFor(() => expect(screen.getAllByText('Quick check')).toHaveLength(1));
+    expect(screen.getAllByText('Best denoiser')).toHaveLength(3);
+    expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Could not add the milestone to your favorites: No' }));
   });
 
   test('logged out users are told to log in to keep the milestones of their browser', () => {
@@ -481,6 +513,32 @@ describe('managing milestones', () => {
     fireEvent.click(screen.getByText('Move'));
     await waitFor(() => expect(calls.filter(c => c.method === 'POST')).toHaveLength(1));
     expect(calls[0]).toMatchObject({ url: '/api/v1/milestones/3', body: { group: 'checks/quick' } });
+  });
+
+  test('the table shows the new group before the server answers, and the old one for those it refused', async () => {
+    vi.mocked(toaster.show).mockClear();
+    const list = [make({ id: 3, label: 'Quick check' }), make({ id: 5, label: 'Slow check', group: 'old' })];
+    const answers = {};
+    vi.stubGlobal('fetch', vi.fn((url, init) => new Promise(resolve => {
+      answers[init?.method === 'POST' ? url.split('/').pop() : 'list'] = (status, body) => resolve(new Response(JSON.stringify(body), { status }));
+    })));
+    renderManage(list);
+    fireEvent.click(screen.getByLabelText('Select all'));
+    fireEvent.change(screen.getByLabelText('Move to the group'), { target: { value: 'checks' } });
+    fireEvent.click(screen.getByText('Move'));
+    const row = name => screen.getByText(name).closest('tr');
+    await waitFor(() => expect(row('Quick check')).toHaveTextContent('checks'));
+    expect(row('Slow check')).toHaveTextContent('checks');
+    expect(screen.queryByText('2 selected')).toBeNull();
+    await act(async () => {
+      answers[3](200, { ...list[0], group: 'checks', notes: 'saved by the server' });
+      answers[5](403, { error: 'Not yours' });
+    });
+    await waitFor(() => expect(row('Slow check')).toHaveTextContent('old'));
+    expect(row('Quick check')).toHaveTextContent('checks');
+    expect(row('Quick check')).toHaveTextContent('saved by the server');
+    expect(toaster.show).toHaveBeenCalledTimes(1);
+    expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Moved to checks: 1 done, 1 failed: Not yours' }));
   });
 
   test('compares two milestones', () => {

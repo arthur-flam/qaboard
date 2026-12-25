@@ -100,6 +100,8 @@ def endpoints(batch_id, output_id):
     "milestone": (("POST", '/api/v1/milestones', {"project": PROJECT, "label": "m", "commit_hexsha": SHA, "commit_project_id": PROJECT, "batch": "default"}), (403, 403, "ok")),
     "visibility": (("POST", '/api/v1/project/access/visibility', {"project": PROJECT, "visibility": "private"}), (403, 403, 403)),
     "settings": (("GET", f'/api/v1/project/settings?project={PROJECT}', None), (403, "ok", "ok")),
+    "metrics recap": (("GET", f'/api/v1/project/metrics?project={PROJECT}', None), (403, "ok", "ok")),
+    "metrics settings": (("POST", '/api/v1/project/settings/metrics', {"project": PROJECT, "metrics": {"key": ["loss"]}}), (403, 403, 403)),
     "agents settings": (("POST", '/api/v1/project/settings/agents', {"project": PROJECT, "wait_minutes": 60}), (403, 403, 403)),
     "gate settings": (("POST", '/api/v1/project/settings/gate', {"project": PROJECT, "gate": {"rules": []}}), (403, 403, 403)),
   }

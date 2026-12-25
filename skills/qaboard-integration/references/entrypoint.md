@@ -58,16 +58,26 @@ def run(context):
 ```
 
 ## Metrics
-- A flat dict. Numbers are plotted and compared; strings are tags; `is_failed` is a boolean.
+- A dict. Numbers are plotted and compared; strings are tags, up to 500 characters; `is_failed` is a boolean. Nested dicts are
+  named with "/": `{"latency": {"p99": 12}}` is `latency/p99`. NaN is null. Lists aren't metrics: save a file. Rules:
+  https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#values
+- Keep them few: what you would put in a pull request's description. Put the details in files that a viewer opens.
 - Declare with `Metric(value, label=, short_label=, description=, suffix=, scale=, precision=, smaller_is_better=,
-  target=, target_passfail=, plot_scale=, change=)`, or once with `define_metric(key, ...)` at module level, or in the metrics
-  file under `available_metrics`, or from another language with `metrics_definitions.json`. Without
+  target=, target_passfail=, tolerance=, key=, plot_scale=, change=)`, or once with `define_metric(name, ...)` at module level, where a name with `*`
+  is a pattern (`define_metric("ap/*", suffix="%", scale=100)`), or from another language in `metrics.json`, with the same fields
+  (below). Older projects have a metrics file, with `available_metrics`. Without
   `smaller_is_better`, changes show in neutral colors and gate regression rules fail.
-- dB, temperatures, energies: `change="absolute"` shows changes in the metric's unit (-4.7 dB), not in percent, and
-  gate limits can be `max_regression: 1 dB`.
+- `tolerance="2%"` (of the reference's value), `"0.1 dB"` (as shown, `"2 pts"` for a metric in %) or `0.05` (a value like those
+  returned, never a percentage): smaller changes are neither better nor worse. Give one to noisy metrics (run times). It never makes `qa gate` pass, its limits decide:
+  https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#tolerance
+- `key=True` marks the few metrics that matter (a quality metric, a run time): shown first everywhere, and only they
+  decide whether a run regressed. The project's owners can choose others in **Admin → Quality**:
+  https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default
+- dB, temperatures, energies: `change="absolute"` shows changes in the metric's unit (-4.7 dB), not in percent. Gate limits are
+  written like tolerances: `max_regression: 1 dB` or `5%`. `0.05` isn't 5%.
 - Definitions only apply to the metrics the run returns: `define_metric` records how to show a metric *if* it's
   returned, and declaring more is harmless. At the end of the run (after `postprocess()`), `qa` merges them
-  (`metrics_definitions.json` < `define_metric` < `Metric`) and writes them to `output_dir/metrics_definitions.json`,
+  (`metrics_definitions.json` < `metrics.json` < `define_metric` < `Metric`) and writes them to `output_dir/metrics_definitions.json`,
   next to `metrics.json`: `qa postprocess` and `qa sync` read them from there.
 - The run worked and isn't good enough: it misses its targets, it didn't fail. For a threshold, `Metric(psnr,
   smaller_is_better=False, target=30, target_passfail=True)`; for anything else, return the reason, `"missed": "no face
@@ -104,6 +114,11 @@ def run(context):
     if proc.wait() != 0:
         return {"is_failed": True, "returncode": proc.returncode}
     return {"is_failed": False}        # qa merges output_dir/metrics.json written by the program
+```
+The program writes values, or values with the fields of `Metric` (`qa` from June 2027; before, the fields go in a
+`metrics_definitions.json` next to it):
+```json
+{"psnr": {"value": 31.2, "label": "PSNR", "suffix": " dB", "smaller_is_better": false, "key": true}, "frames": 240}
 ```
 
 ## Metadata and inputs

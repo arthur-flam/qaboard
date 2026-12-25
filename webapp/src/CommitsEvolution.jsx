@@ -24,7 +24,7 @@ import { matching_output } from "./matching/match";
 import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers } from "./evolutionAxis";
 import { full_date } from "./trends/dates";
 import { Link } from "./router";
-import { listMetricKeys } from "./metricGroups";
+import { list_metric_keys } from "./keyMetrics";
 import { Callout } from "./components/headings";
 import { NonIdealState } from "./components/states";
 
@@ -179,8 +179,9 @@ const REF_LINE = "rgba(19, 124, 189, 0.6)";
 
 // The target's line, null without one. It's each run's: it means nothing for a sum over the runs
 const target_line = ({ metric, aggregation, relative }) => {
-  const target = metric.target * metric.scale;
-  return !relative && !!target && aggregation !== 'sum' ? target : null;
+  // 0 is a target, e.g. of failed tests
+  const target = typeof metric.target === 'number' ? metric.target * metric.scale : NaN;
+  return !relative && Number.isFinite(target) && aggregation !== 'sum' ? target : null;
 };
 
 const make_layout = ({ metric = {}, aggregation, relative, sorted, position, shown_commit, shown_commit_ref, y_range }) => {
@@ -555,15 +556,13 @@ const CommitsEvolutionPerTest = props => {
 const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref_commit, style, default_breakdown_per_test, output_filter, per_output_granularity, shown_batches, select_metrics, onSelect }) => {
   const { query } = useSelected();
   const { docs_root } = useSiteConfig();
-  const { available_metrics = {}, main_metrics = [], default_metric: configured_default_metric } = project_data?.data?.qatools_metrics || {};
-  // Projects that don't choose: the first metric we can plot. Without any in the metrics file, the totals that the
-  // runs' metrics describe (the tests of `qa upload`): lists of commits have them aggregated.
-  const offered_metrics = useMemo(() => {
-    const listed = select_metrics || main_metrics;
-    if (listed.length > 0) return listed;
-    // the ones lists of commits ask the server to aggregate (aggregation_metrics in hooks.js)
-    return listMetricKeys(available_metrics);
-  }, [select_metrics, main_metrics, available_metrics]);
+  const qatools_metrics = project_data?.data?.qatools_metrics;
+  const { available_metrics = {}, default_metric: configured_default_metric } = qatools_metrics || {};
+  // select_metrics: the Trends page's. Else those lists of commits ask the server to aggregate (aggregation_metrics in hooks.js)
+  const offered_metrics = useMemo(
+    () => select_metrics?.length > 0 ? select_metrics : list_metric_keys(qatools_metrics),
+    [select_metrics, qatools_metrics],
+  );
   const default_metric = configured_default_metric || offered_metrics[0];
   const flag = (name, default_value) => query[name] !== undefined ? query[name] === 'true' : default_value;
 
@@ -599,8 +598,8 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
 
   if (!default_metric)
     return <Callout icon="timeline-line-chart" title="No metrics to plot">
-      To see metrics over time, return metrics from your <code>run()</code> function, and choose those to plot with <code>main_metrics</code> in your metrics file.{" "}
-      <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default`}>Learn more</a>
+      To see metrics over time, return them from your <code>run()</code> function, and say which way is better with <code>Metric()</code>.{" "}
+      <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#declaring-metrics`}>Learn more</a>
     </Callout>;
 
   const offer_breakdown_per_test = default_breakdown_per_test !== undefined && default_breakdown_per_test !== null;

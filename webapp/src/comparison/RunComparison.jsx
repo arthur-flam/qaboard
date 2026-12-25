@@ -241,7 +241,7 @@ export const SettingsMatrix = ({ runs, onPick }) => {
 
 
 // sides: useComparison().sides, output_ref: the run of the reference compared
-// metrics: the page's { main_metrics, available_metrics }
+// metrics: the page's (keyMetrics.js picks those shown)
 export const RunComparison = memo(function RunComparison({ sides, output_new, output_ref, metrics }) {
   const details = usePrefsStore(state => state.comparisonDetails);
   // the matrices' titles, under the run's name (they look the same at any level)
@@ -254,8 +254,8 @@ export const RunComparison = memo(function RunComparison({ sides, output_new, ou
   const expanded = own?.details === details ? own.expanded : details === 'matrices';
 
   const runs = side_runs(sides, output_new, output_ref);
-  const { main_metrics, available_metrics } = metrics ?? {};
-  const keys = card_metric_keys(main_metrics, available_metrics, output_new.metrics ?? {})
+  const { available_metrics } = metrics ?? {};
+  const keys = card_metric_keys(metrics, output_new.metrics ?? {})
     .filter(key => key !== 'is_failed' && runs.some(run => run.output?.metrics?.[key] !== undefined));
   const shown_metrics = keys.map(key => metric_info(available_metrics, key));
   const rows = matrix_rows(layout, runs.length, shown_metrics.length);

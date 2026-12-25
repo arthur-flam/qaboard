@@ -13,16 +13,16 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .. import evidence
+from ..key_metrics import AUTOMATIC_METRICS, with_key_metrics
+from ..tolerance import within_tolerance
 from ..evidence_base import Api, format_number, reference_ref, run_ref
 
 # Relative changes up to this are small, like the web app's (small_change in webapp/src/selectors/attention.js)
 SMALL_CHANGE = 0.002
-# Times measured once move by themselves: QA-Board doesn't know by how much (docs/quality-ledger-plan.md)
+# Times measured once move by themselves. For both: when the project gives no tolerance (qaboard/tolerance.py), else it decides
 SMALL_TIME_CHANGE = 0.10
 TIME_UNITS = {'s', 'ms', 'us', 'µs', 'μs', 'ns', 'min', 'fps', 'req/s'}
 TIME_NAME = re.compile(r'(^|_)(runtime|latency|duration|time|elapsed|throughput|goodput|fps)(_|$)', re.IGNORECASE)
-# not about the results (automatic_metrics in webapp/src/defaultViews.js)
-AUTOMATIC_METRICS = {'is_failed', 'compute_time'}
 MAX_METRICS = 9
 MAX_RUNS = 6
 MAX_SLICES = 4
@@ -185,16 +185,24 @@ class Change:
   ref: float
   gain: float      # > 0: better
   size: float
+  small: bool      # within the metric's tolerance
 
 
-def changes_of(tests: Sequence[Dict[str, Any]], key: str, info: Dict[str, Any]) -> List[Change]:
+def is_small(new: Any, ref: Any, info: Dict[str, Any], threshold: float) -> bool:
+  if info.get('tolerance') is not None:
+    return within_tolerance(new, ref, info)
+  change = evidence.change_of(new, ref)
+  return change is None or abs(change) <= threshold
+
+
+def changes_of(tests: Sequence[Dict[str, Any]], key: str, info: Dict[str, Any], threshold: float) -> List[Change]:
   changes = []
   for test in tests:
     cell = (test.get('metrics') or {}).get(key) or {}
     gain = evidence.improvement(cell, bool(info['smaller_is_better']))
     if gain is None or test.get('is_failed'):
       continue
-    changes.append(Change(test, cell['new'], cell['ref'], gain, size_of(cell['new'], cell['ref'], info)))
+    changes.append(Change(test, cell['new'], cell['ref'], gain, size_of(cell['new'], cell['ref'], info), is_small(cell['new'], cell['ref'], info, threshold)))
   return changes
 
 
@@ -205,8 +213,8 @@ def misses(value: float, info: Dict[str, Any]) -> bool:
   return value > target if info['smaller_is_better'] else value < target
 
 
-def find_slices(changes: List[Change], threshold: float, key: str, info: Dict[str, Any]) -> List[Tuple[float, SliceFacts]]:
-  worse = [c.gain < -threshold for c in changes]
+def find_slices(changes: List[Change], key: str, info: Dict[str, Any]) -> List[Tuple[float, SliceFacts]]:
+  worse = [c.gain < 0 and not c.small for c in changes]
   if not any(worse) or all(worse):
     return []
   members: Dict[str, List[int]] = {}
@@ -262,17 +270,19 @@ def remembering(api: Api) -> Api:
   return api
 
 
-def deciding_metrics(project: Dict[str, Any]) -> List[str]:
-  """The project's key metrics, like attention_metrics in webapp/src/selectors/attention.js. None declared: we don't guess"""
-  metrics = project.get('qatools_metrics') or {}
-  default = metrics.get('default_metric')
-  for keys in (metrics.get('summary_metrics'), metrics.get('main_metrics'), [default] if default else None):
-    if usable := [k for k in keys or [] if k not in AUTOMATIC_METRICS]:
+def key_metrics_of(metrics: Dict[str, Any]) -> List[str]:
+  """
+  The key metrics of a project: those its owners chose or its code marks (`with_key_metrics` made them the file's lists), else
+  the file's, like attention_metrics in webapp/src/selectors/attention.js. None: we don't guess, as key_metrics() would.
+  """
+  for keys in (metrics.get('summary_metrics'), metrics.get('main_metrics'), [metrics.get('default_metric')]):
+    if usable := [k for k in keys or [] if isinstance(k, str) and k not in AUTOMATIC_METRICS]:
       return usable
   return []
 
 
-def facts_of(api: Api, selection: evidence.Selection) -> Facts:
+def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str, Any]] = None) -> Facts:
+  """`metrics`: the metrics file of these results, with_key_metrics() applied. Without it, the project's latest."""
   api = remembering(api)
   data = evidence.compare(api, selection).data
   comparison, _ = evidence.fetch_comparison(api, selection)
@@ -284,7 +294,9 @@ def facts_of(api: Api, selection: evidence.Selection) -> Facts:
   tests: List[Dict[str, Any]] = comparison.get('tests') or []
   index = evidence.tests_by_name(tests)
   project = api.project(selection.project)
-  main = deciding_metrics(project)
+  if metrics is None:
+    metrics = with_key_metrics({**(project.get('qatools_metrics') or {}), 'available_metrics': evidence.metric_definitions(project)}, project.get('metrics_settings'))
+  main = key_metrics_of(metrics)
   commit, ref = data['commit'], data['reference']
   runs, ref_runs = commit.get('runs') or {}, ref.get('runs') or {}
   matched = {t['reference_id'] for t in tests if t.get('reference_id') is not None}
@@ -314,13 +326,14 @@ def facts_of(api: Api, selection: evidence.Selection) -> Facts:
     key, info = row['metric'], infos.get(row['metric']) or {}
     if row['smaller_is_better'] is None or key in AUTOMATIC_METRICS:
       continue
-    changes = changes_of(tests, key, info)
+    # with a tolerance, the project said which changes of this time matter
+    time = is_time(key, info.get('suffix') or '') and info.get('tolerance') is None
+    threshold = SMALL_TIME_CHANGE if time else SMALL_CHANGE
+    changes = changes_of(tests, key, info, threshold)
     if not changes:
       continue
-    time = is_time(key, info.get('suffix') or '')
-    threshold = SMALL_TIME_CHANGE if time else SMALL_CHANGE
-    worse = sorted((c for c in changes if c.gain < -threshold), key=lambda c: -c.size)
-    better = sorted((c for c in changes if c.gain > threshold), key=lambda c: -c.size)
+    worse = sorted((c for c in changes if c.gain < 0 and not c.small), key=lambda c: -c.size)
+    better = sorted((c for c in changes if c.gain > 0 and not c.small), key=lambda c: -c.size)
     newly_missed = [c for c in changes if misses(c.new, info) and not misses(c.ref, info) and c.gain < 0]
     newly_met = [c for c in changes if misses(c.ref, info) and not misses(c.new, info)]
     worst = max(worse, key=lambda c: shown_size(c, info)) if worse else None
@@ -328,7 +341,7 @@ def facts_of(api: Api, selection: evidence.Selection) -> Facts:
     fmt = lambda v: number_text(v, info)  # noqa: E731
     new, reference = row['new'], row['ref']
     change = evidence.change_of(new, reference)
-    summary = 'same' if change is None or abs(change) <= threshold else 'better' if (change < 0) == row['smaller_is_better'] else 'worse'
+    summary = 'same' if change is None or is_small(new, reference, info, threshold) else 'better' if (change < 0) == row['smaller_is_better'] else 'worse'
     is_main = key in main
     weight = (1.0 if is_main else 0.3) * (0.5 if time else 1.0)
     share = lambda some: math.sqrt(len(some) / len(changes))  # noqa: E731
@@ -348,7 +361,7 @@ def facts_of(api: Api, selection: evidence.Selection) -> Facts:
     label = facts.metrics[-1].label
     for c in worse:
       worst_runs.setdefault(c.test['id'], []).append((weight * c.size, f"{label} {fmt(c.ref)} -> {fmt(c.new)} ({change_text(c.new, c.ref, info)})"))
-    slices += [(score * weight, s) for score, s in find_slices(changes, threshold, key, {**info, 'label': label})]
+    slices += [(score * weight, s) for score, s in find_slices(changes, key, {**info, 'label': label})]
 
   # what moves nowhere and isn't main says nothing. Of the others, what moved most, either way
   ordered = sorted((m for m in facts.metrics if m.main or m.worse_runs or m.better_runs), key=lambda m: (not m.main, -max(m.severity, m.gain)))

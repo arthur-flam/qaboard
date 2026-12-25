@@ -2,7 +2,7 @@
 // and a summary of the column (its distribution, or how runs changed).
 import { Classes, Colors, Tooltip } from "@blueprintjs/core";
 
-import { metric_formatter, delta_text } from "../metrics";
+import { metric_formatter, delta_text, tolerance_text } from "../metrics";
 import { default_sort_order, order_labels } from "../../selectors/sorting";
 import { is_number, reads_as_percent } from "../../utils/compare";
 import { format_fixed } from "./stats";
@@ -158,14 +158,15 @@ export const ChangesSummary = ({ changes: c, metric }) => {
   const title = [
     `${metric.label}: ${plural(total, 'run')} compared with their reference run`,
     known ? `${c.better} better, ${c.worse} worse, ${c.unchanged} the same` : `${c.changed} changed, ${c.unchanged} the same`,
+    c.tolerated > 0 && `${c.tolerated} within the tolerance of ${tolerance_text(metric)}`,
     c.missing > 0 && `${c.missing} without a value on both sides`,
     is_number(c.median_delta) && c.changed > 0 && `median change ${delta_text(c.median_delta, metric)}`,
     !is_number(c.median_delta) && c.median_change !== null && c.changed > 0 && `median change ${c.median_change > 0 ? '+' : ''}${reads_as_percent(c.median_change) ? `${metric_formatter(100 * c.median_change)}%` : `${metric_formatter(c.median_change)}×`}`,
     !known && "QA-Board doesn't know if higher or lower is better",
   ].filter(Boolean).join('\n');
   // with a known direction, badges can still change: neither better nor worse
-  const other = known ? c.changed - c.better - c.worse : c.changed;
-  const segments = [['better', c.better], ['worse', c.worse], ['changed', other], ['same', c.unchanged]];
+  const other = c.changed - c.tolerated - (c.better ?? 0) - (c.worse ?? 0);
+  const segments = [['better', c.better], ['worse', c.worse], ['changed', other], ['same', c.unchanged + c.tolerated]];
   return <td className="summary" title={title}>
     <span className="changes-bar" aria-hidden>
       {segments.map(([kind, count]) => count > 0 && <span key={kind} className={`segment-${kind}`} style={{ flexGrow: count }}/>)}
@@ -177,6 +178,7 @@ export const ChangesSummary = ({ changes: c, metric }) => {
           c.better > 0 && <span key="better" className="better"><span className="number">{c.better}</span> better</span>,
           c.worse > 0 && <span key="worse" className="worse"><span className="number">{c.worse}</span> worse</span>,
           other > 0 && <span key="changed"><span className="number">{other}</span> changed</span>,
+          c.tolerated > 0 && <span key="tolerated" className="muted"><span className="number">{c.tolerated}</span> within tolerance</span>,
         ].filter(Boolean).flatMap((part, i) => i > 0 ? [' · ', part] : [part])}
     </div>
     {known && <CouldBeChance better={c.better} worse={c.worse}/>}

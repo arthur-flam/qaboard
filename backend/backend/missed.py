@@ -9,6 +9,7 @@ The rules are `qa`'s too: qaboard/targets.py. Design: docs/rfcs/missed-targets.m
 """
 from typing import Any, Dict, List, Optional
 
+from qaboard.key_metrics import with_owners_definitions
 from qaboard.targets import as_reasons, missed_targets, split_reasons, MAX_REASONS
 
 from .metrics_definitions import available_metrics, clean_definitions
@@ -19,9 +20,26 @@ def _data(obj) -> Dict:
   return data if isinstance(data, dict) else {}
 
 
+def _owners_settings(ci_commit) -> Optional[Dict]:
+  """What the owners of the commit's project set about its metrics (its Quality page)"""
+  from sqlalchemy.orm import object_session
+  from sqlalchemy.orm.exc import UnmappedInstanceError
+  from .project_settings import metrics_settings
+  try:
+    session = object_session(ci_commit)
+  except UnmappedInstanceError:
+    return None
+  return metrics_settings(session, ci_commit.project_id) if session is not None else None
+
+
 def definitions_of(batch, ci_commit) -> Dict[str, Dict]:
+  """How the metrics of a batch's runs are defined, with the directions the project's owners set: a commit can't change these"""
+  return with_owners_definitions(declared_definitions(batch, ci_commit), _owners_settings(ci_commit))
+
+
+def declared_definitions(batch, ci_commit) -> Dict[str, Dict]:
   """
-  How the metrics of a batch's runs are defined, like the web app (compute_config in webapp/src/selectors/batches.js):
+  What a commit says about its metrics, like the web app (compute_config in webapp/src/selectors/batches.js):
   the batch's metrics file, else the commit's, else the project's, with the metrics declared in code.
   An empty metrics file ({}, the CLI's when projects have none) counts, like `??` in JavaScript.
   """
@@ -46,7 +64,8 @@ def save_missed(output, batch, ci_commit, declared: Any = None, keep_reasons: bo
     output.metrics = metrics
   if keep_reasons:
     reasons = as_reasons([*reasons_of(output.missed), *reasons]) or []
-  definitions = available_metrics({'available_metrics': definitions_of(batch, ci_commit)}, clean_definitions(declared))
+  definitions = available_metrics({'available_metrics': declared_definitions(batch, ci_commit)}, clean_definitions(declared))
+  definitions = with_owners_definitions(definitions, _owners_settings(ci_commit))
   missed: List[Dict] = [*({'reason': reason} for reason in reasons[:MAX_REASONS]), *missed_targets(metrics, definitions)]
   output.missed = missed or None
 

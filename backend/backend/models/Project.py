@@ -430,6 +430,10 @@ def update_project(data, db_session):
         if is_initialization or is_reference:
           project.data.update({'qatools_metrics': metrics})
           flag_modified(project, "data")
+    elif is_initialization or is_reference:
+      # qaboard.yaml doesn't name a metrics file anymore
+      project.data.update({'qatools_metrics': {}})
+      flag_modified(project, "data")
 
     # print('project.data :', project.data)
     # db_session.add(ci_commit)

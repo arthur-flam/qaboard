@@ -212,6 +212,34 @@ test('a tile opens its run next to the grid, and stays where it is', async ({ pa
   await expect(button(page, 9)).toBeFocused();
 });
 
+test('a tile grows into the pane and back, not from run to run, nor with reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.addInitScript(() => {
+    window.transitions = 0;
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = update => { window.transitions += 1; return start(update); };
+  });
+  const transitions = () => page.evaluate(() => window.transitions);
+  await mock(page);
+  await page.goto(`${url}&layout=tiles`);
+  await item(page, 4).click();
+  await opened(page, 4);
+  expect(await transitions()).toBe(1);
+  await page.keyboard.press('ArrowDown');
+  await opened(page, 5);
+  expect(await transitions()).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(pane(page)).toHaveCount(0);
+  await expect(button(page, 5)).toBeFocused();
+  expect(await transitions()).toBe(2);
+  await expect(page.locator('html[data-run-transition]')).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await item(page, 4).click();
+  await opened(page, 4);
+  expect(await transitions()).toBe(2);
+});
+
 test('arrows go through the grid in two dimensions, and Enter opens', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await mock(page);

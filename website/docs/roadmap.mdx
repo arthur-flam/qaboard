@@ -200,7 +200,7 @@ in chat. We want it next to the outputs, with who decided, on what evidence.
 <RoadmapItem status="experimental" title="Quality gate" id="quality-gate">
 `qa gate` fails CI when quality regresses against the reference: rules per metric, a summary in the CI job, a commit
 status that links to the Metrics diff, and a comment on the pull request, updated on each push. A project's owners
-add rules a commit can't loosen, in **Admin → Quality gate** ([quality gate](/docs/quality-gate),
+add rules a commit can't loosen, in **Admin → Quality** ([quality gate](/docs/quality-gate),
 [on pull requests](/docs/quality-gate-pull-requests), [project rules](/docs/user-guide/project-gate)).
 </RoadmapItem>
 
@@ -210,9 +210,9 @@ Teams channels a project's owners chose. Today QA-Board emails you when a batch 
 ([emails](/docs/user-guide/running-from-the-webapp#emails-when-batches-end)).
 </RoadmapItem>
 
-<RoadmapItem status="next" title="A noise floor per metric">
-A metric says how much it moves between identical runs (`noise: 2%`, or the spread a benchmark harness reported): the
-Metrics diff grays changes within it, and the gate doesn't fail on them.
+<RoadmapItem status="shipped" title="A tolerance per metric">
+Say [which changes are too small to matter](/docs/computing-quantitative-metrics#tolerance): the Metrics diff grays them,
+and they don't make a run regress.
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="Approve as a milestone or the new reference">

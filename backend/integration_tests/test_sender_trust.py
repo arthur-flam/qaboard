@@ -160,3 +160,27 @@ def test_the_list_of_artifacts_says_who_sent_them_and_serves_a_shared_storage_wh
   manifest = json.dumps({"build/app.bin": {"sha256": hashlib.sha256(b"content\n").hexdigest(), "st_size": 8}}).encode()
   assert send(client, bob, "manifests/build.json", manifest).status_code == 200
   assert client.get(url, headers=bearer(bob)).get_json()["sent_by"] == {"user_name": "bob", "trusted": False}
+
+
+def test_the_projects_metrics_declared_in_code_follow_who_speaks_for_it(team, client):
+  """Like its configuration: a developer sends any branch, and the reference_branch they want"""
+  from backend.models import CiCommit, Project
+  from backend.database import db_session
+
+  def loss():
+    db_session.remove()
+    return (Project.query.filter(Project.id == PROJECT).one().data or {})["metrics_definitions"]["loss"]
+
+  def send_loss(token, sha, smaller_is_better, branch="master", reference="master"):
+    return ingest(client, headers=bearer(token), commit_sha=sha, commit_branch=branch, metrics_definitions={"loss": {"smaller_is_better": smaller_is_better}},
+                  qaboard_config={"project": {"name": PROJECT, "reference_branch": reference}})
+  assert send_loss(service_token(team['alice']), 'a' * 40, True).status_code == 200
+  assert loss() == {"smaller_is_better": True}
+  bob = new_token(team['bob'])["token"]
+  assert send_loss(bob, 'b' * 40, False).status_code == 200
+  assert send_loss(bob, 'c' * 40, False, branch="feature", reference="feature").status_code == 200
+  assert loss() == {"smaller_is_better": True}
+  # their commits show the metrics as they declare them
+  assert CiCommit.query.filter(CiCommit.hexsha == 'c' * 40).one().data["metrics_definitions"] == {"loss": {"smaller_is_better": False}}
+  assert send_loss(new_token(team['alice'])["token"], 'd' * 40, False).status_code == 200
+  assert loss() == {"smaller_is_better": False}

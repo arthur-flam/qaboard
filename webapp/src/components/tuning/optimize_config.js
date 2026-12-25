@@ -6,6 +6,7 @@
 // messages for the same problems are then the same, so the form shows them once.
 import { parseDocument, isSeq } from "yaml";
 import { with_undeclared_metrics } from "../../utils";
+import { key_metrics } from "../../keyMetrics";
 
 export const KINDS = ['Real', 'Integer', 'Categorical'];
 export const KIND_LABELS = { Real: 'Number', Integer: 'Whole number', Categorical: 'Choice' };
@@ -44,8 +45,7 @@ const py = x => x === null || x === undefined ? 'None' : typeof x === 'boolean' 
 // The template of a new automated tuning: short, the guided form explains the rest. It starts with the project's
 // main metric when its code or metrics file says which way is better.
 export const template = (metrics, docs_root) => {
-  const declared = Object.keys(metrics?.available_metrics ?? {});
-  const metric = [metrics?.default_metric, ...declared].find(m => m && ['higher', 'lower'].includes(metric_direction(m, metrics)));
+  const metric = [...key_metrics(metrics), ...Object.keys(metrics?.available_metrics ?? {})].find(m => ['higher', 'lower'].includes(metric_direction(m, metrics)));
   const objective = metric ? `\n  ${metric}: ${metric_direction(metric, metrics) === 'higher' ? 'max' : 'min'}` : ' {}';
   return `# Automated tuning: QA-Board runs the batch with parameters from search_space,
 # and searches for the ones that give the best objective.

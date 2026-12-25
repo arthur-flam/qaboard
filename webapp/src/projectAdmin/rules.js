@@ -1,6 +1,6 @@
 // The quality gate's rules, as qaboard.yaml writes them ({metric, max_regression: "5%", aggregate}) and as the
-// Quality gate page shows and edits them: one row per limit, {metric, kind, limit, aggregate}.
-import { is_absolute } from "../utils/compare";
+// Quality page shows and edits them: one row per limit, {metric, kind, limit, aggregate}.
+import { allowed_change } from "../utils/tolerance";
 
 // The limits a rule can have, in the order `qa gate` checks them
 export const rule_kinds = ['max_regression', 'per_test_max_regression', 'max_change', 'per_test_max_change', 'min', 'max'];
@@ -31,9 +31,9 @@ export const check_text = (kind, aggregate) => {
 // 0.07 * 100 is 7.000000000000001
 const percent = fraction => `${Number((fraction * 100).toPrecision(10))}%`;
 
-// A limit, for people: regressions and changes as percentages ("1%" for 0.01, or as it was written) or in the metric's
-// unit ("1 dB"), the others as they are. A number alone is in the metric's unit when its definition (`metric`) says
-// `change: absolute`, as `qa gate` reads it (is_absolute in qaboard/gate.py)
+// A limit, for people: regressions and changes as percentages ("1%", also for the server's 0.01 with `unit: "%"`) or in the
+// metric's unit ("1 dB"), the others as they are. A number alone is a value like those runs return, never a percentage, as
+// `qa gate` reads it (qaboard/tolerance.py): shown with the unit of the metric's definition (`metric`)
 export const limit_text = (kind, limit, unit, metric) => {
   if (limit === null || limit === undefined || limit === '') return '';
   if (!is_change_kind(kind)) return String(limit);
@@ -42,11 +42,14 @@ export const limit_text = (kind, limit, unit, metric) => {
   if (typeof limit === 'string' && limit.trim().endsWith('%')) return limit.trim();
   const number = Number(limit);
   if (!Number.isFinite(number)) return String(limit);
-  if (!is_absolute(metric)) return percent(number);
   // percentages change by points
-  const suffix = metric.suffix?.trim() === '%' ? ' pts' : metric.suffix ?? '';
-  return `${Number((number * (metric.scale ?? 1)).toPrecision(10))}${suffix}`;
+  const suffix = metric?.suffix?.trim() === '%' ? ' pts' : metric?.suffix ?? '';
+  return `${Number((number * (metric?.scale ?? 1)).toPrecision(10))}${suffix}`;
 };
+
+// How much a rule lets a metric change, like a tolerance: { relative } or { absolute }. null when it doesn't read
+export const limit_change = ({ limit, unit }, metric) =>
+  unit === '%' ? { relative: Number(limit) } : allowed_change(unit ? `${limit} ${unit}` : limit, metric);
 
 // A rule's `batch`, `label` and `input`: a name, a list, or shell patterns ("perf-*"). null: every run, every label
 export const names_of = value => {

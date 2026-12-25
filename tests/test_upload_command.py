@@ -90,6 +90,38 @@ class TestUpload(QaTestCase):
     self.assertEqual({k: finished['metrics'][k] for k in ('throughput', 'verdict', 'coverage', 'tests', 'failed')},
                      {'throughput': 812.5, 'verdict': 'ship', 'coverage': 0.81, 'tests': 99, 'failed': 1})
 
+  def test_the_metrics_of_a_qa_run(self):
+    server = self.server()
+    (self.work / 'metrics.json').write_text(json.dumps({
+      "psnr": {"value": 31.2, "suffix": " dB", "smaller_is_better": False}, "verdict": {"value": "ship", "label": "Verdict"},
+      "compute_time": 12.5, "is_failed": False, "params": {"model": "v2"}, "missed": ["too dark"], "ratio": None,
+    }))
+    result = self.qa('upload', '--metrics', 'metrics.json', 'junit.xml', '--no-read', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    finished = server.outputs()[-1]
+    # how long it took is the run's own
+    self.assertNotEqual(finished['metrics'].pop('compute_time'), 12.5)
+    self.assertEqual(finished['metrics'], {"psnr": 31.2, "verdict": "ship", "ratio": None, "missed": ["too dark"], "is_failed": False})
+    self.assertEqual(finished['metrics_definitions'], {"psnr": {"suffix": " dB", "smaller_is_better": False}, "verdict": {"label": "Verdict", "smaller_is_better": None}})
+    self.assertEqual(finished['data']['params']['model'], 'v2')
+    # a run that failed
+    (self.work / 'metrics.json').write_text('{"is_failed": true}')
+    result = self.qa('upload', '--metrics', 'metrics.json', 'junit.xml', '--no-read', server=server)
+    self.assertTrue(server.outputs()[-1]['is_failed'], result.stderr)
+
+  def test_what_cant_be_metrics_is_refused_before_the_run_starts(self):
+    server = self.server()
+    for content, message in (('{"curve": [1, 2]}', "curve: metrics are numbers, booleans, texts or None, not list"), ('[1]', "expected a JSON object"), ('{"half": ', "--metrics extra.json")):
+      (self.work / 'extra.json').write_text(content)
+      result = self.qa('upload', '--metrics', 'extra.json', 'junit.xml', server=server)
+      self.assertEqual(result.returncode, 2, result.stderr)
+      self.assertIn(message, ' '.join(result.stderr.split()))
+    for pair, message in (('is_failed=true', 'use --failed'), ('compute_time=3', 'compute_time')):
+      result = self.qa('upload', '-m', pair, 'junit.xml', server=server)
+      self.assertEqual(result.returncode, 2, result.stderr)
+      self.assertIn(message, result.stderr)
+    self.assertEqual(server.outputs(), [])
+
   def test_promptfoo_results_are_a_run_per_test(self):
     server = self.server()
     (self.work / 'results.json').write_bytes((ROOT / 'tests/fixtures/transcripts/promptfoo-results.json').read_bytes())

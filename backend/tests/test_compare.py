@@ -115,6 +115,19 @@ def test_undeclared_metrics_are_compared():
   assert (psnr['declared'], psnr['smaller_is_better'], psnr['new']['pass_rate']) == (True, None, None)
 
 
+def test_changes_within_the_tolerance():
+  definitions = {**FIXTURE['available_metrics'], 'psnr': {**FIXTURE['available_metrics']['psnr'], 'tolerance': '5%'}}
+  comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), definitions)
+  psnr = comparison['metrics']['psnr']
+  assert (psnr['tolerance'], psnr['within_tolerance']) == ('5%', True)
+  cells = [t['metrics']['psnr'] for t in comparison['tests'] if 'psnr' in t['metrics']]
+  assert {c['within_tolerance'] for c in cells} == {True, False}
+  assert all(c['within_tolerance'] == (c['ref'] is not None and abs(c['new'] - c['ref']) <= 0.05 * abs(c['ref'])) for c in cells)
+  # without a tolerance, cells don't say
+  assert (comparison['metrics']['runtime']['tolerance'], comparison['metrics']['runtime']['within_tolerance']) == (None, False)
+  assert all('within_tolerance' not in t['metrics'].get('runtime', {}) for t in comparison['tests'])
+
+
 @pytest.mark.parametrize('case', FIXTURE['expected']['aggregations'])
 def test_the_summary_aggregates_metrics_as_their_definition_says(case):
   outputs = lambda values: [{'id': i, 'test_input_path': 'a', 'metrics': {'m': value}} for i, value in enumerate(values)]
@@ -281,6 +294,43 @@ def test_compare_endpoint_metrics_declared_in_code(compare_api, dummy_app):
   new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={'qatools_metrics': {}}, project=project)
   metrics = call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main', branch_commit=ref).get_json()['metrics']
   assert metrics['runtime']['declared'] is False
+
+
+def test_compare_says_which_way_was_better_at_the_reference(compare_api, dummy_app):
+  """For `qa gate`: a commit that says worse is better doesn't change how the project's rules are checked"""
+  new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={'metrics_definitions': {'psnr': {'smaller_is_better': True}}})
+  ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data={'metrics_definitions': {'psnr': {'smaller_is_better': False}}})
+  query = 'project=kitefin/camera-isp&reference=main'
+  metrics = call(compare_api, dummy_app, {HEXSHA: new}, query, branch_commit=ref).get_json()['metrics']
+  assert (metrics['psnr']['smaller_is_better'], metrics['psnr']['reference_smaller_is_better']) == (True, False)
+  # not declared at the reference, or no reference
+  assert metrics['runtime']['reference_smaller_is_better'] is None
+  metrics = call(compare_api, dummy_app, {HEXSHA: new}, query).get_json()['metrics']
+  assert metrics['psnr']['reference_smaller_is_better'] is None
+
+
+def test_compare_says_what_misses_the_references_targets(compare_api, dummy_app):
+  """For `qa gate`: `missed` was saved with the commit's own targets, that it can lower"""
+  target = lambda value, **kwargs: {'metrics_definitions': {'psnr': {'label': 'PSNR', 'smaller_is_better': False, 'target': value, 'target_passfail': True, **kwargs}}}
+  outputs = fixture_outputs('new')
+  def compared(commit_data, ref_data, **query):
+    new = make_commit(HEXSHA, {'default': outputs}, branch='feature', data=commit_data)
+    ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data=ref_data)
+    # the metrics asked for don't matter
+    return call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main&metrics=runtime', branch_commit=ref).get_json()
+  data = compared(target(1), target(1000))
+  assert data['target_changes'] == [{'metric': 'psnr', 'label': 'PSNR', 'suffix': '', 'scale': 1.0,
+                                     'reference': {'target': 1000, 'smaller_is_better': False}, 'commit': {'target': 1, 'smaller_is_better': False}}]
+  values = {o['id']: o['metrics'].get('psnr') for o in outputs}
+  found = {t['id']: t['missed_by_reference'] for t in data['tests']}
+  assert any(found.values())
+  assert found == {id: [{'metric': 'psnr', 'value': values[id], 'target': 1000, 'smaller_is_better': False}] if isinstance(values[id], (int, float)) else None for id in found}
+  # a goal isn't a target that runs miss; nor are the same targets a change
+  assert compared(target(1000, target_passfail=False), target(1000))['target_changes'][0]['commit'] is None
+  assert compared({}, target(1000))['target_changes'][0]['commit'] is None
+  assert compared(target(1000), target(1000))['target_changes'] == []
+  data = compared(target(1), {})
+  assert data['target_changes'] == [] and not any(t['missed_by_reference'] for t in data['tests'])
 
 
 def test_pass_rate_needs_a_numeric_target():
