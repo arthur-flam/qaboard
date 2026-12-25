@@ -11,7 +11,12 @@ export const is_number = x => typeof x === 'number' && Number.isFinite(x);
 // Whether two runs have the same value: also for rich metrics, objects like {text: "ok", icon: "tick"}
 export const is_same_value = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-export const metric_values = (outputs, key) => outputs.map(o => o.metrics?.[key]).filter(is_number);
+export const metric_values = (outputs, key) => {
+  // a loop: pages read them for each metric of thousands of runs, each time a filter changes
+  const values = [];
+  for (const { metrics } of outputs) if (is_number(metrics?.[key])) values.push(metrics[key]);
+  return values;
+};
 
 
 // The runs the Summary aggregates: the finished runs, and the reference's runs on the same inputs

@@ -1,24 +1,14 @@
-import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, renderHook, screen } from "@testing-library/react";
 
-import { http } from "../../api/http";
+import night from "../../../../scripts/point_of_view/cases/night-regressions-and-crashes.json";
 import { PointOfView, PointOfViewText, usePointOfView } from "../PointOfView";
+import { comparison_of } from "./cases";
 
 const view = {
   tone: 'mixed', failures: '', text: 'Overshoot got worse. <img src=x onerror=alert(1)>', details: ['PSNR improved'],
   start: { run_id: 'abc', name: 'edge.png', what: 'Overshoot +6.8 pts' },
 };
-const comparison = {
-  new_commit: { id: 'new' }, ref_commit: { id: 'ref' }, new_batch: { outputs: { 1: { id: 1 } } }, selected_batch_new: 'default', selected_batch_ref: 'default',
-  selected: { new_project: 'a/b', ref_project: 'a/b' },
-};
-const ask = (selected, sides) => {
-  const client = new QueryClient();
-  return renderHook(() => usePointOfView({ ...comparison, ...sides, selected: { ...comparison.selected, ...selected } }),
-    { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
-};
-
-afterEach(() => vi.restoreAllMocks());
+const ask = (comparison, changes) => renderHook(() => usePointOfView({ ...comparison, ...changes })).result.current;
 
 test('its own box: the text as text, one run to start with, the details folded', () => {
   render(<PointOfView view={view}/>);
@@ -36,16 +26,24 @@ test('in the box of the failed runs: which are new, no run to start with', () =>
   expect(screen.queryByText('edge.png')).toBeNull();
 });
 
-test('asks about all the runs of one project only, and the page does without an answer', async () => {
-  const get = vi.spyOn(http, 'get').mockResolvedValue({ data: view });
-  expect(ask({ ref_project: 'a/c' }).result.current).toBeNull();
-  expect(ask({ filter_batch_new: 'night' }).result.current).toBeNull();
-  expect(ask({}, { ref_commit: { id: 'new' } }).result.current).toBeNull();
-  expect(get).not.toHaveBeenCalled();
-  const { result } = ask();
-  await waitFor(() => expect(result.current).toEqual(view));
-  get.mockRejectedValue(new Error('no'));
-  const failing = ask();
-  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
-  expect(failing.result.current).toBeNull();
+test('about the runs of one project, once both sides are there, and not of a batch compared with itself', () => {
+  const comparison = comparison_of(night);
+  const { selected, new_commit, ref_commit } = comparison;
+  expect(ask(comparison)).toMatchObject({ failures: 'They worked in the reference.', about: null });
+  expect(ask(comparison, { labels: { reference: 'v2.4.0' } }).failures).toBe('They worked in v2.4.0.');
+  expect(ask(comparison, { selected: { ...selected, ref_project: 'a/c' } })).toBeNull();
+  expect(ask(comparison, { ref_commit: { ...ref_commit, is_loaded: false } })).toBeNull();
+  expect(ask(comparison, { ref_commit: new_commit })).toBeNull();
+});
+
+test('with a filter, about the runs shown: their numbers, and no run is gone', () => {
+  const day = ask(comparison_of(night, { filter: 'day/' })), at_night = ask(comparison_of(night, { filter: 'night/' }));
+  expect(at_night.about).toBeGreaterThan(1);
+  expect(at_night.text).toMatch(/got worse/);
+  expect(day?.text).not.toBe(at_night.text);
+  expect(at_night.text).not.toMatch(/gone/);
+  render(<PointOfView view={at_night}/>);
+  expect(screen.getByText(`Of the ${at_night.about} runs shown:`)).toBeInTheDocument();
+  // a single run: its card says as much
+  expect(ask(comparison_of(night, { filter: 'night/iso1600_01.txt' }))).toBeNull();
 });
