@@ -1442,10 +1442,11 @@ time.sleep(60)
         with self.subTest(end=end, start=start):
           server = self.server()
           (self.project / 'handles.py').write_text(f"""
-import signal, sys, time
+import os, signal, sys, time
 import qaboard as qb
 def save_checkpoint(signo, frame):
-  print("checkpoint", flush=True)
+  # not print(): it fails when the signal comes while print("started") is still writing
+  os.write(1, b"checkpoint\\n")
   {end}
 signal.signal(signal.SIGTERM, save_checkpoint)
 {start}
