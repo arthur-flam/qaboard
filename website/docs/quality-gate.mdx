@@ -361,7 +361,8 @@ and the comment say why:
 
 `--post-status github` (or `gitlab`) posts a commit status that branch protection can require, and
 `--post-comment github` one comment on the commit's pull request, that every `qa gate` job updates, with a section per
-label. The comment also says when runs only passed after being done again, and when the commit loosens its rules. Set
+label. Like the output in the terminal, it starts with **What changed**: what the commit page says [at a glance](/docs/user-guide/commit-page#messages), e.g. a
+metric without a rule that got worse on a few runs, behind a better average. It isn't part of the verdict. The comment also says when runs only passed after being done again, and when the commit loosens its rules. Set
 them up, and check them with `qa --dryrun gate`: see [The gate on pull requests](/docs/quality-gate-pull-requests).
 
 ## Options
@@ -383,7 +384,7 @@ them up, and check them with `qa --dryrun gate`: see [The gate on pull requests]
 `qa gate` prints a reminder that it's experimental on stderr: stdout only has the result.
 
 ## From scripts and agents
-`qa gate --json` prints the verdict, each check with its values, and the link to the Metrics diff. `labels` lists
+`qa gate --json` prints the verdict, each check with its values, what changed (`glance`), and the link to the Metrics diff. `labels` lists
 the labels checked, and `batches` has each label's results (its name from before `labels`). It also has
 `rules_changes`, how the rules, and the directions and targets they use, differ from the reference's (each with `looser`), and for each label `reruns`: how
 many runs were done again, how many passed after a failed attempt, and which. Checks that come from the

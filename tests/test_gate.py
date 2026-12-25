@@ -1091,6 +1091,40 @@ class FakeSession:
   def patch(self, url, **kwargs): return self.request('PATCH', url, **kwargs)
 
 
+class TestGateGlance(unittest.TestCase):
+  batch = {'batch': 'default', 'status': 'complete', 'verdict': 'pass', 'checks': [], 'commit': {'id': 'c' * 40, 'runs': {'total': 9, 'failed': 2}},
+           'reference': {'id': 'd' * 40, 'batch': 'default', 'requested': 'main'}}
+
+  def ask(self, answer=None, batch=None, **response):
+    from qaboard.gate import fetch_glance
+    said = mock.Mock(status_code=200, **response)
+    said.json.return_value = answer
+    with mock.patch('requests.get', return_value=said) as self.get:
+      return fetch_glance('http://qaboard/api/v1', 'a/b', batch or self.batch, {}, True)
+
+  def test_what_it_says(self):
+    view = {'failures': 'They worked in main.', 'text': 'PSNR got worse on 1 of 7 runs (-3 dB).', 'start': {'name': 'a.png'}}
+    glance = self.ask(view)
+    self.assertEqual(glance, '2 failed. They worked in main. PSNR got worse on 1 of 7 runs (-3 dB). Start with a.png.')
+    self.assertEqual(self.get.call_args.kwargs['params'], {'project': 'a/b', 'batch': 'default', 'reference': 'd' * 40, 'reference_batch': 'default'})
+
+  def test_the_gate_does_without(self):
+    self.assertIsNone(self.ask({'failures': '', 'text': '', 'start': None}))
+    # an older server, or one that can't answer
+    self.assertIsNone(self.ask(raise_for_status=mock.Mock(side_effect=RuntimeError('404'))))
+    self.assertIsNone(self.ask(['?']))
+    # nothing to compare yet
+    self.assertIsNone(self.ask({}, batch={**self.batch, 'status': 'running'}))
+    self.get.assert_not_called()
+
+  def test_reports(self):
+    from qaboard.gate import render_markdown, render_text
+    result = {'verdict': 'pass', 'project': 'a/b', 'batches': [{**self.batch, 'glance': 'PSNR got worse on "<!-- @someone" runs.'}]}
+    self.assertIn('  What changed: PSNR got worse on', render_text(result))
+    # names come from runs: inert in a comment
+    self.assertIn('What changed: PSNR got worse on "&lt;!-- @&#8203;someone" runs.', render_markdown(result))
+
+
 class TestGateComments(unittest.TestCase):
   """The gate's result as a comment on pull requests and merge requests"""
   def result(self):
@@ -1964,7 +1998,10 @@ class TestGateCommand(unittest.TestCase):
     self.assertEqual(process.returncode, 0, process.stderr)
     self.assertIn('qa gate is experimental', process.stderr)
     self.assertIn('Quality gate: PASS', process.stdout)
-    self.assertEqual(self.server.requests, [(f'/api/v1/commit/{SHA}/compare', {'project': 'kitefin/camera-isp', 'batch': 'ci', 'reference': 'main', 'metrics': 'psnr'})])
+    compared, *others = self.server.requests
+    self.assertEqual(compared, (f'/api/v1/commit/{SHA}/compare', {'project': 'kitefin/camera-isp', 'batch': 'ci', 'reference': 'main', 'metrics': 'psnr'}))
+    # what changed, for readers: this server doesn't say
+    self.assertEqual([path for path, _ in others], [f'/api/v1/commit/{SHA}/point-of-view'])
     # on GitHub Actions, the job's summary
     self.assertIn('| psnr, median | 30.5 dB | 29.75 dB | 2.5% better | 1% worse | pass |', self.summary.read_text())
 
@@ -2066,16 +2103,16 @@ class TestGateCommand(unittest.TestCase):
     self.server.responses = [(200, fixture_comparison())]
     process = self.qa_gate('--label', 'nightly', '-b', 'tuning')
     self.assertEqual(process.returncode, 0, process.stderr)
-    self.assertEqual([params['batch'] for _, params in self.server.requests], ['nightly', 'tuning'])
+    self.assertEqual([params['batch'] for path, params in self.server.requests if path.endswith('/compare')], ['nightly', 'tuning'])
     # like `qa --label nightly batch all`
     self.server.requests.clear()
     self.qa_gate(qa_args=('--label', 'nightly'))
-    self.assertEqual([params['batch'] for _, params in self.server.requests], ['nightly'])
+    self.assertEqual([params['batch'] for path, params in self.server.requests if path.endswith('/compare')], ['nightly'])
     # gate.labels
     (self.dir / 'qaboard.yaml').write_text(QABOARD_YAML.format(storage=self.dir / 'storage').replace('batches: [ci]', 'labels: [ci, weekly]'))
     self.server.requests.clear()
     self.qa_gate()
-    self.assertEqual([params['batch'] for _, params in self.server.requests], ['ci', 'weekly'])
+    self.assertEqual([params['batch'] for path, params in self.server.requests if path.endswith('/compare')], ['ci', 'weekly'])
 
   def test_wait_for_the_expected_batches(self):
     (self.dir / 'qaboard.yaml').write_text(QABOARD_YAML.format(storage=self.dir / 'storage').replace('  max_failed_runs: 1', '  max_failed_runs: 1\n  expect_batches: [ci, perf]'))
