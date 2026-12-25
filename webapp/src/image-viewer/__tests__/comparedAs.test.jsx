@@ -86,6 +86,36 @@ describe('whose file the image picked is', () => {
   });
 });
 
+describe('a difference says that it is one, and of what', () => {
+  const label = container => container.querySelector('.qiv-label-diff')?.textContent;
+  const difference = (layout, props) => viewer({ defaultMode: 'difference', defaultDiff: { method: 'perceptual', layout }, ...props });
+
+  it('alone, where nothing else on the image does', async () => {
+    const { container, unmount } = render(difference('alone'));
+    await act(async () => {});
+    expect(label(container)).toBe('difference new − reference');
+    unmount();
+    const between = render(difference('between'));
+    await act(async () => {});
+    expect(label(between.container)).toBe('difference');
+  });
+
+  it('alone, with a target', async () => {
+    const { container } = render(difference('alone', { defaultCompared: 'input.png', defaultComparedAs: 'target' }));
+    await act(async () => {});
+    expect(label(container)).toBe('which is further from input.png');
+  });
+
+  it("on each image's tile, with more than two: not on the anchor, that shows as it is", async () => {
+    const { container } = render(difference('between', { defaultCompared: 'input.png', defaultComparedAs: 'beside' }));
+    await act(async () => {});
+    const tags = [...container.querySelectorAll('.qiv-label')].map(tag => tag.textContent);
+    expect(tags).toHaveLength(3);
+    expect(tags.filter(tag => tag.endsWith('difference'))).toHaveLength(2);
+    expect(tags[0]).toBe('new');
+  });
+});
+
 describe('the target of both images', () => {
 
   it('says it in the toolbar, and in the difference of each image', async () => {

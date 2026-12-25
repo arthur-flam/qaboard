@@ -1035,7 +1035,10 @@ export const VideoCompare = ({
           </div>
           {pixelValues('diff', contents.indexOf('diff'))}
           <RegionOutline region={region_for('new')} view={current_view} pane={pane} media={main} />
-          {diff_between && <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>difference</span>}
+          <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>
+            difference
+            {!diff_between && <>{' '}<span className="qiv-label-detail">{names[first]} − {names[second]}</span></>}
+          </span>
           {diff_between && <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} /></div>}
           {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
         </div>}
