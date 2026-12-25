@@ -34,12 +34,16 @@ export const describesTrends = (definitions = {}) => Object.values(definitions ?
 export const isGrouped = (definitions, key) => !!definitions?.[key]?.group || !!definitions?.[key]?.part_of;
 
 // The one number lists of batches show for the default metric: the batch's total for metrics that add up
-// (`aggregation: sum`, e.g. JUnit's test counts: "13 Tests"), else the average over its runs ("43.1 dB avg PSNR").
-// {value, sum} or null, from a batch's `aggregated_metrics` ({key}_average, {key}_sum: backend/backend/metrics_aggregation.py)
+// (`aggregation: sum`, e.g. JUnit's test counts: "13 Tests"), the median over its runs for those that ask for it
+// (`aggregation: median`, "44 dB median PSNR"), else their average ("43.1 dB avg PSNR").
+// {value, aggregation, sum, prefix} or null, from a batch's `aggregated_metrics` ({key}_average, {key}_median, {key}_sum:
+// backend/backend/metrics_aggregation.py). `prefix` goes before the metric's name.
+const headline_prefixes = { sum: '', median: 'median ', average: 'avg ' };
 export const headlineAggregate = (info, aggregated = {}) => {
-  const sum = info?.aggregation === 'sum';
-  const value = aggregated?.[`${info?.key}_${sum ? 'sum' : 'average'}`];
-  return value === undefined || value === null ? null : { value, sum };
+  const aggregation = Object.hasOwn(headline_prefixes, info?.aggregation ?? '') ? info.aggregation : 'average';
+  const value = aggregated?.[`${info?.key}_${aggregation}`];
+  return value === undefined || value === null ? null
+    : { value, aggregation, sum: aggregation === 'sum', prefix: headline_prefixes[aggregation] };
 };
 
 // Whether a batch's average or median misses the metric's target, and the target in words for its tooltip: lists color

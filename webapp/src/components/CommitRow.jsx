@@ -236,6 +236,8 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
     // metrics that add up (e.g. test counts) show the batch's total, not a median and an average per run
     const headline = headlineAggregate(default_metric_info, ci_batch.aggregated_metrics);
     const sum_headline = headline?.sum ? headline : null;
+    // the median and the average, or the one the metric's definition asks for
+    const only = ['median', 'average'].includes(default_metric_info.aggregation) ? default_metric_info.aggregation : null;
     const targets = {
       median: aggregateTarget(default_metric_info, ci_batch.aggregated_metrics[`${default_metric_info.key}_median`]),
       average: aggregateTarget(default_metric_info, ci_batch.aggregated_metrics[`${default_metric_info.key}_average`]),
@@ -309,7 +311,7 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         </Tag></LazyTooltip>}
         {ci_batch.valid_outputs > 0 && !sum_headline &&
             <Fragment>
-              {ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== ci_batch.aggregated_metrics[`${default_metric_info.key}_average`] && <LazyTooltip content={aggregate_tooltip('median')}><Tag minimal intent={aggregate_intent('median')} style={{ marginRight: "4px" }}>
+              {only !== 'average' && (only === 'median' ? headline : ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== ci_batch.aggregated_metrics[`${default_metric_info.key}_average`]) && <LazyTooltip content={aggregate_tooltip('median')}><Tag minimal intent={aggregate_intent('median')} style={{ marginRight: "4px" }}>
                 <strong>
                   {formatter(
                     default_metric_info.scale *
@@ -319,9 +321,9 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
                   )}
                   {default_metric_info.suffix}
                 </strong>{" "}
-                median{" "}
+                median{" "}{only && default_metric_info.short_label}
               </Tag></LazyTooltip>}
-              {ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== undefined && <LazyTooltip content={aggregate_tooltip('average')}><Tag style={{ marginRight: "4px" }} minimal intent={aggregate_intent('average')}>
+              {only !== 'median' && ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== undefined && <LazyTooltip content={aggregate_tooltip('average')}><Tag style={{ marginRight: "4px" }} minimal intent={aggregate_intent('average')}>
                 <strong>
                   {formatter(
                     default_metric_info.scale *
@@ -802,6 +804,7 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
   const value = v => <>{formatter(metric.scale * v)}{metric.suffix}</>;
   const median_target = aggregateTarget(metric, median);
   const average_target = aggregateTarget(metric, average);
+  const headline_target = aggregateTarget(metric, headline?.value);
   const nb_aggregated_metrics = Object.keys(aggregated_metrics).length;
   const metrics_tooltip = <>
     {median !== undefined && <>
@@ -838,8 +841,8 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
     {ci_batch.valid_outputs > 0 && headline?.sum && <LazyTooltip content={`${metric.label ?? metric.key}: total over the ${runs(ci_batch.valid_outputs)} of ${pretty_label(ci_batch)}`} className="compact-metric">
       <Tag minimal><strong>{value(headline.value)}</strong><span className="compact-metric-name"> {metric.short_label}</span></Tag>
     </LazyTooltip>}
-    {ci_batch.valid_outputs > 0 && !headline?.sum && median !== undefined && <LazyTooltip content={metrics_tooltip} className="compact-metric">
-      <Tag minimal intent={average_target?.misses ? Intent.DANGER : undefined}><strong>{value(average)}</strong><span className="compact-metric-name"> avg {metric.short_label}</span></Tag>
+    {ci_batch.valid_outputs > 0 && headline && !headline.sum && <LazyTooltip content={metrics_tooltip} className="compact-metric">
+      <Tag minimal intent={headline_target?.misses ? Intent.DANGER : undefined}><strong>{value(headline.value)}</strong><span className="compact-metric-name"> {headline.prefix}{metric.short_label}</span></Tag>
     </LazyTooltip>}
     {ci_batch.valid_outputs > 0 && median === undefined && nb_aggregated_metrics > 2 && <LazyTooltip content={metrics_tooltip} className="compact-metric">
       <Tag minimal round aria-label="All aggregated metrics">…</Tag>

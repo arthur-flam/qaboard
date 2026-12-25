@@ -3,12 +3,16 @@ import { describe, expect, it } from "vitest";
 import { aggregateTarget, headlineAggregate } from "../metricGroups";
 
 describe('headlineAggregate', () => {
-  const aggregated = { tests_average: 6.5, tests_sum: 13, psnr_average: 43.1, psnr_sum: 344.8 };
+  const aggregated = { tests_average: 6.5, tests_sum: 13, psnr_average: 43.1, psnr_median: 44, psnr_sum: 344.8 };
   it('gives the total of metrics that add up, e.g. test counts', () => {
-    expect(headlineAggregate({ key: 'tests', aggregation: 'sum' }, aggregated)).toEqual({ value: 13, sum: true });
+    expect(headlineAggregate({ key: 'tests', aggregation: 'sum' }, aggregated)).toMatchObject({ value: 13, sum: true, prefix: '' });
   });
   it('gives the average of the others', () => {
-    expect(headlineAggregate({ key: 'psnr' }, aggregated)).toEqual({ value: 43.1, sum: false });
+    for (const aggregation of [undefined, null, 'average', 'unknown'])
+      expect(headlineAggregate({ key: 'psnr', aggregation }, aggregated)).toEqual({ value: 43.1, aggregation: 'average', sum: false, prefix: 'avg ' });
+  });
+  it('gives the median of metrics that ask for it', () => {
+    expect(headlineAggregate({ key: 'psnr', aggregation: 'median' }, aggregated)).toEqual({ value: 44, aggregation: 'median', sum: false, prefix: 'median ' });
   });
   it('gives nothing without the value', () => {
     expect(headlineAggregate({ key: 'halo' }, aggregated)).toBeNull();

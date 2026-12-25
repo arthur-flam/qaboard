@@ -163,6 +163,21 @@ describe('CommitRow, compact', () => {
     expect(tag(psnr)).toBe(false);
   });
 
+  it.each(['compact', 'comfortable'])("shows and colors the aggregation the metric's definition asks for (%s)", density => {
+    // the median (37.6) meets the target, the average (37.4) misses it
+    const psnr = { key: 'psnr', label: 'PSNR', short_label: 'PSNR', scale: 1, suffix: ' dB', smaller_is_better: false, target: 37.5 };
+    const batches = { default: { ...commit.batches.nightly, label: 'default', aggregated_metrics: { psnr_median: 37.6, psnr_average: 37.4 } } };
+    for (const [aggregation, text, other, is_red] of [['median', '37.6 dB median PSNR', '37.4 dB', false], ['average', '37.4 dB avg PSNR', '37.6 dB', true]]) {
+      const data = { ...project_data.data, qatools_metrics: { available_metrics: { psnr: { ...psnr, aggregation } }, default_metric: 'psnr' } };
+      const { unmount } = renderCompact({ density, commit: { ...commit, batches }, project_data: { data } });
+      const tag = screen.getByText(/PSNR/).closest('.bp6-tag');
+      expect(tag).toHaveTextContent(text);
+      expect(tag.classList.contains('bp6-intent-danger')).toBe(is_red);
+      expect(screen.queryByText(other)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it("says when there are no results yet", () => {
     renderCompact({ commit: { ...commit, is_recent: true, batches: {} } });
     expect(screen.getAllByText('Waiting for results').length).toBeGreaterThan(0);

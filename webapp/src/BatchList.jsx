@@ -152,8 +152,8 @@ const DeletedStatus = ({ project, batch, small }) => <Tooltip content={`${delete
   </span>
 </Tooltip>;
 
-// The project's default metric, averaged over the batch's finished runs (aggregated by the server, see useBatchesList)
-// Red when that average misses the metric's target. quiet: as text, without a tag
+// The project's default metric over the batch's finished runs: their average, or the metric's `aggregation` (computed by
+// the server, see useBatchesList). Red when it misses the metric's target. quiet: as text, without a tag
 export const DefaultMetric = ({ batch, qatools_metrics, quiet = false }) => {
   const { available_metrics = {}, default_metric } = qatools_metrics ?? {};
   if (!default_metric || !batch.valid_outputs) return null;
@@ -161,9 +161,9 @@ export const DefaultMetric = ({ batch, qatools_metrics, quiet = false }) => {
   const headline = headlineAggregate(info, batch.aggregated_metrics);
   if (!headline) return null;
   const target = aggregateTarget(info, headline.value);
-  const title = `${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs${target ? `, ${target.text}` : ''}`;
+  const title = `${info.label ?? info.key}: ${headline.sum ? 'total' : headline.aggregation} over the ${batch.valid_outputs} finished runs${target ? `, ${target.text}` : ''}`;
   const value = `${format(info.scale * headline.value, { precision: info.precision ?? 3 })}${info.suffix}`;
-  const name = `${headline.sum ? '' : 'avg '}${info.short_label}`;
+  const name = `${headline.prefix}${info.short_label}`;
   if (quiet) return <span title={title} className={target?.misses ? 'qa-misses-target' : undefined}>{value} {name}</span>;
   return <Tooltip content={title}>
     <Tag minimal intent={target?.misses ? Intent.DANGER : undefined}><strong>{value}</strong> {name}</Tag>
