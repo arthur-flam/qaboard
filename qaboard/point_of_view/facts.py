@@ -178,7 +178,7 @@ def shown_size(change: 'Change', info: Dict[str, Any]) -> float:
   return delta if in_units(info) or change.ref == 0 else delta / abs(change.ref)
 
 
-def attributes(test: Dict[str, Any]) -> List[str]:
+def attributes(test: Dict[str, Any]) -> Tuple[str, ...]:
   """What a run can share with others: the folders of its input, the input, its configurations"""
   path = str(test.get('test_input_path') or '')
   folders = path.split('/')[:-1]
@@ -186,7 +186,7 @@ def attributes(test: Dict[str, Any]) -> List[str]:
   configs = [c for c in (test.get('configurations') or []) if isinstance(c, str)]
   # the words of its name: steady-high and bursty-high have "high" in common
   words = [w for w in re.split(r'[-_. ]+', path.split('/')[-1].rsplit('.', 1)[0]) if len(w) > 2 and not w.isdigit()]
-  return [*names, *configs, path, *words]
+  return tuple(dict.fromkeys([*names, *configs, path, *words]))
 
 
 @dataclass
@@ -197,6 +197,7 @@ class Change:
   gain: float      # > 0: better
   size: float
   small: bool      # within the metric's tolerance
+  traits: Sequence[str] = ()    # attributes() of its test
 
 
 def is_small(new: Any, ref: Any, info: Dict[str, Any], threshold: float) -> bool:
@@ -206,14 +207,14 @@ def is_small(new: Any, ref: Any, info: Dict[str, Any], threshold: float) -> bool
   return change is None or abs(change) <= threshold
 
 
-def changes_of(tests: Sequence[Dict[str, Any]], key: str, info: Dict[str, Any], threshold: float) -> List[Change]:
+def changes_of(tests: Sequence[Dict[str, Any]], key: str, info: Dict[str, Any], threshold: float, traits: Dict[Any, Sequence[str]]) -> List[Change]:
   changes = []
   for test in tests:
     cell = (test.get('metrics') or {}).get(key) or {}
     gain = evidence.improvement(cell, bool(info['smaller_is_better']))
     if gain is None or test.get('is_failed'):
       continue
-    changes.append(Change(test, cell['new'], cell['ref'], gain, size_of(cell['new'], cell['ref'], info), is_small(cell['new'], cell['ref'], info, threshold)))
+    changes.append(Change(test, cell['new'], cell['ref'], gain, size_of(cell['new'], cell['ref'], info), is_small(cell['new'], cell['ref'], info, threshold), traits[test['id']]))
   return changes
 
 
@@ -268,30 +269,27 @@ def common_change(changes: List[Dict[str, str]]) -> Optional[str]:
 
 
 def find_slices(changes: List[Change], key: str, info: Dict[str, Any]) -> List[Tuple[float, SliceFacts]]:
-  worse = [c.gain < 0 and not c.small for c in changes]
-  if not any(worse) or all(worse):
+  worse = [c for c in changes if c.gain < 0 and not c.small]
+  if not worse or len(worse) == len(changes):
     return []
-  members: Dict[str, List[int]] = {}
-  for i, change in enumerate(changes):
-    for name in dict.fromkeys(attributes(change.test)):
-      members.setdefault(name, []).append(i)
+  # only counts: there can be thousands of runs, and as many names
+  runs, bad = (Counter(name for c in some for name in c.traits) for some in (changes, worse))
   found = []
-  for name, inside in members.items():
-    outside = [i for i in range(len(changes)) if i not in set(inside)]
-    if len(inside) < 2 or not outside:
+  for name, inside in runs.items():
+    outside, inside_worse, outside_worse = len(changes) - inside, bad[name], len(worse) - bad[name]
+    if inside_worse < 2 or not outside:
       continue
-    inside_worse, outside_worse = sum(worse[i] for i in inside), sum(worse[i] for i in outside)
     # fewer of them are enough when no other run gets worse, the more so when there are many
     enough = 0.75 if outside_worse else 0.5 if inside_worse < 4 else 0.25
-    if inside_worse < 2 or inside_worse / len(inside) < enough or outside_worse / len(outside) > 0.25:
+    if inside_worse / inside < enough or outside_worse / outside > 0.25:
       continue
-    ordered = sorted((changes[i] for i in inside if worse[i]), key=lambda c: c.gain)
+    ordered = sorted((c for c in worse if name in c.traits), key=lambda c: c.gain)
     typical = ordered[(len(ordered) - 1) // 2]
-    slice_ = SliceFacts(name=name, metric=info.get('label') or key, worse_runs=inside_worse, runs=len(inside),
-                        change=change_text(typical.new, typical.ref, info), elsewhere_worse=outside_worse, elsewhere_runs=len(outside))
-    coverage = inside_worse / sum(worse)
+    slice_ = SliceFacts(name=name, metric=info.get('label') or key, worse_runs=inside_worse, runs=inside,
+                        change=change_text(typical.new, typical.ref, info), elsewhere_worse=outside_worse, elsewhere_runs=outside)
+    coverage = inside_worse / len(worse)
     # what has all the bad runs says more than what has only the worst of them
-    found.append((coverage ** 2 * (inside_worse / len(inside) - outside_worse / len(outside)) * (1 + typical.size), slice_))
+    found.append((coverage ** 2 * (inside_worse / inside - outside_worse / outside) * (1 + typical.size), slice_))
   return sorted(found, key=lambda f: -f[0])[:1]
 
 
@@ -313,9 +311,9 @@ def concentrated(worse: List[Change], index: Any) -> Optional[str]:
     return None
   if len(most) == 1:
     return run_name(most[0].test, index)
-  shared = set(attributes(most[0].test)).intersection(*(attributes(c.test) for c in most[1:]))
+  others = {name for c in worse if c.size * 3 < worse[0].size for name in c.traits}
   # the most precise thing they share, that the others don't
-  only = [name for name in shared if not any(name in attributes(c.test) for c in worse if c not in most)]
+  only = [name for name in most[0].traits if name not in others and all(name in c.traits for c in most[1:])]
   return max(only, key=len) if only else None
 
 
@@ -356,6 +354,7 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
     comparison, _ = evidence.fetch_comparison(api, selection)
   tests: List[Dict[str, Any]] = comparison.get('tests') or []
   index = evidence.tests_by_name(tests)
+  traits = {t['id']: attributes(t) for t in tests}
   project = api.project(selection.project)
   if metrics is None:
     metrics = with_key_metrics({**(project.get('qatools_metrics') or {}), 'available_metrics': evidence.metric_definitions(project)}, project.get('metrics_settings'))
@@ -399,7 +398,7 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
     # with a tolerance, the project said which changes of this time matter
     time = is_time(key, info.get('suffix') or '') and info.get('tolerance') is None
     threshold = SMALL_TIME_CHANGE if time else SMALL_CHANGE
-    changes = changes_of([t for t in tests if t['id'] not in unlike], key, info, threshold)
+    changes = changes_of([t for t in tests if t['id'] not in unlike], key, info, threshold, traits)
     if not changes:
       continue
     worse = sorted((c for c in changes if c.gain < 0 and not c.small), key=lambda c: -c.size)
