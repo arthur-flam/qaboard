@@ -19,6 +19,7 @@ import DynamicOptionControl from "../components/DynamicOptionControl";
 import { KeepHeight } from "../components/KeepHeight";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
+import { view_options_of } from "./viewOptions";
 import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags, card_metric_keys } from "../components/metrics";
 import { is_test_report } from "./fileTypes";
@@ -51,9 +52,6 @@ import { useIsCurrentRun } from "../currentRun";
 import { ref as run_ref } from "../publicIds";
 
 
-
-// A visualization's keys are its viewer's options. React keeps `key` for itself: viewers get it as `row_key` (CSV's `key: peak`)
-const view_options_of = ({ key, ...view }) => key === undefined ? view : { ...view, row_key: key };
 
 const empty_manifest = {};
 const no_options = {};
@@ -565,6 +563,7 @@ const OutputCard = memo(function OutputCard(props) {
       output_ref={output_ref}
       manifests={manifests}
       files_loading={query_new.isLoading}
+      visualizations={views}
       config={config}
       style={style}
       show_all_files={show_all_files}

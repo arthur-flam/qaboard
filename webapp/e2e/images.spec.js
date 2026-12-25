@@ -354,6 +354,7 @@ test('shows the difference between the images, or alone', async ({ page }) => {
   await expect(loadedLabel(page, 'new')).toBeHidden();
   expect((await page.locator('.qiv-diff-pane').boundingBox()).width).toBeGreaterThan(1.5 * diff.width);
   await expect(page).toHaveURL(/alone/);
+  await expect(page.locator('.qiv-label-diff')).toHaveText(/^\s*difference\s*new − ref\s*$/);
   // and back
   await page.keyboard.press('4');
   await expect(diff_pane).toBeVisible();

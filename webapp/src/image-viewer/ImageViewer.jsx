@@ -1286,10 +1286,12 @@ export const ImageViewer = ({
         {regionOutlines('diff')}
         <Crosshair controller={controller} pane="diff" />
         {show_analysis && <GuideLine controller={controller} guide={guide} />}
-        {diff_between && <>
-          <span className="qiv-label qiv-label-left qiv-label-diff" title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>{versus ? 'which is further' : 'difference'}</span>
-          {!numeric && <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus ? target.label : null} /></div>}
-        </>}
+        {/* alone, nothing else on the image says that it isn't one of the run's: the label also says of what it is */}
+        <span className="qiv-label qiv-label-left qiv-label-diff" title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>
+          {versus ? 'which is further' : 'difference'}
+          {!diff_between && <>{' '}<span className="qiv-label-detail">{versus ? `from ${target.label}` : `${names[first]} − ${names[second]}`}</span></>}
+        </span>
+        {diff_between && !numeric && <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus ? target.label : null} /></div>}
         {numeric?.refused && <div className="qiv-message qiv-pane-message"><strong>No difference</strong><span>{numeric.refused}</span></div>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
       </div>}

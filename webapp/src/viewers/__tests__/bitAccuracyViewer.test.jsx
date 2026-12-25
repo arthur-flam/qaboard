@@ -7,6 +7,11 @@ import { renderWithProviders as render, test_labels } from '../../test-utils';
 
 import BitAccuracyViewer from '../bit_accuracy/bitAccuracyViewer';
 
+// what files open with
+vi.mock('../OutputViewer', () => ({
+  OutputViewer: ({ path, type, side_by_side, image_mode }) => <div data-testid="viewer">{JSON.stringify({ path, type, side_by_side, image_mode })}</div>,
+}));
+
 
 const manifests = {
   new: {
@@ -165,5 +170,47 @@ describe('BitAccuracyViewer', () => {
     expect(screen.getByText(/No differences with the reference/)).toBeInTheDocument();
     rerender(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} files_filter="nothing-matches" />);
     expect(screen.getByText('No file matches the filter')).toBeInTheDocument();
+  });
+
+  describe('opens files like the visualizations of the project', () => {
+    const files = { 'curves.json': { md5: 'a', st_size: 1 }, 'out.png': { md5: 'b', st_size: 1 }, 'notes.txt': { md5: 'c', st_size: 1 } };
+    const visualizations = [
+      { name: 'Output', path: 'out.png' },
+      { name: 'Curves', path: ':name.json', type: 'plotly/json', side_by_side: false, image_mode: 'wipe' },
+      { name: 'Also curves', path: 'curves.json', type: 'series' },
+    ];
+    const open = (file, props) => {
+      render(<BitAccuracyViewer manifests={{ new: files }} output_new={output_new} show_all_files visualizations={visualizations} {...props}/>);
+      fireEvent.click(screen.getByText(file));
+    };
+    const viewer = () => JSON.parse(screen.getByTestId('viewer').textContent);
+
+    it('with the viewer and options of the first that matches, and says which', () => {
+      open('curves.json');
+      expect(viewer()).toEqual({ path: 'curves.json', type: 'plotly/json', side_by_side: false, image_mode: 'wipe' });
+      expect(screen.getByText('Curves')).toBeInTheDocument();
+    });
+
+    it("lets the page's controls win, like on the runs' cards", () => {
+      open('curves.json', { image_mode: 'single' });
+      expect(viewer().image_mode).toBe('single');
+    });
+
+    it('or as text, to diff it line by line', () => {
+      open('curves.json');
+      fireEvent.click(screen.getByRole('button', { name: 'Show as text' }));
+      expect(viewer()).toEqual({ path: 'curves.json', type: 'text/plain' });
+      fireEvent.click(screen.getByRole('button', { name: 'Show in its viewer' }));
+      expect(viewer().type).toBe('plotly/json');
+    });
+
+    it("says nothing when the visualization doesn't change how the file opens, or there's none", () => {
+      open('out.png');
+      expect(viewer()).toEqual({ path: 'out.png' });
+      expect(screen.queryByText(/Shown as in/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText('notes.txt'));
+      expect(viewer()).toEqual({ path: 'notes.txt' });
+      expect(screen.queryByRole('button', { name: 'Show as text' })).not.toBeInTheDocument();
+    });
   });
 });

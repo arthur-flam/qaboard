@@ -185,7 +185,7 @@ export const Tile = ({
       onClick={onAnchor}
       onPointerDown={event => event.stopPropagation()}
     >
-      <ImageName image={image} name={name} files={files} />{sizesDiffer(own_size, anchorSize) && <span className="qiv-label-detail">{formatSize(own_size)}</span>}
+      <ImageName image={image} name={name} files={files} />{compared && mode === 'difference' && <>{' '}<span className="qiv-label-detail">difference</span></>}{sizesDiffer(own_size, anchorSize) && <span className="qiv-label-detail">{formatSize(own_size)}</span>}
     </button>}
     {note && available && !error && <span className="qiv-tile-note">{note}</span>}
     {!available && <div className="qiv-message qiv-pane-message qiv-tile-placeholder">
