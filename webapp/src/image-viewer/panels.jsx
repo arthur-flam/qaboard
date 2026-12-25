@@ -892,7 +892,9 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
     <div className="qiv-regions-list" ref={strip}>
       {regions.map((region, i) => {
         const clipped = size?.width ? clipRegion(region, size) : region;
-        const thumbnail = clipped && thumbnailUrl(image, clipped, 40);
+        // Without the size, we can't tell which regions are outside: the image server refuses those
+        const url = clipped && thumbnailUrl(image, clipped, 40);
+        const thumbnail = size?.width ? url : null;
         return <button
           key={i}
           type="button"
@@ -902,6 +904,7 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
           onClick={() => onSelect(i)}
         >
           {thumbnail && <img src={thumbnail} alt="" height={40} loading="lazy" />}
+          {url && !thumbnail && <span className="qiv-region-pending" />}
           <span>
             {region.color && <span className="qiv-swatch" style={{ background: region.color }} />}
             {region.label ?? i + 1}

@@ -782,6 +782,10 @@
   object-fit: contain;
   background: var(--qiv-pane);
 }
+/* A thumbnail's place, until the image's size is known */
+.qiv-region-pending {
+  height: 40px;
+}
 .qiv-region span {
   max-width: 110px;
   overflow: hidden;
