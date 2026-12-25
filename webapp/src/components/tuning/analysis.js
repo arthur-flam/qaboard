@@ -228,7 +228,7 @@ export const tuning_kind = batch => {
   if (!kinds.has(batch.outputs)) {
     const analysis = analyze(Object.values(batch.outputs));
     kinds.set(batch.outputs, is_tuning(analysis)
-      ? { kind: 'manual', sets: analysis.sets.length, parameters: analysis.parameters.map(p => p.name), tests: analysis.tests.length, has_metrics: analysis.metrics.length > 0 }
+      ? { kind: 'manual', analysis, sets: analysis.sets.length, parameters: analysis.parameters.map(p => p.name), tests: analysis.tests.length, has_metrics: analysis.metrics.length > 0 }
       : null);
   }
   return kinds.get(batch.outputs);
@@ -388,6 +388,23 @@ export const compare = (analysis, metric, goal) => {
     spread: values.length > 1 && Math.max(Math.abs(low), Math.abs(high)) > 0 ? (high - low) / Math.max(Math.abs(low), Math.abs(high)) : 0,
     importances, wins, regrets,
   };
+};
+
+// The best parameters of a batch on the first metric that tells which way is better, for a sentence on its results. null when
+// that would mislead: runs that aren't finished, tests that differ between the sets, or a metric that hardly changes.
+// - metrics: the project's, the most important first. goal_of(metric): 'min', 'max' or null
+// - another: the next metric, when its best parameters are others and choosing is a trade-off
+export const best_of = (analysis, metrics, goal_of) => {
+  if (analysis.runs.pending > 0 || analysis.confounded) return null;
+  const compared = varying_metrics(analysis, metrics).filter(m => metrics.includes(m) && goal_of(m))
+    .map(m => compare(analysis, m, goal_of(m))).filter(c => c.best && c.ranked.length > 1 && c.spread >= 0.005);
+  const [first, second] = compared;
+  if (!first) return null;
+  const value = first.best.metrics[first.metric];
+  // of sets as good as each other, the best on the next metric
+  const set = (second && second.ranked.find(s => s.metrics[first.metric] === value && first.ranked.includes(s))) ?? first.best;
+  const another = second && second.best.metrics[second.metric] !== set.metrics[second.metric] ? second.metric : null;
+  return { metric: first.metric, set, value, worst: first.worst.metrics[first.metric], wins: set === first.best ? first.wins : null, tests: first.coverage, another };
 };
 
 // The tests of the commit's CI that a tuning's batch didn't run on: the best parameters may be worse there.
