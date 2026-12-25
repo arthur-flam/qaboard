@@ -10,6 +10,7 @@ import { LISTING, bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracy
 import { previewTree, countStates, countFiles } from "./preview"
 import { match_query, compare_data, is_same_data } from "../../utils"
 import { useLabels } from "../../hooks"
+import { has_viewer_options, is_readable, view_of_file, view_options_of } from "../viewOptions"
 
 
 // Turns a flat file manifest into a proper tree
@@ -335,15 +336,32 @@ const HiddenUntilFound = ({ rows, onFound }) => {
   </div>;
 };
 
+// Why a file doesn't open like others of its name: a visualization of the project chose its viewer or its options. Its
+// text is one click away. Nothing when it opens the same without the visualization.
+const file_view_style = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0 6px', marginTop: 5, fontSize: 12 };
+const FileView = ({ view, path, as_text, onChange }) => {
+  const is_text = view.type === 'text' || view.type === 'text/plain';
+  if (!has_viewer_options(view) || is_text) return null;
+  const name = view.label || view.name;
+  return <div className={Classes.TEXT_MUTED} style={file_view_style}>
+    {!as_text && !!name && <span title="The first of the project's visualizations whose path matches the file: it opens with its viewer and options">Shown as in <b>{name}</b></span>}
+    {is_readable(path) && <Button size="small" variant="minimal" icon={as_text ? 'eye-open' : 'align-left'} text={as_text ? 'Show in its viewer' : 'Show as text'} onClick={() => onChange(!as_text)}/>}
+  </div>;
+};
+
 const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`;
 
 
+// visualizations: the run's (qaboard.yaml's, those added...): a file that one shows opens like it does. Without them
+// (e.g. a commit's artifacts), files open by their name.
 const BitAccuracyViewer = props_ => {
-  const { type: _type, files_loading, manifests: manifests_, ...props } = props_;
+  const { type: _type, files_loading, manifests: manifests_, visualizations, ...props } = props_;
   const manifests = useMemo(() => withListingHash(manifests_), [manifests_]);
   const { files_filter, show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly, output_new, output_ref, config } = props_;
   const bit_accuracy = config?.bit_accuracy;
   const [selected, setSelected] = useState([]);
+  // the files a visualization draws that people asked to read
+  const [as_text, setAsText] = useState({});
   // folders users expanded (true) or collapsed (false)
   const [expanded, setExpanded] = useState({});
   // users asked to see all the run's files, until "Collapse runs" changes
@@ -492,17 +510,25 @@ const BitAccuracyViewer = props_ => {
           }
         }
 
+        const view = view_of_file(visualizations, filename_new);
+        const file_as_text = !!view && !!as_text[filename];
+        const view_props = !view ? {} : file_as_text ? { type: 'text/plain' } : view_options_of(view);
+
         return <div key={filename}>
           {has_same_data && <Tooltip key={`same-${filename}`} content="The new and reference files have the same hash">
             <Tag style={{marginTop: "5px"}} minimal icon="duplicate">Identical to the reference</Tag>
           </Tooltip>}
+          {view && <FileView view={view} path={filename_new} as_text={file_as_text} onChange={value => setAsText(as_text => ({ ...as_text, [filename]: value }))}/>}
           <OutputViewer
               key={filename}
+              max_lines={30}
+              {...view_props}
+              manifests={manifests}
+              // the page's controls win over the visualization's options, like on the run's card
+              {...props}
+              style={{ ...props.style, ...view_props.style }}
               path={filename_new}
               path_ref={filename_ref}
-              max_lines={30}
-              manifests={manifests}
-              {...props}
           />
         </div>
       })}
