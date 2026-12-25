@@ -263,7 +263,7 @@ def remembering(api: Api) -> Api:
 
 
 def deciding_metrics(project: Dict[str, Any]) -> List[str]:
-  """Like attention_metrics in webapp/src/selectors/attention.js: what the page orders runs by"""
+  """The project's key metrics, like attention_metrics in webapp/src/selectors/attention.js. None declared: we don't guess"""
   metrics = project.get('qatools_metrics') or {}
   default = metrics.get('default_metric')
   for keys in (metrics.get('summary_metrics'), metrics.get('main_metrics'), [default] if default else None):
@@ -329,7 +329,7 @@ def facts_of(api: Api, selection: evidence.Selection) -> Facts:
     new, reference = row['new'], row['ref']
     change = evidence.change_of(new, reference)
     summary = 'same' if change is None or abs(change) <= threshold else 'better' if (change < 0) == row['smaller_is_better'] else 'worse'
-    is_main = key in main or not main
+    is_main = key in main
     weight = (1.0 if is_main else 0.3) * (0.5 if time else 1.0)
     share = lambda some: math.sqrt(len(some) / len(changes))  # noqa: E731
     target = info.get('target')

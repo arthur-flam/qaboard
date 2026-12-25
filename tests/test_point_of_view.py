@@ -50,6 +50,12 @@ class TestRules(unittest.TestCase):
     self.assertEqual(view_of(replace(facts, new_failures=0, known_failures=2)).failures, 'They failed in main too.')
     self.assertEqual(view_of(replace(facts, new_failures=0, known_failures=0)).failures, '')
 
+  def test_quiet_without_key_metrics(self):
+    facts = facts_of_case('night-regressions-and-crashes')
+    for metrics in ([], [replace(m, main=False) for m in facts.metrics]):
+      view = view_of(replace(facts, metrics=metrics))
+      self.assertEqual((view.text, view.failures, view.start, view.details), ('', '', None, []))
+
   def test_nothing_is_concluded_while_runs_are_unfinished(self):
     view = view_of(facts_of_case('still-running'))
     self.assertEqual((view.tone, view.text, view.details), ('wait', '', []))

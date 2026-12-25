@@ -184,12 +184,15 @@ def run_with(facts: Facts, key: str) -> Optional[str]:
 
 
 def view_of(facts: Facts) -> View:
+  if not any(m.main for m in facts.metrics):
+    # without the project's key metrics, we don't know what matters: say nothing
+    return View('unknown')
   failures = failures_text(facts)
   crashed = next((r.alias for r in facts.first if r.what.startswith('crashed')), None)
   if facts.status == 'running':
     # the page says that runs aren't finished
     return View('wait', failures=failures, start=crashed)
-  if facts.status == 'missing' or not facts.metrics:
+  if facts.status == 'missing':
     return View('unknown', failures=failures, start=crashed)
 
   worse = [m for m in regressions(facts) if not is_only_noise(facts, m)]

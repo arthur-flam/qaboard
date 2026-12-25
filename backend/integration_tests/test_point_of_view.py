@@ -33,6 +33,14 @@ def test_what_it_says(client, team):  # noqa: F811
   assert team['carol'].get(URL).get_json()['tone'] == 'wait'
 
 
+def test_quiet_without_key_metrics(client, team):  # noqa: F811
+  metrics = {'available_metrics': METRICS['available_metrics']}
+  send(client, team, 'a', new=False, qaboard_metrics=metrics)
+  send(client, team, 'a', qaboard_metrics=metrics)
+  answer = team['carol'].get(URL).get_json()
+  assert (answer['text'], answer['failures'], answer['start'], answer['details']) == ('', '', None, [])
+
+
 def test_only_for_who_reads_the_project(client, team):  # noqa: F811
   send(client, team, 0)
   elsewhere = bearer(new_token(team['alice'], projects=['other/project'])['token'])

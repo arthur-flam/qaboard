@@ -12,7 +12,8 @@ exchange, MTF50 (+52%) and Noise (-53%) improved."
 - **It describes, it doesn't judge**: no advice on what deserves people's time, no verdict on shipping (the gate's).
 - **Short**: at most a few sentences, one run, 4 folded lines. The page has the runs, in order, and ways to go through them.
 - **One box with the failed runs** when some failed: how many are new, then the rest. Else a box of its own.
-- **Silent when it can't say**: runs aren't finished, no reference, no metric in common, a filter (it's about all the runs), or
+- **Silent when it can't say**: no key metrics (the project's summary, main or default
+  ones) or no values of them, runs that aren't finished, no reference, a filter (it's about all the runs), or
   results of two projects.
 - **Access**: the server reads the facts through its own API with the viewer's credentials (`backend/backend/caller_api.py`).
 
