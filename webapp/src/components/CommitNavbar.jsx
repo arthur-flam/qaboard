@@ -29,13 +29,14 @@ import { openAddReference, removeReference } from "./AddReference";
 import { CommitId, copy_commit_id } from "./CommitId";
 import { SideLabel, milestone_label_hint } from "./SideLabel";
 import { MilestonesPanel } from "../milestones/MilestonesPanel"
-import { CommitMilestoneButton } from "../milestones/CommitMilestone"
+import { CommitMilestoneButton, CommitMilestoneMenuItem } from "../milestones/CommitMilestone"
 import { milestone_name, milestones_of, milestone_selection_changes, stack_milestone_changes, prefetch_milestone } from "../milestones/api"
 import { useMilestones } from "../milestones/hooks"
 
 import { pretty_label, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
 import { http, errorMessage, isArtifactsError } from "../api/http";
 import { commitQuery } from "../api/queries";
+import { useIsPhone } from "../siderState";
 import { useRefreshCommit, useUrlText, updateSelected, useSiteConfig, useUser } from "../hooks";
 import { is_default_name, switch_new_and_reference } from "../selection";
 import { LoginMenuItem } from "./authentication/login";
@@ -113,6 +114,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
   const refreshCommit = useRefreshCommit();
   const [waiting, setWaiting] = useState(false);
   const is_logged = useUser().is_logged;
+  const phone = useIsPhone();
   // in the commit page's header: the row's pickers (HeaderPickers.jsx), also opened from the Change menu
   const picker_row = usePickerRow();
   const menu_picker = usePickerFromMenu(picker_row?.key);
@@ -382,7 +384,17 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
   const reference_branch = reference_branch_of(project_data);
 
   const is_milestone = milestones_of(milestones, {project: selected[project_attr] ?? project, commit: commit?.id, batch: batch?.label ?? 'default'}).length > 0
-  // The Change menu: quick actions, then the milestones to pick from
+  // the row's results, to save them as a milestone
+  const milestone_props = {
+    project,
+    project_shown: selected[project_attr],
+    commit,
+    batch,
+    filter: batch_filter,
+    runs: commit?.batches ? (batch_filter ? batch?.filtered?.outputs?.length : nb_runs(batch)) : undefined,
+  };
+  // The Change menu: quick actions, then the milestones to pick from. On phones, which hide the row's star, first what the
+  // star does: above the note, since it does save something
   const change_menu = <MilestonesPanel
     project={project}
     project_data={project_data}
@@ -391,6 +403,10 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
     onSelect={selectMilestone}
     onStack={type === 'ref' ? stackMilestone : undefined}
     before={<>
+      {phone && <>
+        <CommitMilestoneMenuItem {...milestone_props}/>
+        <MenuDivider/>
+      </>}
       <li className={`qa-view-only ${Classes.TEXT_MUTED}`} style={{ display: 'flex', gap: 6, fontSize: 12, padding: '4px 7px 6px', lineHeight: 1.4, maxWidth: 320 }}>
         <Icon icon="eye-open" size={12} style={{ marginTop: 2, flex: 'none' }}/>
         <span>Choose what this row shows. Only your view changes: nothing is saved or deleted, and <b>Undo</b> or your browser's Back brings it back.</span>
@@ -668,15 +684,10 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
       />
     </span>
     <span className="qa-row-actions">
-      {/* phones hide it: the row's batch needs the room (ComparisonHeader.jsx) */}
+      {/* phones hide it: the row's batch needs the room (ComparisonHeader.jsx). Their Change menu has it */}
       <span className="qa-row-milestone"><CommitMilestoneButton
         name_shown={side?.label}
-        project={project}
-        project_shown={selected[project_attr]}
-        commit={commit}
-        batch={batch}
-        filter={batch_filter}
-        runs={commit?.batches ? (batch_filter ? batch?.filtered?.outputs?.length : nb_runs(batch)) : undefined}
+        {...milestone_props}
         new_side={type === 'ref' ? {project: selected.new_project ?? project, commit: selected.new_commit_id, batch: selected.selected_batch_new, filter: selected.filter_batch_new} : undefined}
       /></span>
       <PopoverNext placement="bottom-end" content={change_menu} onClosed={menu_picker.onClosed}>

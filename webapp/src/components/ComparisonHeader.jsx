@@ -565,8 +565,9 @@ const Ledger = styled(Navbar)`
     }
   }
   /* phones: the rows keep their name, batch, filter and menus. The commit's message and the milestone, link,
-     reload and "+" buttons go away (the menus have the rest), names are cut, and the batch fades out at its end
-     rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
+     reload and "+" buttons go away (the menus have the rest, Change saves milestones), names are cut, and the batch
+     fades out at its end rather than going under the buttons. The columns' cells stay, empty: the next cells keep
+     their columns */
   @media (max-width: 640px) {
     && {
       grid-template-columns: minmax(24px, max-content) fit-content(84px) 0 0 0 minmax(0, 1fr) max-content max-content;

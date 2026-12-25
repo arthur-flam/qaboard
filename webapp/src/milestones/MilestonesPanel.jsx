@@ -21,6 +21,7 @@ import {
 
 import AuthButton from "../components/authentication/Auth";
 import { useUser, useComparison } from "../hooks";
+import { useIsPhone } from "../siderState";
 import { usePrefsStore } from "../stores/prefs";
 import { match_query, pretty_label } from "../utils";
 import { copyWithToast } from "../utils/clipboard";
@@ -208,12 +209,18 @@ const useHoverPrefetch = () => {
   };
 };
 
+// phones hide the star: it's in the rows' menu (CommitNavbar.jsx)
+const how_to_save = phone => phone
+  ? <>open the <Icon icon="caret-down" size={12} title="Change"/> menu of a commit's row and pick <b>Save as a milestone</b></>
+  : <>click <Icon icon="star-empty" size={12}/> next to the commit's hash</>;
+
 // `selected`: {project, commit, batch, filter}, to show which milestone is selected
 // `onSelect`: called with a milestone, or {branch} for references from qaboard.yaml
 // `onStack`: to add a milestone to the references, instead of replacing the one shown
 // `before`: menu items to show first
 export const MilestonesPanel = ({ project, project_data, selected, onSelect, onStack, docs_root = '/', before, initialSearch = '' }) => {
   const user = useUser();
+  const phone = useIsPhone();
   const { list, favorite_groups, isPending, error } = useMilestones(project);
   // once for all the rows
   const { toggleFavorite, toggleGroupFavorite } = useMilestoneActions(project);
@@ -329,7 +336,7 @@ export const MilestonesPanel = ({ project, project_data, selected, onSelect, onS
             {mine_tree.hidden > 0 && <ShowAll hidden={mine_tree.hidden} onClick={() => showAll('mine')}/>}
           </>
         : !is_searching && !isPending && (user.is_logged
-          ? <MenuItem disabled multiline icon="star-empty" text={<>None yet. To save the results you're looking at, click <Icon icon="star-empty" size={12}/> next to the commit's hash.</>}/>
+          ? <MenuItem disabled multiline icon="star-empty" text={<>None yet. To save the results you're looking at, {how_to_save(phone)}.</>}/>
           : <MenuItem disabled multiline icon="log-in" text="Sign in to save your own milestones."/>
         )}
 
@@ -347,7 +354,7 @@ export const MilestonesPanel = ({ project, project_data, selected, onSelect, onS
       {no_match && <MenuItem disabled icon="search" text={<>No milestone matches “{search}”</>}/>}
       {nothing && !isPending && <MenuItem disabled multiline icon="info-sign" text={<span className={Classes.TEXT_MUTED}>
         Milestones are results worth comparing with: a release, a benchmark, your best tuning.
-        Save one with <Icon icon="star-empty" size={12}/> next to a commit's hash, or list branches under <code>project.milestones</code> in <em>qaboard.yaml</em>.
+        To save one, {how_to_save(phone)}, or list branches under <code>project.milestones</code> in <em>qaboard.yaml</em>.
       </span>}/>}
       <MenuItem icon="manual" text="Learn about milestones" href={`${docs_root}docs/user-guide/milestones`} target="_blank" rel="noopener noreferrer"/>
     </Panel>;
