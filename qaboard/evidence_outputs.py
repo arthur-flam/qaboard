@@ -89,7 +89,7 @@ def declared_kind(declared: str) -> str:
 VIEWER_TYPES = (
   'image/*', 'video/*', 'text', 'text/plain', 'text/html', 'csv', 'text/csv', 'plotly/json', 'plotly/html', 'flame/json',
   'junit/xml',
-  'benchmarks', 'series', 'media', 'transcript', 'audio', 'recording', 'volume/nifti',
+  'benchmarks', 'series', 'media', 'transcript', 'audio', 'recording', 'volume/nifti', 'field',
   'pointcloud/pcd', 'pointcloud/ply', 'pointcloud/las', 'pointcloud/txt', '6dof/txt', 'files/bit-accuracy',
 )
 VIEWER_TYPES_PREFIXES = ('image', 'video', 'flame', 'audio/', 'volume/', 'benchmarks/', 'transcript/', 'recording/')

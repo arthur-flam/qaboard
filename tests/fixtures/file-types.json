@@ -185,6 +185,7 @@
       "recording/mcap",
       "volume",
       "volume/nifti",
+      "field",
       "pointcloud/pcd",
       "pointcloud/ply",
       "pointcloud/las",

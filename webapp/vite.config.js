@@ -195,6 +195,8 @@ export default defineConfig(({ mode }) => ({
     // e2e/ has the playwright tests
     include: ['src/**/*.test.{js,jsx,ts,tsx}'],
     globals: true,
+    // it loads web-worker, whose version for node takes vitest's threads for its own: the tests mock it, inside geotiff too
+    server: { deps: { inline: ['geotiff'] } },
     setupFiles: ['./src/setupTests.js'],
     // above the 5 s of findBy*/waitFor (src/setupTests.js), so that a test with a few of them fits under load
     testTimeout: 20_000,

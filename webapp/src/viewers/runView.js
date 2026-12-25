@@ -89,7 +89,7 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 //   list it in their visualizations to see it, e.g. hidden by default
 // - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings
 // - 3D volumes (run.log_volume(), qaboard/volumes.py), with the label map and the ground truth next to them drawn over: volume_views
-// - when qaboard.yaml lists no visualization: the images, videos, plots and HTML pages they saved (`qa upload <folder>`,
+// - when qaboard.yaml lists no visualization: the images, videos, plots, fields of numbers and HTML pages they saved (`qa upload <folder>`,
 //   run.log_artifact()), see run_file_views
 // Projects that list such files themselves, by path or by type, choose where they go and whether they start hidden.
 const SERIES_FILES = ['series.json', 'series.jsonl'];
@@ -189,8 +189,8 @@ export const with_run_files = (views, manifest, output) => {
 // files of a folder with the same extension (cat.png, dog.png...) become one visualization with a menu of their names.
 // The rest are in the output files.
 export const MAX_FILE_VIEWS = 4;
-const FILE_KINDS = new Set(['image', 'video', 'plot', 'audio', 'point cloud']);
-const OPTION_NAMES = { image: 'image', video: 'video', plot: 'plot', audio: 'audio', 'point cloud': 'cloud' };
+const FILE_KINDS = new Set(['image', 'video', 'plot', 'audio', 'point cloud', 'field']);
+const OPTION_NAMES = { image: 'image', video: 'video', plot: 'plot', audio: 'audio', 'point cloud': 'cloud', field: 'field' };
 export const run_file_views = (manifest, views = []) => {
   // the test reports, benchmarks and profiles are added above, by their name. Not the files views show already.
   let groups = suggest_views([manifest], views, { max: Infinity }).filter(group => FILE_KINDS.has(group.kind));
@@ -215,12 +215,16 @@ export const run_file_views = (manifest, views = []) => {
       taken.add(option);
       const folder_name = folder.split('/').slice(-2, -1)[0];
       return {
+        kind: first.kind,
         name: folder_name ? folder_name.charAt(0).toUpperCase() + folder_name.slice(1) : `${first.kind.charAt(0).toUpperCase()}${first.kind.slice(1)}s`,
         path: `${folder}:${option}${extension}`,
         nb_files: same.reduce((total, group) => total + group.nb_files, 0),
       };
     }).sort((a, b) => b.nb_files - a.nb_files || a.path.localeCompare(b.path));
   }
+  // arrays can be anything, e.g. a model's weights: they don't take the place of the others
+  const is_field_group = ({ kind }) => kind === 'field';
+  groups = [...groups.filter(group => !is_field_group(group)), ...groups.filter(is_field_group)];
   return groups.slice(0, MAX_FILE_VIEWS).map(({ name, path }) => ({ name, path, automatic: true }));
 };
 
