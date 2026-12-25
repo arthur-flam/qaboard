@@ -61,10 +61,15 @@ def improvements(facts: Facts) -> List[MetricFacts]:
 
 def is_both_ways(facts: Facts, m: MetricFacts) -> bool:
   """
-  Better on as many runs as it's worse on, and as much: people read the average, which isn't worse. Not when runs miss their
-  target since, or when those that get worse have something in common.
+  About as many runs get worse as better, and about as much: coin tosses split like this. Not when runs miss their target since,
+  or when those that get worse have something in common. And when the summary or most of those runs get worse, only if no run
+  gets much worse: one that explodes isn't a coin toss.
   """
-  return m.summary != 'worse' and m.better_runs >= m.worse_runs and not m.newly_missed and m.severity <= 1.5 * m.gain and not slice_of(facts, m)
+  if m.newly_missed or m.severity > 1.5 * m.gain or slice_of(facts, m):
+    return False
+  if m.summary != 'worse' and m.better_runs >= m.worse_runs:
+    return True
+  return m.worse_runs < 2 * m.better_runs and m.worst_size < LARGE_CHANGE
 
 
 def is_only_noise(facts: Facts, m: MetricFacts) -> bool:
@@ -196,6 +201,11 @@ def run_with(facts: Facts, key: str) -> Optional[str]:
   return m.worst_run or next((r.alias for r in facts.first if f"{m.label} " in r.what), None)
 
 
+def both_ways_text(facts: Facts, m: MetricFacts) -> str:
+  average = f"the {aggregation_name(m)} is about the same" if m.summary == 'same' else f"{m.change} for the {aggregation_name(m)}"
+  return f"{m.name} moved both ways: worse on {runs_of(facts, m, m.worse_runs)}, better on {m.better_runs} ({average})."
+
+
 def nothing_notable(facts: Facts, noisy: List[MetricFacts], both_ways: List[MetricFacts]) -> str:
   slower = [m for m in noisy if m.main and m.summary == 'worse']
   if slower:
@@ -203,9 +213,7 @@ def nothing_notable(facts: Facts, noisy: List[MetricFacts], both_ways: List[Metr
     return f"No notable change besides {' and '.join(f'{m.label} ({m.change})' for m in slower[:2])}: times vary from run to run."
   moved = [m for m in both_ways if m.main and not m.time]
   if moved:
-    m = moved[0]
-    average = f"the {aggregation_name(m)} is about the same" if m.summary == 'same' else f"{m.change} for the {aggregation_name(m)}"
-    return f"{m.name} moved both ways: worse on {runs_of(facts, m, m.worse_runs)}, better on {m.better_runs} ({average})."
+    return both_ways_text(facts, moved[0])
   return "No notable change in the metrics."
 
 
@@ -277,6 +285,10 @@ def view_of(facts: Facts) -> View:
       sentences = [f"{text}.", *[f"But {b if any(c.isupper() for c in b.split()[0][1:]) else b[0].lower() + b[1:]}" for b in bad]]
     else:
       sentences.append(f"In exchange, {text}.")
+  lower = next((m for m in balanced if m.main and not m.time and m.summary == 'worse'), None)
+  if sentences and lower and len(sentences) < 2:
+    # the page shows its average in red
+    sentences.append(both_ways_text(facts, lower))
   if not sentences:
     sentences = [nothing_notable(facts, noisy, balanced)]
   if facts.settings_change and (facts.other_settings - facts.unlike) * 2 >= facts.runs:

@@ -6,6 +6,7 @@ import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent.parent / 'scripts' / 'point_of_view'
 sys.path.insert(0, str(SCRIPTS))
@@ -71,6 +72,17 @@ class TestRules(unittest.TestCase):
     # nothing the page shows in red: nothing to explain
     self.assertEqual(view_of(replace(facts, metrics=[replace(time, summary='same')])).text, 'No notable change in the metrics.')
 
+  def test_as_many_worse_as_better_could_be_chance(self):
+    facts = facts_of_case('nothing-moved')
+    moved = replace(facts.metrics[0], label='Score', name='Score', main=True, time=False, summary='worse', change='-0.1%', compared=200, worse_runs=4,
+                    better_runs=3, worst_change='-2%', best_change='+2%', worst_size=.02, severity=.02, gain=.02, newly_missed=0, mostly=None)
+    text = lambda **changes: view_of(replace(facts, runs=200, slices=[], metrics=[replace(moved, **changes)]))  # noqa: E731
+    self.assertEqual((text().tone, text().text), ('fine', 'Score moved both ways: worse on 4 of 200 runs, better on 3 (-0.1% for the average).'))
+    # not when one explodes, misses its target, or when most get worse
+    for changes in ({'worst_size': 3.}, {'newly_missed': 1}, {'worse_runs': 9}):
+      with self.subTest(changes):
+        self.assertIn('Score got worse on', text(**changes).text)
+
   def test_quiet_when_a_batch_is_compared_with_itself(self):
     self.assertEqual(view_of(replace(facts_of_case('nothing-moved'), itself=True)).text, '')
 
@@ -80,8 +92,12 @@ class TestRules(unittest.TestCase):
 
 
 class TestFacts(unittest.TestCase):
+  TARGETS = {}
+
   def facts(self, name, tolerance=None, metrics=None):
     case = json.loads((CASES / f'{name}.json').read_text())
+    for key, value in self.TARGETS.items():
+      case['compare']['metrics'][key]['target'] = value
     for key, value in (tolerance or {}).items():
       case['compare']['metrics'][key]['tolerance'] = value
     return facts_of(ReplayApi(case), evidence.Selection(project=case['project'], commit=case['commit']), metrics)
@@ -101,6 +117,23 @@ class TestFacts(unittest.TestCase):
     # and that a time isn't noise
     self.assertTrue(self.facts('latency-noise-only').metric('latency_p99').time)
     self.assertFalse(self.facts('latency-noise-only', {'latency_p99': '1%'}).metric('latency_p99').time)
+
+  def test_a_target_crossed_within_the_tolerance(self):
+    missed = lambda tolerance: self.facts('orders-in-the-message', tolerance).metric('noise').newly_missed  # noqa: E731
+    case = json.loads((CASES / 'orders-in-the-message.json').read_text())
+    cells = [t['metrics']['noise'] for t in case['compare']['tests'] if 'noise' in t['metrics']]
+    target = max(c['ref'] for c in cells)
+    with patch.dict(self.TARGETS, {'noise': target}):
+      self.assertGreater(missed({}), 0)
+      self.assertEqual(missed({'noise': '50%'}), 0)
+
+  def test_the_reference_of_the_page_isnt_named_after_its_branch(self):
+    # the page sends a commit: it can be a milestone, or an old commit of main
+    case = json.loads((CASES / 'fewer-runs-on-purpose.json').read_text())
+    self.assertEqual(facts_of(ReplayApi(case), evidence.Selection(project=case['project'], commit=case['commit'])).reference, 'main')
+    case['compare']['reference'].update(requested='d' * 40, type='commit')
+    facts = facts_of(ReplayApi(case), evidence.Selection(project=case['project'], commit=case['commit']))
+    self.assertIn('of the reference are gone.', view_of(replace(facts, removed=2)).text)
 
   def test_settings_that_changed(self):
     new = {'reference_id': 1, 'platform': 'linux', 'configurations': ['int8', 'size-320'], 'extra_parameters': {'prompt': 'v3', 'badges': [{'text': 'card'}]}}

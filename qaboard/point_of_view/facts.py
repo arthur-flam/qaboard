@@ -369,10 +369,11 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
   differences = {t['id']: change for t in tests if (change := settings_change(t))}
   shared = Counter(t.get('reference_id') for t in tests)
   unlike = {t['id'] for t in tests if t['id'] in differences and shared[t['reference_id']] > 1}
-  # the page asks for the commit it compares with: people know it by its branch
+  # the page asks for the commit it compares with, that can be a milestone or an old commit: its branch isn't its name, and the
+  # page says above which it is
   ref_name = str(ref.get('name') or 'its reference')
   if evidence.is_sha(ref_name):
-    ref_name = str(ref.get('branch') or '').removeprefix('origin/') or ref_name[:8]
+    ref_name = 'the reference'
 
   facts = Facts(
     project=selection.project, commit=commit.get('id') or selection.commit, batch=selection.label,
@@ -403,8 +404,9 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
       continue
     worse = sorted((c for c in changes if c.gain < 0 and not c.small), key=lambda c: -c.size)
     better = sorted((c for c in changes if c.gain > 0 and not c.small), key=lambda c: -c.size)
-    newly_missed = [c for c in changes if misses(c.new, info) and not misses(c.ref, info) and c.gain < 0]
-    newly_met = [c for c in changes if misses(c.ref, info) and not misses(c.new, info)]
+    # by more than the tolerance: a value next to its target crosses it by chance
+    newly_missed = [c for c in worse if misses(c.new, info) and not misses(c.ref, info)]
+    newly_met = [c for c in better if misses(c.ref, info) and not misses(c.new, info)]
     worst = max(worse, key=lambda c: shown_size(c, info)) if worse else None
     best = max(better, key=lambda c: shown_size(c, info)) if better else None
     fmt = lambda v: number_text(v, info)  # noqa: E731

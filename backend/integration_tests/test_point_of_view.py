@@ -28,7 +28,7 @@ def test_what_it_says(client, team):  # noqa: F811
   # a run that crashes, and one that isn't finished
   send(client, team, 0, is_failed=True, metrics={})
   answer = team['carol'].get(URL).get_json()
-  assert (answer['failures'], answer['start']['what']) == ('It worked in master.', 'crashed')
+  assert (answer['failures'], answer['start']['what']) == ('It worked in the reference.', 'crashed')
   send(client, team, 1, is_pending=True, metrics={})
   assert team['carol'].get(URL).get_json()['tone'] == 'wait'
 
