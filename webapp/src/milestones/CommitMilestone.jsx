@@ -1,6 +1,7 @@
 // In the commit bars: a star to save the results shown (commit, batch, filter) as a milestone,
 // filled when they are one, with the milestone's name next to it if the bar calls them something else.
-import { Button, Classes, Colors, Icon, Position, Tag, Tooltip } from "@blueprintjs/core";
+// Phones have no room for the star: the bars' Change menu starts with the same action (CommitMilestoneMenuItem).
+import { Button, Classes, Colors, Icon, MenuItem, Position, Tag, Tooltip } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
 import { milestone_name, milestones_of, comparison_url, summarize_loaded_runs } from "./api";
@@ -8,16 +9,14 @@ import { useMilestones } from "./hooks";
 import { openMilestoneDialog } from "./MilestoneDialog";
 
 
-// new_side: in a reference's row, what the new results' row shows ({project, commit, batch, filter}), to link to the comparison
-// name_shown: what the bar calls the results
-export const CommitMilestoneButton = ({ project, project_shown, commit, batch, filter, runs, new_side, name_shown }) => {
+// The milestones of the results a bar shows, and what opens their dialog: to edit the first one, else to save them
+const useCommitMilestone = ({ project, project_shown, commit, batch, filter, runs }) => {
   const index = useMilestones(project);
   const results_project = project_shown ?? project;
   const selection = { project: results_project, commit: commit?.id, batch: batch?.label ?? 'default' };
   const exact = milestones_of(index, { ...selection, filter: filter ?? '' });
   const others = milestones_of(index, selection).filter(m => !exact.includes(m));
   const milestone = exact[0];
-  const new_milestone = new_side?.commit ? milestones_of(index, { ...new_side, batch: new_side.batch ?? 'default', filter: new_side.filter ?? '' })[0] : undefined;
   // until the commit loads we don't know its runs, its branch or its message, that a new milestone saves
   const disabled = !commit?.id || (!milestone && commit.is_loaded === false);
 
@@ -31,6 +30,29 @@ export const CommitMilestoneButton = ({ project, project_shown, commit, batch, f
           runs_summary: batch?.outputs ? summarize_loaded_runs(batch.outputs, filter ? batch.filtered?.outputs : undefined) : undefined,
         },
       });
+  return { index, exact, others, milestone, disabled, open };
+};
+
+const milestone_icon = milestone => <Icon icon={milestone ? (milestone.shared ? 'crown' : 'star') : 'star-empty'} color={milestone ? Colors.GOLD4 : undefined}/>;
+
+// The star's action as a menu item. Same props as the star
+export const CommitMilestoneMenuItem = props => {
+  const { milestone, disabled, open } = useCommitMilestone(props);
+  return <MenuItem
+    icon={milestone_icon(milestone)}
+    text={milestone ? `Milestone: ${milestone_name(milestone)}` : 'Save as a milestone…'}
+    label={milestone ? (milestone.can_edit ? 'edit' : 'details') : undefined}
+    disabled={disabled}
+    onClick={open}
+  />;
+};
+
+// new_side: in a reference's row, what the new results' row shows ({project, commit, batch, filter}), to link to the comparison
+// name_shown: what the bar calls the results
+export const CommitMilestoneButton = ({ new_side, name_shown, ...props }) => {
+  const { filter } = props;
+  const { index, exact, others, milestone, disabled, open } = useCommitMilestone(props);
+  const new_milestone = new_side?.commit ? milestones_of(index, { ...new_side, batch: new_side.batch ?? 'default', filter: new_side.filter ?? '' })[0] : undefined;
   const tooltip = milestone
     ? <span>Milestone: <strong>{milestone_name(milestone)}</strong>. {milestone.can_edit ? 'Click to edit it, copy its link…' : 'Click for details, its link…'}</span>
     : <span style={{ display: 'inline-block', maxWidth: 280 }}>
@@ -47,7 +69,7 @@ export const CommitMilestoneButton = ({ project, project_shown, commit, batch, f
         disabled={disabled}
         aria-label={milestone ? `Milestone: ${milestone_name(milestone)}` : "Save as a milestone"}
       >
-        <Icon icon={milestone ? (milestone.shared ? 'crown' : 'star') : 'star-empty'} color={milestone ? Colors.GOLD4 : undefined}/>
+        {milestone_icon(milestone)}
       </Button>
     </Tooltip>
     {!!milestone && (name_shown !== milestone_name(milestone) || exact.length > 1) && <Tag

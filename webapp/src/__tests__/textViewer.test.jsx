@@ -48,8 +48,18 @@ describe('GenericTextViewer', () => {
 
   it("says it quietly without the file's name, e.g. under a logged key", async () => {
     render(<GenericTextViewer filename="log.txt" hide_filename text_url_new="/new/log.txt" text_url_ref="/ref/log.txt"/>);
-    const line = await screen.findByText(/reference →/);
+    const line = await screen.findByRole('button', { name: /reference →/ });
     expect(line).toHaveClass('bp6-text-muted');
+  });
+
+  it('swaps the sides with a click on their names, like T: phones have no keyboard', async () => {
+    render(<GenericTextViewer filename="log.txt" text_url_new="/new/log.txt" text_url_ref="/ref/log.txt"/>);
+    fireEvent.click(await screen.findByRole('button', { name: /reference → .*new/ }));
+    expect(screen.getByTestId('diff')).toHaveTextContent('new log ➡️ reference log');
+    fireEvent.click(screen.getByRole('button', { name: /new → .*reference/ }));
+    expect(screen.getByTestId('diff')).toHaveTextContent('reference log ➡️ new log');
+    fireEvent.keyPress(window, { key: 't', charCode: 116 });
+    expect(screen.getByTestId('diff')).toHaveTextContent('new log ➡️ reference log');
   });
 
   it('shows the file when the reference is missing', async () => {

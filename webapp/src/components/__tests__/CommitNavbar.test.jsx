@@ -6,6 +6,8 @@ import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router';
 
 import { CommitNavbar } from '../CommitNavbar';
+import { MilestoneDialogHost } from '../../milestones/MilestoneDialog';
+import { phone_window_query } from '../../narrowWindow';
 import { selection_from_url } from '../../selection';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
@@ -66,6 +68,32 @@ describe('CommitNavbar', () => {
     expect(action.text).toBe('Undo');
     act(() => action.onClick());
     await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe(before));
+  });
+
+  // the header hides the star on phones (ComparisonHeader.jsx)
+  describe('on phones', () => {
+    let matchMedia;
+    beforeEach(() => {
+      matchMedia = window.matchMedia;
+      window.matchMedia = query => ({ matches: query === phone_window_query, media: query, addEventListener: () => {}, removeEventListener: () => {} });
+    });
+    afterEach(() => { window.matchMedia = matchMedia; });
+
+    it('the Change menu saves the results as a milestone', async () => {
+      renderNavbar();
+      renderWithProviders(<MilestoneDialogHost/>, { milestones: { p: [] }, user: { is_logged: true, user_name: 'alice' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Change what the new row shows' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Save as a milestone…' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Save as a milestone' });
+      expect(within(dialog).getByText('abcdef12')).toBeInTheDocument();
+    });
+  });
+
+  it('the Change menu leaves milestones to the star where it shows', async () => {
+    renderNavbar();
+    fireEvent.click(screen.getByRole('button', { name: 'Change what the new row shows' }));
+    expect(await screen.findByText(/Only your view changes/)).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Save as a milestone…' })).not.toBeInTheDocument();
   });
 
   // the ⋯ menu's submenus open on hover
