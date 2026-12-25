@@ -24,6 +24,7 @@ import { ref } from '../publicIds';
 import { Callout } from "./headings";
 import { files_missing, files_missing_text, SendMissingFiles } from "./FilesMissing";
 import { Details, NonIdealState } from "./states";
+import { PointOfView, PointOfViewText } from "../pointOfView/PointOfView";
 
 
 const CommitWarningMessages = ({ project, commit }) => {
@@ -101,14 +102,15 @@ const few_failed_runs = 5
 // Filters the page to show only this run (Back shows them all again)
 const goToRun = (id, filter) => updateSelected({ filter_batch_new: only_run_filter(filter, id) })
 
-// The runs that failed, among those the filter keeps
-const FailedRunsCallout = ({ runs, filter, onShowLogs }) => {
+// The runs that failed, among those the filter keeps, and what else there is to say of the results: one box, not two
+const FailedRunsCallout = ({ runs, filter, onShowLogs, point_of_view }) => {
   const [expanded, setExpanded] = useState(false)
   if (runs.length === 0) return null
   const is_long = runs.length > few_failed_runs
   const only_failed = shows_only_failed(filter)
   const setFilter = value => updateSelected({ filter_batch_new: value })
   return <Callout icon="error" intent={Intent.DANGER} title={`${runs.length} failed`}>
+    {point_of_view && <PointOfViewText view={point_of_view}/>}
     {(!is_long || expanded) && <SimpleOutputList
       outputs={runs}
       intent={Intent.DANGER}
@@ -161,7 +163,8 @@ const MixedArtifactsCallout = ({ runs }) => {
 };
 
 // local_changes: group_local_changes(the runs shown), when the page computed it already
-const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_changes: local_changes_ }) => {
+// point_of_view: usePointOfView(), or null
+const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_changes: local_changes_, point_of_view = null }) => {
   const [waiting_stop, setWaitingStop] = useState(false);
   const [waiting_redo, setWaitingRedo] = useState(false);
   const refreshCommit = useRefreshCommit();
@@ -264,7 +267,9 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
   )
   // A failed evaluation of an automated tuning isn't one of the batch's runs: Tuning analysis explains it
   const failed_runs = outputs.filter(o => o.is_failed && o.output_type !== 'optim_iteration')
-  let failed_message = <FailedRunsCallout runs={failed_runs} filter={filter} onShowLogs={show_logs}/>
+  let failed_message = failed_runs.length > 0
+    ? <FailedRunsCallout runs={failed_runs} filter={filter} onShowLogs={show_logs} point_of_view={point_of_view}/>
+    : point_of_view && <PointOfView view={point_of_view}/>
 
   let deleted_message = batch.filtered.deleted_outputs > 0 && (
     <Callout
