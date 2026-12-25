@@ -1112,6 +1112,34 @@ def fetch_comparison(api_prefix: str, project: str, commit: str, reference: str 
     return None, redact(f"QA-Board answered {r.status_code}: {r.text[:300]}", headers.get('Authorization'))
 
 
+def fetch_glance(api_prefix: str, project: str, batch: dict[str, Any], headers: dict[str, str], verify: Any) -> str | None:
+  """
+  What the commit page says at a glance of the results a batch's rules were checked on (GET point-of-view): what got worse or
+  better, where, and whether the average hides it. For readers: it isn't part of the verdict. None whenever it can't be had,
+  e.g. from an older server.
+  """
+  import requests
+  commit, reference = batch.get('commit') or {}, batch.get('reference') or {}
+  if batch.get('status') != 'complete' or not commit.get('id') or not reference.get('id'):
+    return None
+  params = {'project': project, 'batch': batch['batch'], 'reference': reference['id'], 'reference_batch': reference.get('batch') or batch['batch']}
+  url = f"{api_prefix}/commit/{commit['id']}/point-of-view"
+  try:
+    from .credentials import check_destination
+    check_destination(url)
+    r = requests.get(url, params=params, headers=headers, verify=verify, timeout=30, hooks=LOG_HOOKS)
+    r.raise_for_status()
+    view = r.json()
+    failures, text, start = str(view.get('failures') or ''), str(view.get('text') or ''), view.get('start') or {}
+    if not failures and not text:
+      return None
+    # "They worked in main." follows the count on the commit page
+    failed = f"{(commit.get('runs') or {}).get('failed', 0)} failed. {failures}" if failures else ''
+    return ' '.join(part for part in (failed, text, f"Start with {start['name']}." if start.get('name') else '') if part)
+  except Exception:
+    return None
+
+
 def run_total(data: dict[str, Any] | None, side: str) -> int:
   """How many runs the comparison found on a side: `commit` or `reference`"""
   return int((((data or {}).get(side) or {}).get('runs') or {}).get('total') or 0)
@@ -1794,6 +1822,8 @@ def render_text(result: dict[str, Any]) -> str:
   for batch in result['batches']:
     lines += ['', batch_title(batch, result['project'])]
     lines += [f"  {message}" for message in batch.get('messages') or []]
+    if batch.get('glance'):
+      lines.append(f"  What changed: {batch['glance']}")
     rows = table_rows(batch)
     if rows:
       widths = [max(len(r[i]) for r in [HEADER, *rows]) for i in range(len(HEADER))]
@@ -1861,6 +1891,8 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
   lines += [f"- {markdown_text(message)}" for message in batch.get('messages') or []]
   if batch.get('messages'):
     lines.append('')
+  if batch.get('glance'):
+    lines += [f"What changed: {markdown_text(batch['glance'])}", '']
   rows = table_rows(batch)
   if rows:
     lines.append('| ' + ' | '.join(HEADER) + ' |')
@@ -2070,6 +2102,9 @@ def gate(ctx, reference, labels, batches, reference_label, commit, output_format
     click.secho(f"Waiting {interval:g}s: {' '.join(reasons)}", dim=True, err=True)
     time.sleep(interval)
 
+  for batch in result['batches']:
+    if glance := fetch_glance(api_prefix, project_name, batch, headers, api.api_verify):
+      batch['glance'] = glance
   for text in result.get('warnings') or []:
     warning(text)
   click.echo(render(result, output_format))
