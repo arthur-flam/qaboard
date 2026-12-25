@@ -67,6 +67,9 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### Pages and viewers
+- **The commit page's "At a glance" box moves the results down when it arrives** (`pointOfView/PointOfView.jsx`): the page
+  shows without waiting for it, on purpose. Waiting with the reference (`useIsOpening`, up to a second) would keep the
+  page still, and show the results later; keeping its room empty meanwhile would be wrong when there's nothing to say. [S]
 - Tables, two ways: logged tables (`viewers/media/TableView.jsx`, their cells can be images) have their own table and matching
   of rows, from before the CSV viewer's AG Grid (`viewers/csv/CsvTable.jsx`). One could show both, with the tolerance and the
   columns' filters. [M, refactor]
