@@ -315,6 +315,26 @@ describe('TuningBanner', () => {
     expect(screen.queryByTestId('tuning-banner')).toBeNull();
   });
 
+  it("says which parameters are best for the project's first metric", () => {
+    const text = (outputs, metrics = ['noise', 'sharpness'], available = available_metrics) => {
+      const { unmount } = renderWithProviders(<HistoryRouter history={history}><TuningBanner batch={as_batch(outputs)} metrics={metrics} available_metrics={available}/></HistoryRouter>);
+      const said = screen.getByTestId('tuning-banner').textContent;
+      unmount();
+      return said;
+    };
+    expect(text(grid())).toContain("Best for noise: strength: 2, with 7.67 on average (the worst: 20.7). It's the best on only 1 of 3 tests.");
+    expect(text(grid())).not.toContain('prefers others');
+    const sharper = { ...available_metrics, sharpness: { ...available_metrics.sharpness, smaller_is_better: false } };
+    expect(text(grid(), ['noise', 'sharpness'], sharper)).toContain('sharp prefers others.');
+    // as good on the first metric: the best on the next
+    const tied = grid().map(o => ({ ...o, metrics: { noise: o.params.denoise.strength > 1 ? 1 : 2, sharpness: o.params.denoise.strength } }));
+    expect(text(tied, ['noise', 'sharpness'], sharper)).toContain('Best for noise: strength: 4, with 1 on average (the worst: 2).');
+    // nothing to say: we don't know which way is better, it isn't the project's metric, or runs aren't finished
+    expect(text(grid(), ['sharpness'])).not.toContain('Best for');
+    expect(text(grid(), [])).not.toContain('Best for');
+    expect(text([...grid(), run('d.png', { denoise: { strength: 1 } }, {}, { is_pending: true })])).not.toContain('Best for');
+  });
+
   it('opens each test with sliders, from any view of the results', async () => {
     const qs = () => new URLSearchParams(history.location.search);
     history.replace('/isp/denoise/commit/c0ffee?selected_views=summary');

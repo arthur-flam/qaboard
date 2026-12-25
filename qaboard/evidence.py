@@ -151,6 +151,11 @@ def tests_by_name(tests: Sequence[Dict[str, Any]]) -> Dict[Any, List[Dict[str, A
   return index
 
 
+def without_badges(settings: Any) -> Any:
+  """Links shown on the run's card, that runs send as settings: they don't change what runs"""
+  return {k: v for k, v in settings.items() if k != 'badges'} if isinstance(settings, dict) else settings
+
+
 def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   """
   A test's name: its input (or label), with its configurations when other tests have the same input.
@@ -159,8 +164,8 @@ def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   name = test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"
   same = tests.get(test_key(test), []) if isinstance(tests, dict) else [t for t in tests if test_key(t) == test_key(test)]
   if len(same) > 1:
-    configs = [c if isinstance(c, str) else json.dumps(c, sort_keys=True) for c in (test.get('configurations') or [])]
-    params = test.get('extra_parameters') or {}
+    configs = [c if isinstance(c, str) else json.dumps(c, sort_keys=True) for c in map(without_badges, test.get('configurations') or []) if c != {}]
+    params = without_badges(test.get('extra_parameters') or {})
     details = [*configs, *([json.dumps(params, sort_keys=True)] if params else [])]
     if test.get('platform') and any(t.get('platform') != test.get('platform') for t in same):
       details.insert(0, str(test.get('platform')))

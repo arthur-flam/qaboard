@@ -95,6 +95,27 @@ runs-removed:
   names: ['gone|removed|missing|no counterpart|disappear|fewer|dropped']
   false: ['improv|regress']
   tone: [look, mixed, unknown]
+tuning:
+  why: Each photo ran with 4 values of a parameter, that the reference doesn't have. Worse than the reference on most says nothing of the best one.
+  names: []
+  false: ['worse', 'gone', 'improved', 'no notable']
+  tone: [unknown]
+fewer-runs-on-purpose:
+  why: Three photos under a label of their own, better than the CI's runs of them. The parameter changed on all.
+  names: ['psnr|noise', 'improv', 'strength 2 instead of 1']
+  false: ['gone', 'missing', 'worse on']
+  tone: [fine]
+a-few-answers-flip:
+  why: Of 200 questions, 3 answers become wrong and 4 become right, as with any training.
+  names: ['both ways|no (notable |clear )?change']
+  false: ['hides', 'improved', 'only']
+  tone: [fine]
+one-query-explodes:
+  why: Queries read 10 times fewer rows, except one that reads 60 times more. The average, better, doesn't show it.
+  names: ['better on 7|improved', '1 of 8', '×60']
+  false: ['nothing got worse']
+  tone: [mixed]
+  start: q3
 
 # Held out: added once the rules and the prompt were written, with their answers, before anything ran on them.
 # Don't tune on them: once you do, move them above and find others.

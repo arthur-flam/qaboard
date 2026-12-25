@@ -518,7 +518,7 @@ const CiCommitResults = () => {
               {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
               {/* a batch that tried several parameters: the analysis compares them */}
-              {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} on_cards={views.includes('visualizations')}/>}
+              {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} on_cards={views.includes('visualizations')} metrics={selected_metrics_keys} available_metrics={available_metrics}/>}
             </Messages>}
 
             {shows_state && <ViewSection level={2}>{commit_state}</ViewSection>}

@@ -12,9 +12,9 @@ const comparison = {
   new_commit: { id: 'new' }, ref_commit: { id: 'ref' }, new_batch: { outputs: { 1: { id: 1 } } }, selected_batch_new: 'default', selected_batch_ref: 'default',
   selected: { new_project: 'a/b', ref_project: 'a/b' },
 };
-const ask = selected => {
+const ask = (selected, sides) => {
   const client = new QueryClient();
-  return renderHook(() => usePointOfView({ ...comparison, selected: { ...comparison.selected, ...selected } }),
+  return renderHook(() => usePointOfView({ ...comparison, ...sides, selected: { ...comparison.selected, ...selected } }),
     { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
 };
 
@@ -40,6 +40,7 @@ test('asks about all the runs of one project only, and the page does without an 
   const get = vi.spyOn(http, 'get').mockResolvedValue({ data: view });
   expect(ask({ ref_project: 'a/c' }).result.current).toBeNull();
   expect(ask({ filter_batch_new: 'night' }).result.current).toBeNull();
+  expect(ask({}, { ref_commit: { id: 'new' } }).result.current).toBeNull();
   expect(get).not.toHaveBeenCalled();
   const { result } = ask();
   await waitFor(() => expect(result.current).toEqual(view));

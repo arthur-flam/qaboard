@@ -32,4 +32,4 @@ def case_names():
 
 def facts_of_case(name: str) -> Facts:
   case = json.loads((CASES / f'{name}.json').read_text())
-  return facts_of(ReplayApi(case), evidence.Selection(project=case['project'], commit=case['commit']))
+  return facts_of(ReplayApi(case), evidence.Selection(project=case['project'], commit=case['commit'], label=case.get('label', 'default')))
