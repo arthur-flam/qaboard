@@ -14,6 +14,8 @@ from .facts import Facts, MetricFacts, SliceFacts
 # look: something got worse. mixed: worse and better. fine: better, or nothing notable. wait: not finished. unknown: no comparison
 TONES = ('look', 'mixed', 'fine', 'wait', 'unknown')
 MAX_DETAILS = 4
+# A run that gets this much worse is worth a sentence, even when most get better
+LARGE_CHANGE = 0.25
 
 
 @dataclass
@@ -51,9 +53,18 @@ def regressions(facts: Facts) -> List[MetricFacts]:
 
 
 def improvements(facts: Facts) -> List[MetricFacts]:
-  better = sorted((m for m in facts.metrics if m.better_runs > m.worse_runs and m.summary != 'worse'), key=lambda m: -m.gain)
+  # 4 better and 3 worse of 200 runs isn't an improvement, whatever the average says
+  better = sorted((m for m in facts.metrics if m.better_runs and m.better_runs >= 2 * m.worse_runs and m.summary != 'worse'), key=lambda m: -m.gain)
   # beside the main metrics, only what is large: a benchmark that takes half the time
   return [m for m in better if m.main] or [m for m in better if m.gain >= 0.1 and m.better_runs >= 0.75 * m.compared]
+
+
+def is_both_ways(facts: Facts, m: MetricFacts) -> bool:
+  """
+  Better on as many runs as it's worse on, and as much: people read the average, which isn't worse. Not when runs miss their
+  target since, or when those that get worse have something in common.
+  """
+  return m.summary != 'worse' and m.better_runs >= m.worse_runs and not m.newly_missed and m.severity <= 1.5 * m.gain and not slice_of(facts, m)
 
 
 def is_only_noise(facts: Facts, m: MetricFacts) -> bool:
@@ -82,7 +93,8 @@ def regression_text(facts: Facts, m: MetricFacts) -> str:
 
 
 def clean(name: str) -> str:
-  return f'"{" ".join(name.split())[:60]}"'
+  name = ' '.join(name.split())
+  return f'"{name if len(name) <= 60 else name[:59] + "…"}"'
 
 
 def tests_text(facts: Facts) -> Optional[str]:
@@ -97,7 +109,8 @@ def tests_text(facts: Facts) -> Optional[str]:
 
 
 def hidden(m: MetricFacts) -> bool:
-  return m.summary != 'worse' and m.compared > 2
+  """Not where as many runs get better: we say so, and the average is right"""
+  return m.summary != 'worse' and m.compared > 2 and m.better_runs < m.worse_runs
 
 
 def names(metrics: List[MetricFacts], most: int = 2) -> str:
@@ -183,9 +196,22 @@ def run_with(facts: Facts, key: str) -> Optional[str]:
   return m.worst_run or next((r.alias for r in facts.first if f"{m.label} " in r.what), None)
 
 
+def nothing_notable(facts: Facts, noisy: List[MetricFacts], both_ways: List[MetricFacts]) -> str:
+  slower = [m for m in noisy if m.main and m.summary == 'worse']
+  if slower:
+    # the page shows these numbers in red
+    return f"No notable change besides {' and '.join(f'{m.label} ({m.change})' for m in slower[:2])}: times vary from run to run."
+  moved = [m for m in both_ways if m.main and not m.time]
+  if moved:
+    m = moved[0]
+    average = f"the {aggregation_name(m)} is about the same" if m.summary == 'same' else f"{m.change} for the {aggregation_name(m)}"
+    return f"{m.name} moved both ways: worse on {runs_of(facts, m, m.worse_runs)}, better on {m.better_runs} ({average})."
+  return "No notable change in the metrics."
+
+
 def view_of(facts: Facts) -> View:
-  if not any(m.main for m in facts.metrics):
-    # without the project's key metrics, we don't know what matters: say nothing
+  if facts.itself or not any(m.main for m in facts.metrics):
+    # compared with itself, or without the project's key metrics (we don't know what matters): say nothing
     return View('unknown')
   failures = failures_text(facts)
   crashed = next((r.alias for r in facts.first if r.what.startswith('crashed')), None)
@@ -194,9 +220,14 @@ def view_of(facts: Facts) -> View:
     return View('wait', failures=failures, start=crashed)
   if facts.status == 'missing':
     return View('unknown', failures=failures, start=crashed)
+  if facts.unlike * 2 >= facts.runs:
+    # e.g. a tuning: each run is compared with the reference's only run of its input. Tuning analysis compares them
+    return View('unknown')
 
-  worse = [m for m in regressions(facts) if not is_only_noise(facts, m)]
-  noisy = [m for m in regressions(facts) if is_only_noise(facts, m)]
+  moved = regressions(facts)
+  noisy = [m for m in moved if is_only_noise(facts, m)]
+  balanced = [m for m in moved if m not in noisy and is_both_ways(facts, m)]
+  worse = [m for m in moved if m not in noisy and m not in balanced]
   tests = tests_text(facts)
   # deleting the tests that fail isn't an improvement
   gains = [m for m in improvements(facts) if m not in worse and not (tests and m.key == 'failed')][:2]
@@ -226,21 +257,30 @@ def view_of(facts: Facts) -> View:
     bad.append(f"{misses_text(facts)}.")
     start = next((r.alias for r in facts.first if r.new and r.alias != crashed), None)
 
+  exception = next((m for m in balanced if m.main and m.worst_size >= LARGE_CHANGE and m in gains), None)
+
   sentences = bad[:2]
   if gains and len(bad) < 2:
     text = gains_text(facts, gains)
     if not bad:
       nothing_worse = not facts.failed and not facts.others_worse and not any(m.worse_runs for m in facts.metrics)
       sentences = [f"{text}, and nothing got worse." if nothing_worse else f"{text}."]
-    elif worse and gains[0].gain > 2 * worse[0].severity:
+      if exception:
+        # most of its runs get better: that's first
+        sentences.append(f"Not on every run: {exception.label} got worse on {runs_of(facts, exception, exception.worse_runs)} ({'up to ' if exception.worse_runs > 1 else ''}{exception.worst_change}).")
+        bad, start = sentences[1:], run_with(facts, exception.key)
+    elif not worse:
+      # runs that are gone didn't buy it
+      sentences.append(f"{text}.")
+    elif gains[0].gain > 2 * worse[0].severity:
       # what the change is about comes first
       sentences = [f"{text}.", *[f"But {b if any(c.isupper() for c in b.split()[0][1:]) else b[0].lower() + b[1:]}" for b in bad]]
     else:
       sentences.append(f"In exchange, {text}.")
   if not sentences:
-    sentences = [f"No clear change: only {names(noisy)} moved, and measured times vary from run to run." if noisy else "No notable change in the metrics."]
-  if facts.other_settings and facts.other_settings * 2 >= facts.runs:
-    sentences.append("Most runs are compared with a run of other settings.")
+    sentences = [nothing_notable(facts, noisy, balanced)]
+  if facts.settings_change and (facts.other_settings - facts.unlike) * 2 >= facts.runs:
+    sentences.append(f"The settings changed too: {facts.settings_change}.")
   text = ' '.join(capitalized(s) for s in sentences)
   tone = 'mixed' if bad and (gains or both_ways) else 'look' if bad or facts.new_failures else 'fine'
   return View(tone, text, failures, crashed or start, [d for d in details_of(facts) if d not in text][:MAX_DETAILS])

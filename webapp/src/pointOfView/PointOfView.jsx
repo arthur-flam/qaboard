@@ -24,8 +24,10 @@ const no_outputs = {};
 export const usePointOfView = ({ new_commit, ref_commit, new_batch, selected, selected_batch_new, selected_batch_ref }) => {
   const { new_project, ref_project, filter_batch_new } = selected;
   const outputs = Object.values(new_batch?.outputs ?? no_outputs);
+  // a batch compared with itself, e.g. of a project's first commit, says nothing
+  const is_itself = new_commit?.id === ref_commit?.id && selected_batch_new === selected_batch_ref;
   // it's about all the runs, of one project
-  const enabled = !!new_commit?.id && !!ref_commit?.id && new_project === ref_project && !filter_batch_new && outputs.length > 0;
+  const enabled = !!new_commit?.id && !!ref_commit?.id && new_project === ref_project && !is_itself && !filter_batch_new && outputs.length > 0;
   const { data } = useQuery({
     ...pointOfViewQuery({
       project: new_project, commit: new_commit?.id, batch: selected_batch_new, reference: ref_commit?.id, reference_batch: selected_batch_ref,

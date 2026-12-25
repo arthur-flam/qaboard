@@ -3,12 +3,14 @@ The facts a point of view is made from. `facts_of()` reads the server's comparis
 new failures), and adds what a list of averages doesn't say:
 - **slices**: the runs that get worse have something in common the others don't have (a folder of inputs, a configuration);
 - **hidden regressions**: a metric whose summary is the same or better, and that gets much worse on some runs;
-- **runs that are gone**: the reference has runs that nothing here matches.
+- **runs that are gone**: the reference has runs that nothing here matches;
+- **other settings**: whether runs are compared with runs of the same settings, and if not, what changed.
 """
 import copy
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -26,6 +28,7 @@ TIME_NAME = re.compile(r'(^|_)(runtime|latency|duration|time|elapsed|throughput|
 MAX_METRICS = 9
 MAX_RUNS = 6
 MAX_SLICES = 4
+MAX_VALUE = 30
 
 
 @dataclass
@@ -51,6 +54,7 @@ class MetricFacts:
   newly_missed: int = 0            # runs that met its target in the reference, and don't here
   newly_met: int = 0               # the other way
   mostly: Optional[str] = None     # the run, or the folder, where it's at least 3 times worse than on the others
+  worst_size: float = 0.0          # of worst_change, relative
   # how much it matters, to order them: not shown
   severity: float = 0.0
   gain: float = 0.0
@@ -97,8 +101,14 @@ class Facts:
   new_miss_reasons: List[str]
   added: int                       # runs without a reference run
   removed: int                     # reference runs that nothing matches
-  other_settings: int
+  other_settings: int              # compared with a run of other settings
   passed_after_retry: int
+  # the same batch on both sides, e.g. a project's first commit: nothing can differ
+  itself: bool = False
+  # of those of other settings, compared with a run that others are compared with too: a tuning's, or a new configuration's. Not the same test
+  unlike: int = 0
+  # what changed in the settings of the others, e.g. "prompt v3 instead of v2", or only their names: "prompt, model"
+  settings_change: Optional[str] = None
   metrics: List[MetricFacts] = field(default_factory=list)
   others_worse: int = 0            # metrics left out of `metrics`, that get worse on some runs
   slices: List[SliceFacts] = field(default_factory=list)
@@ -139,7 +149,8 @@ def change_text(new: float, ref: float, info: Dict[str, Any]) -> str:
   """In the metric's unit where it's how people think (dB, percentages, counts), else relative"""
   suffix, scale = info.get('suffix') or '', info.get('scale') or 1.0
   delta = (new - ref) * scale
-  if not suffix and float(new * scale).is_integer() and float(ref * scale).is_integer():
+  # counts, while they're small enough to picture: 24 fewer tests, but ×60 bytes
+  if not suffix and float(new * scale).is_integer() and float(ref * scale).is_integer() and max(abs(new), abs(ref)) * scale < 10_000:
     return f"{int(delta):+d}"
   if in_units(info) or ref == 0:
     unit = ' pts' if suffix.strip() == '%' else suffix
@@ -213,6 +224,49 @@ def misses(value: float, info: Dict[str, Any]) -> bool:
   return value > target if info['smaller_is_better'] else value < target
 
 
+def value_text(value: Any) -> str:
+  text = ' '.join((value if isinstance(value, str) else json.dumps(value, sort_keys=True)).split())
+  return text if len(text) <= MAX_VALUE else text[:MAX_VALUE - 1] + '…'
+
+
+def settings_change(test: Dict[str, Any]) -> Dict[str, str]:
+  """How a run's settings differ from its reference run's: {"prompt": "prompt v3 instead of v2"}. Empty when they're the same"""
+  other = test.get('reference_mismatch') or {}
+  if not test.get('reference_id'):
+    return {}
+  found = {}
+  if other.get('platform') is not None:
+    found['the platform'] = f"{value_text(test.get('platform'))} instead of {value_text(other['platform'])}"
+  if other.get('configurations') is not None:
+    new, ref = ([value_text(c) for c in map(evidence.without_badges, configs or []) if c != {}] for configs in (test.get('configurations'), other['configurations']))
+    added, gone = [c for c in new if c not in ref], [c for c in ref if c not in new]
+    if added and gone:
+      found['the configurations'] = f"{', '.join(added)} instead of {', '.join(gone)}"
+    elif added or gone:
+      found['the configurations'] = f"{'with' if added else 'without'} {', '.join(added or gone)}"
+  if other.get('extra_parameters') is not None:
+    new, ref = evidence.without_badges(test.get('extra_parameters') or {}), evidence.without_badges(other['extra_parameters'])
+    for key in sorted({*new, *ref}):
+      if key not in ref:
+        found[key] = f"{key} {value_text(new[key])}"
+      elif key not in new:
+        found[key] = f"without {key}"
+      elif new[key] != ref[key]:
+        found[key] = f"{key} {value_text(new[key])} instead of {value_text(ref[key])}"
+  return found
+
+
+def common_change(changes: List[Dict[str, str]]) -> Optional[str]:
+  """What changed in the settings of most runs: with the values when they all have the same"""
+  if not changes:
+    return None
+  names = [name for name, count in Counter(name for change in changes for name in change).most_common(3) if count * 2 >= len(changes)]
+  texts = {name: {change[name] for change in changes if name in change} for name in names}
+  if names and len(names) <= 2 and all(len(t) == 1 for t in texts.values()):
+    return ' and '.join(t for name in names for t in texts[name])
+  return ', '.join(names) or None
+
+
 def find_slices(changes: List[Change], key: str, info: Dict[str, Any]) -> List[Tuple[float, SliceFacts]]:
   worse = [c.gain < 0 and not c.small for c in changes]
   if not any(worse) or all(worse):
@@ -241,6 +295,15 @@ def find_slices(changes: List[Change], key: str, info: Dict[str, Any]) -> List[T
   return sorted(found, key=lambda f: -f[0])[:1]
 
 
+def run_name(test: Dict[str, Any], index: Any) -> str:
+  """Its input, with its named configurations when they're enough to tell it from the other runs of this input"""
+  names = lambda t: tuple(c for c in t.get('configurations') or [] if isinstance(c, str))  # noqa: E731
+  same = index.get(evidence.test_key(test), [])
+  if len(same) > 1 and sum(names(t) == names(test) for t in same) == 1:
+    return f"{test.get('label') or test.get('test_input_path')} ({', '.join(names(test)) or 'no configuration'})"
+  return evidence.test_name(test, index)
+
+
 def concentrated(worse: List[Change], index: Any) -> Optional[str]:
   """Where a metric gets much worse than on the other runs it gets worse on (largest first): an input, or a folder"""
   if len(worse) < 3:
@@ -249,7 +312,7 @@ def concentrated(worse: List[Change], index: Any) -> Optional[str]:
   if len(most) == len(worse):
     return None
   if len(most) == 1:
-    return evidence.test_name(most[0].test, index)
+    return run_name(most[0].test, index)
   shared = set(attributes(most[0].test)).intersection(*(attributes(c.test) for c in most[1:]))
   # the most precise thing they share, that the others don't
   only = [name for name in shared if not any(name in attributes(c.test) for c in worse if c not in most)]
@@ -301,6 +364,11 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
   runs, ref_runs = commit.get('runs') or {}, ref.get('runs') or {}
   matched = {t['reference_id'] for t in tests if t.get('reference_id') is not None}
   complete = data['status'] == 'complete'
+  # `qa --label smoke` runs fewer tests than the CI on purpose
+  same_label = (ref.get('batch') or selection.label) == selection.label
+  differences = {t['id']: change for t in tests if (change := settings_change(t))}
+  shared = Counter(t.get('reference_id') for t in tests)
+  unlike = {t['id'] for t in tests if t['id'] in differences and shared[t['reference_id']] > 1}
   # the page asks for the commit it compares with: people know it by its branch
   ref_name = str(ref.get('name') or 'its reference')
   if evidence.is_sha(ref_name):
@@ -314,8 +382,9 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
     failed=data['failed'], new_failures=data['new_failures'],
     known_failures=sum(f['reference_failed'] is True for f in data['failures']), misses=data['missed'], new_misses=data['new_misses'],
     new_miss_reasons=list(dict.fromkeys(m['reason'] for m in data['misses'] if m['reference_missed'] is False))[:3],
-    added=data['unmatched'], removed=max(0, ref_runs.get('total', 0) - len(matched)) if complete else 0,
-    other_settings=data['mismatched'],
+    added=data['unmatched'], removed=max(0, ref_runs.get('total', 0) - len(matched)) if complete and same_label else 0,
+    other_settings=len(differences), unlike=len(unlike), settings_change=common_change([change for id_, change in differences.items() if id_ not in unlike]),
+    itself=same_label and commit.get('id') is not None and commit.get('id') == ref.get('id'),
     passed_after_retry=sum((commit.get('reruns') or {}).get(k, 0) for k in ('after_failure', 'after_unfinished')),
   )
 
@@ -329,7 +398,7 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
     # with a tolerance, the project said which changes of this time matter
     time = is_time(key, info.get('suffix') or '') and info.get('tolerance') is None
     threshold = SMALL_TIME_CHANGE if time else SMALL_CHANGE
-    changes = changes_of(tests, key, info, threshold)
+    changes = changes_of([t for t in tests if t['id'] not in unlike], key, info, threshold)
     if not changes:
       continue
     worse = sorted((c for c in changes if c.gain < 0 and not c.small), key=lambda c: -c.size)
@@ -355,6 +424,7 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
       worst_change=change_text(worst.new, worst.ref, info) if worst else None,
       best_change=change_text(best.new, best.ref, info) if best else None,
       newly_missed=len(newly_missed), newly_met=len(newly_met), mostly=concentrated(worse, index),
+      worst_size=worse[0].size if worse else 0.0,
       severity=weight * (worse[0].size * share(worse) + (1.0 if newly_missed else 0)) if worse else 0.0,
       gain=weight * (better[0].size * share(better) + (0.5 if newly_met else 0)) if better else 0.0,
     ))
@@ -380,7 +450,7 @@ def first_runs(tests: List[Dict[str, Any]], index: Any, data: Dict[str, Any], wo
 
   def add(test: Dict[str, Any], what: str, new: bool = False):
     if len(chosen) < MAX_RUNS and all(r.run_id != run_ref(test) for r in chosen):
-      chosen.append(RunFacts(f"r{len(chosen) + 1}", run_ref(test), reference_ref(test), evidence.test_name(test, index), what, new))
+      chosen.append(RunFacts(f"r{len(chosen) + 1}", run_ref(test), reference_ref(test), run_name(test, index), what, new))
   worse = sorted(worst_runs.items(), key=lambda w: -max(size for size, _ in w[1]))
   what_of = {id_: '; '.join(text for _, text in sorted(texts, key=lambda t: -t[0])[:3]) for id_, texts in worst_runs.items()}
   tests_by_id = {t['id']: t for t in tests}

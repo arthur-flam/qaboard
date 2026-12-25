@@ -25,16 +25,16 @@ server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 
 
-def run(id, path, metrics, configs=('base',), failed=False, pending=False):
-  return {'id': id, 'public_id': None, 'test_input_path': path, 'test_input_database': '/', 'configurations': list(configs), 'extra_parameters': {},
+def run(id, path, metrics, configs=('base',), failed=False, pending=False, params=None):
+  return {'id': id, 'public_id': None, 'test_input_path': path, 'test_input_database': '/', 'configurations': list(configs), 'extra_parameters': params or {},
           'platform': 'linux', 'metrics': metrics, 'is_failed': failed, 'is_pending': pending, 'is_running': False, 'output_type': '', 'data': {}, 'missed': None}
 
 
-def write(name, new, ref, metrics, message, main, status='complete', messages=()):
+def write(name, new, ref, metrics, message, main, status='complete', messages=(), label='default'):
   compared = server.compare_outputs(new, ref, metrics)
-  commit = {'id': 'c' * 40, 'branch': 'feature', 'message': message, 'committer_name': 'Someone', 'batch': 'default', 'runs': server.run_counts(new), 'reruns': {}}
+  commit = {'id': 'c' * 40, 'branch': 'feature', 'message': message, 'committer_name': 'Someone', 'batch': label, 'runs': server.run_counts(new), 'reruns': {}}
   reference = {'id': 'd' * 40, 'requested': 'main', 'type': 'branch', 'milestone': None, 'branch': 'main', 'batch': 'default', 'runs': server.run_counts(ref)}
-  case = {'constructed': True, 'project': 'constructed/' + name, 'commit': commit['id'],
+  case = {'constructed': True, 'project': 'constructed/' + name, 'commit': commit['id'], **({'label': label} if label != 'default' else {}),
           'compare': {'status': status, 'messages': list(messages), 'commit': commit, 'reference': reference, **compared},
           'metrics': {'qatools_metrics': {'available_metrics': metrics, 'main_metrics': main, 'summary_metrics': main}, 'metrics_definitions': {}},
           'reference_outputs': {str(o['id']): {'id': o['id'], 'is_failed': o['is_failed']} for o in ref}}
@@ -77,6 +77,28 @@ def main():
 
   half = [o if i % 2 else {**o, 'is_pending': True, 'metrics': {}} for i, o in enumerate(bad)]
   write('still-running', half, ref, CAMERA, 'denoise: faster kernel', ['psnr', 'noise'], status='running', messages=['Some runs are still running: the numbers may change.'])
+
+  # a grid of 4 settings, on 3 of the photos: each compared with the reference's only run of the photo
+  some = [p for p in photos if p.endswith('_00.png')]
+  grid = [run(100 + 10 * i + j, p, {'psnr': base[p][0] - 2 * j, 'noise': base[p][1] * (1 - .1 * j)}, params={'strength': j})
+          for i, p in enumerate(some) for j in range(4)]
+  write('tuning', grid, ref, CAMERA, 'denoise: a new strength parameter', ['psnr', 'noise'], label='tune-strength')
+  # the same photos with one setting, under a label of its own: the CI's other runs aren't missing
+  write('fewer-runs-on-purpose', [run(100 + i, p, {'psnr': base[p][0] + 1.5, 'noise': base[p][1] * .8}, params={'strength': 2}) for i, p in enumerate(some)],
+        [{**o, 'extra_parameters': {'strength': 1}} for o in ref], CAMERA, 'denoise: stronger', ['psnr', 'noise'], label='smoke')
+
+  # an answer right or wrong per question: a few change at each training
+  questions = [f'questions/{i:03}' for i in range(200)]
+  right = {q: int(rng.random() < .9) for q in questions}
+  flipped = [*[q for q in questions if right[q]][:3], *[q for q in questions if not right[q]][:4]]
+  write('a-few-answers-flip', [run(1000 + i, q, {'right': 1 - right[q] if q in flipped else right[q]}) for i, q in enumerate(questions)],
+        [run(i, q, {'right': right[q]}) for i, q in enumerate(questions, 1)],
+        {'right': {'label': 'Right answers', 'suffix': '%', 'scale': 100, 'smaller_is_better': False}}, 'train: another seed', ['right'])
+  # much better on average and on most, much worse on one
+  queries = {f'queries/q{i}': 1000. * (i + 1) for i in range(8)}
+  write('one-query-explodes', [run(100 + i, q, {'rows': rows * (60 if i == 3 else .1)}) for i, (q, rows) in enumerate(queries.items())],
+        [run(i, q, {'rows': rows * (100 if i == 1 else 1)}) for i, (q, rows) in enumerate(queries.items(), 1)],
+        {'rows': {'label': 'Rows read', 'smaller_is_better': True}}, 'planner: use the new index', ['rows'])
 
   gone = [o for o in jitter if 'indoor' not in o['test_input_path']]
   write('runs-removed', gone, ref, CAMERA, 'ci: faster batch', ['psnr', 'noise'])

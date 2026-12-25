@@ -13,7 +13,7 @@ from evaluate import judge  # noqa: E402
 from replay import CASES, ReplayApi, case_names, facts_of_case  # noqa: E402
 
 from qaboard import evidence  # noqa: E402
-from qaboard.point_of_view.facts import change_text, facts_of, key_metrics_of  # noqa: E402
+from qaboard.point_of_view.facts import change_text, common_change, facts_of, key_metrics_of, run_name, settings_change  # noqa: E402
 from qaboard.point_of_view.rules import MAX_DETAILS, view_of  # noqa: E402
 
 # what the rules don't say yet: they don't name the figure-8s among 4 runs that get worse
@@ -58,6 +58,22 @@ class TestRules(unittest.TestCase):
       view = view_of(replace(facts, metrics=metrics))
       self.assertEqual((view.text, view.failures, view.start, view.details), ('', '', None, []))
 
+  def test_no_exchange_without_something_worse(self):
+    facts = facts_of_case('fewer-runs-on-purpose')
+    self.assertRegex(view_of(replace(facts, removed=2)).text, r'^2 runs of main are gone\. (PSNR|Noise)[^.]* .* improved\.')
+
+  def test_times_vary(self):
+    facts = facts_of_case('nothing-moved')
+    self.assertEqual(view_of(facts).text, 'No notable change in the metrics.')
+    time = replace(facts.metrics[0], label='Runtime', time=True, summary='worse', change='+12%', worse_runs=6, worst_change='+20%', severity=.1)
+    view = view_of(replace(facts, metrics=[time]))
+    self.assertEqual((view.tone, view.text), ('fine', 'No notable change besides Runtime (+12%): times vary from run to run.'))
+    # nothing the page shows in red: nothing to explain
+    self.assertEqual(view_of(replace(facts, metrics=[replace(time, summary='same')])).text, 'No notable change in the metrics.')
+
+  def test_quiet_when_a_batch_is_compared_with_itself(self):
+    self.assertEqual(view_of(replace(facts_of_case('nothing-moved'), itself=True)).text, '')
+
   def test_nothing_is_concluded_while_runs_are_unfinished(self):
     view = view_of(facts_of_case('still-running'))
     self.assertEqual((view.tone, view.text, view.details), ('wait', '', []))
@@ -86,10 +102,31 @@ class TestFacts(unittest.TestCase):
     self.assertTrue(self.facts('latency-noise-only').metric('latency_p99').time)
     self.assertFalse(self.facts('latency-noise-only', {'latency_p99': '1%'}).metric('latency_p99').time)
 
+  def test_settings_that_changed(self):
+    new = {'reference_id': 1, 'platform': 'linux', 'configurations': ['int8', 'size-320'], 'extra_parameters': {'prompt': 'v3', 'badges': [{'text': 'card'}]}}
+    change = lambda **mismatch: common_change([settings_change({**new, 'reference_mismatch': mismatch})])  # noqa: E731
+    self.assertEqual(change(extra_parameters={'prompt': 'v2'}), 'prompt v3 instead of v2')
+    self.assertEqual(change(configurations=['fp32', 'size-320'], platform=None), 'int8 instead of fp32')
+    # links on the cards aren't settings
+    self.assertIsNone(change(extra_parameters={'prompt': 'v3', 'badges': []}))
+    # other values for each run: only what they are
+    several = [settings_change({**new, 'extra_parameters': {'model': m}, 'reference_mismatch': {'extra_parameters': {'model': 'old'}}}) for m in ('a', 'b')]
+    self.assertEqual(common_change(several), 'model')
+
+  def test_names_are_short(self):
+    runs = [{'test_input_database': '/', 'test_input_path': 'a.png', 'configurations': [c, {'badges': [{'href': 'https://x.example'}]}], 'extra_parameters': {'p': 1}} for c in ('day', 'night')]
+    index = evidence.tests_by_name(runs)
+    self.assertEqual(run_name(runs[0], index), 'a.png (day)')
+    self.assertEqual(evidence.test_name(runs[0], index), 'a.png (day, {"p": 1})')
+    # the same configurations: their parameters tell them apart
+    runs[1] = {**runs[0], 'extra_parameters': {'p': 2}}
+    self.assertEqual(run_name(runs[0], evidence.tests_by_name(runs)), 'a.png (day, {"p": 1})')
+
   def test_changes_read_like_people_think_of_them(self):
     self.assertEqual(change_text(33, 30, {'suffix': ' dB'}), '+3 dB')
     self.assertEqual(change_text(0.11, 0.04, {'suffix': '%', 'scale': 100}), '+7 pts')
     self.assertEqual(change_text(474, 498, {}), '-24')
+    self.assertEqual(change_text(240_000, 4000, {}), '×60')
     self.assertEqual(change_text(1.5, 1.2, {'suffix': ' s'}), '+25%')
     self.assertEqual(change_text(272.4, 1.0, {'suffix': ' ms'}), '×272')
     self.assertEqual(change_text(1, 0, {}), '+1')

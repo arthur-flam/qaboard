@@ -15,7 +15,13 @@ exchange, MTF50 (+52%) and Noise (-53%) improved."
 - **Key metrics and tolerances are the project's** (`docs/rfcs/metrics.md`): `qaboard/key_metrics.py` says what matters, for the
   batch's own metrics file; `qaboard/tolerance.py` which changes are small. Without a tolerance: under 0.2%, 10% for times.
 - **Silent when it can't say**: no key metrics (the owners', the code's or the metrics file's) or no values of them, runs that aren't finished, no reference, a filter (it's about all the runs), or
-  results of two projects.
+  results of two projects, or a batch compared with itself.
+- **Like with like**: a run whose reference run is also another run's (a tuning's parameter sets, a configuration the reference
+  doesn't have) isn't compared. When that's most runs, it's silent. When settings changed one for one (another model), it compares, and
+  says what changed. Runs of the reference are only "gone" from a batch with the same label.
+- **Better or worse, or both ways**: a metric improves when it's better on twice as many runs as it's worse on. When about as many get
+  better and worse, about as much, it moved both ways: neither a regression nor something the average hides. One run that gets
+  much worse among many that improve is said after the improvement.
 - **Access**: the server reads the facts through its own API with the viewer's credentials (`backend/backend/caller_api.py`).
 
 ## Evaluation
@@ -25,6 +31,6 @@ written while looking at most of them, so the score says little. On 5 cases they
 in 3, and said nothing false. Real commits, with what people said of them, are what's missing.
 
 ## Known limits
-- Without a tolerance, times that move on few runs are called unclear: QA-Board doesn't measure noise.
+- Without a tolerance, times that move on few runs aren't told, or as varying from run to run: QA-Board doesn't measure noise.
 - It appears just after the page, and pushes it down.
 - Its calls to our own API count in the viewer's request limit and in the request metrics.
