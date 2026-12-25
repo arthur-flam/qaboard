@@ -6,6 +6,7 @@ import SlamOutputCard, { scene3d } from "../SlamOutputCard";
 
 // Plotly doesn't run in jsdom: we only check what would be plotted
 vi.mock("../../../components/Plot", () => ({
+  usePreloadPlotly: () => {},
   default: ({ data, config, layout }) => <div data-testid="plot" data-traces={data.map(t => t.name).join(",")} data-cloud={String(!!config.showSendToCloud)} data-width={layout.width} data-layout={JSON.stringify(layout)} data-legend={data.filter(t => t.showlegend).length} />,
 }));
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 
 import {
@@ -20,7 +20,8 @@ import { CommitWarningMessages, BatchStatusMessages } from "./components/message
 import { TableCompare, TableKpi } from "./components/tables";
 import { ArtifactsView } from "./artifacts/ArtifactsView";
 import { OutputCardsList } from "./viewers/OutputCardsList";
-import { useComparison, useRefreshCommit, useSelected, useSiteConfig, useUser, updateSelected } from "./hooks";
+import { preloadViewers } from "./viewers/OutputViewer";
+import { useComparison, useHasSiteConfig, useRefreshCommit, useSelected, useSiteConfig, useUser, updateSelected } from "./hooks";
 import { useDynamicOptions } from "./useDynamicOptions";
 
 
@@ -144,6 +145,31 @@ const Messages = styled.div`
 // Below the commit's header
 const header_gap = 16;
 
+// When the page opens, its reference and the project's configuration are asked with the commit (earlyLoad.js) and most
+// often come just after it. Showing the runs without them first would say they have no reference, then sort them again,
+// add messages above them, rename metrics...: the page waits for them, not longer than this. Also for the server's
+// configuration, on someone's first visit: it says which buttons there are.
+const OPENING_WAIT_MS = 1000;
+const useIsOpening = (new_commit, ref_commit, project_data) => {
+  // once the page shows results, it doesn't hide them while other results load (components/KeepHeight.jsx)
+  const [opened, setOpened] = useState(false);
+  const has_site_config = useHasSiteConfig();
+  const has_batches = Object.keys(new_commit?.batches ?? {}).length > 0;
+  // before it's loaded: what lists of commits know of it already shows
+  const has_all = has_site_config && !!project_data.has_config && (!ref_commit || !!ref_commit.is_loaded);
+  const waits = !opened && has_batches && !!new_commit.is_loaded && !has_all;
+  if (!opened && has_batches && !waits) setOpened(true);
+  useEffect(() => {
+    if (!waits) return undefined;
+    const timer = setTimeout(() => setOpened(true), OPENING_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waits]);
+  return waits;
+};
+
+// While the commit loads: as high as the window, so that the footer isn't pushed away by the results
+const CommitLoading = () => <div style={{ minHeight: '100vh' }}><ViewLoading label="Loading the commit's results"/></div>;
+
 // The metrics views, switched from the title of the Metrics view
 const metrics_view_options = metrics_views.map(view => ({ value: view, label: VIEWS[view].short ?? VIEWS[view].label, title: VIEWS[view].title }));
 
@@ -248,6 +274,11 @@ const CiCommitResults = () => {
   const has_logged_runs = new_batch.filtered.outputs.some(id => started_from_code(new_batch.outputs[id]));
   const has_cards = visualizations.length > 0 || has_logged_runs;
   const show_ref_navbar = shows_reference_bar(selected_views)
+  const is_opening = useIsOpening(new_commit, show_ref_navbar ? ref_commit : undefined, project_data);
+  const shows_visualizations = selected_views.includes('visualizations');
+  useEffect(() => {
+    if (shows_visualizations) preloadViewers(JSON.parse(visualizations_key));
+  }, [shows_visualizations, visualizations_key]);
   // TODO: migrate the availble-tests-files to DB
   const available_tests_files = { gr: SHARED_BATCHES_FILE, usr: user.user_name ?? null };
   // the batch files of the commit, on the git server
@@ -330,7 +361,10 @@ const CiCommitResults = () => {
   let commit_state = null;
   let hidden_views = [];
   const ci_docs_link = <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/ci-integration`} style={{ whiteSpace: 'nowrap' }}>Set up your CI</a>;
-  if (!!new_commit && !has_batches) {
+  if (is_opening) {
+    hidden_views = [...results_views, 'artifacts'];
+    commit_state = <CommitLoading/>;
+  } else if (!!new_commit && !has_batches) {
     // Without a commit id, we show the latest commit with results on the reference branch: there may be none yet
     const no_commit_with_results = !new_commit_id && !!new_commit.error?.startsWith('404');
     const reference_branch = reference_branch_of(project_data, null);
@@ -358,7 +392,7 @@ const CiCommitResults = () => {
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'artifacts'];
-      commit_state = <ViewLoading label="Loading the commit's results"/>;
+      commit_state = <CommitLoading/>;
     } else {
       hidden_views = results_views;
       // it had runs: people deleted its batches, often to run tests on it again
@@ -478,14 +512,14 @@ const CiCommitResults = () => {
       <KeepHeight id={results_shown} settled={results_loaded} anchors="[data-output-id]" top={header_height}>
       {(!!new_commit) && (
           <>
-            <Messages key="filters">
+            {!is_opening && <Messages key="filters">
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
               {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
               {/* a batch that tried several parameters: the analysis compares them */}
               {(shows_runs || views.includes('summary')) && !views.includes('tuning-analysis') && <TuningBanner batch={new_batch} on_cards={views.includes('visualizations')}/>}
-            </Messages>
+            </Messages>}
 
             {shows_state && <ViewSection level={2}>{commit_state}</ViewSection>}
 

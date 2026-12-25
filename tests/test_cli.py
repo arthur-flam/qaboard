@@ -906,12 +906,15 @@ def postprocess(metrics, context):
       known = {"id": 1, "public_id": 'knownpublicidqqq', "output_dir_url": dir_to_url(Path(runs[0]['output_dir'])), "is_pending": False, "is_failed": True,
                "test_input_path": runs[0]['rel_input_path'], "test_input_database": runs[0]['database'], "configurations": runs[0]['configurations'],
                "extra_parameters": runs[0]['extra_parameters'], "platform": runs[0]['platform'], "output_type": runs[0]['type']}
-      sent = []
+      # by input: the runs are sent several at a time, in any order (notify_runs)
+      inputs = [str(run['rel_input_path']) for run in runs]
+      sent_ids = {}
       def notify(**kwargs):
         if kwargs.get('object_type', 'output') == 'output' and kwargs.get('is_pending'):
-          sent.append(kwargs.get('public_id'))
-          # an older server: no public id
-          return {'id': 10 + len(sent), **({'public_id': kwargs['public_id']} if len(sent) < 3 else {})}
+          run_input = str(kwargs['rel_input_path'])
+          sent_ids[run_input] = kwargs.get('public_id')
+          # for the last run, like an older server: no public id
+          return {'id': 11 + inputs.index(run_input), **({'public_id': kwargs['public_id']} if run_input != inputs[-1] else {})}
         return None
       started = []
       def start(group, blocking=True, qa_context=None):
@@ -922,6 +925,7 @@ def postprocess(metrics, context):
            mock.patch('qaboard.runners.job.JobGroup.start', autospec=True, side_effect=start):
         result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--no-wait')
     assert result.exit_code == 0, result.output
+    sent = [sent_ids[run_input] for run_input in inputs]
     assert sent[0] == 'knownpublicidqqq' and all(is_public_id(p) for p in sent[1:]) and len(set(sent)) == 3, sent
     assert started == [*sent[:2], None], started
 

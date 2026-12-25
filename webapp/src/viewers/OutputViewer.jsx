@@ -7,30 +7,31 @@ import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
 import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
-import { ViewerLoading } from "./ViewerStates"
+import { LoadingRoom, is_plot } from "./loadingRoom"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
 import { loadable } from "../utils/loadable"
 
 // Viewers are loaded on demand, and shown as soon as their code is there (lazy() would wait: see utils/loadable.tsx).
 // Meanwhile, about their space: the card doesn't jump when they arrive.
-const viewer = loader => loadable(loader, { fallback: props => <ViewerLoading height={props.style?.height}/> });
+// type: the visualizations' type it's for, when their room depends on it: the viewers' props don't always say it
+const viewer = (loader, type) => loadable(loader, { fallback: props => <LoadingRoom {...props} type={props.type ?? type}/> });
 
 
 
 const LoadableTextViewer = viewer(() => import('./textViewer' /* webpackChunkName: "text-viewer" */));
-const LoadableImageViewer = viewer(() => import('./images/QaboardImageViewer'));
+const LoadableImageViewer = viewer(() => import('./images/QaboardImageViewer'), 'image');
 const LoadableVideoViewer = viewer(() => import('./videos/VideoViewer' /* webpackChunkName: "video-viewer" */));
 const LoadableHtmlViewer = viewer(() => import('./html' /* webpackChunkName: "html-viewer" */));
 const LoadableBitAccuracyViewer = viewer(() => import('./bit_accuracy/bitAccuracyViewer' /* webpackChunkName: "bit-accuracy-viewer" */));
-const LoadablePlotlyViewer = viewer(() => import('./plotly' /* webpackChunkName: "plotly-viewer" */));
+const LoadablePlotlyViewer = viewer(() => import('./plotly' /* webpackChunkName: "plotly-viewer" */), 'plotly/json');
 const LoadableTofViewer = viewer(() => import('./tof/TofOutputCard' /* webpackChunkName: "tof-viewer" */));
 const LoadablePointCloudViewer = viewer(() => import('./pointcloud/PointCloudViewer' /* webpackChunkName: "pointcloud-viewer" */));
 // 3D volumes (NIfTI, MRC): slices of the new run's and the reference's, with label maps over them
 const LoadableVolumeViewer = viewer(() => import('./volume/VolumeViewer'));
 // 2D fields of numbers (NumPy arrays...): the image viewer, with their values, one color scale, and their difference in their unit
 const LoadableFieldViewer = viewer(() => import('./fields/FieldViewer'));
-const LoadableSlamViewer = viewer(() => import('./slam/SlamOutputCard' /* webpackChunkName: "slam-viewer" */));
+const LoadableSlamViewer = viewer(() => import('./slam/SlamOutputCard' /* webpackChunkName: "slam-viewer" */), '6dof/txt');
 const LoadableFlameGraphViewer = viewer(() => import('./flame-graph' /* webpackChunkName: "flame-graph-viewer" */));
 const LoadableJunitViewer = viewer(() => import('./junit/JunitViewer'));
 
@@ -57,6 +58,14 @@ const LoadableSignalsViewer = viewer(() => import('./signals-viewer'));
 const LoadableRawViewer = viewer(() => import('./raw-viewer'));
 // Files named .tif: fields of numbers, else `other`
 const LoadableTiffViewer = viewer(() => import('./tiff-viewer'));
+
+// The code of the viewers that show most often, as soon as we know the project's visualizations: else it's only asked once
+// the commit, then the files of its first run are there. views: config_visualizations()
+// Not Plotly itself: it's big, slow to start, and runs often don't have all the plots their project lists.
+export const preloadViewers = views => {
+  if (views.some(is_image)) LoadableImageViewer.preload();
+  if (views.some(is_plot)) LoadablePlotlyViewer.preload();
+};
 
 // labels: what the viewers call the new and reference results, and their colors, by default those of the page
 // (useComparison().labels): milestones' names, what users called them...
@@ -176,7 +185,7 @@ const OutputViewer = props_ => {
   // It renders again when it shows another file.
   return (
     <ErrorBoundary name="viewer" resetKeys={[props_.path, props_.path_ref, output_ref?.id, props_.output_new?.id]} fallback={fallback => <ViewerErrorFallback {...fallback} path={props_.path}/>}>
-      <Suspense fallback={<ViewerLoading height={props_.style?.height}/>}>
+      <Suspense fallback={<LoadingRoom {...props_}/>}>
         {shown}
       </Suspense>
     </ErrorBoundary>

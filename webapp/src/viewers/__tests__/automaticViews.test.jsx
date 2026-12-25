@@ -8,7 +8,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { OutputCard } from '../OutputCard';
 import { renderWithProviders } from '../../test-utils';
 
-vi.mock('../../components/Plot', () => ({ default: () => <div data-testid="plot"/> }));
+vi.mock('../../components/Plot', () => ({ usePreloadPlotly: () => {}, default: () => <div data-testid="plot"/> }));
 vi.mock('../images/QaboardImageViewer', () => ({ default: props => <div data-testid="image-viewer" data-path={props.path}/> }));
 
 const series = JSON.stringify({ format: 'qaboard-series', version: 1, started_at: 0, series: { loss: { points: 2, step: [0, 1], time: [0, 1], value: [2, 1] } } });

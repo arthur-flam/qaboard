@@ -59,7 +59,8 @@ const rawValue = (image, x, y) => {
 };
 const RAW_SENSOR = { cfa: { pattern: 'GBRG', block: 1 }, bit_depth: 10, white_level: 1023, black_level: 64, fields: { pattern: 'GBRG', imageType: 'UI10', pedestal: 64 } };
 
-const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null } = {}) => {
+// slow: ms before some paths are answered, by the end of the path
+const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, slow = {} } = {}) => {
   const api = {
     '/api/v1/config': annotations ? { annotation_sources: [{ id: 'iqe', label: 'IQE', group_noun: 'workspace' }] } : {},
     ...(annotations ? { '/api/v1/output/image/annotations/iqe': annotations } : {}),
@@ -73,8 +74,13 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
   const pixel_requests = [];
   const diff_requests = [];
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
+  const wait = async ({ pathname }) => {
+    const slow_path = Object.keys(slow).find(end => pathname.endsWith(end));
+    if (slow_path) await new Promise(resolve => setTimeout(resolve, slow[slow_path]));
+  };
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
+    await wait(url);
     // The image's "raw" values: 10-bit
     // Where they differ: a square, as much as `differences` says
     if (url.pathname === '/api/v1/output/image/diff') {
@@ -120,15 +126,17 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => url.pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
   });
-  await page.route('**/s/**', route => {
+  await page.route('**/s/**', async route => {
     const { pathname } = new URL(route.request().url());
+    await wait({ pathname });
     const hexsha = hexshaOf(pathname.split('/')[4]);
     if (pathname.endsWith('/manifest.outputs.json'))
       return route.fulfill({ json: manifests?.[hexsha] ?? { 'image.png': { st_size: 1000, md5: hexsha } } });
     return route.fulfill({ status: 404 });
   });
-  await page.route('**/iiif/2/**', route => {
+  await page.route('**/iiif/2/**', async route => {
     const { pathname } = new URL(route.request().url());
+    await wait({ pathname });
     const [identifier, ...request] = pathname.replace(/^\/iiif\/2\//, '').split('/');
     const path = decodeURIComponent(identifier);
     const [, , folder, , ...file] = path.split('/');
@@ -196,6 +204,25 @@ const countPixels = (canvas, [x0, y0, x1, y1], dark) => canvas.evaluate((canvas,
   return count;
 }, [x0, y0, x1, y1, dark]);
 const darkPixels = (canvas, region) => countPixels(canvas, region, true);
+
+test("the page doesn't jump while the commit, its reference and the images load", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.shifts = [];
+    new PerformanceObserver(list => {
+      for (const { value, hadRecentInput, startTime, sources } of list.getEntries())
+        if (!hadRecentInput) window.shifts.push({ value, at: Math.round(startTime), moved: sources.map(({ node }) => (node?.outerHTML ?? node?.textContent ?? '').slice(0, 80)) });
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  await setup(page, {
+    runs: ['A', 'B', 'C'],
+    slow: { '/api/v1/config': 300, '/api/v1/project': 350, '/commit/new': 200, '/commit/ref': 450, 'manifest.outputs.json': 200, 'info.json': 200 },
+  });
+  await expect(loadedLabel(page, 'ref').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  // under 0.1 is "good" for browsers. It was 0.19 here before the page kept room for what loads
+  const shifts = await page.evaluate(() => window.shifts);
+  expect(shifts.reduce((sum, { value }) => sum + value, 0), JSON.stringify(shifts, null, 1)).toBeLessThan(0.1);
+});
 
 test('compares images side by side, with a wipe, toggling, and as their difference', async ({ page }) => {
   await setup(page);

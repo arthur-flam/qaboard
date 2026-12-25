@@ -465,9 +465,33 @@ class TestUpload(QaTestCase):
     self.assertEqual((server.outputs(), server.puts()), ([], []))
     result = self.qa('upload', 'junit.xml')
     self.assertNotEqual(result.returncode, 0)
+    # a CI job can't sign in with a browser
     self.assertIn('Which QA-Board server?', result.stderr)
-    self.assertIn('qa auth login --server', result.stderr)
-    self.assertIn('set QABOARD_URL', result.stderr)
+    self.assertIn('Set QABOARD_URL', result.stderr)
+    self.assertNotIn('qa auth login', result.stderr)
+
+  def test_without_a_server_it_says_how_to_sign_in(self):
+    args = ('upload', 'junit.xml', '--project', 'kitefin/planner', '--commit', COMMIT)
+    result = self.qa(*args, ci=False)
+    self.assertEqual(result.returncode, 1, result.stderr)
+    self.assertIn("error: Which QA-Board server? You aren't signed in to one yet.", result.stderr)
+    self.assertIn('qa auth login --server https://', result.stderr)
+    # signing in is enough: variables are for CI
+    self.assertNotIn('QABOARD_URL', result.stderr)
+    # what people and agents try first says the same
+    dryrun = self.qa('--dryrun', *args, ci=False)
+    self.assertEqual(dryrun.returncode, 0, dryrun.stderr)
+    self.assertIn('qa auth login --server https://', dryrun.stdout)
+    self.assertNotIn('QABOARD_URL', dryrun.stdout)
+
+  def test_signed_in_to_several_servers_it_asks_which(self):
+    hosts = self.home / 'qaboard' / 'hosts.yaml'
+    hosts.parent.mkdir(parents=True, exist_ok=True)
+    hosts.write_text(json.dumps({f"https://{name}.example": {'user': 'alice', 'token': 'qab_pat_x'} for name in ('one', 'two')}))
+    result = self.qa('upload', 'junit.xml', '--project', 'kitefin/planner', ci=False)
+    self.assertEqual(result.returncode, 1, result.stderr)
+    self.assertIn('You are signed in to several: https://one.example, https://two.example.', result.stderr)
+    self.assertIn('export QABOARD_URL=https://one.example', result.stderr)
 
   def test_fails_when_the_server_doesnt_have_the_files(self):
     for options, message, missing in [

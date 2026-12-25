@@ -78,6 +78,7 @@ const text = (step, key, extra = {}) => ({ _step: step, key, kind: 'text', path:
 const renderDirs = (dir_new, dir_ref, props = {}) => renderWithProviders(wrap(<LoggedMedia path="media.jsonl" output_new={{ id: 11, output_dir_url: `/s/${dir_new}` }} output_ref={dir_ref ? { id: 12, output_dir_url: `/s/${dir_ref}` } : undefined} project="p" {...props}/>));
 
 vi.mock('../../components/Plot', () => ({
+  usePreloadPlotly: () => {},
   default: ({ layout }) => <div data-testid="plot" data-cursor={layout.shapes?.[0]?.x0}/>,
 }));
 

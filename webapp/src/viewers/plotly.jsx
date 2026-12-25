@@ -4,8 +4,10 @@ import { Colors } from "@blueprintjs/core";
 
 import { usePrefsStore } from "../stores/prefs";
 import { fileQuery } from "../api/queries";
+import { usePreloadPlotly } from "../components/Plot";
 import PlotComparison from "./plotly/PlotComparison";
-import { ViewerError } from "./ViewerStates";
+import { ViewerError, ViewerLoading } from "./ViewerStates";
+import { plot_height } from "./loadingRoom";
 import { OUTPUT_FRAME_SANDBOX } from "./htmlDocument";
 import { plot_color } from "../sideColors";
 import { useIsDark } from "../theme";
@@ -41,6 +43,7 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
   const sandbox = sandbox_html ? OUTPUT_FRAME_SANDBOX : undefined;
   const is_html = !!path && path.endsWith('.html');
   const can_fetch = !!output_new?.output_dir_url && !!path && !is_html;
+  usePreloadPlotly(can_fetch);
   const has_ref = !!output_ref;
   const url = (output, file) => can_fetch && output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
   const query_new = useQuery(fileQuery(url(output_new, path), { is_running: output_new?.is_running }));
@@ -80,7 +83,8 @@ const PlotlyViewer = ({ output_new, output_ref, others = no_others, path, path_r
   // we wait for all the files
   const is_loading = [query_new, query_ref, query_groundtruth].some(q => q.isPending && q.isFetching)
     || files_others.some(file => file.is_loading) || others.some(other => other.loading);
-  if (!can_fetch || is_loading || query_new.isPending) return ruler;
+  if (!can_fetch) return ruler;
+  if (is_loading || query_new.isPending) return <>{ruler}<ViewerLoading height={plot_height(layout)}/></>;
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>
 
   return <>

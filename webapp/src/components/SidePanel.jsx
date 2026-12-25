@@ -397,10 +397,13 @@ const SidePanel = ({
       area?.style.removeProperty(bottom_space_variable);
     };
   }, [space, phone]);
-  // the content area follows the panel's width transition, but not on the first render
+  // the content area follows the panel's width transition, but not on the first render: from the frame after it. When
+  // the effect runs before the first frame, the next one is still that one, and the page would slide as it opens
   useEffect(() => {
     const area = contentArea(aside.current);
-    const frame = requestAnimationFrame(() => area?.setAttribute('data-side-panel-ready', ''));
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => area?.setAttribute('data-side-panel-ready', ''));
+    });
     return () => {
       cancelAnimationFrame(frame);
       area?.removeAttribute('data-side-panel-ready');

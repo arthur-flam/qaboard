@@ -346,7 +346,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   """
   from .active_run import plan_run, start_run, uploads_cache, RunArgumentError, RunRefused
   from .ui import fail
-  from .credentials import default_server
+  from .credentials import default_server, which_server
   from .promptfoo import is_promptfoo, read_runs
   # (not `from . import config`: the package has the project's configuration under that name)
   config = import_module('qaboard.config')
@@ -364,8 +364,8 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   dryrun = bool(group.get('dryrun'))
   server, server_source = default_server()
   if server_source is None and not dryrun:
-    fail("Which QA-Board server? Sign in to it first.",
-         hint=["qa auth login --server https://qaboard.example.com", "In CI: set QABOARD_URL and QABOARD_TOKEN."])
+    message, hints = which_server(ci=config.is_ci)
+    fail(message, hint=hints)
   if config.project is None and not project and not ci_project():
     raise click.UsageError("Which project? Give --project group/repo, or run `qa upload` in a project (a folder with a qaboard.yaml).")
   found = expand(paths)
@@ -427,7 +427,10 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
     if not plan.uploads_files:
       click.echo("files: saved in the storage shared with the server")
     elif plan.server_source is None:
-      click.echo("files: sent to the QA-Board server (set QABOARD_URL to say which)")
+      message, hints = which_server(ci=config.is_ci)
+      click.echo(f"files: sent to a QA-Board server. {message}")
+      for hint in hints:
+        click.echo(f"  {hint}")
     else:
       from .credentials import resolve_token
       try:
