@@ -78,13 +78,16 @@ the last row. Add a commit, a branch, a milestone, or a copy of a row, to compar
   caption="Click + to compare with another commit, branch or milestone too: the reference you look at stays in the list."
 />
 
-**Everything is compared to one row, the anchor** ⚓: the images' differences and the metrics' changes. With *develop* as the
-anchor, **+4%** on new means that new is 4% higher than develop. It's the first reference until you click another row's ⚓, or
-press <kbd>r</kbd>. Make new the anchor to see how each reference differs from it.
+**Everything is compared to one row, the baseline**: the images' differences and the metrics' changes. With *develop* as the
+baseline, **+4%** on new means that new is 4% higher than develop. It's the first reference until you click the baseline button
+next to another row's name, or press <kbd>r</kbd>.
+
+**Make new the baseline** to see how each reference differs from it. What the page says improved or got worse is still about new, vs
+the row marked **compared**: <kbd>r</kbd> goes to the next one.
 
 <Shot
   id="commit/reference-rows"
-  caption="Each reference has its row, which says why it's there. The anchor is highlighted: click another row's ⚓, or press r."
+  caption="Each reference has its row, which says why it's there. The baseline is highlighted: click another row's baseline button, or press r."
 />
 
 - **Uncheck a row** to hide its results without removing it, e.g. when the page gets slow: each reference shown loads all its
@@ -94,20 +97,20 @@ press <kbd>r</kbd>. Make new the anchor to see how each reference differs from i
 - **An orange tag on a row**, like **3 ≠ config · 1 no run**, counts the runs that aren't compared like for like. Click a run's name
   to [pick its reference run](/docs/user-guide/reference-runs).
 
-The page's link keeps the references, the anchor and what you hid.
+The page's link keeps the references, the baseline and what you hid.
 
 ### See several references together {/* #show-references-together */}
 The [image viewer](/docs/user-guide/image-viewer#several-references-at-once) shows every reference in its tile,
 [plots](/docs/user-guide/other-viewers#plots) draw each with its own dash, and the
 [Metrics table](/docs/user-guide/metrics#metrics-table-several) has a column per result. Other views only compare two results: the
 wipe, text and file diffs, flame graphs, the blind test, the Summary and the Metrics diff. They compare new with the
-anchor, or with the reference that <kbd>r</kbd> picks when new is the anchor.
+baseline, or with the reference that <kbd>r</kbd> picks when new is the baseline.
 
 The page lists the new results' runs: a reference's run that no new run matches doesn't appear.
 
 #### One line per run, and the matrices {/* #comparison-details */}
 With three results or more, each run's card says how they compare on one line: the first metric of each, and its change vs the
-anchor. Click **Details** on a card for two tables:
+baseline. Click **Details** on a card for two tables:
 - **Metrics**: every metric of each result, with the best value in bold.
 - **Settings that differ**: what isn't the same in all their runs, e.g. the configuration or a tuning parameter.
 

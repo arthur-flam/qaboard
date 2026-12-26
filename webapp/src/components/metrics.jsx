@@ -639,19 +639,19 @@ const format_delta = delta_relative => {
   return `${percent > 0 ? "+" : ""}${percent_formatter.format(percent)}%`;
 };
 
-// How a value changed vs the anchor's, where several results are compared (metric_cells in src/comparison/sides.js):
-// "+4%", colored when better or worse, and in words on hover: which way deltas read depends on the anchor.
-// From an anchor's 0, or close to it, the change itself: "+2"
-const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' }) => {
+// How a value changed vs the baseline's, where several results are compared (metric_cells in src/comparison/sides.js):
+// "+4%", colored when better or worse, and in words on hover: which way deltas read depends on the baseline.
+// From a baseline's 0, or close to it, the change itself: "+2"
+const BaselineDelta = ({ cell, metric, label, baseline_label, className = 'delta' }) => {
   if (cell.delta_relative === undefined) return null;
   if (!reads_as_percent(cell.delta_relative, metric)) {
-    const words = `${label} is ${format_metric(Math.abs(cell.delta), metric)} ${cell.delta > 0 ? 'higher' : 'lower'} than ${anchor_label}, the anchor, which is ${format_metric(cell.value - cell.delta, metric)}`;
+    const words = `${label} is ${format_metric(Math.abs(cell.delta), metric)} ${cell.delta > 0 ? 'higher' : 'lower'} than ${baseline_label}, the baseline, which is ${format_metric(cell.value - cell.delta, metric)}`;
     return <span className={`${className} ${cell.change}`} title={words}>
       {cell.delta > 0 ? '+' : ''}{format_metric(cell.delta, metric, { unit: false })}
     </span>;
   }
   const tolerated = cell.tolerated && cell.delta !== 0 ? `, within the tolerance of ${tolerance_text(metric)}` : '';
-  return <span className={`${className} ${cell.change}`} title={`${delta_words(label, cell.delta_relative, anchor_label)}${tolerated}`}>
+  return <span className={`${className} ${cell.change}`} title={`${delta_words(label, cell.delta_relative, baseline_label)}${tolerated}`}>
     {cell.delta_relative === 0 ? '=' : format_delta(cell.delta_relative)}
   </span>;
 };
@@ -750,7 +750,7 @@ export {
   MetricTag,
   MetricsTags,
   card_metric_keys,
-  AnchorDelta,
+  BaselineDelta,
   MetricHeader,
   metric_formatter,
   format_metric,

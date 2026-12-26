@@ -374,7 +374,7 @@ export const references_changes = (references, index, color_new) => {
 // What to change in the selection to... (pure: they take the selection, and return the changes for updateSelected)
 // ...compare the new commit with another of the references. As many stay shown together: the one it replaces takes its
 // tick (shown if it was), so that cycling through the references (r) doesn't end up showing, and loading, them all.
-// `keep_shown`: the one it replaces stays as it was shown, e.g. when users pick a hidden reference as the anchor
+// `keep_shown`: the one it replaces stays as it was shown, e.g. when users pick a hidden reference as the baseline
 export const show_reference = (selected, index, { keep_shown = false } = {}) => {
   const { references, ref_index, color_new } = selected;
   if (!references[index]) return {};
@@ -407,7 +407,7 @@ export const handover_of = ({ references, ref_index, base }) => {
 // ...make the new results ('new') or a reference (its index) the base: what the image viewers compare the other images
 // with, and what the metrics' changes are relative to. A reference that is the base is the one compared; `r` moves
 // both. The base is always shown (the reference compared is, see toggle_together): picking a hidden reference shows
-// it, and what was the base stays shown. The UI calls it the anchor.
+// it, and what was the base stays shown. The UI calls it the baseline.
 export const set_base = (selected, index) => index === 'new'
   ? { base: 'new' }
   : { ...show_reference(selected, index, { keep_shown: true }), base: 'reference' };
@@ -430,7 +430,7 @@ export const set_together_mode = (selected, mode) => {
 // ...add a reference, and show it. If we have it already, we show it. It's named "ref 2", "ref 3"... unless given a label,
 // and gets the first free color. It's ticked, like the others by default: shown with them when they are together.
 // `copy`: added even if it's a reference already
-// `keep`: it's shown next to the others, and the one compared (the anchor) stays: when the page shows them together.
+// `keep`: it's shown next to the others, and the one compared (the baseline) stays: when the page shows them together.
 // Without a reference (users removed it), it takes its place.
 export const add_reference = (selected, side, { copy = false, keep = false } = {}) => {
   const { color_new, ref_index } = selected;
@@ -460,7 +460,7 @@ export const remove_reference = (selected, index) => {
 // ...swap a reference with the top results: it goes in the top bar, and the top results take its place in the
 // references, shown in the bottom bar. Both bars change, nothing else: the same comparison, reversed.
 // Colors follow their results: the top bar takes the reference's color, and the reference's place the top's.
-// `keep`: the reference compared (the anchor) stays the one compared, when it's not the one swapped
+// `keep`: the reference compared (the baseline) stays the one compared, when it's not the one swapped
 export const swap_with_top = (selected, index, { keep = false } = {}) => {
   const { references, ref_index } = selected;
   const side = references[index];

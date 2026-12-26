@@ -617,7 +617,7 @@ function useComparisonState() {
     reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color },
     together, base: selected.base,
   }), [new_label, new_color, reference_id, reference_label, reference_color, selected.ref_index, together, selected.base]);
-  // Sorting runs by a metric's change, when the new results are the anchor of several references: by how far apart
+  // Sorting runs by a metric's change, when the new results are the baseline of several references: by how far apart
   // the results are. Only then: the runs aren't matched and sorted again each time a reference's runs load.
   const by_change = changed_metric(selected.sort_by) !== null;
   const spread = useMemo(() => by_change ? spread_sorter(sides) : undefined, [by_change, sides]);

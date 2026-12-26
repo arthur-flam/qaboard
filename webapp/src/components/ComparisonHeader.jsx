@@ -13,10 +13,10 @@
 // - The page's link and refresh (all the results compared) are once, at the end of the first row.
 // - In narrow headers the filter gives its room to the messages first: narrower, then an icon that opens on focus.
 // - With several references, each row's checkbox says if it's shown: in the image viewers, the metrics and the
-//   settings alike. One row is the anchor ⚓, highlighted: what the other results are compared to, images and
+//   settings alike. One row is the baseline, highlighted: what the other results are compared to, images and
 //   metrics. By default the reference compared (r / shift r: the next / previous), or the new results (each row's
-//   ⚓ button, ?base=new). The new results are always shown. Who is shown and which is the anchor come from
-//   useComparison().sides (src/comparison/sides.js): with one reference shown there is no anchor to choose.
+//   baseline button, ?base=new). The new results are always shown. Who is shown and which is the baseline come from
+//   useComparison().sides (src/comparison/sides.js): with one reference shown there is no baseline to choose.
 // - With several references, each has its row and stays there: selecting one doesn't move it. Past 4 references, they
 //   scroll: 3 rows and a half show, the one compared sticks to the top or bottom edge, a footer says how many are out
 //   of sight and shows them all (layout.js).
@@ -38,7 +38,7 @@ import { SideLabel } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { CopyLinkButton } from "./CopyLinkButton";
 import { removeReference, usePrefetchNeighbors } from "./AddReference";
-import { AddReferencePick, PickerRow, ResultsPick, openAddReference, usePickerFromMenu } from "./HeaderPickers";
+import { AddReferencePick, PickerRow, ResultsPick, add_batch, openAddReference, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
 import { is_typing } from "./HelpSheet";
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import {
@@ -56,7 +56,7 @@ import {
 } from "../selection";
 import { is_milestone_side, milestone_selection_changes, owner_name } from "../milestones/api";
 import { available_batch } from "../selectors/batches";
-import { anchor_of, match_counts, match_summary } from "../comparison/sides";
+import { baseline_of, match_counts, match_summary } from "../comparison/sides";
 import { toaster } from "../toaster";
 import { changeWithUndo } from "../selectionUndo";
 import { reference_branch_of } from "../defaults";
@@ -426,8 +426,8 @@ const Ledger = styled(Navbar)`
   .qa-row.is-hidden .qa-side-label-wrap, .qa-row.is-hidden .qa-row-context, .qa-row.is-hidden .qa-row-who, .qa-row.is-hidden .qa-row-sha {
     opacity: .5;
   }
-  /* ⚓: makes the row the anchor. Faint on the other rows, filled with the row's color on the anchor */
-  .qa-anchor {
+  /* makes the row the baseline. Faint on the other rows, filled with the row's color on the baseline */
+  .qa-baseline {
     all: unset;
     box-sizing: border-box;
     display: grid;
@@ -439,15 +439,15 @@ const Ledger = styled(Navbar)`
     color: var(--qa-text-muted);
     box-shadow: inset 0 0 0 1px var(--qa-border);
   }
-  .qa-anchor:hover {
+  .qa-baseline:hover {
     color: var(--side-color);
     box-shadow: inset 0 0 0 1px var(--side-color);
   }
-  .qa-anchor:focus-visible {
+  .qa-baseline:focus-visible {
     outline: 2px solid var(--side-color);
     outline-offset: 1px;
   }
-  .qa-anchor[aria-pressed="true"] {
+  .qa-baseline[aria-pressed="true"] {
     cursor: default;
     color: #fff;
     background: var(--side-color);
@@ -455,6 +455,10 @@ const Ledger = styled(Navbar)`
   }
   .qa-row.is-base {
     background: color-mix(in srgb, var(--side-color) 9%, var(--qa-ledger-bg));
+    box-shadow: inset 3px 0 0 var(--side-color);
+  }
+  /* new is the baseline: the row it's compared with. Not tinted: one row is */
+  .qa-row.is-versus {
     box-shadow: inset 3px 0 0 var(--side-color);
   }
   .qa-refs .qa-row.is-base {
@@ -610,8 +614,8 @@ const Ledger = styled(Navbar)`
       height: 1px;
       clip-path: inset(50%);
     }
-    /* room for what the commit is: its branch or why it's there, else its message. The ⚓ button says it's the anchor */
-    .qa-row-label .qa-badge.is-base {
+    /* room for what the commit is: its branch or why it's there, else its message. The baseline button says it's the baseline */
+    .qa-row-label .qa-badge {
       display: none;
     }
     .qa-row-batch .qa-count-text {
@@ -823,11 +827,11 @@ const ReferenceFilter = ({ reference, onChange }) => {
 };
 
 // Whether a row's results show: in the image viewers, the metrics and the settings.
-// `locked`: always shown (the reference compared while it's the anchor, or the last one shown): checked, and it says
+// `locked`: always shown (the reference compared while it's the baseline, or the last one shown): checked, and it says
 // why instead of changing
 const ShownCheckbox = ({ name, checked, locked = false, onChange }) => <Tooltip
   content={locked
-    ? 'Always shown: the anchor, or the last reference shown'
+    ? 'Always shown: the baseline, or the last reference shown'
     : checked ? `Shown in the image viewers and the metrics: uncheck to hide ${name} without removing it` : `Hidden, still on the page: check to show ${name} in the image viewers and the metrics`}
   hoverOpenDelay={300}
   className="qa-shown-slot"
@@ -842,20 +846,26 @@ const ShownCheckbox = ({ name, checked, locked = false, onChange }) => <Tooltip
   />
 </Tooltip>;
 
-// Makes a row the anchor, filled on the row that is
-const AnchorButton = ({ name, is_anchor, onClick }) => <Tooltip
-  content={is_anchor
-    ? <span><b>{name}</b> is the anchor: what the other results are compared to, images and metrics. <kbd>r</kbd>: the next reference</span>
-    : <span>Make <b>{name}</b> the anchor: what the other results are compared to. <kbd>r</kbd>: the next reference</span>}
+// Makes a row the baseline, filled on the row that is
+const BaselineButton = ({ name, is_baseline, onClick }) => <Tooltip
+  content={is_baseline
+    ? <span><b>{name}</b> is the baseline: what the other results are compared to, images and metrics. <kbd>r</kbd>: the next reference</span>
+    : <span>Make <b>{name}</b> the baseline: what the other results are compared to. <kbd>r</kbd>: the next reference</span>}
   hoverOpenDelay={300}
 >
-  <button type="button" className="qa-anchor" aria-pressed={is_anchor} aria-label={is_anchor ? `${name} is the anchor` : `Make ${name} the anchor`} onClick={is_anchor ? undefined : onClick}>
-    <Icon icon="anchor" size={11}/>
+  <button type="button" className="qa-baseline" aria-pressed={is_baseline} aria-label={is_baseline ? `${name} is the baseline` : `Make ${name} the baseline`} onClick={is_baseline ? undefined : onClick}>
+    <Icon icon="alignment-bottom" size={11}/>
   </button>
 </Tooltip>;
 
-// After the name of the anchor's row
-const AnchorBadge = () => <span className="qa-badge is-base">anchor</span>;
+// After the name of the baseline's row
+const BaselineBadge = () => <span className="qa-badge is-base">baseline</span>;
+// New is the baseline of several references: the page's summary, the cards' changes and the viewers of two results are about one of them
+const ComparedBadge = ({ name, new_label }) => <Tooltip hoverOpenDelay={300} content={<div style={{ maxWidth: 320 }}>
+  What the page says improved or got worse is <b>{new_label}</b> vs <b>{name}</b>. <kbd>r</kbd>: the next reference
+</div>}>
+  <span className="qa-badge is-versus">compared</span>
+</Tooltip>;
 
 // How the new runs found their run in a reference: said when some differ, e.g. another configuration
 const other_than = { configurations: 'another configuration', platform: 'on another platform', test_input_path: 'another input', extra_parameters: 'other parameters' };
@@ -874,12 +884,13 @@ const MatchTag = ({ counts, name, new_label, onClick }) => {
 };
 
 // A reference that isn't the one compared: what it is, its batch and filter, and actions
-const OtherReference = ({ reference, new_label, fields, actions, together_mode, shown, anchor_button, row, handle, add_button, match }) => {
+const OtherReference = ({ reference, new_label, fields, actions, together_mode, shown, baseline_button, row, handle, add_button, match }) => {
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) ? reference.label : '';
   // phones, without "+ Reference": its picker, once the menu has closed
   const menu_picker = usePickerFromMenu();
+  const picker_row = usePickerRow();
   // "Rename": its name field opens once the menu has closed
   const [rename_after_close, setRenameAfterClose] = useState(false);
   const [menu_open, setMenuOpen] = useState(false);
@@ -899,7 +910,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
   >
     <span className="qa-row-slot">
       <ShownCheckbox name={reference.display_label} checked={shown} onChange={actions.toggle}/>
-      {anchor_button}
+      {baseline_button}
     </span>
     <span className="qa-row-label qa-side-label-wrap" {...handle}>
       <SideLabel color={reference.color.css} label={label} fallback={reference.default_label} onRename={actions.rename}/>
@@ -911,7 +922,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
     <span className="qa-row-who">{who_of(reference, reference.commit, fields)}</span>
     <CommitId commit={reference.commit} id={reference.commit?.id ?? reference.commit_id}/>
     <span className="qa-row-batch">
-      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} compact/>
+      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} onAdd={add_batch(picker_row)} compact/>
       {match}
     </span>
     <span className={`qa-row-filter ${reference.filter ? 'is-filtering' : ''}`}>
@@ -934,8 +945,8 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         if (!focused || focused === document.body || node?.contains(focused)) menu_button.current?.focus();
       }} content={<Menu>
         <MenuItem className="qa-phones-only" icon="plus" text="Add another reference…" onClick={() => menu_picker.open('add')}/>
-        <MenuItem icon="anchor" text="Make it the anchor" onClick={actions.setBase}/>
-        {/* when a reference is the anchor, it's the one compared: the same as above */}
+        <MenuItem icon="alignment-bottom" text="Make it the baseline" onClick={actions.setBase}/>
+        {/* when a reference is the baseline, it's the one compared: the same as above */}
         {!!actions.select && <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>}
         <MenuItem icon="swap-vertical" text={`Swap with ${new_label}`} disabled={!actions.swap} onClick={actions.swap}/>
         <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={actions.duplicate}/>
@@ -1042,19 +1053,19 @@ export const ComparisonHeader = () => {
 
   // the actions need the commits' ids, e.g. the default reference's
   const resolved = resolved_selection(comparison);
-  // r / shift r: the reference compared. When a reference is the anchor, it's the one: the anchor follows.
+  // r / shift r: the reference compared. When a reference is the baseline, it's the one: the baseline follows.
   const show = index => updateSelected(show_reference(resolved, (index + references.length) % references.length));
   const select = index => updateSelected(show_reference(resolved, index));
-  // Who is shown and which is the anchor: the page's sides. The anchor is 'new' or a reference's index, null when
+  // Who is shown and which is the baseline: the page's sides. The baseline is 'new' or a reference's index, null when
   // one reference is shown: there is nothing to choose, the page compares new with it.
-  const anchor_side = anchor_of(sides);
-  const anchor = anchor_side ? (anchor_side.is_new ? 'new' : anchor_side.index) : null;
+  const baseline_side = baseline_of(sides);
+  const baseline = baseline_side ? (baseline_side.is_new ? 'new' : baseline_side.index) : null;
   const side_of = index => sides.find(side => !side.is_new && side.index === index);
-  const setAnchor = key => {
-    focusAfter(key, '.qa-anchor');
+  const setBaseline = key => {
+    focusAfter(key, '.qa-baseline');
     updateSelected(set_base(resolved, key));
   };
-  const anchor_button = (key, name) => anchor !== null && <AnchorButton name={name} is_anchor={anchor === key} onClick={() => setAnchor(key)}/>;
+  const baseline_button = (key, name) => baseline !== null && <BaselineButton name={name} is_baseline={baseline === key} onClick={() => setBaseline(key)}/>;
   // in "one at a time", checking a reference shows them together again
   const toggleShown = index => together_mode === 'all' ? updateSelected(toggle_together(resolved, index)) : setTogetherMode('all');
   // how the new runs found their run in each reference shown, once its runs are there
@@ -1073,11 +1084,11 @@ export const ComparisonHeader = () => {
     focusAfter(Math.min(index, references.length - 2));
     return removeReference(resolved, index, references[index].display_label);
   };
-  // new and a reference trade places. Shown together, the anchor stays, unless it's the one swapped
-  const swap = (index, { keep_anchor = together_mode === 'all' } = {}) => {
+  // new and a reference trade places. Shown together, the baseline stays, unless it's the one swapped
+  const swap = (index, { keep_baseline = together_mode === 'all' } = {}) => {
     const { display_label, is_shown } = references[index];
     return changeWithUndo(
-      () => updateSelected(is_shown ? switch_new_and_reference(selected) : swap_with_top(resolved, index, { keep: keep_anchor })),
+      () => updateSelected(is_shown ? switch_new_and_reference(selected) : swap_with_top(resolved, index, { keep: keep_baseline })),
       `Swapped ${new_side.label} and ${is_shown ? ref_side.label : display_label}`,
       { icon: 'swap-vertical' },
     );
@@ -1089,7 +1100,7 @@ export const ComparisonHeader = () => {
     updateSelected(move_reference(resolved, index, index + by));
   };
   // copy: add it even if it's compared already, e.g. to change its batch or filter
-  // Shown together, the anchor stays: the changes on the page are vs the same results. One at a time, it's shown.
+  // Shown together, the baseline stays: the changes on the page are vs the same results. One at a time, it's shown.
   const keep = together_mode === 'all';
   const add = ({ copy = false, milestone: _milestone, ...side }) => {
     // e.g. new's own commit, picked to compare its batches
@@ -1270,7 +1281,7 @@ export const ComparisonHeader = () => {
       fields={fields}
       together_mode={together_mode}
       shown={!!side_of(index)}
-      anchor_button={anchor_button(index, reference.display_label)}
+      baseline_button={baseline_button(index, reference.display_label)}
       row={row(index, actions)}
       handle={handle(index)}
       add_button={add_here}
@@ -1278,8 +1289,8 @@ export const ComparisonHeader = () => {
       match={<MatchTag counts={counts.get(index)} name={reference.display_label} new_label={new_label} onClick={() => select(index)}/>}
       actions={{
         ...actions,
-        select: anchor === 'new' || anchor === null ? () => select(index) : undefined,
-        setBase: () => setAnchor(index),
+        select: baseline === 'new' || baseline === null ? () => select(index) : undefined,
+        setBase: () => setBaseline(index),
         setBatch: event => updateSelected(update_reference(resolved, index, { batch: event?.target?.value ?? event })),
         setFilter: filter => updateSelected(update_reference(resolved, index, { filter }), { replace: true }),
         canMove: by => can_move(index, by),
@@ -1291,8 +1302,10 @@ export const ComparisonHeader = () => {
       }}
     /></PickerRow>;
     const { className, props } = row(index, actions);
-    const row_kind = anchor === index ? 'is-base' : several ? 'is-selected' : '';
-    return <div key={index} className={`qa-row is-compared ${row_kind} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} role="group" aria-label={`Reference ${ref_side.label}${anchor === index ? ', the anchor' : ''}`} {...props}>
+    // one row is tinted: the baseline. With new as the baseline, the row new is compared with says so
+    const versus = baseline === 'new';
+    const row_kind = baseline === index ? 'is-base' : versus ? 'is-versus' : several ? 'is-selected' : '';
+    return <div key={index} className={`qa-row is-compared ${row_kind} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} role="group" aria-label={`Reference ${ref_side.label}${baseline === index ? ', the baseline' : versus ? ', compared' : ''}`} {...props}>
       <PickerRow value={picker_row(index)}><CommitNavbar
         update={update}
         commit={ref_commit}
@@ -1306,10 +1319,10 @@ export const ComparisonHeader = () => {
         side={ref_side}
         handle={handle(index)}
         slot={several
-          // locked while it's the anchor; with new as the anchor, unchecking it hands its place to another shown
-          ? <><ShownCheckbox name={ref_side.label} checked locked={together_mode !== 'all' || handover_of(resolved) === null} onChange={() => toggleShown(index)}/>{anchor_button(index, ref_side.label)}</>
+          // locked while it's the baseline; with new as the baseline, unchecking it hands its place to another shown
+          ? <><ShownCheckbox name={ref_side.label} checked locked={together_mode !== 'all' || handover_of(resolved) === null} onChange={() => toggleShown(index)}/>{baseline_button(index, ref_side.label)}</>
           : <span aria-hidden>vs</span>}
-        badge={anchor === index && <AnchorBadge/>}
+        badge={baseline === index ? <BaselineBadge/> : versus && <ComparedBadge name={ref_side.label} new_label={new_label}/>}
         match={<MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
         onCopy={() => duplicate(index)}
         onMove={several ? by => move(index, by) : undefined}
@@ -1323,7 +1336,7 @@ export const ComparisonHeader = () => {
   });
 
   return <Ledger ref={header} className="qa-comparison-header" role="region" aria-label="What we compare">
-    <div className={`qa-row ${anchor === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} data-index="new" role="group" aria-label={`New results${anchor === 'new' ? ', the anchor' : ''}`} {...row_props('new')}>
+    <div className={`qa-row ${baseline === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} data-index="new" role="group" aria-label={`New results${baseline === 'new' ? ', the baseline' : ''}`} {...row_props('new')}>
       <PickerRow value={picker_row('new')}><CommitNavbar
         update={update}
         commit={new_commit}
@@ -1335,8 +1348,8 @@ export const ComparisonHeader = () => {
         side={new_side}
         handle={handle('new')}
         // the new results are always shown: no checkbox, the swap button is always there instead
-        slot={show_refs && <>{swap_button}{several && anchor_button('new', new_label)}</>}
-        badge={anchor === 'new' && <AnchorBadge/>}
+        slot={show_refs && <>{swap_button}{several && baseline_button('new', new_label)}</>}
+        badge={baseline === 'new' && <BaselineBadge/>}
         // the same results, as one more reference: to compare them with another of their batches, or another filter
         onCopy={show_refs && resolved.new_commit_id ? () => add({ project: selected.new_project ?? project, commit_id: resolved.new_commit_id, batch: selected.selected_batch_new || 'default', filter: selected.filter_batch_new ?? '', copy: true }) : undefined}
         context={new_text(new_commit, reference_branch)}
@@ -1346,7 +1359,7 @@ export const ComparisonHeader = () => {
     </div>
     {/* what's compared, said when it changes */}
     {show_refs && <span className="qa-visually-hidden" role="status">
-      Comparing {new_label}{anchor === 'new' ? ', the anchor,' : ''} with {references.map((r, i) => `${r.is_shown ? ref_side.label : r.display_label}${anchor === i ? ' (the anchor)' : ''}`).join(', ')}
+      Comparing {new_label}{baseline === 'new' ? ', the baseline,' : ''} with {references.map((r, i) => `${r.is_shown ? ref_side.label : r.display_label}${baseline === i ? ' (the baseline)' : ''}`).join(', ')}
     </span>}
     {show_refs && (scrolling
       ? <ScrollingReferences references={references} ref_index={selected.ref_index} add_button={add_button}>{reference_rows}</ScrollingReferences>

@@ -202,7 +202,7 @@ describe('references shown together with the one compared', () => {
     expect(comparison.new_batch).toBe(new_batch);
   });
 
-  test('sorting by the change of a metric: vs the reference compared, or by the spread of the results when new is the anchor', async () => {
+  test('sorting by the change of a metric: vs the reference compared, or by the spread of the results when new is the baseline', async () => {
     const run = (id, input, psnr) => ({ id, test_input_path: input, test_input_database: '/', configurations: [], metrics: { psnr } });
     const by_id = runs => Object.fromEntries(runs.map(r => [r.id, r]));
     const local = {

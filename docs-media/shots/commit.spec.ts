@@ -570,12 +570,12 @@ shot('commit/reference-rows', {
     reference: 'isp-4-1', view: 'table-kpi', query: { compare: d.sha(IQ, 'chroma-low-light') },
   }),
   alt: 'The bilateral denoiser\'s merge with two references: the header has a row for the new results, then the isp-4.1 '
-    + 'milestone, the anchor (highlighted, its ⚓ filled), with its notes, and the latest commit of main, shown too, '
+    + 'milestone, the baseline (highlighted, its button filled), with its notes, and the latest commit of main, shown too, '
     + 'with its message, author and runs.',
-  caption: 'Each reference has its row, which says why it\'s there. The anchor is highlighted: click another row\'s ⚓, or press r.',
+  caption: 'Each reference has its row, which says why it\'s there. The baseline is highlighted: click another row\'s baseline button, or press r.',
   actions: async ui => {
-    // the first reference, isp-4.1, is the anchor until people choose (ComparisonHeader.jsx: AnchorButton)
-    await comparisonHeader(ui.page).getByRole('button', { name: / is the anchor$/ }).waitFor();
+    // the first reference, isp-4.1, is the baseline until people choose (ComparisonHeader.jsx: BaselineButton)
+    await comparisonHeader(ui.page).getByRole('button', { name: / is the baseline$/ }).waitFor();
     await mouseOff(ui);
     await ui.settle();
   },

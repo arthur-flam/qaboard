@@ -42,7 +42,7 @@ import { target_audit_location } from "../projectAdmin/api"
 import { track } from "../analytics"
 import { CopyFolderMenuItems } from "./logs/DirectoryActions"
 import { changeWithUndo } from "../selectionUndo"
-import { ResultsPick, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
+import { ResultsPick, add_batch, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { ref } from '../publicIds';
 import { Callout } from "./headings";
 
@@ -564,6 +564,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
         project={project}
         milestone_batches={milestones_of(milestones, {project: project_shown, commit: commit?.id}).map(m => m.batch || 'default')}
         onChange={update(`selected_batch_${type}`)}
+        onAdd={add_batch(picker_row)}
         compact
       />
       {match}

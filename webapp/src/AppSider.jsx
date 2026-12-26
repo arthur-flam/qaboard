@@ -41,6 +41,7 @@ import { usePrefsStore } from "./stores/prefs"
 import { closeNarrowSider, expanded_width, subscribeNarrow, subscribePhone, toggleSider, useIsPhone, useSiderCollapsed, useSiderOverlay, useSiderSpace } from "./siderState"
 import { tuning_kind } from "./components/tuning/analysis"
 import { has_result_metrics } from "./defaultViews"
+import { several_shown } from "./comparison/sides"
 import { VIEWS, is_metrics_view, metrics_views, normalize_view } from "./views"
 import { has_local_changes_data, local_changes_view, unpushed_commit } from "./components/LocalChanges/localChanges"
 import { useIntegrationStatuses } from "./useIntegrationStatuses"
@@ -860,13 +861,15 @@ const results_integrations = ({ new_batch, commit, project_data }) =>
   new_batch?.data?.qatools_config?.integrations ?? commit?.data?.qatools_config?.integrations ?? project_data.data?.qatools_config?.integrations ?? [];
 
 // Summary, the values of each run, and their changes vs the reference: one entry that opens the last one used.
-// Its caret lists them, and the page switches between them.
+// Its caret lists them, and the page switches between them. With 3 results or more, it starts with the table.
 const MetricsMenuItem = ({ batch, default_views, active }) => {
+  const { sides } = useComparison();
+  const several = several_shown(sides);
   // saved before views were renamed, it can be an older id
-  const last_view = normalize_view(usePrefsStore(state => state.metricsView));
+  const last_view = normalize_view(usePrefsStore(state => several ? state.metricsViewSeveral : state.metricsView));
   const setMetricsView = usePrefsStore(state => state.setMetricsView);
   const shown = metrics_views.find(view => active(view));
-  const opens = shown ?? (is_metrics_view(last_view) ? last_view : 'summary');
+  const opens = shown ?? (is_metrics_view(last_view) ? last_view : several ? 'metrics-table' : 'summary');
   // runs that finished without metrics about their results: the view says how to add some
   const knows_runs = Object.keys(batch?.outputs ?? {}).length > 0;
   const no_metrics = knows_runs && !has_result_metrics(batch?.used_metrics);
@@ -895,7 +898,7 @@ const MetricsMenuItem = ({ batch, default_views, active }) => {
         text={VIEWS[view].label}
         title={VIEWS[view].hint}
         active={active(view)}
-        onClickCapture={() => setMetricsView(view)}
+        onClickCapture={() => setMetricsView(view, several)}
       />
     </li>)}
   </SiderPages>;

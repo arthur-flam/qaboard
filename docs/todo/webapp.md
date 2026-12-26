@@ -72,10 +72,6 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### Pages and viewers
-- **The commit page's header** (December 2026 reviews): is "anchor" the right word (newcomers understood "baseline")? With
-  new as the anchor, the cards' changes are vs another row than the one tinted: tint one only, or say "compared"? Should
-  the rows' batch menu add references too, or compare all the batches of a commit? Should Metrics open on its Table with
-  3 results or more?
 - **The commit page's "At a glance" box moves the results down when it arrives** (`pointOfView/PointOfView.jsx`): the page
   shows without waiting for it, on purpose. Waiting with the reference (`useIsOpening`, up to a second) would keep the
   page still, and show the results later; keeping its room empty meanwhile would be wrong when there's nothing to say. [S]
@@ -184,7 +180,7 @@ What each section means: [README.md](README.md).
   `webapp/src/evolutionAxis.js`): at most the first 5 commits shown, when the others would have less than a fifth of the
   height. A spike later on still flattens the rest, on purpose: it's what people look for. [S, behaviour]
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
-  of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
+  of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the baseline's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
 - **The image viewer's target and aggregations** (December 2026; `comparedAs`, `diff.aggregation`, a run's
   `view.images.compare` / `target` / `diff`: `webapp/src/viewers/images/askedView.js`). Knowingly left:

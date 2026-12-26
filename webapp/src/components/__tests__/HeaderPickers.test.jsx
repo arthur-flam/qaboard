@@ -393,7 +393,7 @@ test('"+ Reference" adds what is picked to the references', async () => {
   expect(foot()).toHaveTextContent('Enter adds a reference');
   fireEvent.click(screen.getByRole('radio', { name: 'Milestones' }));
   fireEvent.click(screen.getByRole('option', { name: /release 1.0/ }));
-  // the anchor stays: what changed on the page is vs the same results
+  // the baseline stays: what changed on the page is vs the same results
   await waitFor(() => expect(document.querySelectorAll('.qa-comparison-header .qa-pick')).toHaveLength(3));
   expect(query().get('reference')).toBe(b);
   expect(window.location.search).toContain(c);
@@ -509,4 +509,39 @@ test('phones: the ⋯ menus add a reference', async () => {
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Add another reference…' }));
   await screen.findByRole('dialog', { name: 'Compare with another reference too' });
   expect(foot()).toHaveTextContent('Enter adds a reference');
+});
+
+// nightly and default are batches of each commit
+test("a row's batch selector adds batches to the references too, and stays open to add others", async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  await waitFor(() => expect(header().getAllByRole('button', { name: /^Batch: default/ })).toHaveLength(2));
+  fireEvent.click(header().getAllByRole('button', { name: /^Batch: default/ })[0]);
+  const nightly = await screen.findByRole('option', { name: /nightly/ });
+  // not on the row's own batch
+  expect(document.querySelectorAll('.qa-batch-add')).toHaveLength(1);
+  fireEvent.click(nightly.querySelector('.qa-batch-add'));
+  await waitFor(() => expect(query().get('compare[0][batch]')).toBe('nightly'));
+  // new's: the row it opened from didn't change, nor the baseline
+  expect(query().get('compare[0][commit]')).toBe(a);
+  expect(query().has('batch')).toBe(false);
+  expect(query().get('reference')).toBe(b);
+  const option = screen.getByRole('option', { name: /nightly/ });
+  // a click on the batch itself still shows it in the row
+  fireEvent.click(within(option).getByText('nightly'));
+  await waitFor(() => expect(query().get('batch')).toBe('nightly'));
+  await waitFor(() => expect(screen.queryByRole('option', { name: /nightly/ })).toBeNull());
+});
+
+test('in a batch selector, Ctrl+Enter adds the batch highlighted', async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  await header().findByRole('button', { name: /Commit aaa.*show other results/ });
+  await waitFor(() => expect(header().getAllByRole('button', { name: /^Batch: default/ })).toHaveLength(2));
+  fireEvent.click(header().getAllByRole('button', { name: /^Batch: default/ })[1]);
+  const input = await screen.findByPlaceholderText('Filter...');
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  fireEvent.keyUp(input, { key: 'Enter', ctrlKey: true });
+  await waitFor(() => expect(query().get('compare[0][batch]')).toBe('nightly'));
+  expect(query().get('compare[0][commit]')).toBe(b);
+  expect(screen.getByRole('option', { name: /nightly/ })).toBeInTheDocument();
 });

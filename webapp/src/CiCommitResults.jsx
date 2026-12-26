@@ -435,7 +435,7 @@ const CiCommitResults = () => {
   // The metrics view shown, if any: Summary, each run's values or their changes (one entry of the sidebar)
   const metrics_view = views.find(is_metrics_view);
   const showMetricsView = view => {
-    setMetricsView(view);
+    setMetricsView(view, several_shown(comparison.sides));
     updateSelected({ selected_views: selected_views.map(v => is_metrics_view(v) ? view : v) }, { defaults: { selected_views: comparison.default_views } });
   };
   // What the runs say: whether they have metrics about their results, not only how long they took
@@ -479,7 +479,7 @@ const CiCommitResults = () => {
       return search ? `${pathname}?${search}` : pathname;
     },
     goToView: view => {
-      if (is_metrics_view(view)) setMetricsView(view);
+      if (is_metrics_view(view)) setMetricsView(view, several_shown(comparison.sides));
       updateSelected({ selected_views: view }, { defaults: default_views });
     },
     // By parameters has a card per test, not per run

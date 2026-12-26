@@ -1,4 +1,4 @@
-// The header, the run cards and the Metrics table read who is shown, the anchor and each reference's runs from the
+// The header, the run cards and the Metrics table read who is shown, the baseline and each reference's runs from the
 // same place (useComparison().sides): they agree, whatever users check.
 // Run with: cd webapp && npm test -- comparison/__tests__/page
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -65,14 +65,14 @@ test('the header, the cards and the table show the same results, and agree on th
   expect(within(strip('x.png', 'reference-2')).getByText('≠ config')).toBeInTheDocument();
   expect(within(strip('y.png', 'reference-2')).getByText('no run')).toBeInTheDocument();
   expect(header().getAllByText(/≠|no run/)).toHaveLength(1);
-  expect(header().getByText('anchor').closest('.qa-row')).toHaveTextContent('master');
+  expect(header().getByText('baseline').closest('.qa-row')).toHaveTextContent('master');
 
-  // unchecked: it leaves the cards and the table, and with one reference shown there is no anchor to choose
+  // unchecked: it leaves the cards and the table, and with one reference shown there is no baseline to choose
   fireEvent.click(header().getByRole('checkbox', { name: 'Show eeeeeee' }));
   await waitFor(() => expect(columns()).toEqual([]));
   expect(document.querySelector('.qa-run-comparison')).toBeNull();
-  expect(header().queryByText('anchor')).not.toBeInTheDocument();
-  expect(header().queryByRole('button', { name: /the anchor$/ })).not.toBeInTheDocument();
+  expect(header().queryByText('baseline')).not.toBeInTheDocument();
+  expect(header().queryByRole('button', { name: /the baseline$/ })).not.toBeInTheDocument();
   expect(header().queryByText('1 ≠ config · 1 no run')).not.toBeInTheDocument();
   // the table of two results
   expect([...document.querySelectorAll('tbody tr')].map(tr => tr.querySelectorAll('td').length)).toEqual([2, 2]);

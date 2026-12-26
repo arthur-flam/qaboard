@@ -104,6 +104,8 @@ export const usePrefsStore = create()(persist(
     // the metrics view the sidebar's "Metrics" opens: 'summary', 'metrics-table' (each run's values) or 'metrics-diff' (their
     // changes). Saved before views were renamed: 'table-kpi', 'table-compare' (normalize_view reads them)
     metricsView: 'summary',
+    // ...with 3 results or more on the page: the Summary only compares two, the table has a column for each
+    metricsViewSeveral: 'metrics-table',
     // project => true: users hid the guide of the projects whose runs have neither visualizations nor metrics
     setupGuideDismissed: {},
     // project => true: users folded the "Things to try" on top of the project's page (web.showcases)
@@ -190,7 +192,8 @@ export const usePrefsStore = create()(persist(
         [id]: { failed, latest, at: new Date(now).toISOString() },
       },
     })),
-    setMetricsView: view => set({ metricsView: is_metrics_view(normalize_view(view)) ? normalize_view(view) : 'summary' }),
+    // several: 3 results or more are shown
+    setMetricsView: (view, several = false) => set({ [several ? 'metricsViewSeveral' : 'metricsView']: is_metrics_view(normalize_view(view)) ? normalize_view(view) : several ? 'metrics-table' : 'summary' }),
     setShowcasesFolded: (project, folded) => set(state => ({ showcasesFolded: { ...state.showcasesFolded, [project]: !!folded } })),
     dismissSetupGuide: project => set(state => ({ setupGuideDismissed: { ...state.setupGuideDismissed, [project]: true } })),
     setListScope: (project, scope) => set(state => ({ listScope: { ...state.listScope, [project]: scope } })),

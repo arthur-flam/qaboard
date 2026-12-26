@@ -58,6 +58,8 @@ export const openAddReference = () => usePickerStore.getState().setOpen('add');
 const PickerRowContext = createContext(null);
 export const PickerRow = PickerRowContext.Provider;
 export const usePickerRow = () => useContext(PickerRowContext);
+// For a row's batch selector: adds another batch of its commit to the references
+export const add_batch = row => row?.pickAdding ? batch => row.pickAdding({ project: row.project, commit_id: row.commit_id, batch }) : undefined;
 // Open a picker from a menu: once the menu has closed (its popover's onClosed), else it takes the focus back.
 // onClosed says if it opened one.
 export const usePickerFromMenu = () => {

@@ -1,9 +1,9 @@
 // The results shown on the commit page ("sides"): the new results, then the references checked in the comparison
-// header, in its order. One of them is the anchor (`is_base`, `base` in src/selection.js): what the other results are
+// header, in its order. One of them is the baseline (`is_base`, `base` in src/selection.js): what the other results are
 // compared to, the images and the metrics' changes alike.
 // Computed once per page (shown_sides, in useComparison().sides); the header, the image viewers, the run cards' strip
 // and matrices and the Metrics table all read it, and each side's run from side_runs(): nothing else decides who is
-// shown, which is the anchor, or which run of a reference a new run is compared with.
+// shown, which is the baseline, or which run of a reference a new run is compared with.
 import { change_direction, diff_cell, is_number } from "../utils/compare";
 import { format_value, is_hidden } from "../configurations/tokens";
 
@@ -30,10 +30,10 @@ export const shown_sides = ({ new_side, reference, together = [], base = 'refere
   ];
 };
 
-// With one reference shown, the page looks as it always did: new vs the reference, and no anchor to choose
+// With one reference shown, the page looks as it always did: new vs the reference, and no baseline to choose
 export const several_shown = sides => (sides?.length ?? 0) > 2;
-// The anchor, when there is one to speak of
-export const anchor_of = sides => several_shown(sides) ? sides.find(side => side.is_base) : undefined;
+// The baseline, when there is one to speak of
+export const baseline_of = sides => several_shown(sides) ? sides.find(side => side.is_base) : undefined;
 
 // Each side with its run for a new run: [{ ...side, output, mismatch }]. Without a run: `output` is undefined.
 // output_ref: the run of the reference compared (the page's ref_batch.outputs[output_new.reference_id])
@@ -108,12 +108,12 @@ export const match_summary = counts => {
   ].filter(Boolean).join(' · ');
 };
 
-// A change in words, for tooltips: "v2.3 release is 3% lower than develop, the anchor"
-export const delta_words = (label, delta_relative, anchor_label) => {
-  if (delta_relative === 0) return `${label} is the same as ${anchor_label}, the anchor`;
+// A change in words, for tooltips: "v2.3 release is 3% lower than develop, the baseline"
+export const delta_words = (label, delta_relative, baseline_label) => {
+  if (delta_relative === 0) return `${label} is the same as ${baseline_label}, the baseline`;
   const percent = Math.abs(100 * delta_relative);
   const size = percent < 0.5 ? 'less than 0.5' : percent < 10 ? Number(percent.toFixed(1)) : Math.round(percent);
-  return `${label} is ${size}% ${delta_relative > 0 ? 'higher' : 'lower'} than ${anchor_label}, the anchor`;
+  return `${label} is ${size}% ${delta_relative > 0 ? 'higher' : 'lower'} than ${baseline_label}, the baseline`;
 };
 
 // How far apart the sides' values of a metric are: max − min. Nothing with less than two numbers.
@@ -122,7 +122,7 @@ export const spread = (runs, key) => {
   return numbers.length < 2 ? undefined : Math.max(...numbers) - Math.min(...numbers);
 };
 
-// Sorting runs "by the change of a metric" when the new results are the anchor of several references: there is no
+// Sorting runs "by the change of a metric" when the new results are the baseline of several references: there is no
 // single change, runs are sorted by how much the results shown disagree. Else undefined: the change vs the reference.
 export const sorts_by_spread = sides => several_shown(sides) && sides[0].is_base;
 export const spread_sorter = sides => sorts_by_spread(sides)

@@ -70,7 +70,7 @@ test('switch between references', async ({ page }) => {
   await expect(checkboxes(page)).toHaveCount(3);
   await comparing(page, 'release 1.0');
 
-  await header(page).getByRole('button', { name: 'Make ccccccc the anchor' }).click();
+  await header(page).getByRole('button', { name: 'Make ccccccc the baseline' }).click();
   await comparing(page, 'ccccccc');
   await expect(page).toHaveURL(new RegExp(`reference=${c}`));
   // it stays in its row
@@ -106,14 +106,14 @@ test('a reference has one name, in its row and the viewers', async ({ page }) =>
   await header(page).getByRole('button', { name: 'Compare with another reference' }).click();
   await page.getByRole('combobox', { name: /Find a commit/ }).fill(d);
   await page.keyboard.press('Enter');
-  // the anchor stays
+  // the baseline stays
   await expect.poll(() => row_names(page)).toEqual(['new', 'ccccccc', 'ddddddd']);
   await comparing(page, 'ccccccc');
 
   // the "⋯" menu: duplicate the first one
   await row(page, 'ccccccc').getByRole('button', { name: 'Commit and batch actions' }).click();
   await page.getByRole('menuitem', { name: /Compare with a copy/ }).click();
-  // the copy is next to it, the anchor stays
+  // the copy is next to it, the baseline stays
   await expect.poll(() => row_names(page)).toEqual(['new', 'ccccccc', 'ccccccc copy', 'ddddddd']);
   await comparing(page, 'ccccccc');
 
@@ -191,7 +191,7 @@ test('drag the new results on a reference to swap them', async ({ page }) => {
   await row(page, 'ISP v2').locator('.qa-row-label').dragTo(row(page, 'eeeeeee'));
   // names users gave follow their results
   await expect.poll(() => row_names(page)).toEqual(['new', 'ccccccc', 'ddddddd', 'ISP v2']);
-  // the anchor stays
+  // the baseline stays
   await comparing(page, 'ccccccc');
   await expect(header(page).getByText('Faster tone mapping').first()).toBeVisible();
   await page.waitForLoadState('networkidle');
@@ -215,7 +215,7 @@ test('a milestone picked replaces the reference compared, not another', async ({
   await expect(page).toHaveURL(new RegExp(`compare=${c}`));
 
   // ...the first one compared: picking the milestone, a reference already, compares with it
-  await header(page).getByRole('button', { name: 'Make ccccccc the anchor' }).click();
+  await header(page).getByRole('button', { name: 'Make ccccccc the baseline' }).click();
   await comparing(page, 'ccccccc');
   await pick('release 1.0');
   await comparing(page, 'release 1.0');

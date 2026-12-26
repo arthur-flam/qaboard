@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useRef } from "react";
 import styled from "styled-components";
 import {
   Classes,
@@ -80,6 +80,7 @@ const prepare_batch = ({ label, batchData, milestone_batches }) => {
 const filterBatch = (query, batchItem) => batchItem.searchText.includes(query.trim().toLowerCase());
 
 const popoverProps = { minimal: true };
+const ctrl_key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl';
 
 const StatusIcon = props => <Icon size={12} style={{ marginLeft: '3px', verticalAlign: '-1px' }} {...props}/>
 const Count = styled.span`
@@ -154,8 +155,24 @@ export const batch_line_item = (batch, label) => ({
   },
 });
 
+// "+ ref" on the batches: adds them to the references. For the pointer, the keyboard has Ctrl+Enter
+const AddReference = styled.span`
+  flex: none;
+  align-self: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--qa-text);
+  box-shadow: inset 0 0 0 1px var(--qa-border);
+  &:hover {
+    background: color-mix(in srgb, var(--qa-text) 10%, transparent);
+  }
+`;
+
 // milestone_batches: the labels of the commit's batches that are milestones. compact: on one line
-const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches, compact = false }) => {
+// onAdd(label), for the commit page's rows: compare with another batch too. The menu stays open, to add several
+const SelectBatchesNav = ({ commit, onChange, onAdd, batch, milestone_batches, compact = false }) => {
   const batches = commit?.batches;
   const milestones_key = (milestone_batches ?? []).join('\n');
   // Store updates (e.g. project data or commit re-fetched) give us new objects with the same content.
@@ -183,13 +200,28 @@ const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches, compact 
   const onOpening = useCallback(() => setActiveLabel(batch.label), [batch.label]);
   const selectPopoverProps = useMemo(() => ({ ...popoverProps, onOpening }), [onOpening]);
 
+  const select = useRef(null);
+  const adds = event => !!onAdd && !!(event?.ctrlKey || event?.metaKey || event?.target?.closest?.('.qa-batch-add'));
+  const onItemSelect = (item, event) => {
+    if (!adds(event)) return onChange({ target: { value: item.label } });
+    onAdd(item.label);
+    // Ctrl+Enter: Blueprint's Select has just asked to close, and has no prop to stay open from the keyboard
+    select.current?.setState({ isOpen: true });
+  };
+  // with the pointer, the popover closes on any click it sees on an item
+  const onClickItem = (item, handleClick) => event => {
+    if (!adds(event)) return handleClick(event);
+    event.stopPropagation();
+    onAdd(item.label);
+  };
+
   const renderBatch = (batchItem, { handleClick, modifiers, ref, id }) => (
     <MenuItem
       key={batchItem.label}
       id={id}
       ref={ref}
       roleStructure="listoption"
-      onClick={handleClick}
+      onClick={onClickItem(batchItem, handleClick)}
       active={modifiers.active}
       selected={batchItem.label === selectedBatch?.label}
       intent={batchItem.label === selectedBatch?.label ? "primary" : undefined}
@@ -197,6 +229,11 @@ const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches, compact 
         <div style={{ lineHeight: '1.3', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
           <div><BatchLabel item={batchItem} /></div>
           <Username item={batchItem} />
+          {!!onAdd && batchItem.label !== selectedBatch?.label && <AddReference
+            className="qa-batch-add"
+            aria-hidden="true"
+            title={`Compare with ${batchItem.title} too: add it to the references (${ctrl_key}+Enter, or ${ctrl_key}+click)`}
+          >+ ref</AddReference>}
         </div>
       }
     />
@@ -212,11 +249,12 @@ const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches, compact 
   return (
     <Tooltip content="This commit has no batches yet" disabled={has_batches || loading}>
     <Select
+      ref={select}
       items={batchItems}
       itemsEqual="label"
       itemRenderer={renderBatch}
       itemPredicate={filterBatch}
-      onItemSelect={item => onChange({ target: { value: item.label } })}
+      onItemSelect={onItemSelect}
       activeItem={activeItem}
       onActiveItemChange={item => setActiveLabel(item?.label ?? null)}
       noResults={
