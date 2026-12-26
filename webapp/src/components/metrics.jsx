@@ -27,7 +27,7 @@ import {
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words, several_shown } from "../comparison/sides";
-import { common_aggregation, summary_cells, summary_sides, unmatched_runs } from "../comparison/summary";
+import { common_aggregation, summary_cells, summary_sides, uncounted_runs, unmatched_runs } from "../comparison/summary";
 import { SideLabel } from "./SideLabel";
 import { NonIdealState } from "./states";
 import { Callout } from "./headings";
@@ -404,10 +404,13 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     [new_batch, ref_batch],
   );
   const several = useMemo(
-    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch, { counts_all }) : null,
-    [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all],
+    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch, { counts_all, new_batch }) : null,
+    [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all, new_batch],
   );
-  const others = useMemo(() => unmatched_runs(ref_batch, outputs_ref), [ref_batch, outputs_ref]);
+  const others = useMemo(
+    () => breakdown_by_tag ? [] : unmatched_runs(ref_batch, outputs_ref, uncounted_runs(new_batch, outputs_new), new_batch?.reference_of),
+    [breakdown_by_tag, ref_batch, outputs_ref, new_batch, outputs_new],
+  );
   // the reference's runs in the numbers. Which metrics show doesn't depend on it: rows stay when people switch
   const counted_ref = useMemo(() => counts_all ? [...outputs_ref, ...others] : outputs_ref, [counts_all, outputs_ref, others]);
   const not_matched = several

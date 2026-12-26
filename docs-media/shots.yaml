@@ -313,7 +313,15 @@ shots:
     pages: [references-and-milestones, user-guide/comparing-results, user-guide/milestones]
     features: [milestones]
     phase: 2
-    status: captured
+    status: retired
+  - id: commit/results-picker
+    kind: still
+    project: detection-eval
+    shows: 'The reference row''s picker, opened by clicking its commit (kd-1.3 against kd-1.2), on Milestones: the box that finds in all the tabs, the tabs Commits, Recent batches and Milestones, then the milestones kd-1.3 and kd-1.2.'
+    pages: [references-and-milestones, user-guide/comparing-results, user-guide/milestones]
+    features: [milestones]
+    phase: 2
+    status: planned
   - id: commit/reference-picker
     kind: still
     project: image-quality
@@ -347,7 +355,16 @@ shots:
     features: [reference-tabs]
     needs: merge-bilateral vs isp-4-1
     phase: 3
-    status: published
+    status: retired
+  - id: commit/add-reference
+    kind: still
+    project: image-quality
+    shows: 'merge-bilateral against the isp-4.1 milestone, one reference: the header''s rows, and the picker of "+ Reference" at the end of the reference''s row, on Commits.'
+    pages: [user-guide/comparing-results]
+    features: [reference-rows]
+    needs: merge-bilateral vs isp-4-1
+    phase: 3
+    status: planned
   - id: commit/named-comparison
     kind: still
     project: image-quality

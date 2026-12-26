@@ -34,6 +34,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   testInfo.errors_seen = [];
   page.on('console', msg => msg.type() === 'error' && testInfo.errors_seen.push(msg.text()));
   page.on('pageerror', error => testInfo.errors_seen.push(error.message));
+  // names have the year of commits from other years: "master · Sep 1" is this year's
+  await page.clock.setFixedTime(new Date('2026-12-26T12:00:00Z'));
   // the release notes' popup would hide the menus
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/**', route => {

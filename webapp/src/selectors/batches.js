@@ -214,6 +214,11 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
     metrics_with_refs,
     // the metrics that say what changed in the runs
     judged_on: keys.filter(key => metrics_with_refs.has(key)),
+    // the reference run of any of its runs: those the filter hides don't have a reference_id
+    reference_of: output => {
+      const { output_ref } = find_reference(output);
+      return output_ref.id === undefined ? undefined : output_ref;
+    },
   };
   // how the runs are sorted: { by, order, default_by }, and grouped: { by, default_by, sections } (see groups.js)
   const sorting = { by: sort_by, order: sort_order, default_by };

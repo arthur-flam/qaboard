@@ -236,10 +236,9 @@ describe('MilestonesPanel', () => {
     expect(screen.getAllByText('12 runs, 1 failed')).toHaveLength(2);
   });
 
-  test('with stacked references: says which milestones are one, and stacks the others', () => {
-    const onStack = vi.fn();
+  test('with several references: says which milestones are on the page', () => {
     renderWithProviders(<ComparisonContext.Provider value={commit_page_comparison()}>
-      <MilestonesPanel project="p" onSelect={() => {}} onStack={onStack} selected={{ project: 'p', commit: SHA, batch: 'default', filter: '' }}/>
+      <MilestonesPanel project="p" onSelect={() => {}} selected={{ project: 'p', commit: SHA, batch: 'default', filter: '' }}/>
     </ComparisonContext.Provider>, { user: alice, milestones: { p: milestones } });
     const item = name => screen.getAllByText(name)[0].closest('.bp6-menu-item');
     // first, in the order of the page
@@ -251,11 +250,6 @@ describe('MilestonesPanel', () => {
     expect(within(item('Quick check')).getByText('compared').closest('.qa-side-tag').getAttribute('title')).toMatch(/^The reference compared, /);
     expect(within(item('Quick check')).getByText('compared').closest('.qa-side-tag').style.getPropertyValue('--side-color')).toBe('purple');
     expect(within(item('Best denoiser')).getByText('reference')).toBeInTheDocument();
-    expect(within(item('Best denoiser')).queryByLabelText('Stack as a reference')).toBeNull();
-    // references can't be stacked again, the new results can
-    expect(within(item('Quick check')).queryByLabelText('Stack as a reference')).toBeNull();
-    fireEvent.click(within(item('Bob baseline')).getByLabelText('Stack as a reference'));
-    expect(onStack).toHaveBeenCalledWith(expect.objectContaining({ id: 4 }));
   });
 
   test('favorites', async () => {

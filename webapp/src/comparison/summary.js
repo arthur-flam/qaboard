@@ -10,22 +10,36 @@ import { metric_cells, side_runs } from "./sides";
 // => [{ ...side, runs, counted, nb_matched, nb_others }], runs: for each new run, the side's finished run or undefined.
 //    counted: the runs in the numbers, each once: those, or with counts_all all of the side's.
 //    nb_matched: how many new runs have one. nb_others: how many of the side's runs no new run matches
-export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = false } = {}) => {
+// new_batch: to know the runs matched by new runs we don't count (unmatched_runs)
+export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = false, new_batch } = {}) => {
+  const uncounted = uncounted_runs(new_batch, outputs_new);
   const rows = outputs_new.map(output => side_runs(sides, output, ref_batch?.outputs?.[output.reference_id])
     .map(({ output }) => output && !output.is_pending ? output : undefined));
   return sides.map((side, index) => {
     const runs = rows.map(row => row[index]);
     const matched = runs.filter(Boolean);
     const distinct = new Set(matched);
-    const others = side.is_new ? [] : unmatched_runs(side.is_compared ? ref_batch : side.batch, distinct);
+    const others = side.is_new ? [] : side.is_compared
+      ? unmatched_runs(ref_batch, distinct, uncounted, new_batch?.reference_of)
+      : unmatched_runs(side.batch, distinct, uncounted, output => side.find(output).output);
     return { ...side, runs, counted: counts_all ? [...distinct, ...others] : [...distinct], nb_matched: matched.length, nb_others: others.length };
   });
 };
 
-// The finished runs of a reference that no new run matches. matched: those that are
-export const unmatched_runs = (batch, matched) => {
+// The finished runs of a reference that no new run matches. matched: those the runs counted match.
+// uncounted: the other new runs, hidden by the filter or not finished. reference_of(output): the run one matches. Those aren't
+// missing from the new results: "all the runs" doesn't bring back tests people just filtered out.
+export const unmatched_runs = (batch, matched, uncounted = [], reference_of = undefined) => {
   const known = new Set(matched);
-  return finished_runs(batch).filter(run => !known.has(run));
+  const others = finished_runs(batch).filter(run => !known.has(run));
+  if (others.length === 0 || !reference_of) return others;
+  const elsewhere = new Set(uncounted.map(reference_of));
+  return others.filter(run => !elsewhere.has(run));
+};
+// The new runs that aren't in the numbers
+export const uncounted_runs = (new_batch, outputs_new) => {
+  const counted = new Set(outputs_new);
+  return Object.values(new_batch?.outputs ?? {}).filter(output => !counted.has(output));
 };
 
 // A metric's cells, one per side: metric_cells' (value, is_best, delta, change...), of the aggregated values, with

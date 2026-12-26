@@ -76,6 +76,10 @@ test("the runs of a reference that no new run matches are left out, until people
   expect(summary_sides(sides, outputs_new, ref_batch).map(side => side.nb_others)).toEqual([0, 1, 1]);
   expect(values()).toEqual([35, 35, 20]);
   expect(values({ counts_all: true })).toEqual([35, 50, 40]);
+  // the new run hidden by the filter, or still running, matches c: it isn't missing from the new results
+  const hidden = { id: 3 };
+  const new_batch = { outputs: { 1: outputs_new[0], 2: outputs_new[1], 3: hidden }, reference_of: output => output === hidden ? ref_batch.outputs.c : undefined };
+  expect(summary_sides(sides, outputs_new, ref_batch, { new_batch }).map(side => side.nb_others)).toEqual([0, 0, 1]);
   // more runs don't make up for the one that's missing: it can't be the best, nor be said better or worse
   const [, , other] = summary_cells(summary_sides(sides, outputs_new, ref_batch, { counts_all: true }), psnr);
   expect(other).toMatchObject({ count: 2, covered: 1, most: 2, is_partial: true, is_best: false, change: 'changed' });
