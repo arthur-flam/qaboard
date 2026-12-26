@@ -54,6 +54,15 @@ class TestNginxSnippets(unittest.TestCase):
         self.assertIn(snippet, block, (conf, location))
     self.assertIn("restrictFiles: true", (root / "charts" / "qaboard" / "values.yaml").read_text())
 
+  def test_the_charts_pages_have_the_app_headers(self):
+    """The chart's configuration has a copy of snippets/qaboard-app-headers.conf for the web app's pages"""
+    headers = re.findall(r'^add_header .*;$', (SNIPPETS / "qaboard-app-headers.conf").read_text(), re.M)
+    self.assertEqual(len(headers), 4)
+    text = (SNIPPETS.parent.parent.parent / "charts" / "qaboard" / "files" / "qaboard.conf").read_text()
+    block = text[text.index("location / {"):text.index("\n  }", text.index("location / {"))]
+    for header in headers:
+      self.assertIn(header, block)
+
   def test_the_image_server_gets_the_url_the_client_used(self):
     """Cantaloupe builds info.json's ids from X-Forwarded-*, and prefers X-Forwarded-Port to X-Forwarded-Host's port:
     not nginx's own port, which isn't the published one (e.g. 80 for 5151:80)"""
