@@ -293,11 +293,12 @@ the team.
 
 ### Can't a coding agent build it? {/* #build-your-own */}
 It can write a first version in a day, that fits your data exactly. For one project and a few people, that may be all you
-need. It gets harder when the page decides what ships, because a wrong number there looks like a result. We fixed these in
+need. When a whole team relies on it, it becomes a product: it needs an owner with time for it, and doing it well takes
+longer than it looks. A wrong number, for instance, looks like any other result. We fixed these in
 QA-Board itself, [after years of daily use](/release-notes/2026-10): a metric without a value counted as 0 in the
 median, a change in % had the wrong sign for negative metrics, and a CI job passed when the server had refused its results.
 
-Have your agent write what only your team knows, and build it on QA-Board:
+That time is better spent on your own product. Have your agent write what only your team knows, on top of QA-Board:
 
 | Your agent writes | QA-Board has it |
 |---|---|
@@ -306,7 +307,8 @@ Have your agent write what only your team knows, and build it on QA-Board:
 | Scripts and pages that read the runs: [`qaboard.runs(url)`](/docs/apis#runs-in-scripts), the [HTTP API](/docs/http-api) | Storage, [access per project](/docs/backend-admin/project-access), [retention](/docs/storage/deleting-old-data), upgrades |
 | The limits of your [quality gate](/docs/quality-gate) (experimental) | The check in CI, with [rules a commit can't change](/docs/quality-gate#project-rules) |
 
-If you build your own, store a row per input and not only averages, show how many inputs a number comes from, fail when
+If you still want your own, have your agent fork [QA-Board](https://github.com/Samsung/qaboard): it's open source, under
+Apache 2.0, and pull requests are welcome. If you start from scratch, store a row per input and not only averages, show how many inputs a number comes from, fail when
 results are missing, and keep the limits out of reach of the changes they check.
 
 Notebooks stay useful next to QA-Board: `qaboard.runs(url)` gives them the runs a page shows, and `qaboard.start_run()` saves
