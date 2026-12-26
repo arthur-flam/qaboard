@@ -169,6 +169,27 @@ test('a reference has one name, in its row and the viewers', async ({ page }) =>
   await page.waitForLoadState('networkidle');
 });
 
+// The menu fades out for 300 ms after a click: it must not take the focus from what people opened meanwhile
+test('a name opened while the menu closes stays open', async ({ page }) => {
+  await page.goto(`/${project}/commit/${a}?reference=${c}`);
+  await row(page, 'tuning/sharpen · Sep 1').getByRole('button', { name: 'Commit and batch actions' }).click();
+  const copy = page.getByRole('menuitem', { name: /Compare with a copy/ });
+  await expect(copy).toBeVisible();
+  // in the page: a click from the test could come after the menu closed
+  await page.evaluate(() => new Promise(resolve => {
+    const timer = setInterval(() => {
+      const name = document.querySelector('[aria-label="tuning/sharpen · Sep 1 (2): rename"]');
+      if (!name) return;
+      clearInterval(timer);
+      name.click();
+      resolve();
+    }, 5);
+    [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes('Compare with a copy')).click();
+  }));
+  await expect(page.locator('.bp6-popover')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: /^Name instead of/ })).toBeFocused();
+});
+
 test('the "Rename" menu item renames the row', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${c}&compare=${d}`);
   await header(page).getByRole('button', { name: 'Actions on master' }).click();

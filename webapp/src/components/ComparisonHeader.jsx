@@ -38,7 +38,7 @@ import { SideLabel, reference_hint } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { CopyLinkButton } from "./CopyLinkButton";
 import { removeReference, usePrefetchNeighbors } from "./AddReference";
-import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, openAddReference, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
+import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, focus_after_menu, openAddReference, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
 import { is_typing } from "./HelpSheet";
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import {
@@ -953,10 +953,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
           element.current?.querySelector('.qa-row-label [role="button"]')?.click();
           return;
         }
-        // The menu fades out for 300 ms: it takes the focus back only if it still has it. Else a name field opened
-        // meanwhile, e.g. right after "Compare with a copy", would lose the focus and close.
-        const focused = document.activeElement;
-        if (!focused || focused === document.body || node?.contains(focused)) menu_button.current?.focus();
+        focus_after_menu(node, menu_button.current);
       }} content={<Menu>
         <MenuItem className="qa-phones-only" icon="plus" text="Add another reference…" onClick={() => menu_picker.open('add')}/>
         <MenuItem icon="alignment-bottom" text="Make it the baseline" onClick={actions.setBase}/>

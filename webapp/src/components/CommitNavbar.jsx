@@ -42,7 +42,7 @@ import { target_audit_location } from "../projectAdmin/api"
 import { track } from "../analytics"
 import { CopyFolderMenuItems } from "./logs/DirectoryActions"
 import { changeWithUndo } from "../selectionUndo"
-import { ResultsPick, add_batch, batches_shown, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
+import { ResultsPick, add_batch, batches_shown, focus_after_menu, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { ref } from '../publicIds';
 import { Callout } from "./headings";
 
@@ -111,6 +111,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
   // in the commit page's header: the row's picker (HeaderPickers.jsx), also opened from the ⋯ menu on phones
   const picker_row = usePickerRow();
   const menu_picker = usePickerFromMenu();
+  const menu_button = useRef(null);
   // "Rename on this page…": the name's field opens once the menu has closed, else the menu takes the focus back
   const rename_after_close = useRef(false);
   const label_cell = useRef(null);
@@ -613,13 +614,14 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
         runs={commit?.batches ? (batch_filter ? batch?.filtered?.outputs?.length : nb_runs(batch)) : undefined}
         new_side={type === 'ref' ? {project: selected.new_project ?? project, commit: selected.new_commit_id, batch: selected.selected_batch_new, filter: selected.filter_batch_new} : undefined}
       /></span>
-      <PopoverNext placement="bottom-end" content={more_menu} onClosed={() => {
-        if (menu_picker.onClosed() || !rename_after_close.current) return;
+      <PopoverNext placement="bottom-end" content={more_menu} shouldReturnFocusOnClose={false} onClosed={node => {
+        if (menu_picker.onClosed()) return;
+        if (!rename_after_close.current) return focus_after_menu(node, menu_button.current);
         rename_after_close.current = false;
         label_cell.current?.querySelector('[role="button"]')?.click();
       }}>
         <Tooltip content="Swap, copy or remove the row, its files, the batch's actions" hoverOpenDelay={400}>
-          <Button size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label="Commit and batch actions"/>
+          <Button ref={menu_button} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label="Commit and batch actions"/>
         </Tooltip>
       </PopoverNext>
       {extra}

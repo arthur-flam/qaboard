@@ -1,29 +1,41 @@
 // The Metrics' Summary with several results shown: one number per result and metric, over the result's runs.
 // Each new run is compared with its own run in each reference (side_runs), like on the cards and in the Metrics table: a
 // reference's runs that no new run matches don't count, and one that several match counts once in the numbers.
-import { change_direction, diff_cell, is_number, metric_values, misses_target, summary_aggregation, summary_stats } from "../utils/compare";
+// People can count all the runs of the references instead (counts_all): e.g. to know a release's own average. What's said
+// of runs one by one, like how many got worse, is always of the runs matched.
+import { change_direction, diff_cell, finished_runs, is_number, metric_values, misses_target, summary_aggregation, summary_stats } from "../utils/compare";
 import { metric_cells, side_runs } from "./sides";
 
 // outputs_new: the finished runs the Summary aggregates (summary_outputs)
-// => [{ ...side, runs, distinct, nb_matched }], runs: for each new run, the side's finished run or undefined.
-//    distinct: those runs, each once. nb_matched: how many new runs have one
-export const summary_sides = (sides, outputs_new, ref_batch) => {
+// => [{ ...side, runs, counted, nb_matched, nb_others }], runs: for each new run, the side's finished run or undefined.
+//    counted: the runs in the numbers, each once: those, or with counts_all all of the side's.
+//    nb_matched: how many new runs have one. nb_others: how many of the side's runs no new run matches
+export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = false } = {}) => {
   const rows = outputs_new.map(output => side_runs(sides, output, ref_batch?.outputs?.[output.reference_id])
     .map(({ output }) => output && !output.is_pending ? output : undefined));
   return sides.map((side, index) => {
     const runs = rows.map(row => row[index]);
     const matched = runs.filter(Boolean);
-    return { ...side, runs, distinct: [...new Set(matched)], nb_matched: matched.length };
+    const distinct = new Set(matched);
+    const others = side.is_new ? [] : unmatched_runs(side.is_compared ? ref_batch : side.batch, distinct);
+    return { ...side, runs, counted: counts_all ? [...distinct, ...others] : [...distinct], nb_matched: matched.length, nb_others: others.length };
   });
 };
 
+// The finished runs of a reference that no new run matches. matched: those that are
+export const unmatched_runs = (batch, matched) => {
+  const known = new Set(matched);
+  return finished_runs(batch).filter(run => !known.has(run));
+};
+
 // A metric's cells, one per side: metric_cells' (value, is_best, delta, change...), of the aggregated values, with
-//   count, is_partial: how many runs have a value, whether other results have more. An average over fewer runs can't be
+//   count: how many runs have a value. covered, most, is_partial: for how many of the new runs, the most among the results,
+//     and whether it's fewer. An average over fewer runs can't be
 //     the best, nor be said better or worse: the runs missing may be the hard ones.
 //   worse: how many runs got worse than the baseline's though the number didn't. An average hides them. null: it doesn't
 //   misses: how many runs miss the metric's target
 export const summary_cells = (sides, metric) => {
-  const values = sides.map(side => metric_values(side.distinct, metric.key));
+  const values = sides.map(side => metric_values(side.counted, metric.key));
   // for how many of the new runs
   const covered = sides.map(side => metric_values(side.runs.filter(Boolean), metric.key).length);
   const most = Math.max(...covered);
@@ -44,6 +56,8 @@ export const summary_cells = (sides, metric) => {
       change,
       is_best: best.has(i),
       count: values[i].length,
+      covered: covered[i],
+      most,
       is_partial: is_partial(i) && values[i].length > 0,
       worse: change === 'worse' || i === base ? null : nb_worse(sides[i].runs, sides[base].runs, metric) || null,
       misses: values[i].filter(value => misses_target(value, metric)).length,

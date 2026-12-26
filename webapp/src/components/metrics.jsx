@@ -11,6 +11,7 @@ import {
   CompoundTag,
   Tooltip,
   Icon,
+  SegmentedControl,
 } from "@blueprintjs/core";
 import { MultiSelect } from "@blueprintjs/select";
 
@@ -26,7 +27,7 @@ import {
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words, several_shown } from "../comparison/sides";
-import { common_aggregation, summary_cells, summary_sides } from "../comparison/summary";
+import { common_aggregation, summary_cells, summary_sides, unmatched_runs } from "../comparison/summary";
 import { SideLabel } from "./SideLabel";
 import { NonIdealState } from "./states";
 import { Callout } from "./headings";
@@ -390,7 +391,9 @@ const automatic_summary = (metrics, outputs_new, outputs_ref, used_metrics) => {
 
 // labels: what the commit page calls the new and reference results, and their colors (useComparison().labels)
 // sides: the results shown (useComparison().sides). With 2 references or more, a row per result instead of a row per metric
-const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides }) => {
+// counts_all, onCountsAll(bool): count all the runs of the references, not only those matched (comparison/summary.js)
+const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll }) => {
+  const counts_all = counts_all_ && !!onCountsAll;
   const labels = useLabels(labels_);
   const { available_metrics = {} } = metrics ?? {};
   const used_metrics = new_batch?.used_metrics;
@@ -401,9 +404,15 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     [new_batch, ref_batch],
   );
   const several = useMemo(
-    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch) : null,
-    [sides, breakdown_by_tag, outputs_new, ref_batch],
+    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch, { counts_all }) : null,
+    [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all],
   );
+  const others = useMemo(() => unmatched_runs(ref_batch, outputs_ref), [ref_batch, outputs_ref]);
+  // the reference's runs in the numbers. Which metrics show doesn't depend on it: rows stay when people switch
+  const counted_ref = useMemo(() => counts_all ? [...outputs_ref, ...others] : outputs_ref, [counts_all, outputs_ref, others]);
+  const not_matched = several
+    ? several.filter(side => side.nb_others > 0).map(side => ({ label: side.label, count: side.nb_others }))
+    : others.length > 0 ? [{ label: labels.reference, count: others.length }] : [];
   // By default we show the metrics we were given, or the project's: its summary metrics, else those it chose elsewhere.
   // Else the first ones (keyMetrics.js), and among those as important, those that changed the most vs the reference.
   const configured_keys = configured_summary(selected_metrics_, metrics, used_metrics);
@@ -455,7 +464,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
   const number_title = side => aggregation ? `The ${aggregation} of ${side}'s runs` : `Over ${side}'s runs`;
   // the same columns on every row. Broken down by tag, the reference isn't shown
   const columns = {
-    reference: !breakdown_by_tag && outputs_ref.length > 0,
+    reference: !breakdown_by_tag && counted_ref.length > 0,
     target: selected_metrics.some(has_target),
     aggregation: aggregation === null,
   };
@@ -482,7 +491,13 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         count={default_keys.length}
         has_reference={outputs_ref.length > 0}
       />}
-      {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics}/>}
+      {!no_runs_state && !!onCountsAll && !breakdown_by_tag && selected_metrics.length > 0 && not_matched.length > 0 && <CountedRuns
+        not_matched={not_matched}
+        new_label={several?.[0].label ?? labels.new}
+        counts_all={counts_all}
+        onChange={onCountsAll}
+      />}
+      {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}
       {!no_runs_state && selected_metrics.length > 0 && !several && <SummaryScroll><SummaryTable aria-label="Summary of the metrics">
         <thead>
           <tr>
@@ -506,7 +521,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
               key={m.key}
               metric={m}
               outputs_new={outputs_new}
-              outputs_ref={outputs_ref}
+              outputs_ref={counted_ref}
               outputs_by_tag={breakdown_by_tag ? outputs_by_tag : undefined}
               columns={columns}
               sides={labels}
@@ -538,11 +553,41 @@ const hidden_changes_of = (sides, metrics) => {
 };
 
 const MixedParameters = ({ sides }) => {
-  const mixed = sides.filter(side => mixed_parameters(side.distinct).length > 0);
+  const mixed = sides.filter(side => mixed_parameters(side.counted).length > 0);
   return mixed.length > 0 && <Callout intent={Intent.WARNING}>
     {mixed.map(side => side.label).join(', ')}: the numbers below are over all the runs, possibly with tuning <strong>parameters mixed together.</strong>
   </Callout>;
 };
+
+// Which of the references' runs the numbers count: those matched with the new ones, or all of them. Only when it matters:
+// some reference has runs that no new run matches. It says which, whatever people pick.
+// not_matched: [{ label, count }], per reference that has some
+const CountedRuns = ({ not_matched, new_label, counts_all, onChange }) => {
+  const one = not_matched.length === 1 ? not_matched[0] : null;
+  const total = not_matched.reduce((sum, { count }) => sum + count, 0);
+  const which = not_matched.map(({ label, count }) => `${count} of ${label}`).join(', ');
+  const runs = one ? `${one.count} run${one.count === 1 ? '' : 's'} of ${one.label}` : `runs (${which})`;
+  const name = one ? `Runs of ${one.label} to count` : "Runs of the references to count";
+  return <CountedRunsLine>
+    <SegmentedControl
+      size="small"
+      aria-label={name}
+      value={counts_all ? 'all' : 'matched'}
+      onValueChange={value => onChange(value === 'all')}
+      options={[{ value: 'matched', label: 'Matched runs' }, { value: 'all', label: 'All runs' }]}
+    />
+    <span className={Classes.TEXT_MUTED}>{counts_all
+      ? `Includes ${runs} without a match in ${new_label}: part of the change can come from ${total === 1 ? 'it' : 'them'}.`
+      : `Leaves out ${runs} without a match in ${new_label}.`}</span>
+  </CountedRunsLine>;
+};
+const CountedRunsLine = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 12px 0;
+`;
 
 const SidesTable = styled(SummaryTable)`
   width: auto;
@@ -575,7 +620,7 @@ const SidesTable = styled(SummaryTable)`
 
 // Which of several results is the best? A row per result, a column per metric: the best in bold, the change vs the baseline
 // under each number, and what the number hides (comparison/summary.js).
-const SidesSummary = ({ sides, metrics }) => {
+const SidesSummary = ({ sides, metrics, counts_all }) => {
   const baseline = sides.find(side => side.is_base);
   const cells = useMemo(() => metrics.map(m => summary_cells(sides, m)), [sides, metrics]);
   const aggregation = common_aggregation(metrics);
@@ -589,7 +634,7 @@ const SidesSummary = ({ sides, metrics }) => {
       <thead>
         <tr>
           <th scope="col">Result</th>
-          <th scope="col" className="number" title={`The finished runs that match those of ${sides[0].label}`}>Runs</th>
+          <th scope="col" className="number" title={counts_all ? 'The finished runs of each result' : `The finished runs that match those of ${sides[0].label}`}>Runs</th>
           {metrics.map(m => <th scope="col" key={m.key} className="number metric-name">
             <SummaryMetricName metric={m}/>
             <small>{[
@@ -607,14 +652,14 @@ const SidesSummary = ({ sides, metrics }) => {
           </th>
           {side.loading
             ? <td colSpan={metrics.length + 1}><span className={Classes.SKELETON}>Loading the runs of this result</span></td>
-            : side.nb_matched === 0
+            : side.counted.length === 0
               ? <td colSpan={metrics.length + 1} className={Classes.TEXT_MUTED}>No finished run matches those of {sides[0].label}</td>
               : <>
                 <td className="number">
-                  {side.nb_matched < total ? side.nb_matched : side.distinct.length}
-                  {side.nb_matched < total && <small className="is-partial">of {total}</small>}
+                  {side.nb_matched < total && !counts_all ? side.nb_matched : side.counted.length}
+                  {side.nb_matched < total && <small className="is-partial">{counts_all ? `matches ${side.nb_matched} ` : ''}of {total}</small>}
                 </td>
-                {metrics.map((m, i) => <SummaryCell key={m.key} cell={cells[i][s]} metric={m} side={side} baseline={baseline} runs={runs} is_partial_side={side.nb_matched < total}/>)}
+                {metrics.map((m, i) => <SummaryCell key={m.key} cell={cells[i][s]} metric={m} side={side} baseline={baseline} runs={runs} is_partial_side={side.nb_matched < total} counts_all={counts_all}/>)}
               </>}
         </tr>)}
       </tbody>
@@ -625,14 +670,14 @@ const SidesSummary = ({ sides, metrics }) => {
 // (React warns of a `key` among spread props)
 const SummaryMetricName = ({ metric: { key: _key, ...metric } }) => <MetricHeader condensed {...metric}/>;
 
-const SummaryCell = ({ cell, metric: m, side, baseline, runs, is_partial_side }) => {
+const SummaryCell = ({ cell, metric: m, side, baseline, runs, is_partial_side, counts_all }) => {
   if (cell.count === 0) return <td className="number" aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
   return <td className={`number ${cell.is_best ? 'is-best' : ''}`}>
     <span className="value" title={`${m.label}, ${side.label}: ${summary_aggregation(m)} of ${runs(cell.count)}${cell.is_best ? ', the best' : ''}`}>{format_metric(cell.value, m)}</span>
     {cell.is_best && <span className="qa-sr-only"> (the best)</span>}
     <BaselineDelta cell={cell} metric={m} label={side.label} baseline_label={baseline.label}/>
     {/* the row says it already when its runs are missing for every metric */}
-    {cell.is_partial && !is_partial_side && <small className="is-partial">over {runs(cell.count)} only</small>}
+    {cell.is_partial && !is_partial_side && <small className="is-partial">{counts_all ? `matches ${cell.covered} of ${cell.most}` : `over ${runs(cell.count)} only`}</small>}
     {!!cell.worse && <small className="is-bad" title={`On ${runs(cell.worse)}, ${side.label} is worse than ${baseline.label}: the ${summary_aggregation(m)} doesn't show it`}>{runs(cell.worse)} worse</small>}
     {cell.misses > 0 && <small className="is-bad">{cell.misses} of {cell.count} miss{cell.misses === 1 ? 'es' : ''} the target</small>}
   </td>;

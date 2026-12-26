@@ -554,6 +554,8 @@ const CiCommitResults = () => {
                   ref_batch={ref_batch}
                   labels={comparison.labels}
                   sides={comparison.sides}
+                  counts_all={controls.summary_runs === 'all'}
+                  onCountsAll={all => updateControls({ summary_runs: all ? 'all' : undefined })}
                 />
               </Card>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}

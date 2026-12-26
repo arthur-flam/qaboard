@@ -51,6 +51,14 @@ export const usePickerStore = create(set => ({
 }));
 export const openAddReference = () => usePickerStore.getState().setOpen('add');
 
+// When a row's ⋯ menu has closed (PopoverNext's onClosed, with shouldReturnFocusOnClose={false}). It fades out for 300 ms:
+// its button takes the focus back only if the menu still has it. Else a name field opened meanwhile, e.g. right after
+// "Compare with a copy", would lose the focus and close.
+export const focus_after_menu = (node, button) => {
+  const focused = document.activeElement;
+  if (!focused || focused === document.body || node?.contains(focused)) button?.focus();
+};
+
 // A row's context: {key, label, color, project, branch, commit_id, author (the commit's), batch, filter, pick(side), rows,
 // other: the other row's key (null without one), pickKeeping(side): pick, and what the row showed goes to the other, pickAdding(side): one more reference,
 // page_project, reference_branch, yaml_milestones: the project's}. "+ Reference" has one too: it `adds`, and shows nothing yet.
@@ -995,7 +1003,7 @@ const useMilestoneOptions = ({ row, put, close, pickBranch, search }) => {
         : <div className="qa-empty">
           Milestones are results worth comparing with: a release, a benchmark, your best tuning.<br/>
           {user.is_logged ? <>Save a row's results with its <Icon icon="star-empty" size={12} title="star"/>, and find them here.</> : 'Sign in to save your own.'}
-          {' '}<a href={`${docs_root}docs/user-guide/milestones`} target="_blank" rel="noopener noreferrer">Learn more</a>
+          {' '}<a style={{ textDecoration: 'underline' }} href={`${docs_root}docs/user-guide/milestones`} target="_blank" rel="noopener noreferrer">Learn more</a>
         </div>,
       controls: list.length > 0 && <>
         <span className="qa-picker-head-label">Results worth comparing with</span>

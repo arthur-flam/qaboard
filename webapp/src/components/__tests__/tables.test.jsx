@@ -334,6 +334,27 @@ describe('MetricsSummary', () => {
     expect([...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual(['1.5', '-25%', '2']);
   });
 
+  it("says which of the reference's runs it leaves out, and can count them", () => {
+    const metrics = { available_metrics, summary_metrics: ['loss'] };
+    const with_extra = { outputs: { ...ref_a.outputs, r2: output('r2', { loss: 6 }, { test_input_path: 'z.jpg' }) }, filtered: { outputs: ['r1', 'r2'] } };
+    const reference_average = () => screen.getAllByRole('row')[1].querySelectorAll('td')[2].textContent;
+    const onCountsAll = vi.fn();
+    const summary = props => renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={with_extra} onCountsAll={onCountsAll} {...props}/>);
+    const { unmount } = summary();
+    expect(reference_average()).toBe('2');
+    expect(screen.getByText('Leaves out 1 run of reference without a match in new.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'All runs' }));
+    expect(onCountsAll).toHaveBeenCalledWith(true);
+    unmount();
+    const { unmount: unmount_all } = summary({ counts_all: true });
+    expect(reference_average()).toBe('4');
+    expect(screen.getByText(/^Includes 1 run of reference/)).toBeInTheDocument();
+    unmount_all();
+    // nothing to choose when all of them are matched
+    summary({ ref_batch: ref_a });
+    expect(screen.queryByRole('radio', { name: 'All runs' })).toBeNull();
+  });
+
   it("shows the first metrics, then those that changed the most, when projects don't choose", () => {
     // loss changed, time has no reference, status is not a number
     renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: [] }} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });

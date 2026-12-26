@@ -3,7 +3,7 @@ import { common_aggregation, summary_cells, summary_sides } from '../summary';
 const psnr = { key: 'psnr', label: 'PSNR', smaller_is_better: false };
 // a result: each run's metrics, in the order of new's runs. undefined: no run
 const side = (key, runs, more) => ({ key, label: key, ...of(runs.map(metrics => metrics && { metrics })), ...more });
-const of = runs => ({ runs, distinct: [...new Set(runs.filter(Boolean))], nb_matched: runs.filter(Boolean).length });
+const of = runs => ({ runs, counted: [...new Set(runs.filter(Boolean))], nb_matched: runs.filter(Boolean).length });
 const psnrs = values => values.map(value => value === undefined ? undefined : { psnr: value });
 
 test('each result has one number: the best says so, the others their change vs the baseline', () => {
@@ -58,4 +58,25 @@ test("each new run is compared with its own run in each result; those that didn'
   expect(reference.runs.map(run => run?.id)).toEqual(['a', undefined, undefined]);
   expect(third.runs.map(run => run?.id)).toEqual([undefined, undefined, 'z']);
   expect(third.nb_matched).toBe(1);
+});
+
+test("the runs of a reference that no new run matches are left out, until people count all of them", () => {
+  const run = (id, psnr) => ({ id, metrics: { psnr } });
+  const batch = runs => ({ outputs: Object.fromEntries(runs.map(r => [r.id, r])), filtered: { outputs: runs.map(r => r.id) } });
+  const outputs_new = [{ ...run(1, 30), reference_id: 'a' }, { ...run(2, 40), reference_id: 'b' }];
+  const ref_batch = batch([run('a', 30), run('b', 40), run('c', 80), { ...run('d', 10), is_pending: true }]);
+  const other_batch = batch([run('x', 20), run('y', 60)]);
+  const sides = [
+    { key: 'new', is_new: true },
+    { key: 'reference', is_compared: true, is_base: true },
+    // it has a run for one of the new runs
+    { key: 'other', batch: other_batch, find: output => ({ output: output.id === 1 ? other_batch.outputs.x : undefined, mismatch: null }) },
+  ];
+  const values = options => summary_cells(summary_sides(sides, outputs_new, ref_batch, options), psnr).map(cell => cell.value);
+  expect(summary_sides(sides, outputs_new, ref_batch).map(side => side.nb_others)).toEqual([0, 1, 1]);
+  expect(values()).toEqual([35, 35, 20]);
+  expect(values({ counts_all: true })).toEqual([35, 50, 40]);
+  // more runs don't make up for the one that's missing: it can't be the best, nor be said better or worse
+  const [, , other] = summary_cells(summary_sides(sides, outputs_new, ref_batch, { counts_all: true }), psnr);
+  expect(other).toMatchObject({ count: 2, covered: 1, most: 2, is_partial: true, is_best: false, change: 'changed' });
 });
