@@ -62,18 +62,27 @@ def speaks_for_branch(project_id: str, branch: Optional[str], actor=None) -> boo
   which commits it knows are on it (CiCommit.update_branch).
   Anonymous senders, as before. Else trusted senders only, and a CI job only for the branch it ran on.
   """
+  return _speaks_for(project_id, branch, lambda ref: verified_branch(actor) == branch, actor)
+
+
+def speaks_for_tag(project_id: str, tag: str, actor=None) -> bool:
+  """Whether a commit sent as tagged `tag` is what people get for that tag (git_refs.py): like for the reference branch"""
+  return _speaks_for(project_id, tag, lambda ref: ref in (tag, f'refs/tags/{tag}'), actor)
+
+
+def _speaks_for(project_id: str, name: Optional[str], job_ran_on_it, actor=None) -> bool:
   actor = actor if actor is not None else current_actor()
   if is_anonymous(actor):
     return True
   if not is_trusted(project_id, actor):
-    logger.info("%s says a commit of %s is on %s: that doesn't change the project's configuration nor a known commit's branch, only its owners and service accounts speak for its reference branch",
-                getattr(actor.user, 'user_name', None), project_id, branch)
+    logger.info("%s says a commit of %s is on %s: that doesn't change the project's configuration nor a known commit's branch, only its owners and service accounts speak for its reference branch and tags",
+                getattr(actor.user, 'user_name', None), project_id, name)
     return False
   token = getattr(actor, 'token', None)
   if token is not None and getattr(token, 'kind', None) == 'ci':
-    job_branch = verified_branch(actor)
     # (CI tokens whose provider says no ref, e.g. other OIDC issuers: the policy's conditions are what was checked)
-    if (token.data or {}).get('ref') and job_branch != branch:
-      logger.info("A CI job of %s that ran on %s doesn't speak for %s", project_id, (token.data or {}).get('ref'), branch)
+    ref = (token.data or {}).get('ref')
+    if ref and not job_ran_on_it(ref):
+      logger.info("A CI job of %s that ran on %s doesn't speak for %s", project_id, ref, name)
       return False
   return True
