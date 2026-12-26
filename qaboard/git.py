@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import subprocess
 from pathlib import Path
@@ -52,10 +53,11 @@ def git_parents(reference: str) -> list[str]:
   return git_show('%P', reference).split()
 
 
-def git_remotes() -> list[str]:
+def git_remotes(repo_root: Path | None = None) -> list[str]:
   # returns a list of the remote names
   p = subprocess.run(
     ["git", "remote", "show"],
+    cwd=repo_root,
     encoding='utf8',
     capture_output=True,
     check=True,
@@ -63,33 +65,47 @@ def git_remotes() -> list[str]:
   return p.stdout.strip().splitlines()
 
 
+def _commit_of(revision: str) -> str | None:
+  """The commit of a revision this clone knows: a tag's commit, not the tag's own object"""
+  p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{revision}^{{commit}}"], encoding='utf8', capture_output=True)
+  return p.stdout.strip() or None if p.returncode == 0 else None
+
+
 def latest_commit(reference: str) -> str:
-    """Returns the latest commit on a reference (commit, tag or branch)."""
+    """
+    The latest commit of a branch, tag or commit, as the git remote knows it now: the clone's `origin/main` is from its
+    last fetch, and CI clones often don't have the other branches nor the tags. The reference itself if nobody knows it.
+    `origin/main` is the branch `main` of the remote `origin`. When a branch and a tag have the same name: the branch.
+    """
+    if re.fullmatch(r'[0-9a-f]{40}', reference):
+      return reference
     remotes = git_remotes()
-    remote = remotes[-1] if remotes else None
-    if len(remotes) > 1:
-      from .ui import warning
-      warning(f"Several git remotes: qa uses {remote}.")
+    prefix, _, rest = reference.partition('/')
+    if rest and prefix in remotes:
+      remote, name = prefix, rest
+    else:
+      remote, name = ('origin' if 'origin' in remotes else remotes[-1] if remotes else None), reference
+      if remote and len(remotes) > 1:
+        from .ui import warning
+        warning(f"Several git remotes: qa uses {remote}.")
 
     if remote:
-      p = subprocess.run(
-        ["git", "ls-remote", remote, reference],
-        encoding='utf8',
-        capture_output=True,
-      )
-      lines = p.stdout.strip().splitlines()
-      if lines:
-        return lines[0].split()[0]
-
-    p = subprocess.run(
-        ["git", "show", "-s", f"--format=%H", reference],
-        encoding='utf8',
-        capture_output=True,
-    )
-    local_commit = p.stdout.strip()
-    if local_commit:
-      return local_commit
-    return reference
+      refs = [f"refs/heads/{name}", f"refs/tags/{name}^{{}}", f"refs/tags/{name}"]
+      p = subprocess.run(["git", "ls-remote", remote, *refs], encoding='utf8', capture_output=True)
+      if p.returncode == 0:
+        found = {ref: hexsha for hexsha, _, ref in (line.partition('\t') for line in p.stdout.splitlines())}
+        # `^{}`: the commit of an annotated tag
+        for ref in refs:
+          if ref in found:
+            return found[ref]
+      else:
+        known = _commit_of(f"refs/remotes/{remote}/{name}")
+        if known:
+          from .ui import warning
+          warning(f"Could not ask the git remote {remote} for {name}: qa uses its commit from your last `git fetch`, {known[:8]}.")
+          return known
+    # a short id, a branch that wasn't pushed, HEAD~2...
+    return _commit_of(name) or _commit_of(reference) or reference
 
 
 def _safe_linux_to_windows(path: str) -> str:
@@ -123,14 +139,13 @@ def git_dirs(repo_root: Path) -> tuple[Path, Path]:
 
 
 def git_head(repo_root : Path) -> tuple[str, str]:
-  """Return the git ref and sha for the HEAD"""
+  """The (branch, commit) of the HEAD. The branch is '' when the HEAD is detached, like in most CI checkouts"""
   git_dir, common_dir = git_dirs(repo_root)
   # branch names are UTF-8, whatever the locale
   with (git_dir / 'HEAD').open(encoding='utf-8') as f:
     head_data = f.read().strip()
   if not head_data.startswith('ref: refs/heads/'):
-    # detached HEAD
-    return head_data, head_data
+    return '', head_data
   commit_branch = head_data[16:]
 
   # We read the refs ourselves to avoid the overhead of calling git at import time
