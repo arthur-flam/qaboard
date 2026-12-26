@@ -19,19 +19,15 @@ export const metric_values = (outputs, key) => {
 };
 
 
-// The runs the Summary aggregates: the finished runs, and the reference's runs on the same inputs
+// The runs the Summary aggregates: the finished runs, and the reference runs they are matched with (`reference_id`, see
+// src/matching/match.js), like the Metrics diff. A reference run matched with several new runs, e.g. a sweep's, counts once.
+// The quality gate's medians are over all the reference's runs on the same inputs: `median` in backend/backend/compare.py.
 export const summary_outputs = (new_batch, ref_batch) => {
   const outputs_new = new_batch.filtered.outputs
     .map(id => new_batch.outputs[id])
     .filter(o => !o.is_pending)
     .filter(o => o.output_type !== "optim_iteration");
-  // We only show reference runs with a matching input.
-  // It's debatable, maybe we should show all, or filter also on configurations, platforms, tuning params...
-  const inputs_new = new Set(outputs_new.map(o => o.test_input_path));
-  const outputs_ref = ref_batch.filtered.outputs
-    .map(id => ref_batch.outputs[id])
-    .filter(o => inputs_new.has(o.test_input_path))
-    .filter(o => !o.is_pending);
+  const outputs_ref = [...new Set(outputs_new.map(o => ref_batch.outputs[o.reference_id]))].filter(o => o && !o.is_pending);
   return { outputs_new, outputs_ref };
 };
 

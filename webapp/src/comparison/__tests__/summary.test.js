@@ -2,7 +2,8 @@ import { common_aggregation, summary_cells, summary_sides } from '../summary';
 
 const psnr = { key: 'psnr', label: 'PSNR', smaller_is_better: false };
 // a result: each run's metrics, in the order of new's runs. undefined: no run
-const side = (key, runs, more) => ({ key, label: key, runs: runs.map(metrics => metrics && { metrics }), nb_runs: runs.filter(Boolean).length, ...more });
+const side = (key, runs, more) => ({ key, label: key, ...of(runs.map(metrics => metrics && { metrics })), ...more });
+const of = runs => ({ runs, distinct: [...new Set(runs.filter(Boolean))], nb_matched: runs.filter(Boolean).length });
 const psnrs = values => values.map(value => value === undefined ? undefined : { psnr: value });
 
 test('each result has one number: the best says so, the others their change vs the baseline', () => {
@@ -29,6 +30,14 @@ test('a result without all its runs is neither the best, nor better or worse: th
   expect(on_new).toMatchObject({ is_best: true, is_partial: false });
 });
 
+test('a run that several new runs match counts once: a sum is the one that result had', () => {
+  const total = { key: 'total', smaller_is_better: true, aggregation: 'sum' };
+  const only = { metrics: { total: 5 } };
+  const sides = [side('new', [{ total: 1 }, { total: 2 }]), { key: 'main', label: 'main', is_base: true, ...of([only, only]) }];
+  // ...and it isn't missing runs
+  expect(summary_cells(sides, total)[1]).toMatchObject({ value: 5, count: 1, is_partial: false });
+});
+
 test('the metric says how to make one number, and what its target is', () => {
   const failed = { key: 'failed', smaller_is_better: true, target: 1, aggregation: 'sum' };
   const sides = [side('new', [{ failed: 0 }, { failed: 3 }]), side('main', [{ failed: 2 }, { failed: 2 }], { is_base: true }), side('none', [{}, {}])];
@@ -45,8 +54,8 @@ test("each new run is compared with its own run in each result; those that didn'
   const ref_batch = { outputs: { a: { id: 'a' }, b: { id: 'b', is_pending: true } } };
   const other = { key: 'other', find: output => ({ output: output.id === 3 ? { id: 'z' } : undefined, mismatch: null }) };
   const [on_new, reference, third] = summary_sides([{ key: 'new', is_new: true }, { key: 'reference', is_compared: true }, other], outputs_new, ref_batch);
-  expect(on_new.nb_runs).toBe(3);
+  expect(on_new.nb_matched).toBe(3);
   expect(reference.runs.map(run => run?.id)).toEqual(['a', undefined, undefined]);
   expect(third.runs.map(run => run?.id)).toEqual([undefined, undefined, 'z']);
-  expect(third.nb_runs).toBe(1);
+  expect(third.nb_matched).toBe(1);
 });

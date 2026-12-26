@@ -526,7 +526,7 @@ const hidden_changes_of = (sides, metrics) => {
   const base = sides.find(side => side.is_base);
   const by_metric = new Map();
   for (const side of sides) {
-    if (side === base || side.nb_runs === 0) continue;
+    if (side === base || side.nb_matched === 0) continue;
     // the runs both have
     const pairs = side.runs.map((run, i) => [run, base.runs[i]]).filter(([run, base_run]) => run && base_run);
     for (const change of unshown_changes(pairs.map(([run]) => run), pairs.map(([, base_run]) => base_run), metrics)) {
@@ -538,7 +538,7 @@ const hidden_changes_of = (sides, metrics) => {
 };
 
 const MixedParameters = ({ sides }) => {
-  const mixed = sides.filter(side => mixed_parameters(side.runs.filter(Boolean)).length > 0);
+  const mixed = sides.filter(side => mixed_parameters(side.distinct).length > 0);
   return mixed.length > 0 && <Callout intent={Intent.WARNING}>
     {mixed.map(side => side.label).join(', ')}: the numbers below are over all the runs, possibly with tuning <strong>parameters mixed together.</strong>
   </Callout>;
@@ -607,14 +607,14 @@ const SidesSummary = ({ sides, metrics }) => {
           </th>
           {side.loading
             ? <td colSpan={metrics.length + 1}><span className={Classes.SKELETON}>Loading the runs of this result</span></td>
-            : side.nb_runs === 0
+            : side.nb_matched === 0
               ? <td colSpan={metrics.length + 1} className={Classes.TEXT_MUTED}>No finished run matches those of {sides[0].label}</td>
               : <>
                 <td className="number">
-                  {side.nb_runs}
-                  {side.nb_runs < total && <small className="is-partial">of {total}</small>}
+                  {side.nb_matched < total ? side.nb_matched : side.distinct.length}
+                  {side.nb_matched < total && <small className="is-partial">of {total}</small>}
                 </td>
-                {metrics.map((m, i) => <SummaryCell key={m.key} cell={cells[i][s]} metric={m} side={side} baseline={baseline} runs={runs} is_partial_side={side.nb_runs < total}/>)}
+                {metrics.map((m, i) => <SummaryCell key={m.key} cell={cells[i][s]} metric={m} side={side} baseline={baseline} runs={runs} is_partial_side={side.nb_matched < total}/>)}
               </>}
         </tr>)}
       </tbody>

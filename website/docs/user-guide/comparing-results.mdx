@@ -143,10 +143,9 @@ captures, see [Pick each run's reference run](/docs/user-guide/reference-runs).
   caption="The Config tag of the int8 release's run at 416 px: compared with the fp32 release's run at 320 px, the closest, it removes fp32, adds int8, and changes the size and the model."
 />
 
-:::caution
-If you filter the new runs, filter the reference the same way (**Filter the reference's runs…**). Runs are only
-matched with the reference runs its filter leaves, and the **Summary** compares the new runs with every reference run
-of the same inputs, whatever their configuration. With several references shown, it only counts the runs matched.
+:::note
+Filter the new runs, and the page only compares them with the reference runs they're matched with, in the **Summary** too: no
+need to filter the reference the same way. If you do (**Filter runs…** in its row), runs are only matched with those its filter leaves.
 :::
 
 ## Read configurations {/* #reading-configurations */}

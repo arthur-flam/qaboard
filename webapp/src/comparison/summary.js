@@ -1,17 +1,19 @@
 // The Metrics' Summary with several results shown: one number per result and metric, over the result's runs.
 // Each new run is compared with its own run in each reference (side_runs), like on the cards and in the Metrics table: a
-// reference's runs that no new run matches don't count.
+// reference's runs that no new run matches don't count, and one that several match counts once in the numbers.
 import { change_direction, diff_cell, is_number, metric_values, misses_target, summary_aggregation, summary_stats } from "../utils/compare";
 import { metric_cells, side_runs } from "./sides";
 
 // outputs_new: the finished runs the Summary aggregates (summary_outputs)
-// => [{ ...side, runs, nb_runs }], runs: for each new run, the side's finished run or undefined
+// => [{ ...side, runs, distinct, nb_matched }], runs: for each new run, the side's finished run or undefined.
+//    distinct: those runs, each once. nb_matched: how many new runs have one
 export const summary_sides = (sides, outputs_new, ref_batch) => {
   const rows = outputs_new.map(output => side_runs(sides, output, ref_batch?.outputs?.[output.reference_id])
     .map(({ output }) => output && !output.is_pending ? output : undefined));
   return sides.map((side, index) => {
     const runs = rows.map(row => row[index]);
-    return { ...side, runs, nb_runs: runs.filter(Boolean).length };
+    const matched = runs.filter(Boolean);
+    return { ...side, runs, distinct: [...new Set(matched)], nb_matched: matched.length };
   });
 };
 
@@ -21,13 +23,15 @@ export const summary_sides = (sides, outputs_new, ref_batch) => {
 //   worse: how many runs got worse than the baseline's though the number didn't. An average hides them. null: it doesn't
 //   misses: how many runs miss the metric's target
 export const summary_cells = (sides, metric) => {
-  const values = sides.map(side => metric_values(side.runs.filter(Boolean), metric.key));
-  const most = Math.max(...values.map(v => v.length));
+  const values = sides.map(side => metric_values(side.distinct, metric.key));
+  // for how many of the new runs
+  const covered = sides.map(side => metric_values(side.runs.filter(Boolean), metric.key).length);
+  const most = Math.max(...covered);
   const aggregated = sides.map((side, i) => ({
     ...side,
     output: { metrics: { [metric.key]: values[i].length > 0 ? summary_stats(values[i], [], metric).new_value : undefined } },
   }));
-  const is_partial = i => values[i].length < most;
+  const is_partial = i => covered[i] < most;
   // the best of those with all their runs
   const best = new Set();
   const complete = aggregated.map((_, i) => i).filter(i => !is_partial(i));

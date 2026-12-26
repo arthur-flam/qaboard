@@ -60,7 +60,9 @@ An average isn't always the right number: counts add up, and one slow run can mo
 sum or the median of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics). The header, or a word next to
 the number, says which. Trends, the lists of commits and emails show the same number.
 
-- **It compares like with like**: it only uses the finished runs, and the reference's runs on the same inputs.
+- **It compares like with like**: it only uses the finished runs, and the reference run
+  [each is matched with](/docs/user-guide/comparing-results#how-runs-are-matched). A reference's run that matches several, e.g. a
+  tuning's, counts once. New runs without a reference run still count.
 - **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust an average.
 - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
 - **When the project doesn't choose its metrics**, you see up to 8: those with targets first, those that say
@@ -79,8 +81,6 @@ It also says what the numbers hide:
 - **2 runs worse**: the average didn't get worse, but those runs did. Open the [Metrics table](#metrics-table-several) to find them.
 - **6 of 8**, under **Runs**: the result has no finished run for 2 of the new runs. The missing ones may be the hard ones, so its
   numbers are never the best, and their changes stay gray.
-
-Each new run counts with [its own run](/docs/user-guide/comparing-results#how-runs-are-matched) in each reference.
 
 ## Metrics diff {/* #metrics-diff */}
 One row per run, and for each metric `new − ref`, then the change in percent. From a reference close to 0, a percentage says
