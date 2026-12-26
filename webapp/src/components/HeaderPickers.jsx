@@ -13,7 +13,8 @@
 // Options say when they are already on the page, as new or as which reference.
 // It's a combobox: ↑ ↓ Home End move, Esc closes. Enter (or a click) puts what's picked in the row it opened from;
 // Shift+Enter (or the option's "as ref" / "as new" button) in the other row: from new, the reference compared; from a
-// reference, new. From new, Alt+Enter also keeps what new showed, as the reference compared.
+// reference, new. From new, Alt+Enter also keeps what new showed, as the reference compared. Ctrl+Enter (⌘ on a Mac) adds
+// it to the references, like "+ Reference".
 // "+ Reference" (AddReferencePick) opens the same picker: what's picked is added to the references.
 // Phones don't have room for the field: the rows' ⋯ menus open it (usePickerFromMenu).
 // Logic: pickerLogic.js. The rows give their context with <PickerRow>: without it the field is plain text.
@@ -47,7 +48,7 @@ export const usePickerStore = create(set => ({
 export const openAddReference = () => usePickerStore.getState().setOpen('add');
 
 // A row's context: {key, label, color, project, branch, commit_id, author (the commit's), batch, filter, pick(side), rows,
-// other: the other row's key (null without one), pickKeeping(side): pick, and what the row showed goes to the other,
+// other: the other row's key (null without one), pickKeeping(side): pick, and what the row showed goes to the other, pickAdding(side): one more reference,
 // page_project, reference_branch, yaml_milestones: the project's}. "+ Reference" has one too: it `adds`, and shows nothing yet.
 // side: {project, commit_id, batch, filter, milestone}: batch and filter only when they were picked too
 const PickerRowContext = createContext(null);
@@ -71,9 +72,11 @@ export const usePickerFromMenu = () => {
 
 const is_mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
 const alt_key = is_mac ? '⌥' : 'Alt';
+const ctrl_key = is_mac ? '⌘' : 'Ctrl';
 // Where a pick goes, from the keys held: 'here' (the row), 'other' (the other row), 'keep' (here, and what the row
-// showed goes to the other)
+// showed goes to the other), 'add' (one more reference)
 export const pick_mode = (event, row) => {
+  if ((event?.ctrlKey || event?.metaKey) && row?.pickAdding) return 'add';
   if (!row?.other_row) return 'here';
   if (event?.shiftKey) return 'other';
   if (event?.altKey && row.pickKeeping) return 'keep';
@@ -84,6 +87,7 @@ const placer = (row, close) => (side, mode = 'here') => {
   close();
   // the new row says it, and can be removed
   if (row.adds) return row.pick(side);
+  if (mode === 'add' && row.pickAdding) return row.pickAdding(side);
   const target = mode === 'other' && row.other_row ? row.other_row : row;
   const what = side.milestone ? milestone_name(side.milestone) : [short(side.commit_id), side.batch && side.batch !== 'default' ? side.batch : null].filter(Boolean).join(' · ');
   return changeWithUndo(() => {
@@ -606,6 +610,7 @@ const Footer = ({ row }) => {
   return <div className="qa-picker-foot">
     <span className="qa-target"><kbd>Enter</kbd> {row.adds ? 'adds a reference' : <>into <RowName row={row}/></>}</span>
     {!!other && <span className="qa-target"><kbd>⇧ Enter</kbd> into <RowName row={other}/></span>}
+    {!row.adds && !!row.pickAdding && <span className="qa-target" title="Compare with it too: the others stay"><kbd>{ctrl_key} Enter</kbd> adds a reference</span>}
     {!!other && !!row.pickKeeping && <span className="qa-target" title={`What ${row.label} shows now goes in ${other.label}: compare what you pick with it`}>
       <kbd>{alt_key} Enter</kbd> into <RowName row={row}/> and keep the current one as <RowName row={other}/>
     </span>}
@@ -1011,11 +1016,11 @@ export const ResultsPanel = ({ row, close }) => {
         {...props}
       />}
     >
-      {/* clicks on the tabs leave the focus in the box: people can type right after */}
+      {/* clicks on the tabs, and on what narrows the list, leave the focus in the box: people can type right after */}
       <div className="qa-picker-tabs" role="presentation" onMouseDown={event => event.preventDefault()}>
         <SegmentedControl fill size="small" value={tab} onValueChange={value => setPickerTab(side, value)} options={tabs} aria-label="Where to look"/>
       </div>
-      {!searching && !!browse.controls && <div className="qa-picker-head">{browse.controls}</div>}
+      {!searching && !!browse.controls && <div className="qa-picker-head" role="presentation" onMouseDown={event => event.preventDefault()}>{browse.controls}</div>}
     </Combobox>
     <Footer row={row}/>
   </Panel>;

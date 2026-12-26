@@ -393,9 +393,32 @@ test('"+ Reference" adds what is picked to the references', async () => {
   expect(foot()).toHaveTextContent('Enter adds a reference');
   fireEvent.click(screen.getByRole('radio', { name: 'Milestones' }));
   fireEvent.click(screen.getByRole('option', { name: /release 1.0/ }));
-  await waitFor(() => expect(query().get('reference')).toBe(c));
-  expect(query().get('batch_ref')).toBe('nightly');
-  expect(query().getAll('compare')).toEqual([b]);
+  // the anchor stays: what changed on the page is vs the same results
+  await waitFor(() => expect(document.querySelectorAll('.qa-comparison-header .qa-pick')).toHaveLength(3));
+  expect(query().get('reference')).toBe(b);
+  expect(window.location.search).toContain(c);
+  expect(window.location.search).toContain('nightly');
+});
+
+test('Ctrl+Enter, or ⌘, adds it to the references, from any row', async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  let input = await openPicker('Commit aaa');
+  expect(foot()).toHaveTextContent('Ctrl Enter adds a reference');
+  fireEvent.change(input, { target: { value: 'cccc' } });
+  await within(await screen.findByRole('group', { name: 'Commits' })).findByRole('option', { name: /Commit ccc/ });
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  await waitFor(() => expect(query().get('compare[0][commit]')).toBe(c));
+  expect(window.location.pathname).toBe(`/p/commit/${a}`);
+  expect(query().get('reference')).toBe(b);
+  await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  // again, from the reference: it's there already
+  input = await openPicker('Commit bbb');
+  fireEvent.change(input, { target: { value: 'cccc' } });
+  await within(await screen.findByRole('group', { name: 'Commits' })).findByRole('option', { name: /Commit ccc/ });
+  fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
+  await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  expect(query().get('reference')).toBe(b);
+  expect(query().has('compare[1][commit]')).toBe(false);
 });
 
 test("a commit that can't load can still be replaced", async () => {

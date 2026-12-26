@@ -295,6 +295,28 @@ describe('several references', () => {
     expect(again.ref_commit_id).toBe('b');
   });
 
+  test('adding a reference can keep the one compared', () => {
+    const { url, selected } = act('/p/commit/a?reference=b', add_reference, { commit_id: 'c', batch: 'x' }, { keep: true });
+    expect(ids(selected)).toEqual(['b', 'c']);
+    expect(selected).toMatchObject({ ref_index: 0, ref_commit_id: 'b', selected_batch_ref: 'default' });
+    expect(selected.references[1]).toMatchObject({ batch: 'x', together: true });
+    // one we have: nothing changes, but it's shown if it was hidden
+    expect(act(url, add_reference, { commit_id: 'c', batch: 'x' }, { keep: true }).url).toBe(url);
+    const hidden = act(url, toggle_together, 1);
+    expect(hidden.selected.references[1].together).toBe(false);
+    expect(act(hidden.url, add_reference, { commit_id: 'c', batch: 'x' }, { keep: true }).url).toBe(url);
+    // a copy goes next to its original, whichever is compared
+    const after = act('/p/commit/a?reference=b&compare=c&ref_index=1', duplicate_reference, 0, undefined, { keep: true }).selected;
+    expect(ids(after)).toEqual(['c', 'c', 'b']);
+    expect(after).toMatchObject({ ref_index: 2, ref_commit_id: 'b' });
+  });
+
+  test('without a reference, the one added takes its place', () => {
+    const selected = { ...select('/p/commit/a?reference='), project: 'p' };
+    expect(selected.references).toHaveLength(1);
+    expect(add_reference(selected, { commit_id: 'c', batch: 'x' }, { keep: true })).toMatchObject({ ref_commit_id: 'c', selected_batch_ref: 'x', other_refs: [], ref_index: 0 });
+  });
+
   test('removing a reference', () => {
     const url = '/p/commit/a?reference=c&compare=b&compare=d&ref_index=1';
     // the one shown: the next one is shown

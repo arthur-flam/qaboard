@@ -106,16 +106,16 @@ test('a reference has one name, in its row and the viewers', async ({ page }) =>
   await header(page).getByRole('button', { name: 'Compare with another reference' }).click();
   await page.getByRole('combobox', { name: /Find a commit/ }).fill(d);
   await page.keyboard.press('Enter');
-  // the one added is compared with
+  // the anchor stays
   await expect.poll(() => row_names(page)).toEqual(['new', 'ccccccc', 'ddddddd']);
-  await comparing(page, 'ddddddd');
+  await comparing(page, 'ccccccc');
 
   // the "⋯" menu: duplicate the first one
-  await header(page).getByRole('button', { name: 'Actions on ccccccc' }).click();
+  await row(page, 'ccccccc').getByRole('button', { name: 'Commit and batch actions' }).click();
   await page.getByRole('menuitem', { name: /Compare with a copy/ }).click();
-  // the copy is next to it, compared with
+  // the copy is next to it, the anchor stays
   await expect.poll(() => row_names(page)).toEqual(['new', 'ccccccc', 'ccccccc copy', 'ddddddd']);
-  await comparing(page, 'ccccccc copy');
+  await comparing(page, 'ccccccc');
 
   // renamed, it keeps its name
   await page.getByRole('button', { name: 'ccccccc copy: rename' }).click();

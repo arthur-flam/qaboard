@@ -430,14 +430,20 @@ export const set_together_mode = (selected, mode) => {
 // ...add a reference, and show it. If we have it already, we show it. It's named "ref 2", "ref 3"... unless given a label,
 // and gets the first free color. It's ticked, like the others by default: shown with them when they are together.
 // `copy`: added even if it's a reference already
-export const add_reference = (selected, side, { copy = false } = {}) => {
-  const { color_new } = selected;
+// `keep`: it's shown next to the others, and the one compared (the anchor) stays: when the page shows them together.
+// Without a reference (users removed it), it takes its place.
+export const add_reference = (selected, side, { copy = false, keep = false } = {}) => {
+  const { color_new, ref_index } = selected;
+  if (selected.references.length === 1 && selected.references[0].commit_id === '')
+    return update_reference(selected, 0, { project: selected.project, batch: 'default', filter: '', ...side });
   const references = with_colors(selected.references, color_new);
   const side_ = { project: selected.project, batch: 'default', filter: '', ...side, color: undefined };
   const existing = references.findIndex(r => same_side(r, side_));
-  if (existing >= 0 && !copy) return references_changes(references, existing, color_new);
+  if (existing >= 0 && !copy) return keep
+    ? references_changes(references.map((r, i) => i === existing && i !== ref_index ? { ...as_side(r), together: true } : r), ref_index, color_new)
+    : references_changes(references, existing, color_new);
   if (!side_.label) side_.label = next_ref_name(references);
-  return references_changes([...references, side_], references.length, color_new);
+  return references_changes([...references, side_], keep ? ref_index : references.length, color_new);
 };
 
 // ...remove a reference. Removing the one shown shows the next one. The last one can't be removed.
@@ -485,11 +491,13 @@ export const move_reference = (selected, from, to) => {
 
 // ...add a copy of a reference next to it, and show it: to change its batch or filter, and compare both.
 // `name`: what the reference is called, e.g. its milestone's name: the copy is "<name> copy", in the first free color
-export const duplicate_reference = (selected, index, name) => {
-  const { references, color_new } = selected;
+// `keep`: like for add_reference
+export const duplicate_reference = (selected, index, name, { keep = false } = {}) => {
+  const { references, ref_index, color_new } = selected;
   const named = with_colors(with_names(references.map(as_side)), color_new);
-  const copy = { ...named[index], label: copy_name(references, index, name), color: undefined };
-  return references_changes([...named.slice(0, index + 1), copy, ...named.slice(index + 1)], index + 1, color_new);
+  const copy = { ...named[index], label: copy_name(references, index, name), color: undefined, together: true };
+  const shown = !keep ? index + 1 : ref_index > index ? ref_index + 1 : ref_index;
+  return references_changes([...named.slice(0, index + 1), copy, ...named.slice(index + 1)], shown, color_new);
 };
 
 // ...change a reference's batch or filter (`changes`: {batch, filter}), wherever it is: it stays where it is

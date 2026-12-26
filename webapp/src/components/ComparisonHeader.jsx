@@ -57,6 +57,7 @@ import {
 import { is_milestone_side, milestone_selection_changes, owner_name } from "../milestones/api";
 import { available_batch } from "../selectors/batches";
 import { anchor_of, match_counts, match_summary } from "../comparison/sides";
+import { toaster } from "../toaster";
 import { reference_branch_of } from "../defaults";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
 import { formatDateTime, toRelative } from '../utils/dates';
@@ -980,7 +981,16 @@ export const ComparisonHeader = () => {
   const can_move = (index, by) => index + by >= 0 && index + by < references.length;
   const move = (index, by) => can_move(index, by) && updateSelected(move_reference(resolved, index, index + by));
   // copy: add it even if it's compared already, e.g. to change its batch or filter
-  const add = ({ copy = false, ...side }) => updateSelected(add_reference(resolved, side, { copy }));
+  // Shown together, the anchor stays: the changes on the page are vs the same results. One at a time, it's shown.
+  const keep = together_mode === 'all';
+  const add = ({ copy = false, milestone: _milestone, ...side }) => {
+    const changes = add_reference(resolved, side, { copy, keep });
+    // it was there: its row says nothing new
+    if (changes.other_refs.length + 1 === references.length && selected.ref_commit_id !== '')
+      toaster.show({ message: 'It’s a reference already', icon: 'info-sign', timeout: 3000 }, 'add-reference');
+    return updateSelected(changes);
+  };
+  const duplicate = index => updateSelected(duplicate_reference(resolved, index, references[index].display_label, { keep }));
   // What the rows' pickers need (HeaderPickers.jsx): where each row's results are, and how to change them
   const strip = branch => branch ? branch.replace(/^origin\//, '') : branch;
   const new_changes = ({ project: commit_project, commit_id, batch, milestone }) => milestone ? milestone_selection_changes(milestone, 'new', selected) : ({ new_project: commit_project, new_commit_id: commit_id, ...(batch ? { selected_batch_new: batch } : {}) });
@@ -1026,14 +1036,14 @@ export const ComparisonHeader = () => {
   ];
   const yaml_milestones = project_data?.data?.qatools_config?.project?.milestones;
   const of_page = {
-    rows: picker_rows, page_project: project, reference_branch,
+    rows: picker_rows, page_project: project, reference_branch, pickAdding: show_refs ? add : undefined,
     yaml_milestones: (Array.isArray(yaml_milestones) ? yaml_milestones : Object.values(yaml_milestones ?? {})).map(String),
   };
   // "+ Reference": what's picked is added. It starts from the reference branch, the new commit's branch and author are there too
   const adding_row = {
     ...of_page, key: 'add', adds: true, label: 'a new reference', color: 'var(--qa-text-muted)',
     project, branch: reference_branch, author: new_commit?.committer_name, other_row: null,
-    pick: ({ milestone: _milestone, ...side }) => add(side),
+    pick: add,
   };
   const picker_row = key => {
     const row = picker_rows.find(row => row.key === key);
@@ -1158,7 +1168,7 @@ export const ComparisonHeader = () => {
         rename: label => updateSelected(rename_reference(resolved, index, label)),
         toggle: () => toggleShown(index),
         toggleMode: () => setTogetherMode(together_mode === 'all' ? 'one' : 'all'),
-        duplicate: () => updateSelected(duplicate_reference(resolved, index, reference.display_label)),
+        duplicate: () => duplicate(index),
         swap: can_swap(index) ? () => updateSelected(swap_with_top(resolved, index)) : undefined,
       }}
     /></PickerRow>;
@@ -1183,7 +1193,7 @@ export const ComparisonHeader = () => {
           : <span aria-hidden>vs</span>}
         badge={anchor === index && <AnchorBadge/>}
         match={<MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
-        onCopy={() => updateSelected(duplicate_reference(resolved, index, reference.display_label))}
+        onCopy={() => duplicate(index)}
         // people removed it: '', not undefined, that waits for the default one
         context={selected.ref_commit_id === '' ? <span className="qa-text">No reference: pick one</span> : reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
         who={who_of(reference, ref_commit, fields)}

@@ -580,8 +580,10 @@ describe('managing milestones', () => {
     expect(within(row('Bob baseline')).getByText('new')).toBeInTheDocument();
     expect(within(row('Quick check')).getByText('reference')).toBeInTheDocument();
     fireEvent.click(within(row('Best denoiser')).getByText('Stack'));
-    // shown, the other reference stays
-    expect(window.location.search).toBe(`?reference=${SHA}&compare=${SHA}&batch_ref=sweep-3&filter_ref=gain%3A4&label_ref=ref%202&ref_index=1`);
+    // shown next to the other reference, that stays the anchor
+    const selected = selection_from_url({ path: '/:project_id+/commit/:name+', params: { project_id: 'p', name: 'f'.repeat(40) } }, window.location.search);
+    expect(selected.references.map(r => [r.commit_id, r.batch, r.filter, r.together])).toEqual([[SHA, 'default', '', true], [SHA, 'sweep-3', 'gain:4', true]]);
+    expect(selected.ref_index).toBe(0);
   });
 });
 
