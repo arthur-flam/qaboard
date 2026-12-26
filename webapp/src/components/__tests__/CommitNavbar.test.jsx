@@ -42,15 +42,48 @@ const renderNavbar = (props = {}, search = '', user = { is_logged: true, user_na
 describe('CommitNavbar', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("its ⋯ menu copies the commit id and links to its author's commits", async () => {
+  // copying asks for a secure context, that jsdom doesn't have
+  const mock_clipboard = () => {
     const writeText = vi.fn(async () => {});
+    vi.stubGlobal('isSecureContext', true);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    renderNavbar();
+    onTestFinished(() => { delete navigator.clipboard; });
+    return writeText;
+  };
+
+  it("its ⋯ menu copies the branch name and the commit id, and links to its author's commits", async () => {
+    const writeText = mock_clipboard();
+    renderNavbar({ commit: { ...commit, branch: 'origin/feature/denoise' } });
     fireEvent.click(screen.getByLabelText('Commit and batch actions'));
     expect((await screen.findByText('Commits by alice')).closest('a')).toHaveAttribute('href', '/p/committer/alice');
-    fireEvent.click(screen.getByText('Copy the commit id'));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(commit.id));
-    delete navigator.clipboard;
+    // as people check it out, without the remote's name
+    fireEvent.click(screen.getByText('Copy the branch name'));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('feature/denoise'));
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    fireEvent.click(await screen.findByText('Copy the commit id'));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(commit.id));
+  });
+
+  it("the row copies the branch name and the commit id in a click", async () => {
+    const writeText = mock_clipboard();
+    renderNavbar();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the branch name feature/denoise' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('feature/denoise'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the commit id abcdef1' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(commit.id));
+  });
+
+  it("without a branch, there's none to copy", () => {
+    renderNavbar({ commit: { ...commit, branch: null } });
+    expect(screen.getByRole('button', { name: /Copy the commit id/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Copy the branch name/ })).toBeNull();
+  });
+
+  it("the reference can be removed, not the new results", async () => {
+    renderNavbar();
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    await screen.findByText('Copy the commit id');
+    expect(screen.queryByText('Remove from comparison')).toBeNull();
   });
 
   it("what its ⋯ menu does to the row can be undone", async () => {

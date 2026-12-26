@@ -192,6 +192,28 @@ test("the batches tab lists the batches of the commit's author, the CI's include
   expect(screen.getByRole('checkbox', { name: 'CI batches' })).toBeChecked();
 });
 
+test("no batches listed: it says the CI's aren't, and can show them", async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  const { getMockImplementation } = fetch;
+  const answer = getMockImplementation.call(fetch);
+  fetch.mockImplementation(input => input.includes('/api/v1/batches') && input.includes('origin=') ? Promise.resolve(new Response('[]')) : answer(input));
+  await openPicker('Commit aaa', 'Recent batches');
+  fireEvent.click(screen.getByRole('radio', { name: 'Everyone’s' }));
+  expect(await screen.findByText(/No recent batches in this project/)).toHaveTextContent('The CI’s aren’t listed');
+  fireEvent.click(screen.getByRole('button', { name: 'Show CI batches' }));
+  expect((await within(listbox()).findAllByRole('option')).length).toBeGreaterThan(0);
+  expect(screen.getByRole('checkbox', { name: 'CI batches' })).toBeChecked();
+});
+
+test('after a pick, the focus is back on what opened the picker', async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  const input = await openPicker('Commit bbb');
+  await screen.findByRole('option', { name: /Latest on master/ });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  await waitFor(() => expect(document.activeElement).toHaveClass('qa-pick'));
+});
+
 const whose = () => within(screen.getByRole('radiogroup', { name: 'Whose batches' })).getAllByRole('radio').map(radio => radio.textContent);
 test("typing a name finds that person's batches", async () => {
   show(`/p/commit/${a}?reference=${b}`);

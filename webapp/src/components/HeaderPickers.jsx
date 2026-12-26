@@ -203,6 +203,12 @@ const Panel = styled.div`
     padding: 0 10px 8px;
     border-bottom: 1px solid var(--qa-border-subtle);
   }
+  /* phones: the tabs' names need the room */
+  @media (max-width: 640px) {
+    .qa-picker-tabs .bp6-icon {
+      display: none;
+    }
+  }
   .qa-picker-head {
     display: flex;
     align-items: center;
@@ -780,7 +786,6 @@ const useBatchOptions = ({ row, put, search, active }) => {
   };
 
   const batches = filter_batches(query.data, { show_ci });
-  const hidden_ci = show_ci ? 0 : (query.data ?? []).filter(is_ci).length;
   const current = row.adds ? undefined : batches.find(batch => places_of(batch, [row]).length > 0);
   const known = new Set();
   const once = batch => !known.has(batch.id) && !!known.add(batch.id);
@@ -796,7 +801,8 @@ const useBatchOptions = ({ row, put, search, active }) => {
         ? <div className="qa-empty">Could not load the batches: {errorMessage(query.error)}</div>
         : <div className="qa-empty">
           {scope === 'mine' ? 'You have no recent batches in this project.' : scope === 'author' ? <>No recent batches of <b>{author}</b> in this project.</> : 'No recent batches in this project.'}
-          {hidden_ci > 0 && <><br/>{hidden_ci} CI batch{hidden_ci === 1 ? ' is' : 'es are'} hidden: switch on <b>CI batches</b> to see {hidden_ci === 1 ? 'it' : 'them'}.</>}
+          {/* the server doesn't say if there are some */}
+          {!show_ci && <><br/>The CI’s aren’t listed. <Button size="small" variant="outlined" text="Show CI batches" style={{ marginLeft: 4 }} onMouseDown={event => event.preventDefault()} onClick={() => setShowCi(true)}/></>}
         </div>,
       controls: <>
         <span className="qa-picker-head-label">
@@ -940,9 +946,10 @@ const useMilestoneOptions = ({ row, put, close, pickBranch, search }) => {
 
 
 const tabs = [
-  { value: 'commits', label: 'Commits' },
-  { value: 'batches', label: 'Recent batches' },
-  { value: 'milestones', label: 'Milestones' },
+  // the icons they have in the commits list and the sidebar
+  { value: 'commits', label: 'Commits', icon: 'git-commit' },
+  { value: 'batches', label: 'Recent batches', icon: 'layers' },
+  { value: 'milestones', label: 'Milestones', icon: 'star' },
 ];
 
 export const ResultsPanel = ({ row, close }) => {
@@ -1023,6 +1030,12 @@ const ResultsPicker = ({ row, placement = 'bottom-start', renderTarget }) => {
   const is_open = usePickerStore(state => state.open === row.key);
   const setOpen = usePickerStore(state => state.setOpen);
   const close = () => setOpen(null);
+  // after a pick, the focus goes back to what opened it, unless people moved on: else the keyboard starts from the page's top
+  const id = useId();
+  const onClosed = node => {
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || node?.contains(focused)) document.getElementById(id)?.focus({ preventScroll: true });
+  };
   return <PopoverNext
     isOpen={is_open}
     onInteraction={next => next ? setOpen(row.key) : close()}
@@ -1030,7 +1043,8 @@ const ResultsPicker = ({ row, placement = 'bottom-start', renderTarget }) => {
     autoFocus={false}
     lazy
     content={<ResultsPanel row={row} close={close}/>}
-    renderTarget={renderTarget}
+    onClosed={onClosed}
+    renderTarget={props => renderTarget({ ...props, id })}
   />;
 };
 

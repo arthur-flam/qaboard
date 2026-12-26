@@ -48,6 +48,15 @@ test('reads commit ids, links to commit pages and branch names', () => {
   expect(parse_go('two words')).toBe(null);
   expect(parse_go(`https://qa.example.com/group/my%20repo/commit/${sha}?reference=abc`)).toEqual({ sha, project: 'group/my repo' });
   expect(parse_go('/group/repo/commit/7e3b91c')).toEqual({ sha: '7e3b91c', project: 'group/repo' });
+  // from a terminal
+  expect(parse_go(`commit ${sha}`)).toEqual({ sha });
+  expect(parse_person(`commit ${sha}`)).toBe(null);
+  expect(parse_go('refs/heads/feature/denoise')).toEqual({ branch: 'feature/denoise' });
+  expect(parse_go('refs/remotes/origin/main')).toEqual({ branch: 'main' });
+  // from GitLab or GitHub: in the row's project, a repository can have several
+  expect(parse_go(`https://git.example.com/group/repo/-/commit/${sha}?merge_request_iid=3`)).toEqual({ sha });
+  expect(parse_go('https://git.example.com/group/repo/-/tree/feature/denoise?ref_type=heads')).toEqual({ branch: 'feature/denoise' });
+  expect(parse_go('https://github.com/group/repo/tree/feature%2Fdenoise')).toEqual({ branch: 'feature/denoise' });
 });
 
 test('reads names of people, but not in links and ids', () => {

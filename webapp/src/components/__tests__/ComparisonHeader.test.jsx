@@ -87,6 +87,11 @@ test('milestones, and commits from the same branch', async () => {
   expect(header().getByRole('button', { name: 'Copy the commit id aaaaaaa' })).toBeInTheDocument();
 });
 
+test('without a reference, the row says to pick one', async () => {
+  show(`/p/commit/${d}?reference=`);
+  expect(await header().findByRole('button', { name: /^No reference: pick one/ })).toBeInTheDocument();
+});
+
 test('one link and one refresh for the page: it reloads all the results compared', async () => {
   show(`/p/commit/${d}?reference=${c}&compare=${a}`);
   await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, aaaaaaa'));

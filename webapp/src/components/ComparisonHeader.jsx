@@ -33,7 +33,7 @@ import { Button, Classes, Icon, InputGroup, Menu, MenuDivider, MenuItem, Navbar,
 import { DateTime } from "luxon";
 
 import { CommitNavbar } from "./CommitNavbar";
-import { CommitId } from "./CommitId";
+import { CommitId, CopyCommitItems } from "./CommitId";
 import { SideLabel } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { CopyLinkButton } from "./CopyLinkButton";
@@ -160,6 +160,19 @@ const Ledger = styled(Navbar)`
   }
   .qa-row-label > * {
     margin-right: 0 !important;
+  }
+  /* at the end: the ids line up, also under rows without a branch */
+  .qa-row-sha {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .qa-copy-branch {
+    min-width: 20px;
+    min-height: 20px;
+    padding: 0 4px;
+    cursor: copy;
   }
   .qa-sha {
     border: 0;
@@ -656,7 +669,8 @@ export const milestone_fields = milestones => {
 const MilestoneContext = ({ milestone, commit, fields }) => {
   const notes = milestone.notes?.trim();
   const text = notes ? notes.split('\n')[0] : commit?.message?.split('\n')[0];
-  const title = [notes, commit?.message && `Commit: ${commit.message}`].filter(Boolean).join('\n\n');
+  // a commit picked in the lists shows as its milestone, when it has one: which commit that is
+  const title = [notes, commit?.message && `Commit: ${commit.message}`, commit?.branch && `Branch: ${commit.branch}`].filter(Boolean).join('\n\n');
   return <>
     <Icon icon="star" size={12} style={{ color: 'var(--qa-export-settings)', marginRight: 6, flex: 'none' }} title="A milestone"/>
     {fields?.group && !!milestone.group && <><span className="qa-optional">{milestone.group}</span><Sep/></>}
@@ -814,7 +828,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
       {why_text(reference, reference.commit, new_label, fields) ?? <span className="qa-text">{reference.commit_id?.slice(0, 7)}</span>}
     </ResultsPick></span>
     <span className="qa-row-who">{who_of(reference, reference.commit, fields)}</span>
-    <CommitId id={reference.commit?.id ?? reference.commit_id}/>
+    <CommitId commit={reference.commit} id={reference.commit?.id ?? reference.commit_id}/>
     <span className="qa-row-batch">
       <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} compact/>
       {match}
@@ -850,6 +864,8 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         <MenuItem icon="arrow-up" text="Move up" label="Alt ↑" disabled={!actions.canMove(-1)} onClick={() => actions.move(-1)} shouldDismissPopover={false}/>
         <MenuItem icon="arrow-down" text="Move down" label="Alt ↓" disabled={!actions.canMove(1)} onClick={() => actions.move(1)} shouldDismissPopover={false}/>
         <MenuDivider/>
+        <CopyCommitItems commit={reference.commit}/>
+        {!!reference.commit?.id && <MenuDivider/>}
         <MenuItem icon={together_mode === 'all' ? 'layers' : 'grid-view'} text={together_mode === 'all' ? 'Show one reference at a time' : 'Show the references together'} onClick={actions.toggleMode}/>
         <MenuItem icon="cross" text="Remove" label="Del" onClick={actions.remove}/>
       </Menu>}>
@@ -1168,7 +1184,8 @@ export const ComparisonHeader = () => {
         badge={anchor === index && <AnchorBadge/>}
         match={<MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
         onCopy={() => updateSelected(duplicate_reference(resolved, index, reference.display_label))}
-        context={reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
+        // people removed it: '', not undefined, that waits for the default one
+        context={selected.ref_commit_id === '' ? <span className="qa-text">No reference: pick one</span> : reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
         who={who_of(reference, ref_commit, fields)}
         extra={<span className="qa-row-end">{add_here}</span>}
       /></PickerRow>

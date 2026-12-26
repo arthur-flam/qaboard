@@ -21,7 +21,7 @@ import { MultiSelect } from "@blueprintjs/select";
 
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import { removeReference } from "./AddReference";
-import { CommitId, copy_commit_id } from "./CommitId";
+import { CommitId, CopyCommitItems } from "./CommitId";
 import { SideLabel, milestone_label_hint } from "./SideLabel";
 import { CommitMilestoneButton } from "../milestones/CommitMilestone"
 import { milestone_name, milestones_of } from "../milestones/api"
@@ -315,7 +315,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
   // with several references, the next one is shown
   const removeSelection = () => references?.length > 1
     ? removeReference({ ...selected, references }, selected.ref_index, side?.label)
-    : changeWithUndo(() => updateSelected({ [commit_attr]: '' }), type === 'new' ? 'Cleared the new commit' : 'Removed the reference', { icon: 'cross' })
+    : changeWithUndo(() => updateSelected({ [commit_attr]: '' }), 'Removed the reference', { icon: 'cross' })
 
   const copyToOtherType = () => changeWithUndo(() => {
     const other_commit_attr = `${other_type}_commit_id`
@@ -406,9 +406,10 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
     {!!onCopy && <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={onCopy}/>}
     {!!picker_row && type === 'ref' && <MenuItem className="qa-phones-only" icon="plus" text="Add another reference…" onClick={() => menu_picker.open('add')}/>}
     <MenuItem icon="git-repo" text="Show the commit in another project…" onClick={() => setShowProjectDialog(true)}/>
-    <MenuItem icon="cross" text="Remove from comparison" onClick={removeSelection}/>
+    {/* the page is about the new results: without them it has nothing to show */}
+    {type === 'ref' && <MenuItem icon="cross" text="Remove from comparison" onClick={removeSelection}/>}
     <MenuDivider/>
-    {!!commit?.id && <MenuItem icon="duplicate" text="Copy the commit id" label={<span className={Classes.MONOSPACE_TEXT}>{commit.id.slice(0, 7)}</span>} onClick={() => copy_commit_id(commit.id)}/>}
+    <CopyCommitItems commit={commit}/>
     {!!committer_location && <MenuItem icon="person" text={`Commits by ${commit.committer_name}`} href={committer_location} onClick={go(committer_location)}/>}
     {!!commit && <MenuItem icon="folder-open" text="Files">
       <MenuDivider title="The commit's artifacts"/>
@@ -546,7 +547,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
       </Tooltip>}
     </span>
     <span className="qa-row-who">{who}</span>
-    <CommitId id={commit?.id}/>
+    <CommitId commit={commit}/>
     <span className="qa-row-batch">
       <SelectBatchesNav
         commit={commit}

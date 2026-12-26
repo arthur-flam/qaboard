@@ -374,3 +374,12 @@ html:not(.bp6-dark) .bp6-callout .bp6-text-muted {
     display: none;
   }
 }
+
+/* a branch's name at the end of a menu's item: long ones are cut */
+.qa-menu-branch {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
