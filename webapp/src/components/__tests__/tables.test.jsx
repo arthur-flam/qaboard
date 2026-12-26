@@ -262,6 +262,46 @@ describe('TableKpi with several references shown', () => {
     expect(cells(row_1).map(td => td.textContent)).toEqual(['32.6', '31.4']);
     expect(row_1.querySelector('.side-cell')).toBeNull();
   });
+
+  describe('in the Summary', () => {
+    const kpi_summary = { available_metrics: kpi_metrics, summary_metrics: ['psnr', 'runtime'] };
+    const summary = (sides_, props) => renderWithProviders(<MetricsSummary {...batches()} metrics={kpi_summary} sides={sides_} {...props}/>, { siteConfig: {} });
+    const row_of = name => screen.getByRole('rowheader', { name: new RegExp(name) }).closest('tr');
+
+    it('has a row per result and a column per metric, with changes vs the baseline and the best in bold', () => {
+      summary(sides());
+      expect(screen.getAllByRole('rowheader').map(th => th.textContent)).toEqual(['new', 'develop', 'v2.3']);
+      expect(row_of('develop')).toHaveClass('is-base');
+      const [runs, psnr, runtime] = cells(row_of('new'));
+      expect(runs).toHaveTextContent(/^2$/);
+      expect(psnr).toHaveClass('is-best');
+      expect(psnr.querySelector('.value')).toHaveTextContent('29.3');
+      // its runs aren't all better: 26 vs 27
+      expect(psnr).toHaveTextContent('1 run worse');
+      expect(runtime.querySelector('.delta')).toHaveClass('worse');
+    });
+
+    it("says that a result misses runs, and doesn't call it better or the best", () => {
+      summary(sides());
+      const [runs, psnr, runtime] = cells(row_of('v2.3'));
+      expect(runs).toHaveTextContent('1of 2');
+      expect(psnr.querySelector('.delta')).toHaveClass('changed');
+      // the lowest, over the only run it has
+      expect(runtime).not.toHaveClass('is-best');
+    });
+
+    it('waits for the runs of a result, and says when it has none', () => {
+      const [on_new, develop, third] = sides();
+      summary([on_new, develop, { ...third, loading: true, find: () => ({ output: undefined, mismatch: null }) }, { ...third, key: 'reference-3', label: 'v2.2', find: () => ({ output: undefined, mismatch: null }) }]);
+      expect(row_of('v2.3')).toHaveTextContent('Loading the runs');
+      expect(row_of('v2.2')).toHaveTextContent('No finished run matches those of new');
+    });
+
+    it('names the metrics not shown that got worse, and where', () => {
+      summary(sides(), { metrics: { ...kpi_summary, summary_metrics: ['psnr'] } });
+      expect(screen.getByText(/Not shown, but changed/)).toHaveTextContent('1 of 2 runs worse in new');
+    });
+  });
 });
 
 describe('MetricsSummary', () => {

@@ -102,8 +102,9 @@ The page's link keeps the references, the baseline and what you hid.
 ### See several references together {/* #show-references-together */}
 The [image viewer](/docs/user-guide/image-viewer#several-references-at-once) shows every reference in its tile,
 [plots](/docs/user-guide/other-viewers#plots) draw each with its own dash, and the
-[Metrics table](/docs/user-guide/metrics#metrics-table-several) has a column per result. Other views only compare two results: the
-wipe, text and file diffs, flame graphs, the blind test, the Summary and the Metrics diff. They compare new with the
+[Metrics table](/docs/user-guide/metrics#metrics-table-several) has a column per result. To choose between them, start with the
+[Summary](/docs/user-guide/metrics#summary-several), that has a row per result. Other views only compare two results: the
+wipe, text and file diffs, flame graphs, the blind test and the Metrics diff. They compare new with the
 baseline, or with the reference that <kbd>r</kbd> picks when new is the baseline.
 
 The page lists the new results' runs: a reference's run that no new run matches doesn't appear.
@@ -135,7 +136,7 @@ captures, see [Pick each run's reference run](/docs/user-guide/reference-runs).
 :::caution
 If you filter the new runs, filter the reference the same way (**Filter the reference's runs…**). Runs are only
 matched with the reference runs its filter leaves, and the **Summary** compares the new runs with every reference run
-of the same inputs, whatever their configuration.
+of the same inputs, whatever their configuration. With several references shown, it only counts the runs matched.
 :::
 
 ## Read configurations {/* #reading-configurations */}

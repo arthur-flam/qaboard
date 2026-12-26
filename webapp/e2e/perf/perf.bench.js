@@ -142,7 +142,7 @@ const scenarios = {
     // the header's row of the reference compared is the baseline, and the Summary compares with it
     const shows = async id => {
       await page.getByRole('button', { name: `${id} is the baseline` }).waitFor({ timeout: 60_000 });
-      await page.getByText(`Summary (new vs ${id})`).waitFor({ timeout: 60_000 });
+      await page.getByText(`the change vs ${id}, the baseline`).waitFor({ timeout: 60_000 });
     };
     const first = await measure(page, cdp, async () => {
       await page.keyboard.press('r');

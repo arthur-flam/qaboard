@@ -333,9 +333,9 @@ const CiCommitResults = () => {
   // the tables' columns: [new, reference]
   const { new: label_new, reference: label_ref } = comparison.labels;
   const table_labels = useMemo(() => [label_new, label_ref], [label_new, label_ref]);
-  // With several references shown, the Table has them all: the Summary and the Diff say they compare two
+  // With several references shown, the Summary and the Table have them all: the Diff says it compares two
   const shown_metrics_views = useMemo(() => several_shown(comparison.sides)
-    ? metrics_view_options.map(option => option.value === 'summary' ? { ...option, label: `Summary (${label_new} vs ${label_ref})` }
+    ? metrics_view_options.map(option => option.value === 'summary' ? { ...option, title: 'Each metric over all the runs, for every result shown' }
       : option.value === 'metrics-diff' ? { ...option, label: `Diff (${label_new} − ${label_ref})` }
       : { ...option, title: "Each run's metrics, for every result shown" })
     : metrics_view_options, [comparison.sides, label_new, label_ref]);
@@ -435,7 +435,7 @@ const CiCommitResults = () => {
   // The metrics view shown, if any: Summary, each run's values or their changes (one entry of the sidebar)
   const metrics_view = views.find(is_metrics_view);
   const showMetricsView = view => {
-    setMetricsView(view, several_shown(comparison.sides));
+    setMetricsView(view);
     updateSelected({ selected_views: selected_views.map(v => is_metrics_view(v) ? view : v) }, { defaults: { selected_views: comparison.default_views } });
   };
   // What the runs say: whether they have metrics about their results, not only how long they took
@@ -479,7 +479,7 @@ const CiCommitResults = () => {
       return search ? `${pathname}?${search}` : pathname;
     },
     goToView: view => {
-      if (is_metrics_view(view)) setMetricsView(view, several_shown(comparison.sides));
+      if (is_metrics_view(view)) setMetricsView(view);
       updateSelected({ selected_views: view }, { defaults: default_views });
     },
     // By parameters has a card per test, not per run
@@ -551,6 +551,7 @@ const CiCommitResults = () => {
                   new_batch={new_batch}
                   ref_batch={ref_batch}
                   labels={comparison.labels}
+                  sides={comparison.sides}
                 />
               </Card>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}

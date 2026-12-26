@@ -1,0 +1,52 @@
+import { common_aggregation, summary_cells, summary_sides } from '../summary';
+
+const psnr = { key: 'psnr', label: 'PSNR', smaller_is_better: false };
+// a result: each run's metrics, in the order of new's runs. undefined: no run
+const side = (key, runs, more) => ({ key, label: key, runs: runs.map(metrics => metrics && { metrics }), nb_runs: runs.filter(Boolean).length, ...more });
+const psnrs = values => values.map(value => value === undefined ? undefined : { psnr: value });
+
+test('each result has one number: the best says so, the others their change vs the baseline', () => {
+  const sides = [side('new', psnrs([30, 40])), side('main', psnrs([20, 30]), { is_base: true }), side('strong', psnrs([35, 45]))];
+  const [on_new, main, strong] = summary_cells(sides, psnr);
+  expect(on_new).toMatchObject({ value: 35, change: 'better', is_best: false, worse: null });
+  expect(main).toMatchObject({ value: 25, is_best: false });
+  expect(main.delta).toBeUndefined();
+  expect(strong).toMatchObject({ value: 40, is_best: true, delta: 15 });
+});
+
+test('the runs that got worse are counted when the number hides them', () => {
+  const sides = [side('new', psnrs([60, 20, 25])), side('main', psnrs([30, 30, 25]), { is_base: true }), side('weak', psnrs([20, 20, 25]))];
+  const [on_new, , weak] = summary_cells(sides, psnr);
+  expect(on_new).toMatchObject({ change: 'better', worse: 1 });
+  // the number says it
+  expect(weak).toMatchObject({ change: 'worse', worse: null });
+});
+
+test('a result without all its runs is neither the best, nor better or worse: those missing may be the hard ones', () => {
+  const sides = [side('new', psnrs([50, 20])), side('main', psnrs([45, 20]), { is_base: true }), side('partial', psnrs([50, undefined]))];
+  const [on_new, , partial] = summary_cells(sides, psnr);
+  expect(partial).toMatchObject({ value: 50, count: 1, is_partial: true, is_best: false, change: 'changed' });
+  expect(on_new).toMatchObject({ is_best: true, is_partial: false });
+});
+
+test('the metric says how to make one number, and what its target is', () => {
+  const failed = { key: 'failed', smaller_is_better: true, target: 1, aggregation: 'sum' };
+  const sides = [side('new', [{ failed: 0 }, { failed: 3 }]), side('main', [{ failed: 2 }, { failed: 2 }], { is_base: true }), side('none', [{}, {}])];
+  const [on_new, main, none] = summary_cells(sides, failed);
+  expect(on_new).toMatchObject({ value: 3, misses: 1, is_best: true });
+  expect(main).toMatchObject({ value: 4, misses: 2 });
+  expect(none).toMatchObject({ count: 0, is_partial: false, is_best: false, misses: 0 });
+  expect(common_aggregation([psnr, failed])).toBeNull();
+  expect(common_aggregation([psnr, { ...psnr, key: 'ssim' }])).toBe('average');
+});
+
+test("each new run is compared with its own run in each result; those that didn't finish don't count", () => {
+  const outputs_new = [{ id: 1, reference_id: 'a' }, { id: 2, reference_id: 'b' }, { id: 3 }];
+  const ref_batch = { outputs: { a: { id: 'a' }, b: { id: 'b', is_pending: true } } };
+  const other = { key: 'other', find: output => ({ output: output.id === 3 ? { id: 'z' } : undefined, mismatch: null }) };
+  const [on_new, reference, third] = summary_sides([{ key: 'new', is_new: true }, { key: 'reference', is_compared: true }, other], outputs_new, ref_batch);
+  expect(on_new.nb_runs).toBe(3);
+  expect(reference.runs.map(run => run?.id)).toEqual(['a', undefined, undefined]);
+  expect(third.runs.map(run => run?.id)).toEqual([undefined, undefined, 'z']);
+  expect(third.nb_runs).toBe(1);
+});

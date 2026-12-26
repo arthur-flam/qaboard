@@ -113,15 +113,6 @@ test("the metrics views are one entry: it opens the last one used, and its caret
   act(() => usePrefsStore.setState({ metricsView: 'summary' }));
 });
 
-test("with 3 results or more, Metrics opens the table: the Summary only compares two. Each case remembers its own", async () => {
-  renderSider('/kitefin/camera-isp/commit/0123456789abcdef?reference=1111111111111111&compare=2222222222222222');
-  const link = () => screen.findByRole('link', { name: /^Metrics/ });
-  expect(await link()).toHaveAttribute('href', expect.stringContaining('selected_views=metrics-table'));
-  const submenu = await openPanel(screen.getByRole('button', { name: 'Metrics views' }), 'Metrics table');
-  fireEvent.click(submenu.getByRole('link', { name: 'Metrics diff' }));
-  expect(usePrefsStore.getState()).toMatchObject({ metricsView: 'summary', metricsViewSeveral: 'metrics-diff' });
-});
-
 describe('the Admin menu', () => {
   const admin = () => screen.findByRole('link', { name: /^Admin/ });
   // its pages are in a panel, that its caret opens

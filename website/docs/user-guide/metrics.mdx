@@ -71,6 +71,17 @@ If the runs have different tuning parameters, a warning says the Summary mixes t
 (e.g. `threshold:0.5`) to compare like with like.
 :::
 
+<Anchor id="summary-several" />
+
+**With [several references shown](/docs/user-guide/comparing-results#show-references-together)**, the Summary helps you choose
+between them: a row per result, a column per metric, the best value in bold, and under each value its change relative to the baseline.
+It also says what the numbers hide:
+- **2 runs worse**: the average didn't get worse, but those runs did. Open the [Metrics table](#metrics-table-several) to find them.
+- **6 of 8**, under **Runs**: the result has no finished run for 2 of the new runs. The missing ones may be the hard ones, so its
+  numbers are never the best, and their changes stay gray.
+
+Each new run counts with [its own run](/docs/user-guide/comparing-results#how-runs-are-matched) in each reference.
+
 ## Metrics diff {/* #metrics-diff */}
 One row per run, and for each metric `new − ref`, then the change in percent. From a reference close to 0, a percentage says
 nothing: you see what it changed from instead, e.g. `1.5 (from 0.02)`. Under each metric's name, a bar counts the runs that

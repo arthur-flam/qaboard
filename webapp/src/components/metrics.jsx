@@ -25,7 +25,9 @@ import {
 } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
-import { delta_words } from "../comparison/sides";
+import { delta_words, several_shown } from "../comparison/sides";
+import { common_aggregation, summary_cells, summary_sides } from "../comparison/summary";
+import { SideLabel } from "./SideLabel";
 import { NonIdealState } from "./states";
 import { Callout } from "./headings";
 import { chosen_metrics, key_metrics, shown_metric_keys } from "../keyMetrics";
@@ -387,7 +389,8 @@ const automatic_summary = (metrics, outputs_new, outputs_ref, used_metrics) => {
 };
 
 // labels: what the commit page calls the new and reference results, and their colors (useComparison().labels)
-const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_ }) => {
+// sides: the results shown (useComparison().sides). With 2 references or more, a row per result instead of a row per metric
+const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides }) => {
   const labels = useLabels(labels_);
   const { available_metrics = {} } = metrics ?? {};
   const used_metrics = new_batch?.used_metrics;
@@ -396,6 +399,10 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
   const { outputs_new, outputs_ref } = useMemo(
     () => new_batch?.filtered ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : { outputs_new: [], outputs_ref: [] },
     [new_batch, ref_batch],
+  );
+  const several = useMemo(
+    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch) : null,
+    [sides, breakdown_by_tag, outputs_new, ref_batch],
   );
   // By default we show the metrics we were given, or the project's: its summary metrics, else those it chose elsewhere.
   // Else the first ones (keyMetrics.js), and among those as important, those that changed the most vs the reference.
@@ -421,8 +428,9 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
       .filter(k => !shown.has(k) && used_metrics?.has(k) && new_batch?.metrics_with_refs?.has(k))
       .map(k => metric_info(available_metrics, k));
     if (hidden.length === 0) return [];
+    if (several) return hidden_changes_of(several, hidden);
     return unshown_changes(outputs_new, outputs_new.map(o => ref_batch.outputs[o.reference_id]), hidden);
-  }, [breakdown_by_tag, ref_batch, shown_signature, available_metrics, used_metrics, new_batch, outputs_new]);
+  }, [breakdown_by_tag, ref_batch, shown_signature, available_metrics, used_metrics, new_batch, outputs_new, several]);
   const { tags, outputs_by_tag } = useMemo(
     () => breakdown_by_tag ? tags_breakdown(outputs_new) : { tags: {}, outputs_by_tag: {} },
     [breakdown_by_tag, outputs_new],
@@ -454,7 +462,8 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
   return (
     <div>
       {/* only the runs we aggregate: e.g. not after filtering on one configuration */}
-      {(!batch_data.optimization && mixed_parameters(outputs_new).length > 0) && (
+      {!!several && <MixedParameters sides={several}/>}
+      {(!several && !batch_data.optimization && mixed_parameters(outputs_new).length > 0) && (
         <Callout intent={Intent.WARNING}>
           The aggregation below contains all runs, possibly with tuning <strong>parameters mixed together.</strong>
         </Callout>
@@ -473,7 +482,8 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         count={default_keys.length}
         has_reference={outputs_ref.length > 0}
       />}
-      {!no_runs_state && selected_metrics.length > 0 && <SummaryScroll><SummaryTable aria-label="Summary of the metrics">
+      {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics}/>}
+      {!no_runs_state && selected_metrics.length > 0 && !several && <SummaryScroll><SummaryTable aria-label="Summary of the metrics">
         <thead>
           <tr>
             <th scope="col">Metric</th>
@@ -509,6 +519,123 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
       {!no_runs_state && <UndeclaredMetricsNote metrics={selected_metrics}/>}
     </div>
   );
+};
+
+// Metrics not shown whose runs changed vs the baseline's: of the result where the most runs got worse
+const hidden_changes_of = (sides, metrics) => {
+  const base = sides.find(side => side.is_base);
+  const by_metric = new Map();
+  for (const side of sides) {
+    if (side === base || side.nb_runs === 0) continue;
+    // the runs both have
+    const pairs = side.runs.map((run, i) => [run, base.runs[i]]).filter(([run, base_run]) => run && base_run);
+    for (const change of unshown_changes(pairs.map(([run]) => run), pairs.map(([, base_run]) => base_run), metrics)) {
+      const known = by_metric.get(change.metric.key);
+      if (!known || (change.worse ?? 0) > (known.worse ?? 0)) by_metric.set(change.metric.key, { ...change, side: side.label });
+    }
+  }
+  return [...by_metric.values()].sort((a, b) => (b.worse ?? 0) - (a.worse ?? 0));
+};
+
+const MixedParameters = ({ sides }) => {
+  const mixed = sides.filter(side => mixed_parameters(side.runs.filter(Boolean)).length > 0);
+  return mixed.length > 0 && <Callout intent={Intent.WARNING}>
+    {mixed.map(side => side.label).join(', ')}: the numbers below are over all the runs, possibly with tuning <strong>parameters mixed together.</strong>
+  </Callout>;
+};
+
+const SidesTable = styled(SummaryTable)`
+  width: auto;
+  && th, && td { vertical-align: top; }
+  && thead th { vertical-align: bottom; }
+  && thead th.metric-name { max-width: 170px; }
+  & thead small, & td small {
+    display: block;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 16px;
+    color: var(--qa-text-muted);
+  }
+  /* the names stay in view when there are many metrics */
+  & tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--qa-surface);
+  }
+  & tbody tr.is-base > * { background: color-mix(in srgb, var(--side-color) 9%, var(--qa-surface)); }
+  & tbody tr.is-base > :first-child { box-shadow: inset 3px 0 0 var(--side-color); }
+  & .value { color: var(--qa-text); }
+  & .is-best .value { font-weight: 700; }
+  & .delta { display: block; font-size: 12px; line-height: 16px; color: var(--qa-text-muted); }
+  & .delta.better { color: var(--qa-text-success); }
+  & .delta.worse, & td small.is-bad { color: var(--qa-text-danger); }
+  & td small.is-partial { color: var(--qa-text-warning); }
+`;
+
+// Which of several results is the best? A row per result, a column per metric: the best in bold, the change vs the baseline
+// under each number, and what the number hides (comparison/summary.js).
+const SidesSummary = ({ sides, metrics }) => {
+  const baseline = sides.find(side => side.is_base);
+  const cells = useMemo(() => metrics.map(m => summary_cells(sides, m)), [sides, metrics]);
+  const aggregation = common_aggregation(metrics);
+  const total = sides[0].runs.length;
+  const runs = count => `${count} run${count === 1 ? '' : 's'}`;
+  return <>
+    <p className={Classes.TEXT_MUTED} style={note_style}>
+      {aggregation ? `The ${aggregation} over each result's runs` : "Over each result's runs"}, the best in bold. Under it, the change vs <b>{baseline.label}</b>, the baseline.
+    </p>
+    <SummaryScroll><SidesTable aria-label="Summary of the metrics, for each result">
+      <thead>
+        <tr>
+          <th scope="col">Result</th>
+          <th scope="col" className="number" title={`The finished runs that match those of ${sides[0].label}`}>Runs</th>
+          {metrics.map(m => <th scope="col" key={m.key} className="number metric-name">
+            <SummaryMetricName metric={m}/>
+            <small>{[
+              !aggregation && summary_aggregation(m),
+              has_target(m) ? `target ${m.smaller_is_better ? '≤' : '≥'} ${format_metric(m.target, m)}` : is_direction_unknown(m) ? null : `${m.smaller_is_better ? 'lower' : 'higher'} is better`,
+            ].filter(Boolean).join(', ')}</small>
+          </th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {sides.map((side, s) => <tr key={side.key} className={side.is_base ? 'is-base' : undefined} style={{ '--side-color': side.color.css }}>
+          <th scope="row">
+            <SideLabel color={side.color.css} label={side.label} editable={false}/>
+            {side.is_base && <span role="img" aria-label="the baseline" title={`${side.label} is the baseline: the other results are compared to it`} style={{ marginLeft: 6, color: 'var(--side-color)' }}><Icon icon="alignment-bottom" size={11}/></span>}
+          </th>
+          {side.loading
+            ? <td colSpan={metrics.length + 1}><span className={Classes.SKELETON}>Loading the runs of this result</span></td>
+            : side.nb_runs === 0
+              ? <td colSpan={metrics.length + 1} className={Classes.TEXT_MUTED}>No finished run matches those of {sides[0].label}</td>
+              : <>
+                <td className="number">
+                  {side.nb_runs}
+                  {side.nb_runs < total && <small className="is-partial">of {total}</small>}
+                </td>
+                {metrics.map((m, i) => <SummaryCell key={m.key} cell={cells[i][s]} metric={m} side={side} baseline={baseline} runs={runs} is_partial_side={side.nb_runs < total}/>)}
+              </>}
+        </tr>)}
+      </tbody>
+    </SidesTable></SummaryScroll>
+  </>;
+};
+
+// (React warns of a `key` among spread props)
+const SummaryMetricName = ({ metric: { key: _key, ...metric } }) => <MetricHeader condensed {...metric}/>;
+
+const SummaryCell = ({ cell, metric: m, side, baseline, runs, is_partial_side }) => {
+  if (cell.count === 0) return <td className="number" aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
+  return <td className={`number ${cell.is_best ? 'is-best' : ''}`}>
+    <span className="value" title={`${m.label}, ${side.label}: ${summary_aggregation(m)} of ${runs(cell.count)}${cell.is_best ? ', the best' : ''}`}>{format_metric(cell.value, m)}</span>
+    {cell.is_best && <span className="qa-sr-only"> (the best)</span>}
+    <BaselineDelta cell={cell} metric={m} label={side.label} baseline_label={baseline.label}/>
+    {/* the row says it already when its runs are missing for every metric */}
+    {cell.is_partial && !is_partial_side && <small className="is-partial">over {runs(cell.count)} only</small>}
+    {!!cell.worse && <small className="is-bad" title={`On ${runs(cell.worse)}, ${side.label} is worse than ${baseline.label}: the ${summary_aggregation(m)} doesn't show it`}>{runs(cell.worse)} worse</small>}
+    {cell.misses > 0 && <small className="is-bad">{cell.misses} of {cell.count} miss{cell.misses === 1 ? 'es' : ''} the target</small>}
+  </td>;
 };
 
 const NoSummaryMetrics = () => {
@@ -565,7 +692,7 @@ const HiddenChanges = ({ changes, onShow }) => {
     Not shown, but changed:{' '}
     {named.map((c, i) => <Fragment key={c.metric.key}>
       {i > 0 && ' · '}
-      <span className="name">{c.metric.label}</span>, {change_words(c)}
+      <span className="name">{c.metric.label}</span>, {change_words(c)}{!!c.side && ` in ${c.side}`}
     </Fragment>)}
     {more > 0 && ` · and ${more} more`}{' '}
     <Button
