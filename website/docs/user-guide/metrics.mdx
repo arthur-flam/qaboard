@@ -60,7 +60,12 @@ An average isn't always the right number: counts add up, and one slow run can mo
 sum or the median of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics). The header, or a word next to
 the number, says which. Trends, the lists of commits and emails show the same number.
 
-- **It compares like with like**: it only uses the finished runs, and the reference's runs on the same inputs.
+- **It compares like with like**: it only uses the finished runs, and the reference run
+  [each is matched with](/docs/user-guide/comparing-results#how-runs-are-matched). A reference's run that matches several, e.g. a
+  tuning's, counts once. New runs without a reference run still count.
+- **All the reference's runs, if you want them**: when some match none of your commit's, a line above the table says how many are
+  left out. Pick **All runs** there to count them, e.g. to read a release's own average. The change then also
+  comes from tests your commit didn't run. The link keeps your choice.
 - **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust an average.
 - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
 - **When the project doesn't choose its metrics**, you see up to 8: those with targets first, those that say
@@ -70,6 +75,15 @@ the number, says which. Trends, the lists of commits and emails show the same nu
 If the runs have different tuning parameters, a warning says the Summary mixes them all together. Filter the runs
 (e.g. `threshold:0.5`) to compare like with like.
 :::
+
+<Anchor id="summary-several" />
+
+**With [several references shown](/docs/user-guide/comparing-results#show-references-together)**, the Summary helps you choose
+between them: a row per result, a column per metric, the best value in bold, and under each value its change relative to the baseline.
+It also says what the numbers hide:
+- **2 runs worse**: the average didn't get worse, but those runs did. Open the [Metrics table](#metrics-table-several) to find them.
+- **6 of 8**, under **Runs**: the result has no finished run for 2 of the new runs. The missing ones may be the hard ones, so its
+  numbers are never the best, and their changes stay gray.
 
 ## Metrics diff {/* #metrics-diff */}
 One row per run, and for each metric `new − ref`, then the change in percent. From a reference close to 0, a percentage says
@@ -83,7 +97,7 @@ got better and worse. Click a row to [see the run's outputs](#run-pane).
 - **Orange tags** (**Input**, **Config** or **Platform**, with a `≠`) mean that the reference run isn't exactly the same. See
   [How runs are matched](/docs/user-guide/comparing-results#how-runs-are-matched).
 - **A metric is missing?** The view only shows those the reference runs have too.
-- **With [several references](/docs/user-guide/comparing-results#show-references-together)** and new as the anchor, clicking a metric
+- **With [several references](/docs/user-guide/comparing-results#show-references-together)** and new as the baseline, clicking a metric
   sorts by how far apart the results are, to find the runs where they disagree most.
 
 ## Metrics table {/* #metrics-table */}
@@ -106,7 +120,7 @@ which way is better, and how many runs meet it. Click a metric's name to sort th
 
 **With several references shown**
 ([see several references together](/docs/user-guide/comparing-results#show-references-together)), each metric has a column per
-result. Under each value is its change relative to the anchor ⚓, and each run's best value is in bold. Cells aren't colored by their
+result. Under each value is its change relative to the baseline, and each run's best value is in bold. Cells aren't colored by their
 target then. When there are too many columns, uncheck references, or pick fewer metrics.
 
 ## Open a run next to the table {/* #run-pane */}

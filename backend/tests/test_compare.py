@@ -131,10 +131,20 @@ def test_changes_within_the_tolerance():
 
 @pytest.mark.parametrize('case', FIXTURE['expected']['aggregations'])
 def test_the_summary_aggregates_metrics_as_their_definition_says(case):
-  outputs = lambda values: [{'id': i, 'test_input_path': 'a', 'metrics': {'m': value}} for i, value in enumerate(values)]
+  outputs = lambda values: [{'id': i, 'test_input_path': str(i), 'metrics': {'m': value}} for i, value in enumerate(values)]
   definition = {'aggregation': case['aggregation']} if case['aggregation'] else {}
   metric = compare_outputs(outputs(case['new']), outputs(case['ref']), {'m': definition}, metrics=['m'])['metrics']['m']
   assert (metric['aggregation'], metric['new']['value'], metric['ref']['value']) == (case['used'], case['new_value'], case['ref_value'])
+
+
+def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():
+  run = lambda id, config, value: {'id': id, 'test_input_path': 'a', 'configurations': [config], 'metrics': {'m': value}}
+  # int8 only, against a reference that ran fp32 too
+  metric = compare_outputs([run(1, 'int8', 10)], [run(2, 'int8', 8), run(3, 'fp32', 100)], {'m': {'target': 50}})['metrics']['m']
+  assert metric['ref'] == {'value': 8, 'pass_rate': 1.0, 'median': 54, 'count': 2}
+  # a sweep: the reference's only run counts once
+  metric = compare_outputs([run(1, 'x1', 1), run(2, 'x2', 2)], [run(3, 'x1', 5)], {'m': {'aggregation': 'sum'}})['metrics']['m']
+  assert (metric['new']['value'], metric['ref']['value']) == (3, 5)
 
 
 def test_relative_change_uses_the_magnitude_of_the_reference():
