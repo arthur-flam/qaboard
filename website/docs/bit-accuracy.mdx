@@ -129,7 +129,8 @@ The footer of *.hex* images can change without failing the checks when both mani
 `qa check-bit-accuracy --batch <batch>` compares the results of `qa batch <batch>` with:
 - the latest commit of `project.reference_branch` (default: your repository's default branch, else `main`) on your git remote,
 - or, in the CI of that branch, the commit's parents: a merge is compared with the commits it merges,
-- or what you give with `--reference`: a branch, a tag or a commit. The camera ISP compares with its release,
+- or what you give with `--reference`: a branch, a tag or a commit. `qa` asks your git remote where branches and tags
+  are now. If it can't reach it, it uses your last `git fetch`, with a warning. The camera ISP compares with its release,
   `qa --platform hw-model check-bit-accuracy --batch bitexact --reference <release-sha>`.
 
 A `<batch>` that is neither a batch nor the path of inputs fails the check: a typo would compare nothing.

@@ -98,7 +98,7 @@ class TestGitHead(unittest.TestCase):
 
   def test_worktree_detached(self):
     git('checkout', '-q', '--detach', cwd=self.worktree)
-    self.assertEqual(git_head(self.worktree), (self.worktree_sha, self.worktree_sha))
+    self.assertEqual(git_head(self.worktree), ('', self.worktree_sha))
 
   def test_worktree_absolute_commondir(self):
     from qaboard.git import git_dirs
@@ -113,6 +113,70 @@ class TestGitHead(unittest.TestCase):
     # config.py falls back to placeholders
     with self.assertRaises(OSError):
       git_head(make_broken_checkout(self.tmp))
+
+
+@unittest.skipIf(shutil.which('git') is None, "git is not installed")
+class TestReferences(unittest.TestCase):
+  """The commit `qa check-bit-accuracy --reference` compares with, and its folder"""
+  def setUp(self):
+    self.tmp = Path(tempfile.mkdtemp())
+    self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+    self.remote, self.clone = self.tmp / 'remote', self.tmp / 'clone'
+    self.remote.mkdir()
+    git('init', '-q', '-b', 'main', cwd=self.remote)
+    self.released = self.commit('released')
+    git('tag', '-a', 'v1.0', '-m', 'release', cwd=self.remote)
+    git('tag', 'light', cwd=self.remote)
+    # sorted before main: `git ls-remote origin main` lists it first
+    git('checkout', '-q', '-b', 'feature/main', cwd=self.remote)
+    self.feature = self.commit('feature')
+    git('checkout', '-q', 'main', cwd=self.remote)
+    git('clone', '-q', str(self.remote), str(self.clone), cwd=self.tmp)
+    self.main = self.commit('pushed since the clone was made')
+    git('tag', '-a', 'v2.0', '-m', 'release', cwd=self.remote)
+    previous = os.getcwd()
+    self.addCleanup(os.chdir, previous)
+    os.chdir(self.clone)
+
+  def commit(self, message):
+    git('commit', '-q', '--allow-empty', '-m', message, cwd=self.remote)
+    return git('rev-parse', 'HEAD', cwd=self.remote)
+
+  def test_latest_commit(self):
+    from qaboard.git import latest_commit
+    self.assertEqual(latest_commit('main'), self.main)
+    self.assertEqual(latest_commit('origin/main'), self.main)
+    self.assertEqual(latest_commit('feature/main'), self.feature)
+    # the commit of annotated tags, not the tag's object, also when the clone doesn't have the tag
+    self.assertEqual([latest_commit(tag) for tag in ('v1.0', 'light', 'v2.0')], [self.released, self.released, self.main])
+    self.assertEqual(latest_commit(self.released), self.released)
+    self.assertEqual(latest_commit(self.released[:8]), self.released)
+    self.assertEqual(latest_commit('no-such-ref'), 'no-such-ref')
+
+  def test_a_branch_wins_over_a_tag_with_its_name(self):
+    from qaboard.git import latest_commit
+    git('tag', '-a', 'main', '-m', 'odd', self.released, cwd=self.remote)
+    self.assertEqual(latest_commit('main'), self.main)
+
+  def test_other_remotes(self):
+    from qaboard.git import latest_commit
+    git('remote', 'add', 'upstream', str(self.remote), cwd=self.clone)
+    git('remote', 'set-url', 'origin', str(self.tmp / 'gone'), cwd=self.clone)
+    self.assertEqual(latest_commit('upstream/main'), self.main)
+
+  def test_without_the_remote(self):
+    """Offline: what the last fetch brought, and we say so"""
+    from qaboard.git import latest_commit
+    git('remote', 'set-url', 'origin', str(self.tmp / 'gone'), cwd=self.clone)
+    with mock.patch('qaboard.ui.warning') as warning:
+      self.assertEqual(latest_commit('main'), self.released)
+    self.assertIn('last `git fetch`', warning.call_args.args[0])
+    self.assertEqual(latest_commit('v1.0'), self.released)
+
+  def test_folder_of_a_tag(self):
+    from qaboard.conventions import get_commit_dirs, commit_dir_name
+    for reference in ('v1.0', 'light', self.released[:8], self.released):
+      self.assertEqual(get_commit_dirs(reference, self.clone), commit_dir_name(self.released), reference)
 
 
 class FakeGitPython:

@@ -683,16 +683,8 @@ def check_bit_accuracy(ctx, reference, batches, batches_files, strict, reference
       # We really should use Gitlab' API (or our database) to ask about previous pipelines on the branch
       reference_commits = git_parents(commit_id)
     else:
-      # ideally we should do something smarter...
-      # https://stackoverflow.com/questions/18222634/given-a-git-refname-can-i-detect-whether-its-a-hash-tag-or-branch
-      origin_reference = reference if "origin" in reference else f"origin/{reference}"
-      origin_latest_commit = latest_commit(origin_reference)
-      if origin_latest_commit != origin_reference: # it was a commit
-        ui.echo(f'Comparing bit-accuracy versus the latest remote commit of {origin_reference}', fg='cyan', bold=True)
-        reference_commits = [origin_latest_commit]
-      else:
-        ui.echo(f'Comparing bit-accuracy versus {reference}', fg='cyan', bold=True)
-        reference_commits = [reference]
+      ui.echo(f'Comparing bit-accuracy versus {reference}', fg='cyan', bold=True)
+      reference_commits = [latest_commit(reference)]
     ui.echo(f"{commit_id[:8]} versus {reference_commits}.", fg='cyan')
 
     current = current_runs(ctx)
