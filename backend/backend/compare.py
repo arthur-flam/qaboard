@@ -232,7 +232,7 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
 # ---------------------------------------------------------------------------- the comparison
 
 def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
-  """The runs the Summary aggregates: finished runs, and the reference's runs on the same inputs"""
+  """The runs `qa gate`'s medians are over: finished runs, and all the reference's runs on the same inputs"""
   new = [o for o in new_outputs if not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
   new_inputs = {o.get('test_input_path') for o in new}
   ref = [o for o in ref_outputs if not o.get('is_pending') and o.get('test_input_path') in new_inputs]
@@ -241,14 +241,20 @@ def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[L
 
 def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None) -> Dict[str, Any]:
   """
-  Per metric, the Summary's numbers: {value, median, count, pass_rate} of the new and reference runs. `value` is what the
-  Summary shows, `aggregation` says how it's computed. `delta` and `delta_relative` are the medians', for `qa gate`.
+  Per metric, {value, median, count, pass_rate} of the new and reference runs.
+  - `value`, `pass_rate`: the Summary's, over the reference runs matched with the new ones, each once. `aggregation` says how
+    `value` is computed.
+  - `median`, `count`, and the medians' `delta` and `delta_relative`: for `qa gate`, over all the reference's runs on the same
+    inputs. They decide merges: they didn't change when the Summary's did.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
   `metrics` restricts the metrics, by default all those with numbers in the new runs.
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
   ref_all = sorted((prepare_output(o) for o in ref_outputs), key=lambda o: o['id'])
   new, ref = summary_outputs(new_all, ref_all)
+  reference_runs = ReferenceRuns(ref_all)
+  matches = [matching_output(o, reference_runs.candidates(o)) for o in new]
+  matched = list({output_ref['id']: output_ref for output_ref, _ in matches if output_ref}.values())
 
   if metrics is None:
     keys = []
@@ -263,6 +269,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     m = info[key]
     new_values = [o['metrics'][key] for o in new if is_number((o.get('metrics') or {}).get(key))]
     ref_values = [o['metrics'][key] for o in ref if is_number((o.get('metrics') or {}).get(key))]
+    matched_values = [o['metrics'][key] for o in matched if is_number((o.get('metrics') or {}).get(key))]
     new_median, ref_median = median(new_values), median(ref_values)
     aggregation = aggregation_of(m)
     aggregate = AGGREGATIONS[aggregation]
@@ -270,7 +277,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       **m,
       'aggregation': aggregation,
       'new': {'value': finite(aggregate(new_values)) if new_values else None, 'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
-      'ref': {'value': finite(aggregate(ref_values)) if ref_values else None, 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(ref_values, m)},
+      'ref': {'value': finite(aggregate(matched_values)) if matched_values else None, 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(matched_values, m)},
       'delta': finite(new_median - ref_median) if new_median is not None and ref_median is not None else None,
       'delta_relative': finite(relative_change(new_median, ref_median)),
       # neither better nor worse: too small to matter to the project. The gate's limits don't depend on it
@@ -278,9 +285,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     }
 
   tests = []
-  reference_runs = ReferenceRuns(ref_all)
-  for o in new:
-    output_ref, mismatch = matching_output(o, reference_runs.candidates(o))
+  for o, (output_ref, mismatch) in zip(new, matches):
     ref_metrics = (output_ref or {}).get('metrics') or {}
     cells = {}
     for key in keys:
