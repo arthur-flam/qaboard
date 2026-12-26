@@ -460,16 +460,17 @@ export const remove_reference = (selected, index) => {
 // ...swap a reference with the top results: it goes in the top bar, and the top results take its place in the
 // references, shown in the bottom bar. Both bars change, nothing else: the same comparison, reversed.
 // Colors follow their results: the top bar takes the reference's color, and the reference's place the top's.
-export const swap_with_top = (selected, index) => {
-  const { references } = selected;
+// `keep`: the reference compared (the anchor) stays the one compared, when it's not the one swapped
+export const swap_with_top = (selected, index, { keep = false } = {}) => {
+  const { references, ref_index } = selected;
   const side = references[index];
   if (!side?.commit_id || !selected.new_commit_id) return {};
   const [color_new, ...colors] = side_colors(selected.color_new, references);
   const named = with_names(references).map((r, i) => ({ ...r, color: colors[i] }));
   const labels = swapped_labels(selected.label_new, named, index);
-  const swapped = named.map((r, i) => i === index ? { ...new_side(selected), label: labels.label_ref, color: color_new } : r);
+  const swapped = named.map((r, i) => i === index ? { ...new_side(selected), label: labels.label_ref, color: color_new, together: is_ticked(r) } : r);
   return {
-    ...references_changes(swapped, index, colors[index]),
+    ...references_changes(swapped, keep ? ref_index : index, colors[index]),
     new_project: side.project,
     new_commit_id: side.commit_id,
     selected_batch_new: side.batch || 'default',

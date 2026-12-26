@@ -58,6 +58,7 @@ import { is_milestone_side, milestone_selection_changes, owner_name } from "../m
 import { available_batch } from "../selectors/batches";
 import { anchor_of, match_counts, match_summary } from "../comparison/sides";
 import { toaster } from "../toaster";
+import { changeWithUndo } from "../selectionUndo";
 import { reference_branch_of } from "../defaults";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
 import { formatDateTime, toRelative } from '../utils/dates';
@@ -204,7 +205,19 @@ const Ledger = styled(Navbar)`
   .qa-row-context b {
     color: var(--qa-text);
     font-weight: 600;
+    /* whole before the message, unless it's long */
     flex: none;
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* a long branch leaves room for the message */
+  .qa-row-context .qa-first-branch {
+    max-width: 50%;
+  }
+  /* on the row's tint, muted text needs more contrast */
+  .qa-row.is-base {
+    --qa-text-muted: color-mix(in srgb, var(--qa-text) 78%, var(--qa-ledger-bg));
   }
   .qa-row-context .qa-sep {
     margin: 0 6px;
@@ -316,6 +329,12 @@ const Ledger = styled(Navbar)`
   /* a long name is cut, never how its runs did */
   .qa-row-batch .qa-batch-name {
     max-width: 200px;
+  }
+  .qa-match-short {
+    display: none;
+  }
+  .qa-match-short::before {
+    content: "≠";
   }
   /* the filter gives its room to the commits' messages first: narrower, then an icon that opens when focused */
   .qa-row-filter {
@@ -531,6 +550,20 @@ const Ledger = styled(Navbar)`
     .qa-hide-medium {
       display: none;
     }
+    /* what a commit is says more than its batch's full name, and how its runs matched is in the tag's tooltip */
+    .qa-row-batch .qa-batch-name {
+      max-width: 110px;
+    }
+    .qa-match-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .qa-match-short {
+      display: inline;
+    }
     /* the avatar says who. Screen readers still read the name */
     .qa-who-name {
       position: absolute;
@@ -557,18 +590,44 @@ const Ledger = styled(Navbar)`
       display: none;
     }
   }
-  /* phones: the rows keep their name, batch, filter and menus. The commit's message and the milestone, link,
+  /* phones: the rows keep their name, commit, how their runs did, filter and menus. The author, id, milestone, link,
      reload and "+" buttons go away (the menus have the rest), names are cut, and the batch fades out at its end
      rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
   @media (max-width: 640px) {
     && {
-      grid-template-columns: minmax(24px, max-content) fit-content(84px) 0 0 0 minmax(0, 1fr) max-content max-content;
+      grid-template-columns: minmax(24px, max-content) fit-content(84px) minmax(0, 1fr) 0 0 max-content max-content max-content;
       column-gap: 4px;
     }
-    /* (hidden, not gone: the picker, that the ⋯ menus open here, is placed from it) */
-    .qa-row-context, .qa-row-who {
+    .qa-row-who {
       overflow: hidden;
       visibility: hidden;
+    }
+    /* the batch: how its runs did, and the caret that opens the others. References with another batch than the CI's are
+       named after it */
+    .qa-row-batch .qa-batch-name {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+    /* room for what the commit is: its branch or why it's there, else its message. The ⚓ button says it's the anchor */
+    .qa-row-label .qa-badge.is-base {
+      display: none;
+    }
+    .qa-row-batch .qa-count-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .qa-row-context b, .qa-row-context .qa-first-branch {
+      max-width: 100%;
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+    .qa-row-context b ~ .qa-sep, .qa-row-context b ~ .qa-text {
+      display: none;
     }
     .qa-row-label {
       overflow: hidden;
@@ -582,14 +641,13 @@ const Ledger = styled(Navbar)`
     }
     .qa-row-batch {
       overflow: hidden;
-      mask-image: linear-gradient(to left, transparent, #000 12px);
     }
     .qa-row-batch .bp6-button {
       box-shadow: none;
       padding: 0 2px;
       gap: 2px;
     }
-    /* (hidden, not gone, like the field: "+ Reference"'s picker is placed from it) */
+    /* (hidden, not gone: "+ Reference"'s picker, that the ⋯ menus open here, is placed from it) */
     .qa-row-end, .qa-row-end.has-actions {
       width: 0;
       margin: 0;
@@ -648,15 +706,16 @@ const Message = ({ commit }) => commit?.message
   ? <span className="qa-text qa-main" title={commit.message}>{commit.message.split('\n')[0]}</span>
   : null;
 
-// What we say about the new commit: its message, its branch unless it's the reference branch.
+// What we say about the new commit: its branch unless it's the reference branch (people know their work by it, like
+// "Latest on main" below), its message.
 // The placeholder commit of runs outside git has none of those: whose runs they are (normalize_commit)
 // Without a message (it loads, or can't), nothing: the row says why (CommitNavbar.jsx)
 const new_text = (commit, reference_branch) => {
   if (!commit?.message) return undefined;
   if (is_placeholder_commit(commit.id)) return <span className="qa-text qa-main" title={placeholder_hint}>{commit.message}</span>;
   return <>
+    {!!commit.branch && commit.branch !== reference_branch && <><b className="qa-first-branch" title={commit.branch}>{commit.branch.replace(/^origin\//, '')}</b><Sep/></>}
     <Message commit={commit}/>
-    {commit.branch !== reference_branch && <Branch branch={commit.branch}/>}
   </>;
 };
 
@@ -673,7 +732,7 @@ const MilestoneContext = ({ milestone, commit, fields }) => {
   // a commit picked in the lists shows as its milestone, when it has one: which commit that is
   const title = [notes, commit?.message && `Commit: ${commit.message}`, commit?.branch && `Branch: ${commit.branch}`].filter(Boolean).join('\n\n');
   return <>
-    <Icon icon="star" size={12} style={{ color: 'var(--qa-export-settings)', marginRight: 6, flex: 'none' }} title="A milestone"/>
+    <Icon icon={milestone.shared ? 'crown' : 'star'} size={12} style={{ color: 'var(--qa-export-settings)', marginRight: 6, flex: 'none' }} title={milestone.shared ? 'A milestone shared with the project' : 'A milestone'}/>
     {fields?.group && !!milestone.group && <><span className="qa-optional">{milestone.group}</span><Sep/></>}
     {text ? <span className={`qa-text ${notes ? 'qa-main' : ''}`} title={title}>{text}</span> : <b>Milestone</b>}
   </>;
@@ -714,9 +773,28 @@ const who_of = (reference, commit, fields) => {
   return <WhoWhen commit={commit}/>;
 };
 
+// Rows move, go away, or change kind (another component shows them): the focus follows what was focused.
+// focusAfter(key, selector): focuses the row's name, or something else in it, once the page shows the change (its URL has it).
+// Not later: when nothing changes, e.g. adding a reference that's there already, the next change isn't this one, it may be
+// people typing in a filter.
+const useRowFocus = () => {
+  const header = useRef(null);
+  const pending_focus = useRef(null);
+  useEffect(() => {
+    const pending = pending_focus.current;
+    if (!pending || pending.before === window.location.href) return;
+    pending_focus.current = null;
+    if (Date.now() > pending.until) return;
+    header.current?.querySelector(`[data-index="${pending.key}"] ${pending.selector}`)?.focus({ preventScroll: true });
+  });
+  const focusAfter = (key, selector = '.qa-row-label [role="button"]') => { pending_focus.current = { key, selector, before: window.location.href, until: Date.now() + 1000 }; };
+  return { header, focusAfter };
+};
+
 // Keyboard on a row (not while typing): F2 renames it, Delete removes it, Alt+↑ / Alt+↓ move it
 const row_keys = actions => event => {
-  if (is_typing(event.target) || event.defaultPrevented) return;
+  // (React also gives us the keys of what the row opened: its picker, its menu)
+  if (is_typing(event.target) || event.defaultPrevented || !event.currentTarget.contains(event.target)) return;
   if (event.key === 'F2') {
     event.preventDefault();
     event.currentTarget.querySelector('.qa-row-label [role="button"]')?.click();
@@ -791,7 +869,7 @@ const MatchTag = ({ counts, name, new_label, onClick }) => {
     {counts.missing > 0 && <div><b>{name}</b> has no run for {counts.missing} of {inputs(counts.total)}.</div>}
     <div>Runs say it with a ≠ tag. Click a run's name to pick its reference run.</div>
   </div>}>
-    <Tag minimal intent="warning" interactive={!!onClick} onClick={onClick} className="qa-match" style={{ marginLeft: 4, flex: 'none' }}>{text}</Tag>
+    <Tag minimal intent="warning" interactive={!!onClick} onClick={onClick} className="qa-match" style={{ marginLeft: 4, flex: 'none' }}><span className="qa-match-text">{text}</span><span className="qa-match-short" aria-hidden/></Tag>
   </Tooltip>;
 };
 
@@ -799,8 +877,8 @@ const MatchTag = ({ counts, name, new_label, onClick }) => {
 const OtherReference = ({ reference, new_label, fields, actions, together_mode, shown, anchor_button, row, handle, add_button, match }) => {
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
-  const label = reference.label && !is_default_name(reference.label) && !reference.milestone ? reference.label : '';
-  // phones, without the row's field: its picker, once the menu has closed
+  const label = reference.label && !is_default_name(reference.label) ? reference.label : '';
+  // phones, without "+ Reference": its picker, once the menu has closed
   const menu_picker = usePickerFromMenu();
   // "Rename": its name field opens once the menu has closed
   const [rename_after_close, setRenameAfterClose] = useState(false);
@@ -815,6 +893,8 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
     style={{ '--side-color': reference.color.css }}
     data-index={reference.index}
     tabIndex={-1}
+    role="group"
+    aria-label={`Reference ${reference.display_label}${hidden ? ', hidden' : ''}`}
     {...row.props}
   >
     <span className="qa-row-slot">
@@ -853,12 +933,13 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         const focused = document.activeElement;
         if (!focused || focused === document.body || node?.contains(focused)) menu_button.current?.focus();
       }} content={<Menu>
-        <MenuItem className="qa-phones-only" icon="search" text="Show other results…" onClick={() => menu_picker.open(reference.index)}/>
+        <MenuItem className="qa-phones-only" icon="plus" text="Add another reference…" onClick={() => menu_picker.open('add')}/>
         <MenuItem icon="anchor" text="Make it the anchor" onClick={actions.setBase}/>
-        <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>
+        {/* when a reference is the anchor, it's the one compared: the same as above */}
+        {!!actions.select && <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>}
         <MenuItem icon="swap-vertical" text={`Swap with ${new_label}`} disabled={!actions.swap} onClick={actions.swap}/>
         <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={actions.duplicate}/>
-        <MenuItem icon="edit" text="Rename" label="F2" onClick={() => {
+        <MenuItem icon="edit" text="Rename on this page…" label="F2" onClick={() => {
           setRenameAfterClose(true);
           setMenuOpen(false);
         }}/>
@@ -868,7 +949,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         <CopyCommitItems commit={reference.commit}/>
         {!!reference.commit?.id && <MenuDivider/>}
         <MenuItem icon={together_mode === 'all' ? 'layers' : 'grid-view'} text={together_mode === 'all' ? 'Show one reference at a time' : 'Show the references together'} onClick={actions.toggleMode}/>
-        <MenuItem icon="cross" text="Remove" label="Del" onClick={actions.remove}/>
+        <MenuItem icon="cross" text="Remove from comparison" label="Del" onClick={actions.remove}/>
       </Menu>}>
         <Button ref={menu_button} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label={`Actions on ${reference.display_label}`}/>
       </PopoverNext>
@@ -896,6 +977,13 @@ const ScrollingReferences = ({ references, ref_index, children, add_button }) =>
   useEffect(() => {
     ref.current?.querySelector(`[data-index="${ref_index}"]`)?.scrollIntoView?.({ block: 'nearest' });
   }, [ref_index, expanded]);
+  // ...and the one just added, at the end
+  const count = references.length;
+  const previous_count = useRef(count);
+  useEffect(() => {
+    if (count > previous_count.current) ref.current?.querySelector(`[data-index="${count - 1}"]`)?.scrollIntoView?.({ block: 'nearest' });
+    previous_count.current = count;
+  }, [count]);
   const height = references_height(references, expanded) - ledger_footer_height;
   const { above, below } = out_of_sight;
   return <>
@@ -962,7 +1050,10 @@ export const ComparisonHeader = () => {
   const anchor_side = anchor_of(sides);
   const anchor = anchor_side ? (anchor_side.is_new ? 'new' : anchor_side.index) : null;
   const side_of = index => sides.find(side => !side.is_new && side.index === index);
-  const setAnchor = key => updateSelected(set_base(resolved, key));
+  const setAnchor = key => {
+    focusAfter(key, '.qa-anchor');
+    updateSelected(set_base(resolved, key));
+  };
   const anchor_button = (key, name) => anchor !== null && <AnchorButton name={name} is_anchor={anchor === key} onClick={() => setAnchor(key)}/>;
   // in "one at a time", checking a reference shows them together again
   const toggleShown = index => together_mode === 'all' ? updateSelected(toggle_together(resolved, index)) : setTogetherMode('all');
@@ -977,13 +1068,36 @@ export const ComparisonHeader = () => {
     updateSelected(set_together_mode(resolved, mode));
     setReferencesTogether(mode === 'all');
   };
-  const remove = index => removeReference(resolved, index, references[index].display_label);
+  const { header, focusAfter } = useRowFocus();
+  const remove = index => {
+    focusAfter(Math.min(index, references.length - 2));
+    return removeReference(resolved, index, references[index].display_label);
+  };
+  // new and a reference trade places. Shown together, the anchor stays, unless it's the one swapped
+  const swap = (index, { keep_anchor = together_mode === 'all' } = {}) => {
+    const { display_label, is_shown } = references[index];
+    return changeWithUndo(
+      () => updateSelected(is_shown ? switch_new_and_reference(selected) : swap_with_top(resolved, index, { keep: keep_anchor })),
+      `Swapped ${new_side.label} and ${is_shown ? ref_side.label : display_label}`,
+      { icon: 'swap-vertical' },
+    );
+  };
   const can_move = (index, by) => index + by >= 0 && index + by < references.length;
-  const move = (index, by) => can_move(index, by) && updateSelected(move_reference(resolved, index, index + by));
+  const move = (index, by) => {
+    if (!can_move(index, by)) return;
+    focusAfter(index + by);
+    updateSelected(move_reference(resolved, index, index + by));
+  };
   // copy: add it even if it's compared already, e.g. to change its batch or filter
   // Shown together, the anchor stays: the changes on the page are vs the same results. One at a time, it's shown.
   const keep = together_mode === 'all';
   const add = ({ copy = false, milestone: _milestone, ...side }) => {
+    // e.g. new's own commit, picked to compare its batches
+    if (!copy && side.commit_id === resolved.new_commit_id && (side.project ?? project) === (selected.new_project ?? project)
+      && (side.batch || 'default') === (new_batch?.label ?? selected.selected_batch_new ?? 'default') && (side.filter ?? '') === (selected.filter_batch_new ?? '')) {
+      toaster.show({ message: `${new_side.label} shows those runs already. The commit’s other batches are in Recent batches.`, icon: 'info-sign' }, 'add-reference');
+      return undefined;
+    }
     const changes = add_reference(resolved, side, { copy, keep });
     // it was there: its row says nothing new
     if (changes.other_refs.length + 1 === references.length && selected.ref_commit_id !== '')
@@ -1043,7 +1157,11 @@ export const ComparisonHeader = () => {
   const adding_row = {
     ...of_page, key: 'add', adds: true, label: 'a new reference', color: 'var(--qa-text-muted)',
     project, branch: reference_branch, author: new_commit?.committer_name, other_row: null,
-    pick: add,
+    pick: side => {
+      // "+ Reference" goes to the last row
+      focusAfter(references.length, '.qa-add-reference');
+      return add(side);
+    },
   };
   const picker_row = key => {
     const row = picker_rows.find(row => row.key === key);
@@ -1055,7 +1173,7 @@ export const ComparisonHeader = () => {
   usePageCommands(() => [
     { key: 'copy-link', title: 'Copy a link to this page', icon: 'link', keywords: 'share url', run: () => copyLink(link, { what: 'the link to this page' }) },
     can_compare && several && { key: 'next-reference', title: 'Compare with the next reference', icon: 'comparison', shortcut: 'r', keywords: 'other', run: () => show(selected.ref_index + 1) },
-    can_compare && { key: 'swap', title: `Swap ${compared[0].label} and ${compared[1].label}`, icon: 'swap-vertical', keywords: 'new reference switch exchange', run: () => updateSelected(switch_new_and_reference(selected)) },
+    can_compare && { key: 'swap', title: `Swap ${compared[0].label} and ${compared[1].label}`, icon: 'swap-vertical', keywords: 'new reference switch exchange', run: () => swap(selected.ref_index ?? 0) },
     can_compare && { key: 'add-reference', title: 'Add a reference', icon: 'add', keywords: 'compare with another commit branch milestone', run: openAddReference },
     { key: 'refresh', title: 'Refresh the results', icon: 'refresh', keywords: 'reload update', run: refreshAll },
   ]);
@@ -1066,7 +1184,7 @@ export const ComparisonHeader = () => {
     const onKeyDown = event => {
       // without a key: Chrome, when people pick a suggestion of an <input list>
       if (event.key?.toLowerCase() !== 'r' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || event.repeat) return;
-      if (is_typing(event.target)) return;
+      if (is_typing(event.target) || event.target.closest?.(`.${Classes.OVERLAY}`)) return;
       event.preventDefault();
       show(selected.ref_index + (event.shiftKey ? -1 : 1));
     };
@@ -1112,7 +1230,7 @@ export const ComparisonHeader = () => {
     onDrop: event => {
       event.preventDefault();
       if (dragging !== null && drop) {
-        if (drop.kind === 'swap') updateSelected(swap_with_top(resolved, drop.key === 'new' ? dragging : drop.key));
+        if (drop.kind === 'swap') swap(drop.key === 'new' ? dragging : drop.key);
         else updateSelected(move_reference(resolved, dragging, target_index(drop)));
       }
       setDragging(null);
@@ -1128,7 +1246,7 @@ export const ComparisonHeader = () => {
   const add_button = <AddReferencePick row={adding_row}/>;
 
   const swap_button = <Tooltip content={`Swap ${compared[0].label} and ${compared[1].label}`} hoverOpenDelay={300}>
-    <Button className="qa-swap" size="small" variant="outlined" icon="swap-vertical" aria-label={`Swap ${compared[0].label} and ${compared[1].label}`} onClick={() => updateSelected(switch_new_and_reference(selected))}/>
+    <Button className="qa-swap" size="small" variant="outlined" icon="swap-vertical" aria-label={`Swap ${compared[0].label} and ${compared[1].label}`} onClick={() => swap(selected.ref_index ?? 0)}/>
   </Tooltip>;
   // the page's link and refresh: once, at the end of the new results' row
   const page_actions = <span className="qa-row-end has-actions">
@@ -1160,7 +1278,7 @@ export const ComparisonHeader = () => {
       match={<MatchTag counts={counts.get(index)} name={reference.display_label} new_label={new_label} onClick={() => select(index)}/>}
       actions={{
         ...actions,
-        select: () => select(index),
+        select: anchor === 'new' || anchor === null ? () => select(index) : undefined,
         setBase: () => setAnchor(index),
         setBatch: event => updateSelected(update_reference(resolved, index, { batch: event?.target?.value ?? event })),
         setFilter: filter => updateSelected(update_reference(resolved, index, { filter }), { replace: true }),
@@ -1169,12 +1287,12 @@ export const ComparisonHeader = () => {
         toggle: () => toggleShown(index),
         toggleMode: () => setTogetherMode(together_mode === 'all' ? 'one' : 'all'),
         duplicate: () => duplicate(index),
-        swap: can_swap(index) ? () => updateSelected(swap_with_top(resolved, index)) : undefined,
+        swap: can_swap(index) ? () => swap(index) : undefined,
       }}
     /></PickerRow>;
     const { className, props } = row(index, actions);
     const row_kind = anchor === index ? 'is-base' : several ? 'is-selected' : '';
-    return <div key={index} className={`qa-row is-compared ${row_kind} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} {...props}>
+    return <div key={index} className={`qa-row is-compared ${row_kind} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} role="group" aria-label={`Reference ${ref_side.label}${anchor === index ? ', the anchor' : ''}`} {...props}>
       <PickerRow value={picker_row(index)}><CommitNavbar
         update={update}
         commit={ref_commit}
@@ -1194,6 +1312,8 @@ export const ComparisonHeader = () => {
         badge={anchor === index && <AnchorBadge/>}
         match={<MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
         onCopy={() => duplicate(index)}
+        onMove={several ? by => move(index, by) : undefined}
+        canMove={by => can_move(index, by)}
         // people removed it: '', not undefined, that waits for the default one
         context={selected.ref_commit_id === '' ? <span className="qa-text">No reference: pick one</span> : reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
         who={who_of(reference, ref_commit, fields)}
@@ -1202,8 +1322,8 @@ export const ComparisonHeader = () => {
     </div>;
   });
 
-  return <Ledger className="qa-comparison-header" role="region" aria-label="What we compare">
-    <div className={`qa-row ${anchor === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} {...row_props('new')}>
+  return <Ledger ref={header} className="qa-comparison-header" role="region" aria-label="What we compare">
+    <div className={`qa-row ${anchor === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} data-index="new" role="group" aria-label={`New results${anchor === 'new' ? ', the anchor' : ''}`} {...row_props('new')}>
       <PickerRow value={picker_row('new')}><CommitNavbar
         update={update}
         commit={new_commit}
@@ -1224,6 +1344,10 @@ export const ComparisonHeader = () => {
         extra={page_actions}
       /></PickerRow>
     </div>
+    {/* what's compared, said when it changes */}
+    {show_refs && <span className="qa-visually-hidden" role="status">
+      Comparing {new_label}{anchor === 'new' ? ', the anchor,' : ''} with {references.map((r, i) => `${r.is_shown ? ref_side.label : r.display_label}${anchor === i ? ' (the anchor)' : ''}`).join(', ')}
+    </span>}
     {show_refs && (scrolling
       ? <ScrollingReferences references={references} ref_index={selected.ref_index} add_button={add_button}>{reference_rows}</ScrollingReferences>
       : reference_rows)}

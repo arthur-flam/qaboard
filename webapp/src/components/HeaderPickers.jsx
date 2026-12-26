@@ -14,9 +14,9 @@
 // It's a combobox: ↑ ↓ Home End move, Esc closes. Enter (or a click) puts what's picked in the row it opened from;
 // Shift+Enter (or the option's "as ref" / "as new" button) in the other row: from new, the reference compared; from a
 // reference, new. From new, Alt+Enter also keeps what new showed, as the reference compared. Ctrl+Enter (⌘ on a Mac) adds
-// it to the references, like "+ Reference".
+// it to the references, like "+ Reference", and leaves the picker open to add others.
 // "+ Reference" (AddReferencePick) opens the same picker: what's picked is added to the references.
-// Phones don't have room for the field: the rows' ⋯ menus open it (usePickerFromMenu).
+// Phones don't have room for "+ Reference": the reference's ⋯ menu opens its picker (usePickerFromMenu).
 // Logic: pickerLogic.js. The rows give their context with <PickerRow>: without it the field is plain text.
 import { createContext, useContext, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import styled from "styled-components";
@@ -41,9 +41,13 @@ import { missed_text } from "../missed";
 
 
 // Whose picker is open: 'new', a reference's index, 'add' ("+ Reference"), or null
+// `view`: what it lists ({text, chosen, branch, scope, show_ci}), until it opens again. Not in the components: Ctrl+Enter adds
+// references without closing it, and "+ Reference" goes to the last row then
 export const usePickerStore = create(set => ({
   open: null,
-  setOpen: open => set({ open }),
+  view: {},
+  setOpen: open => set({ open, view: {} }),
+  setView: changes => set(state => ({ view: { ...state.view, ...changes } })),
 }));
 export const openAddReference = () => usePickerStore.getState().setOpen('add');
 
@@ -83,18 +87,19 @@ export const pick_mode = (event, row) => {
   return 'here';
 };
 // The functions that put results in rows, by mode. They only change what the page shows: with an Undo
+// Adding with Ctrl+Enter leaves the picker open, to add several.
 const placer = (row, close) => (side, mode = 'here') => {
+  if (mode === 'add' && row.pickAdding) return row.pickAdding(side);
   close();
   // the new row says it, and can be removed
   if (row.adds) return row.pick(side);
-  if (mode === 'add' && row.pickAdding) return row.pickAdding(side);
   const target = mode === 'other' && row.other_row ? row.other_row : row;
   const what = side.milestone ? milestone_name(side.milestone) : [short(side.commit_id), side.batch && side.batch !== 'default' ? side.batch : null].filter(Boolean).join(' · ');
   return changeWithUndo(() => {
     if (mode === 'other' && row.other_row) return row.other_row.pick(side);
     if (mode === 'keep' && row.pickKeeping) return row.pickKeeping(side);
     return row.pick(side);
-  }, `${target.label ?? 'The row'} shows ${what || 'other results'} now`);
+  }, target.key === 'new' ? `${target.label} shows ${what || 'other results'} now` : `Compared with ${what || 'other results'} now, instead of ${target.label ?? 'the reference'}`);
 };
 
 
@@ -254,6 +259,18 @@ const Panel = styled.div`
     padding: 4px 0;
     scrollbar-width: thin;
   }
+  .qa-picker-list.is-empty {
+    min-height: 0;
+    padding: 0;
+  }
+  .qa-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .qa-picker-group-title {
     display: flex;
     align-items: center;
@@ -304,6 +321,17 @@ const Panel = styled.div`
     min-height: 22px;
     padding: 0 6px;
     white-space: nowrap;
+  }
+  .qa-option-alts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .qa-option-alts .qa-option-alt {
+    min-height: 20px;
+  }
+  .qa-option.is-single .qa-option-alts {
+    flex-direction: row;
   }
   .qa-option[aria-selected="true"] .qa-option-alt {
     visibility: visible;
@@ -424,6 +452,12 @@ const Panel = styled.div`
     color: var(--picker-muted);
     white-space: nowrap;
   }
+  /* touch screens: no keys */
+  @media (max-width: 640px) {
+    .qa-picker-foot {
+      display: none;
+    }
+  }
   .qa-picker-foot .qa-target {
     display: inline-flex;
     align-items: center;
@@ -451,11 +485,6 @@ const Panel = styled.div`
     border-radius: 3px;
     box-shadow: inset 0 0 0 1px var(--qa-border);
   }
-  .qa-keys {
-    margin-left: auto;
-    display: flex;
-    gap: 10px;
-  }
   .qa-skeleton-line {
     height: 10px;
     border-radius: 2px;
@@ -473,11 +502,12 @@ const Combobox = ({ input, groups, empty, label, current, row, text = '', loadin
   const list_id = useId();
   const shown = groups.filter(group => group.options.length > 0);
   const options = shown.flatMap(group => group.options);
-  const [chosen, setChosen] = useState(null);
+  const chosen = usePickerStore(state => state.view.chosen) ?? null;
+  const setView = usePickerStore(state => state.setView);
   const fallback = Math.max(0, current ? options.findIndex(option => option.id === current) : 0);
   const found = chosen === null ? -1 : options.findIndex(option => option.id === chosen);
   const active = options.length ? (found >= 0 ? found : fallback) : -1;
-  const setActive = index => setChosen(options[index]?.id ?? null);
+  const setActive = index => setView({ chosen: options[index]?.id ?? null });
   // Enter was pressed before the results came: {text, mode}. Any other key cancels it
   const [waiting, setWaiting] = useState(null);
   const pickWaiting = useEffectEvent(() => {
@@ -510,7 +540,10 @@ const Combobox = ({ input, groups, empty, label, current, row, text = '', loadin
   // each group's first option's index
   const starts = shown.map((_, g) => shown.slice(0, g).reduce((n, group) => n + group.options.length, 0));
   const other = row?.other_row;
-  const alt = other && <OtherRowButton row={row} other={other}/>;
+  const alt = (other || row?.pickAdding) && <span className="qa-option-alts">
+    {!!other && <OtherRowButton row={row} other={other}/>}
+    {!!row.pickAdding && <AddButton/>}
+  </span>;
   return <>
     <div className="qa-picker-input">
       {input({
@@ -523,8 +556,9 @@ const Combobox = ({ input, groups, empty, label, current, row, text = '', loadin
       })}
     </div>
     {children}
-    <div className="qa-picker-list" ref={list} id={list_id} role="listbox" aria-label={label} aria-busy={loading || undefined}>
-      {options.length === 0 && !loading && empty}
+    {/* said when it comes, e.g. when nothing matches */}
+    <div role="status">{options.length === 0 && !loading && empty}</div>
+    <div className={`qa-picker-list ${options.length === 0 && !loading ? 'is-empty' : ''}`} ref={list} id={list_id} role="listbox" aria-label={label} aria-busy={loading || undefined}>
       {shown.map((group, g) => <div key={group.id} role="group" aria-label={group.label ?? group.id}>
         {group.title && <div className="qa-picker-group-title" aria-hidden="true">{group.title}</div>}
         {group.options.map((option, o) => {
@@ -542,7 +576,7 @@ const Combobox = ({ input, groups, empty, label, current, row, text = '', loadin
             onMouseLeave={option.onLeave}
             // the input keeps the focus
             onMouseDown={event => event.preventDefault()}
-            onClick={event => option.onPick(event.target.closest?.('.qa-option-alt') ? 'other' : pick_mode(event, row))}
+            onClick={event => option.onPick(event.target.closest?.('.qa-option-add') ? 'add' : event.target.closest?.('.qa-option-alt') ? 'other' : pick_mode(event, row))}
             onKeyDown={event => event.key === 'Enter' && option.onPick(pick_mode(event, row))}
           >{option.render}{alt}</div>;
         })}
@@ -568,10 +602,10 @@ const Counts = ({ counts }) => {
   const { valid, failed, missed, pending } = counts;
   if (!valid && !failed && !pending) return <span className="qa-counts">no runs</span>;
   return <span className="qa-counts">
-    {pending > 0 && <span title={`${pending} waiting or running`}><Icon icon="time" size={11}/>{pending}</span>}
-    {valid > 0 && <span className="is-valid" title={`${valid} ended well`}><Icon icon="tick-circle" size={11}/>{valid}</span>}
-    {missed > 0 && <span className="is-missed" title={missed_text(missed)}><Icon icon="warning-sign" size={11}/>{missed}</span>}
-    {failed > 0 && <span className="is-failed" title={`${failed} failed`}><Icon icon="error" size={11}/>{failed}</span>}
+    {pending > 0 && <span title={`${pending} waiting or running`}><Icon icon="time" size={11}/>{pending}<span className="qa-visually-hidden"> waiting or running</span></span>}
+    {valid > 0 && <span className="is-valid" title={`${valid} ended well`}><Icon icon="tick-circle" size={11}/>{valid}<span className="qa-visually-hidden"> ended well</span></span>}
+    {missed > 0 && <span className="is-missed" title={missed_text(missed)}><Icon icon="warning-sign" size={11}/>{missed}<span className="qa-visually-hidden"> missed targets</span></span>}
+    {failed > 0 && <span className="is-failed" title={`${failed} failed`}><Icon icon="error" size={11}/>{failed}<span className="qa-visually-hidden"> failed</span></span>}
   </span>;
 };
 
@@ -603,20 +637,26 @@ const OtherRowButton = ({ row, other }) => <span
   <span className="qa-dot"/>as {other.key === 'new' ? 'new' : 'ref'}
 </span>;
 
+// ...or add it to the references. The picker stays open: people often add several
+const AddButton = () => <span
+  className={`qa-option-alt qa-option-add ${Classes.BUTTON} ${Classes.SMALL} ${Classes.MINIMAL}`}
+  aria-hidden="true"
+  title={`Add it to the references, and stay here to add others (${ctrl_key}+Enter, or ${ctrl_key}+click)`}
+>
+  + ref
+</span>;
+
 const RowName = ({ row }) => <><span className="qa-dot" style={{ '--dot-color': row.color }}/><b>{row.label}</b></>;
-// Where picks go, by key: the row's name in its color, the other row's, and Esc
+// Where picks go, by key: the row's name in its color, the other row's
 const Footer = ({ row }) => {
   const other = row.other_row;
   return <div className="qa-picker-foot">
-    <span className="qa-target"><kbd>Enter</kbd> {row.adds ? 'adds a reference' : <>into <RowName row={row}/></>}</span>
-    {!!other && <span className="qa-target"><kbd>⇧ Enter</kbd> into <RowName row={other}/></span>}
-    {!row.adds && !!row.pickAdding && <span className="qa-target" title="Compare with it too: the others stay"><kbd>{ctrl_key} Enter</kbd> adds a reference</span>}
+    <span className="qa-target"><kbd>Enter</kbd> {row.adds ? 'adds a reference' : <>replaces <RowName row={row}/></>}</span>
+    {!!other && <span className="qa-target"><kbd>⇧ Enter</kbd> replaces <RowName row={other}/></span>}
+    {!!row.pickAdding && <span className="qa-target" title="Add several references: the picker stays open"><kbd>{ctrl_key} Enter</kbd> {row.adds ? 'adds it and stays open' : 'adds a reference'}</span>}
     {!!other && !!row.pickKeeping && <span className="qa-target" title={`What ${row.label} shows now goes in ${other.label}: compare what you pick with it`}>
-      <kbd>{alt_key} Enter</kbd> into <RowName row={row}/> and keep the current one as <RowName row={other}/>
+      <kbd>{alt_key} Enter</kbd> replaces <RowName row={row}/>, the current one goes to <RowName row={other}/>
     </span>}
-    <span className="qa-keys" aria-hidden="true">
-      <span><kbd>Esc</kbd> close</span>
-    </span>
   </div>;
 };
 
@@ -631,7 +671,8 @@ const useCommitOptions = ({ row, put, close, search, active }) => {
   const { go, person } = search ?? {};
   const row_project = row.project;
   const branches_listed = branches_of(row);
-  const [chosen_branch, setBranch] = useState(null);
+  const chosen_branch = usePickerStore(state => state.view.branch);
+  const setView = usePickerStore(state => state.setView);
   const branch = branches_listed.some(({ name }) => name === chosen_branch) ? chosen_branch : branches_listed[0]?.name;
   const commits = useQuery({ ...commitsQuery({ project: row_project, branch, from: since_ever, limit: commits_limit }), enabled: active && !!row_project && !!branch && !search });
   const go_project = go?.project ?? row_project;
@@ -641,7 +682,7 @@ const useCommitOptions = ({ row, put, close, search, active }) => {
 
   // the branch's latest commit, as when clicking a branch elsewhere in the header
   const pickBranch = async (name, mode) => {
-    close();
+    if (mode !== 'add') close();
     try {
       const commit = await queryClient.fetchQuery(commitQuery({ project: row_project, branch: name }));
       queryClient.setQueryData(commitQuery({ project: row_project, id: commit.id }).queryKey, commit);
@@ -722,7 +763,7 @@ const useCommitOptions = ({ row, put, close, search, active }) => {
         <SegmentedControl
           size="small"
           value={branch}
-          onValueChange={setBranch}
+          onValueChange={branch => setView({ branch })}
           options={branches_listed.map(option => ({ label: branch_label(option), value: option.name }))}
           aria-label="Whose branch"
         />
@@ -742,12 +783,21 @@ const useCommitOptions = ({ row, put, close, search, active }) => {
 const useBatchOptions = ({ row, put, search, active }) => {
   const user = useUser();
   // signed out, or while we learn who they are: everyone's
-  const [chosen_scope, setScope] = useState('mine');
+  const setView = usePickerStore(state => state.setView);
+  const saved_scope = usePrefsStore(state => state.pickerBatches);
+  const setSavedScope = usePrefsStore(state => state.setPickerBatches);
+  const chosen_scope = usePickerStore(state => state.view.scope) ?? saved_scope;
+  // whose batches is remembered, but an author's: it's another person on the next row
+  const setScope = scope => {
+    setView({ scope });
+    if (scope !== 'author') setSavedScope(scope);
+  };
   // the commit's author, unless it's you
   const author = row.author && !is_user(row.author, user) ? row.author : null;
   const scope = chosen_scope === 'author' && author ? 'author' : user.is_logged && chosen_scope !== 'project' ? 'mine' : 'project';
   // an author's commits often only have the CI's batches
-  const [chosen_show_ci, setShowCi] = useState(null);
+  const chosen_show_ci = usePickerStore(state => state.view.show_ci) ?? null;
+  const setShowCi = show_ci => setView({ show_ci });
   const show_ci = chosen_show_ci ?? (scope === 'author');
   const recent = { viewer: user.user_id ?? null, project: row.project };
   const query = useQuery({ ...recentBatchesQuery({ ...recent, scope, person: scope === 'author' ? author : undefined, show_ci }), enabled: active && !search });
@@ -963,7 +1013,8 @@ export const ResultsPanel = ({ row, close }) => {
   const saved_tab = usePrefsStore(state => state.pickerTab?.[side]);
   const setPickerTab = usePrefsStore(state => state.setPickerTab);
   const tab = tabs.some(({ value }) => value === saved_tab) ? saved_tab : 'commits';
-  const [text, setText] = useState('');
+  const text = usePickerStore(state => state.view.text) ?? '';
+  const setView = usePickerStore(state => state.setView);
   const typed = useDebounced(text);
   const searching = !!text.trim();
   // an author's name, e.g. "ada" or "author:ada": looked up next to branches, unless they said it's an author
@@ -991,9 +1042,9 @@ export const ResultsPanel = ({ row, close }) => {
         : <>No commit, branch, person, batch or milestone of <b>{row.project}</b> matches <b>{typed.trim()}</b>.</>}
     </div>,
   };
-  return <Panel className="qa-picker" style={{ '--row-color': row.color }}>
+  return <Panel className="qa-picker" style={{ '--row-color': row.color }} role="dialog" aria-label={row.adds ? 'Compare with another reference too' : `Show other results in ${row.label}`}>
     <div className="qa-picker-title">
-      {row.adds ? <span>Compare with another reference too</span> : <><span>Show in</span><span className="qa-dot"/><b>{row.label}</b></>}
+      {row.adds ? <span>Also compare with…</span> : <><span>Instead of</span><span className="qa-dot"/><b>{row.label}</b><span style={{ marginLeft: -6 }}>{row.key === 'new' ? ', look at…' : ', compare with…'}</span></>}
       <span>Only changes what you see</span>
     </div>
     <Combobox
@@ -1012,7 +1063,7 @@ export const ResultsPanel = ({ row, close }) => {
         placeholder="Find a commit id, branch, person, batch or milestone, or paste a link…"
         aria-label="Find a commit, a branch, a person, a batch or a milestone"
         value={text}
-        onChange={event => setText(event.target.value)}
+        onChange={event => setView({ text: event.target.value, chosen: null })}
         {...props}
       />}
     >
@@ -1087,6 +1138,7 @@ export const AddReferencePick = ({ row }) => <ResultsPicker
     variant="outlined"
     icon="plus"
     text="Reference"
+    className="qa-add-reference"
     aria-haspopup="dialog"
     aria-label="Compare with another reference"
     title="Compare with another reference too: a commit, a recent batch, a milestone…"

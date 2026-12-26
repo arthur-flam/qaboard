@@ -16,6 +16,8 @@ export const changeWithUndo = (change, message, { key = 'selection-undo', icon =
     toaster.show({
       message,
       icon,
+      // time to read what changed, and to go to Undo
+      timeout: 10000,
       action: { text: 'Undo', icon: 'undo', onClick: () => history.push(before) },
     }, key);
   });

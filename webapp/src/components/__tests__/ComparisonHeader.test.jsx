@@ -244,7 +244,7 @@ test('checkboxes hide references everywhere, new and the reference compared are 
   // the row unchecked is still on the page, and says it's hidden
   expect(header().getByText('hidden').closest('.qa-row')).toHaveTextContent('eeeeeee');
   fireEvent.click(header().getByRole('button', { name: 'Actions on eeeeeee' }));
-  fireEvent.click(await screen.findByText('Remove'));
+  fireEvent.click(await screen.findByText('Remove from comparison'));
   await waitFor(() => expect(query().getAll('compare')).toEqual([]));
   // it can be undone
   await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Removed eeeeeee from the comparison' }), 'remove-reference'));
@@ -299,4 +299,61 @@ test('runs outside git: whose runs they are, without placeholders for their comm
   expect(header().queryByText(/<local/)).toBeNull();
   expect(header().queryByText('<NA>')).toBeNull();
   expect(header().queryByText('Same runs')).toBeNull();
+});
+
+const undo = () => act(() => toaster.show.mock.calls.findLast(([, key]) => key === 'selection-undo')[0].action.onClick());
+
+test('swaps can be undone, and the anchor stays when another reference is swapped', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${c}`);
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, release 1.0'));
+  const before = window.location.href;
+  fireEvent.click(header().getByRole('button', { name: 'Actions on release 1.0' }));
+  fireEvent.click(await screen.findByText(/^Swap with new/));
+  await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${c}`));
+  expect(query().get('reference')).toBe(b);
+  expect(compared_commits()).toEqual([a]);
+  await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Swapped new and release 1.0' }), 'selection-undo'));
+  undo();
+  await waitFor(() => expect(window.location.href).toBe(before));
+  // ⇅ too
+  fireEvent.click(header().getByRole('button', { name: 'Swap new and master' }));
+  await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${b}`));
+  undo();
+  await waitFor(() => expect(window.location.href).toBe(before));
+});
+
+test('removing the anchor says what the page compares with now', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${c}`);
+  const name = await header().findByRole('button', { name: 'master: rename' });
+  await header().findByRole('button', { name: 'release 1.0: rename' });
+  fireEvent.keyDown(name, { key: 'Delete' });
+  await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Removed master from the comparison: compared with release 1.0 now' }), 'remove-reference'));
+  // the keys still work: the focus is on the row that took its place
+  await waitFor(() => expect(header().getByRole('button', { name: 'release 1.0: rename' })).toHaveFocus());
+});
+
+test('the focus follows a row moved, and the name edited', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${e}&compare=${f}`);
+  const name = await header().findByRole('button', { name: 'fffffff: rename' });
+  name.focus();
+  fireEvent.keyDown(name, { key: 'ArrowUp', altKey: true });
+  await waitFor(() => expect(compared_commits()).toEqual([f, e]));
+  await waitFor(() => expect(header().getByRole('button', { name: 'fffffff: rename' })).toHaveFocus());
+  fireEvent.keyDown(document.activeElement, { key: 'F2' });
+  const input = await header().findByRole('textbox', { name: /Name instead of/ });
+  fireEvent.change(input, { target: { value: 'try 2' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(header().getByRole('button', { name: 'try 2: rename' })).toHaveFocus());
+});
+
+test('a milestone called something else on this page shows that name, compared or not', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare[0][commit]=${c}&compare[0][label]=ours`);
+  expect(await header().findByRole('button', { name: 'ours: rename' })).toBeInTheDocument();
+});
+
+test('rows are groups that say what they are, and what is compared is said', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${c}`);
+  expect(await header().findByRole('group', { name: 'Reference master, the anchor' })).toBeInTheDocument();
+  expect(header().getByRole('group', { name: 'Reference release 1.0' })).toBeInTheDocument();
+  expect(header().getByRole('status')).toHaveTextContent('Comparing new with master (the anchor), release 1.0');
 });

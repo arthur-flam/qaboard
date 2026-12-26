@@ -40,5 +40,7 @@ export function usePrefetchNeighbors(references, ref_index, ready) {
 export const removeReference = (selected, index, name) => {
   const changes = remove_reference(selected, index);
   if (Object.keys(changes).length === 0) return;
-  changeWithUndo(() => updateSelected(changes), `Removed ${name ?? 'the reference'} from the comparison`, { key: 'remove-reference', icon: 'cross' });
+  // the one compared (the anchor): the changes on the page are vs another one now
+  const next = index === selected.ref_index ? selected.references[index + 1] ?? selected.references[index - 1] : null;
+  changeWithUndo(() => updateSelected(changes), `Removed ${name ?? 'the reference'} from the comparison${next?.display_label ? `: compared with ${next.display_label} now` : ''}`, { key: 'remove-reference', icon: 'cross' });
 };

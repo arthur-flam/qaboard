@@ -1,7 +1,7 @@
 // What we call one side of the comparison, in its color: "● new", "● ref", or what users renamed it.
 // Click it to rename it: the name goes in the URL, and viewers use it. Milestones are called by their name, unless
 // users rename them on the page.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { Classes, Icon, Tooltip } from "@blueprintjs/core";
 
@@ -70,6 +70,14 @@ const Pill = styled.span`
 // onRename(label): '' resets it.
 export const SideLabel = ({ color, label, fallback, editable = true, onRename, tooltip, className }) => {
   const [draft, setDraft] = useState(null);
+  // Enter and Escape give the focus back to the name: the row's keys (F2, Delete, Alt+↑) still work
+  const pill_ref = useRef(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (draft !== null || !refocus.current) return;
+    refocus.current = false;
+    pill_ref.current?.focus({ preventScroll: true });
+  }, [draft]);
   const text = label || fallback;
   const style = { '--side-color': color };
   if (draft !== null) {
@@ -90,6 +98,7 @@ export const SideLabel = ({ color, label, fallback, editable = true, onRename, t
         onFocus={e => e.target.select()}
         onBlur={done}
         onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === 'Escape') refocus.current = true;
           if (e.key === 'Enter') done();
           if (e.key === 'Escape') {
             e.stopPropagation();
@@ -100,6 +109,7 @@ export const SideLabel = ({ color, label, fallback, editable = true, onRename, t
     </Pill>;
   }
   const pill = <Pill
+    ref={pill_ref}
     className={className}
     style={style}
     {...(editable ? {

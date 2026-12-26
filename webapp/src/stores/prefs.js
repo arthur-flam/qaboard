@@ -125,6 +125,8 @@ export const usePrefsStore = create()(persist(
     // the tab of the commit page's picker (components/HeaderPickers.jsx) people last used, for the new results and for
     // references: 'commits', 'batches' or 'milestones'
     pickerTab: { new: 'commits', reference: 'commits' },
+    // ...and whose batches it lists: 'mine' or 'project'
+    pickerBatches: 'mine',
 
     toggleFavorite: project => set(state => ({
       favorites: { ...state.favorites, [project]: !state.favorites[project] },
@@ -142,6 +144,7 @@ export const usePrefsStore = create()(persist(
       return { exploreGroups: !!expanded === default_expanded ? others : { ...others, [path]: !!expanded } };
     }),
     setPickerTab: (side, tab) => set(state => ({ pickerTab: { ...state.pickerTab, [side]: tab } })),
+    setPickerBatches: whose => set({ pickerBatches: whose }),
     setTheme: theme => set({ theme }),
     setFeedbackButton: shown => set({ feedbackButton: !!shown }),
     setSiderCollapsed: collapsed => set({ siderCollapsed: !!collapsed }),

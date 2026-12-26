@@ -71,6 +71,8 @@ describe('CommitNavbar', () => {
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('feature/denoise'));
     fireEvent.click(screen.getByRole('button', { name: 'Copy the commit id abcdef1' }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(commit.id));
+    // toasts are text
+    await waitFor(() => expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Copied the commit id abcdef1' }), expect.anything()));
   });
 
   it("without a branch, there's none to copy", () => {
@@ -123,7 +125,7 @@ describe('CommitNavbar', () => {
     renderNavbar({ commit: { ...commit, batches: { nightly: batch } }, batch, filter: 'indoor' }, '?batch=nightly&filter=indoor');
     fireEvent.click(await openSubmenu('Delete', 'Delete all runs…'));
     const alert = within(await screen.findByRole('alertdialog'));
-    expect(alert.getByText('Delete all the 3 runs of nightly?')).toBeInTheDocument();
+    expect(alert.getByText('Delete all the 3 runs of nightly of abcdef1?')).toBeInTheDocument();
     expect(alert.getByText("The filter doesn't apply: the whole batch is deleted.")).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
     fireEvent.click(alert.getByRole('button', { name: 'Delete runs' }));
@@ -137,9 +139,9 @@ describe('CommitNavbar', () => {
     renderNavbar({ commit: { ...commit, batches: { nightly: batch } }, batch }, '?batch=nightly');
     fireEvent.click(await openSubmenu('Delete', 'Delete failed runs…'));
     const alert = within(await screen.findByRole('alertdialog'));
-    expect(alert.getByText('Delete the 1 failed run of nightly?')).toBeInTheDocument();
+    expect(alert.getByText('Delete the 1 failed run of nightly of abcdef1?')).toBeInTheDocument();
     fireEvent.click(alert.getByLabelText('Delete files, keep metadata'));
-    expect(alert.getByText('Delete the files of the 1 failed run of nightly?')).toBeInTheDocument();
+    expect(alert.getByText('Delete the files of the 1 failed run of nightly of abcdef1?')).toBeInTheDocument();
     fireEvent.change(alert.getByLabelText('Only delete files matching these patterns'), { target: { value: '*.png' } });
     fireEvent.click(alert.getByRole('button', { name: 'Delete files' }));
     await waitFor(() => expect(fetch).toHaveBeenCalled());

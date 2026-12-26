@@ -7,8 +7,8 @@ import { is_placeholder_commit, placeholder_hint } from "../utils";
 
 // as git knows it in people's clones, without the remote's name
 const branch_name = commit => is_placeholder_commit(commit?.id) ? undefined : commit?.branch?.replace(/^origin\//, '');
-const copy_branch = branch => copyWithToast(branch, { what: branch });
-const copy_id = id => copyWithToast(id, { what: <code>{id}</code> });
+const copy_branch = branch => copyWithToast(branch, { what: `the branch name ${branch}` });
+const copy_id = id => copyWithToast(id, { what: `the commit id ${id.slice(0, 7)}` });
 
 // The short id: click to copy the full one. Before it, a button for the branch: rows don't always have room to name it.
 // `id`: the commit's, also while it loads

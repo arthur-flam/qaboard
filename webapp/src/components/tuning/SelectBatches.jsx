@@ -103,7 +103,8 @@ const BatchStatus = ({ status }) => {
   </>
 }
 
-// In the comparison header, in words: what's wrong first, then what's left to run. A ✓ only when all ended well
+// In the comparison header, in words: what's wrong first, then what's left to run. A ✓ only when all ended well: phones
+// show it alone (qa-count-text)
 const RunsStatus = ({ status }) => {
   const { total, success, failed, missed, running, iteration } = status
   if (total === 0)
@@ -112,7 +113,7 @@ const RunsStatus = ({ status }) => {
   return <>
     {failed > 0
       ? <Count title={`${failed} of ${total} runs failed`}><span style={{ color: 'var(--qa-text-danger)', fontWeight: 600 }}>{failed} failed</span><span className="qa-runs-total"> of {total}</span></Count>
-      : <Count title={`${success} of ${total} run${total === 1 ? '' : 's'} finished`}>{success}/{total}{left === 0 && !missed && <StatusIcon icon="tick-circle" intent={Intent.SUCCESS}/>}</Count>}
+      : <Count title={`${success} of ${total} run${total === 1 ? '' : 's'} finished`}><span className={left === 0 && !missed ? 'qa-count-text' : undefined}>{success}/{total}</span>{left === 0 && !missed && <StatusIcon icon="tick-circle" intent={Intent.SUCCESS}/>}</Count>}
     {missed > 0 && <Count title={`${missed} of ${total} run${total === 1 ? '' : 's'} ${missed === 1 ? 'misses its' : 'miss their'} targets`}><span style={{ color: 'var(--qa-text-warning)', fontWeight: 600 }}>{missed} missed</span></Count>}
     {left > 0 && <Count className="qa-runs-left" title={`${running} running, ${Math.max(0, left - running)} waiting`}>{running > 0 ? `${running} running` : `${left} waiting`}</Count>}
     {iteration !== null && <Count title="Evaluations of this automated tuning so far">{iteration}<StatusIcon icon="repeat"/></Count>}

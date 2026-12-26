@@ -191,7 +191,8 @@ test('drag the new results on a reference to swap them', async ({ page }) => {
   await row(page, 'ISP v2').locator('.qa-row-label').dragTo(row(page, 'eeeeeee'));
   // names users gave follow their results
   await expect.poll(() => row_names(page)).toEqual(['new', 'ccccccc', 'ddddddd', 'ISP v2']);
-  await comparing(page, 'ISP v2');
+  // the anchor stays
+  await comparing(page, 'ccccccc');
   await expect(header(page).getByText('Faster tone mapping').first()).toBeVisible();
   await page.waitForLoadState('networkidle');
 });
@@ -222,7 +223,6 @@ test('a milestone picked replaces the reference compared, not another', async ({
 });
 
 // Narrow windows drop parts of the rows: what's left stays named, in the screen, and lined up from a row to the next.
-// Phones hide the field that opens the picker: the ⋯ menu opens it, under its row and not in the page's corner
 test('narrow windows: the rows line up, their picker opens under them', async ({ page }) => {
   for (const width of [1600, 1280, 1000, 390]) {
     await page.setViewportSize({ width, height: 800 });
@@ -235,12 +235,7 @@ test('narrow windows: the rows line up, their picker opens under them', async ({
       const [first, second] = await Promise.all(rows.map(row => row.locator(cell).evaluate(element => element.getBoundingClientRect().x)));
       expect(Math.abs(first - second), `${cell} at ${width}px`).toBeLessThan(1);
     }
-    if (width > 640) {
-      await rows[1].locator('.qa-pick').click();
-    } else {
-      await rows[1].getByRole('button', { name: 'Commit and batch actions' }).click();
-      await page.getByRole('menuitem', { name: 'Show other results…' }).click();
-    }
+    await rows[1].locator('.qa-pick').click();
     const picker = page.locator('.qa-picker');
     await expect(picker).toBeVisible();
     const bottom = await rows[1].evaluate(element => element.getBoundingClientRect().bottom);
