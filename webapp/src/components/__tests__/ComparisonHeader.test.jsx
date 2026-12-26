@@ -14,9 +14,11 @@ import { toaster } from '../../toaster';
 
 const a = 'a'.repeat(40), b = 'b'.repeat(40), c = 'c'.repeat(40), d = 'd'.repeat(40), e = 'e'.repeat(40), f = 'f'.repeat(40);
 const branches = { [a]: 'feature/denoise', [b]: 'master', [c]: 'release/1.0', [d]: 'feature/denoise', [e]: 'other', [f]: 'other' };
+// this year's dates: names say the others' year
+const year = new Date().getFullYear();
 // a, b, c... were committed one day after the other
 const commit = id => ({
-  id, branch: branches[id], message: `Commit ${id.slice(0, 3)}`, committer_name: 'Ada', authored_datetime: `2026-09-0${'abcdef'.indexOf(id[0]) + 1}T10:00:00Z`, data: {},
+  id, branch: branches[id], message: `Commit ${id.slice(0, 3)}`, committer_name: 'Ada', authored_datetime: `${year}-09-0${'abcdef'.indexOf(id[0]) + 1}T10:00:00Z`, data: {},
   batches: { default: { id: 1, label: 'default', valid_outputs: 3, failed_outputs: 0, outputs: {} }, nightly: { id: 2, label: 'nightly', valid_outputs: 9, outputs: {} } },
 });
 
@@ -79,7 +81,7 @@ test('says why the reference is there, and calls it so: the latest commit of the
 
 test('milestones, and commits from the same branch', async () => {
   show(`/p/commit/${d}?reference=${c}&compare=${a}`);
-  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, aaaaaaa'));
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, feature/denoise · Sep 1'));
   // a milestone says its notes, else its commit's message
   expect(await header().findByText('Commit ccc')).toBeInTheDocument();
   expect(await header().findByText('Earlier on this branch')).toBeInTheDocument();
@@ -94,7 +96,7 @@ test('without a reference, the row says to pick one', async () => {
 
 test('one link and one refresh for the page: it reloads all the results compared', async () => {
   show(`/p/commit/${d}?reference=${c}&compare=${a}`);
-  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, aaaaaaa'));
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, feature/denoise · Sep 1'));
   expect(header().getAllByRole('button', { name: 'Copy a link to this page' })).toHaveLength(1);
   const reload = header().getByRole('button', { name: 'Reload the results compared' });
   expect(header().getAllByRole('button', { name: 'Reload the results compared' })).toHaveLength(1);
@@ -122,7 +124,7 @@ test('a newer commit of the same branch is later, not earlier', async () => {
 
 test('names given by default ("ref 2") are not names: rows say why the reference is there', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${d}&label_ref=ref`);
-  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, ddddddd'));
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, feature/denoise · Sep 4'));
   expect(header().queryByText('ref 2')).not.toBeInTheDocument();
 });
 
@@ -136,16 +138,16 @@ const baseline_row = () => header().getByText('baseline').closest('.qa-row');
 
 test('one baseline, highlighted: the reference compared by default, r moves it, new can be it', async () => {
   show(`/p/commit/${a}?reference=${c}&compare=${d}`);
-  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, ddddddd'));
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, feature/denoise · Sep 4'));
   // the reference compared is the baseline at first; every row has its button, pressed on the baseline
   await waitFor(() => expect(baseline_row()).toHaveTextContent('release 1.0'));
   expect(header().getByRole('button', { name: 'release 1.0 is the baseline' })).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.click(header().getByRole('button', { name: 'Make ddddddd the baseline' }));
+  fireEvent.click(header().getByRole('button', { name: 'Make feature/denoise · Sep 4 the baseline' }));
   await waitFor(() => expect(query().get('reference')).toBe(d));
   expect(query().get('base')).toBe(null);
   expect(screen.getByTestId('ref_index')).toHaveTextContent('1');
-  await waitFor(() => expect(baseline_row()).toHaveTextContent('ddddddd'));
-  expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, ddddddd');
+  await waitFor(() => expect(baseline_row()).toHaveTextContent('feature/denoise · Sep 4'));
+  expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, feature/denoise · Sep 4');
 
   // r: the baseline follows the reference compared
   fireEvent.keyDown(document.body, { key: 'r' });
@@ -168,7 +170,7 @@ test('one baseline, highlighted: the reference compared by default, r moves it, 
 // Chrome sends a keydown without a key when people pick a suggestion of an <input list>
 test('a keydown without a key is no shortcut', async () => {
   show(`/p/commit/${a}?reference=${c}&compare=${d}`);
-  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, ddddddd'));
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, feature/denoise · Sep 4'));
   const onError = vi.fn(event => event.preventDefault());
   window.addEventListener('error', onError);
   fireEvent(document.body, new Event('keydown', { bubbles: true }));
@@ -192,7 +194,7 @@ test('the swap button swaps the new results and the reference compared', async (
 
 test('the swap button stays at the start of the first row with several references', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${e}`);
-  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, eeeeeee'));
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, other · Sep 5'));
   const swap = header().getByRole('button', { name: 'Swap new and master' });
   expect(swap.closest('.qa-row-slot')).toBe(swap.closest('.qa-row').firstElementChild);
 });
@@ -218,11 +220,11 @@ test('past 6 references, they scroll, the footer says how many are out of sight,
 test('with one reference shown there is no baseline to choose, as with one reference', async () => {
   // one at a time, or every other reference unchecked: the page compares new with the reference
   show(`/p/commit/${a}?reference=${b}&compare[0][commit]=${e}&compare[0][together]=0`);
-  await waitFor(() => expect(header().getByRole('checkbox', { name: 'Show eeeeeee' })).not.toBeChecked());
+  await waitFor(() => expect(header().getByRole('checkbox', { name: 'Show other · Sep 5' })).not.toBeChecked());
   expect(header().queryByText('baseline')).not.toBeInTheDocument();
   expect(header().queryByRole('button', { name: /the baseline$/ })).not.toBeInTheDocument();
   // checking it brings the baseline back, on the reference compared
-  fireEvent.click(header().getByRole('checkbox', { name: 'Show eeeeeee' }));
+  fireEvent.click(header().getByRole('checkbox', { name: 'Show other · Sep 5' }));
   await waitFor(() => expect(baseline_row()).toHaveTextContent('master'));
   expect(header().getAllByRole('button', { name: /^Make .* the baseline$/ })).toHaveLength(2);
 });
@@ -230,9 +232,9 @@ test('with one reference shown there is no baseline to choose, as with one refer
 test('checkboxes hide references everywhere, new and the reference compared are always shown; references can be removed', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${e}`);
   const shown = name => header().getByRole('checkbox', { name: `Show ${name}` });
-  await waitFor(() => expect(shown('eeeeeee')).toBeChecked());
-  fireEvent.click(shown('eeeeeee'));
-  await waitFor(() => expect(shown('eeeeeee')).not.toBeChecked());
+  await waitFor(() => expect(shown('other · Sep 5')).toBeChecked());
+  fireEvent.click(shown('other · Sep 5'));
+  await waitFor(() => expect(shown('other · Sep 5')).not.toBeChecked());
   // the reference compared is always shown: checked, and it says why. New has no checkbox: it can't be hidden
   const locked = header().getByRole('checkbox', { name: 'master is always shown' });
   expect(locked).toBeChecked();
@@ -242,12 +244,12 @@ test('checkboxes hide references everywhere, new and the reference compared are 
   expect(header().queryByRole('checkbox', { name: 'Show new' })).not.toBeInTheDocument();
   expect(header().getAllByRole('checkbox')).toHaveLength(2);
   // the row unchecked is still on the page, and says it's hidden
-  expect(header().getByText('hidden').closest('.qa-row')).toHaveTextContent('eeeeeee');
-  fireEvent.click(header().getByRole('button', { name: 'Actions on eeeeeee' }));
+  expect(header().getByText('hidden').closest('.qa-row')).toHaveTextContent('other · Sep 5');
+  fireEvent.click(header().getByRole('button', { name: 'Actions on other · Sep 5' }));
   fireEvent.click(await screen.findByText('Remove from comparison'));
   await waitFor(() => expect(query().getAll('compare')).toEqual([]));
   // it can be undone
-  await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Removed eeeeeee from the comparison' }), 'remove-reference'));
+  await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Removed other · Sep 5 from the comparison' }), 'remove-reference'));
   act(() => toaster.show.mock.calls.find(([, key]) => key === 'remove-reference')[0].action.onClick());
   await waitFor(() => expect(compared_commits()).toEqual([e]));
 });
@@ -258,21 +260,21 @@ test('with new as the baseline, the reference compared can be hidden too, but no
   await waitFor(() => expect(shown('master')).toBeChecked());
   expect(shown('master')).not.toHaveAttribute('aria-disabled');
   fireEvent.click(shown('master'));
-  // eeeeeee is compared now, new stays the baseline
+  // e is compared now, new stays the baseline
   await waitFor(() => expect(query().get('reference')).toBe(e));
   expect(query().get('base')).toBe('new');
   await waitFor(() => expect(shown('master')).not.toBeChecked());
   // the only reference shown: locked
-  expect(header().getByRole('checkbox', { name: 'eeeeeee is always shown' })).toHaveAttribute('aria-disabled', 'true');
+  expect(header().getByRole('checkbox', { name: 'other · Sep 5 is always shown' })).toHaveAttribute('aria-disabled', 'true');
 });
 
 test('on a row, Delete removes the reference, Alt+arrows move it', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${e}&compare=${f}`);
-  await waitFor(() => expect(header().getByRole('button', { name: 'Actions on fffffff' })).toBeInTheDocument());
-  const row = header().getByRole('button', { name: 'Actions on fffffff' }).closest('.qa-row');
+  await waitFor(() => expect(header().getByRole('button', { name: 'Actions on other · Sep 6' })).toBeInTheDocument());
+  const row = header().getByRole('button', { name: 'Actions on other · Sep 6' }).closest('.qa-row');
   fireEvent.keyDown(row, { key: 'ArrowUp', altKey: true });
   await waitFor(() => expect(compared_commits()).toEqual([f, e]));
-  fireEvent.keyDown(header().getByRole('button', { name: 'Actions on eeeeeee' }).closest('.qa-row'), { key: 'Delete' });
+  fireEvent.keyDown(header().getByRole('button', { name: 'Actions on other · Sep 5' }).closest('.qa-row'), { key: 'Delete' });
   await waitFor(() => expect(compared_commits()).toEqual([f]));
 });
 
@@ -334,11 +336,11 @@ test('removing the baseline says what the page compares with now', async () => {
 
 test('the focus follows a row moved, and the name edited', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${e}&compare=${f}`);
-  const name = await header().findByRole('button', { name: 'fffffff: rename' });
+  const name = await header().findByRole('button', { name: 'other · Sep 6: rename' });
   name.focus();
   fireEvent.keyDown(name, { key: 'ArrowUp', altKey: true });
   await waitFor(() => expect(compared_commits()).toEqual([f, e]));
-  await waitFor(() => expect(header().getByRole('button', { name: 'fffffff: rename' })).toHaveFocus());
+  await waitFor(() => expect(header().getByRole('button', { name: 'other · Sep 6: rename' })).toHaveFocus());
   fireEvent.keyDown(document.activeElement, { key: 'F2' });
   const input = await header().findByRole('textbox', { name: /Name instead of/ });
   fireEvent.change(input, { target: { value: 'try 2' } });
@@ -391,16 +393,16 @@ describe('people act faster than the page renders', () => {
 
   test('two removals never remove a row people did not choose', async () => {
     show(`/p/commit/${a}?reference=${b}&compare=${e}&compare=${f}`);
-    const row = await header().findByRole('group', { name: 'Reference eeeeeee' });
+    const row = await header().findByRole('group', { name: 'Reference other · Sep 5' });
     act(() => {
       for (let i = 0; i < 2; i++) row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
     });
-    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent(/^master, fffffff$/));
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent(/^master, other · Sep 6$/));
   });
 
   test('r twice goes two references further', async () => {
     show(`/p/commit/${a}?reference=${b}&compare=${e}&compare=${f}`);
-    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, eeeeeee, fffffff'));
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, other · Sep 5, other · Sep 6'));
     act(() => {
       for (let i = 0; i < 2; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', cancelable: true }));
     });
@@ -418,24 +420,143 @@ test('after a swap, both rows still say their branch', async () => {
 
 test('r keeps the focus on the row people are on', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${e}`);
-  const button = await header().findByRole('button', { name: 'Make eeeeeee the baseline' });
+  const button = await header().findByRole('button', { name: 'Make other · Sep 5 the baseline' });
   button.focus();
   fireEvent.keyDown(button, { key: 'r' });
   await waitFor(() => expect(screen.getByTestId('ref_index')).toHaveTextContent('1'));
-  expect(document.activeElement).toBe(header().getByRole('button', { name: 'eeeeeee is the baseline' }));
+  expect(document.activeElement).toBe(header().getByRole('button', { name: 'other · Sep 5 is the baseline' }));
 });
 
 test('Ctrl+Z undoes the last change while its message shows, and the focus goes back to the row', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${e}`);
-  const row = await header().findByRole('group', { name: 'Reference eeeeeee' });
+  const row = await header().findByRole('group', { name: 'Reference other · Sep 5' });
   fireEvent.keyDown(row, { key: 'Delete' });
   await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent(/^master$/));
   await waitFor(() => expect(toaster.show).toHaveBeenCalled());
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
-  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, eeeeeee'));
-  await waitFor(() => expect(header().getByRole('group', { name: 'Reference eeeeeee' })).toContainElement(document.activeElement));
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, other · Sep 5'));
+  await waitFor(() => expect(header().getByRole('group', { name: 'Reference other · Sep 5' })).toContainElement(document.activeElement));
   // once: nothing else to undo
   const before = window.location.href;
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
   expect(window.location.href).toBe(before);
+});
+
+describe('names', () => {
+  // every name the rows and the page had, and what was announced, in order
+  const watch = () => {
+    const seen = { rows: [], page: [], said: [] };
+    const add = (list, text) => { if (text && list.at(-1) !== text) list.push(text); };
+    const look = () => {
+      add(seen.rows, [...document.querySelectorAll('.qa-row .qa-side-text')].map(element => element.textContent || '…').join(', '));
+      add(seen.page, screen.queryByTestId('labels')?.textContent);
+      add(seen.said, document.querySelector('.qa-comparison-header [role="status"]')?.textContent.trim());
+    };
+    const observer = new MutationObserver(look);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return seen;
+  };
+  // the server answers when we say
+  const slowly = () => {
+    const waiting = {};
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async url => {
+      const { pathname, searchParams } = new URL(url, 'http://localhost');
+      const key = pathname === '/api/v1/commit/' ? `head of ${searchParams.get('branch')}` : pathname.match(/^\/api\/v1\/commit\/(\w)/)?.[1];
+      if (key) await new Promise(resolve => { waiting[key] = resolve; });
+      return answer(url);
+    });
+    return async key => {
+      await waitFor(() => expect(Object.keys(waiting)).toContain(key));
+      await act(async () => waiting[key]());
+    };
+  };
+
+  test('a link: no name until it is sure, then one, announced once', async () => {
+    const arrives = slowly();
+    const seen = watch();
+    show(`/p/commit/${a}?reference=${b}`);
+    // both are asked at once
+    await arrives('b');
+    expect(await header().findByRole('button', { name: 'Its name is loading: rename' })).toBeInTheDocument();
+    expect(header().getByRole('status')).toBeEmptyDOMElement();
+    await arrives('head of master');
+    await header().findByRole('button', { name: 'master: rename' });
+    await arrives('a');
+    await header().findByText('Commit aaa');
+    expect(seen.rows).toEqual(['new, …', 'new, master']);
+    expect(seen.said).toEqual(['Comparing new with master']);
+    expect(seen.page).toEqual(['new vs ref', 'new vs master']);
+  });
+
+  test('after a swap, the branch of the results that were new, only if they are its latest', async () => {
+    show(`/p/commit/${a}?reference=${b}`);
+    fireEvent.click(await header().findByRole('button', { name: 'Swap new and master' }));
+    // the server says b is the latest of any branch: a isn't
+    await waitFor(() => expect(screen.getByTestId('labels')).toHaveTextContent('new vs feature/denoise · Sep 1'));
+    expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Swapped new and master' }), 'selection-undo');
+  });
+
+  test('...and it is', async () => {
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async url => new URL(url, 'http://localhost').searchParams.get('branch') === 'feature/denoise' ? new Response(JSON.stringify(commit(a))) : answer(url));
+    show(`/p/commit/${a}?reference=${b}`);
+    fireEvent.click(await header().findByRole('button', { name: 'Swap new and master' }));
+    await waitFor(() => expect(screen.getByTestId('labels')).toHaveTextContent('new vs feature/denoise'));
+    // the link keeps no name: it would call an older commit by its branch later
+    expect(window.location.search).not.toMatch(/label|denoise/);
+  });
+
+  test('another reference with the same name makes it longer, highlighted; it stays so without it', async () => {
+    show(`/p/commit/${a}?reference=${b}&batch_ref=nightly&compare[0][commit]=${e}&compare[0][batch]=nightly&compare[0][label]=mine`);
+    await header().findByRole('button', { name: 'nightly: rename' });
+    const highlighted = () => [...document.querySelectorAll('.is-new-name')].map(element => element.textContent);
+    expect(highlighted()).toEqual([]);
+    // clearing the other's name
+    fireEvent.click(header().getByRole('button', { name: 'mine: rename' }));
+    const input = await header().findByRole('textbox', { name: /Name instead of/ });
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('nightly · master, nightly · other · Sep 5'));
+    // only the one people didn't touch
+    expect(highlighted()).toEqual(['nightly · master']);
+    fireEvent.keyDown(header().getByRole('group', { name: 'Reference nightly · other · Sep 5' }), { key: 'Delete' });
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent(/^nightly · master$/));
+  });
+
+  test('a push to the branch does not rename what people are reading', async () => {
+    let head = b;
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation(async url => new URL(url, 'http://localhost').pathname === '/api/v1/commit/' ? new Response(JSON.stringify({ ...commit(head), branch: 'master' })) : answer(url));
+    show(`/p/commit/${a}?reference=${b}`);
+    await header().findByRole('button', { name: 'master: rename' });
+    const seen = watch();
+    head = e;
+    fireEvent.click(await waitFor(() => {
+      const reload = header().getByRole('button', { name: 'Reload the results compared' });
+      expect(reload).toBeEnabled();
+      return reload;
+    }));
+    act(() => window.dispatchEvent(new Event('visibilitychange')));
+    // another reference on the branch, the new latest: the names agree
+    act(() => history.push(`/p/commit/${a}?reference=${b}&compare=${c}`));
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, release 1.0'));
+    expect(seen.rows.every(names => names.startsWith('new, master'))).toBe(true);
+    expect(header().getByText('Latest on master')).toBeInTheDocument();
+  });
+
+  test('a copy is named by what people change in it, not in the link', async () => {
+    show(`/p/commit/${a}?reference=${b}&compare=${c}`);
+    fireEvent.click(await header().findByRole('button', { name: 'Actions on release 1.0' }));
+    fireEvent.click(await screen.findByText('Compare with a copy'));
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, release 1.0, release 1.0 (2)'));
+    expect(window.location.search).not.toContain('copy');
+    act(() => history.push(window.location.href.replace(window.location.origin, '') + `&compare[1][filter]=indoor`));
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, release 1.0, release 1.0 · indoor'));
+  });
+
+  test('without a reference, there is no name to wait for', async () => {
+    show(`/p/commit/${d}?reference=`);
+    expect(await header().findByRole('button', { name: 'ref: rename' })).toBeInTheDocument();
+  });
 });

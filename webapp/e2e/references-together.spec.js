@@ -26,8 +26,9 @@ const output = (id, hexsha, run) => ({
   output_dir_url: `/s/mnt/qaboard/${hexsha}-${run}/output`,
   test_input_database: '/mnt/database', test_input_path: `images/${run}.png`, test_input_metadata: {},
 });
+// without a branch: references are called by their id
 const commit = (hexsha, batch_id, message) => ({
-  id: hexsha, hexsha, project_id: project, branch: 'master', committer_name: 'Alice', message,
+  id: hexsha, hexsha, project_id: project, branch: '', committer_name: 'Alice', message,
   authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
   latest_output_datetime: '2026-09-01T10:00:00Z', parents: [], deleted: false, data: { qatools_config },
   batches: { default: {
@@ -287,9 +288,10 @@ test('keeps the tiles in place while a reference loads', async ({ page }) => {
   await page.goto(`/${project}/commit/new?reference=ref&compare=old&selected_views=output-list`);
   const viewer = page.locator('.qiv').first();
   await expect(viewer.locator('.qiv-tile')).toHaveCount(2);
-  await expect(viewer.getByText('Loading old…')).toBeVisible();
+  // it has its name once we know its commit
+  await expect(viewer.getByText('Loading ref 2…')).toBeVisible();
   const stage = await viewer.locator('.qiv-stage').boundingBox();
-  await expect(viewer.getByText('Loading old…')).toHaveCount(0);
+  await expect(viewer.getByText('Loading ref 2…')).toHaveCount(0);
   expect(await viewer.locator('.qiv-stage').boundingBox()).toEqual(stage);
   await page.waitForLoadState('networkidle');
 });

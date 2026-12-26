@@ -20,7 +20,7 @@ shown against the reference's run of the same input.
 ## The default reference {/* #the-default-reference */}
 When you open a commit, the reference is the **latest commit with results on the project's reference branch**, often
 `main`: you see what your change does to the code everyone uses. The page's link saves that commit, so a link you share today
-compares with the same commit next week. Once `main` moves on, the row says **Older on main**.
+compares with the same commit next week. Once `main` moves on, the row says **Older on main**, and its name has the commit's date.
 
 ## Choose another reference {/* #picking-a-reference */}
 To compare with a release, another branch or a colleague's commit, click the commit in the reference's row. A picker opens:
@@ -67,6 +67,25 @@ Each run of the experiment is now shown against the CI run of the same input.
 A milestone keeps results worth comparing with, like a release or your best tuning so far. Save one with the star of
 a row, then pick it under **Milestones** in the reference's picker. Its row shows its notes: write in them what makes it worth comparing
 with. See [Milestones](/docs/user-guide/milestones).
+
+## How references are named {/* #how-references-are-named */}
+A reference's name says what differs from your results:
+
+| The reference is... | It's called |
+|---|---|
+| the latest commit of a branch | `main` |
+| an older commit | its branch and date, `main · Sep 2` |
+| another batch, a tuning experiment | the batch, `nightly` |
+| someone's local runs | `alice 🏠` |
+| another project | the project, `isp-next` |
+| a milestone | the milestone's name |
+
+When two references would have the same name, it says more: `nightly · main` and `nightly · feat/denoise`. Hover a
+name to see the whole of it, with its commit.
+
+Names don't change while you read, even if someone pushes to `main`: only a second reference with the same name makes one
+longer. **Links don't keep them**: next month, the same link compares with the same commit, and calls it `main · Sep 2`. To
+fix a name for everyone who opens your link, name it yourself.
 
 ## Name what you compare {/* #naming-what-you-compare */}
 Click a row's name to rename it, for example `ISP v2` and `ISP v1`. The whole page then uses these names: in the images'

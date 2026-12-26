@@ -59,7 +59,8 @@ test("compares the URL to the page users expected: the wipe's divider moves", as
   fireEvent.keyDown(divider, { key: 'ArrowLeft' });
   expect(divider).toHaveAttribute('aria-valuenow', '45');
   expect(screen.getByText('this URL')).toBeInTheDocument();
-  expect(screen.getByText('the page you expected')).toBeInTheDocument();
+  // names are in two parts, to cut long ones in the middle
+  expect(screen.getByText((_, element) => element.matches('.qa-side-text') && element.textContent === 'the page you expected')).toBeInTheDocument();
   expect(screen.getByText('-100%')).toBeInTheDocument();
 });
 

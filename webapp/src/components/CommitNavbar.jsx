@@ -22,7 +22,7 @@ import { MultiSelect } from "@blueprintjs/select";
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import { removeReference } from "./AddReference";
 import { CommitId, CopyCommitItems } from "./CommitId";
-import { SideLabel, milestone_label_hint } from "./SideLabel";
+import { SideLabel, milestone_label_hint, reference_hint } from "./SideLabel";
 import { CommitMilestoneButton } from "../milestones/CommitMilestone"
 import { milestone_name, milestones_of } from "../milestones/api"
 import { useMilestones } from "../milestones/hooks"
@@ -530,11 +530,15 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
         color={side?.color.css}
         label={own_label}
         fallback={side?.default_label ?? type}
+        id={side?.id}
+        pending={side?.name_pending}
         onRename={label => updateSelected({ [label_key]: label })}
-        tooltip={side?.milestone ? milestone_label_hint(milestone_name(side.milestone), own_label) : <span>
-          {type === 'new' ? "New: the results you're looking at." : `What ${new_label} is compared with.`}
-          {' '}Click to rename it{type === 'new' ? ', e.g. “ISP v2”' : ''}: viewers use its name.
-        </span>}
+        tooltip={side?.milestone ? milestone_label_hint(milestone_name(side.milestone), own_label)
+          : type === 'ref' && side?.commit?.id ? reference_hint({ ...side, batch: batch?.label }, side.label, project)
+          : <span>
+            {type === 'new' ? "New: the results you're looking at." : `What ${new_label} is compared with.`}
+            {' '}Click to rename it{type === 'new' ? ', e.g. “ISP v2”' : ''}: viewers use its name.
+          </span>}
       />
       {badge}
     </span>

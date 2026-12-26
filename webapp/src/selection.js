@@ -330,10 +330,9 @@ const next_ref_name = (references, names = reference_names(references)) => {
 };
 
 // The name of a copy: "ref 3" for one of our names, else "ISP v2 copy", "ISP v2 copy 2"...
-// `name` is what the reference is called, e.g. its milestone's name
-const copy_name = (references, index, name) => {
+const copy_name = (references, index) => {
   const names = reference_names(references);
-  name = name || names[index];
+  const name = names[index];
   if (is_default_name(name)) return next_ref_name(references, names);
   const base = `${name} copy`;
   let copy = base, number = 2;
@@ -528,12 +527,12 @@ export const move_reference = (selected, from, to) => {
 };
 
 // ...add a copy of a reference next to it, and show it: to change its batch or filter, and compare both.
-// `name`: what the reference is called, e.g. its milestone's name: the copy is "<name> copy", in the first free color
+// A name people gave makes "<name> copy". The names we give aren't written in links (comparison/names.js)
 // `keep`: like for add_reference
-export const duplicate_reference = (selected, index, name, { keep = false } = {}) => {
+export const duplicate_reference = (selected, index, { keep = false } = {}) => {
   const { references, ref_index, color_new } = selected;
   const named = with_colors(with_names(references.map(as_side)), color_new);
-  const copy = { ...named[index], label: copy_name(references, index, name), color: undefined, together: true };
+  const copy = { ...named[index], label: copy_name(references, index), color: undefined, together: true };
   const shown = !keep ? index + 1 : ref_index > index ? ref_index + 1 : ref_index;
   return references_changes([...named.slice(0, index + 1), copy, ...named.slice(index + 1)], shown, color_new);
 };

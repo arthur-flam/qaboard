@@ -16,8 +16,10 @@ import { toaster } from '../../toaster';
 const a = 'a'.repeat(40), b = 'b'.repeat(40), c = 'c'.repeat(40), d = 'd'.repeat(40);
 const authors = { [b]: 'Lin Okafor', [c]: 'Lin Okafor' };
 const branches = { [a]: 'feature/denoise', [b]: 'master', [c]: 'master', [d]: 'feature/denoise' };
+// this year's dates: names say the others' year
+const year = new Date().getFullYear();
 const commit = id => ({
-  id, branch: branches[id], message: `Commit ${id.slice(0, 3)}`, committer_name: authors[id] ?? 'Ada', authored_datetime: `2026-09-0${'abcd'.indexOf(id[0]) + 1}T10:00:00Z`, data: {},
+  id, branch: branches[id], message: `Commit ${id.slice(0, 3)}`, committer_name: authors[id] ?? 'Ada', authored_datetime: `${year}-09-0${'abcd'.indexOf(id[0]) + 1}T10:00:00Z`, data: {},
   batches: { default: { id: 1, label: 'default', valid_outputs: 3, failed_outputs: 0, outputs: {} }, nightly: { id: 2, label: 'nightly', valid_outputs: 9, failed_outputs: 1, outputs: {} } },
 });
 const batch = (id, label, origin, commit_id, project = 'p') => ({
@@ -133,8 +135,8 @@ test("a reference's commits tab: Latest puts the branch's latest commit in the r
   const part = await header().findByRole('button', { name: /Commit ccc.*show other results/ });
   fireEvent.click(part);
   const latest = await screen.findByRole('option', { name: /Latest on master/ });
-  // the reference, called by its commit
-  expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('Enter replaces ccccccc');
+  // the reference, called by its branch and date
+  expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('Enter replaces master · Sep 3');
   expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('⇧ Enter replaces new');
   // only new keeps what it showed
   expect(document.querySelector('.qa-picker-foot')).not.toHaveTextContent('the current one');
@@ -492,7 +494,7 @@ test("the picker's keys are not the row's or the page's: Delete and r on its but
   await act(async () => {});
   expect(window.location.href).toBe(before);
   // out of it, they do
-  fireEvent.keyDown(header().getByText('ccccccc', { selector: '.qa-side-text' }), { key: 'Delete' });
+  fireEvent.keyDown(header().getByRole('button', { name: 'master · Sep 3: rename' }), { key: 'Delete' });
   await waitFor(() => expect(query().has('compare')).toBe(false));
 });
 
@@ -505,7 +507,7 @@ test("a commit that can't load can still be replaced", async () => {
 
 test('phones: the ⋯ menus add a reference', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${c}`);
-  fireEvent.click(await header().findByRole('button', { name: 'Actions on ccccccc' }));
+  fireEvent.click(await header().findByRole('button', { name: 'Actions on master · Sep 3' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Add another reference…' }));
   await screen.findByRole('dialog', { name: 'Compare with another reference too' });
   expect(foot()).toHaveTextContent('Enter adds a reference');

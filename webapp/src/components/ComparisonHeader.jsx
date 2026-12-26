@@ -4,8 +4,8 @@
 //   vs ● develop  [Latest on develop · Merge "AWB: faster"     ▾]  N Noa, 5 hr. ago   a3f9c21  [CI 48/48 ✓       ▾]  [⌕ Filter]  ☆ …  + Reference
 //
 // - Every row has the same columns, aligned: the side's name, why it's there (src/comparison/provenance.js) and its
-//   commit's message, who and when, the commit's id, its batch, its filter, its actions. References are called by why
-//   they're there ("develop", "v2.3 release", "a3f9c21").
+//   commit's message, who and when, the commit's id, its batch, its filter, its actions. References are called by what
+//   isn't like the new results: "develop", "develop · Sep 2", "nightly" (src/comparison/names.js).
 // - What a row shows is in outlined fields: the commit, the batch, the filter. The rest is quiet: text, icons.
 // - One way to show other results in a row: its commit's field opens a picker (HeaderPickers.jsx), with the commits, the
 //   recent batches and the milestones. "+ Reference" opens the same one. The ⋯ menu is for what's done to the row.
@@ -34,7 +34,7 @@ import { DateTime } from "luxon";
 
 import { CommitNavbar } from "./CommitNavbar";
 import { CommitId, CopyCommitItems } from "./CommitId";
-import { SideLabel } from "./SideLabel";
+import { SideLabel, reference_hint } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { CopyLinkButton } from "./CopyLinkButton";
 import { removeReference, usePrefetchNeighbors } from "./AddReference";
@@ -599,7 +599,7 @@ const Ledger = styled(Navbar)`
      rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
   @media (max-width: 760px) {
     && {
-      grid-template-columns: minmax(24px, max-content) fit-content(84px) minmax(0, 1fr) 0 0 max-content max-content max-content;
+      grid-template-columns: minmax(24px, max-content) fit-content(94px) minmax(0, 1fr) 0 0 max-content max-content max-content;
       column-gap: 4px;
     }
     .qa-row-who {
@@ -639,6 +639,13 @@ const Ledger = styled(Navbar)`
     .qa-row-label > *, .qa-row-label .commit-header-side {
       min-width: 0;
       max-width: 100%;
+    }
+    /* room for "main · Sep 24" */
+    .qa-row-label .commit-header-side {
+      gap: 4px;
+      padding: 0 5px;
+      font-size: 11px;
+      letter-spacing: 0;
     }
     .qa-row-label .qa-side-edit {
       display: none;
@@ -891,7 +898,7 @@ const MatchTag = ({ counts, name, new_label, onClick }) => {
 };
 
 // A reference that isn't the one compared: what it is, its batch and filter, and actions
-const OtherReference = ({ reference, new_label, fields, actions, together_mode, shown, baseline_button, row, handle, add_button, match }) => {
+const OtherReference = ({ reference, new_label, fields, actions, together_mode, shown, baseline_button, row, handle, add_button, match, page_project }) => {
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) ? reference.label : '';
@@ -920,7 +927,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
       {baseline_button}
     </span>
     <span className="qa-row-label qa-side-label-wrap" {...handle}>
-      <SideLabel color={reference.color.css} label={label} fallback={reference.default_label} onRename={actions.rename}/>
+      <SideLabel className="commit-header-side" color={reference.color.css} label={label} fallback={reference.default_label} id={reference.id} pending={reference.name_pending} onRename={actions.rename} tooltip={reference_hint(reference, reference.display_label, page_project)}/>
       {hidden && <span className="qa-badge" title="Hidden from the image viewers and the metrics, still on the page: check its box to show it">hidden</span>}
     </span>
     <span className="qa-row-context"><ResultsPick>
@@ -1140,7 +1147,8 @@ export const ComparisonHeader = () => {
     if (changes.other_refs.length + 1 === latest.references.length && latest.ref_commit_id !== '') sayItsThere();
     return updateSelected(changes);
   };
-  const duplicate = index => changeAt(index, (latest, at) => duplicate_reference(latest, at, references[index].display_label, { keep }));
+  // (names we give aren't in links, a copy's neither: it's named by what people change in it)
+  const duplicate = index => changeAt(index, (latest, at) => duplicate_reference(latest, at, { keep }));
   // What the rows' pickers need (HeaderPickers.jsx): where each row's results are, and how to change them
   const strip = branch => branch ? branch.replace(/^origin\//, '') : branch;
   const new_changes = ({ project: commit_project, commit_id, batch, milestone }) => milestone ? milestone_selection_changes(milestone, 'new', selected) : ({ new_project: commit_project, new_commit_id: commit_id, ...(batch ? { selected_batch_new: batch } : {}) });
@@ -1296,6 +1304,7 @@ export const ComparisonHeader = () => {
   </span>;
   const scrolling = scrolls(references);
   const new_label = new_side.label;
+  const names_pending = new_side.name_pending || references.some((r, i) => r.name_pending && (r.is_shown || !!side_of(i)));
   const reference_rows = references.map((reference, index) => {
     // "+ Reference" is at the end of the last row, or in the footer
     const add_here = !scrolling && index === references.length - 1 ? add_button : null;
@@ -1305,6 +1314,7 @@ export const ComparisonHeader = () => {
     };
     if (!reference.is_shown) return <PickerRow key={index} value={picker_row(index)}><OtherReference
       reference={reference}
+      page_project={project}
       new_label={new_label}
       fields={fields}
       together_mode={together_mode}
@@ -1389,9 +1399,9 @@ export const ComparisonHeader = () => {
         reference_label={ref_side.label}
       /></PickerRow>
     </div>
-    {/* what's compared, said when it changes */}
+    {/* what's compared, said when it changes. Once, with names: nothing while we don't know them */}
     {show_refs && <span className="qa-visually-hidden" role="status">
-      Comparing {new_label}{baseline === 'new' ? ', the baseline,' : ''} with {references.filter((r, i) => r.is_shown || together_mode !== 'all' || !!side_of(i)).map(r => `${r.is_shown ? ref_side.label : r.display_label}${baseline === r.index ? ' (the baseline)' : r.is_shown && baseline === 'new' ? ' (what improved or got worse is vs this one)' : ''}`).join(', ')}
+      {!names_pending && <>Comparing {new_label}{baseline === 'new' ? ', the baseline,' : ''} with {references.filter((r, i) => r.is_shown || together_mode !== 'all' || !!side_of(i)).map(r => `${r.is_shown ? ref_side.label : r.display_label}${baseline === r.index ? ' (the baseline)' : r.is_shown && baseline === 'new' ? ' (what improved or got worse is vs this one)' : ''}`).join(', ')}</>}
     </span>}
     {show_refs && (scrolling
       ? <ScrollingReferences references={references} ref_index={selected.ref_index} add_button={add_button}>{reference_rows}</ScrollingReferences>

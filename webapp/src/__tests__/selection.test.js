@@ -306,7 +306,7 @@ describe('several references', () => {
     expect(hidden.selected.references[1].together).toBe(false);
     expect(act(hidden.url, add_reference, { commit_id: 'c', batch: 'x' }, { keep: true }).url).toBe(url);
     // a copy goes next to its original, whichever is compared
-    const after = act('/p/commit/a?reference=b&compare=c&ref_index=1', duplicate_reference, 0, undefined, { keep: true }).selected;
+    const after = act('/p/commit/a?reference=b&compare=c&ref_index=1', duplicate_reference, 0, { keep: true }).selected;
     expect(ids(after)).toEqual(['c', 'c', 'b']);
     expect(after).toMatchObject({ ref_index: 2, ref_commit_id: 'b' });
   });
@@ -593,13 +593,13 @@ describe('several references', () => {
     expect(reference_names(select('/p/commit/a?reference=b&label_ref=ref%202&compare=c').references)).toEqual(['ref 2', 'ref']);
   });
 
-  test('copies of named references and milestones are "<name> copy"', () => {
+  test('copies of references people named are "<name> copy"', () => {
     const url = '/p/commit/a?reference=b&label_ref=night&compare=c';
     const { url: next, selected } = act(url, duplicate_reference, 0);
     expect(reference_names(selected.references)).toEqual(['night', 'night copy', 'ref']);
     expect(reference_names(act(next, duplicate_reference, 0).selected.references)).toEqual(['night', 'night copy 2', 'night copy', 'ref']);
-    // the tabs give milestones' names
-    expect(reference_names(act('/p/commit/a?reference=b', duplicate_reference, 0, 'release 1.0').selected.references)).toEqual(['ref', 'release 1.0 copy']);
+    // without a name, a copy only has its place's
+    expect(reference_names(act('/p/commit/a?reference=b', duplicate_reference, 0).selected.references)).toEqual(['ref', 'ref 2']);
   });
 
   test('swapping new and a reference: names users gave follow their results', () => {
