@@ -80,6 +80,30 @@ test('switch between references', async ({ page }) => {
   await page.waitForLoadState('networkidle');
 });
 
+test('another commit offers the references one had, until they are dismissed', async ({ page }) => {
+  const offer = page.getByRole('button', { name: /^Compare with the \d+ references you had$/ });
+  await page.goto(`/${project}/commit/${a}?reference=${b}&compare=${c}&compare=${d}`);
+  await expect.poll(() => row_names(page)).toEqual(['new', 'release 1.0', 'ccccccc', 'ddddddd']);
+  await expect(offer).toBeHidden();
+  await page.goto(`/${project}/commit/${e}`);
+  await expect(offer).toHaveText('Compare with the 3 references you had');
+  await expect(checkboxes(page)).toHaveCount(0);
+  await offer.click();
+  await expect.poll(() => row_names(page)).toEqual(['new', 'release 1.0', 'ccccccc', 'ddddddd']);
+  await comparing(page, 'release 1.0');
+  await expect(offer).toBeHidden();
+
+  // one of them was this commit
+  await page.goto(`/${project}/commit/${c}`);
+  await expect(offer).toHaveText('Compare with the 2 references you had');
+  await page.getByRole('button', { name: 'Forget these references' }).click();
+  await expect(offer).toBeHidden();
+  await page.goto(`/${project}/commit/${f}`);
+  await expect.poll(() => row_names(page)).toHaveLength(2);
+  await expect(offer).toBeHidden();
+  await page.waitForLoadState('networkidle');
+});
+
 test('add a reference, rename what we compare', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${b}`);
   await expect(page.getByText('Release 1.0').first()).toBeVisible();

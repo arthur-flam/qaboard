@@ -23,10 +23,16 @@ When you open a commit, the reference is the **latest commit with results on the
 compares with the same commit next week. Once `main` moves on, the row says **Older on main**.
 
 ## Choose another reference {/* #picking-a-reference */}
-To compare with a release, another branch or a colleague's commit, change the reference's row, with its **Change ▾** menu or a
-click on its commit's message. You can pick a branch, a [milestone](#milestones), a commit by its hash or its link, or even
-another project, e.g. a fork. Then pick which of its batches, and filter its runs if you want. The **new** row works the
-same way, and **⇅** swaps the two.
+To compare with a release, another branch or a colleague's commit, click the commit in the reference's row. A picker opens:
+- **Commits** lists a branch's latest commits, **Recent batches** yours or someone else's, and **Milestones** [those you or the
+  project saved](#milestones).
+- **The box above finds in all of them**: type a branch, a person, a milestone or a commit's id, or paste a link to a commit's page.
+- <kbd>Enter</kbd> puts what you pick in the row, <kbd>Shift</kbd>+<kbd>Enter</kbd> in the other one, and
+  <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on a Mac) [adds one more reference](#several-references).
+
+Then pick which of its batches, and filter its runs if you want. The **new** row works the same way, and **⇅** swaps the two. To
+compare with another project, e.g. a fork, paste a link to its commit, or pick **Show the commit in another project…** in the
+row's **⋯**.
 
 <Shot
   id="commit/change-menu"
@@ -44,9 +50,12 @@ A tuning experiment runs on the same commit as CI. To see what it changed, compa
 batch:
 
 1. In the **new** row's batch selector, pick the experiment, e.g. `tune-denoise`.
-2. Click its **Change ▾**, then **Compare with these results**. The reference's row now shows the same commit and
+2. In the row's **⋯**, click **Compare with these results**. The reference's row now shows the same commit and
    batch.
-3. In the reference's batch selector, pick **CI**. Its row says **Same commit as new**, and it's called by its batch.
+3. In the reference's batch selector, pick **default**, the CI's. Its row says it's the same commit, and it's called by its batch.
+
+To compare more of them, open the batch selector again and click **+ ref** next to each: they become
+[references too](#several-references).
 
 Each run of the experiment is now shown against the CI run of the same input.
 
@@ -56,7 +65,7 @@ Each run of the experiment is now shown against the CI run of the same input.
 <Anchor id="managing-milestones" />
 <Anchor id="links-to-milestones" />
 A milestone keeps results worth comparing with, like a release or your best tuning so far. Save one with the star of
-a row, then pick it in the reference's **Change** menu. Its row shows its notes: write in them what makes it worth comparing
+a row, then pick it under **Milestones** in the reference's picker. Its row shows its notes: write in them what makes it worth comparing
 with. See [Milestones](/docs/user-guide/milestones).
 
 ## Name what you compare {/* #naming-what-you-compare */}
@@ -97,7 +106,8 @@ the row marked **new vs this**: <kbd>r</kbd> goes to the next one.
 - **An orange tag on a row**, like **3 ≠ config · 1 no run**, counts the runs that aren't compared like for like. Click a run's name
   to [pick its reference run](/docs/user-guide/reference-runs).
 
-The page's link keeps the references, the baseline and what you hid.
+The page's link keeps the references, the baseline and what you hid. When you open another commit from a list, it's compared with
+the default reference again: click **Compare with the 4 references you had**, above the results, to get them back.
 
 ### See several references together {/* #show-references-together */}
 The [image viewer](/docs/user-guide/image-viewer#several-references-at-once) shows every reference in its tile,

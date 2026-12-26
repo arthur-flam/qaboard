@@ -67,6 +67,7 @@ import { NoMetricsGuide, SetupGuideCallout } from "./components/SetupGuide";
 import { batch_facts, has_result_metrics } from "./defaultViews";
 import { VIEWS, is_metrics_view, metrics_views, results_views } from "./views";
 import { default_sort_order } from "./selectors/sorting";
+import { LastReferences } from "./comparison/LastReferences";
 import { several_shown } from "./comparison/sides";
 import { RunsToolbar } from "./attention/RunsToolbar";
 import { usePointOfView } from "./pointOfView/PointOfView";
@@ -513,6 +514,7 @@ const CiCommitResults = () => {
       {(!!new_commit) && (
           <>
             {!is_opening && <Messages key="filters">
+              {show_ref_navbar && <LastReferences/>}
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
               {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
