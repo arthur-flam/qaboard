@@ -9,21 +9,23 @@ import { format_value, is_hidden } from "../configurations/tokens";
 
 
 // new_side, reference: { label, color } of the new results and of the reference compared (useComparison().compared),
-// the reference's with its `id` and `index` among the references' rows.
+// the reference's with its `id` and `index` among the references' rows, and
+//   whether its runs are `loading`, or could not be loaded (`error`).
 // together: the other references shown (useTogether in src/hooks.js). base: 'new' | 'reference' (the one compared).
-// => [{ key, id, index, label, color, is_new, is_compared, is_base, loading, find, batch }]
+// => [{ key, id, index, label, color, is_new, is_compared, is_base, loading, error, find, batch }]
+//    loading, error: we don't have its runs yet, or could not load them. Not the same as having none
 //    id: theirs wherever their row goes ('new' for the new results), index: their row among the references'
 //    find(output_new): the run of a reference shown together a new run is compared with, and how it differs
 //    ({ output, mismatch }, see reference_matcher). batch: its runs, filtered. The one compared's are the page's ref_batch
 export const shown_sides = ({ new_side, reference, together = [], base = 'reference' }) => {
   const index = reference.index ?? 0;
-  const compared = { key: 'reference', id: reference.id ?? 'reference', index, label: reference.label, color: reference.color, is_new: false, is_compared: true, is_base: base !== 'new', loading: false };
+  const compared = { key: 'reference', id: reference.id ?? 'reference', index, label: reference.label, color: reference.color, is_new: false, is_compared: true, is_base: base !== 'new', loading: !!reference.loading, error: !!reference.error };
   const others = together.map(other => ({
     key: other.key, id: other.id ?? other.key, index: other.index, label: other.label, color: other.color, is_new: false, is_compared: false, is_base: false,
-    loading: !!other.loading, find: other.find, batch: other.batch,
+    loading: !!other.loading, error: !!other.error && !other.commit, find: other.find, batch: other.batch,
   }));
   return [
-    { key: 'new', id: 'new', label: new_side.label, color: new_side.color, is_new: true, is_compared: false, is_base: base === 'new', loading: false },
+    { key: 'new', id: 'new', label: new_side.label, color: new_side.color, is_new: true, is_compared: false, is_base: base === 'new', loading: false, error: false },
     ...others.filter(other => other.index < index),
     compared,
     ...others.filter(other => other.index > index),

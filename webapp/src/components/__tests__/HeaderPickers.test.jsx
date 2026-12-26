@@ -35,7 +35,7 @@ const others_batches = [batch(14, 'denoise', 'webapp', c)];
 const lin_batches = [batch(15, 'default', 'ci', b), others_batches[0]];
 
 let requests;
-const show = (url, { logged = true, milestones = [], slow = {}, missing } = {}) => {
+const show = (url, { logged = true, milestones = [], slow = {}, missing, project = { reference_branch: 'master' } } = {}) => {
   requests = [];
   vi.stubGlobal('fetch', vi.fn(async input => {
     const { pathname, searchParams } = new URL(input, 'http://localhost');
@@ -43,7 +43,7 @@ const show = (url, { logged = true, milestones = [], slow = {}, missing } = {}) 
     await slow[pathname];
     if (pathname === '/api/v1/user/me/') return new Response(JSON.stringify(logged ? { is_authenticated: true, user_id: 1, user_name: 'ada', status: 'active' } : {}));
     if (pathname.startsWith('/api/v1/project/branches')) return new Response(JSON.stringify(['master', 'feature/denoise', 'feature/other'].filter(name => name.includes(searchParams.get('q') ?? ''))));
-    if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: { project: { reference_branch: 'master' } } }));
+    if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: { project } }));
     if (pathname === '/api/v1/batches') {
       // like the server: ?project= and ?scope=mine both filter
       const origin = searchParams.get('origin');
@@ -339,6 +339,14 @@ test('the milestones tab: yours, then the shared ones; picking one shows its bat
   // it has its own name, not the one of the results it replaces
   expect(query().get('label_ref')).toBe(null);
   expect(window.location.pathname).toBe(`/p/commit/${a}`);
+});
+
+test("qaboard.yaml's milestones are the page's project's, also in the row of another project's results", async () => {
+  show(`/p/commit/${a}?reference=${b}&ref_project=q`, { project: { reference_branch: 'master', milestones: ['release/1.0'] } });
+  await openPicker('Commit bbb', 'Milestones');
+  fireEvent.click(await screen.findByRole('option', { name: /release\/1.0/ }));
+  await waitFor(() => expect(query().get('ref_project')).toBe(null));
+  expect(requests.filter(url => url.includes('branch=release')).map(url => new URLSearchParams(url.split('?')[1]).get('project'))).toEqual(['p']);
 });
 
 test('a milestone in new: its batch and filter too', async () => {

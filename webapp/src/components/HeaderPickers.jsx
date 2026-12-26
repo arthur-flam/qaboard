@@ -707,12 +707,12 @@ const useCommitOptions = ({ row, put, close, search, active }) => {
   const by_author = useQuery(commitsByAuthorQuery(row_project, person?.name ?? ''));
 
   // the branch's latest commit, as when clicking a branch elsewhere in the header
-  const pickBranch = async (name, mode) => {
+  const pickBranch = async (name, mode, project = row_project) => {
     if (mode !== 'add') close();
     try {
-      const commit = await queryClient.fetchQuery(commitQuery({ project: row_project, branch: name }));
-      queryClient.setQueryData(commitQuery({ project: row_project, id: commit.id }).queryKey, commit);
-      put({ project: row_project, commit_id: commit.id }, mode);
+      const commit = await queryClient.fetchQuery(commitQuery({ project, branch: name }));
+      queryClient.setQueryData(commitQuery({ project, id: commit.id }).queryKey, commit);
+      put({ project, commit_id: commit.id }, mode);
     } catch (error) {
       toaster.show({ message: `Could not find the latest commit on ${name}: ${errorMessage(error)}`, intent: 'danger' });
     }
@@ -969,7 +969,8 @@ const useMilestoneOptions = ({ row, put, close, pickBranch, search }) => {
   const yaml_option = name => ({
     id: `yaml-${name}`,
     single: true,
-    onPick: mode => pickBranch(name, mode),
+    // this page's project lists it, whatever the row shows
+    onPick: mode => pickBranch(name, mode, row.page_project),
     render: <>
       <span className="qa-option-icon"><Icon icon="git-branch" size={14}/></span>
       <span className="qa-option-main"><span className="qa-line"><span className="qa-ellipsis">{name}</span></span></span>

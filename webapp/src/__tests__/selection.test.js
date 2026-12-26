@@ -4,7 +4,7 @@ import {
   selection_from_url, url_for_selection, date_range_from_query, route_info,
   show_reference, add_reference, remove_reference, swap_with_top, move_reference, duplicate_reference, rename_reference,
   toggle_together, set_together_mode, set_base, update_reference,
-  reference_names, reference_colors, side_colors, switch_new_and_reference,
+  reference_names, reference_colors, side_colors, switch_new_and_reference, latest_selection, resolved_selection,
   project_url, parse_local_date, format_local_date,
 } from '../selection';
 import { vi } from 'vitest';
@@ -756,5 +756,17 @@ describe('dates typed in the date pickers', () => {
     expect(parse_local_date('31/02/2026', 'en-GB')).toBeNull();
     expect(parse_local_date('yesterday')).toBeNull();
     expect(parse_local_date('')).toBeNull();
+  });
+});
+
+describe('latest_selection', () => {
+  const at = search => selection_from_url({ path: route_paths.commit, params: { project_id: 'p', name: 'abc' } }, search);
+  it("gives the default reference the id the page found, not to another project's", () => {
+    history.replace('/p/commit/abc?batch=nightly');
+    const rendered = resolved_selection({ selected: at(''), new_commit: { id: 'abc' }, references: [{ ...at('').references[0], commit_id: 'main1' }] });
+    expect(latest_selection(rendered).references.map(side => side.commit_id)).toEqual(['main1']);
+    // the page doesn't show the second one yet: it's the latest of project q
+    history.replace('/p/commit/abc?compare[0][project]=q&compare[0][batch]=nightly');
+    expect(latest_selection(rendered).references.map(side => [side.project, side.commit_id])).toEqual([['p', 'main1'], ['q', null]]);
   });
 });

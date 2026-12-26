@@ -163,7 +163,7 @@ export const branches_asked = (references, { project, reference_branch, mileston
     // (without an id: it's the reference branch's latest, asked already)
     if (!commit) {
       if (commit_id && !error && reference_branch && side_project === project) ask(project, reference_branch);
-    } else if (commit.branch && !is_placeholder_commit(commit.id) && (!named || (commit.branch === reference_branch && side_project === project)))
+    } else if (commit.branch && !is_placeholder_commit(commit.id) && (!named || commit.branch === reference_branch))
       ask(side_project, commit.branch);
   }
   return [...asked.values()];

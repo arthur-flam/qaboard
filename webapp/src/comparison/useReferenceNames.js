@@ -16,7 +16,8 @@ const nothing_shown = {};
 
 // known: the references (their side, their `commit` if we have it, their `id`, `milestone` and `error`)
 // naming: { new_commit, new_project, new_batch, new_filter, new_label, project, reference_branch, milestones_known }
-// => [{ name, pending, origin, latest }]
+// => [{ name, pending, origin, latest, is_default }]. is_default: it's what the page compares with by default, the reference
+//    branch's latest commit
 export function useReferenceNames(known, milestones, naming, enabled) {
   const { project, reference_branch, milestones_known, new_commit } = naming;
   const [shown, setShown] = useState(nothing_shown);
@@ -51,17 +52,26 @@ export function useReferenceNames(known, milestones, naming, enabled) {
       if (shown[side.id]?.latest !== undefined) return shown[side.id].latest;
       if (!side.commit) return undefined;
       if (default_head && side.project === project && side.commit.branch === reference_branch) return side.commit.id === default_head;
-      const head = heads[asked.findIndex(one => one.project === side.project && one.branch === side.commit.branch)];
       if (!enabled) return null;
+      const at = asked.findIndex(one => one.project === side.project && one.branch === side.commit.branch);
+      // nothing waits for what we don't ask: people named it, we only say why it's there
+      if (at < 0 && milestones_known && side.named) return null;
+      const head = heads[at];
       return !head || head.pending ? undefined : head.id === null ? null : head.id === side.commit.id;
     };
     const references = sides.map(side => {
       const latest = latest_of(side);
       return { ...side, latest, origin: provenance(side, { ...naming, commit: side.commit, latest }) };
     });
-    const { names, shown: next } = name_references(references, naming, shown);
-    return { next, references: names.map((name, index) => ({ ...name, origin: references[index].origin, latest: references[index].latest })) };
-  }, [sides, heads, asked_key, default_head, project, reference_branch, naming, shown, enabled]);
+    // a refresh that fails doesn't rename what we know: only the row says that it failed
+    const to_name = references.map(side => side.error && side.commit?.branch !== undefined
+      ? { ...side, origin: provenance({ ...side, error: undefined }, { ...naming, commit: side.commit, latest: side.latest }) }
+      : side);
+    const { names, shown: next } = name_references(to_name, naming, shown);
+    return { next, references: names.map((name, index) => ({ ...name, origin: references[index].origin, latest: references[index].latest,
+      is_default: references[index].latest === true && references[index].project === project && references[index].commit?.branch === reference_branch,
+    })) };
+  }, [sides, heads, asked_key, default_head, project, reference_branch, naming, shown, milestones_known, enabled]);
   if (enabled && named.next !== shown) setShown(named.next);
   return named.references;
 }

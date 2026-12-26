@@ -429,12 +429,12 @@ export const latest_selection = rendered => {
   const current = selection_from_url(matched.match, search);
   if (current.project !== rendered.project) return rendered;
   if (stringify_query(current.query) === stringify_query(rendered.query) && (!current.new_commit_id || current.new_commit_id === rendered.new_commit_id)) return rendered;
-  const { commit_id } = rendered.references[rendered.ref_index] ?? {};
+  // the default reference: its id isn't in the URL, the page found it. Not another project's, or another batch's
+  const id_of = side => rendered.references.find(other => same_side({ ...other, commit_id: null }, side))?.commit_id ?? null;
   return {
     ...current,
     new_commit_id: current.new_commit_id || rendered.new_commit_id,
-    // the default reference: its id isn't in the URL
-    references: current.references.map(side => side.commit_id === null ? { ...side, commit_id: commit_id ?? null } : side),
+    references: current.references.map(side => side.commit_id === null ? { ...side, commit_id: id_of(side) } : side),
   };
 };
 

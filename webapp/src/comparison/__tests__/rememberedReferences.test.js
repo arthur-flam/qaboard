@@ -51,3 +51,20 @@ test('nothing when people already chose, or in another project', () => {
   expect(offer(last, page('b', '?reference=rel'))).not.toBeNull();
   expect(offer({ ...last, project: 'q' }, page('b'))).toBeNull();
 });
+
+test('the default reference is the latest when people come back, not the commit it was', () => {
+  // the page writes the id of the one it found
+  const on_main = (page, id) => ({ ...page, references: page.references.map((side, i) => i === 0 ? { ...side, is_default: true, commit_id: id, origin: { kind: 'latest' } } : side) });
+  const before = to_remember(on_main(page('b', '?reference=main1&compare=rel'), 'main1'));
+  expect(before.references.map(side => side.commit_id)).toEqual([null, 'rel']);
+  // someone pushed since: offered before the page has written the new id, and after
+  for (const search of ['', '?reference=main2']) {
+    const { names, changes } = offer(before, on_main(page('c', search), 'main2'));
+    expect(names).toHaveLength(2);
+    expect(changes).toMatchObject({ ref_commit_id: 'main2', ref_index: 0 });
+  }
+  // the page of that latest commit: it isn't compared with itself
+  expect(offer(before, on_main(page('main2', '?reference=main2'), 'main2')).changes).toMatchObject({ ref_commit_id: 'rel', other_refs: [] });
+  // people gave it a name: they meant that commit
+  expect(to_remember(on_main(page('b', '?reference=main1&label_ref=v1&compare=rel'), 'main1')).references[0].commit_id).toBe('main1');
+});

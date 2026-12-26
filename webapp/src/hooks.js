@@ -497,6 +497,7 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
         name_pending: given[index].pending,
         origin: given[index].origin,
         latest: given[index].latest,
+        is_default: given[index].is_default,
         color: side_color(colors[index]),
       };
     });
@@ -604,11 +605,14 @@ function useComparisonState() {
   const new_color = side_color(side_colors(selected.color_new, selected.references)[0]);
   // The results shown everywhere, the new ones then the references checked, and which is the base (src/comparison/sides.js)
   const reference_label = shown_reference.display_label, reference_color = shown_reference.color, reference_id = shown_reference.id;
+  // (we don't know its runs yet, or we could not load them: not the same as having none)
+  const reference_error = on_commit_page && !!ref_commit?.error && Object.keys(ref_commit.batches ?? {}).length === 0;
+  const reference_loading = on_commit_page && !!ref_commit && !ref_commit.is_loaded && !reference_error;
   const sides = useMemo(() => shown_sides({
     new_side: { label: new_label, color: new_color },
-    reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color },
+    reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color, loading: reference_loading, error: reference_error },
     together, base: selected.base,
-  }), [new_label, new_color, reference_id, reference_label, reference_color, selected.ref_index, together, selected.base]);
+  }), [new_label, new_color, reference_id, reference_label, reference_color, reference_loading, reference_error, selected.ref_index, together, selected.base]);
   // Sorting runs by a metric's change, when the new results are the baseline of several references: by how far apart
   // the results are. Only then: the runs aren't matched and sorted again each time a reference's runs load.
   const by_change = changed_metric(selected.sort_by) !== null;

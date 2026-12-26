@@ -43,6 +43,7 @@ const show = url => {
     { id: 1, project: 'p', commit: c, batch: 'default', label: 'release 1.0', is_mine: true },
   ]));
   render(<QueryClientProvider client={queryClient}><HistoryRouter history={history}><Page/></HistoryRouter></QueryClientProvider>);
+  return queryClient;
 };
 const query = () => new URLSearchParams(window.location.search);
 // the commits of the references not shown, in order, whatever how the link writes them
@@ -69,6 +70,21 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+test("another project's reference, with a name: its row says why it's there, it doesn't wait forever", async () => {
+  show(`/p/commit/${a}?reference=${b}&ref_project=q&label_ref=v1`);
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('v1'));
+  expect(await header().findByText(/^Latest on master/)).toBeInTheDocument();
+});
+
+test("a refresh that fails doesn't rename a reference to another batch of the same commit", async () => {
+  const queryClient = show(`/p/commit/${a}?reference=${a}&batch_ref=nightly`);
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('nightly'));
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })));
+  await act(() => queryClient.refetchQueries({ type: 'active' }));
+  expect(await header().findAllByText('Error')).not.toHaveLength(0);
+  expect(screen.getByTestId('names')).toHaveTextContent('nightly');
 });
 
 test('says why the reference is there, and calls it so: the latest commit of the reference branch', async () => {

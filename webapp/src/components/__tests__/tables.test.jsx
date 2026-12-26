@@ -2,7 +2,7 @@
  * Tests for the tables and summaries of metrics.
  * Run with: cd webapp && npm test -- tables
  */
-import { screen, fireEvent, within } from '@testing-library/react';
+import { cleanup, screen, fireEvent, within } from '@testing-library/react';
 import { Classes, Colors } from '@blueprintjs/core';
 
 import { TableCompare, TableKpi } from '../tables';
@@ -295,6 +295,11 @@ describe('TableKpi with several references shown', () => {
       summary([on_new, develop, { ...third, loading: true, find: () => ({ output: undefined, mismatch: null }) }, { ...third, key: 'reference-3', label: 'v2.2', find: () => ({ output: undefined, mismatch: null }) }]);
       expect(row_of('v2.3')).toHaveTextContent('Loading the runs');
       expect(row_of('v2.2')).toHaveTextContent('No finished run matches those of new');
+      cleanup();
+      // nor does it say that nothing matches in what we could not load
+      summary([on_new, { ...develop, loading: true }, { ...third, error: true, find: () => ({ output: undefined, mismatch: null }) }], { ref_batch: undefined });
+      expect(row_of('develop')).toHaveTextContent('Loading the runs');
+      expect(row_of('v2.3')).toHaveTextContent('Could not load its runs');
     });
 
     it('names the metrics not shown that got worse, and where', () => {

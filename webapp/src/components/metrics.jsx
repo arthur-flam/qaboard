@@ -408,8 +408,8 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all, new_batch],
   );
   const others = useMemo(
-    () => breakdown_by_tag ? [] : unmatched_runs(ref_batch, outputs_ref, uncounted_runs(new_batch, outputs_new), new_batch?.reference_of),
-    [breakdown_by_tag, ref_batch, outputs_ref, new_batch, outputs_new],
+    () => breakdown_by_tag || several ? [] : unmatched_runs(ref_batch, outputs_ref, uncounted_runs(new_batch, outputs_new), new_batch?.reference_of),
+    [breakdown_by_tag, several, ref_batch, outputs_ref, new_batch, outputs_new],
   );
   // the reference's runs in the numbers. Which metrics show doesn't depend on it: rows stay when people switch
   const counted_ref = useMemo(() => counts_all ? [...outputs_ref, ...others] : outputs_ref, [counts_all, outputs_ref, others]);
@@ -655,6 +655,8 @@ const SidesSummary = ({ sides, metrics, counts_all }) => {
           </th>
           {side.loading
             ? <td colSpan={metrics.length + 1}><span className={Classes.SKELETON}>Loading the runs of this result</span></td>
+            : side.error
+              ? <td colSpan={metrics.length + 1} className={Classes.TEXT_MUTED}>Could not load its runs</td>
             : side.counted.length === 0
               ? <td colSpan={metrics.length + 1} className={Classes.TEXT_MUTED}>No finished run matches those of {sides[0].label}</td>
               : <>
