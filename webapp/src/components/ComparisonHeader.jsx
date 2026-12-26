@@ -595,7 +595,7 @@ const Ledger = styled(Navbar)`
     }
   }
   /* phones, and laptops zoomed to 200%: the rows keep their name, commit, how their runs did, filter and menus. The author, id, milestone, link,
-     reload and "+" buttons go away (the menus have the rest), names are cut, and the batch fades out at its end
+     reload and "+" buttons go away (the menus have the rest, ⋯ saves milestones), names are cut, and the batch fades out at its end
      rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
   @media (max-width: 760px) {
     && {

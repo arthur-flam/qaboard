@@ -196,7 +196,8 @@ defaults, like before.
 A visualization only chooses what shows on the cards: QA-Board keeps every file your run writes in
 `context.output_dir`.
 - The **Output files** view lists all of a run's files, and which differ from the reference's: see
-  [the commit page](/docs/user-guide/commit-page#output-files). `qa` writes their sizes and hashes in
+  [the commit page](/docs/user-guide/commit-page#output-files). A file opens there with the `type` and options of the first
+  visualization whose `path` matches it, also when it's `default_hidden`. `qa` writes their sizes and hashes in
   *manifest.outputs.json* at the end of each run, next to the run's log (*log.txt*) and metrics (*metrics.json*).
 - The [file browser](/docs/user-guide/files) opens any run's folder.
 - `qa run` empties the output directory before it runs your code. To keep what's there, e.g. your own cache, use

@@ -181,7 +181,8 @@ describe('VideoViewer', () => {
     expect(screen.getByLabelText('How to compute the difference')).toHaveValue('perceptual');
     expect(labels(container)).toEqual(['new@left', 'reference@left', 'difference@left']);
     fireEvent.click(screen.getByRole('radio', { name: 'Difference' }));
-    expect(screen.queryByText('difference')).toBeNull();
+    // alone, it says of what it is: nothing else on it does
+    expect(container.querySelector('.qiv-label-diff')).toHaveTextContent('difference new − reference');
     fireEvent.change(screen.getByLabelText('How to compute the difference'), { target: { value: 'absolute' } });
     expect(screen.getByLabelText('Amplification')).toBeInTheDocument();
   });

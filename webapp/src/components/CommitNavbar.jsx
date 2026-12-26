@@ -23,7 +23,7 @@ import { SelectBatchesNav } from "./tuning/SelectBatches";
 import { removeReference } from "./AddReference";
 import { CommitId, CopyCommitItems } from "./CommitId";
 import { SideLabel, milestone_label_hint, reference_hint } from "./SideLabel";
-import { CommitMilestoneButton } from "../milestones/CommitMilestone"
+import { CommitMilestoneButton, CommitMilestoneMenuItem } from "../milestones/CommitMilestone"
 import { milestone_name, milestones_of } from "../milestones/api"
 import { useMilestones } from "../milestones/hooks"
 
@@ -341,6 +341,15 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
 
 
   const is_milestone = milestones_of(milestones, {project: selected[project_attr] ?? project, commit: commit?.id, batch: batch?.label ?? 'default'}).length > 0
+  // the row's results, to save them as a milestone
+  const milestone_props = {
+    project,
+    project_shown: selected[project_attr],
+    commit,
+    batch,
+    filter: batch_filter,
+    runs: commit?.batches ? (batch_filter ? batch?.filtered?.outputs?.length : nb_runs(batch)) : undefined,
+  };
   const has_selected_batch = !!commit?.batches && !!batch && Object.keys(commit.batches).includes(batch.label)
   // With a filter, we only redo the runs that match it
   const redo_counts = (batch_filter ? batch?.filtered : batch) ?? {}
@@ -411,6 +420,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
   // The ⋯ menu: what to do with the row, its folders, what changes its batch, what deletes it. The dialogs are outside the menu: its
   // submenus close when the mouse leaves them.
   const more_menu = <Menu>
+    <CommitMilestoneMenuItem className="qa-phones-only" {...milestone_props}/>
     <MenuItem icon="swap-vertical" text={`Swap ${new_label} and ${reference_label}`} onClick={switchSelection}/>
     <MenuItem icon={type === 'ref' ? 'chevron-up' : 'chevron-down'} text={type === 'ref' ? 'Show it as the new results too' : 'Compare with these results'} label={type === 'ref' ? 'replaces new' : 'replaces the reference'} onClick={copyToOtherType}/>
     {!!onCopy && <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={onCopy}/>}
@@ -604,14 +614,9 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
       />
     </span>
     <span className="qa-row-actions">
-      {/* phones hide it: the row's batch needs the room (ComparisonHeader.jsx) */}
+      {/* phones hide it: the row's batch needs the room (ComparisonHeader.jsx). The ⋯ menu has it there */}
       <span className="qa-row-milestone"><CommitMilestoneButton
-        project={project}
-        project_shown={selected[project_attr]}
-        commit={commit}
-        batch={batch}
-        filter={batch_filter}
-        runs={commit?.batches ? (batch_filter ? batch?.filtered?.outputs?.length : nb_runs(batch)) : undefined}
+        {...milestone_props}
         new_side={type === 'ref' ? {project: selected.new_project ?? project, commit: selected.new_commit_id, batch: selected.selected_batch_new, filter: selected.filter_batch_new} : undefined}
       /></span>
       <PopoverNext placement="bottom-end" content={more_menu} shouldReturnFocusOnClose={false} onClosed={node => {

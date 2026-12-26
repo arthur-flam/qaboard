@@ -1002,7 +1002,7 @@ const useMilestoneOptions = ({ row, put, close, pickBranch, search }) => {
         ? <div className="qa-empty">Could not load the milestones: {errorMessage(error)}</div>
         : <div className="qa-empty">
           Milestones are results worth comparing with: a release, a benchmark, your best tuning.<br/>
-          {user.is_logged ? <>Save a row's results with its <Icon icon="star-empty" size={12} title="star"/>, and find them here.</> : 'Sign in to save your own.'}
+          {user.is_logged ? <>Save a row's results with its <Icon icon="star-empty" size={12} title="star"/>, or its ⋯ menu, and find them here.</> : 'Sign in to save your own.'}
           {' '}<a style={{ textDecoration: 'underline' }} href={`${docs_root}docs/user-guide/milestones`} target="_blank" rel="noopener noreferrer">Learn more</a>
         </div>,
       controls: list.length > 0 && <>

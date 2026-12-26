@@ -228,6 +228,7 @@ http {{
   include conf.d/qaboard-forwarded.conf;
   include conf.d/qaboard-limits.conf;
   include conf.d/qaboard-request-id.conf;
+  include conf.d/qaboard-robots.conf;
   upstream backend {{ server 127.0.0.1:{backend}; }}
   server {{
     listen 127.0.0.1:{port};
@@ -256,7 +257,10 @@ http {{
       return 200 "API";
     }}
     location / {{
-      return 200 "APP";
+      # as in conf.d/qaboard.conf: every page is index.html
+      root {tmp}/builds;
+      try_files $uri /index.html =503;
+      include snippets/qaboard-app-headers.conf;
     }}
   }}
 }}
@@ -272,6 +276,8 @@ class TestFilesCheckInNginx(unittest.TestCase):
   def setUpClass(cls):
     cls.tmp = Path(tempfile.mkdtemp())
     storage = cls.tmp / "storage"
+    (cls.tmp / "builds").mkdir()
+    (cls.tmp / "builds" / "index.html").write_text("APP")
     (storage / "public").mkdir(parents=True)
     (storage / "public" / "page.html").write_text("<p>PAGE</p>")
     (storage / "public" / "f").write_text("PUBLIC")
@@ -458,6 +464,29 @@ class TestFilesCheckInNginx(unittest.TestCase):
     # the image server's errors keep their messages, its 404 too
     for name, expected in (("gone", 404), ("broken", 501), ("busy", 503), ("forbidden", 403)):
       self.assertEqual(self.get(f"/iiif/2/{name}%2Fa.png/info.json"), (expected, f"{expected}: the image server's message"), name)
+
+  def test_search_engines_dont_list_the_administration_pages(self):
+    """conf.d/qaboard-robots.conf. webapp/src/__tests__/robots.test.js checks each page's URL"""
+    for url in ("/admin/users", "/storage", "/settings?x=1", "/login?next=%2Fkitefin%2Fcommit%2F1%3Fa%3Db", "/kitefin/access", "/team/project/admin/storage"):
+      self.assertEqual(self.get(url, full=True)[2].get("x-robots-tag"), "noindex", url)
+    for url in ("/", "/login", "/projects", "/kitefin", "/kitefin/commits/main"):
+      status, body, headers = self.get(url, full=True)
+      self.assertEqual((status, body), (200, "APP"), url)
+      self.assertNotIn("x-robots-tag", headers, url)
+      self.assertEqual(headers["x-frame-options"], "SAMEORIGIN", url)
+
+  def test_search_engines_list_a_page_once(self):
+    """Its filters, views... are in the query: the canonical URL is without it"""
+    def canonical(url, **headers):
+      return self.get(url, headers, host="qa.test:5151", full=True)[2].get("link")
+    commit = "/kitefin/fleet%20a/commit/b3d76ed"
+    self.assertEqual(canonical(f"{commit}?filter=a%252Fb.yaml&reference=6d3?x"), f'<http://qa.test:5151{commit}>; rel="canonical"')
+    self.assertEqual(canonical("/?q=1"), '<http://qa.test:5151/>; rel="canonical"')
+    # behind another proxy: the URL people use
+    self.assertEqual(canonical(f"{commit}?a", **{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "qa.example"}), f'<https://qa.example{commit}>; rel="canonical"')
+    # already at that URL; pages that aren't listed at all
+    for url in (commit, "/", "/login?next=%2Fkitefin", "/kitefin/access?tab=1", "/admin/users?q=a"):
+      self.assertIsNone(canonical(url), url)
 
   def test_who_caches_files(self):
     """What's read with credentials only the browser keeps; the rest caches may keep, asking whether it changed"""

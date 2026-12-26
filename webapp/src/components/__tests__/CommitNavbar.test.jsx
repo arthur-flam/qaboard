@@ -6,6 +6,7 @@ import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router';
 
 import { CommitNavbar } from '../CommitNavbar';
+import { MilestoneDialogHost } from '../../milestones/MilestoneDialog';
 import { selection_from_url } from '../../selection';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
@@ -110,6 +111,18 @@ describe('CommitNavbar', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('new_project')).toBe('group/fork'));
     expect(window.location.pathname).toBe(`/p/commit/${commit.id}`);
+  });
+
+  // the header hides the star on phones: CSS shows the menu's item there only (.qa-phones-only)
+  it('the ⋯ menu saves the results as a milestone, on phones', async () => {
+    renderNavbar();
+    renderWithProviders(<MilestoneDialogHost/>, { milestones: { p: [] }, user: { is_logged: true, user_name: 'alice' } });
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    const item = await screen.findByRole('menuitem', { name: 'Save as a milestone…' });
+    expect(item).toHaveClass('qa-phones-only');
+    fireEvent.click(item);
+    const dialog = await screen.findByRole('dialog', { name: 'Save as a milestone' });
+    expect(within(dialog).getByText('abcdef12')).toBeInTheDocument();
   });
 
   // the ⋯ menu's submenus open on hover
