@@ -45,6 +45,8 @@ const page_routes = project_routes;
 export const route_info = (path, params = {}) => {
   const name = route_names[path];
   const is_committer = name === 'committer';
+  // /<project>, nothing after
+  const is_home = name === 'project';
   const is_commits = ['project', 'commits', 'branch'].includes(name);
   const is_commit = ['commit', 'latest_commit'].includes(name);
   // the Trends page, by its names old and new
@@ -58,7 +60,7 @@ export const route_info = (path, params = {}) => {
   // the Inputs page, the collections and a collection's page
   const is_inputs = ['inputs', 'collection', 'collections'].includes(name);
   const is_collection = name === 'collection' || name === 'collections';
-  return { is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
+  return { is_home, is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
 };
 
 const decode = value => {
@@ -646,9 +648,6 @@ const same_value = (value, default_value) => Array.isArray(value) || Array.isArr
   ? JSON.stringify([].concat(value)) === JSON.stringify([].concat(default_value))
   : String(value) === String(default_value);
 
-// The project's own page lists its latest commits, selecting one opens it
-const route_names_project = matched => route_names[matched?.route.path] === 'project';
-
 // Where to go to apply changes to the selection.
 // Pure as well, takes the current URL: (changes, {pathname, search}, defaults) => {pathname, search}
 // Values equal to their default are removed from the URL. Callers give the defaults of their own options.
@@ -661,7 +660,7 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
   const project_path = `/${path_segment(project)}`;
   const on_commit_page = route.is_commit;
   // the project page lists commits, but selecting one opens it
-  const on_list_page = route.is_history || (route.is_list && !route_names_project(matched));
+  const on_list_page = route.is_history || (route.is_list && !route.is_home);
 
   // Branches and committers have their own pages
   if ('branch' in selected || 'committer' in selected) {
