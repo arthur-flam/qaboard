@@ -60,6 +60,10 @@ export const PickerRow = PickerRowContext.Provider;
 export const usePickerRow = () => useContext(PickerRowContext);
 // For a row's batch selector: adds another batch of its commit to the references
 export const add_batch = row => row?.pickAdding ? batch => row.pickAdding({ project: row.project, commit_id: row.commit_id, batch }) : undefined;
+// ...and those of its commit that are compared already: {label of the batch: {label, color} of its row}
+export const batches_shown = row => Object.fromEntries((row?.rows ?? [])
+  .filter(other => other.key !== row.key && other.project === row.project && other.commit_id === row.commit_id && !other.filter)
+  .map(({ batch, label, color }) => [batch, { label, color }]));
 // Open a picker from a menu: once the menu has closed (its popover's onClosed), else it takes the focus back.
 // onClosed says if it opened one.
 export const usePickerFromMenu = () => {
@@ -101,7 +105,9 @@ const placer = (row, close) => (side, mode = 'here') => {
     if (mode === 'other' && row.other_row) return row.other_row.pick(side);
     if (mode === 'keep' && row.pickKeeping) return row.pickKeeping(side);
     return row.pick(side);
-  }, target.key === 'new' ? `${target.label} shows ${what || 'other results'} now` : `Compared with ${what || 'other results'} now, instead of ${target.label ?? 'the reference'}`);
+  }, target.key === 'new' ? `${target.label} shows ${what || 'other results'} now`
+    : target.replaces ? `Replaced ${target.label} with ${what || 'other results'}`
+    : `Compared with ${what || 'other results'} now, instead of ${target.label ?? 'the reference'}`);
 };
 
 
@@ -215,7 +221,16 @@ const Panel = styled.div`
     border-bottom: 1px solid var(--qa-border-subtle);
   }
   /* phones: the tabs' names need the room */
+  @media (max-height: 480px) {
+    .qa-picker-title {
+      display: none;
+    }
+  }
   @media (max-width: 640px) {
+    /* the row's name says more than the hint */
+    .qa-picker-title > .qa-picker-hint {
+      display: none;
+    }
     .qa-picker-tabs .bp6-icon {
       display: none;
     }
@@ -254,7 +269,8 @@ const Panel = styled.div`
     padding: 8px 10px;
   }
   .qa-picker-list {
-    max-height: 352px;
+    /* in short windows (a laptop zoomed to 200%), what's highlighted stays on screen */
+    max-height: min(352px, max(110px, calc(100dvh - 270px)));
     min-height: 96px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1047,7 +1063,7 @@ export const ResultsPanel = ({ row, close }) => {
   return <Panel className="qa-picker" style={{ '--row-color': row.color }} role="dialog" aria-label={row.adds ? 'Compare with another reference too' : `Show other results in ${row.label}`}>
     <div className="qa-picker-title">
       {row.adds ? <span>Also compare with…</span> : <><span>Instead of</span><span className="qa-dot"/><b>{row.label}</b><span style={{ marginLeft: -6 }}>{row.key === 'new' ? ', look at…' : ', compare with…'}</span></>}
-      <span>Only changes what you see</span>
+      <span className="qa-picker-hint">Only changes what you see</span>
     </div>
     <Combobox
       row={row}

@@ -414,7 +414,44 @@ export const set_base = (selected, index) => index === 'new'
 
 // The selection the functions above need, with what the page knows: the references with the commits' ids found
 // (e.g. the default reference's), and the new commit's (useComparison())
-export const resolved_selection = ({ selected, references, new_commit }) => ({ ...selected, references, new_commit_id: selected.new_commit_id || new_commit?.id || null });
+export const resolved_selection = ({ selected, references, new_commit }) => ({
+  ...selected,
+  references,
+  new_commit_id: selected.new_commit_id || new_commit?.id || null,
+});
+
+// The same, now: the URL changes at once, the page shows it a moment later. People add two references, or press r twice, faster
+// than that: the second change starts from the first one's, else it would undo it.
+// `rendered`: the selection the page shows (resolved_selection)
+export const latest_selection = rendered => {
+  const { pathname, search } = window.location;
+  const matched = matchRoutes(page_routes, pathname);
+  if (!rendered.query || !matched) return rendered;
+  const current = selection_from_url(matched.match, search);
+  if (current.project !== rendered.project) return rendered;
+  if (stringify_query(current.query) === stringify_query(rendered.query) && (!current.new_commit_id || current.new_commit_id === rendered.new_commit_id)) return rendered;
+  const { commit_id } = rendered.references[rendered.ref_index] ?? {};
+  return {
+    ...current,
+    new_commit_id: current.new_commit_id || rendered.new_commit_id,
+    // the default reference: its id isn't in the URL
+    references: current.references.map(side => side.commit_id === null ? { ...side, commit_id: commit_id ?? null } : side),
+  };
+};
+
+// Where the reference the page shows at `index` is in the latest selection, -1 if it's gone: people act on what they see
+export const latest_index = (latest, rendered, index) => {
+  if (latest === rendered) return index;
+  const is = other => side => side.project === other.project && (side.batch || 'default') === (other.batch || 'default') && (side.filter ?? '') === (other.filter ?? '')
+    // the page writes full ids back
+    && (side.commit_id === other.commit_id || (!!side.commit_id && !!other.commit_id && (side.commit_id.startsWith(other.commit_id) || other.commit_id.startsWith(side.commit_id))));
+  const same = is(rendered.references[index]);
+  // copies: the first, the second...
+  const nth = rendered.references.slice(0, index).filter(same).length;
+  const found = latest.references.map((side, i) => same(side) ? i : null).filter(i => i !== null)[nth];
+  // its batch or filter just changed
+  return found ?? (latest.references.length === rendered.references.length ? index : -1);
+};
 
 // ...show the references together ('all'), or one at a time ('one'): the link says it, whatever its readers last chose.
 // Together with every other reference unticked would show nothing more: they are ticked again.

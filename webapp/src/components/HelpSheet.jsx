@@ -7,14 +7,12 @@ import styled from "styled-components";
 import { useSiteConfig } from "../hooks";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
 import { useFeedback } from "../feedback/Feedback";
+import { is_typing } from "../utils/keyboard";
+
+export { is_typing };
 
 const HelpSheetContext = createContext({ open: () => {}, isOpen: false });
 export const useHelpSheet = () => useContext(HelpSheetContext);
-
-// Typing "?" in a text box, a select or an editor must type it.
-// Monaco types in a <div class="native-edit-context"> where browsers have the EditContext API (Chrome, Edge), in a textarea elsewhere.
-export const is_typing = target => target instanceof Element
-  && !!target.closest('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]), textarea, select, [contenteditable=""], [contenteditable="true"], .monaco-editor');
 
 export const HelpSheetProvider = ({ children }) => {
   const [isOpen, setOpen] = useState(false);
@@ -101,6 +99,7 @@ const shortcuts = [
     [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>Enter</Kbd></>, "In a row's results or batches: add them to the references. The list stays open, to add several"],
     [<><Kbd>Shift</Kbd> <Kbd>Enter</Kbd></>, "In a row's results: put them in the other row (new's: the reference)"],
     [<><Kbd>{is_mac ? '⌥' : 'Alt'}</Kbd> <Kbd>Enter</Kbd></>, "In new's results: show them as new, keep the current ones as the reference"],
+    [<><Kbd>{is_mac ? '⌘' : 'Ctrl'}</Kbd> <Kbd>Z</Kbd></>, "Undo the last change to what's compared, while its message shows"],
     [<><Kbd>F2</Kbd> <Kbd>Del</Kbd></>, "On a reference's row: rename it on this page, or remove it when there are several"],
     [<><Kbd>{is_mac ? '⌥' : 'Alt'}</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "On a reference's row: move it up or down"],
   ]},

@@ -42,7 +42,7 @@ import { target_audit_location } from "../projectAdmin/api"
 import { track } from "../analytics"
 import { CopyFolderMenuItems } from "./logs/DirectoryActions"
 import { changeWithUndo } from "../selectionUndo"
-import { ResultsPick, add_batch, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
+import { ResultsPick, add_batch, batches_shown, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { ref } from '../publicIds';
 import { Callout } from "./headings";
 
@@ -102,8 +102,9 @@ const confirmations = {
 // handle: to drag the row by its name,
 // onCopy: adds the same results to the references, to change their batch or filter
 // onMove(by), canMove(by): moves the row, with several references
+// new_label, reference_label: what the page calls the two results swapped
 // badge: after the name (e.g. "base"), match: after the batch (how the new runs found their run in this one)
-const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, same_as_new = false, references, side, slot, context, who, extra, handle, badge, match, onCopy, onMove, canMove }) => {
+const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, same_as_new = false, references, side, slot, context, who, extra, handle, badge, match, onCopy, onMove, canMove, new_label = 'new', reference_label = 'the reference' }) => {
   const refreshCommit = useRefreshCommit();
   const [waiting, setWaiting] = useState(false);
   const is_logged = useUser().is_logged;
@@ -335,7 +336,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
   }, type === 'new' ? 'The reference shows the same results as new now' : 'New shows the same results as the reference now')
 
   // names users gave follow their results, "new" and "ref" stay in their bars
-  const switchSelection = () => changeWithUndo(() => updateSelected(switch_new_and_reference(selected)), 'Swapped new and the reference')
+  const switchSelection = () => changeWithUndo(() => updateSelected(switch_new_and_reference(selected)), `Swapped ${new_label} and ${reference_label}`)
 
 
   const is_milestone = milestones_of(milestones, {project: selected[project_attr] ?? project, commit: commit?.id, batch: batch?.label ?? 'default'}).length > 0
@@ -348,12 +349,16 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
     : null
   const error_text = commit?.error ? commit_error_text(commit.error) : ''
   const confirmation = confirmations[confirming]
+  // "default of 6672aa8, release 1.0": with the row's name, when the commit's id isn't it already
+  const short_id = commit?.id && !is_placeholder_commit(commit.id) ? commit.id.slice(0, 7) : null
+  const row_label = side?.label && ![type, short_id].includes(side.label) ? `, ${side.label}` : ''
+  const batch_of_commit = `${pretty_label(batch)}${short_id ? ` of ${short_id}${row_label}` : ''}`
   const confirmation_counts = {
     n: confirming === 'redo-all'
       ? (batch_filter ? batch?.filtered?.outputs?.length ?? 0 : nb_runs(batch))
       : (confirming === 'delete-failed' ? batch?.failed_outputs ?? 0 : nb_runs(batch)),
     // the rows' batches often have the same name
-    label: batch ? `${pretty_label(batch)}${commit?.id && !is_placeholder_commit(commit.id) ? ` of ${commit.id.slice(0, 7)}` : ''}` : '',
+    label: batch ? batch_of_commit : '',
     filter: !!batch_filter,
     soft: soft_delete,
   }
@@ -405,7 +410,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
   // The ⋯ menu: what to do with the row, its folders, what changes its batch, what deletes it. The dialogs are outside the menu: its
   // submenus close when the mouse leaves them.
   const more_menu = <Menu>
-    <MenuItem icon="swap-vertical" text="Swap new and the reference" onClick={switchSelection}/>
+    <MenuItem icon="swap-vertical" text={`Swap ${new_label} and ${reference_label}`} onClick={switchSelection}/>
     <MenuItem icon={type === 'ref' ? 'chevron-up' : 'chevron-down'} text={type === 'ref' ? 'Show it as the new results too' : 'Compare with these results'} label={type === 'ref' ? 'replaces new' : 'replaces the reference'} onClick={copyToOtherType}/>
     {!!onCopy && <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={onCopy}/>}
     {!!picker_row && type === 'ref' && <MenuItem className="qa-phones-only" icon="plus" text="Add another reference…" onClick={() => menu_picker.open('add')}/>}
@@ -527,7 +532,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
         fallback={side?.default_label ?? type}
         onRename={label => updateSelected({ [label_key]: label })}
         tooltip={side?.milestone ? milestone_label_hint(milestone_name(side.milestone), own_label) : <span>
-          {type === 'new' ? "New: the results you're looking at." : "The reference the metrics and viewers compare with."}
+          {type === 'new' ? "New: the results you're looking at." : `What ${new_label} is compared with.`}
           {' '}Click to rename it{type === 'new' ? ', e.g. “ISP v2”' : ''}: viewers use its name.
         </span>}
       />
@@ -565,6 +570,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
         milestone_batches={milestones_of(milestones, {project: project_shown, commit: commit?.id}).map(m => m.batch || 'default')}
         onChange={update(`selected_batch_${type}`)}
         onAdd={add_batch(picker_row)}
+        shown={batches_shown(picker_row)}
         compact
       />
       {match}
@@ -595,7 +601,6 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
     <span className="qa-row-actions">
       {/* phones hide it: the row's batch needs the room (ComparisonHeader.jsx) */}
       <span className="qa-row-milestone"><CommitMilestoneButton
-        name_shown={side?.label}
         project={project}
         project_shown={selected[project_attr]}
         commit={commit}
@@ -645,7 +650,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
         isOpen={show_rename_dialog}
         onOpening={() => setDstBatchLabel(batch.label)}
         onClose={() => setShowRenameDialog(false)}
-        title={batch_filter ? "Rename the whole batch" : "Rename the batch"}
+        title={`Rename the ${batch_filter ? "whole " : ""}batch ${batch ? batch_of_commit : ""}`}
         icon="edit"
       >
         <DialogBody>

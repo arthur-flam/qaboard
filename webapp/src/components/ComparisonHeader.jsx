@@ -38,7 +38,7 @@ import { SideLabel } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { CopyLinkButton } from "./CopyLinkButton";
 import { removeReference, usePrefetchNeighbors } from "./AddReference";
-import { AddReferencePick, PickerRow, ResultsPick, add_batch, openAddReference, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
+import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, openAddReference, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
 import { is_typing } from "./HelpSheet";
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import {
@@ -51,7 +51,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { usePageCommands } from "../palette/pageCommands";
 import { copyLink } from "../utils/clipboard";
 import {
-  add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, resolved_selection, set_base, set_together_mode,
+  add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, latest_index, latest_selection, resolved_selection, set_base, set_together_mode,
   handover_of, show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference,
 } from "../selection";
 import { is_milestone_side, milestone_selection_changes, owner_name } from "../milestones/api";
@@ -424,7 +424,7 @@ const Ledger = styled(Navbar)`
   }
   /* hidden, still on the page */
   .qa-row.is-hidden .qa-side-label-wrap, .qa-row.is-hidden .qa-row-context, .qa-row.is-hidden .qa-row-who, .qa-row.is-hidden .qa-row-sha {
-    opacity: .5;
+    opacity: .75;
   }
   /* makes the row the baseline. Faint on the other rows, filled with the row's color on the baseline */
   .qa-baseline {
@@ -594,10 +594,10 @@ const Ledger = styled(Navbar)`
       display: none;
     }
   }
-  /* phones: the rows keep their name, commit, how their runs did, filter and menus. The author, id, milestone, link,
+  /* phones, and laptops zoomed to 200%: the rows keep their name, commit, how their runs did, filter and menus. The author, id, milestone, link,
      reload and "+" buttons go away (the menus have the rest), names are cut, and the batch fades out at its end
      rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
-  @media (max-width: 640px) {
+  @media (max-width: 760px) {
     && {
       grid-template-columns: minmax(24px, max-content) fit-content(84px) minmax(0, 1fr) 0 0 max-content max-content max-content;
       column-gap: 4px;
@@ -688,9 +688,6 @@ const Ledger = styled(Navbar)`
 const ago = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' }), { style: 'short' }) : null;
 const Sep = () => <span className="qa-sep">·</span>;
 // after a commit's message
-const Branch = ({ branch }) => branch
-  ? <span className="qa-optional qa-branch qa-hide-medium" title={branch}><Sep/><Icon icon="git-branch" size={12} style={{ verticalAlign: '-1px', marginRight: 3 }}/>{branch}</span>
-  : null;
 // "Noa, 5 hr. ago", the date in full in the tooltip
 const WhoWhen = ({ commit }) => {
   const name = commit?.committer_name;
@@ -714,11 +711,12 @@ const Message = ({ commit }) => commit?.message
 // "Latest on main" below), its message.
 // The placeholder commit of runs outside git has none of those: whose runs they are (normalize_commit)
 // Without a message (it loads, or can't), nothing: the row says why (CommitNavbar.jsx)
-const new_text = (commit, reference_branch) => {
+const FirstBranch = ({ branch }) => branch ? <><b className="qa-first-branch" title={branch}>{branch.replace(/^origin\//, '')}</b><Sep/></> : null;
+const new_text = commit => {
   if (!commit?.message) return undefined;
   if (is_placeholder_commit(commit.id)) return <span className="qa-text qa-main" title={placeholder_hint}>{commit.message}</span>;
   return <>
-    {!!commit.branch && commit.branch !== reference_branch && <><b className="qa-first-branch" title={commit.branch}>{commit.branch.replace(/^origin\//, '')}</b><Sep/></>}
+    <FirstBranch branch={commit.branch}/>
     <Message commit={commit}/>
   </>;
 };
@@ -766,7 +764,7 @@ const why_text = (reference, commit, new_label, fields) => {
     case 'same-commit': return <><b>Same commit as {new_label}</b><span className="qa-text">, another batch or filter</span></>;
     case 'same-runs': return <><b>The same runs as {new_label}</b><span className="qa-text">: nothing to compare</span></>;
     default: return commit?.message
-      ? <><Message commit={commit}/><Branch branch={commit.branch}/></>
+      ? <><FirstBranch branch={commit.branch}/><Message commit={commit}/></>
       : undefined;
   }
 };
@@ -791,8 +789,14 @@ const useRowFocus = () => {
     if (Date.now() > pending.until) return;
     header.current?.querySelector(`[data-index="${pending.key}"] ${pending.selector}`)?.focus({ preventScroll: true });
   });
+  // The one people act on, for changes that keep the rows where they are, e.g. r: the row may be another component then
+  const keepFocus = () => {
+    const row = document.activeElement?.closest('[data-index]');
+    if (!row || !header.current?.contains(row)) return;
+    focusAfter(row.dataset.index, ['.qa-shown', '.qa-baseline', '.qa-pick'].find(part => document.activeElement.matches(part)));
+  };
   const focusAfter = (key, selector = '.qa-row-label [role="button"]') => { pending_focus.current = { key, selector, before: window.location.href, until: Date.now() + 1000 }; };
-  return { header, focusAfter };
+  return { header, focusAfter, keepFocus };
 };
 
 // Keyboard on a row (not while typing): F2 renames it, Delete removes it, Alt+↑ / Alt+↓ move it
@@ -847,10 +851,13 @@ const ShownCheckbox = ({ name, checked, locked = false, onChange }) => <Tooltip
 </Tooltip>;
 
 // Makes a row the baseline, filled on the row that is
-const BaselineButton = ({ name, is_baseline, onClick }) => <Tooltip
-  content={is_baseline
+// judged: with new as the baseline, the reference that "improved" and "regressed" are about
+const BaselineButton = ({ name, is_baseline, judged, onClick }) => <Tooltip
+  content={<div style={{ maxWidth: 320 }}>{is_baseline
     ? <span><b>{name}</b> is the baseline: what the other results are compared to, images and metrics. <kbd>r</kbd>: the next reference</span>
     : <span>Make <b>{name}</b> the baseline: what the other results are compared to. <kbd>r</kbd>: the next reference</span>}
+    {!!judged && <div>What improved or got worse is still {name} vs <b>{judged}</b>.</div>}
+  </div>}
   hoverOpenDelay={300}
 >
   <button type="button" className="qa-baseline" aria-pressed={is_baseline} aria-label={is_baseline ? `${name} is the baseline` : `Make ${name} the baseline`} onClick={is_baseline ? undefined : onClick}>
@@ -862,9 +869,9 @@ const BaselineButton = ({ name, is_baseline, onClick }) => <Tooltip
 const BaselineBadge = () => <span className="qa-badge is-base">baseline</span>;
 // New is the baseline of several references: the page's summary, the cards' changes and the viewers of two results are about one of them
 const ComparedBadge = ({ name, new_label }) => <Tooltip hoverOpenDelay={300} content={<div style={{ maxWidth: 320 }}>
-  What the page says improved or got worse is <b>{new_label}</b> vs <b>{name}</b>. <kbd>r</kbd>: the next reference
+  What improved or got worse on this page is <b>{new_label}</b> vs <b>{name}</b>. <kbd>r</kbd>: the next reference
 </div>}>
-  <span className="qa-badge is-versus">compared</span>
+  <span className="qa-badge is-versus">{new_label} vs this</span>
 </Tooltip>;
 
 // How the new runs found their run in a reference: said when some differ, e.g. another configuration
@@ -922,7 +929,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
     <span className="qa-row-who">{who_of(reference, reference.commit, fields)}</span>
     <CommitId commit={reference.commit} id={reference.commit?.id ?? reference.commit_id}/>
     <span className="qa-row-batch">
-      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} onAdd={add_batch(picker_row)} compact/>
+      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} onAdd={add_batch(picker_row)} shown={batches_shown(picker_row)} compact/>
       {match}
     </span>
     <span className={`qa-row-filter ${reference.filter ? 'is-filtering' : ''}`}>
@@ -1053,9 +1060,20 @@ export const ComparisonHeader = () => {
 
   // the actions need the commits' ids, e.g. the default reference's
   const resolved = resolved_selection(comparison);
+  const { header, focusAfter, keepFocus } = useRowFocus();
+  // Changes start from what's selected now, that the page may not show yet: people act twice in a row (latest_selection).
+  // changeAt(index, change): of the reference shown at `index`, wherever it is now. Nothing if it's gone.
+  const changeAt = (index, change, options) => {
+    const latest = latest_selection(resolved), at = latest_index(latest, resolved, index);
+    if (at >= 0) updateSelected(change(latest, at), options);
+  };
   // r / shift r: the reference compared. When a reference is the baseline, it's the one: the baseline follows.
-  const show = index => updateSelected(show_reference(resolved, (index + references.length) % references.length));
-  const select = index => updateSelected(show_reference(resolved, index));
+  const step = by => {
+    const latest = latest_selection(resolved), count = latest.references.length;
+    keepFocus();
+    updateSelected(show_reference(latest, (latest.ref_index + by + count) % count));
+  };
+  const select = index => changeAt(index, show_reference);
   // Who is shown and which is the baseline: the page's sides. The baseline is 'new' or a reference's index, null when
   // one reference is shown: there is nothing to choose, the page compares new with it.
   const baseline_side = baseline_of(sides);
@@ -1063,11 +1081,16 @@ export const ComparisonHeader = () => {
   const side_of = index => sides.find(side => !side.is_new && side.index === index);
   const setBaseline = key => {
     focusAfter(key, '.qa-baseline');
-    updateSelected(set_base(resolved, key));
+    if (key === 'new') updateSelected(set_base(latest_selection(resolved), key));
+    else changeAt(key, set_base);
   };
-  const baseline_button = (key, name) => baseline !== null && <BaselineButton name={name} is_baseline={baseline === key} onClick={() => setBaseline(key)}/>;
+  const baseline_button = (key, name) => baseline !== null && <BaselineButton name={name} is_baseline={baseline === key} judged={key === 'new' ? ref_side.label : undefined} onClick={() => setBaseline(key)}/>;
   // in "one at a time", checking a reference shows them together again
-  const toggleShown = index => together_mode === 'all' ? updateSelected(toggle_together(resolved, index)) : setTogetherMode('all');
+  const toggleShown = index => {
+    keepFocus();
+    if (together_mode === 'all') changeAt(index, toggle_together);
+    else setTogetherMode('all');
+  };
   // how the new runs found their run in each reference shown, once its runs are there
   const counts = useMemo(
     () => new Map(sides.filter(side => !side.is_new && !side.loading && (!side.is_compared || ref_commit?.is_loaded))
@@ -1076,19 +1099,20 @@ export const ComparisonHeader = () => {
   );
   const can_swap = index => !!references[index]?.commit_id && !!resolved.new_commit_id;
   const setTogetherMode = mode => {
-    updateSelected(set_together_mode(resolved, mode));
+    updateSelected(set_together_mode(latest_selection(resolved), mode));
     setReferencesTogether(mode === 'all');
   };
-  const { header, focusAfter } = useRowFocus();
   const remove = index => {
     focusAfter(Math.min(index, references.length - 2));
-    return removeReference(resolved, index, references[index].display_label);
+    return removeReference(resolved, index, references[index].display_label, { onUndo: () => focusAfter(index) });
   };
   // new and a reference trade places. Shown together, the baseline stays, unless it's the one swapped
   const swap = (index, { keep_baseline = together_mode === 'all' } = {}) => {
     const { display_label, is_shown } = references[index];
     return changeWithUndo(
-      () => updateSelected(is_shown ? switch_new_and_reference(selected) : swap_with_top(resolved, index, { keep: keep_baseline })),
+      () => changeAt(index, (latest, at) => at === latest.ref_index
+        ? switch_new_and_reference({ ...latest, ref_commit_id: latest.references[at].commit_id })
+        : swap_with_top(latest, at, { keep: keep_baseline })),
       `Swapped ${new_side.label} and ${is_shown ? ref_side.label : display_label}`,
       { icon: 'swap-vertical' },
     );
@@ -1097,11 +1121,12 @@ export const ComparisonHeader = () => {
   const move = (index, by) => {
     if (!can_move(index, by)) return;
     focusAfter(index + by);
-    updateSelected(move_reference(resolved, index, index + by));
+    changeAt(index, (latest, at) => move_reference(latest, at, at + by));
   };
   // copy: add it even if it's compared already, e.g. to change its batch or filter
   // Shown together, the baseline stays: the changes on the page are vs the same results. One at a time, it's shown.
   const keep = together_mode === 'all';
+  const sayItsThere = () => toaster.show({ message: 'It’s a reference already', icon: 'info-sign', timeout: 3000 }, 'add-reference');
   const add = ({ copy = false, milestone: _milestone, ...side }) => {
     // e.g. new's own commit, picked to compare its batches
     if (!copy && side.commit_id === resolved.new_commit_id && (side.project ?? project) === (selected.new_project ?? project)
@@ -1109,23 +1134,24 @@ export const ComparisonHeader = () => {
       toaster.show({ message: `${new_side.label} shows those runs already. The commit’s other batches are in Recent batches.`, icon: 'info-sign' }, 'add-reference');
       return undefined;
     }
-    const changes = add_reference(resolved, side, { copy, keep });
+    const latest = latest_selection(resolved);
+    const changes = add_reference(latest, side, { copy, keep });
     // it was there: its row says nothing new
-    if (changes.other_refs.length + 1 === references.length && selected.ref_commit_id !== '')
-      toaster.show({ message: 'It’s a reference already', icon: 'info-sign', timeout: 3000 }, 'add-reference');
+    if (changes.other_refs.length + 1 === latest.references.length && latest.ref_commit_id !== '') sayItsThere();
     return updateSelected(changes);
   };
-  const duplicate = index => updateSelected(duplicate_reference(resolved, index, references[index].display_label, { keep }));
+  const duplicate = index => changeAt(index, (latest, at) => duplicate_reference(latest, at, references[index].display_label, { keep }));
   // What the rows' pickers need (HeaderPickers.jsx): where each row's results are, and how to change them
   const strip = branch => branch ? branch.replace(/^origin\//, '') : branch;
   const new_changes = ({ project: commit_project, commit_id, batch, milestone }) => milestone ? milestone_selection_changes(milestone, 'new', selected) : ({ new_project: commit_project, new_commit_id: commit_id, ...(batch ? { selected_batch_new: batch } : {}) });
   const pickReference = (index, { milestone, ...side }) => {
-    // a milestone that is a reference already is shown, not added twice
+    // a milestone that is a reference already isn't added twice. In the row of the reference compared, it's the one compared
+    // now. In the others, the baseline doesn't move: they aren't about it
     const existing = milestone ? references.findIndex(reference => is_milestone_side(milestone, reference)) : -1;
-    if (existing >= 0) return existing === selected.ref_index ? undefined : select(existing);
+    if (existing >= 0) return existing === index || (keep && index !== selected.ref_index) ? sayItsThere() : select(existing);
     // the name users gave the results it replaces said what those were: a milestone has its own
     const label = milestone && !is_default_name(references[index].label) ? { label: '' } : {};
-    return updateSelected(update_reference(resolved, index, { ...side, ...label }));
+    return changeAt(index, (latest, at) => update_reference(latest, at, { ...side, ...label }));
   };
   // the new row's other row: the reference compared
   const ref_key = show_refs && references.length ? (selected.ref_index ?? 0) : null;
@@ -1155,6 +1181,8 @@ export const ComparisonHeader = () => {
         project: reference.project ?? project, commit_id: commit?.id ?? reference.commit_id, branch: strip(commit?.branch), author: commit?.committer_name,
         batch: reference.batch || 'default', filter: reference.filter ?? '',
         other: 'new',
+        // the page isn't about it, only its row changes
+        replaces: !reference.is_shown,
         pick: side => pickReference(index, side),
       };
     }),
@@ -1183,7 +1211,7 @@ export const ComparisonHeader = () => {
   const can_compare = show_refs && references.length > 0;
   usePageCommands(() => [
     { key: 'copy-link', title: 'Copy a link to this page', icon: 'link', keywords: 'share url', run: () => copyLink(link, { what: 'the link to this page' }) },
-    can_compare && several && { key: 'next-reference', title: 'Compare with the next reference', icon: 'comparison', shortcut: 'r', keywords: 'other', run: () => show(selected.ref_index + 1) },
+    can_compare && several && { key: 'next-reference', title: 'Compare with the next reference', icon: 'comparison', shortcut: 'r', keywords: 'other', run: () => step(1) },
     can_compare && { key: 'swap', title: `Swap ${compared[0].label} and ${compared[1].label}`, icon: 'swap-vertical', keywords: 'new reference switch exchange', run: () => swap(selected.ref_index ?? 0) },
     can_compare && { key: 'add-reference', title: 'Add a reference', icon: 'add', keywords: 'compare with another commit branch milestone', run: openAddReference },
     { key: 'refresh', title: 'Refresh the results', icon: 'refresh', keywords: 'reload update', run: refreshAll },
@@ -1197,7 +1225,7 @@ export const ComparisonHeader = () => {
       if (event.key?.toLowerCase() !== 'r' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || event.repeat) return;
       if (is_typing(event.target) || event.target.closest?.(`.${Classes.OVERLAY}`)) return;
       event.preventDefault();
-      show(selected.ref_index + (event.shiftKey ? -1 : 1));
+      step(event.shiftKey ? -1 : 1);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -1291,10 +1319,10 @@ export const ComparisonHeader = () => {
         ...actions,
         select: baseline === 'new' || baseline === null ? () => select(index) : undefined,
         setBase: () => setBaseline(index),
-        setBatch: event => updateSelected(update_reference(resolved, index, { batch: event?.target?.value ?? event })),
-        setFilter: filter => updateSelected(update_reference(resolved, index, { filter }), { replace: true }),
+        setBatch: event => changeAt(index, (latest, at) => update_reference(latest, at, { batch: event?.target?.value ?? event })),
+        setFilter: filter => changeAt(index, (latest, at) => update_reference(latest, at, { filter }), { replace: true }),
         canMove: by => can_move(index, by),
-        rename: label => updateSelected(rename_reference(resolved, index, label)),
+        rename: label => changeAt(index, (latest, at) => rename_reference(latest, at, label)),
         toggle: () => toggleShown(index),
         toggleMode: () => setTogetherMode(together_mode === 'all' ? 'one' : 'all'),
         duplicate: () => duplicate(index),
@@ -1305,7 +1333,7 @@ export const ComparisonHeader = () => {
     // one row is tinted: the baseline. With new as the baseline, the row new is compared with says so
     const versus = baseline === 'new';
     const row_kind = baseline === index ? 'is-base' : versus ? 'is-versus' : several ? 'is-selected' : '';
-    return <div key={index} className={`qa-row is-compared ${row_kind} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} role="group" aria-label={`Reference ${ref_side.label}${baseline === index ? ', the baseline' : versus ? ', compared' : ''}`} {...props}>
+    return <div key={index} className={`qa-row is-compared ${row_kind} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} role="group" aria-label={`Reference ${ref_side.label}${baseline === index ? ', the baseline' : versus ? `, compared with ${new_label}` : ''}`} {...props}>
       <PickerRow value={picker_row(index)}><CommitNavbar
         update={update}
         commit={ref_commit}
@@ -1331,6 +1359,8 @@ export const ComparisonHeader = () => {
         context={selected.ref_commit_id === '' ? <span className="qa-text">No reference: pick one</span> : reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
         who={who_of(reference, ref_commit, fields)}
         extra={<span className="qa-row-end">{add_here}</span>}
+        reference_label={ref_side.label}
+        new_label={new_label}
       /></PickerRow>
     </div>;
   });
@@ -1345,6 +1375,7 @@ export const ComparisonHeader = () => {
         project={project}
         selected={selected}
         type="new"
+        new_label={new_label}
         side={new_side}
         handle={handle('new')}
         // the new results are always shown: no checkbox, the swap button is always there instead
@@ -1352,14 +1383,15 @@ export const ComparisonHeader = () => {
         badge={baseline === 'new' && <BaselineBadge/>}
         // the same results, as one more reference: to compare them with another of their batches, or another filter
         onCopy={show_refs && resolved.new_commit_id ? () => add({ project: selected.new_project ?? project, commit_id: resolved.new_commit_id, batch: selected.selected_batch_new || 'default', filter: selected.filter_batch_new ?? '', copy: true }) : undefined}
-        context={new_text(new_commit, reference_branch)}
+        context={new_text(new_commit)}
         who={!is_placeholder_commit(new_commit?.id) && <WhoWhen commit={new_commit}/>}
         extra={page_actions}
+        reference_label={ref_side.label}
       /></PickerRow>
     </div>
     {/* what's compared, said when it changes */}
     {show_refs && <span className="qa-visually-hidden" role="status">
-      Comparing {new_label}{baseline === 'new' ? ', the baseline,' : ''} with {references.map((r, i) => `${r.is_shown ? ref_side.label : r.display_label}${baseline === i ? ' (the baseline)' : ''}`).join(', ')}
+      Comparing {new_label}{baseline === 'new' ? ', the baseline,' : ''} with {references.filter((r, i) => r.is_shown || together_mode !== 'all' || !!side_of(i)).map(r => `${r.is_shown ? ref_side.label : r.display_label}${baseline === r.index ? ' (the baseline)' : r.is_shown && baseline === 'new' ? ' (what improved or got worse is vs this one)' : ''}`).join(', ')}
     </span>}
     {show_refs && (scrolling
       ? <ScrollingReferences references={references} ref_index={selected.ref_index} add_button={add_button}>{reference_rows}</ScrollingReferences>

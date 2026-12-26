@@ -172,7 +172,8 @@ const AddReference = styled.span`
 
 // milestone_batches: the labels of the commit's batches that are milestones. compact: on one line
 // onAdd(label), for the commit page's rows: compare with another batch too. The menu stays open, to add several
-const SelectBatchesNav = ({ commit, onChange, onAdd, batch, milestone_batches, compact = false }) => {
+// shown: the batches compared already, {label: {label, color} of their row}
+const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, milestone_batches, compact = false }) => {
   const batches = commit?.batches;
   const milestones_key = (milestone_batches ?? []).join('\n');
   // Store updates (e.g. project data or commit re-fetched) give us new objects with the same content.
@@ -229,11 +230,14 @@ const SelectBatchesNav = ({ commit, onChange, onAdd, batch, milestone_batches, c
         <div style={{ lineHeight: '1.3', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
           <div><BatchLabel item={batchItem} /></div>
           <Username item={batchItem} />
-          {!!onAdd && batchItem.label !== selectedBatch?.label && <AddReference
+          {!!onAdd && batchItem.label !== selectedBatch?.label && (shown[batchItem.label] ? <span
+            style={{ flex: 'none', alignSelf: 'center', fontSize: 12 }}
+            title={`Compared already: ${shown[batchItem.label].label}`}
+          ><Icon icon="tick" size={12} style={{ color: shown[batchItem.label].color, verticalAlign: '-1px', marginRight: 3 }}/>added</span> : <AddReference
             className="qa-batch-add"
             aria-hidden="true"
             title={`Compare with ${batchItem.title} too: add it to the references (${ctrl_key}+Enter, or ${ctrl_key}+click)`}
-          >+ ref</AddReference>}
+          >+ ref</AddReference>)}
         </div>
       }
     />

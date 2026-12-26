@@ -10,6 +10,13 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
+- **The commit page's header** (December 2026, reviews by four personas), left to do:
+  - At 200% zoom, the end of a row's ⋯ menu can be below the window (its submenus can't scroll with it: Blueprint renders
+    them inside).
+  - The batch selectors' list has no name for screen readers ("selectable options"), nor a hint of Ctrl+Enter. The pickers
+    are in Blueprint's `aria-live="polite"` overlay: to try with a real screen reader, results may be read at each keystroke.
+  - The rows of references that aren't compared have no star or crown, and fewer items in their ⋯ menu (files, batch).
+  - On other commits, references named after their batch are called "9f5dcb0 · denoise strength 2": cut, they read the same.
 - **Metrics**: labels as real values, metrics of several numbers.
   Accepted: steps 6 and 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
 - The Quality page shows how much metrics move between commits, not the spread that benchmark files report for the same
@@ -72,6 +79,12 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### Pages and viewers
+- **The commit page with several references** (December 2026, same reviews):
+  - Metrics' Summary and Diff only compare new with one reference. A summary of all: a row per result, a column per metric?
+  - Going back to the list of commits and opening another loses the references, except when picked in the header. Keep them,
+    or offer them ("Compare with the 5 references you had")?
+  - A reference people didn't name is called by its commit's id, unless it's the latest of the reference branch. After a
+    swap, the summary says "new vs 9f5dcb0". Its branch's name instead, though it may not be the branch's latest commit?
 - **The commit page's "At a glance" box moves the results down when it arrives** (`pointOfView/PointOfView.jsx`): the page
   shows without waiting for it, on purpose. Waiting with the reference (`useIsOpening`, up to a second) would keep the
   page still, and show the results later; keeping its room empty meanwhile would be wrong when there's nothing to say. [S]

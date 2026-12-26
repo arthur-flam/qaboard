@@ -205,11 +205,11 @@ test('the author is read once: the avatar next to the name is decorative', async
   expect(header().queryByRole('img', { name: /Ada/ })).toBeNull();
 });
 
-test('past 4 references, they scroll, the footer says how many are out of sight, and all can show', async () => {
-  show(`/p/commit/${a}?reference=${b}&compare=${c}&compare=${d}&compare=${e}&compare=${f}`);
-  await waitFor(() => expect(header().getByText('5 references')).toBeInTheDocument());
-  // 3 rows and a half, and the footer
-  expect(screen.getByTestId('height')).toHaveTextContent(String(8 + 36 + 3.5 * 36 + 26));
+test('past 6 references, they scroll, the footer says how many are out of sight, and all can show', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${c}&compare=${d}&compare=${e}&compare=${f}&compare=${'1'.repeat(40)}&compare=${'2'.repeat(40)}`);
+  await waitFor(() => expect(header().getByText('7 references')).toBeInTheDocument());
+  // 5 rows and a half, and the footer
+  expect(screen.getByTestId('height')).toHaveTextContent(String(8 + 36 + 5.5 * 36 + 26));
   fireEvent.click(header().getByRole('button', { name: 'Show all' }));
   expect(await header().findByRole('button', { name: 'Show fewer' })).toBeInTheDocument();
   fireEvent.click(header().getByRole('button', { name: 'Show fewer' }));
@@ -360,11 +360,82 @@ test('rows are groups that say what they are, and what is compared is said', asy
 
 test('with new as the baseline, the row new is compared with says so', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${c}&base=new`);
-  expect(await header().findByRole('group', { name: 'Reference master, compared' })).toBeInTheDocument();
-  expect(header().getByText('compared').closest('.qa-row')).toHaveTextContent('master');
+  expect(await header().findByRole('group', { name: 'Reference master, compared with new' })).toBeInTheDocument();
+  expect(header().getByText('new vs this').closest('.qa-row')).toHaveTextContent('master');
   fireEvent.keyDown(document.body, { key: 'r' });
-  await waitFor(() => expect(header().getByText('compared').closest('.qa-row')).toHaveTextContent('release 1.0'));
+  await waitFor(() => expect(header().getByText('new vs this').closest('.qa-row')).toHaveTextContent('release 1.0'));
   // with a reference as the baseline, it's the one compared: one badge says it
   fireEvent.click(header().getByRole('button', { name: 'Make master the baseline' }));
-  await waitFor(() => expect(header().queryByText('compared')).toBeNull());
+  await waitFor(() => expect(header().queryByText('new vs this')).toBeNull());
+});
+
+describe('people act faster than the page renders', () => {
+  // both in the same tick: the page still shows the first state
+  test('an addition, then a swap: both count', async () => {
+    show(`/p/commit/${a}?reference=${b}`);
+    await waitFor(() => expect(header().getAllByRole('button', { name: /^Batch: / })).toHaveLength(2));
+    fireEvent.click(header().getAllByRole('button', { name: /^Batch: / })[0]);
+    const nightly = await waitFor(() => document.querySelector('.qa-batch-add') ?? Promise.reject(new Error('no batches yet')));
+    act(() => {
+      nightly.click();
+      // again: it's there already
+      nightly.click();
+      header().getByRole('button', { name: 'Swap new and master' }).click();
+    });
+    // the swap keeps the reference added
+    await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${b}`));
+    expect(query().get('reference')).toBe(a);
+    expect(query().get('compare[0][batch]')).toBe('nightly');
+    expect(query().has('compare[1][commit]')).toBe(false);
+  });
+
+  test('two removals never remove a row people did not choose', async () => {
+    show(`/p/commit/${a}?reference=${b}&compare=${e}&compare=${f}`);
+    const row = await header().findByRole('group', { name: 'Reference eeeeeee' });
+    act(() => {
+      for (let i = 0; i < 2; i++) row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent(/^master, fffffff$/));
+  });
+
+  test('r twice goes two references further', async () => {
+    show(`/p/commit/${a}?reference=${b}&compare=${e}&compare=${f}`);
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, eeeeeee, fffffff'));
+    act(() => {
+      for (let i = 0; i < 2; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', cancelable: true }));
+    });
+    await waitFor(() => expect(screen.getByTestId('ref_index')).toHaveTextContent('2'));
+  });
+});
+
+test('after a swap, both rows still say their branch', async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  fireEvent.click(await header().findByRole('button', { name: 'Swap new and master' }));
+  await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${b}`));
+  await waitFor(() => expect(header().getByRole('group', { name: 'New results' })).toHaveTextContent('master'));
+  expect(header().getByRole('group', { name: /^Reference/ })).toHaveTextContent('feature/denoise');
+});
+
+test('r keeps the focus on the row people are on', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${e}`);
+  const button = await header().findByRole('button', { name: 'Make eeeeeee the baseline' });
+  button.focus();
+  fireEvent.keyDown(button, { key: 'r' });
+  await waitFor(() => expect(screen.getByTestId('ref_index')).toHaveTextContent('1'));
+  expect(document.activeElement).toBe(header().getByRole('button', { name: 'eeeeeee is the baseline' }));
+});
+
+test('Ctrl+Z undoes the last change while its message shows, and the focus goes back to the row', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${e}`);
+  const row = await header().findByRole('group', { name: 'Reference eeeeeee' });
+  fireEvent.keyDown(row, { key: 'Delete' });
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent(/^master$/));
+  await waitFor(() => expect(toaster.show).toHaveBeenCalled());
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, eeeeeee'));
+  await waitFor(() => expect(header().getByRole('group', { name: 'Reference eeeeeee' })).toContainElement(document.activeElement));
+  // once: nothing else to undo
+  const before = window.location.href;
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+  expect(window.location.href).toBe(before);
 });

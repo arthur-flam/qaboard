@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { commitQuery, nb_outputs } from "../api/queries";
 import { updateSelected } from "../hooks";
-import { remove_reference } from "../selection";
+import { latest_index, latest_selection, remove_reference } from "../selection";
 import { changeWithUndo } from "../selectionUndo";
 
 
@@ -37,10 +37,12 @@ export function usePrefetchNeighbors(references, ref_index, ready) {
 }
 
 // Removes a reference, and says so with a way to undo it (the browser's back button does it too)
-export const removeReference = (selected, index, name) => {
+export const removeReference = (rendered, rendered_index, name, options) => {
+  const selected = latest_selection(rendered), index = latest_index(selected, rendered, rendered_index);
+  if (index < 0) return;
   const changes = remove_reference(selected, index);
   if (Object.keys(changes).length === 0) return;
   // the one compared (the baseline): the changes on the page are vs another one now
   const next = index === selected.ref_index ? selected.references[index + 1] ?? selected.references[index - 1] : null;
-  changeWithUndo(() => updateSelected(changes), `Removed ${name ?? 'the reference'} from the comparison${next?.display_label ? `: compared with ${next.display_label} now` : ''}`, { key: 'remove-reference', icon: 'cross' });
+  changeWithUndo(() => updateSelected(changes), `Removed ${name ?? 'the reference'} from the comparison${next?.display_label ? `: compared with ${next.display_label} now` : ''}`, { key: 'remove-reference', icon: 'cross', ...options });
 };

@@ -526,6 +526,8 @@ test("a row's batch selector adds batches to the references too, and stays open 
   expect(query().has('batch')).toBe(false);
   expect(query().get('reference')).toBe(b);
   const option = screen.getByRole('option', { name: /nightly/ });
+  // it says so
+  await waitFor(() => expect(option).toHaveTextContent('added'));
   // a click on the batch itself still shows it in the row
   fireEvent.click(within(option).getByText('nightly'));
   await waitFor(() => expect(query().get('batch')).toBe('nightly'));
@@ -544,4 +546,16 @@ test('in a batch selector, Ctrl+Enter adds the batch highlighted', async () => {
   await waitFor(() => expect(query().get('compare[0][batch]')).toBe('nightly'));
   expect(query().get('compare[0][commit]')).toBe(b);
   expect(screen.getByRole('option', { name: /nightly/ })).toBeInTheDocument();
+});
+
+test('picking a milestone that is a reference already, in the row of one that is not the baseline: nothing changes, and it says so', async () => {
+  // the milestone, added first
+  show(`/p/commit/${a}?reference=${b}&compare=${d}`, { milestones: [release] });
+  await openPicker('Commit ddd', 'Milestones');
+  fireEvent.click(await screen.findByRole('option', { name: /release/ }), { ctrlKey: true });
+  await waitFor(() => expect(query().get('compare[1][commit]')).toBe(c));
+  const before = window.location.search;
+  fireEvent.click(screen.getByRole('option', { name: /release/ }));
+  await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'It’s a reference already' }), 'add-reference'));
+  expect(window.location.search).toBe(before);
 });
