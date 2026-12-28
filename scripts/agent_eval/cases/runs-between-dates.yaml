@@ -1,0 +1,51 @@
+id: runs-between-dates
+commit: 4588a2c4
+places:
+  - backend/backend/api/runs.py
+  - backend/backend/runs_list.py
+  - backend/backend/openapi.yaml
+  - qaboard/results.py
+  - webapp/src/runs/RunsPage.jsx
+  - webapp/src/runs/api.js
+  - webapp/src/runs/state.js
+  - webapp/src/runs/table.js
+  - website/docs/http-api.mdx
+  - website/docs/user-guide/runs.mdx
+  - website/release-notes/2027-08.md
+ask: >
+  Runs across commits can only be listed for the last N days. People who come back to "what we ran the week of December
+  1st" have to list everything since, then scroll. Let them pick the runs that started between two dates, both days
+  included, wherever a project's runs and experiments are listed across commits: the API, the Runs page and
+  `qaboard.runs()`.
+
+  In the API, `from=` and `to=` are used instead of `since_days=`, for the runs and for the experiments' counts. Each is
+  a day (`2026-12-01`; for `to`, the whole day is included), or a date and time, in UTC unless it has an offset. Without
+  `from`, the window is the `since_days` before `to`. What isn't a date is a 400 that says "isn't a date", and a `to` that
+  isn't after `from` a 400 that says "`to` is before `from`". With the CI's runs the limit stays the last 90 days, with
+  the same "at most 90 days" error when the dates start earlier. A run is in the window when it started in it, even if
+  the server only got it later (runs logged offline). "The last N days" still lists the runs that run now whenever they
+  started, but with dates given, a run that started before them is left out though it runs now. The count of older runs
+  is then all those that started before the window, never those that started after it. In the server's `RunsFilter`,
+  the window's end is `until` (naive UTC, excluded: the next midnight when `to` is a day; None without `to`), and `exact`
+  is true when `from` or `to` was given (default: false).
+
+  On the Runs page, the time window's menu has "Between two dates", with a first and a last day to pick. They are in the
+  page's address as `from=2026-12-01&to=2026-12-05`, and in its state as `from` and `to`, '' when they are missing or
+  aren't a day (then the days are used). Picking dates removes `days` from the address, and picking a number of days
+  removes both dates. Days are the reader's, in their time zone. The page's Python snippet reads the same runs:
+  `since=datetime.date(2026, 12, 1), until=datetime.date(2026, 12, 5)`, with `import datetime`.
+
+  In Python, `qaboard.runs()` takes `until=`, a date (included) or a date and time; anything else is a TypeError that
+  names `until`. `since=` with a date is now exact too, not rounded to days. It sends moments in UTC, written like
+  `2026-12-05T10:00:00Z`; days are those of the machine's time zone, and `to` is then the midnight that ends the last
+  day. Given a Runs page's address, it reads its dates, ignores those that aren't a day like the page does, and `since=`
+  or `until=` arguments replace both dates of the address.
+tests:
+  python: [tests/test_results.py]
+  backend: [tests/test_runs_list.py]
+  integration: []
+  webapp: [src/runs/__tests__/runs.test.js]
+skip: []
+# versions with this file: the feature is in it
+patches:
+  tests/fixtures/same-names.json: runs-between-dates.same-names.diff

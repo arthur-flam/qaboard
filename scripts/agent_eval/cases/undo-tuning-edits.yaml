@@ -1,0 +1,24 @@
+id: undo-tuning-edits
+commit: 72a578b6
+places:
+  - webapp/src/components/tuning/BatchesEditor.jsx
+  - webapp/src/components/tuning/OptimizeSetup.jsx
+  - website/docs/user-guide/automated-tuning.mdx
+  - website/release-notes/2027-07.md
+ask: >
+  Two buttons ask for a confirmation though what they do can be undone: "Discard", for unsaved changes to a file of
+  batches, and "Start over", in the form of an automated tuning. Asking each time slows everyone down. Make both act at
+  once, without a dialog, and show a message (a toast) with an "Undo" for 10 seconds.
+
+  Undo must work for as long as the message is there, also when people left the form or the editor since. Undoing "Start
+  over" puts back the configuration they had. Undoing "Discard" puts back their unsaved changes: at once if the project's
+  editor is open, whether it's the same one or was opened since, else they're restored when people open it again, like
+  other unsaved changes. If the editor of another project is open, its files don't change, even one with the same name.
+tests:
+  python: []
+  backend: []
+  integration: []
+  webapp:
+    - src/components/tuning/__tests__/BatchesEditor.test.jsx
+    - src/components/tuning/__tests__/forms.test.jsx
+skip: []

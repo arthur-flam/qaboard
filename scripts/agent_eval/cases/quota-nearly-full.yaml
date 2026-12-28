@@ -1,0 +1,54 @@
+id: quota-nearly-full
+commit: 96ef278e
+places:
+  - backend/backend/quotas.py
+  - backend/backend/api/outputs.py
+  - backend/backend/openapi.yaml
+  - qaboard/qa.py
+  - qaboard/active_run.py
+  - qaboard/upload_command.py
+  - docs/design/storage-quotas.md
+  - website/docs/user-guide/storage-quotas.mdx
+  - website/docs/using-the-qa-cli.mdx
+  - website/release-notes/2027-07.md
+ask: >
+  People learn that a storage quota is full when `qa` can't send their files anymore: too late to make room calmly. Once
+  a run's files are sent, `qa` should say what is left of a quota that is nearly full, and what to do about it.
+
+  The server decides. When a run that sends its files to QA-Board ends, the answer to that request has `storage_quota`:
+  among the limits that apply to whoever sent the run (member, user, project, groups), the one with the least room left
+  of those at least `storage.quota_warn_at` full. The field is missing when there is none, while the run goes on, and for
+  runs in a shared storage. It has `scope`, `id`, `place` and `limit` (as in the details of a refusal), `used`, `left`
+  (bytes, never below 0), `state` ("warning", or "over" once full), `mode` ("enforce" or "report") and `message`. With the
+  project's own bucket, the limits of the bucket and of the server's storage both count: runs send small files to the
+  server too. `GET /api/v1/output/<id>?storage_quota=1` answers the same field, for the person who asks, about all the
+  files of the run's batch; without the parameter, it doesn't. A failure to read quotas never fails the end of a run.
+
+  `used` must be right just after the last file, before the jobs worker counted the batch: with the size the ended runs
+  say, what other processes received, and each run counted once, also when it was done again.
+
+  The message uses the words of refusals for whose limit it is, how to free space and whom to ask: "The project
+  team/a can store 2.6 KB in QA-Board's storage and uses 2 KB (80%), 512 B left. To make room, delete runs nobody needs
+  (...), or its owners can ask...". The percentage is rounded down. Once full: "...: it's full, new files will be refused.
+  To make room, ...". When the server only reports quotas, nothing is refused, so it says "it's 48 B over" (or "it's
+  full") and "This server only reports it, and still takes files." instead.
+
+  In a terminal, the message is said on stderr, once per command, after the files were sent:
+  `qa run`, `qa upload` (once for all its runs, as the last one left it) and `qa batch` print it as a usual "warning: ...",
+  and `start_run()` prints "qaboard: WARNING: ..." after the line that says the run finished, once per process. `qa run`,
+  `qa upload` and `start_run()` make no request more for it. The runs of a batch say nothing (`QA_BATCH`): `qa batch`
+  asks the server once, about one of its runs, when they ended. `qa batch --json` has what the server answered in
+  `storage_quota`, null when there is nothing to say. When the server refused the files because a quota is full, only the
+  refusal is said. With older servers, or when asking fails, nothing is printed and nothing fails.
+tests:
+  python: ["tests/test_active_run.py::TestRunsThatSendTheirFiles", tests/test_upload_command.py]
+  backend: [tests/test_quotas.py]
+  integration: [integration_tests/test_quotas.py]
+  webapp: []
+skip:
+  # imports an internal helper, qaboard.storage_quota.quota_in
+  - 'test_an_answer_without_words_about_the_quota_says_nothing'
+  # calls an internal function, quotas.left()
+  - 'test_nothing_is_read_or_refused_without_quotas'
+  # calls an internal function, quotas.left_message(): the integration tests check the message in the server's answer
+  - 'test_what_is_left_is_said_like_refusals'

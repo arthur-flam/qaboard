@@ -1,0 +1,77 @@
+id: failed-runs-left-out
+commit: 17477c1a
+places:
+  - qaboard/evidence.py
+  - qaboard/gate.py
+  - qaboard/key_metrics.py
+  - qaboard/point_of_view/facts.py
+  - backend/backend/api/compare.py
+  - backend/backend/api/project_settings.py
+  - backend/backend/compare.py
+  - backend/backend/project_settings.py
+  - backend/backend/openapi.yaml
+  - webapp/src/CiCommitResults.jsx
+  - webapp/src/comparison/summary.js
+  - webapp/src/components/SummaryNotes.jsx
+  - webapp/src/components/metrics.jsx
+  - webapp/src/keyMetrics.js
+  - webapp/src/pointOfView/facts.js
+  - webapp/src/projectAdmin/MetricsTable.jsx
+  - webapp/src/projectAdmin/quality.js
+  - webapp/src/utils/compare.js
+  - skills/qaboard-results/SKILL.md
+  - docs/todo/webapp.md
+  - website/docs/http-api.mdx
+  - website/docs/quality-gate.mdx
+  - website/docs/user-guide/metrics.mdx
+  - website/docs/user-guide/project-gate.mdx
+  - website/release-notes/2027-08.md
+ask: >
+  A run that crashes keeps the metrics it sent before, and they count when we compare a commit with its reference: one crash
+  can move an average, or a median that the quality gate checks. Trends, the lists of commits and emails already leave
+  failed runs out. Leave them out of comparisons too, on both sides, wherever their numbers are shown or used: the Summary
+  (with one reference or several), the sentences that say what changed, the API's comparison, `qa mcp` and `qa gate`. An
+  average compares each run with its reference run, so a run whose reference run failed is left out of it too.
+
+  Some projects want failed runs to count, with what they returned before they failed. Their owners say it with the other
+  settings of the project's metrics, as `count_failed_runs: true`, from a switch "Count failed runs" next to the metrics in
+  Admin → Quality. It's saved only when it's true: false alone is like no settings. Anything but a boolean is refused with
+  "metrics.count_failed_runs: expected true or false". Only owners decide: `with_key_metrics` puts their
+  `count_failed_runs: true` in the metrics it returns, in Python and in JavaScript, and drops one that a commit's metrics
+  file has. In the Summary, a line says how many failed runs are left out, and with a switch there anyone can count them
+  or not, whatever the owners chose. The page's link keeps it.
+
+  `GET /api/v1/commit/<sha>/compare` follows the owners' choice, or `?count_failed_runs=true` or `false`, and says in its
+  answer's `count_failed_runs` whether they count. When they don't, they aren't in any number of `metrics`: values,
+  medians, counts and pass rates. A metric that only failed runs have is still there, with counts of 0 and null numbers.
+  They stay in `tests`, with their changes, and each test also has `reference_is_failed`, null without a reference run.
+
+  `qa gate` counts the same runs as the server did, in all the rules over the runs, whatever their `aggregate`. For these a
+  failed reference run has no value: if none is left, the reference has no values, as today. Older servers don't say
+  `count_failed_runs`, and their medians count failed runs: count them then. The rules on each test
+  (`per_test_max_regression`...) still check failed runs: what they returned can already be too bad.
+
+  Two functions get an option to count them, `count_failed`, false by default: `compare_outputs(..., count_failed=False)` in
+  the server, and `summary_outputs(new_batch, ref_batch, { count_failed })` in the web app, which also returns `failed_new`
+  and `failed_ref`: the finished new runs that failed, and the reference runs matched with the new ones that failed, each
+  once, whether they count or not.
+tests:
+  python: [tests/test_gate.py, tests/test_key_metrics.py, tests/test_mcp_server.py, tests/test_point_of_view.py]
+  backend: [tests/test_compare.py, tests/test_project_settings.py]
+  integration: [integration_tests/test_project_settings.py]
+  webapp:
+    - src/utils/__tests__/compare.test.jsx
+    - src/__tests__/keyMetrics.test.js
+    - src/comparison/__tests__/summary.test.js
+    - src/components/__tests__/tables.test.jsx
+    - src/projectAdmin/__tests__/quality.test.jsx
+    - src/pointOfView/__tests__/parity.test.js
+skip:
+  # the exact message when only failed runs have values
+  - "test_says_when_only_failed_runs_have_values"
+  # an option and a field of an internal helper, summary_sides. Naming it would tell where several references are compared
+  - "failed runs are left out of each result's numbers, unless they count"
+  # the exact texts above the Summary, and the names of the component's props
+  - "leaves failed runs out of its numbers, until people count them"
+  # the fields of the admin form's internal state: the test of the whole page is kept
+  - "the rows > tolerances$"

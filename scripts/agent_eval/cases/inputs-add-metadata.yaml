@@ -1,0 +1,36 @@
+id: inputs-add-metadata
+commit: 7920f7c7
+places:
+  - qaboard/inputs.py
+  - docs/design/inputs-and-collections.md
+  - skills/qaboard-integration/references/entrypoint.md
+  - website/docs/data-lifecycle.mdx
+  - website/docs/inputs-in-buckets.mdx
+  - website/docs/metadata-integration-external-databases.mdx
+  - website/docs/user-guide/inputs-and-collections.mdx
+  - website/release-notes/2027-07.md
+ask: >
+  Inputs added with `qa inputs add` have no metadata until their first run, so people can't filter new images by ISO or
+  scene when they most want to look at them. Make `qa inputs add` call the entrypoint's `metadata()` for each input, and
+  send what it returns with the input, cleaned the same way as when runs send it: values made JSON, no paths, no keys that
+  start with "_". Adding inputs again updates their metadata.
+
+  An input whose `metadata()` fails is still added, without metadata, and the error is shown. The server refuses a whole
+  request when one input has more than 20,000 characters of metadata: add this input without it, and warn with
+  "<input's path> is added without its metadata", then why. All these messages go to stderr: stdout stays empty. Projects
+  without an entrypoint, or whose entrypoint has no `metadata()`, add their inputs like today, without any error or warning.
+
+  Some `metadata()` are slow, and inputs in a bucket have to be downloaded for it: a `--no-metadata` flag adds the inputs
+  without calling it. `qa --dryrun inputs add` doesn't call it either.
+
+  With metadata, 5,000 inputs can be more than the 10 MB that the proxy in front of the server accepts. So requests that add
+  inputs, from the command or from `qaboard.inputs.add()`, are also split by size: besides `CHUNK` inputs, at most about
+  `CHUNK_SIZE` characters of JSON for the inputs of a request (`qaboard.inputs.CHUNK_SIZE`, 5 million).
+tests:
+  python: [tests/test_inputs.py, tests/test_cli_surface.py]
+  backend: []
+  integration: []
+  webapp: []
+skip:
+  # calls an internal helper by its name. `ask` still says what happens without an entrypoint
+  - "test_metadata_needs_an_entrypoint"

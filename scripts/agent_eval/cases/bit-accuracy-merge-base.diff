@@ -1,0 +1,582 @@
+diff --git a/docs/pypi-releases/qaboard-2.2.0.md b/docs/pypi-releases/qaboard-2.2.0.md
+index a6038f2..841c295 100644
+--- a/docs/pypi-releases/qaboard-2.2.0.md
++++ b/docs/pypi-releases/qaboard-2.2.0.md
+@@ -9,7 +9,6 @@ It has everything since 2.1.0 (December 24, 2026), for `qa` (`pip install --upgr
+ ## Before you upgrade `qa`
+ 
+ - **Gate limits without a unit are now in the metric's unit.** `max_regression: 0.05` meant 5%. It now means 0.05, as the metric is measured. Write `5%` if you meant a percentage. `qa gate` warns about plain limits below 1 ([rules](https://samsung.github.io/qaboard/docs/quality-gate#rules)).
+-- **`qa check-bit-accuracy` compares with the commit you started from:** on a branch, it now uses the merge base with the reference branch, not that branch's latest commit. To keep the old behaviour, set `bit_accuracy.compare_with: latest` in *qaboard.yaml*, or pass `--compare-with latest` ([which reference](https://samsung.github.io/qaboard/docs/bit-accuracy#which-reference)).
+ - **Metrics follow the same rules from every source:** nested dicts become metrics like `latency/p99`, NaN becomes `null`, and texts are cut at 500 characters. Update scripts that read dicts or long texts from metrics ([values](https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#values)).
+ - **`qa inputs add` sends what your entrypoint's `metadata()` returns.** Use `--no-metadata` when it's slow, or when it would download inputs from a bucket.
+ - **`qa upload` keeps your metrics file's definitions:** labels, units and targets that come with test reports, benchmarks and evals no longer replace yours.
+diff --git a/qaboard/bit_accuracy.py b/qaboard/bit_accuracy.py
+index 7da170e..fb2bc15 100755
+--- a/qaboard/bit_accuracy.py
++++ b/qaboard/bit_accuracy.py
+@@ -651,47 +651,6 @@ def check_bit_accuracy_manifest(ctx, batches, batches_files, strict):
+ 
+ 
+ 
+-# Which commit of the reference branch we compare with
+-COMPARE_WITH = ('merge-base', 'latest')
+-
+-
+-def find_reference_commits(reference: str, compare_with: str, commit_id: str, commit_branch: str, is_ci: bool) -> list[str]:
+-  """
+-  The commits `qa check-bit-accuracy` compares with. For a branch, by default, the merge base: where our commit left it.
+-  The branch's latest commit has changes that aren't ours, more of them every day, and its CI may still be running.
+-  """
+-  from .git import find_reference, git_parents, merge_base
+-  from .git_hosts import merge_base_of_host
+-
+-  def parents() -> list[str]:
+-    # It will work until we try to rebase merge requests.
+-    # We really should use Gitlab' API (or our database) to ask about previous pipelines on the branch
+-    commits = git_parents(commit_id)
+-    if not commits:
+-      ui.warning(f"git doesn't know the parents of {commit_id[:8]}: nothing is compared.", hint="In a CI, fetch more of the history: fetch-depth: 0 in GitHub Actions, GIT_DEPTH: 0 in GitLab CI")
+-    return commits
+-
+-  if is_ci and commit_branch == reference:
+-    ui.echo(f'We are on branch {reference}', fg='cyan', bold=True)
+-    ui.echo(f"Comparing bit-accuracy against this commit's ({commit_id[:8]}) parents.", fg='cyan', bold=True)
+-    return parents()
+-
+-  found = find_reference(reference)
+-  if found.branch and compare_with == 'merge-base':
+-    base = merge_base(commit_id, found) or merge_base_of_host(commit_id, found.commit, found.branch)
+-    if base == commit_id and is_ci:
+-      # its own CI's results would always be the same
+-      ui.echo(f"{commit_id[:8]} is already in {reference}: comparing bit-accuracy versus its parents.", fg='cyan', bold=True)
+-      return parents()
+-    if base:
+-      ui.echo(f"Comparing bit-accuracy versus {base[:8]}, the commit of {reference} we started from (--compare-with latest: its latest commit)", fg='cyan', bold=True)
+-      return [base]
+-    ui.warning(f"qa can't tell where {commit_id[:8]} left {reference}: it compares with its latest commit, which can have others' changes.",
+-               hint="This clone doesn't have enough history. Fetch it all (fetch-depth: 0 in GitHub Actions, GIT_DEPTH: 0 in GitLab CI), or give qa a token for your git host")
+-  ui.echo(f"Comparing bit-accuracy versus {f'the latest commit of {reference}' if found.branch else reference}", fg='cyan', bold=True)
+-  return [found.commit]
+-
+-
+ @click.command()
+ @click.pass_context
+ @click.option(
+@@ -699,24 +658,21 @@ def find_reference_commits(reference: str, compare_with: str, commit_id: str, co
+     default=None,
+     help="Branch, tag or commit used as reference. Default: project.reference_branch in qaboard.yaml, else the repository's default branch, else main."
+ )
+-@click.option('--compare-with', type=click.Choice(COMPARE_WITH), default=None, help="When the reference is a branch: the commit of it you started from (merge-base), or its latest commit. Default: bit_accuracy.compare_with in qaboard.yaml, else merge-base.")
+ @click.option('--batch', '-b', 'batches', multiple=True, shell_complete=complete_batches, help="Only check bit-accuracy for those batches of inputs+configs+database.")
+ @click.option('--batches-file', 'batches_files', type=PathType(), multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
+ @click.option('--strict', is_flag=True, help="By default only files existing in current/ref runs are checked. This files ensure we fail if some files exist in one run and not the other.")
+ @click.option('--reference-label', default = None, help="Compare against another label on the same batch")
+ @click.option('--reference-platform', help="Compare against a difference platform.")
+ @click.option('--reference-match', type=click.Choice(REFERENCE_MATCHES), default='exact', show_default=True, help="Compare with the reference's run with the same configurations, platform and tuning parameters, or with the closest one on the same input, like the web app.")
+-def check_bit_accuracy(ctx, reference, compare_with, batches, batches_files, strict, reference_label, reference_platform, reference_match):
++def check_bit_accuracy(ctx, reference, batches, batches_files, strict, reference_label, reference_platform, reference_match):
+     """
+     Check that the runs of this commit have the same files as the reference's, bit for bit.
+     """
+-    from .config import config, project, is_in_git_repo, commit_branch, commit_id, is_ci, reference_branch
++    from .config import project, is_in_git_repo, commit_branch, commit_id, is_ci, reference_branch
+     from .git_hosts import lastest_successful_ci_commit
+     reference = reference or reference_branch()
+-    compare_with = compare_with or (config.get('bit_accuracy') or {}).get('compare_with') or COMPARE_WITH[0]
+-    if compare_with not in COMPARE_WITH:
+-      ui.fail(f"bit_accuracy.compare_with is {compare_with!r} in qaboard.yaml.", hint=f"Use one of: {', '.join(COMPARE_WITH)}")
+     from .api import qaboard_url
++    from .git import latest_commit, git_parents
+ 
+     # Some projects run costly metadata logic only at the batch level
+     # to skip runs. They rely on this to identify metadata calls at the run-level
+@@ -726,7 +682,16 @@ def check_bit_accuracy(ctx, reference, compare_with, batches, batches_files, str
+     if not is_in_git_repo:
+       ui.fail("Not in a git repository (maybe in an artifacts folder): `qa check-bit-accuracy` needs one, to find the reference's commit.")
+ 
+-    reference_commits = find_reference_commits(reference, compare_with, commit_id, commit_branch, is_ci)
++
++    if is_ci and commit_branch == reference:
++      ui.echo(f'We are on branch {reference}', fg='cyan', bold=True)
++      ui.echo(f"Comparing bit-accuracy against this commit's ({commit_id[:8]}) parents.", fg='cyan', bold=True)
++      # It will work until we try to rebase merge requests.
++      # We really should use Gitlab' API (or our database) to ask about previous pipelines on the branch
++      reference_commits = git_parents(commit_id)
++    else:
++      ui.echo(f'Comparing bit-accuracy versus {reference}', fg='cyan', bold=True)
++      reference_commits = [latest_commit(reference)]
+     ui.echo(f"{commit_id[:8]} versus {reference_commits}.", fg='cyan')
+ 
+     current = current_runs(ctx)
+@@ -739,7 +704,6 @@ def check_bit_accuracy(ctx, reference, compare_with, batches, batches_files, str
+       ui.warning("There are no runs to compare.", hint="Choose the runs with --batch")
+     runs_dirs = [(run_context, find_current_run(current, run_context)) for run_context in run_contexts]
+     all_bit_accurate = all(new_dirs for _, new_dirs in runs_dirs)
+-    without_results = set()
+ 
+     # The reference's runs are from its CI, where the label is not prefixed by the user like with `qa --share`
+     reference_label = reference_label if reference_label else ctx.obj['raw_batch_label']
+@@ -759,15 +723,12 @@ def check_bit_accuracy(ctx, reference, compare_with, batches, batches_files, str
+         if not reference_dirs:
+           ui.error('\n'.join([f"No reference for {describe(run_context)}", *(f"nothing at {d}" for d in references.looked_at(reference_run))]))
+           all_bit_accurate = False
+-          without_results.add(reference_commit[:8])
+         for new_dir in new_dirs:
+           for reference_dir in reference_dirs:
+             all_bit_accurate = is_bit_accurate(new_dir, reference_dir, run_context, strict=strict) and all_bit_accurate
+             all_bit_accurate = is_bit_accurate(new_dir, reference_dir, run_context, strict=strict, manifest_name='manifest.inputs.json') and all_bit_accurate
+     if not all_bit_accurate:
+       hints = []
+-      if without_results:
+-        hints.append(f"Runs are missing in {', '.join(sorted(without_results))}. If its CI didn't run them, compare with another commit: --compare-with latest, or --reference <commit>")
+       if is_ci:
+         for reference_commit in reference_commits:
+           url = f"{qaboard_url}/{project.as_posix()}/commit/{commit_id}?reference={reference_commit}&selected_views=bit_accuracy"
+diff --git a/qaboard/git.py b/qaboard/git.py
+index 5d761eb..6cfe818 100644
+--- a/qaboard/git.py
++++ b/qaboard/git.py
+@@ -3,7 +3,6 @@ import re
+ import json
+ import subprocess
+ from pathlib import Path
+-from typing import NamedTuple
+ 
+ import click
+ 
+@@ -67,29 +66,21 @@ def git_remotes(repo_root: Path | None = None) -> list[str]:
+ 
+ 
+ def _commit_of(revision: str) -> str | None:
+-  """The commit of a revision this clone has: a tag's commit, not the tag's own object"""
++  """The commit of a revision this clone knows: a tag's commit, not the tag's own object"""
+   if revision.startswith('-'):
+     return None
+   p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"], encoding='utf8', capture_output=True)
+   return p.stdout.strip() or None if p.returncode == 0 else None
+ 
+ 
+-class Reference(NamedTuple):
+-  """What a branch, tag or commit is now (find_reference)"""
+-  commit: str
+-  # for branches of a git remote: the remote and the branch's name there. None for tags, commits, local branches...
+-  remote: str | None = None
+-  branch: str | None = None
+-
+-
+-def find_reference(reference: str) -> Reference:
++def latest_commit(reference: str) -> str:
+     """
+     The latest commit of a branch, tag or commit, as the git remote knows it now: the clone's `origin/main` is from its
+     last fetch, and CI clones often don't have the other branches nor the tags. The reference itself if nobody knows it.
+     `origin/main` is the branch `main` of the remote `origin`. When a branch and a tag have the same name: the branch.
+     """
+     if re.fullmatch(r'[0-9a-f]{40}', reference):
+-      return Reference(reference)
++      return reference
+     remotes = git_remotes()
+     prefix, _, rest = reference.partition('/')
+     if rest and prefix in remotes:
+@@ -105,49 +96,18 @@ def find_reference(reference: str) -> Reference:
+       p = subprocess.run(["git", "ls-remote", remote, *refs], encoding='utf8', capture_output=True)
+       if p.returncode == 0:
+         found = {ref: hexsha for hexsha, _, ref in (line.partition('\t') for line in p.stdout.splitlines())}
+-        if refs[0] in found:
+-          return Reference(found[refs[0]], remote, name)
+         # `^{}`: the commit of an annotated tag
+-        for ref in refs[1:]:
++        for ref in refs:
+           if ref in found:
+-            return Reference(found[ref])
++            return found[ref]
+       else:
+         known = _commit_of(f"refs/remotes/{remote}/{name}")
+         if known:
+           from .ui import warning
+           warning(f"Could not ask the git remote {remote} for {name}: qa uses its commit from your last `git fetch`, {known[:8]}.")
+-          return Reference(known, remote, name)
++          return known
+     # a short id, a branch that wasn't pushed, HEAD~2...
+-    return Reference(_commit_of(name) or _commit_of(reference) or reference)
+-
+-
+-def latest_commit(reference: str) -> str:
+-    """The latest commit of a branch, tag or commit, as the git remote knows it now (find_reference)"""
+-    return find_reference(reference).commit
+-
+-
+-def is_shallow() -> bool:
+-  """Whether the clone misses the history before some commits, like most CIs': git can't tell what is an ancestor of what"""
+-  p = subprocess.run(["git", "rev-parse", "--git-path", "shallow"], encoding='utf8', capture_output=True)
+-  return p.returncode == 0 and Path(p.stdout.strip()).exists()
+-
+-
+-def merge_base(commit: str, reference: Reference) -> str | None:
+-  """
+-  The commit where `commit` left a branch: the latest commit both have. None when this clone can't tell: it's shallow, or
+-  misses commits it can't fetch. Only fetches the branch's new commits, like `git fetch` does.
+-  """
+-  if is_shallow() or not _commit_of(commit):
+-    return None
+-  if not _commit_of(reference.commit):
+-    if not reference.remote:
+-      return None
+-    # an older `origin/main` would give an older commit, after a merge of main in our branch
+-    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", reference.remote, f"refs/heads/{reference.branch}"], capture_output=True)
+-    if not _commit_of(reference.commit):
+-      return None
+-  p = subprocess.run(["git", "merge-base", commit, reference.commit], encoding='utf8', capture_output=True)
+-  return p.stdout.strip() or None if p.returncode == 0 else None
++    return _commit_of(name) or _commit_of(reference) or reference
+ 
+ 
+ def _safe_linux_to_windows(path: str) -> str:
+diff --git a/qaboard/git_hosts.py b/qaboard/git_hosts.py
+index 226b495..43c4bec 100644
+--- a/qaboard/git_hosts.py
++++ b/qaboard/git_hosts.py
+@@ -1,7 +1,7 @@
+ """
+ Talks to the project's git host (GitLab, GitHub...) from the CI:
+ - `qa batch` sets a commit status with a link to the results,
+-- `qa check-bit-accuracy` asks it for the merge base in shallow clones (see `merge_base_of_host`), and can wait for the CI of the reference commit (see `lastest_successful_ci_commit`).
++- `qa check-bit-accuracy` can wait for the CI of the reference commit (see `lastest_successful_ci_commit`).
+ 
+ We find the host from the CI's environment (GitHub Actions, GitLab CI), else from qaboard.yaml's project.url,
+ using QABOARD_GIT_HOSTS like the server does: a JSON list of {type, url, token or token_env, api_url, hostnames},
+@@ -53,10 +53,6 @@ class GitHostClient:
+     """The CI jobs of a commit, as [{name, status, allow_failure}] with GitLab's statuses: success, failed, canceled, running..."""
+     raise NotImplementedError
+ 
+-  def merge_base(self, commit_id: str, reference: str) -> str | None:
+-    """The latest commit that both commits have in their history"""
+-    raise NotImplementedError
+-
+ 
+ class GitLab(GitHostClient):
+   type = 'gitlab'
+@@ -82,10 +78,6 @@ class GitLab(GitHostClient):
+     params = {"per_page": 100, **({"ref": ref} if ref else {})}
+     return self.request('GET', f"/projects/{self.project_id}/repository/commits/{commit_id}/statuses", params=params).json()
+ 
+-  def merge_base(self, commit_id, reference):
+-    # https://docs.gitlab.com/ee/api/repositories.html#merge-base
+-    return self.request('GET', f"/projects/{self.project_id}/repository/merge_base", params={"refs[]": [commit_id, reference]}).json().get('id')
+-
+ 
+ class GitHub(GitHostClient):
+   type = 'github'
+@@ -121,11 +113,6 @@ class GitHub(GitHostClient):
+       statuses.append({"name": run['name'], "status": check_run_status(run)})
+     return statuses
+ 
+-  def merge_base(self, commit_id, reference):
+-    # https://docs.github.com/en/rest/commits/commits#compare-two-commits
+-    comparison = self.request('GET', f"/repos/{self.repo}/compare/{reference}...{commit_id}", params={"per_page": 1}).json()
+-    return (comparison.get('merge_base_commit') or {}).get('sha')
+-
+ 
+ def check_run_status(run):
+   if run['status'] != 'completed':
+@@ -284,22 +271,6 @@ def update_ci_status(state, name, target_url, description, commit_id: str | None
+         ui.warning(f"Could not set the commit status on {host}: {e}")
+ 
+ 
+-def merge_base_of_host(commit_id: str, reference: str, branch: str | None = None, env=None) -> str | None:
+-  """The merge base of a commit and the latest of a branch, from the git host: for shallow clones. None if it can't say"""
+-  env = os.environ if env is None else env
+-  # GitLab tells jobs of merge requests: no need for a token
+-  if env.get('CI_MERGE_REQUEST_DIFF_BASE_SHA') and branch and env.get('CI_MERGE_REQUEST_TARGET_BRANCH_NAME') == branch:
+-    return env['CI_MERGE_REQUEST_DIFF_BASE_SHA']
+-  host = git_host()
+-  if not host or not host.token:
+-    return None
+-  try:
+-    return host.merge_base(commit_id, reference) or None
+-  except Exception as e:
+-    ui.warning(f"Could not ask {host} where {commit_id[:8]} left the reference branch: {e}")
+-    return None
+-
+-
+ def lastest_successful_ci_commit(commit_id: str, max_parents_depth: int | None = None):
+   """
+   If the CI of the commit failed, or is not over, we wait or return its first parent.
+diff --git a/qaboard/sample_project/qaboard.yaml b/qaboard/sample_project/qaboard.yaml
+index fd05538..f1e2cff 100755
+--- a/qaboard/sample_project/qaboard.yaml
++++ b/qaboard/sample_project/qaboard.yaml
+@@ -140,8 +140,6 @@ bit_accuracy: {}
+   #   - '*.txt'
+   # ignore:
+   #  - XXXX
+-  # we compare with the commit of the reference branch you started from. To compare with its latest commit instead:
+-  # compare_with: latest
+   # if the CI for commit you compare against failed, you can decide to compare against its first parent
+   # on_reference_failed_ci: compare-first-parent
+   # after that many "replacement commits", fail
+diff --git a/qaboard/schemas/qaboard.schema.json b/qaboard/schemas/qaboard.schema.json
+index 81b7391..8052323 100644
+--- a/qaboard/schemas/qaboard.schema.json
++++ b/qaboard/schemas/qaboard.schema.json
+@@ -364,7 +364,6 @@
+         "ignore": {"$ref": "batches.schema.json#/$defs/globs", "description": "Output files not compared."},
+         "plaintext": {"type": "array", "items": {"type": "string"}, "description": "Text files, compared with normalized end of lines. The others are binary. Don't set both plaintext and binary."},
+         "binary": {"type": "array", "items": {"type": "string"}, "description": "Binary files. The others are text."},
+-        "compare_with": {"enum": ["merge-base", "latest"], "description": "When the reference is a branch, `qa check-bit-accuracy` compares with the commit of it you started from (merge-base, the default), or with its latest commit."},
+         "on_reference_failed_ci": {"enum": ["compare-first-parent"]},
+         "max_parents_depth": {"type": "integer", "description": "With on_reference_failed_ci, how many parents we try. Default: 5."},
+         "failed_ci_job_name": {"type": "string", "description": "The CI job whose failure means the CI failed. Default: the commit's status."},
+diff --git a/skills/qaboard-integration/references/qaboard-yaml.md b/skills/qaboard-integration/references/qaboard-yaml.md
+index 9a4c336..0fbe54b 100644
+--- a/skills/qaboard-integration/references/qaboard-yaml.md
++++ b/skills/qaboard-integration/references/qaboard-yaml.md
+@@ -85,7 +85,7 @@ server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qa
+ 
+ ## bit_accuracy
+ Which output files `qa check-bit-accuracy` compares byte for byte with the reference's: `patterns`, `ignore`,
+-`plaintext`/`binary`. Compared with the commit of the reference branch you started from; `compare_with: latest`: with its latest commit. For deterministic pipelines. https://samsung.github.io/qaboard/docs/bit-accuracy
++`plaintext`/`binary`. For deterministic pipelines. https://samsung.github.io/qaboard/docs/bit-accuracy
+ 
+ ## runners
+ Where `qa batch` runs: `local: {concurrency: -1}` (all cores; use `1` when measuring latency), `lsf: {queue, max_threads, max_memory}`,
+diff --git a/tests/cli_surface.json b/tests/cli_surface.json
+index bc8bab0..ce5e250 100644
+--- a/tests/cli_surface.json
++++ b/tests/cli_surface.json
+@@ -1239,24 +1239,6 @@
+             "required": false,
+             "secondary_opts": []
+           },
+-          "compare_with": {
+-            "choices": [
+-              "merge-base",
+-              "latest"
+-            ],
+-            "count": false,
+-            "envvar": "QA_CHECK_BIT_ACCURACY_COMPARE_WITH",
+-            "hidden": false,
+-            "is_flag": false,
+-            "kind": "option",
+-            "multiple": false,
+-            "nargs": 1,
+-            "opts": [
+-              "--compare-with"
+-            ],
+-            "required": false,
+-            "secondary_opts": []
+-          },
+           "reference": {
+             "choices": null,
+             "count": false,
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 20e9658..85f7d92 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -979,11 +979,10 @@ def postprocess(metrics, context):
+   def check_bit_accuracy(self, *qa_args, args=(), runs_known_by_qaboard=None, with_batch=True):
+     import sys
+     from unittest import mock
+-    from qaboard.git import Reference
+     reset_process_state()
+     known_runs = {'return_value': runs_known_by_qaboard} if runs_known_by_qaboard is not None else {'side_effect': AssertionError('QA-Board was asked')}
+     with mock.patch('qaboard.config.is_in_git_repo', True), \
+-         mock.patch('qaboard.git.find_reference', return_value=Reference(self.REFERENCE)), \
++         mock.patch('qaboard.git.latest_commit', return_value=self.REFERENCE), \
+          mock.patch('qaboard.git_hosts.lastest_successful_ci_commit', side_effect=lambda commit: commit), \
+          mock.patch('qaboard.bit_accuracy.runs_known_by_qaboard', **known_runs):
+       batch = ['--batches-file', 'image.batches.yaml', '--batch', 'images'] if with_batch else []
+diff --git a/tests/test_git.py b/tests/test_git.py
+index 45b3e55..ba523a7 100644
+--- a/tests/test_git.py
++++ b/tests/test_git.py
+@@ -173,76 +173,6 @@ class TestReferences(unittest.TestCase):
+     self.assertIn('last `git fetch`', warning.call_args.args[0])
+     self.assertEqual(latest_commit('v1.0'), self.released)
+ 
+-  def on_a_branch(self, clone=None):
+-    """A commit on a branch that started from main's commit when the clone was made, before main moved"""
+-    clone = clone or self.clone
+-    git('checkout', '-q', '-b', 'mine', cwd=clone)
+-    git('commit', '-q', '--allow-empty', '-m', 'mine', cwd=clone)
+-    return git('rev-parse', 'HEAD', cwd=clone)
+-
+-  def references(self, commit, reference='main', compare_with='merge-base', branch='mine', is_ci=True, **env):
+-    """What `qa check-bit-accuracy` compares with"""
+-    from qaboard.bit_accuracy import find_reference_commits
+-    with mock.patch.dict(os.environ, env), mock.patch('qaboard.git_hosts.git_host', return_value=self.host), mock.patch('qaboard.ui.warning') as self.warning:
+-      return find_reference_commits(reference, compare_with, commit, branch, is_ci)
+-
+-  host = None
+-
+-  def test_the_reference_doesnt_move_with_the_branch(self):
+-    mine = self.on_a_branch()
+-    self.assertEqual(self.references(mine), [self.released])
+-    self.assertEqual(self.references(mine, reference='origin/main'), [self.released])
+-    self.assertEqual(self.references(mine, compare_with='latest'), [self.main])
+-    # tags and commits are what they say
+-    self.assertEqual(self.references(mine, reference='v2.0'), [self.main])
+-    self.assertEqual(self.references(mine, reference=self.main), [self.main])
+-    self.assertFalse(self.warning.called)
+-
+-  def test_after_merging_the_branch_in_ours(self):
+-    """With the clone's `origin/main` alone, the merge base would be an older commit"""
+-    self.on_a_branch()
+-    git('pull', '-q', '--no-rebase', '--no-edit', str(self.remote), 'main', cwd=self.clone)
+-    merged = git('rev-parse', 'HEAD', cwd=self.clone)
+-    newer = self.commit('main moves again')
+-    self.assertEqual(self.references(merged), [self.main])
+-    self.assertEqual(self.references(merged, compare_with='latest'), [newer])
+-
+-  def test_commits_already_in_the_branch(self):
+-    git('pull', '-q', cwd=self.clone)
+-    # its CI's runs are its own: always the same. On someone's computer, their runs are compared with the CI's
+-    self.assertEqual(self.references(self.main, branch='release'), [self.released])
+-    self.assertEqual(self.references(self.main, branch='main', is_ci=False), [self.main])
+-    # the CI of the reference branch
+-    self.assertEqual(self.references(self.main, branch='main'), [self.released])
+-
+-  def test_offline(self):
+-    mine = self.on_a_branch()
+-    git('remote', 'set-url', 'origin', str(self.tmp / 'gone'), cwd=self.clone)
+-    self.assertEqual(self.references(mine), [self.released])
+-
+-  def test_shallow_clones(self):
+-    """Most CIs': the git host says where we started from, else we say that it's the latest commit"""
+-    git('checkout', '-q', '-b', 'mine', self.released, cwd=self.remote)
+-    mine = self.commit('mine')
+-    git('checkout', '-q', 'main', cwd=self.remote)
+-    shallow = self.tmp / 'shallow'
+-    git('clone', '-q', '--depth', '1', '-b', 'mine', self.remote.as_uri(), str(shallow), cwd=self.tmp)
+-    os.chdir(shallow)
+-    self.assertEqual(self.references(mine), [self.main])
+-    self.assertIn("can't tell where", self.warning.call_args.args[0])
+-    self.host = mock.Mock(token='token')
+-    self.host.merge_base.return_value = self.released
+-    self.assertEqual(self.references(mine), [self.released])
+-    self.host.merge_base.assert_called_once_with(mine, self.main)
+-    self.host.merge_base.side_effect = OSError('no network')
+-    self.assertEqual(self.references(mine), [self.main])
+-    # GitLab's merge requests tell their jobs
+-    gitlab = {'CI_MERGE_REQUEST_DIFF_BASE_SHA': self.released}
+-    self.assertEqual(self.references(mine, **gitlab, CI_MERGE_REQUEST_TARGET_BRANCH_NAME='main'), [self.released])
+-    self.assertEqual(self.references(mine, **gitlab, CI_MERGE_REQUEST_TARGET_BRANCH_NAME='release'), [self.main])
+-    self.assertEqual(self.references(mine, compare_with='latest'), [self.main])
+-    self.assertFalse(self.warning.called)
+-
+   def test_folder_of_a_tag(self):
+     from qaboard.conventions import get_commit_dirs, commit_dir_name
+     for reference in ('v1.0', 'light', self.released[:8], self.released):
+diff --git a/tests/test_git_hosts.py b/tests/test_git_hosts.py
+index a67a9bc..58484e3 100644
+--- a/tests/test_git_hosts.py
++++ b/tests/test_git_hosts.py
+@@ -122,18 +122,6 @@ class TestGitHosts(unittest.TestCase):
+       statuses = {s['name']: s['status'] for s in client.statuses("abc")}
+     self.assertEqual(statuses, {"QA": "success", "lint": "failed", "build": "success", "docs": "skipped", "test": "running", "e2e": "canceled"})
+ 
+-  def test_merge_base(self):
+-    import requests
+-    github = self.git_hosts.GitHub("https://github.com", "https://api.github.com", "org/repo", "token")
+-    gitlab = self.git_hosts.GitLab("https://gitlab.com", "https://gitlab.com/api/v4", "group/sub/repo", "token")
+-    with patch.object(requests.Session, 'request') as request:
+-      request.return_value.json.return_value = {"merge_base_commit": {"sha": "base"}, "id": "base"}
+-      self.assertEqual([github.merge_base("mine", "main"), gitlab.merge_base("mine", "main")], ["base", "base"])
+-    self.assertEqual(request.call_args_list[0].args, ("GET", "https://api.github.com/repos/org/repo/compare/main...mine"))
+-    args, kwargs = request.call_args_list[1]
+-    sent = requests.Request(*args, params=kwargs["params"]).prepare().url
+-    self.assertEqual(sent, "https://gitlab.com/api/v4/projects/group%2Fsub%2Frepo/repository/merge_base?refs%5B%5D=mine&refs%5B%5D=main")
+-
+   def test_update_status(self):
+     import requests
+     github = self.git_hosts.GitHub("https://github.com", "https://api.github.com", "org/repo", "token")
+diff --git a/website/docs/bit-accuracy.mdx b/website/docs/bit-accuracy.mdx
+index 54ce0cd..95d659c 100755
+--- a/website/docs/bit-accuracy.mdx
++++ b/website/docs/bit-accuracy.mdx
+@@ -127,35 +127,12 @@ The footer of *.hex* images can change without failing the checks when both mani
+ 
+ ## Which reference {/* #which-reference */}
+ `qa check-bit-accuracy --batch <batch>` compares the results of `qa batch <batch>` with:
+-- the commit of the reference branch you started from (git's *merge base*): only your changes make a difference, not what
+-  others merged since, and its CI is usually over. After you merge the reference branch in yours, it's the commit you merged,
+-- or, in the CI of the reference branch, the commit's parents: a merge is compared with the commits it merges,
+-- or what you give with `--reference`: another branch (also where you left it), or exactly this tag or commit. `qa` asks
+-  your git remote where branches and tags are now. If it can't reach it, it uses your last `git fetch`, with a warning.
+-  The camera ISP compares with its release,
++- the latest commit of `project.reference_branch` (default: your repository's default branch, else `main`) on your git remote,
++- or, in the CI of that branch, the commit's parents: a merge is compared with the commits it merges,
++- or what you give with `--reference`: a branch, a tag or a commit. `qa` asks your git remote where branches and tags
++  are now. If it can't reach it, it uses your last `git fetch`, with a warning. The camera ISP compares with its release,
+   `qa --platform hw-model check-bit-accuracy --batch bitexact --reference <release-sha>`.
+ 
+-The reference branch is `project.reference_branch` in *qaboard.yaml*, else your repository's default branch, else `main`.
+-
+-### The latest commit instead {/* #latest */}
+-To compare with the latest commit of the reference branch, as it is on your git remote when the check runs, use
+-`--compare-with latest`, or for the whole project:
+-
+-```yaml title="qaboard.yaml"
+-bit_accuracy:
+-  compare_with: latest  # default: merge-base
+-```
+-
+-It also finds changes that only differ once combined with what others merged. But the reference moves: a check that
+-passed can fail when it runs again, and it may wait for a CI that just started.
+-
+-### Shallow clones {/* #shallow-clones */}
+-Many CIs only fetch the last commits, where git can't tell which commit you started from. Then `qa` asks GitLab or
+-GitHub, with the [token of the commit statuses](/docs/ci-integration#commit-statuses). GitLab's merge request pipelines
+-don't need one. Without an answer, it compares with the latest commit, and warns. To do without a token, fetch the whole
+-history: `fetch-depth: 0` for GitHub's `actions/checkout`, `GIT_DEPTH: 0` in GitLab CI.
+-
+-### Which results {/* #which-results */}
+ A `<batch>` that is neither a batch nor the path of inputs fails the check: a typo would compare nothing.
+ 
+ If the reference commit's CI isn't over, `qa` waits for it. It asks GitLab for the commit's pipeline jobs, or GitHub
+@@ -188,8 +165,6 @@ to compare with runs you shared, use `--reference-label "@<your-user>| <label>"`
+ - `--strict`: by default only the files that exist in both runs are compared. With `--strict`, files that exist in
+   only one of the runs are errors too. Even without it, a run that made files to check fails when its reference's
+   *manifest.outputs.json* lists no file at all: nothing says that its files are the same. Run the reference again.
+-- `--compare-with latest`: compare with the reference branch's latest commit, not the one you started from
+-  (see [the latest commit instead](#latest)).
+ - `--reference-label`: compare with the reference's runs that used another [label](/docs/using-the-qa-cli#qa---label-my-label),
+   e.g. `qa --label new check-bit-accuracy --batch all --reference-label old`.
+ - `--reference-match closest` compares each run with the reference's closest run on the same input, like the web app.
+diff --git a/website/release-notes/2027-07.md b/website/release-notes/2027-07.md
+index a9ecacb..02c7a37 100644
+--- a/website/release-notes/2027-07.md
++++ b/website/release-notes/2027-07.md
+@@ -45,7 +45,6 @@ description: >-
+ ### CI and checks
+ - Read what changed where you review: `qa gate` and its [comment on pull requests](/docs/quality-gate#pull-request-comments) say what got worse or better, like the commit page, even without a rule on it. The verdict only depends on your rules.
+ - Get the right branch in more CIs: `qa` now knows Azure Pipelines, Buildkite and Bitbucket Pipelines, and the source branch of pull requests in Travis CI and Jenkins. Commits from a fork's `main` are on `owner:main`, not on yours, and GitLab's merged results go to the merge request's last commit. When nothing says the branch, it's empty instead of the commit's id ([CI tools](/docs/ci-integration#branches)).
+-- Check your own changes: on a branch, `qa check-bit-accuracy` now compares with the commit of the reference branch [you started from](/docs/bit-accuracy#which-reference), not with a latest commit that keeps moving and whose CI may be running. To keep comparing with the latest, set `bit_accuracy.compare_with: latest` in *qaboard.yaml*, or use `--compare-with latest`.
+ - Keep logs readable when your site doesn't check TLS certificates: set `QABOARD_TLS_WARNINGS=false`, e.g. in your site package, to hide the warnings about [unverified HTTPS requests](/docs/installation#connecting-to-a-custom-qa-board-server) and Sentry's certificate.
+ 
+ ### Files and storage
+diff --git a/website/snippets/ci/github-actions-bit-accuracy.yml b/website/snippets/ci/github-actions-bit-accuracy.yml
+index bd0633c..f978a4f 100644
+--- a/website/snippets/ci/github-actions-bit-accuracy.yml
++++ b/website/snippets/ci/github-actions-bit-accuracy.yml
+@@ -17,8 +17,7 @@ jobs:
+     steps:
+       - uses: actions/checkout@v4
+         with:
+-          # on the reference branch, commits are compared with their parents. On others, with the
+-          # commit they started from: GitHub tells qa which, with GITHUB_TOKEN
++          # on the reference branch, commits are compared with their parents
+           fetch-depth: 2
+       - uses: actions/setup-python@v5
+         with:
+diff --git a/website/snippets/ci/gitlab-ci-bit-accuracy.yml b/website/snippets/ci/gitlab-ci-bit-accuracy.yml
+index 505a7c0..ea842fd 100644
+--- a/website/snippets/ci/gitlab-ci-bit-accuracy.yml
++++ b/website/snippets/ci/gitlab-ci-bit-accuracy.yml
+@@ -21,6 +21,5 @@ bit-accuracy:
+   # optional: report the files that changed without failing the pipeline
+   allow_failure: true
+   script:
+-    # with GITLAB_ACCESS_TOKEN (scope read_api), finds the commit you started from in GitLab's shallow
+-    # clones, and waits for the end of its pipeline
++    # waits for the end of the reference commit's pipeline with GITLAB_ACCESS_TOKEN (scope read_api)
+     - qa --platform hw-model check-bit-accuracy --batch bitexact

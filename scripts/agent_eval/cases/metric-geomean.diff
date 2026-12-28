@@ -1,0 +1,766 @@
+diff --git a/backend/backend/models/Batch.py b/backend/backend/models/Batch.py
+index 1879a3e..7f6b441 100755
+--- a/backend/backend/models/Batch.py
++++ b/backend/backend/models/Batch.py
+@@ -274,8 +274,8 @@ max_aggregated_metrics = 20
+ 
+ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
+   """
+-  For many batches at once: their number of outputs per status, and the median, average, sum
+-  and geometric mean of some metrics over their valid outputs (`metrics_to_aggregate`: {name: target}).
++  For many batches at once: their number of outputs per status, and the median, average
++  and sum of some metrics over their valid outputs (`metrics_to_aggregate`: {name: target}).
+   Returns {batch_id: {'valid_outputs': 10, ..., 'aggregated_metrics': {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}}}
+   Batches without outputs are missing. The metrics past max_aggregated_metrics are named: {'metrics_not_aggregated': [...]}
+ 
+@@ -325,8 +325,6 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
+ 
+ # Fingerprints say when aggregates are outdated: this only bounds what Redis keeps
+ AGGREGATES_TTL = 24 * 3600
+-# changes with what we compute, or servers would use the aggregates of the version before
+-AGGREGATES_VERSION = 2
+ 
+ 
+ def fingerprint_columns():
+@@ -342,7 +340,7 @@ def fingerprint_columns():
+ def _cached_aggregates(session, fingerprints, metrics):
+   """{batch_id: aggregated metrics}, computed only for the batches ({batch_id: fingerprint}) whose runs changed"""
+   # the ids, transactions and metrics are those of this database: others may use the same Redis
+-  of = hashlib.sha256(repr((str(session.get_bind().url), AGGREGATES_VERSION, metrics)).encode()).hexdigest()
++  of = hashlib.sha256(repr((str(session.get_bind().url), metrics)).encode()).hexdigest()
+   keys = {batch_id: f"batch-aggregates:{of}:{batch_id}:{':'.join(map(str, fingerprint))}" for batch_id, fingerprint in fingerprints.items()}
+   cached = hybrid_cache.get_many(list(keys.values()))
+   aggregates = {batch_id: cached[key] for batch_id, key in keys.items() if key in cached}
+@@ -359,7 +357,7 @@ def _cached_aggregates(session, fingerprints, metrics):
+ 
+ 
+ def _aggregate(session, batch_ids, metrics):
+-  """{batch_id: {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2, 'loss_geomean': 0.15}} in one query, None if it fails"""
++  """{batch_id: {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}} in one query, None if it fails"""
+   # Output.metrics is JSONB. While a rolling deploy still has it as JSON (text), the cast parses it, once per output.
+   # We read each metric once per output too: OFFSET 0 keeps postgres from inlining subqueries, it would read them
+   # again for each use.
+@@ -400,8 +398,6 @@ def _aggregate(session, batch_ids, metrics):
+     # adds them in the same order as avg(): the same float.
+     columns.append(func.sum(value) / cast(func.count(value), Float))
+     columns.append(func.sum(value))
+-    # the geometric mean, null if a value isn't above 0. ln() is only given those above
+-    columns.append(case((func.min(value) > 0, func.exp(func.avg(func.ln(case((value > 0, value))))))))
+   try:
+     # if anything still fails: we'd rather show batches without metrics than an error
+     with session.begin_nested():
+@@ -414,13 +410,11 @@ def _aggregate(session, batch_ids, metrics):
+   for batch_id, *numbers in rows:
+     aggregated = aggregates[batch_id] = {}
+     for index, metric in enumerate(metrics):
+-      median, average, total, geomean = numbers[4 * index:4 * index + 4]
++      median, average, total = numbers[3 * index:3 * index + 3]
+       if median is not None:
+         aggregated[f'{metric}_median'] = median
+       if average is not None:
+         aggregated[f'{metric}_average'] = average
+       if total is not None:
+         aggregated[f'{metric}_sum'] = total
+-      if geomean is not None:
+-        aggregated[f'{metric}_geomean'] = geomean
+   return aggregates
+diff --git a/backend/backend/notifications/batch_email.py b/backend/backend/notifications/batch_email.py
+index e8035c9..5b4263b 100644
+--- a/backend/backend/notifications/batch_email.py
++++ b/backend/backend/notifications/batch_email.py
+@@ -150,7 +150,7 @@ def summarize(runs, metrics_config=None) -> dict:
+       'name': name,
+       'label': info.get('short_label') or info.get('label') or name,
+       # said next to the metrics that aren't averaged
+-      'aggregation': {'sum': 'total', 'median': 'median', 'geomean': 'geometric mean'}.get(aggregation),
++      'aggregation': {'sum': 'total', 'median': 'median'}.get(aggregation),
+       'value': format_metric(value, info),
+       'target': format_metric(target, info) if isinstance(target, (int, float)) and not isinstance(target, bool) else None,
+       'meets_target': meets_target(value, info) if aggregation != 'sum' else None,
+diff --git a/backend/backend/openapi.yaml b/backend/backend/openapi.yaml
+index 13d3cdd..b1e37cc 100644
+--- a/backend/backend/openapi.yaml
++++ b/backend/backend/openapi.yaml
+@@ -8722,7 +8722,7 @@ components:
+       in: query
+       description: >-
+         Metrics to aggregate over each batch's valid runs, as JSON `{"<metric>": <target>}`: each batch's
+-        `aggregated_metrics` gets `<metric>_median`, `<metric>_average`, `<metric>_sum`, and `<metric>_geomean` (the geometric mean) if its values are all above 0. At most 20: `metrics_not_aggregated` names the others.
++        `aggregated_metrics` gets `<metric>_median`, `<metric>_average` and `<metric>_sum`. At most 20: `metrics_not_aggregated` names the others.
+       schema: {type: string}
+       example: '{"mAP": 0.5}'
+     scope:
+@@ -9164,7 +9164,7 @@ components:
+         scale: {type: number, description: Values are multiplied by it before they're shown.}
+         group: {type: string, description: "Metrics shown together, levels separated by `/`, e.g. `Tests` or `Benchmarks/codec`."}
+         change: {type: string, enum: [relative, absolute], description: "How changes are shown: in percent, or in the metric's unit. Default: relative."}
+-        aggregation: {type: string, enum: [sum, average, median, geomean], description: "How a commit's value comes from its runs'. Default: average."}
++        aggregation: {type: string, enum: [sum, average, median], description: "How a commit's value comes from its runs'. Default: average."}
+         part_of: {type: string, description: "The key of the metric this one is a part of, e.g. `passed` of `tests`."}
+         intent: {type: string, enum: [success, warning, danger, none], description: The color of a part in stacked charts.}
+       additionalProperties: true
+@@ -9381,7 +9381,7 @@ components:
+         deleted_outputs: {type: integer, description: Runs whose files were deleted.}
+         aggregated_metrics:
+           type: object
+-          description: "With the `metrics` parameter: `<metric>_median`, `<metric>_average`, `<metric>_sum` and `<metric>_geomean`."
++          description: "With the `metrics` parameter: `<metric>_median`, `<metric>_average` and `<metric>_sum`."
+           additionalProperties: {type: number}
+         metrics_not_aggregated:
+           type: array
+@@ -9596,7 +9596,7 @@ components:
+               ref: {$ref: "#/components/schemas/MetricStats"}
+               aggregation:
+                 type: string
+-                enum: [sum, average, median, geomean]
++                enum: [sum, average, median]
+                 description: >-
+                   How the **Summary** makes one number (`value`) of the runs' values: as the metric's definition says, by
+                   default the average.
+@@ -9704,7 +9704,7 @@ components:
+     MetricStats:
+       type: object
+       properties:
+-        value: {type: [number, "null"], description: "What the **Summary** shows: the metric's `aggregation`, input by input: over the new runs that have a value on both sides, each against its reference run (all the new runs when none has; totals: all the runs, each once). null for the geometric mean of values that aren't all above 0."}
++        value: {type: [number, "null"], description: "What the **Summary** shows: the metric's `aggregation`, input by input: over the new runs that have a value on both sides, each against its reference run (all the new runs when none has; totals: all the runs, each once)."}
+         median: {type: [number, "null"]}
+         count: {type: integer, description: Runs with a number for this metric.}
+         pass_rate: {type: [number, "null"], description: Share of runs that meet the target (0 to 1).}
+@@ -11059,7 +11059,7 @@ components:
+               definition: {type: [object, "null"], description: "What the code and the metrics file say about it, without what the owners set. `null`: nothing."}
+               kind: {type: string, enum: [number, check, label]}
+               runs: {type: integer, description: How many runs have it.}
+-              aggregation: {type: string, enum: [median, average, sum, geomean]}
++              aggregation: {type: string, enum: [median, average, sum]}
+               value: {type: [number, "null"], description: "Numbers: over the runs, by `aggregation`. Checks: the share of the runs that pass."}
+               usual_change:
+                 type: [object, "null"]
+diff --git a/backend/integration_tests/test_batches_stats.py b/backend/integration_tests/test_batches_stats.py
+index a10fcc5..7655ca9 100644
+--- a/backend/integration_tests/test_batches_stats.py
++++ b/backend/integration_tests/test_batches_stats.py
+@@ -56,11 +56,10 @@ def test_huge_values_dont_hide_other_batches_metrics(client, caplog):
+     aggregated = stats({"loss": None, "recall": None})
+   assert not [r for r in caplog.records if 'Could not aggregate' in r.getMessage()]
+   assert aggregated['normal'] == {
+-    'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0, 'loss_geomean': pytest.approx(60 ** 0.25),
+-    # no geometric mean: a run has 0
++    'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0,
+     'recall_median': 0.375, 'recall_average': 0.375, 'recall_sum': 1.5,
+   }
+-  assert aggregated['huge'] == {'loss_median': 1e200, 'loss_average': 2e200 / 3, 'loss_sum': 2e200, 'loss_geomean': pytest.approx(4 ** (1 / 3) * 1e200 ** (2 / 3))}
++  assert aggregated['huge'] == {'loss_median': 1e200, 'loss_average': 2e200 / 3, 'loss_sum': 2e200}
+   assert aggregated['too big'] == {'loss_median': 0.0, 'loss_average': 0.0, 'loss_sum': 0.0}
+   assert aggregated['only huge'] == {}
+ 
+@@ -68,7 +67,7 @@ def test_huge_values_dont_hide_other_batches_metrics(client, caplog):
+   response = client.get('/api/v1/batches', query_string={"project": output_payload()['project'], "metrics": '{"loss": 1}'})
+   assert response.status_code == 200, response.get_data(as_text=True)
+   by_label = {b['label']: b['aggregated_metrics'] for b in response.get_json()}
+-  assert by_label['normal'] == {'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0, 'loss_geomean': pytest.approx(60 ** 0.25)}
++  assert by_label['normal'] == {'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0}
+ 
+ 
+ def test_the_metrics_we_dont_aggregate_are_named(client):
+@@ -133,7 +132,7 @@ def test_metrics_are_aggregated_again_only_when_runs_change(client, aggregated_b
+   run(client, 'b', {"loss": 10}, 'inputs/a.txt')
+   run(client, 'no metrics', {}, 'inputs/a.txt')
+   first = stats({"loss": None})
+-  assert first['a'] == {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 4.0, 'loss_geomean': pytest.approx(3 ** 0.5)} and first['no metrics'] == {}
++  assert first['a'] == {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 4.0} and first['no metrics'] == {}
+   ids = {label: id for id, label in db_session.execute(text("SELECT id, label FROM batches"))}
+   assert aggregated_batches.pop() == sorted(ids.values())
+   assert stats({"loss": None}) == first
+@@ -154,7 +153,7 @@ def test_metrics_are_aggregated_again_only_when_runs_change(client, aggregated_b
+   ]:
+     db_session.execute(text(change))
+     db_session.commit()
+-    assert stats({"loss": None}) == {**first, 'a': {'loss_median': total if total == 1 else {11.0: 3.0, 4.0: 2.0}[total], 'loss_average': total / {11.0: 3, 4.0: 2, 1.0: 1}[total], 'loss_sum': total, 'loss_geomean': pytest.approx({11.0: 21 ** (1 / 3), 4.0: 3 ** 0.5, 1.0: 1}[total])}}
++    assert stats({"loss": None}) == {**first, 'a': {'loss_median': total if total == 1 else {11.0: 3.0, 4.0: 2.0}[total], 'loss_average': total / {11.0: 3, 4.0: 2, 1.0: 1}[total], 'loss_sum': total}}
+     assert aggregated_batches.pop() == [ids['a']]
+   assert not aggregated_batches
+ 
+diff --git a/backend/integration_tests/test_home.py b/backend/integration_tests/test_home.py
+index abfe809..f138d26 100644
+--- a/backend/integration_tests/test_home.py
++++ b/backend/integration_tests/test_home.py
+@@ -3,9 +3,6 @@ What the home page needs (webapp/src/home/): my running and failed batches, my r
+ metric, teammates' batches in my projects (?projects=, ?scope=others), and my projects (my_latest_activity)
+ """
+ import datetime
+-
+-import pytest
+-
+ from backend import clock
+ 
+ from .test_ingest import output_payload, PROJECT
+@@ -118,8 +115,8 @@ def test_each_projects_default_metric(logged_in, client):
+   batches = alice.get('/api/v1/batches', query_string={"scope": "mine", "metrics": "default"}).get_json()
+   metrics = {b['label']: (b['default_metric'], b['default_metric_info'], b['aggregated_metrics'], b['valid_outputs']) for b in batches}
+   assert metrics == {
+-    'a': ('loss', None, {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 2.0, 'loss_geomean': pytest.approx(2.0)}, 1),
+-    'b': ('psnr', {'label': 'PSNR', 'suffix': 'dB'}, {'psnr_median': 30.0, 'psnr_average': 30.0, 'psnr_sum': 30.0, 'psnr_geomean': pytest.approx(30.0)}, 1),
++    'a': ('loss', None, {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 2.0}, 1),
++    'b': ('psnr', {'label': 'PSNR', 'suffix': 'dB'}, {'psnr_median': 30.0, 'psnr_average': 30.0, 'psnr_sum': 30.0}, 1),
+     'c': (None, None, {}, 1),
+   }
+ 
+diff --git a/backend/tests/test_compare.py b/backend/tests/test_compare.py
+index b1ef8f7..32df5e4 100644
+--- a/backend/tests/test_compare.py
++++ b/backend/tests/test_compare.py
+@@ -176,7 +176,7 @@ def test_the_summary_aggregates_metrics_as_their_definition_says(case):
+     assert metric[side]['value'] == (None if value is None else approx(value)), side
+ 
+ 
+-@pytest.mark.parametrize('aggregation', ['average', 'median', 'geomean', 'sum'])
++@pytest.mark.parametrize('aggregation', ['average', 'median', 'sum'])
+ def test_the_summary_compares_a_sweep_input_by_input(aggregation):
+   sweep = FIXTURE['expected']['sweep']
+   outputs = lambda side: [{'id': i, 'test_input_path': path, 'metrics': {'m': value}} for i, (path, value) in enumerate(zip(sweep[f'inputs_{side}'], sweep[side]))]
+diff --git a/docs/pypi-releases/qaboard-2.2.0.md b/docs/pypi-releases/qaboard-2.2.0.md
+index a6038f2..39c876d 100644
+--- a/docs/pypi-releases/qaboard-2.2.0.md
++++ b/docs/pypi-releases/qaboard-2.2.0.md
+@@ -15,7 +15,7 @@ It has everything since 2.1.0 (December 24, 2026), for `qa` (`pip install --upgr
+ - **`qa upload` keeps your metrics file's definitions:** labels, units and targets that come with test reports, benchmarks and evals no longer replace yours.
+ 
+ Also check:
+-- **Averages instead of medians:** the Summary, Trends, emails and `qa mcp` now show a metric's average over the runs. Declare `aggregation="median"` to keep the median, or the new `"geomean"` for runs of very different sizes. `qa gate` still checks medians by default ([aggregation](https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#fields)).
++- **Averages instead of medians:** the Summary, Trends, emails and `qa mcp` now show a metric's average over the runs. Declare `aggregation="median"` to keep the median. `qa gate` still checks medians by default ([aggregation](https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#fields)).
+ - **The Summary compares input by input:** runs without a reference run are left out, and a line says how many, so some numbers move, in `qa mcp` too. **All runs** counts them all, and a menu chooses how runs make one number ([Summary](https://samsung.github.io/qaboard/docs/user-guide/metrics#summary)).
+ - **Failed runs no longer count** in the Summary, `qa mcp` and the gate's medians, like in Trends. **The gate's verdict can change** if you allow failed runs with `max_failed_runs`. Turn on **Count failed runs** above the Summary, or [for the project](https://samsung.github.io/qaboard/docs/user-guide/project-gate#count-failed-runs) ([failed runs left out](https://samsung.github.io/qaboard/docs/user-guide/metrics#failed-runs-left-out)).
+ - **Plots are drawn on the reference's axes** unless they would hide each other. `side_by_side: true` in *qaboard.yaml* now only sets the view people see first ([plots](https://samsung.github.io/qaboard/docs/viewers#plots)).
+diff --git a/qaboard/metrics.py b/qaboard/metrics.py
+index d706924..0a256fe 100644
+--- a/qaboard/metrics.py
++++ b/qaboard/metrics.py
+@@ -51,7 +51,7 @@ FIELDS = (
+   'group', 'aggregation', 'part_of', 'intent',
+   'key',
+ )
+-Aggregation = Literal['sum', 'average', 'median', 'geomean']
++Aggregation = Literal['sum', 'average', 'median']
+ Change = Literal['relative', 'absolute']
+ Intent = Literal['success', 'warning', 'danger', 'none']
+ AGGREGATIONS = get_args(Aggregation)
+@@ -79,13 +79,11 @@ def aggregation_of(definition: Mapping[str, Any] | None) -> str:
+ 
+ def aggregate(values: Sequence[float], aggregation: str = DEFAULT_AGGREGATION) -> float | None:
+   """
+-  The numbers as one. None without any, and for the geometric mean of values that aren't all above 0: it has no meaning.
++  The numbers as one. None without any.
+   Like `aggregations` in webapp/src/utils/compare.js, and the SQL of backend/backend/models/Batch.py.
+   """
+   if not values:
+     return None
+-  if aggregation == 'geomean':
+-    return math.exp(math.fsum(math.log(value) for value in values) / len(values)) if min(values) > 0 else None
+   if aggregation == 'median':
+     return statistics.median(values)
+   total = sum(values)
+diff --git a/qaboard/point_of_view/rules.py b/qaboard/point_of_view/rules.py
+index a75e3dd..ae022ab 100644
+--- a/qaboard/point_of_view/rules.py
++++ b/qaboard/point_of_view/rules.py
+@@ -198,7 +198,7 @@ def is_small(m: MetricFacts) -> bool:
+ 
+ 
+ def aggregation_name(m: MetricFacts) -> str:
+-  return {'sum': 'total', 'mean': 'average', 'geomean': 'geometric mean'}.get(m.aggregation, m.aggregation)
++  return {'sum': 'total', 'mean': 'average'}.get(m.aggregation, m.aggregation)
+ 
+ 
+ def run_with(facts: Facts, key: str) -> Optional[str]:
+diff --git a/qaboard/schemas/metrics.schema.json b/qaboard/schemas/metrics.schema.json
+index 69922ae..9a098bb 100644
+--- a/qaboard/schemas/metrics.schema.json
++++ b/qaboard/schemas/metrics.schema.json
+@@ -39,7 +39,7 @@
+         "plot_scale": {"enum": ["log", "linear"], "description": "The scale of the axis in plots. Default: log in the Summary's box plots, linear on the History page."},
+         "change": {"enum": ["relative", "absolute"], "description": "How changes vs the reference are shown: `relative`, in percent, or `absolute`, in the metric's unit, for dB, temperatures or energies. Default: relative."},
+         "group": {"type": "string", "pattern": "^[^/]*[^/\\s][^/]*(/[^/]*[^/\\s][^/]*)*$", "maxLength": 200, "description": "Metrics shown together, a path of levels separated by `/`, e.g. `Tests` or `Benchmarks/codec/encode`."},
+-        "aggregation": {"enum": ["sum", "average", "median", "geomean"], "description": "How a commit's value is computed from its runs' values: `sum` for counts like tests, `median` when a few extreme runs shouldn't count much, `geomean` (the geometric mean) when runs have very different sizes, like the times of benchmarks. Default: average."},
++        "aggregation": {"enum": ["sum", "average", "median"], "description": "How a commit's value is computed from its runs' values: `sum` for counts like tests, `median` when a few extreme runs shouldn't count much. Default: average."},
+         "part_of": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The key of the metric this one is a part of, e.g. `passed` is part of `tests`: charts stack the parts."},
+         "intent": {"enum": ["success", "warning", "danger", "none"], "description": "The color of a part (see part_of) in charts."},
+         "key": {"type": "boolean", "description": "One of the few metrics to look at first: pages show them first, and they decide whether a run regressed. They replace `main_metrics` and the other lists; the project's owners can choose others on its Quality page."}
+diff --git a/tests/fixtures/metrics-compare.json b/tests/fixtures/metrics-compare.json
+index fbdff4e..1917abe 100644
+--- a/tests/fixtures/metrics-compare.json
++++ b/tests/fixtures/metrics-compare.json
+@@ -119,16 +119,13 @@
+       {"aggregation": "median", "new": [1, 0, 0, 0], "ref": [1, 1, 0, 1], "used": "median", "new_value": 0, "ref_value": 1},
+       {"aggregation": "average", "new": [1, 2, 9], "ref": [], "used": "average", "new_value": 4, "ref_value": null},
+       {"aggregation": "sum", "new": [1, 2, 9], "ref": [4, 4], "used": "sum", "new_value": 12, "ref_value": 8},
+-      {"aggregation": "geomean", "new": [1, 10, 100], "ref": [2, 20, 200], "used": "geomean", "new_value": 10, "ref_value": 20},
+-      {"aggregation": "geomean", "new": [1, 0, 4], "ref": [1, 1, 4], "used": "geomean", "new_value": null, "ref_value": 1.5874010519681994},
+       {"aggregation": "mode", "new": [1, 3], "ref": [4, 6], "used": "average", "new_value": 2, "ref_value": 5}
+     ],
+     "sweep": {
+       "inputs_new": ["easy", "easy", "easy", "hard", "alone"], "new": [40, 40, 40, 20, 90],
+       "inputs_ref": ["easy", "hard"], "ref": [40, 20],
+       "values": {
+-        "average": {"new": 35, "ref": 35}, "median": {"new": 40, "ref": 40},
+-        "geomean": {"new": 33.63585661014858, "ref": 33.63585661014858}, "sum": {"new": 230, "ref": 60}
++        "average": {"new": 35, "ref": 35}, "median": {"new": 40, "ref": 40}, "sum": {"new": 230, "ref": 60}
+       }
+     }
+   }
+diff --git a/webapp/e2e/summary-runs.spec.js b/webapp/e2e/summary-runs.spec.js
+index 529466c..b1d58ba 100644
+--- a/webapp/e2e/summary-runs.spec.js
++++ b/webapp/e2e/summary-runs.spec.js
+@@ -87,13 +87,13 @@ test('a sweep is compared input by input, and people choose how to combine the r
+   await expect(page.getByText('3 runs left out (2 of master · Sep 1, 1 of new)')).toBeVisible();
+   await page.screenshot({ path: test.info().outputPath('sweep.png') });
+ 
+-  await page.getByRole('combobox', { name: 'How to combine the runs' }).selectOption({ label: 'Geometric mean' });
+-  await expect(page.getByRole('columnheader', { name: 'new geometric mean' })).toBeVisible();
+-  await expect(average_of(page, 'new')).toHaveText('32.4dB');
+-  await expect(page).toHaveURL(/summary_aggregation.*geomean/);
++  await page.getByRole('combobox', { name: 'How to combine the runs' }).selectOption({ label: 'Median' });
++  await expect(page.getByRole('columnheader', { name: 'new median' })).toBeVisible();
++  await expect(average_of(page, 'new')).toHaveText('38dB');
++  await expect(page).toHaveURL(/summary_aggregation.*median/);
+   await page.reload();
+-  await expect(average_of(page, 'master')).toHaveText('32.4dB');
+-  await page.screenshot({ path: test.info().outputPath('geomean.png') });
++  await expect(average_of(page, 'master')).toHaveText('38dB');
++  await page.screenshot({ path: test.info().outputPath('median.png') });
+   await page.getByRole('combobox', { name: 'How to combine the runs' }).selectOption({ label: 'Average' });
+   await expect(page).not.toHaveURL(/summary_aggregation/);
+   await page.waitForLoadState('networkidle');
+diff --git a/webapp/src/CommitsEvolution.jsx b/webapp/src/CommitsEvolution.jsx
+index 3fd8222..bf5f3b4 100755
+--- a/webapp/src/CommitsEvolution.jsx
++++ b/webapp/src/CommitsEvolution.jsx
+@@ -20,7 +20,7 @@ import { OutputCard } from "./viewers/OutputCard";
+ import { useViewerControls, config_visualizations } from "./viewers/controls";
+ import { BitAccuracyForm, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
+ import { hash_color, average, median, metric_info, make_output_filter } from "./utils";
+-import { aggregation_name, geomean, summary_aggregation } from "./utils/compare";
++import { summary_aggregation } from "./utils/compare";
+ import { matching_output } from "./matching/match";
+ import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers, targetFits } from "./evolutionAxis";
+ import { full_date } from "./trends/dates";
+@@ -88,7 +88,7 @@ const traces_per_batch = ({ commits, position, metrics, aggregation, available_m
+       if (!per_output_granularity) {
+         y = commits_with_batch.map(c => c.batches[label].aggregated_metrics[`${metric.key}_${shown_aggregation}`])
+       } else {
+-        let aggregation_func = { median, average, sum, geomean }[shown_aggregation] || average;
++        let aggregation_func = { median, average, sum }[shown_aggregation] || average;
+         y = commits_with_batch
+               .map(c => Object.values(c.batches[label].outputs || {}).filter(output_filter_))
+               .map(outputs => aggregation_func(outputs.map(o => o.metrics[metric.key])))
+@@ -489,7 +489,7 @@ const CommitsEvolutionPerTest = props => {
+     panel = <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>
+       <Icon icon="hand-up" size={12} style={{ marginRight: 6 }}/>
+       {!!aggregation
+-        ? <>Each point is a commit: the {aggregation_name(aggregation)} over its runs, which may not be the same tests in every commit. Hover a point to see its commit.</>
++        ? <>Each point is a commit: the {aggregation} over its runs, which may not be the same tests in every commit. Hover a point to see its commit.</>
+         : <>Hover a point to see that test's {what} at its commit next to the commit before. Click a point to compare the other commits with it.</>}
+     </p>;
+   } else {
+@@ -652,7 +652,6 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
+           >
+             <option key="average" value="average">average</option>
+             <option key="median" value="median">median</option>
+-            <option key="geomean" value="geomean">geometric mean</option>
+             <option key="sum" value="sum">sum</option>
+           </HTMLSelect>
+         )}
+diff --git a/webapp/src/comparison/__tests__/summary.test.js b/webapp/src/comparison/__tests__/summary.test.js
+index 46e6d28..a0de6f7 100644
+--- a/webapp/src/comparison/__tests__/summary.test.js
++++ b/webapp/src/comparison/__tests__/summary.test.js
+@@ -44,8 +44,6 @@ test("a sweep's runs that equal their reference didn't change, whichever inputs
+   const [on_new, main] = summary_cells(sides, psnr);
+   expect(on_new).toMatchObject({ value: 35, change: 'same' });
+   expect(main).toMatchObject({ value: 35, count: 2 });
+-  const [geomean] = summary_cells([side('new', psnrs([1, 100])), sides[1]], { ...psnr, aggregation: 'geomean' });
+-  expect(geomean.value).toBeCloseTo(10);
+ });
+ 
+ test('the metric says how to make one number, and what its target is', () => {
+diff --git a/webapp/src/components/CommitRow.jsx b/webapp/src/components/CommitRow.jsx
+index 8c906ef..03bcb60 100755
+--- a/webapp/src/components/CommitRow.jsx
++++ b/webapp/src/components/CommitRow.jsx
+@@ -337,8 +337,8 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
+                 </strong>{" "}
+                 avg {default_metric_info.short_label}
+               </Tag></LazyTooltip>}
+-              {/* more than the main metric's median, average, sum and geometric mean */}
+-              {Object.keys(ci_batch.aggregated_metrics).length > 4 && <LazyTooltip content={<>
++              {/* more than the main metric's median, average and sum */}
++              {Object.keys(ci_batch.aggregated_metrics).length > 3 && <LazyTooltip content={<>
+                 <strong>All aggregated metrics</strong>
+                 <ul className={Classes.LIST}>
+                   {Object.entries(ci_batch.aggregated_metrics || {}).map(([k, v]) => (
+@@ -817,7 +817,7 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
+         <li>average: {value(average)}{average_target && `, ${average_target.text}`}</li>
+       </ul>
+     </>}
+-    {nb_aggregated_metrics > 4 && <>
++    {nb_aggregated_metrics > 3 && <>
+       <strong>All aggregated metrics</strong>
+       <ul className={Classes.LIST}>
+         {Object.entries(aggregated_metrics).map(([k, v]) => <li key={k}><strong>{k}:</strong> {format(v, { precision: 3 })}</li>)}
+diff --git a/webapp/src/components/SummaryNotes.jsx b/webapp/src/components/SummaryNotes.jsx
+index 48bfc47..5fcdd19 100644
+--- a/webapp/src/components/SummaryNotes.jsx
++++ b/webapp/src/components/SummaryNotes.jsx
+@@ -3,7 +3,6 @@
+ import { Button, Icon, Intent, PopoverNext, SegmentedControl, Switch } from "@blueprintjs/core";
+ 
+ import { useSiteConfig } from "../hooks";
+-import { aggregation_name } from "../utils/compare";
+ import { plural } from "../utils/plural";
+ import { started_from_code } from "../viewers/runView";
+ import { direction_glyph } from "./metricsTable/stats";
+@@ -55,7 +54,7 @@ export const parameter_sets = outputs => {
+ export const MixedParameters = ({ aggregation, sides, onCompare }) => {
+   const mixed = sides.filter(({ sets }) => sets > 0);
+   if (mixed.length === 0) return null;
+-  const name = aggregation ? aggregation_name(aggregation) : 'numbers';
++  const name = aggregation ?? 'numbers';
+   const what = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+   return <p className={styles.line}>
+     <span>{what} over {mixed.length === 1 ? `${mixed[0].sets} parameter sets` : 'several parameter sets'}{sides.length > 1 && ` (${mixed.map(({ label, sets }) => mixed.length === 1 ? label : `${label}: ${sets}`).join(', ')})`}</span>
+diff --git a/webapp/src/components/__tests__/tables.test.jsx b/webapp/src/components/__tests__/tables.test.jsx
+index c282a56..576c72f 100644
+--- a/webapp/src/components/__tests__/tables.test.jsx
++++ b/webapp/src/components/__tests__/tables.test.jsx
+@@ -401,19 +401,15 @@ describe('MetricsSummary', () => {
+     const { unmount } = summary();
+     expect(cells()).toEqual(['3.25', '0%', '3.25']);
+     expect(screen.getByText('1 run of new left out')).toBeInTheDocument();
+-    fireEvent.change(screen.getByRole('combobox', { name: 'How to combine the runs' }), { target: { value: 'geomean' } });
+-    expect(onAggregation).toHaveBeenCalledWith('geomean');
++    fireEvent.change(screen.getByRole('combobox', { name: 'How to combine the runs' }), { target: { value: 'median' } });
++    expect(onAggregation).toHaveBeenCalledWith('median');
+     unmount();
+-    const { unmount: unmount_geomean } = summary({ aggregation: 'geomean' });
+-    expect(screen.getByRole('columnheader', { name: 'new geometric mean' })).toBeInTheDocument();
+-    expect(cells()).toEqual(['2.83', '0%', '2.83']);
+-    unmount_geomean();
+-    const { unmount: unmount_all } = summary({ counts_all: true });
++    const { unmount: unmount_median } = summary({ aggregation: 'median' });
++    expect(screen.getByRole('columnheader', { name: 'new median' })).toBeInTheDocument();
++    expect(cells()).toEqual(['4', '0%', '4']);
++    unmount_median();
++    summary({ counts_all: true });
+     expect(cells()[0]).toBe('22.6');
+-    unmount_all();
+-    // values that aren't all above 0
+-    summary({ aggregation: 'geomean', new_batch: batch([run('a', 0, { reference_id: 'r1' })]) });
+-    expect(cells()).toEqual(['–', '', '4']);
+   });
+ 
+   it("says which of the reference's runs it leaves out, and can count them", () => {
+diff --git a/webapp/src/components/metrics.jsx b/webapp/src/components/metrics.jsx
+index 87aeb73..e25e750 100755
+--- a/webapp/src/components/metrics.jsx
++++ b/webapp/src/components/metrics.jsx
+@@ -22,7 +22,7 @@ import { AddedMetricMark } from "./AddedMetricMark";
+ import { format, plotly_palette, match_query, metric_info } from "../utils";
+ import {
+   summary_outputs, metric_values, summary_stats, summary_aggregation, pass_rate, metric_changes, is_number, is_same_value,
+-  diff_cell, change_direction, reads_as_percent, is_absolute, misses_target, compared_values, aggregation_name, AGGREGATIONS,
++  diff_cell, change_direction, reads_as_percent, is_absolute, misses_target, compared_values, AGGREGATIONS,
+ } from "../utils/compare";
+ import { useLabels, useSiteConfig } from "../hooks";
+ import { format_fixed, unshown_changes } from "./metricsTable/stats";
+@@ -506,7 +506,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
+     .filter(([, values]) => values.length > 0)
+     .map(([m]) => summary_aggregation(m)))];
+   const aggregation = aggregations.length === 1 ? aggregations[0] : null;
+-  const number_title = side => aggregation ? `The ${aggregation_name(aggregation)} of ${side}'s runs` : `Over ${side}'s runs`;
++  const number_title = side => aggregation ? `The ${aggregation} of ${side}'s runs` : `Over ${side}'s runs`;
+   // when nothing matches the page says it already (matching/UnrelatedReference.jsx). Not once people count all the runs: they can go back
+   const shows_counted_runs = !!onCountsAll && !(unrelated_reference && !several && !counts_all);
+   // the same columns on every row. Broken down by tag, the reference isn't shown
+@@ -547,12 +547,12 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
+           <tr>
+             <th scope="col">Metric</th>
+             <th scope="col" className="number" title={number_title(labels.new)}>
+-              <span aria-hidden style={swatch(labels.colors.new.css)}/>{labels.new}{aggregation && ` ${aggregation_name(aggregation)}`}
++              <span aria-hidden style={swatch(labels.colors.new.css)}/>{labels.new}{aggregation && ` ${aggregation}`}
+             </th>
+             {columns.reference && <>
+               <th scope="col">Change</th>
+               <th scope="col" className="number" title={number_title(labels.reference)}>
+-                <span aria-hidden style={swatch(labels.colors.reference.css)}/>{labels.reference}{aggregation && ` ${aggregation_name(aggregation)}`}
++                <span aria-hidden style={swatch(labels.colors.reference.css)}/>{labels.reference}{aggregation && ` ${aggregation}`}
+               </th>
+             </>}
+             {columns.target && <th scope="col">Target</th>}
+@@ -599,18 +599,17 @@ const hidden_changes_of = (sides, metrics) => {
+ // How to make one number of the runs': as each metric's definition says, or the same way for all. The page's link keeps it.
+ const AggregationSelect = ({ metrics, value, onChange }) => {
+   const own = common_aggregation(metrics);
+-  const name = aggregation => capitalized(aggregation_name(aggregation));
+   return <HTMLSelect
+     minimal
+     aria-label="How to combine the runs"
+-    title="How the runs' values make one number, for each metric. The geometric mean suits runs of very different sizes: 10% faster counts the same on a short and a long one."
++    title="How the runs' values make one number, for each metric"
+     value={value ?? ''}
+     onChange={e => onChange(e.target.value || undefined)}
+     options={[
+-      { value: '', label: own ? name(own) : "As each metric says" },
+-      ...AGGREGATIONS.filter(aggregation => aggregation !== own).map(aggregation => ({ value: aggregation, label: name(aggregation) })),
++      { value: '', label: own ? capitalized(own) : "As each metric says" },
++      ...AGGREGATIONS.filter(aggregation => aggregation !== own).map(aggregation => ({ value: aggregation, label: capitalized(aggregation) })),
+       // a link can ask for the metrics' own
+-      ...(value && value === own ? [{ value, label: name(value) }] : []),
++      ...(value && value === own ? [{ value, label: capitalized(value) }] : []),
+     ]}
+   />;
+ };
+@@ -663,7 +662,7 @@ const SidesSummary = ({ sides, metrics, counts_all }) => {
+   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
+   return <>
+     <p className={Classes.TEXT_MUTED} style={note_style}>
+-      {aggregation ? `The ${aggregation_name(aggregation)} over each result's runs` : "Over each result's runs"}, the best in bold. Under it, the change vs <b>{baseline.label}</b>, the baseline.
++      {aggregation ? `The ${aggregation} over each result's runs` : "Over each result's runs"}, the best in bold. Under it, the change vs <b>{baseline.label}</b>, the baseline.
+     </p>
+     <SummaryScroll><SidesTable aria-label="Summary of the metrics, for each result">
+       <thead>
+@@ -674,7 +673,7 @@ const SidesSummary = ({ sides, metrics, counts_all }) => {
+             {/* (a guess is said below) */}
+             {is_direction_unknown(m) ? <MetricName metric={m}><SummaryMetricName metric={m}/></MetricName> : <SummaryMetricName metric={m}/>}
+             <small>{[
+-              !aggregation && aggregation_name(summary_aggregation(m)),
++              !aggregation && summary_aggregation(m),
+               has_target(m) ? `target ${m.smaller_is_better ? '≤' : '≥'} ${format_metric(m.target, m)}` : is_direction_unknown(m) ? null : `${m.smaller_is_better ? 'lower' : 'higher'} is better${m.direction_guessed ? ' (a guess)' : ''}`,
+             ].filter(Boolean).join(', ')}</small>
+           </th>)}
+@@ -711,12 +710,12 @@ const SummaryMetricName = ({ metric: { key: _key, ...metric } }) => <MetricHeade
+ const SummaryCell = ({ cell, metric: m, side, baseline, runs, is_partial_side, counts_all }) => {
+   if (cell.count === 0) return <td className="number" aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
+   return <td className={`number ${cell.is_best ? 'is-best' : ''}`}>
+-    <span className="value" title={`${m.label}, ${side.label}: ${aggregation_name(summary_aggregation(m))} of ${runs(cell.count)}${cell.is_best ? ', the best' : ''}`}>{is_number(cell.value) ? format_metric(cell.value, m) : <NoGeomean/>}</span>
++    <span className="value" title={`${m.label}, ${side.label}: ${summary_aggregation(m)} of ${runs(cell.count)}${cell.is_best ? ', the best' : ''}`}>{format_metric(cell.value, m)}</span>
+     {cell.is_best && <span className="qa-sr-only"> (the best)</span>}
+     <BaselineDelta cell={cell} metric={m} label={side.label} baseline_label={baseline.label}/>
+     {/* the row says it already when its runs are missing for every metric */}
+     {cell.is_partial && !is_partial_side && <small className="is-partial">{counts_all ? `matches ${cell.covered} of ${cell.most}` : `over ${runs(cell.count)} only`}</small>}
+-    {!!cell.worse && <small className="is-bad" title={`On ${runs(cell.worse)}, ${side.label} is worse than ${baseline.label}: the ${aggregation_name(summary_aggregation(m))} doesn't show it`}>{runs(cell.worse)} worse</small>}
++    {!!cell.worse && <small className="is-bad" title={`On ${runs(cell.worse)}, ${side.label} is worse than ${baseline.label}: the ${summary_aggregation(m)} doesn't show it`}>{runs(cell.worse)} worse</small>}
+     {cell.misses > 0 && <small className="is-bad">{cell.misses} of {cell.count} miss{cell.misses === 1 ? 'es' : ''} the target</small>}
+   </td>;
+ };
+@@ -842,9 +841,6 @@ const BaselineDelta = ({ cell, metric, label, baseline_label, className = 'delta
+   </span>;
+ };
+ 
+-// Values that aren't all above 0 have no geometric mean
+-const NoGeomean = () => <span title="No geometric mean: some values aren't above 0">–</span>;
+-
+ const change_intent = (change, metric) => ({ better: Intent.SUCCESS, worse: Intent.DANGER })[change_direction(change, metric)] ?? Intent.DEFAULT;
+ 
+ // A side's color in the plots, next to its numbers
+@@ -861,12 +857,11 @@ const MetricSummary = ({ metric: m, summary, counted_ref, counts_all, outputs_by
+   const ref_values = breakdown_by_tag ? [] : metric_values(counted_ref, m.key);
+   // The numbers are over those compared, input by input: the same as GET /api/v1/commit/<sha>/compare, see utils/compare.js
+   const compared = breakdown_by_tag || counts_all ? { new_values, ref_values } : compared_values(summary, m);
+-  const { aggregation: aggregation_, new_value, ref_value, delta, delta_relative, tolerated } = summary_stats(compared.new_values, compared.ref_values, m);
+-  const aggregation = aggregation_name(aggregation_);
++  const { aggregation, new_value, ref_value, delta, delta_relative, tolerated } = summary_stats(compared.new_values, compared.ref_values, m);
+   const new_pc_good = pass_rate(new_values, m), ref_pc_good = pass_rate(ref_values, m);
+   const over = count => count < new_values.length ? `${count} of ${runs(new_values.length)}, those with a value in ${sides.reference} too` : runs(count);
+   // e.g. 100 tests in 10 runs against 80 in 8: more, neither better nor worse
+-  const other_runs = aggregation_ === 'sum' && new_values.length !== ref_values.length;
++  const other_runs = aggregation === 'sum' && new_values.length !== ref_values.length;
+   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
+   const { key: _key, ...header } = m;
+   const direction = is_direction_unknown(m) ? undefined : better_when(m);
+@@ -881,8 +876,8 @@ const MetricSummary = ({ metric: m, summary, counted_ref, counts_all, outputs_by
+       </th>
+       {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the value is in the tooltip's target */}
+       <td className="new number">
+-        <Tooltip content={`${m.label}: ${aggregation} ${new_value === null ? `needs values above 0` : `${m.scale * new_value}${m.suffix ?? ''}`} over ${over(compared.new_values.length)}`}>
+-          <span className="value">{new_value === null ? <NoGeomean/> : format_metric(new_value, m)}</span>
++        <Tooltip content={`${m.label}: ${aggregation} ${m.scale * new_value}${m.suffix ?? ''} over ${over(compared.new_values.length)}`}>
++          <span className="value">{format_metric(new_value, m)}</span>
+         </Tooltip>
+         {columns.aggregation && <span className="aggregation">{aggregation}</span>}
+       </td>
+@@ -901,8 +896,8 @@ const MetricSummary = ({ metric: m, summary, counted_ref, counts_all, outputs_by
+           </Tooltip>}
+         </td>
+         <td className="reference number">
+-          {ref_values.length > 0 && <Tooltip content={`${sides.reference}'s ${aggregation}: ${ref_value === null ? `needs values above 0` : `${m.scale * ref_value}${m.suffix ?? ''}`} over ${runs(ref_values.length)}`}>
+-            <span className="value">{ref_value === null ? <NoGeomean/> : format_metric(ref_value, m)}</span>
++          {ref_values.length > 0 && <Tooltip content={`${sides.reference}'s ${aggregation}: ${m.scale * ref_value}${m.suffix ?? ''} over ${runs(ref_values.length)}`}>
++            <span className="value">{format_metric(ref_value, m)}</span>
+           </Tooltip>}
+           {ref_values.length > 0 && columns.aggregation && <span className="aggregation">{aggregation}</span>}
+         </td>
+diff --git a/webapp/src/metricGroups.js b/webapp/src/metricGroups.js
+index 36793aa..bbba9aa 100644
+--- a/webapp/src/metricGroups.js
++++ b/webapp/src/metricGroups.js
+@@ -30,10 +30,10 @@ export const isGrouped = (definitions, key) => !!definitions?.[key]?.group || !!
+ 
+ // The one number lists of batches show for the default metric: the batch's total for metrics that add up
+ // (`aggregation: sum`, e.g. JUnit's test counts: "13 Tests"), the median over its runs for those that ask for it
+-// (`aggregation: median`, "44 dB median PSNR", or `geomean`), else their average ("43.1 dB avg PSNR").
+-// {value, aggregation, sum, prefix} or null, from a batch's `aggregated_metrics` ({key}_average, {key}_median, {key}_sum, {key}_geomean:
++// (`aggregation: median`, "44 dB median PSNR"), else their average ("43.1 dB avg PSNR").
++// {value, aggregation, sum, prefix} or null, from a batch's `aggregated_metrics` ({key}_average, {key}_median, {key}_sum:
+ // _aggregate in backend/backend/models/Batch.py). `prefix` goes before the metric's name.
+-const headline_prefixes = { sum: '', median: 'median ', average: 'avg ', geomean: 'geomean ' };
++const headline_prefixes = { sum: '', median: 'median ', average: 'avg ' };
+ export const headlineAggregate = (info, aggregated = {}) => {
+   const aggregation = summary_aggregation(info);
+   const value = aggregated?.[`${info?.key}_${aggregation}`];
+diff --git a/webapp/src/pointOfView/rules.js b/webapp/src/pointOfView/rules.js
+index bcdfd3a..9af35cc 100644
+--- a/webapp/src/pointOfView/rules.js
++++ b/webapp/src/pointOfView/rules.js
+@@ -95,7 +95,7 @@ const has_capitals = text => /\p{Lu}/u.test(text);
+ const capitalized = sentence => /[\p{Lu}\d]/u.test(sentence.split(' ')[0].slice(1)) ? sentence : sentence[0].toUpperCase() + sentence.slice(1);
+ const after_but = sentence => has_capitals(sentence.split(' ')[0].slice(1)) ? sentence : sentence[0].toLowerCase() + sentence.slice(1);
+ 
+-const aggregation_name = m => ({ sum: 'total', mean: 'average', geomean: 'geometric mean' })[m.aggregation] ?? m.aggregation;
++const aggregation_name = m => ({ sum: 'total', mean: 'average' })[m.aggregation] ?? m.aggregation;
+ const misses_text = facts => `${plural(facts.new_misses, 'run')} now ${facts.new_misses === 1 ? 'misses its' : 'miss their'} targets`;
+ // A time that noise could move that much: less than half as much again
+ const is_small_time = m => m.time && /^[+-]\d+%$/.test(m.worst_change ?? '') && Math.abs(parseInt(m.worst_change, 10)) < 50;
+diff --git a/webapp/src/trends/model.js b/webapp/src/trends/model.js
+index 030edd0..15bb11a 100644
+--- a/webapp/src/trends/model.js
++++ b/webapp/src/trends/model.js
+@@ -1,6 +1,6 @@
+ // Metrics over a branch's commits, from what their definitions say (qaboard/metrics.py):
+ // - `group`, a path like "Benchmarks/codec": metrics of a group are shown together, filtered and summarized at each level,
+-// - `aggregation`: how a commit's value comes from its runs (average by default, median, sum, geomean),
++// - `aggregation`: how a commit's value comes from its runs (average by default, median, sum),
+ // - `part_of` and `intent`: the parts of a total (passed, failed... of tests), stacked, and their color.
+ // Nothing here knows about tests or benchmarks: `qa upload` describes their metrics that way, projects can do the same.
+ //
+@@ -12,8 +12,6 @@ const is_number = value => typeof value === 'number' && Number.isFinite(value);
+ export const AGGREGATIONS = {
+   sum: values => values.reduce((a, b) => a + b, 0),
+   average: values => values.reduce((a, b) => a + b, 0) / values.length,
+-  // null with zeros or negative values: it has no meaning
+-  geomean: values => values.every(value => value > 0) ? Math.exp(values.reduce((a, b) => a + Math.log(b), 0) / values.length) : null,
+   median: values => {
+     const sorted = [...values].sort((a, b) => a - b);
+     const middle = sorted.length >> 1;
+diff --git a/webapp/src/utils/compare.js b/webapp/src/utils/compare.js
+index af37bd4..c9d3214 100644
+--- a/webapp/src/utils/compare.js
++++ b/webapp/src/utils/compare.js
+@@ -118,17 +118,12 @@ export const change_direction = ({ delta, delta_relative, tolerated }, metric, t
+ // Like aggregation_of in qaboard/metrics.py. Not the quality gate's default, the median: its rules have their own `aggregate`.
+ export const summary_aggregation = metric => Object.hasOwn(aggregations, metric?.aggregation ?? '') ? metric.aggregation : 'average';
+ const sum = values => values.reduce((total, value) => total + value, 0);
+-// The geometric mean: the average of ratios. It has no meaning with zeros or negative values: null
+-export const geomean = values => values.length > 0 && values.every(value => value > 0) ? Math.exp(sum(values.map(Math.log)) / values.length) : null;
+ const aggregations = {
+   median,
+   average: values => values.length > 0 ? sum(values) / values.length : null,
+   sum: values => values.length > 0 ? sum(values) : null,
+-  geomean,
+ };
+-export const AGGREGATIONS = ['average', 'median', 'geomean', 'sum'];
+-// In words, for people
+-export const aggregation_name = aggregation => aggregation === 'geomean' ? 'geometric mean' : aggregation;
++export const AGGREGATIONS = ['average', 'median', 'sum'];
+ 
+ // The Summary's numbers for a metric: each side's value over its runs, their change, and the share of runs that meet the target
+ export const summary_stats = (new_values, ref_values, metric) => {
+@@ -156,7 +151,7 @@ export const metric_changes = (summary, keys, metrics = {}) => {
+     if (new_values.length === 0) continue;
+     const { new_value, ref_value, delta } = ref_values.length > 0 ? summary_stats(new_values, ref_values, metrics[key] ?? {}) : {};
+     // relative to the larger of both: also when the reference is 0
+-    changes.set(key, ref_values.length === 0 ? -1 : !delta ? 0 : Math.abs(delta) / Math.max(Math.abs(new_value), Math.abs(ref_value)));
++    changes.set(key, ref_values.length === 0 ? -1 : delta === 0 ? 0 : Math.abs(delta) / Math.max(Math.abs(new_value), Math.abs(ref_value)));
+   }
+   return changes;
+ };
+diff --git a/website/docs/computing-quantitative-metrics.mdx b/website/docs/computing-quantitative-metrics.mdx
+index 6547723..ac75372 100755
+--- a/website/docs/computing-quantitative-metrics.mdx
++++ b/website/docs/computing-quantitative-metrics.mdx
+@@ -350,7 +350,7 @@ All are optional:
+ | `change` | `"absolute"` shows changes in the metric's unit, `"relative"` in percent. Default: relative. See [above](#changes-in-the-metrics-unit). |
+ | `plot_scale` | `"log"` or `"linear"`, for the axis of the plots. Default: log in the Summary's box plots, linear on the Trends page. The box plots are linear when some values are 0 or negative. |
+ | `group` | Metrics shown together, as a path with `/` between levels, e.g. `"Tests"` or `"Benchmarks/codec/encode"`. |
+-| `aggregation` | How a commit's value comes from its runs' values, in the Summary, Trends, the lists of commits and emails: `"average"`, `"median"`, `"geomean"` (the geometric mean) or `"sum"`. Default: average. Use the median when a few extreme runs shouldn't count much, and the geometric mean when runs have very different sizes, like the times of benchmarks: 10% faster counts the same on each. It needs values above 0. In the Summary, people can [switch to another](/docs/user-guide/metrics#summary). The [quality gate](/docs/quality-gate#aggregates)'s rules have their own `aggregate`. |
++| `aggregation` | How a commit's value comes from its runs' values, in the Summary, Trends, the lists of commits and emails: `"average"`, `"median"` or `"sum"`. Default: average. Use the median when a few extreme runs shouldn't count much. In the Summary, people can [switch to another](/docs/user-guide/metrics#summary). The [quality gate](/docs/quality-gate#aggregates)'s rules have their own `aggregate`. |
+ | `part_of` | The key of the metric this one is a part of, e.g. `passed` is part of `tests`. |
+ | `intent` | What a part means, and its color: `"success"` or `"none"` for parts that are fine, `"warning"` or `"danger"` for those to look at, which Trends charts apart. `"danger"` parts count as failing. |
+ 
+diff --git a/website/docs/http-api.mdx b/website/docs/http-api.mdx
+index 70aa9d0..9ce2e1b 100644
+--- a/website/docs/http-api.mdx
++++ b/website/docs/http-api.mdx
+@@ -173,7 +173,7 @@ Get a run's metrics with `.batches.default.outputs[] | {test_input_path, metrics
+ 
+ :::tip[Big commits]
+ A batch can have thousands of runs. `with_outputs=false` leaves them out: you get the batches' counts, and with
+-`metrics={"mAP": 0.5}`, each batch's median, average, sum and geometric mean of these metrics (`aggregated_metrics.mAP_median`).
++`metrics={"mAP": 0.5}`, each batch's median, average and sum of these metrics (`aggregated_metrics.mAP_median`).
+ :::
+ 
+ ### 2. List a run's files {/* #run-files */}
+@@ -360,7 +360,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
+ | `origin`, `user_name` | Where it was started (`ci`, `webapp` or `local`), and by whom. |
+ | `valid_outputs`, `pending_outputs`, `running_outputs`, `failed_outputs`, `deleted_outputs` | How many runs succeeded, wait or run, run, failed, had their files deleted. |
+ | `missed_outputs` | Among those that succeeded, how many miss their targets. |
+-| `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average`, `<name>_sum`, and `<name>_geomean` if its values are all above 0, over its successful runs. At most 20 metrics: `metrics_not_aggregated` names the others. |
++| `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average` and `<name>_sum` over its successful runs. At most 20 metrics: `metrics_not_aggregated` names the others. |
+ | `outputs` | Its runs, by id, when you ask for them. |
+ | `batch_dir_url` | Where its runs are saved, as a path on the server. |
+ | `created_date`, `latest_output_datetime` | When it was created, and got its latest run. |
+diff --git a/website/docs/user-guide/metrics.mdx b/website/docs/user-guide/metrics.mdx
+index 7334f96..78160c4 100644
+--- a/website/docs/user-guide/metrics.mdx
++++ b/website/docs/user-guide/metrics.mdx
+@@ -57,12 +57,11 @@ One row per metric: the average over the runs, its change vs the reference's, ho
+ distribution of both. Hover anything for the exact numbers.
+ 
+ An average isn't always the right number: counts add up, and one slow run can move the average of a latency. The Summary shows the
+-sum, the median or the geometric mean of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics). The header, or a word next to
++sum or the median of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics). The header, or a word next to
+ the number, says which. Trends, the lists of commits and emails use the same.
+ 
+-**To try another**, use the menu above the table: **Average**, **Median**, **Geometric mean** or **Sum**, for every metric. The link keeps
+-it. The geometric mean suits runs of very different sizes, like a suite of small and large problems: 10% faster counts the same on
+-each. It needs values above 0, and shows *–* otherwise.
++**To try another**, use the menu above the table: **Average**, **Median** or **Sum**, for every metric. The link keeps
++it.
+ 
+ - **It compares input by input**: each finished run counts against the reference run
+   [it's matched with](/docs/user-guide/comparing-results#how-runs-are-matched). If a sweep ran 20 settings on an easy input and 5 on a hard
+diff --git a/website/docs/user-guide/trends.mdx b/website/docs/user-guide/trends.mdx
+index f570aff..85d7ff7 100644
+--- a/website/docs/user-guide/trends.mdx
++++ b/website/docs/user-guide/trends.mdx
+@@ -155,7 +155,7 @@ too.
+ />
+ 
+ - **Breakdown per test** draws a line per test (input and configuration).
+-- **Without it, you get one line**: the average, median, geometric mean or sum over all the runs. Beware: commits may not have been evaluated on the
++- **Without it, you get one line**: the average, median or sum over all the runs. Beware: commits may not have been evaluated on the
+   same tests. Use the **sum** for counts, like the tests of each test suite, and filter on one configuration first, else a test run
+   in two configurations counts twice. See [tracking tests](/docs/use-cases/software-quality).
+ - **Relative to start (@100)** makes each line start at 100, to compare tests with very different values.
+diff --git a/website/release-notes/2027-08.md b/website/release-notes/2027-08.md
+index 6067aaf..cf66f57 100644
+--- a/website/release-notes/2027-08.md
++++ b/website/release-notes/2027-08.md
+@@ -23,7 +23,7 @@ description: >-
+ 
+ ### Metrics
+ - Compare a sweep with the CI's results without a wrong average: the [Summary](/docs/user-guide/metrics#summary) and `qa mcp` compare input by input, so running more settings on easy inputs no longer looks like an improvement. Numbers can differ from before when some runs have no reference run: they are left out, and a line says how many. Pick **All runs** to count them.
+-- Choose how the runs make one number, from a menu above the [Summary](/docs/user-guide/metrics#summary): average, median, sum, or the new geometric mean, for runs of very different sizes. Projects can make it a metric's default with [`aggregation="geomean"`](/docs/computing-quantitative-metrics#fields), also for Trends, lists and emails.
++- Choose how the runs make one number, from a menu above the [Summary](/docs/user-guide/metrics#summary): average, median or sum. The page's link keeps it.
+ - Get to the numbers sooner in the [Summary](/docs/user-guide/metrics#summary): only what changes how you read them is above the table, in a few words, like the runs left out or *Average over 6 parameter sets*. Why these metrics show, and which don't say if higher is better, are a hover away.
+ - Read averages that crashes don't skew: [failed runs](/docs/user-guide/metrics#failed-runs-left-out) no longer count in the Summary, `qa mcp` and the [gate's](/docs/quality-gate) medians, like in Trends. **The gate's verdict can change** if you allow failed runs with `max_failed_runs`. Turn on **Count failed runs** in the Summary, or [for the project](/docs/user-guide/project-gate#count-failed-runs).
+ 

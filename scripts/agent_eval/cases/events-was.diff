@@ -1,0 +1,703 @@
+diff --git a/docs-media/shots.yaml b/docs-media/shots.yaml
+index 377195e..0f90972 100644
+--- a/docs-media/shots.yaml
++++ b/docs-media/shots.yaml
+@@ -872,7 +872,7 @@ shots:
+       dark: standins/commit/events-dark.webp
+       width: 960
+       height: 267
+-      alt: "The list of a mission's events, 3 new and 2 gone vs main. A lidar timeout, struck through, is gone. The planner found no path to C-04, 14 times in 3.2 seconds, at 1:58; at 2:01 the robot hit pallet_3, the line that is selected, and its safety stop lasted 22.5 seconds: these are new. It didn't dock: gone. 4 events in both, one an error, are folded, and 38 warnings are hidden, one of them new."
++      alt: "The list of a mission's events, 3 new and 2 gone vs main. A lidar timeout, struck through, is gone. The planner found no path to C-04, 14 times in 3.2 seconds, at 1:58; at 2:01 the robot hit pallet_3, the line that is selected, and its safety stop lasted 22.5 seconds: these are new. It didn't dock: gone. 4 events in both are folded, and 38 warnings are hidden, one of them new."
+       caption: "After a change of the planner, the robot hit a pallet: what is new and what is gone, by time."
+   - id: commit/trajectory-6dof
+     kind: still
+diff --git a/docs/design/recordings.md b/docs/design/recordings.md
+index 246a6b8..06344fc 100644
+--- a/docs/design/recordings.md
++++ b/docs/design/recordings.md
+@@ -16,8 +16,7 @@ Events                               2 new · 1 gone · 6 in both
+ Recording     [ new, at 00:12.4 ]  [ reference, at 00:12.4 ]
+ Topics        speed ───╱╲──│────   cross-track error ──╱──│───         │ = 00:12.4
+ ```
+-- New and gone come first, by time, with the errors that changed: a collision with a person isn't the reference's with a pallet. What is in both is
+-  folded, and its errors are counted in the header: "nothing new" alone would say that all is well. Warnings are counted and hidden, behind the only control.
++- New and gone come first, then by time. What is in both is folded. Warnings are counted and hidden, behind the only control.
+ - A click moves both recordings and the topics' plots. The time goes in the page's link.
+ - As built, an icon says the severity instead of a word, what is gone is struck through, and an event that repeats more than three times
+   is one line that opens. A click marks the event. With a recording on the card, a second click goes back there, instead of forgetting the
+@@ -50,8 +49,7 @@ A file keeps 1,000 events, errors first; the metrics count all of them.
+ 
+ A `.rrd` isn't read: Python needs `rerun-sdk` for it, a download of 160 MB or more. Its users write the file above.
+ 
+-**New, gone or changed.** Per name and severity, pair the events with the same text (numbers aside), then the others, the closest in time
+-first; what is left on a side is new or gone. A pair of errors with different texts is "changed", also when only one has a text. No
++**New or gone.** Per name and severity, pair the events closest in time; what is left on a side is new or gone. No
+ threshold to tune: a pair a second or more apart shows "was at 00:19.1", once what is in both is unfolded.
+ 
+ **Metrics.** `events/errors` and `events/warnings`, zeros included, when the recording has log messages, diagnostics or events. Also `events/<name>` for names listed in
+diff --git a/docs/pypi-releases/qaboard-2.2.0.md b/docs/pypi-releases/qaboard-2.2.0.md
+index a6038f2..de8610a 100644
+--- a/docs/pypi-releases/qaboard-2.2.0.md
++++ b/docs/pypi-releases/qaboard-2.2.0.md
+@@ -49,7 +49,7 @@ Also check:
+ - **`start_run()` and the Runs page are no longer experimental.** Projects without a CI work too: an experiment is compared with its previous runs, or with the reference's CI results when there are some ([default reference](https://samsung.github.io/qaboard/docs/user-guide/comparing-results#the-default-reference)).
+ - **Key metrics and tolerances:** star the metrics that matter in **Admin → Quality**, or `key=True` in code. `Metric(runtime, tolerance="5%")` says which changes are too small to count ([tolerance](https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#tolerance)).
+ - **More quality gate rules:** for some inputs (`input: metals/*`), on a percentile, a sum or the geometric mean, in both directions (`max_change: 0.1%`), and in the metric's unit (`max_regression: 1 dB`). Rules on the max or min name the run that broke them ([rules](https://samsung.github.io/qaboard/docs/quality-gate#rules)).
+-- **Robots' recordings** (experimental): `qa upload drive.mcap` reads MCAP files and ROS bags, with `pip install "qaboard[recordings]"`. Events written in *events.jsonl* show as new, gone or changed since the reference ([robots' recordings](https://samsung.github.io/qaboard/docs/robot-recordings)).
++- **Robots' recordings** (experimental): `qa upload drive.mcap` reads MCAP files and ROS bags, with `pip install "qaboard[recordings]"`. Events written in *events.jsonl* show as new or gone since the reference ([robots' recordings](https://samsung.github.io/qaboard/docs/robot-recordings)).
+ - **Ready-made scores:** `qaboard.scoring` has BD-rate, the value where a curve crosses a threshold, NDCG and recall, and COCO's AP (`pip install "qaboard[coco]"`) ([scores](https://samsung.github.io/qaboard/docs/scoring)).
+ - **More ways to send results:** `qa upload --each-row results.csv` makes a run per row ([tables](https://samsung.github.io/qaboard/docs/upload-results#each-row)). `qa upload` reads promptfoo evals, BenchmarkDotNet, Catch2 and the load tests of k6, vegeta and Locust ([load tests](https://samsung.github.io/qaboard/docs/benchmarks#load-tests)). `run.log_volume()` saves 3D scans.
+ - **More CIs:** `qa` finds the branch in Azure Pipelines, Buildkite and Bitbucket Pipelines, and the source branch of pull requests in Travis CI and Jenkins. Commits keep every branch and tag the CI tested them on, so you can open a commit by its tag ([branches](https://samsung.github.io/qaboard/docs/ci-integration#branches)).
+diff --git a/docs/todo/webapp.md b/docs/todo/webapp.md
+index ae012a5..d431f4e 100644
+--- a/docs/todo/webapp.md
++++ b/docs/todo/webapp.md
+@@ -199,8 +199,7 @@ What each section means: [README.md](README.md).
+   Patches over 256 KB wait for a click. Which files matter is guessed from their names: a project can't say it. `/api/v1/runs` sends each run's list of
+   changed files (up to 500), only to show the first ones.
+ - **Events** (`viewers/events/`): events of the same name and severity are paired however far apart, so a collision at 0:10 and another at 5:00
+-  are "in both" when they say the same. It says when it *was* once unfolded. A threshold would call slower runs' events new. Only numbers are
+-  ignored in texts: errors that quote a hexadecimal id are "changed" at each run.
++  are "in both". It says when it *was* once unfolded. A threshold would call slower runs' events new.
+ - **The moment people pick** (`viewers/moment.js`): both recordings go to the same time, also for an event that both have at different times: "was at" is
+   only a text. When the recordings only open one at a time, an event that is gone doesn't switch to the reference's: that would open it. Playing
+   a recording doesn't move the plots' line. An *.rrd* without `log_time` nor another timeline of times doesn't move, and nothing says why. Videos, Plotly figures, CSV
+diff --git a/qaboard/events.py b/qaboard/events.py
+index 62d43a6..5c263a0 100644
+--- a/qaboard/events.py
++++ b/qaboard/events.py
+@@ -17,7 +17,6 @@ Event = Dict[str, Any]
+ 
+ # How bad, the worst first
+ SEVERITIES = ('error', 'warning', 'info')
+-NUMBERS = re.compile(r'[0-9]+(\.[0-9]+)*')
+ FILE_PATTERN = re.compile(r'(^|/)([^/]+\.)?events\.jsonl$', re.IGNORECASE)
+ 
+ 
+@@ -108,42 +107,10 @@ def _pair_closest(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
+           [event for (event, is_new), left in zip(nodes, alone) if left and not is_new], pairs)
+ 
+ 
+-def words_of(event: Event) -> str:
+-  """What an event says without its numbers, 3 or 3.2: which error it is"""
+-  return NUMBERS.sub('0', event.get('text', ''))
+-
+-
+-def is_changed(new: Event, ref: Event) -> bool:
+-  """
+-  Whether a pair is another error than the reference's: a collision with a person, not with a pallet. Their numbers can
+-  differ. A text only one has is a change. Warnings and infos never are.
+-  """
+-  return new['severity'] == 'error' and words_of(new) != words_of(ref)
+-
+-
+-def _pair(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
+-  """Pairs events that say the same first, then what is left"""
+-  texts: Dict[str, Tuple[List[Event], List[Event]]] = {}
+-  for side, events in enumerate((new, ref)):
+-    for event in events:
+-      texts.setdefault(words_of(event), ([], []))[side].append(event)
+-  left_new: List[Event] = []
+-  left_ref: List[Event] = []
+-  pairs: List[Tuple[Event, Event]] = []
+-  for of_new, of_ref in texts.values():
+-    only_new, only_ref, both = _pair_closest(of_new, of_ref)
+-    left_new += only_new
+-    left_ref += only_ref
+-    pairs += both
+-  only_new, only_ref, both = _pair_closest(left_new, left_ref)
+-  return only_new, only_ref, pairs + both
+-
+-
+ def compare_events(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
+   """
+   (new, gone, pairs of the new run's event and the reference's), each by time. Events of the same name and severity are
+-  paired: first those with the same text, numbers aside, then the others, the closest in time first. No limit on how far
+-  apart: a slower run doesn't make everything new. A pair can be another error: is_changed.
++  paired, the closest in time first. No limit on how far apart: a slower run doesn't make everything new.
+   """
+   kinds: Dict[Tuple[str, str], Tuple[List[Event], List[Event]]] = {}
+   for side, events in enumerate((new, ref)):
+@@ -153,7 +120,7 @@ def compare_events(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
+   gone: List[Event] = []
+   pairs: List[Tuple[Event, Event]] = []
+   for of_new, of_ref in kinds.values():
+-    only_new, only_ref, both = _pair(of_new, of_ref)
++    only_new, only_ref, both = _pair_closest(of_new, of_ref)
+     added += only_new
+     gone += only_ref
+     pairs += both
+diff --git a/qaboard/evidence_outputs.py b/qaboard/evidence_outputs.py
+index 9f62505..5ed207a 100644
+--- a/qaboard/evidence_outputs.py
++++ b/qaboard/evidence_outputs.py
+@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
+ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+ 
+ from .benchmarks import Benchmark, Benchmarks, DISPLAY_UNITS, is_benchmarks, parse_benchmarks
+-from .events import Event, compare_events as paired_events, is_changed, is_events, parse_events, words_of
++from .events import Event, compare_events as paired_events, is_events, parse_events
+ from .flamegraphs import Profile, detect_format, is_flame_graph, read_profile
+ from .junit import FAILING
+ from .test_reports import is_test_report, parse_test_report
+@@ -726,37 +726,19 @@ def clock(seconds: float) -> str:
+   return ('-' if seconds < 0 and tenths else '') + (f"{hours}:" if hours else '') + f"{minutes:02}:{rest // 10:02}.{rest % 10}"
+ 
+ 
+-# Of the texts of the events that share a row
+-MAX_TEXTS = 3
+-
+-
+-def event_texts(events: Sequence[Event]) -> str:
+-  """What they say, once each: numbers aside"""
+-  by_words: Dict[str, str] = {}
+-  for event in events:
+-    if 'text' in event:
+-      by_words.setdefault(words_of(event), code(one_line(event['text'], 160)))
+-  texts = list(by_words.values())
+-  return ', '.join(texts[:MAX_TEXTS]) + (f", … and {len(texts) - MAX_TEXTS} more" if len(texts) > MAX_TEXTS else '')
+-
+-
+-def event_rows(events: Sequence[Tuple[Event, Optional[str], Optional[Event]]]) -> List[Row]:
+-  """A row per event, what changed for it and what it was if it's another error, by time. Those that repeat share a row."""
+-  groups: Dict[Tuple[str, str, Optional[str]], List[Tuple[Event, Optional[Event]]]] = {}
+-  for event, change, was in events:
+-    groups.setdefault((event['name'], event['severity'], change), []).append((event, was))
++def event_rows(events: Sequence[Tuple[Event, Optional[str]]]) -> List[Row]:
++  """A row per event and what changed for it, by time. Those that repeat share a row."""
++  groups: Dict[Tuple[str, str, Optional[str]], List[Event]] = {}
++  for event, change in events:
++    groups.setdefault((event['name'], event['severity'], change), []).append(event)
+   timed = []
+   for (name, severity, change), same in groups.items():
+-    for shared in [same] if len(same) > MAX_REPEATS else [[one] for one in same]:
+-      part, before = [event for event, _ in shared], [was for _, was in shared if was]
++    for part in [same] if len(same) > MAX_REPEATS else [[event] for event in same]:
+       first = part[0]
+-      text = event_texts(part)
+-      if before:
+-        text = ', '.join(filter(None, [text, f"was {event_texts(before) or 'without a text'}" + (f" at {clock(before[0]['time'])}" if len(before) == 1 else '')]))
+       facts = [f"×{sum(e.get('count', 1) for e in part)}" if len(part) > 1 or 'count' in first else '',
+                f"until {clock(part[-1]['time'])}" if len(part) > 1 else f"{first['duration']:.3g} s" if 'duration' in first else '']
+       cells = [name, clock(first['time']), severity, *([change] if change else []),
+-               text, ', '.join(filter(None, facts))]
++               code(one_line(first['text'], 160)) if 'text' in first else '', ', '.join(filter(None, facts))]
+       color = {'new': 'worse', 'gone': 'better'}.get(change or '', 'changed') if severity != 'info' else 'changed' if change else None
+       timed.append((first['time'], Row(cells, color)))
+   return [row for _, row in sorted(timed, key=lambda item: item[0])]
+@@ -773,7 +755,7 @@ def names_with_counts(events: Sequence[Event]) -> str:
+ 
+ 
+ def compare_events(new: List[Event], ref: Optional[List[Event]], context: Context) -> Table:
+-  """What is new, gone, and the errors that aren't the same ones, a row each. Stacks warn a lot: warnings are only counted, by name."""
++  """What is new and gone, a row each. Stacks warn a lot: warnings are only counted, by name."""
+   def split(events: Sequence[Event]) -> Tuple[List[Event], List[Event]]:
+     return [e for e in events if e['severity'] != 'warning'], [e for e in events if e['severity'] == 'warning']
+   main, warnings = split(new)
+@@ -781,22 +763,17 @@ def compare_events(new: List[Event], ref: Optional[List[Event]], context: Contex
+     summary = [f"{len(main)} events, warnings aside. Without a reference's, nothing says which are new."]
+     if warnings:
+       summary.append(f"Warnings ({len(warnings)}): {names_with_counts(warnings)}.")
+-    return Table('events', summary, ['event', 'time', 'severity', 'text', 'repeats, duration'], event_rows([(e, None, None) for e in main]))
++    return Table('events', summary, ['event', 'time', 'severity', 'text', 'repeats, duration'], event_rows([(e, None) for e in main]))
+   added, gone, pairs = paired_events(new, ref)
+   (added, added_warnings), (gone, gone_warnings) = split(added), split(gone)
+-  others = [(event, 'changed', was) for event, was in pairs if is_changed(event, was)]
+-  both, both_warnings = split([event for event, was in pairs if not is_changed(event, was)])
+-  errors = [event for event in both if event['severity'] == 'error']
+-  summary = [f"{len(added)} new, {f'{len(others)} changed, ' if others else ''}{len(gone)} gone, {len(both)} in both"
+-             + (f" ({names_with_counts(both)})" if both else '') + ', warnings aside.']
+-  if errors:
+-    summary.append(f"Errors in both: {len(errors)} ({names_with_counts(errors)}).")
++  both, both_warnings = split([event for event, _ in pairs])
++  summary = [f"{len(added)} new, {len(gone)} gone, {len(both)} in both" + (f" ({names_with_counts(both)})" if both else '') + ', warnings aside.']
+   if warnings or gone_warnings:
+     changed = [f"{len(events)} {word} ({names_with_counts(events)})" for word, events in (('new', added_warnings), ('gone', gone_warnings)) if events]
+     summary.append(f"Warnings: {', '.join([*changed, f'{len(both_warnings)} in both'])}.")
+-  rows = event_rows([*((event, 'new', None) for event in added), *((event, 'gone', None) for event in gone), *others])
++  rows = event_rows([*((event, 'new') for event in added), *((event, 'gone') for event in gone)])
+   if rows:
+-    summary.append("Times since the start of each run: the reference's for what is gone" + (' and what it was.' if others else '.'))
++    summary.append("Times since the start of each run: the reference's for what is gone.")
+   return Table('events', summary, ['event', 'time', 'severity', 'change', 'text', 'repeats, duration'], rows)
+ 
+ 
+diff --git a/tests/fixtures/events/expected.json b/tests/fixtures/events/expected.json
+index 298a0ec..659b80b 100644
+--- a/tests/fixtures/events/expected.json
++++ b/tests/fixtures/events/expected.json
+@@ -1,5 +1,5 @@
+ {
+-  "_": "What readers make of the .events.jsonl files here, in Python and in the web app. Format: docs/design/recordings.md. `events`: sorted by time, the fields we know, `info` when the severity is missing or unknown; lines that aren't events are skipped. null: the file isn't ours. `compare`: per name and severity, the events with the same text (numbers aside) then the others are pairs, the closest in time first, and what is left is new or gone. `compare_texts`: the same for events given here, as [time, text], each named collision; `changed`: the pairs that are another error.",
++  "_": "What readers make of the .events.jsonl files here, in Python and in the web app. Format: docs/design/recordings.md. `events`: sorted by time, the fields we know, `info` when the severity is missing or unknown; lines that aren't events are skipped. null: the file isn't ours. `compare`: per name and severity, the events closest in time are pairs, and what is left is new or gone.",
+   "events": {
+     "new.events.jsonl": [
+       {
+@@ -89,16 +89,5 @@
+         "docked"
+       ]
+     ]
+-  },
+-  "compare_texts": [
+-    {"case": "another error", "severity": "error", "new": [[300, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[300, 10]], "changed": [[300, 10]]},
+-    {"case": "in another order", "severity": "error", "new": [[10, "with a person"], [50, "with pallet_3"]], "reference": [[11, "with pallet_3"], [49, "with a person"]], "pairs": [[10, 49], [50, 11]], "changed": []},
+-    {"case": "only the numbers differ", "severity": "error", "new": [[10, "with pallet_12 at 3 m/s"]], "reference": [[12, "with pallet_3 at 0.25 m/s"]], "pairs": [[10, 12]], "changed": []},
+-    {"case": "the same text far apart, and another one close", "severity": "error", "new": [[10, "with a person"], [300, "with pallet_3"]], "reference": [[10, "with pallet_3"]], "pairs": [[300, 10]], "changed": [], "added": [10]},
+-    {"case": "what is left once the same texts are paired", "severity": "error", "new": [[10, "with pallet_3"], [20, "with a person"], [90, null]], "reference": [[12, "with pallet_3"], [30, "with a shelf"], [80, "with a door"], [200, "with a wall"]], "pairs": [[10, 12], [20, 30], [90, 80]], "changed": [[20, 30], [90, 80]], "gone": [200]},
+-    {"case": "a text on one side only", "severity": "error", "new": [[10, null]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": [[10, 10]]},
+-    {"case": "no texts", "severity": "error", "new": [[10, null]], "reference": [[20, null]], "pairs": [[10, 20]], "changed": []},
+-    {"case": "a warning", "severity": "warning", "new": [[10, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": []},
+-    {"case": "an info", "severity": "info", "new": [[10, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": []}
+-  ]
++  }
+ }
+diff --git a/tests/test_events.py b/tests/test_events.py
+index 23576b2..77ae95b 100644
+--- a/tests/test_events.py
++++ b/tests/test_events.py
+@@ -10,7 +10,7 @@ import time
+ import unittest
+ from pathlib import Path
+ 
+-from qaboard.events import compare_events, is_changed, is_events, parse_events
++from qaboard.events import compare_events, is_events, parse_events
+ 
+ FIXTURES = Path(__file__).parent / 'fixtures'
+ EXPECTED = json.loads((FIXTURES / 'events' / 'expected.json').read_text(encoding='utf-8'))
+@@ -20,8 +20,8 @@ def read(name):
+   return parse_events((FIXTURES / 'events' / name).read_text(encoding='utf-8'))
+ 
+ 
+-def event(time, name='planner', severity='error', text=None):
+-  return {'time': time, 'name': name, 'severity': severity, **({'text': text} if text else {})}
++def event(time, name='planner', severity='error'):
++  return {'time': time, 'name': name, 'severity': severity}
+ 
+ 
+ class TestParse(unittest.TestCase):
+@@ -52,14 +52,6 @@ class TestCompare(unittest.TestCase):
+     self.assertEqual([[e['time'], e['name']] for e in gone], EXPECTED['compare']['gone'])
+     self.assertEqual([[e['time'], r['time'], e['name']] for e, r in pairs], EXPECTED['compare']['pairs'])
+ 
+-  def test_texts_like_the_web_app(self):
+-    for case in EXPECTED['compare_texts']:
+-      with self.subTest(case['case']):
+-        new, gone, pairs = compare_events(*([event(time, 'collision', case['severity'], text) for time, text in case[side]] for side in ('new', 'reference')))
+-        self.assertEqual([[e['time'], r['time']] for e, r in pairs], case['pairs'])
+-        self.assertEqual([[e['time'], r['time']] for e, r in pairs if is_changed(e, r)], case['changed'])
+-        self.assertEqual(([e['time'] for e in new], [e['time'] for e in gone]), (case.get('added', []), case.get('gone', [])))
+-
+   def test_the_closest_first_whatever_their_number(self):
+     new, gone, pairs = compare_events([event(10), event(50), event(90)], [event(52)])
+     self.assertEqual(([e['time'] for e in new], gone, [(e['time'], r['time']) for e, r in pairs]), ([10, 90], [], [(50, 52)]))
+@@ -83,10 +75,8 @@ class TestCompare(unittest.TestCase):
+ 
+   def test_thousands_of_the_same_name(self):
+     start = time.monotonic()
+-    # without a text, with a few, with one each
+-    for text_of in (lambda i: None, lambda i: 'abc'[i % 3], lambda i: chr(0x4e00 + i)):
+-      _, gone, pairs = compare_events([event(i, text=text_of(i)) for i in range(20_000)], [event(i + .4, text=text_of(i + 1)) for i in range(20_001)])
+-      self.assertEqual((len(pairs), len(gone)), (20_000, 1))
++    _, gone, pairs = compare_events([event(i) for i in range(20_000)], [event(i + .4) for i in range(20_001)])
++    self.assertEqual((len(pairs), len(gone)), (20_000, 1))
+     self.assertLess(time.monotonic() - start, 10)  # trying all the pairs would take minutes
+ 
+ 
+diff --git a/tests/test_mcp_server.py b/tests/test_mcp_server.py
+index e2fbfc5..ee86feb 100644
+--- a/tests/test_mcp_server.py
++++ b/tests/test_mcp_server.py
+@@ -474,24 +474,6 @@ class TestOutputs(FakeServer):
+     self.assertEqual([row['cells'] for row in answer.data['rows']],
+                      [['planner', '00:20.0', 'error', 'new', '`no path to C-0`', '×200, until 01:59.0'], ['collision', '01:00.0', 'error', 'new', '', '']])
+ 
+-  def test_events_with_another_error(self):
+-    def lines(*events):
+-      return '\n'.join(json.dumps({'time': time, 'name': name, 'severity': 'error', **({'text': text} if text else {})}) for time, name, text in events)
+-    new = lines((300, 'collision', 'with a person'), (20, 'gripper', 'no vacuum on cup 3'), (40, 'planner', None))
+-    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (new, lines((10, 'collision', 'with pallet_3'), (21, 'gripper', 'no vacuum on cup 4'), (41, 'planner', 'no path')))}):
+-      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+-    self.assertIn("0 new, 2 changed, 0 gone, 1 in both (`gripper`), warnings aside.\nErrors in both: 1 (`gripper`).\n"
+-                  "Times since the start of each run: the reference's for what is gone and what it was.", answer.text)
+-    self.assertEqual([row['cells'] for row in answer.data['rows']], [
+-      ['planner', '00:40.0', 'error', 'changed', 'was `no path` at 00:41.0', ''],
+-      ['collision', '05:00.0', 'error', 'changed', '`with a person`, was `with pallet_3` at 00:10.0', '']])
+-    # those that share a row say each text once
+-    new, ref = (lines(*((i, 'collision', f'with {text} {i}') for i, text in enumerate(texts))) for texts in (['a person', 'a dog', 'a person', 'a door', 'a cat'], ['a shelf'] * 5))
+-    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (new, ref)}):
+-      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+-    self.assertEqual([row['cells'] for row in answer.data['rows']], [
+-      ['collision', '00:00.0', 'error', 'changed', '`with a person 0`, `with a dog 1`, `with a door 3`, … and 1 more, was `with a shelf 0`', '×5, until 00:04.0']])
+-
+   def test_files_named_like_events_that_arent(self):
+     other = (fake.FIXTURES / 'events' / 'not-ours.events.jsonl').read_text()
+     with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (other, other)}):
+diff --git a/webapp/src/viewers/__tests__/events.test.js b/webapp/src/viewers/__tests__/events.test.js
+index 664d63d..92bca32 100644
+--- a/webapp/src/viewers/__tests__/events.test.js
++++ b/webapp/src/viewers/__tests__/events.test.js
+@@ -2,12 +2,12 @@
+ import fs from 'fs';
+ import path from 'path';
+ 
+-import { compare_events, format_duration, format_time, is_changed, is_events_file, parse_events, with_repeats_folded } from '../events/events';
++import { compare_events, format_duration, format_time, is_events_file, parse_events, with_repeats_folded } from '../events/events';
+ 
+ const folder = path.join(import.meta.dirname, '../../../../tests/fixtures/events');
+ const read = name => fs.readFileSync(path.join(folder, name), 'utf8');
+ const expected = JSON.parse(read('expected.json'));
+-const event = (time, name = 'planner', severity = 'error', text) => ({ time, name, severity, ...(text && { text }) });
++const event = (time, name = 'planner', severity = 'error') => ({ time, name, severity });
+ 
+ describe('files of events', () => {
+   it.each(Object.entries(expected.events))('%s', (name, events) => {
+@@ -35,15 +35,6 @@ describe('compared with the reference', () => {
+     expect(compared.pairs.map(([e, was]) => [e.time, was.time, e.name])).toEqual(expected.compare.pairs);
+   });
+ 
+-  it.each(expected.compare_texts.map(data => [data.case, data]))('texts, like Python: %s', (_, data) => {
+-    const [added, reference] = [data.new, data.reference].map(events => events.map(([time, text]) => event(time, 'collision', data.severity, text)));
+-    const compared = compare_events(added, reference);
+-    const times = pairs => pairs.map(pair => pair.map(e => e.time));
+-    expect(times(compared.pairs)).toEqual(data.pairs);
+-    expect(times(compared.pairs.filter(pair => is_changed(...pair)))).toEqual(data.changed);
+-    expect([compared.new.map(e => e.time), compared.gone.map(e => e.time)]).toEqual([data.added ?? [], data.gone ?? []]);
+-  });
+-
+   it('pairs the closest first, whatever their number', () => {
+     const { new: added, gone, pairs } = compare_events([event(10), event(50), event(90)], [event(52)]);
+     expect([added.map(e => e.time), gone, pairs.map(pair => pair.map(e => e.time))]).toEqual([[10, 90], [], [[50, 52]]]);
+@@ -69,9 +60,8 @@ describe('compared with the reference', () => {
+     }
+   });
+ 
+-  it.each([['without a text', () => undefined], ['with a few', i => 'abc'[i % 3]], ['with one each', i => String.fromCharCode(0x4e00 + i)]])('thousands of the same name, %s', (_, text_of) => {
+-    const make = (length, shift, next) => Array.from({ length }, (_, i) => event(i + shift, 'planner', 'error', text_of(i + next)));
+-    const { pairs, gone } = compare_events(make(20000, 0, 0), make(20001, 0.4, 1));
++  it('thousands of the same name', () => {
++    const { pairs, gone } = compare_events(Array.from({ length: 20000 }, (_, i) => event(i)), Array.from({ length: 20001 }, (_, i) => event(i + 0.4)));
+     expect([pairs.length, gone.length]).toEqual([20000, 1]);
+   });
+ });
+diff --git a/webapp/src/viewers/__tests__/eventsViewer.test.jsx b/webapp/src/viewers/__tests__/eventsViewer.test.jsx
+index 019dac4..fa70c84 100644
+--- a/webapp/src/viewers/__tests__/eventsViewer.test.jsx
++++ b/webapp/src/viewers/__tests__/eventsViewer.test.jsx
+@@ -47,7 +47,7 @@ const card = (output_new, output_ref, { controls = { show: {} }, config = {}, on
+ );
+ // the rows' texts: "02:01.7 collision with pallet_3 new"
+ const rows = () => [...document.querySelectorAll('[data-row]')].map(row => [...row.querySelectorAll('span')]
+-  .filter(span => span.className.match(/qa-events-(time|name|text|facts|was|change)\b/)).map(span => span.textContent).filter(Boolean).join(' '));
++  .filter(span => span.className.match(/qa-events-(time|name|text|facts|change)\b/)).map(span => span.textContent).filter(Boolean).join(' '));
+ 
+ test('shows what is new and gone, by time, for runs of `qa run` too, and folds the rest', async () => {
+   card(run(1, { 'events.jsonl': after }), run(2, { 'events.jsonl': before }));
+@@ -64,21 +64,6 @@ test('shows what is new and gone, by time, for runs of `qa run` too, and folds t
+   expect(screen.getAllByRole('button', { name: /Error.*collision/ })).toHaveLength(1);
+ });
+ 
+-test("an error that isn't the reference's shows what it was, and those in both are counted", async () => {
+-  const error = (time, text, name = 'collision') => ({ time, name, severity: 'error', text });
+-  const reference = run(2, { 'events.jsonl': jsonl(error(10, 'with pallet_3'), error(20, 'no vacuum on cup 3', 'gripper')) });
+-  const { unmount } = card(run(1, { 'events.jsonl': jsonl(error(300, 'with a person'), error(60, 'no vacuum on cup 4', 'gripper')) }), reference);
+-  expect((await screen.findByText('Nothing new')).parentElement).toHaveTextContent('Nothing new, 1 changed vs main, 1 error in both');
+-  expect(rows()).toEqual(['05:00.0 collision with a person was at 00:10.0: with pallet_3 changed']);
+-  fireEvent.click(screen.getByRole('button', { name: '1 in both' }));
+-  expect(rows().at(-1)).toBe('01:00.0 gripper no vacuum on cup 4 was at 00:20.0');
+-  unmount();
+-  // without a text now, and more than three share a row
+-  card(run(3, { 'events.jsonl': jsonl(...[1, 2, 3, 4].map(time => error(time))) }), run(4, { 'events.jsonl': jsonl(...[1, 2, 3, 4].map(time => error(time, `with pallet_${time}`))) }));
+-  expect((await screen.findByText('Nothing new')).parentElement).toHaveTextContent('Nothing new, 4 changed vs main');
+-  expect(rows()).toEqual(['00:01.0 collision ×4 · until 00:04.0 was: with pallet_1 changed']);
+-});
+-
+ test('without a reference, or when it has no events file, nothing is said to be new', async () => {
+   const { unmount } = card(run(1, { 'events.jsonl': after }));
+   expect(await screen.findByText('3 events')).toBeInTheDocument();
+diff --git a/webapp/src/viewers/events/EventsList.jsx b/webapp/src/viewers/events/EventsList.jsx
+index 392ed9e..7c8fbf8 100644
+--- a/webapp/src/viewers/events/EventsList.jsx
++++ b/webapp/src/viewers/events/EventsList.jsx
+@@ -1,11 +1,11 @@
+ // The events of a run (collisions, planner's errors, timeouts...) against the reference's: what is new and what is gone,
+-// by time, with the errors that aren't the same ones; what both have is folded under them. Clicking an event picks its moment of the run.
++// by time, what both have folded under them. Clicking an event picks its moment of the run.
+ // Standalone, like the test reports' viewer: it imports only third-party packages and its own files. events-viewer.jsx is its
+ // adapter in QA-Board.
+ import { useLayoutEffect, useMemo, useRef, useState } from "react";
+ import { Button, Icon, Switch, Tag } from "@blueprintjs/core";
+ 
+-import { HOUR, SEVERITIES, compare_events, format_duration, format_time, group_by, is_changed, parse_events, with_repeats_folded, words_of } from "./events";
++import { HOUR, SEVERITIES, compare_events, format_duration, format_time, group_by, parse_events, with_repeats_folded } from "./events";
+ import "./events.css";
+ 
+ // each has its shape: severity isn't said by the color alone
+@@ -24,7 +24,9 @@ const plural = (n, one) => `${number(n)} ${one}${n === 1 ? '' : 's'}`;
+ const Dot = ({ color }) => <span className="qa-events-dot" style={{ background: color?.css }}/>;
+ 
+ // "with pallet_3", or for events folded together what they say, without repeating what only differs by its numbers
+-const text_of = events => [...group_by(events.filter(event => event.text), words_of).values()].slice(0, 20).map(([event]) => event.text).join(' · ');
++const text_of = ({ event, rows }) => rows
++  ? [...group_by(rows.filter(row => row.event.text), row => row.event.text.replace(/\d+/g, '0')).values()].slice(0, 20).map(([row]) => row.event.text).join(' · ')
++  : event.text;
+ 
+ const Row = ({ row, open, marked, inside, with_hours, labels, focusable, onClick, onKeyDown }) => {
+   const { event, change, was, rows } = row;
+@@ -33,10 +35,9 @@ const Row = ({ row, open, marked, inside, with_hours, labels, focusable, onClick
+   const facts = [
+     count > 1 && `×${number(count)}`,
+     rows ? `until ${format_time(rows.at(-1).event.time, with_hours)}` : event.duration && format_duration(event.duration),
+-    was && change !== 'changed' && Math.abs(was.time - event.time) >= MOVED && `was at ${format_time(was.time, with_hours)}`,
++    was && Math.abs(was.time - event.time) >= MOVED && `was at ${format_time(was.time, with_hours)}`,
+   ].filter(Boolean);
+-  const text = text_of((rows ?? [row]).map(row => row.event));
+-  const text_was = change === 'changed' && text_of((rows ?? [row]).map(row => row.was));
++  const text = text_of(row);
+   return <li className="qa-events-item">
+     <button
+       type="button" onClick={onClick} onKeyDown={onKeyDown} tabIndex={focusable ? 0 : -1} data-row
+@@ -51,12 +52,7 @@ const Row = ({ row, open, marked, inside, with_hours, labels, focusable, onClick
+         {facts.length > 0 && <span className="qa-events-facts">{facts.join(' · ')}</span>}
+         {rows && <Icon icon={open ? 'chevron-up' : 'chevron-down'} size={14} className="qa-events-caret"/>}
+       </span>
+-      {change === 'changed' && <span className="qa-events-was" title={marked ? undefined : text_was}>
+-        was{!rows && ` at ${format_time(was.time, with_hours)}`}{text_was ? `: ${text_was}` : ', without a text'}
+-      </span>}
+-      {change && !inside && <Tag minimal className="qa-events-change">
+-        {change !== 'gone' && <Dot color={labels?.colors?.new}/>}{change !== 'new' && <Dot color={labels?.colors?.reference}/>}{change}
+-      </Tag>}
++      {change && !inside && <Tag minimal className="qa-events-change"><Dot color={labels?.colors?.[change === 'new' ? 'new' : 'reference']}/>{change}</Tag>}
+     </button>
+   </li>;
+ };
+@@ -73,12 +69,11 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
+ 
+   const rows = useMemo(() => {
+     if (!compared) return { shown: (events ?? []).map(event => ({ event })), both: [] };
+-    const pairs = compared.pairs.map(([event, was]) => is_changed(event, was) ? { event, was, change: 'changed' } : { event, was });
+     return {
+-      // what is new, what is gone and the errors that changed, together, by time
+-      shown: [...compared.new.map(event => ({ event, change: 'new' })), ...compared.gone.map(event => ({ event, change: 'gone' })), ...pairs.filter(row => row.change)]
++      // what is new and what is gone, together, by time
++      shown: [...compared.new.map(event => ({ event, change: 'new' })), ...compared.gone.map(event => ({ event, change: 'gone' }))]
+         .sort((a, b) => a.event.time - b.event.time),
+-      both: pairs.filter(row => !row.change),
++      both: compared.pairs.map(([event, was]) => ({ event, was })),
+     };
+   }, [events, compared]);
+ 
+@@ -111,9 +106,7 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
+   const warnings_gone = compared ? compared.gone.filter(event => event.severity === 'warning').length : 0;
+   const warnings_new = compared ? compared.new.filter(event => event.severity === 'warning').length : 0;
+   const count_of = change => shown.filter(row => row.change === change).length;
+-  const [nb_new, nb_gone, nb_other] = [count_of('new'), count_of('gone'), count_of('changed')];
+-  // "Nothing new" alone would say that all is well
+-  const errors_in_both = both.filter(row => row.event.severity === 'error').length;
++  const [nb_new, nb_gone] = [count_of('new'), count_of('gone')];
+   const with_hours = [...events, ...(events_ref ?? [])].some(event => Math.abs(event.time) >= HOUR);
+ 
+   // the lines of the list, in their order, with those of the groups that are open
+@@ -164,9 +157,8 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
+         {compared && events.length + events_ref.length === 0 ? <><strong>No events</strong><span className="qa-events-muted">, like {reference}</span></>
+         : compared ? <>
+           <strong>{nb_new > 0 ? plural(nb_new, 'new event') : 'Nothing new'}</strong>
+-          {nb_other > 0 && <>, <strong>{number(nb_other)} changed</strong></>}
+           {nb_gone > 0 && <>, <strong>{number(nb_gone)} gone</strong></>}
+-          {' '}<span className="qa-events-muted">vs {reference}{errors_in_both > 0 && `, ${plural(errors_in_both, 'error')} in both`}</span>
++          {' '}<span className="qa-events-muted">vs {reference}</span>
+         </> : <>
+           <strong>{nb_quiet > 0 ? plural(nb_quiet, 'event') : events.length > 0 ? 'Only warnings' : 'No events'}</strong>
+           {missing_reference && <span className="qa-events-muted">, nothing to compare with in {reference}</span>}
+@@ -178,7 +170,7 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
+       />}
+     </div>
+     {(visible.length > 0 || both.length > 0) && <div ref={list} className="qa-events-list" style={{ maxHeight: height }}>
+-      {nb_changed > 0 && <ul aria-label={compared ? 'New, changed and gone events' : 'Events'}>{visible.slice(0, nb_changed).map(row_of)}</ul>}
++      {nb_changed > 0 && <ul aria-label={compared ? 'New and gone events' : 'Events'}>{visible.slice(0, nb_changed).map(row_of)}</ul>}
+       {both.length > 0 && <Button
+         size="small" variant="minimal" className="qa-events-both" icon={with_both ? 'chevron-down' : 'chevron-right'} aria-expanded={with_both}
+         onClick={() => setBoth(!with_both)}
+diff --git a/webapp/src/viewers/events/events.css b/webapp/src/viewers/events/events.css
+index 6c53de0..5d242f7 100644
+--- a/webapp/src/viewers/events/events.css
++++ b/webapp/src/viewers/events/events.css
+@@ -74,18 +74,16 @@
+ .qa-events-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .qa-events-text:empty { display: none; }
+ .qa-events-facts { flex: none; color: var(--events-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+-.qa-events-was { grid-column: 4 / -1; grid-row: 2; min-width: 0; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--events-muted); }
+ .qa-events-caret { flex: none; align-self: center; color: var(--events-muted); }
+ .qa-events-change { grid-column: 5; }
+ .qa-events-change .qa-events-dot { margin-right: 5px; }
+-.qa-events-change .qa-events-dot + .qa-events-dot { margin-left: -2px; }
+ /* it didn't happen this time: quieter than what is new, like the tests that were removed */
+ .qa-events-gone, .qa-events-gone .qa-events-severity { color: var(--events-muted); }
+ .qa-events-gone .qa-events-name { text-decoration: line-through; }
+ /* under the line of events folded together: their name is there. Screen readers say it */
+ .qa-events-inside .qa-events-severity, .qa-events-inside .qa-events-name { opacity: 0; }
+ /* the event people picked says all it has to say */
+-.qa-events-marked .qa-events-name, .qa-events-marked .qa-events-text, .qa-events-marked .qa-events-was { white-space: normal; overflow-wrap: anywhere; }
++.qa-events-marked .qa-events-name, .qa-events-marked .qa-events-text { white-space: normal; overflow-wrap: anywhere; }
+ .qa-events-both { grid-column: 1 / -1; justify-self: start; margin: 2px 4px; font-size: 13px; }
+ 
+ /* Narrow cards, phones: what an event says goes under its name */
+@@ -93,7 +91,6 @@
+   .qa-events-list { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+   .qa-events-change { grid-column: 4; grid-row: 1; }
+   .qa-events-what { grid-column: 3 / -1; }
+-  .qa-events-was { grid-column: 3 / -1; grid-row: auto; }
+   .qa-events-inside .qa-events-name { display: none; }
+   .qa-events-what:empty { display: none; }
+ }
+diff --git a/webapp/src/viewers/events/events.js b/webapp/src/viewers/events/events.js
+index 8b893e8..bade032 100644
+--- a/webapp/src/viewers/events/events.js
++++ b/webapp/src/viewers/events/events.js
+@@ -109,41 +109,22 @@ export const group_by = (items, key_of) => {
+   return groups;
+ };
+ 
+-// What an event says without its numbers, 3 or 3.2: which error it is
+-export const words_of = ({ text = '' }) => text.replace(/[0-9]+(\.[0-9]+)*/g, '0');
+-// Whether a pair is another error than the reference's: a collision with a person, not with a pallet. Their numbers can
+-// differ. A text only one has is a change. Warnings and infos never are.
+-export const is_changed = (event, was) => event.severity === 'error' && words_of(event) !== words_of(was);
+-
+-// Pairs events [new, reference] by groups of the same key: { new, gone, pairs }
+-const pair_by = (key_of, pair, events_new, events_ref) => {
+-  const [groups_new, groups_ref] = [group_by(events_new, key_of), group_by(events_ref, key_of)];
++// { new, gone, pairs: [[new, reference]] }, each by time. Events of the same name and severity are paired, the closest in
++// time first. No limit on how far apart: a slower run doesn't make everything new.
++export const compare_events = (events_new, events_ref) => {
++  const [kinds_new, kinds_ref] = [group_by(events_new, kind_of), group_by(events_ref, kind_of)];
+   const compared = { new: [], gone: [], pairs: [] };
+-  for (const key of new Set([...groups_new.keys(), ...groups_ref.keys()])) {
+-    const found = pair(groups_new.get(key) ?? [], groups_ref.get(key) ?? []);
+-    for (const side of Object.keys(compared)) for (const item of found[side]) compared[side].push(item);
++  for (const kind of new Set([...kinds_new.keys(), ...kinds_ref.keys()])) {
++    const found = pair_closest(kinds_new.get(kind) ?? [], kinds_ref.get(kind) ?? []);
++    for (const key of Object.keys(compared)) compared[key].push(...found[key]);
+   }
+-  return compared;
+-};
+-// Those that say the same first, then what is left
+-const pair_same_kind = (events_new, events_ref) => {
+-  const same = pair_by(words_of, pair_closest, events_new, events_ref);
+-  const others = pair_closest(same.new, same.gone);
+-  return { ...others, pairs: [...same.pairs, ...others.pairs] };
+-};
+-
+-// { new, gone, pairs: [[new, reference]] }, each by time. Events of the same name and severity are paired: first those with
+-// the same text, numbers aside, then the others, the closest in time first. No limit on how far apart: a slower run
+-// doesn't make everything new. A pair can be another error: is_changed.
+-export const compare_events = (events_new, events_ref) => {
+-  const compared = pair_by(kind_of, pair_same_kind, events_new, events_ref);
+   compared.new.sort((a, b) => a.time - b.time);
+   compared.gone.sort((a, b) => a.time - b.time);
+   compared.pairs.sort(([a], [b]) => a.time - b.time);
+   return compared;
+ };
+ 
+-// What the list shows: a row per event, { event, change?: 'new' | 'gone' | 'changed', was?: the reference's }. Events that repeat are
++// What the list shows: a row per event, { event, change?: 'new' | 'gone', was?: the reference's }. Events that repeat are
+ // one row, that opens on its `rows`: a planner that fails a hundred times doesn't hide the collision.
+ const MAX_REPEATS = 3;
+ export const with_repeats_folded = rows => {
+diff --git a/webapp/src/viewers/events/playground.jsx b/webapp/src/viewers/events/playground.jsx
+index 662a471..3a401bd 100644
+--- a/webapp/src/viewers/events/playground.jsx
++++ b/webapp/src/viewers/events/playground.jsx
+@@ -1,7 +1,7 @@
+ // A page with the list of events alone, for its development: npm start, then open /events-viewer.html
+ // Two missions of a warehouse robot, before and after a change of its planner. ?case=
+ // - (none): a new collision and what it caused, a timeout that is gone, and a stack that warns a lot
+-// - changed: an error of the same name isn't the same one, and another says the same. same: nothing changed. fewer: only better. single: no reference. missing: the reference has no such file
++// - same: nothing changed. fewer: only better. single: no reference. missing: the reference has no such file
+ // - empty: no events. warnings: only warnings. repeats: the planner fails 100 times. many: 1,000 new events
+ // - long: long names and texts, a mission of hours. text: another file of this name
+ // ?dark for the dark theme, ?width=420 for a narrow run card, ?moment=48.2 for a link to an event, ?warnings to click it,
+@@ -58,10 +58,6 @@ const after = [
+ ];
+ 
+ const CASES = {
+-  changed: () => [
+-    [...mission(0.8, 7), event(121.7, 'error', 'collision', 'with a person, front left bumper')],
+-    [...mission(0, 7), event(58.2, 'error', 'collision', 'with pallet_3, front left bumper')],
+-  ],
+   same: () => [mission(0.8, 7), mission(0, 7)],
+   fewer: () => [mission(0.8, 7), reference],
+   single: () => [after, null],
+diff --git a/website/docs/robot-recordings.mdx b/website/docs/robot-recordings.mdx
+index 0c19f3b..0e9dc0c 100644
+--- a/website/docs/robot-recordings.mdx
++++ b/website/docs/robot-recordings.mdx
+@@ -30,7 +30,7 @@ qaboard: finished: https://qaboard.example.com/...
+ The first time, `qa upload` needs a [server and a token](/docs/upload-results#quick-start). The run has:
+ - **The recording**, that the web app [replays next to the reference's](/docs/user-guide/other-viewers#recordings).
+ - **Two metrics**, `events/errors` and `events/warnings`.
+-- ***drive.events.jsonl***, with each event and its time. The web app lists [what is new, gone or changed](/docs/user-guide/other-viewers#events) since the
++- ***drive.events.jsonl***, with each event and its time. The web app lists [what is new and gone](/docs/user-guide/other-viewers#events) since the
+   reference. Click one, and both recordings go to that moment.
+ 
+ It reads MCAP files with ROS 1, ROS 2, protobuf or JSON messages. ROS bags (*.bag*, *.db3*) are converted to MCAP, that the web app
+diff --git a/website/docs/user-guide/other-viewers.mdx b/website/docs/user-guide/other-viewers.mdx
+index 42433a3..4684fe8 100644
+--- a/website/docs/user-guide/other-viewers.mdx
++++ b/website/docs/user-guide/other-viewers.mdx
+@@ -448,7 +448,7 @@ reads (NIfTI, MRC) and their largest size.
+ 
+ ## Events {/* #events */}
+ When a run says what happened and when, like a robot's collisions, its planner's errors or a lidar's timeouts, its card starts
+-with what changed: the events that are **new**, those that are **gone** since the reference, and the errors that **changed**.
++with what changed: the events that are **new**, and those that are **gone** since the reference.
+ 
+ <Shot
+   id="commit/events"
+@@ -458,10 +458,8 @@ with what changed: the events that are **new**, those that are **gone** since th
+ - **Click an event** to see it: the [recording](#recordings) and the reference's go to that time, paused, and so does the line on the plots of
+   the recording's topics. Click it again to go back there. The page's link keeps it: send it to show someone what you mean.
+ - For an event that is **gone**, the time is the reference's: look at its recording, the new one is at the same time since its start.
+-- **Changed** is an error of the same name that says something else: a collision with a person, where the reference's was with a pallet.
+-  What it was is under it, with its time. Texts that differ only by their numbers are the same.
+-- **In both** has the events the reference also has, and the line above the list says how many are errors. Events of the same name and
+-  severity are paired, those with the same text first, then the closest in time: when one moved by a second or more, it says when it *was*.
++- **In both** has the events the reference also has. Events of the same name and severity are paired, the closest in time first: when
++  one moved by a second or more, it says when it *was*.
+ - **Warnings** are counted, and hidden until you switch them on: robots log many.
+ - **An event that repeats** more than three times is one line, with how many times (×14) and until when. Click it to see each.
+ 
+diff --git a/website/docs/viewers.mdx b/website/docs/viewers.mdx
+index 425983f..fc08956 100644
+--- a/website/docs/viewers.mdx
++++ b/website/docs/viewers.mdx
+@@ -895,7 +895,7 @@ write_volume("volume.nii.gz", image.get_fdata(), spacing=image.header.get_zooms(
+ **Files:** *events.jsonl*, *\*.events.jsonl*, or any file with `type: events`.
+ 
+ What happened during a run, and when: collisions, a planner's errors, timeouts, a robot that docked. The card lists what is
+-[new, gone or changed](/docs/user-guide/other-viewers#events) against the reference, without anything in *qaboard.yaml*. Write a line of
++[new and gone](/docs/user-guide/other-viewers#events) against the reference, without anything in *qaboard.yaml*. Write a line of
+ JSON per event, from any language:
+ 
+ ```json title="drive.events.jsonl"
+@@ -909,7 +909,7 @@ JSON per event, from any language:
+ | `time` | Required. Seconds since the start of the run, or of its recording. |
+ | `name` | Required. What happened, or what it happened to. Events are matched with the reference's by name and severity: keep names stable, and put what varies in `text`. |
+ | `severity` | `error`, `warning` or `info` (default). Warnings are hidden until people ask for them. |
+-| `text` | A sentence, e.g. the message in the log. When an error's differs from the reference's by more than its numbers, the error shows as changed: leave out random ids. |
++| `text` | A sentence, e.g. the message in the log. |
+ | `duration` | How long it lasted, in seconds. |
+ | `count` | How many times it happened, when you write a repeated message once. |
+ 
+diff --git a/website/release-notes/2027-07.md b/website/release-notes/2027-07.md
+index a9ecacb..04eb156 100644
+--- a/website/release-notes/2027-07.md
++++ b/website/release-notes/2027-07.md
+@@ -25,7 +25,7 @@ description: >-
+ - Tell a difference from an output: images and videos that open on their [difference](/docs/user-guide/image-viewer#the-difference) say so in the corner, and of what: *difference new − main*. With more than two images, each tile says it too.
+ 
+ ### Robotics
+-- See what went wrong during a run, and when: write a robot's collisions, its planner's errors or timeouts in *events.jsonl*, a line each, and its card starts with those that are [new, gone or changed](/docs/user-guide/other-viewers#events) since the reference. Click one: both recordings and their plots go to that moment, and the page's link keeps it. Nothing to configure, and `qa mcp` tells coding agents the same ([format](/docs/viewers#events)).
++- See what went wrong during a run, and when: write a robot's collisions, its planner's errors or timeouts in *events.jsonl*, a line each, and its card starts with those that are [new and gone](/docs/user-guide/other-viewers#events) since the reference. Click one: both recordings and their plots go to that moment, and the page's link keeps it. Nothing to configure, and `qa mcp` tells coding agents the same ([format](/docs/viewers#events)).
+ - Look at [robot recordings](/docs/user-guide/other-viewers#recordings) without losing the tab: large ones say how much memory they take before they open, one at a time if both don't fit, and those that may be too large for a browser offer the download, or to **Open anyway**. The first view shows the whole map in any window, wide or tall. Zoom and playback now match in both, to the frame, and one **Synced** button covers time and camera.
+ - Open what your SLAM tool writes: *.tum* files show [as trajectories](/docs/viewers#trajectories), per axis and in 3D, with the reference's and the ground truth next to them (*truth.tum*, *groundtruth.txt*...), and nothing in *qaboard.yaml*. KITTI poses open too, with `type: 6dof/txt`. `qa mcp` says how far apart the two are.
+ 

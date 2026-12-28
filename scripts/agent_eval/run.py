@@ -14,7 +14,7 @@ several versions of the code, and compares how right they are and how much they 
 
 Runs cost tokens (the report says how much). Compare versions within one run: agents change, so numbers from another day
 don't compare. Agents already answer nearly everything right: what can improve is how much they read, and differences under
-10% are mostly noise with --repeat 3. It asks where things are; it doesn't tell how well agents change the code. Each agent is a headless `claude` in a checkout of the version without this folder, with only tools that
+10% are mostly noise with --repeat 3. It asks where things are: replay.py tells how well agents change the code. Each agent is a headless `claude` in a checkout of the version without this folder, with only tools that
 read: it can't change anything, nor see the answers.
 """
 import argparse
@@ -90,8 +90,8 @@ def size_of(content) -> int:
   return len(content) if isinstance(content, str) else sum(len(part.get("text", "")) for part in content or [] if isinstance(part, dict))
 
 
-def read_events(lines) -> dict:
-  """What an agent did, from its events (--output-format stream-json)"""
+def read_events(lines, answers: bool = True) -> dict:
+  """What an agent did, from its events (--output-format stream-json). `answers`: it had to give a structured answer"""
   files, searched, calls, characters, result = [], [], {}, 0, None
   for line in lines:
     try:
@@ -100,11 +100,11 @@ def read_events(lines) -> dict:
       continue
     content = (event.get("message") or {}).get("content") if isinstance(event.get("message"), dict) else None
     for part in content if isinstance(content, list) else []:
-      if part.get("type") == "tool_use" and part["name"] in TOOLS.split(","):
+      if part.get("type") == "tool_use" and part["name"] != "StructuredOutput":
         calls[part["name"]] = calls.get(part["name"], 0) + 1
         if part["name"] == "Read":
           files.append(part["input"].get("file_path", ""))
-        else:
+        elif part["name"] in ("Grep", "Glob"):
           searched += [str(part["input"][k]) for k in ("path", "pattern") if part["input"].get(k) and (k == "path" or part["name"] == "Glob")]
       elif part.get("type") == "tool_result":
         characters += size_of(part.get("content"))
@@ -113,7 +113,7 @@ def read_events(lines) -> dict:
   usage = (result or {}).get("usage") or {}
   return {
     "answer": (result or {}).get("structured_output"),
-    "error": None if result and not result.get("is_error") and result.get("structured_output") else (result or {}).get("subtype") or "no result",
+    "error": None if result and not result.get("is_error") and (result.get("structured_output") or not answers) else (result or {}).get("subtype") or "no result",
     "calls": sum(calls.values()), "calls_by_tool": calls, "files_opened": len(set(files)), "files": sorted(set(files)), "searched": sorted(set(searched)),
     "characters_read": characters,
     "input_tokens": sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")),
@@ -128,8 +128,17 @@ def is_outside(path: str, folder: Path) -> bool:
   Whether an agent read or searched something out of its version. Not a path that doesn't exist (a typo), nor the long
   results of its own searches, that `claude` saves in files for it to read.
   """
-  place = Path(os.path.normpath(folder / path.split("*")[0]))
-  return place.exists() and not place.is_relative_to(folder) and place.parent.name != "tool-results"
+  place = Path(os.path.normpath(folder / path.split("*")[0]))  # os.path.exists: False for what we may not look at
+  return os.path.exists(place) and not place.is_relative_to(folder) and place.parent.name != "tool-results"
+
+
+def agent_env() -> dict[str, str]:
+  """
+  Without the effort of the session that runs this (ask with --effort), access to the repository on GitHub, nor what makes
+  `qa` and the tests behave differently: a server, a CI... But the database and Redis of the integration tests.
+  """
+  hidden = re.compile(r"CLAUDE_EFFORT|CLAUDE_(CODE_)?ADDITIONAL_DIRECTORIES.*|GH_TOKEN|GITHUB_.*|CI|QA_.*|BACKEND_TEST_MODE|QABOARD_(?!TEST_DATABASE_URL).*")
+  return {k: v for k, v in os.environ.items() if not hidden.fullmatch(k)}
 
 
 def ask(task: dict, folder: Path, events: Path, model: str | None, effort: str | None) -> dict:
@@ -140,10 +149,8 @@ def ask(task: dict, folder: Path, events: Path, model: str | None, effort: str |
     "--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence", "--permission-mode", "dontAsk",
     *(["--model", model] if model else []), *(["--effort", effort] if effort else []),
   ]
-  # not the effort of the session that runs this, unless asked
-  env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_EFFORT", "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "CLAUDE_ADDITIONAL_DIRECTORIES")}
   try:
-    done = subprocess.run(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT)
+    done = subprocess.run(command, cwd=folder, env=agent_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT)
   except subprocess.TimeoutExpired:
     return {**read_events([]), "error": f"no answer in {TIMEOUT} s"}
   events.write_text(done.stdout)

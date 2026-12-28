@@ -1,0 +1,1095 @@
+diff --git a/backend/backend/api/outputs.py b/backend/backend/api/outputs.py
+index 5ab90f7..e187960 100644
+--- a/backend/backend/api/outputs.py
++++ b/backend/backend/api/outputs.py
+@@ -225,11 +225,7 @@ def get_output(output_id):
+     return error
+   # Where the run is: from a run's id alone, scripts and agents find its batch, commit and the reference's run
+   batch = output.batch
+-  # `qa batch` asks once its runs ended: what is left for who asks, after the files they sent with this batch
+-  caller = getattr(g.get('actor'), 'user', None)
+-  quota = storage_quota(output, batch.ci_commit.project_id, caller.user_name, whole_batch=True) if request.args.get('storage_quota') and caller is not None else None
+   return jsonify({
+-    **({"storage_quota": quota} if quota else {}),
+     **output.to_dict(),
+     'project': batch.ci_commit.project_id,
+     'commit_id': batch.ci_commit.hexsha,
+@@ -239,19 +235,6 @@ def get_output(output_id):
+   })
+ 
+ 
+-def storage_quota(output, project_id: str, user_name: Optional[str], whole_batch: bool = False) -> Optional[dict]:
+-  """
+-  What `qa` prints once a run's files are sent (quotas.left): the limit nearly full where they went, if any. None for runs
+-  that don't send files. `whole_batch`: after the files of all the batch's runs, not only this one's.
+-  """
+-  if not (output.data or {}).get('uploads_files'):
+-    return None
+-  bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url else None
+-  said = output.data.get('storage')
+-  size = None if whole_batch or not isinstance(said, (int, float)) else int(said)
+-  return quotas.left(project_id, user_name, 'bucket' if bucket is not None else 'server', bucket=bucket, batch_id=output.batch_id, size=size)
+-
+-
+ def run_label(output) -> str:
+   """How people recognize a run: its input, and its configuration"""
+   input_path = str(output.test_input.path) if output.test_input is not None else f"run {ref_of(output)}"
+@@ -1451,9 +1434,6 @@ def save_output(data):
+   # a run that starts on an input whose file we don't read: its side sends a preview (backend/input_previews.py)
+   if data.get('is_running') and input_previews.wanted(ci_commit.project_id, test_input):
+     answer["input_preview"] = {"input_id": test_input.id}
+-  # it ended, all its files are here: `qa` says when a storage quota is nearly full
+-  if not output.is_pending and (quota := storage_quota(output, ci_commit.project_id, (submitted_by or {}).get('user_name'))):
+-    answer["storage_quota"] = quota
+   return jsonify(answer)
+ 
+ 
+diff --git a/backend/backend/openapi.yaml b/backend/backend/openapi.yaml
+index 13d3cdd..e804ff9 100644
+--- a/backend/backend/openapi.yaml
++++ b/backend/backend/openapi.yaml
+@@ -810,14 +810,7 @@ paths:
+           description: The run, as saved.
+           content:
+             application/json:
+-              schema:
+-                allOf:
+-                  - $ref: "#/components/schemas/Run"
+-                  - type: object
+-                    properties:
+-                      storage_quota:
+-                        description: When a run that sent its files ends and a storage quota is nearly full. Else it's missing.
+-                        $ref: "#/components/schemas/QuotaLeft"
++              schema: {$ref: "#/components/schemas/Run"}
+         "400": {$ref: "#/components/responses/BadRequest"}
+         "401": {$ref: "#/components/responses/Unauthorized"}
+         "403": {$ref: "#/components/responses/Forbidden"}
+@@ -836,10 +829,6 @@ paths:
+       description: The run, and where it is (its project, commit and batch), e.g. to find its reference's run with the compare API.
+       parameters:
+         - $ref: "#/components/parameters/outputId"
+-        - name: storage_quota
+-          in: query
+-          description: "`1`: also answer `storage_quota`, for whoever just sent the files of the run's batch."
+-          schema: {type: string}
+       responses:
+         "200":
+           description: The run.
+@@ -854,9 +843,6 @@ paths:
+                       commit_id: {type: string, description: The commit of the run's batch.}
+                       batch_id: {type: integer}
+                       batch_label: {type: string, description: "The batch's label (`qa --label`), `default` for the CI's."}
+-                      storage_quota:
+-                        description: "With `?storage_quota=1`, when a storage quota is nearly full. Else it's missing."
+-                        $ref: "#/components/schemas/QuotaLeft"
+         "401": {$ref: "#/components/responses/Unauthorized"}
+         "403": {$ref: "#/components/responses/Forbidden"}
+         "404": {$ref: "#/components/responses/NotFound"}
+@@ -11295,22 +11281,6 @@ components:
+             updated_by: {type: [string, "null"]}
+             updated_at: {type: [string, "null"]}
+ 
+-    QuotaLeft:
+-      type: object
+-      description: >-
+-        The storage quota with the least room left after files were sent, among those that apply to them and are at
+-        least `storage.quota_warn_at` full.
+-      properties:
+-        scope: {type: string, enum: [member, user, project, group]}
+-        id: {type: string, description: "Whose limit it is."}
+-        place: {type: string, enum: [server, bucket]}
+-        limit: {type: integer, description: Bytes.}
+-        used: {type: integer, description: Bytes.}
+-        left: {type: integer, description: "Bytes, 0 when it's full."}
+-        state: {type: string, enum: [warning, over]}
+-        mode: {type: string, enum: [report, enforce], description: "`report`: nothing is refused."}
+-        message: {type: string, description: "All of it for people, with what to do."}
+-
+     QuotaRequest:
+       type: object
+       description: A request for a bigger storage quota.
+diff --git a/backend/backend/quotas.py b/backend/backend/quotas.py
+index acceb21..6057adb 100644
+--- a/backend/backend/quotas.py
++++ b/backend/backend/quotas.py
+@@ -21,8 +21,7 @@ runs is slower, so files that fit without it are admitted without it: storage_us
+ - POST /api/v1/output/<id>/upload-plan: the project's bucket (the size is signed in the URL: the storage refuses another)
+ - a commit's artifacts, the same two ways (api/commit_artifacts.py): refused over quota, but not counted (no size is
+   kept for artifacts: docs/todo/storage.md)
+-Clients show refusals as they are and stop sending the run's files (qaboard.conventions.Reason.QUOTA_EXCEEDED). Before
+-that, once a run's files are sent, they show what `left()` says when a limit is nearly full (qaboard/storage_quota.py).
++Clients show refusals as they are and stop sending the run's files (qaboard.conventions.Reason.QUOTA_EXCEEDED).
+ Shared-storage runs write without asking the server: quotas only show them over (the storage's own quotas stop them).
+ """
+ import logging
+@@ -208,17 +207,15 @@ COUNTED_AGAIN = """
+ """
+ 
+ 
+-def _usage_rows(connection, where: str, params: dict, batch_id: Optional[int] = None, quick: bool = False) -> Tuple[str, str, dict]:
++def _usage_rows(connection, where: str, params: dict, quick: bool = False) -> Tuple[str, str, dict]:
+   """
+   What is stored, as rows (project_id, user_name, server, bucket) to sum: the only place that knows how to count.
+   `where` is on project_id and user_name. Returns (the CTEs to put first, the rows' SQL, their parameters).
+-  Batches with runs done again, and `batch_id`, are counted from their runs instead of read in storage_usage: nothing is
+-  ever subtracted, and it's one statement, so what it sees of a batch is from before or after the jobs worker counts it.
++  Batches with runs done again are counted from their runs instead of read in storage_usage: nothing is ever subtracted,
++  and it's one statement, so what it sees of a batch is from before or after the jobs worker counts it.
+   `quick`: without reading runs. What was deleted of runs done again may still count: enough to say that there is room.
+   """
+-  batches = set() if batch_id is None else {batch_id}
+-  if not quick:
+-    batches.update(id for (id,) in connection.execute(text(DONE_AGAIN.format(where=where)), params))
++  batches = set() if quick else {id for (id,) in connection.execute(text(DONE_AGAIN.format(where=where)), params)}
+   if not batches:
+     return '', f"{COUNTED} UNION ALL {IN_FLIGHT}".format(table='storage_usage', where=where), params
+   from . import buckets
+@@ -244,17 +241,16 @@ def _where(subject: str, scope: str, user_name: str) -> Tuple[str, dict]:
+   return "project_id LIKE :prefix ESCAPE '\\'", {"prefix": like_escape(scope) + '%'}
+ 
+ 
+-def measure(connection, subject: str, scope: str = '', user_name: str = '', batch_id: Optional[int] = None, quick: bool = False) -> Usage:
+-  first, rows, params = _usage_rows(connection, *_where(subject, scope, user_name), batch_id, quick)
++def measure(connection, subject: str, scope: str = '', user_name: str = '', quick: bool = False) -> Usage:
++  first, rows, params = _usage_rows(connection, *_where(subject, scope, user_name), quick)
+   server, bucket = connection.execute(text(f"{first} SELECT coalesce(sum(server), 0), coalesce(sum(bucket), 0) FROM ({rows}) stored"), params).one()
+   return Usage(int(server), int(bucket))
+ 
+ 
+-def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False, batch_id: Optional[int] = None, quick: bool = False) -> Usage:
++def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False, quick: bool = False) -> Usage:
+   """
+-  What a subject stores, with what this process admitted since it last looked. `batch_id`: a batch whose runs just
+-  ended, whose sizes storage_usage doesn't have yet (with `fresh`). `quick`: may be too much, to look again before
+-  saying that a limit is full.
++  What a subject stores, with what this process admitted since it last looked. `quick`: may be too much, to look again
++  before saying that a limit is full.
+   """
+   key = (subject, scope, user_name)
+   now = time.monotonic()
+@@ -263,7 +259,7 @@ def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False
+     return cached[1]
+   flush(force=True)
+   with _engine().connect() as connection:
+-    usage = measure(connection, subject, scope, user_name, batch_id, quick)
++    usage = measure(connection, subject, scope, user_name, quick)
+   with _lock:
+     if len(_usage) > 20_000:
+       _usage.clear()
+@@ -429,8 +425,7 @@ def public_url() -> str:
+   return (os.environ.get('QABOARD_URL') or '').rstrip('/')
+ 
+ 
+-def _in_words(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int) -> Tuple[str, str, str]:
+-  """For people: (whose limit, and what is used of it; how to free space; whom to ask for more)"""
++def refusal_message(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int, size: int) -> str:
+   where = "its own bucket" if place == 'bucket' else "QA-Board's storage"
+   limit = human(row.limit)
+   page = f"{public_url()}/storage"
+@@ -452,11 +447,6 @@ def _in_words(scope: str, project_id: str, user_name: Optional[str], row: Quota,
+     what = f"{group} can store {limit} in {where} and use {human(usage)}"
+     ask = "ask QA-Board's administrators"
+     free = f"delete runs nobody needs ({page})"
+-  return what, free, ask
+-
+-
+-def refusal_message(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int, size: int) -> str:
+-  what, free, ask = _in_words(scope, project_id, user_name, row, place, usage)
+   return f"{what}: no room for {human(size)} more. To continue, {free}, or {ask}."
+ 
+ 
+@@ -510,61 +500,6 @@ def release(project_id: str, user_name: Optional[str], size: int, where: str, bu
+     logger.warning("Could not release what a run of %s was allowed to send: %s: %s", project_id, type(e).__name__, e)
+ 
+ 
+-# ==========================================
+-# What is left, once a run's files were sent
+-def left(project_id: str, user_name: Optional[str], where: str, bucket=None, batch_id: Optional[int] = None, size: Optional[int] = None) -> Optional[dict]:
+-  """
+-  For who just sent the files of a run of this batch: the limit with the least room left among those that apply to them
+-  and are at least `warn_at()` full, with a message that says what to do. None when there is none. `where` and
+-  `bucket`: like admit(). `size`: the run's, None when all the batch's runs ended. It says what a refusal would,
+-  before it happens. Never raises.
+-  With the project's own bucket, both places count: the server keeps the runs' logs and small files.
+-  Usage is read again: the caches are up to USAGE_TTL old, and other processes received some of the files. But for
+-  groups that are far from their limit in this process' view: their sum isn't indexed (docs/todo/storage.md).
+-  """
+-  rows = quotas()
+-  if not rows:
+-    return None
+-  try:
+-    place = place_of(where, bucket)
+-    threshold, nearly_full = warn_at(), []
+-    for limited, scope, subject_id, row in [(p, *check) for p in dict.fromkeys((place, 'server')) for check in checks(project_id, user_name, p, rows)]:
+-      if row.limit is None:  # checks() has none
+-        continue
+-      nearly = threshold * row.limit
+-      if size is not None and usage_of(scope, project_id, user_name, row, fresh=scope != 'group', quick=True).of(limited) + size < nearly:
+-        # most runs: the batch isn't read
+-        continue
+-      usage = usage_of(scope, project_id, user_name, row, fresh=True, batch_id=batch_id).of(limited)
+-      state = meter(scope, subject_id, limited, usage, row)["state"]
+-      if state in ('warning', 'over'):
+-        nearly_full.append((row.limit - usage, limited, scope, subject_id, row, usage, state))
+-    if not nearly_full:
+-      return None
+-    # the closest limit first when they have as much room
+-    room, place, scope, subject_id, row, usage, state = min(nearly_full, key=lambda found: found[0])
+-    enforced = mode() == 'enforce'
+-    return {"scope": scope, "id": subject_id, "place": place, "limit": row.limit, "used": usage, "left": max(0, room), "state": state,
+-            "mode": 'enforce' if enforced else 'report', "message": left_message(scope, project_id, user_name, row, place, usage, enforced)}
+-  except Exception as e:
+-    logger.warning("Could not tell what is left of the storage quotas of %s: %s: %s", project_id, type(e).__name__, e)
+-    return None
+-
+-
+-def left_message(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int, enforced: bool) -> str:
+-  what, free, ask = _in_words(scope, project_id, user_name, row, place, usage)
+-  limit = row.limit or 0  # never None here: checks()
+-  room = limit - usage
+-  if room > 0:
+-    # rounded down: nearly full isn't full
+-    said = f"{what} ({min(99, int(100 * usage / limit))}%), {human(room)} left"
+-  elif enforced:
+-    said = f"{what}: it's full, new files will be refused"
+-  else:
+-    said = f"{what}: it's {f'{human(-room)} over' if room < 0 else 'full'}. This server only reports it, and still takes files"
+-  return f"{said}. To make room, {free}, or {ask}."
+-
+-
+ # ==========================================
+ # What people see
+ def meter(scope: str, subject_id: str, place: str, usage: int, row: Optional[Quota], own: bool = True) -> dict:
+diff --git a/backend/backend/settings.py b/backend/backend/settings.py
+index e6d2fe9..7476ef6 100644
+--- a/backend/backend/settings.py
++++ b/backend/backend/settings.py
+@@ -1028,7 +1028,7 @@ DEFINITIONS = {
+     label="Email when a storage quota fills", group='storage', docs="/docs/backend-admin/storage-quotas#emails",
+   ),
+   'storage.quota_warn_at': Definition(
+-    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it. `qa` also says what is left once it sent files.",
++    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it.",
+     80, int, env='QABOARD_STORAGE_QUOTA_WARN_AT', parse_env=lambda v: max(1, min(100, round(float(v)))), minimum=1, maximum=100,
+     label="Warn when a quota is this full", group='storage', unit='%', docs="/docs/backend-admin/storage-quotas",
+   ),
+diff --git a/backend/integration_tests/test_quotas.py b/backend/integration_tests/test_quotas.py
+index 9612acf..647fe42 100644
+--- a/backend/integration_tests/test_quotas.py
++++ b/backend/integration_tests/test_quotas.py
+@@ -291,87 +291,9 @@ def test_a_projects_own_bucket_has_its_owners_limits(team, s3):
+ 
+ 
+ def finish(client, token, size, **extra):
+-  """What the server answers to `qa` when a run ends: the quota nearly full, if any"""
++  """The run ends and says its size, and the jobs worker didn't count it yet"""
+   response = ingest(client, headers=bearer(token), storage="upload", is_pending=False, data={"storage": size}, **extra)
+   assert response.status_code == 200, response.get_json()
+-  return response.get_json().get("storage_quota")
+-
+-
+-def test_the_end_of_a_run_says_what_is_left_of_a_nearly_full_quota(team, s3):
+-  token = new_token(team['bob'])["token"]
+-  run = start_run(team['bob'], token)
+-  assert send(team['bob'], token, run["id"]).status_code == 200
+-  assert "storage_quota" not in run
+-  # no limit, then under, at and over the threshold (80%)
+-  assert finish(team['bob'], token, len(BIG)) is None
+-  said = {}
+-  for limit in (3000, 2560, 2100, 2048, 2000):
+-    assert set_quota(team['root'], 'project', limit).status_code == 200
+-    said[limit] = finish(team['bob'], token, len(BIG))
+-  assert said[3000] is None
+-  assert (said[2560]["scope"], said[2560]["id"], said[2560]["place"], said[2560]["state"]) == ('project', PROJECT, 'server', 'warning')
+-  assert (said[2560]["limit"], said[2560]["used"], said[2560]["left"], said[2560]["mode"]) == (2560, 2048, 512, 'enforce')
+-  assert f"The project {PROJECT} can store 2.6 KB in QA-Board's storage and uses 2 KB (80%), 512 B left. To make room, delete runs nobody needs" in said[2560]["message"]
+-  assert "its owners can ask QA-Board's administrators for more" in said[2560]["message"] and "(97%), 52 B left" in said[2100]["message"]
+-  for limit in (2048, 2000):
+-    assert said[limit]["left"] == 0 and said[limit]["state"] == 'over' and "it's full, new files will be refused. To make room" in said[limit]["message"]
+-  # the admins' threshold
+-  assert set_quota(team['root'], 'project', 3000).status_code == 200
+-  setting('storage.quota_warn_at', 60)
+-  assert finish(team['bob'], token, len(BIG))["left"] == 952
+-  # not while it runs, nor for runs in a shared storage
+-  assert "storage_quota" not in start_run(team['bob'], token)
+-  assert "storage_quota" not in ingest(team['bob'], headers=bearer(token), rel_input_path="inputs/shared.txt").get_json()
+-
+-
+-def test_servers_that_only_report_dont_say_files_will_be_refused(team, s3, monkeypatch):
+-  from backend import settings
+-  monkeypatch.delenv('QABOARD_STORAGE_QUOTA_MODE')
+-  settings.invalidate_cache()
+-  assert set_quota(team['root'], 'project', 2000).status_code == 200
+-  token = new_token(team['bob'])["token"]
+-  run = start_run(team['bob'], token)
+-  assert send(team['bob'], token, run["id"]).status_code == 200
+-  quota = finish(team['bob'], token, len(BIG))
+-  assert quota["mode"] == 'report' and "it's 48 B over. This server only reports it, and still takes files." in quota["message"]
+-  assert "refused" not in quota["message"]
+-
+-
+-def test_the_limit_with_the_least_room_left_is_said(team, s3):
+-  for body in (dict(subject='project', limit=2500), dict(subject='member', limit=2200, user_name='bob'), dict(subject='user', limit=2400, scope='', user_name='bob'),
+-               dict(subject='group', limit=2300, scope='group/')):
+-    assert set_quota(team['root'], **body).status_code == 200, body
+-  token = new_token(team['bob'])["token"]
+-  run = start_run(team['bob'], token)
+-  assert send(team['bob'], token, run["id"]).status_code == 200
+-  scopes = []
+-  for body in (dict(subject='member', user_name='bob'), dict(subject='group', scope='group/'), dict(subject='user', scope='', user_name='bob')):
+-    scopes.append(finish(team['bob'], token, len(BIG))["scope"])
+-    assert set_quota(team['root'], limit=1000 * KB, **body).status_code == 200
+-  assert [*scopes, finish(team['bob'], token, len(BIG))["scope"]] == ['member', 'group', 'user', 'project']
+-
+-
+-def test_what_is_left_counts_what_other_processes_received_and_each_run_once(team, s3):
+-  from backend import quotas
+-  assert set_quota(team['root'], 'project', 100 * KB).status_code == 200
+-  token = new_token(team['bob'])["token"]
+-  run = start_run(team['bob'], token)
+-  assert send(team['bob'], token, run["id"]).status_code == 200
+-  # another process received the files, and didn't write it yet; this one read the usage before them
+-  quotas._pending.clear()
+-  quotas.used('project', PROJECT)
+-  assert finish(team['bob'], token, 85 * KB)["used"] == 85 * KB
+-  end_run(team['bob'], token, 85 * KB)
+-  assert finish(team['bob'], token, 85 * KB)["used"] == 85 * KB
+-  # the run is done again: what its previous attempt stored was deleted, also before the jobs worker counts it
+-  start_run(team['bob'], token)
+-  assert send(team['bob'], token, run["id"]).status_code == 200
+-  assert finish(team['bob'], token, 82 * KB)["used"] == 82 * KB
+-  start_run(team['bob'], token)
+-  assert finish(team['bob'], token, 40 * KB) is None
+-  # and it agrees with what the jobs worker then counts
+-  end_run(team['bob'], token, 90 * KB)
+-  assert project_quotas(team['alice'])["limits"]["server"]["used"] == 90 * KB == finish(team['bob'], token, 90 * KB)["used"]
+ 
+ 
+ def count_batches():
+@@ -388,7 +310,6 @@ def project_used(client, place='server'):
+ def test_a_run_done_again_isnt_refused_for_what_its_previous_attempt_stored(team, s3):
+   assert set_quota(team['root'], 'project', 3 * KB).status_code == 200
+   assert set_quota(team['root'], 'user', 3 * KB, scope='', user_name='*').status_code == 200
+-  setting('storage.quota_warn_at', 50)
+   token = new_token(team['bob'])["token"]
+   run = start_run(team['bob'], token)
+   assert send(team['bob'], token, run["id"]).status_code == 200
+@@ -408,7 +329,7 @@ def test_a_run_done_again_isnt_refused_for_what_its_previous_attempt_stored(team
+     assert project_used(team['alice']) == len(BIG), attempt
+     assert send(team['bob'], token, run["id"], 'more.bin').status_code == 507, attempt
+     # nor once it ended, before and after it's counted
+-    assert finish(team['bob'], token, len(BIG))["used"] == len(BIG)
++    finish(team['bob'], token, len(BIG))
+     assert project_used(team['alice']) == len(BIG), attempt
+     if attempt == 3:
+       count_batches()
+@@ -558,65 +479,6 @@ def test_someone_elses_run_done_again_leaves_their_quota(team, s3):
+   assert send(team['alice'], tokens['alice'], run["id"], 'more.bin').status_code == 507
+ 
+ 
+-def test_qa_batch_asks_once_for_all_its_runs(team, s3):
+-  from backend import quotas
+-  assert set_quota(team['root'], 'member', 100 * KB, user_name='bob').status_code == 200
+-  token = new_token(team['bob'])["token"]
+-  ids = []
+-  for name in ('a', 'b', 'c'):
+-    ids.append(start_run(team['bob'], token, rel_input_path=f"inputs/{name}.txt")["id"])
+-    finish(team['bob'], token, 30 * KB, rel_input_path=f"inputs/{name}.txt")
+-  quotas.invalidate()
+-  asked = lambda client, **headers: client.get(f'/api/v1/output/{ids[0]}', query_string={"storage_quota": 1}, headers=headers)
+-  quota = asked(team['bob'], **bearer(token)).get_json()["storage_quota"]
+-  assert (quota["scope"], quota["used"], quota["left"]) == ('member', 90 * KB, 10 * KB) and "bob can store" in quota["message"]
+-  # only when asked; and each their own limits: not bob's to alice, nothing to those who can't see the project
+-  assert "storage_quota" not in team['bob'].get(f'/api/v1/output/{ids[0]}').get_json()
+-  assert "storage_quota" not in asked(team['alice']).get_json()
+-  assert asked(team['dave']).status_code == 404
+-
+-
+-def test_what_is_left_in_the_projects_own_bucket(team, s3):
+-  token = new_token(team['bob'])["token"]
+-  # a run from before the bucket: in the server's storage
+-  before = dict(rel_input_path="inputs/before.txt")
+-  assert send(team['bob'], token, start_run(team['bob'], token, **before)["id"]).status_code == 200
+-  finish(team['bob'], token, len(BIG), **before)
+-  assert connect(team['alice']).status_code == 200
+-  assert set_quota(team['alice'], 'project', 2200, place='bucket').status_code == 200
+-  run = start_run(team['bob'], token)
+-  assert plan(team['bob'], token, run["id"], [described('a.bin', BIG)]).status_code == 200
+-  quota = finish(team['bob'], token, len(BIG))
+-  assert (quota["scope"], quota["place"], quota["used"]) == ('project', 'bucket', len(BIG))
+-  assert "in its own bucket" in quota["message"] and "its owners can raise the limit" in quota["message"]
+-  # runs also send their logs and small files to the server: its limit counts too, and is said with less room left
+-  assert set_quota(team['root'], 'project', 1000 * KB).status_code == 200
+-  assert finish(team['bob'], token, len(BIG))["place"] == 'bucket'
+-  assert set_quota(team['root'], 'project', len(BIG) + 10).status_code == 200
+-  quota = finish(team['bob'], token, len(BIG))
+-  assert (quota["place"], quota["used"], quota["left"]) == ('server', len(BIG), 10) and "QA-Board's storage" in quota["message"]
+-
+-
+-def test_a_bucket_admins_provide_counts_like_the_servers_storage(team, s3):
+-  assert connect(team['root'], scope='group/', prefix='shared').status_code == 200
+-  assert set_quota(team['root'], 'project', 2200).status_code == 200
+-  token = new_token(team['bob'])["token"]
+-  run = start_run(team['bob'], token)
+-  assert plan(team['bob'], token, run["id"], [described('a.bin', BIG)]).status_code == 200
+-  quota = finish(team['bob'], token, len(BIG))
+-  assert (quota["place"], quota["used"]) == ('server', len(BIG)) and "QA-Board's storage" in quota["message"]
+-
+-
+-def test_a_run_ends_when_its_quota_cant_be_read(team, s3, monkeypatch):
+-  from backend import quotas
+-  assert set_quota(team['root'], 'project', 2000).status_code == 200
+-  token = new_token(team['bob'])["token"]
+-  start_run(team['bob'], token)
+-  monkeypatch.setattr(quotas, 'measure', lambda *a, **k: 1 / 0)
+-  quotas.invalidate()
+-  assert finish(team['bob'], token, len(BIG)) is None
+-
+-
+ def test_changes_are_in_the_audit_log(team, s3):
+   from backend.models import AuditEvent
+   assert set_quota(team['alice'], 'member', 3 * KB, user_name='bob', note="intern").status_code == 200
+diff --git a/backend/integration_tests/test_save_output.py b/backend/integration_tests/test_save_output.py
+index 9fdf175..7cdb9ec 100644
+--- a/backend/integration_tests/test_save_output.py
++++ b/backend/integration_tests/test_save_output.py
+@@ -56,8 +56,6 @@ def events(app, monkeypatch):
+     monkeypatch.setattr(outputs, name, wrapped(name, getattr(outputs, name)))
+   now = clock.utcnow()
+   monkeypatch.setattr(clock, 'utcnow', lambda: now)
+-  # last, and it only reads: what it reads is cached for some seconds, so not always the same
+-  monkeypatch.setattr(outputs, 'storage_quota', lambda *args: seen.append('storage_quota()'))
+   # not what the request does around it: the token's last use, closing the session
+   save_output, seen.of_save_output = outputs.save_output, []
+   def only_its_own(data):
+@@ -112,7 +110,7 @@ def test_a_run_from_start_to_end(client, events):
+   # updates are one transaction, and don't lock the project's, commit's or batch's rows (their dates: at most every 5 s)
+   assert happened(events, client, is_pending=True, is_running=True) == ['record_attempt()', 'save_missed()', 'update outputs', 'COMMIT']
+   # the metrics scripts add at the same time are read again, locked
+-  assert happened(events, client) == ['record_attempt()', 'lock outputs', 'save_missed()', 'update outputs', 'COMMIT', *RUN_ENDED, 'storage_quota()']
++  assert happened(events, client) == ['record_attempt()', 'lock outputs', 'save_missed()', 'update outputs', 'COMMIT', *RUN_ENDED]
+ 
+ 
+ def test_the_dates_of_the_latest_results_are_written_at_most_every_5_seconds(client, events, monkeypatch):
+@@ -134,7 +132,6 @@ def test_a_run_that_says_everything(client, events, token):
+     # once it's saved, each in its own transaction
+     'input_metadata_changed_in()', 'mark_runs_from_code()', 'update batches', 'update projects', 'COMMIT', *RUN_ENDED,
+     'save_metrics_definitions()', 'lock ci_commits', 'update ci_commits', 'COMMIT', 'lock projects', 'update projects', 'COMMIT',
+-    'storage_quota()',
+   ]
+ 
+ 
+diff --git a/backend/tests/test_quotas.py b/backend/tests/test_quotas.py
+index dae098e..296bcf9 100644
+--- a/backend/tests/test_quotas.py
++++ b/backend/tests/test_quotas.py
+@@ -98,25 +98,3 @@ def test_nothing_is_read_or_refused_without_quotas(monkeypatch):
+   monkeypatch.setattr(quotas, 'quotas', lambda: ())
+   monkeypatch.setattr(quotas, 'used', lambda *a, **k: pytest.fail("usage is read only when something limits"))
+   assert quotas.admit('team/a', 'alice', 10 ** 15, 'server') is None
+-  assert quotas.left('team/a', 'alice', 'server', batch_id=1) is None
+-
+-
+-@pytest.mark.parametrize("scope, user, who, ask", [
+-  ('member', 'alice', "alice can store 100 GB in team/a", "owners for more"),
+-  ('user', 'alice', "alice", "administrators"),
+-  ('project', None, "The project team/a can store 100 GB", "administrators"),
+-  ('group', None, "team/", "administrators"),
+-])
+-def test_what_is_left_is_said_like_refusals(scope, user, who, ask, monkeypatch):
+-  monkeypatch.setenv('QABOARD_URL', 'https://qa.example.com')
+-  row = Quota(1, scope, 'team/' if scope == 'group' else 'team/a', user or '', 'server', 100 * GB)
+-  said = quotas.left_message(scope, 'team/a', user, row, 'server', 90 * GB, True)
+-  assert who in said and "(90%), 10 GB left. To make room, delete runs" in said and ask in said and "refused" not in said
+-  # the same ways out as a refusal's
+-  refusal = quotas.refusal_message(scope, 'team/a', user, row, 'server', 90 * GB, 20 * GB)
+-  assert said.split("To make room, ")[1] == refusal.split("To continue, ")[1]
+-  # nearly full isn't 100%
+-  assert "(99%)" in quotas.left_message(scope, 'team/a', user, row, 'server', 100 * GB - 1, True)
+-  assert "will be refused" in quotas.left_message(scope, 'team/a', user, row, 'server', 100 * GB, True)
+-  reported = quotas.left_message(scope, 'team/a', user, row, 'server', 100 * GB, False)
+-  assert "it's full. This server only reports it, and still takes files" in reported and "refused" not in reported
+diff --git a/docs/design/storage-quotas.md b/docs/design/storage-quotas.md
+index 717f6e9..5d3bd3d 100644
+--- a/docs/design/storage-quotas.md
++++ b/docs/design/storage-quotas.md
+@@ -117,18 +117,6 @@ batch, it isn't a reservation system.
+   `storage_admissions` (a row per running run), two more columns, and a join on `storage_received` by its primary
+   key (a row per ended run that sent its files to the server, written once when it ended).
+ 
+-### What `qa` says once files were sent
+-`quotas.left` returns the limit with the least room left among those at `storage.quota_warn_at` or more, with a message
+-built from the same words as refusals (`_in_words`). In `report` mode it says that nothing is refused.
+-- **Where**: `storage_quota` in the answer to the request that ends a run (`POST /output/`), which comes after its last
+-  file: no request more, and older `qa` ignore it. The runs of a `qa batch` say nothing (`QA_BATCH`); it asks once at the
+-  end, `GET /output/<id>?storage_quota=1`, for the batch of that run. `qaboard/storage_quota.py` prints it.
+-- **Right after the last file**: usage is read again, with this batch counted from its runs, like batches with runs done
+-  again (§3). It sees what other processes received and didn't write yet. Other batches' files of the last 2 s can be
+-  missing.
+-- **What it costs**: nothing without limits; else ~2 indexed queries per limit when a run ends, plus a read of the
+-  batch's runs for each limit that may be nearly full. Groups' sums are only read again near their limit.
+-
+ ### Emails when a quota fills
+ `backend/quota_alerts.py`, after each storage usage job: projects' quotas to their owners, people's to themselves,
+ groups' to their owners, else admins; once at `storage.quota_warn_at`, once when full, again only after the usage
+@@ -147,4 +135,5 @@ S3's API has no price, and a bill depends on storage classes, discounts, request
+ - **Inputs, exports, thumbnails** aren't counted.
+ - **No Prometheus metric** of how full quotas are: one per project would let sites alert.
+ - **Limits per group of people** (LDAP groups), and limits in time ("until March").
++- **`qa` doesn't show quotas**: only the refusal, when it happens.
+ - Storage classes and lifecycle rules of buckets aren't read (cost estimates assume one price).
+diff --git a/docs/pypi-releases/qaboard-2.2.0.md b/docs/pypi-releases/qaboard-2.2.0.md
+index a6038f2..d51111f 100644
+--- a/docs/pypi-releases/qaboard-2.2.0.md
++++ b/docs/pypi-releases/qaboard-2.2.0.md
+@@ -54,7 +54,7 @@ Also check:
+ - **More ways to send results:** `qa upload --each-row results.csv` makes a run per row ([tables](https://samsung.github.io/qaboard/docs/upload-results#each-row)). `qa upload` reads promptfoo evals, BenchmarkDotNet, Catch2 and the load tests of k6, vegeta and Locust ([load tests](https://samsung.github.io/qaboard/docs/benchmarks#load-tests)). `run.log_volume()` saves 3D scans.
+ - **More CIs:** `qa` finds the branch in Azure Pipelines, Buildkite and Bitbucket Pipelines, and the source branch of pull requests in Travis CI and Jenkins. Commits keep every branch and tag the CI tested them on, so you can open a commit by its tag ([branches](https://samsung.github.io/qaboard/docs/ci-integration#branches)).
+ - **Peak memory as a metric:** `outputs: {system_metrics: [peak_memory, peak_gpu_memory]}`, to fail the gate when it grows ([system metrics](https://samsung.github.io/qaboard/docs/system-metrics#metrics)).
+-- **Storage quotas:** `qa` says what is left of a quota that is nearly full, and what to do about a file that is too large ([too large](https://samsung.github.io/qaboard/docs/storage/uploads#too-large)).
++- **Files that are too large:** `qa` says what to do about them ([too large](https://samsung.github.io/qaboard/docs/storage/uploads#too-large)).
+ - **Inputs:** sort the Inputs page by file owner. `QABOARD_TLS_WARNINGS=false` hides the warnings about TLS certificates your site doesn't check.
+ 
+ ## Other fixes
+diff --git a/qaboard/_testing.py b/qaboard/_testing.py
+index 8565c37..abf4053 100644
+--- a/qaboard/_testing.py
++++ b/qaboard/_testing.py
+@@ -66,10 +66,6 @@ def reset_process_state() -> None:
+     http_client._maintenance.update(since=None, said=False, interrupted=False)
+     http_client._answered.clear()
+ 
+-  storage_quota = _module('qaboard.storage_quota')
+-  if storage_quota is not None:
+-    storage_quota._said = False
+-
+   auth = _module('qaboard.auth')
+   if auth is not None:
+     auth._warnings_shown.clear()
+diff --git a/qaboard/active_run.py b/qaboard/active_run.py
+index 1bac75b..38ec87a 100644
+--- a/qaboard/active_run.py
++++ b/qaboard/active_run.py
+@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
+ from typing import Any, Literal
+ from collections.abc import Callable, Mapping, Sequence
+ 
+-from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, stopped, storage_quota, system_metrics
++from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, stopped, system_metrics
+ from .commit_artifacts import folder_hash
+ from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
+ from .credentials import default_server, may_send_to
+@@ -807,8 +807,6 @@ class ActiveRun:
+     self.error: str | None = None
+     # once finished: whether the server has the run's results, and its files if it sends them. None before, and when not shared
+     self.sent: bool | None = None
+-    # as the server said when the run ended (qaboard/storage_quota.py)
+-    self._storage_quota: dict[str, Any] | None = None
+ 
+     self._raw_batch = raw_batch
+     self._batch_name = batch_name
+@@ -1710,7 +1708,6 @@ class ActiveRun:
+             answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
+                               retries=FINAL_RETRY_DELAYS if final else (), outlast_maintenance=final, kept=not self._uploads_files)
+           self._reporter.reported()
+-          self._storage_quota = storage_quota.quota_in(answer)
+           if answer.get('local_changes_level'):
+             self._local_changes_level = answer['local_changes_level']
+           # an integer id, or a public id from servers that hide integer ids
+@@ -1813,11 +1810,6 @@ class ActiveRun:
+         _say(f"         {problem}")
+     return sent
+ 
+-  def quota_to_say(self) -> dict[str, Any] | None:
+-    """After the run ended, the storage quota its files nearly filled. Not when the server took none: we said why"""
+-    uploader = self._reporter.uploader
+-    return self._storage_quota if uploader is not None and uploader.refused is None else None
+-
+   def _abandon(self) -> None:
+     """Ends the run without telling the server, which refused it: `qa upload`'s, before its background thread started"""
+     with self._lock:
+@@ -1904,8 +1896,6 @@ class ActiveRun:
+         _say(f"not sent, the server refused it: {self.output_dir}")
+       else:
+         _say(f"WARNING: the server doesn't know how the run ended. Its files are in {self.output_dir}")
+-      if not self._setup.from_upload and (nearly_full := self.quota_to_say()) and (message := storage_quota.message_once(nearly_full)):
+-        _say(f"WARNING: {message}")
+       self._keep_for_later(why=None if self.sent else self._refused or ('not all its files were sent' if known else 'the server was away'))
+     elif self._pid == os.getpid():
+       _say(f"{'failed' if self.is_failed else 'finished'}: {self.output_dir}")
+diff --git a/qaboard/qa.py b/qaboard/qa.py
+index c76365b..7b217fb 100755
+--- a/qaboard/qa.py
++++ b/qaboard/qa.py
+@@ -33,7 +33,7 @@ from . import input_previews
+ from . import bucket_inputs
+ from .utils import save_outputs_manifest, total_storage
+ from .utils import redirect_std_streams, clean_output_dir, interrupted_by_sigterm, ignored_signals
+-from . import attempts, stopped, storage_quota
++from . import attempts, stopped
+ from .utils import getenvs
+ from .compat import url_to_dir
+ from .payloads import serialize_paths
+@@ -891,9 +891,6 @@ def send_results(run_context, **kwargs):
+     keep('it was stopped before QA-Board had everything', sending=True)
+   finish_upload(run_context)
+   answer = notify_run_ended(run_context, **kwargs)
+-  if _reporter is not None and _reporter.uploader is not None and _reporter.uploader.refused is None:
+-    # (when the server took no file, we said why)
+-    storage_quota.warn(storage_quota.quota_in(answer))
+   if not shared:
+     return
+   if answer is not None and not files_not_sent():
+@@ -1422,8 +1419,6 @@ def batch_json_output(command):
+       "waited": not kwargs.get('no_wait'),
+       "dryrun": bool(ctx.obj.get('dryrun')),
+       "counts": {"runs": len(runs), "skipped": sum(1 for run in runs if run.get('skipped')), "missed": sum(1 for run in runs if run.get('missed'))},
+-      # the storage quota its files nearly filled, null if none (qaboard/storage_quota.py)
+-      "storage_quota": ctx.meta.get('qaboard.storage_quota'),
+       "runs": runs,
+     })
+     if exit_code:
+@@ -1484,21 +1479,6 @@ def print_jobs(column, jobs, style=None, limit=20):
+     click.echo(f"  ... and {len(jobs) - limit} more", err=True)
+ 
+ 
+-def warn_storage_quota(ctx, jobs) -> None:
+-  """Once the runs of `qa batch` sent their files: the storage quota they nearly filled, if any (also in its --json)"""
+-  if not jobs.sends_files(ctx.obj):
+-    return
+-  # any run QA-Board has tells the project, the storage and the batch
+-  output = next((job.qaboard_output for job in reversed(jobs.jobs) if job.qaboard_output and job.qaboard_output.get('id') is not None), None)
+-  if output is None:
+-    return
+-  from .api import qaboard_url
+-  quota = storage_quota.ask(qaboard_url, output['id'])
+-  ctx.meta['qaboard.storage_quota'] = quota
+-  if quota:
+-    ui.warning(quota['message'])
+-
+-
+ def results_text(jobs) -> str:
+   """What a commit's status says on the git host, next to its color: "12 results, 1 failed, 2 miss their targets" """
+   from .targets import count_text
+@@ -2020,8 +2000,6 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
+     )
+     if not no_wait:
+       print_batch_summary(jobs)
+-      if not nested:  # the first `qa batch` says it for those its runs start
+-        warn_storage_quota(ctx, jobs)
+     if save_runs:
+       write_runs(save_runs, listed, ctx)
+ 
+diff --git a/qaboard/storage_quota.py b/qaboard/storage_quota.py
+deleted file mode 100644
+index 63c3781..0000000
+--- a/qaboard/storage_quota.py
++++ /dev/null
+@@ -1,54 +0,0 @@
+-"""
+-What is left of the storage quotas once files were sent: one warning per command, when a limit is nearly full. The server
+-decides which limit, from how full (its storage.quota_warn_at) and what to do about it (backend/backend/quotas.py `left`):
+-we show its `message`. Refusals, once a limit is full, are the uploader's (qaboard/upload.py).
+-
+-- `qa run`, `qa upload` and `start_run()`: in `storage_quota` of the server's answer to the run's end, no request more.
+-- `qa batch`: its runs are other processes, maybe on other machines. They say nothing (QA_BATCH), and `qa batch` asks
+-  once they ended: GET /api/v1/output/<id>?storage_quota=1, about the batch's files.
+-
+-Servers from before it don't answer the field: nothing is said. Asking never fails a command, and is given up quickly.
+-"""
+-import logging
+-import os
+-from typing import Any
+-
+-logger = logging.getLogger(__name__)
+-
+-# (connect, read) timeouts: only words
+-TIMEOUT = (3.0, 5.0)
+-# start_run() says it once per process, whatever the number of runs
+-# process-wide: reset for tests by qaboard/_testing.py reset_process_state()
+-_said = False
+-
+-
+-def quota_in(answer: Any) -> dict[str, Any] | None:
+-  """The nearly full limit of a server's answer about a run: {"scope", "id", "place", "limit", "used", "left", "state", "mode", "message"}"""
+-  quota = answer.get('storage_quota') if isinstance(answer, dict) else None
+-  return quota if isinstance(quota, dict) and isinstance(quota.get('message'), str) and quota['message'] else None
+-
+-
+-def ask(server: str, run_id: int | str) -> dict[str, Any] | None:
+-  """What is left after the files of the batch of this run. None when nothing is nearly full, or the server doesn't say"""
+-  from .http_client import request_json
+-  try:
+-    return quota_in(request_json(server, f"output/{run_id}", params={'storage_quota': 1}, timeout=TIMEOUT))
+-  except Exception as e:
+-    logger.debug("could not ask what is left of the storage quotas: %s", e)
+-    return None
+-
+-
+-def message_once(quota: dict[str, Any] | None) -> str | None:
+-  """What to print about it, the first time. Nothing in the runs of a batch: `qa batch` says it, once for all of them"""
+-  global _said
+-  if quota is None or _said or os.environ.get('QA_BATCH'):
+-    return None
+-  _said = True
+-  return quota['message']
+-
+-
+-def warn(quota: dict[str, Any] | None) -> None:
+-  message = message_once(quota)
+-  if message:
+-    from .ui import warning
+-    warning(message)
+diff --git a/qaboard/upload_command.py b/qaboard/upload_command.py
+index 674caa6..f5f2547 100644
+--- a/qaboard/upload_command.py
++++ b/qaboard/upload_command.py
+@@ -346,7 +346,6 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
+   with it (`storage` in qaboard.yaml). Outside a project, `qa upload` writes nothing in the current folder.
+   `qa --dryrun upload` says what it would send, without a server.
+   """
+-  from . import storage_quota
+   from .active_run import plan_run, start_run, uploads_cache, RunArgumentError, RunRefused
+   from .ui import fail
+   from .credentials import default_server, which_server
+@@ -456,7 +455,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
+         click.echo(f"  {file_name}")
+     return
+ 
+-  shown_trends = nearly_full = None
++  shown_trends = None
+   for name, files, run_metrics, own, own_metadata, error in runs:
+     try:
+       run = start_run(name, configs=[*configurations, *own], **arguments, metadata={**own_metadata, **metadata}, capture_output=False)
+@@ -491,15 +490,11 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
+         shown_trends = trends
+         # where the test reports and benchmarks of the branch's commits show, one after the other
+         click.echo(f"qaboard: trends of the branch: {trends}", err=True)
+-    nearly_full = run.quota_to_say() or nearly_full
+     if not run.sent:
+       # the same would happen to the next runs
+-      storage_quota.warn(nearly_full)
+       missing = "all the files of the run" if run.id is not None else "the run"
+       fail(f"QA-Board doesn't have {missing} {name}: see above.")
+     remove_copy(run.output_dir, uploads_cache())
+-  # once, as the last run left it
+-  storage_quota.warn(nearly_full)
+ 
+ 
+ def echo_destination(plan: Any) -> None:
+diff --git a/tests/test_active_run.py b/tests/test_active_run.py
+index d83986c..49ef7bb 100644
+--- a/tests/test_active_run.py
++++ b/tests/test_active_run.py
+@@ -32,15 +32,6 @@ def maintenance(reason='maintenance', retry_after=1, message=None):
+ INDEX_FILES = ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'system.series.json', 'run.json', 'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json')
+ 
+ 
+-# what the server says of a storage quota at 88% (backend/backend/quotas.py left)
+-NEARLY_FULL = {
+-  'scope': 'member', 'id': 'alice in kitefin/detector', 'place': 'server', 'limit': 50_000_000_000, 'used': 44_000_000_000, 'left': 6_000_000_000,
+-  'state': 'warning', 'mode': 'enforce',
+-  'message': "alice can store 50 GB in kitefin/detector (QA-Board's storage) and uses 44 GB (88%), 6 GB left. To make room, delete runs you don't need "
+-             "(https://qa/storage), or ask the project's owners for more (https://qa/storage/quotas).",
+-}
+-
+-
+ class FakeServer:
+   """
+   Answers POST /api/v1/output/, PATCH /api/v1/output/<id>/progress and PUT /api/v1/output/<id>/files/<path> like
+@@ -81,15 +72,12 @@ class FakeServer:
+   - index_files: what the server keeps when the project has a bucket, fewer for older servers
+   - max_file_size: the largest file the server takes, for a project without a bucket (bucket_min_size=False): the plan
+     says it, and bigger files are `refused`, with why. None: a server from before it said so
+-  - storage_quota: a storage quota is nearly full (backend/quotas.py left): what it answers in `storage_quota` when a run
+-    that sent its files ends, and to GET /api/v1/output/<id>?storage_quota=1. None: none is, or an older server
+-  - batch_info: once runs ended, GET /api/v1/commit/<commit> has them, as `qa batch` reads them
+   """
+   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, shared_folders=True, file_errors=None, end_errors=None,
+                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
+                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
+                client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None, index_files=INDEX_FILES, newer_attempt=False,
+-               start_errors=None, max_file_size=None, storage_quota=None, batch_info=False):
++               start_errors=None, max_file_size=None):
+     self.public_id = public_id
+     self.rate_limits = list(rate_limits or [])
+     # the run's, once it created it
+@@ -175,14 +163,7 @@ class FakeServer:
+           return self.answer(200, {'id': run_id(), **({'public_id': server.run_public_id} if server.public_id else {}),
+                                    'started_at': '2026-12-22T09:00:00.123456Z',
+                                    **({'local_changes_level': local_changes_level} if local_changes_level else {}),
+-                                   **({'input_preview': {'input_id': input_preview}} if wants_preview else {}),
+-                                   **({'storage_quota': storage_quota} if storage_quota and server.finished and body.get('storage') == 'upload' else {})})
+-        if self.command == 'GET' and batch_info and urlsplit(self.path).path.startswith('/api/v1/commit/'):
+-          label = parse_qs(urlsplit(self.path).query)['batch'][0]
+-          return self.answer(200, {'id': 1, 'batches': {label: {'id': 7, 'label': label, 'outputs': server.runs()}}})
+-        if self.command == 'GET' and re.fullmatch(r'/api/v1/output/\w+/?', urlsplit(self.path).path):
+-          asked = 'storage_quota' in parse_qs(urlsplit(self.path).query)
+-          return self.answer(200, {'id': run_id(), 'is_pending': False, 'is_failed': False, **({'storage_quota': storage_quota} if storage_quota and asked else {})})
++                                   **({'input_preview': {'input_id': input_preview}} if wants_preview else {})})
+         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
+           error = server.plan_errors.pop(0) if server.plan_errors else None
+           if error is not None:
+@@ -315,10 +296,6 @@ class FakeServer:
+              'url': f"{self.url}/bucket/{quote(upload['path'])}?uploadId={upload_id}&partNumber={n}&X-Amz-Signature=x&size={min(self.part_size, upload['size'] - (n - 1) * self.part_size)}"}
+             for n in range(first, min(count, first + self.part_page - 1) + 1)]
+ 
+-  def runs(self):
+-    """The runs that ended, as the commit's results list them. They all have the id 42"""
+-    return {'42': {'id': 42, 'output_dir_url': '/s/uploads/42', 'is_pending': False, 'is_failed': False, 'metrics': {}}} if self.finished else {}
+-
+   def close(self):
+     self.httpd.shutdown()
+     self.httpd.server_close()
+@@ -1708,27 +1685,6 @@ with qb.start_run(input="slow") as run:
+     # the run's page can say so
+     self.assertEqual(server.outputs()[-1]['data']['files_missing'], 1)
+ 
+-  def test_a_nearly_full_quota_is_said_once_after_the_files(self):
+-    two_runs = "import qaboard as qb\nfor name in ('a', 'b'):\n  with qb.start_run(name, share=True) as run:\n    (run.output_dir / 'x.bin').write_bytes(b'x')\n    run.log({'loss': 1})\n"
+-    server = self.server(storage_quota=NEARLY_FULL)
+-    result = self.python(code=two_runs, server=server)
+-    self.assertEqual(result.returncode, 0, result.stderr)
+-    self.assertEqual(result.stderr.count(f"qaboard: WARNING: {NEARLY_FULL['message']}\n"), 1, result.stderr)
+-    self.assertLess(result.stderr.index('qaboard: finished:'), result.stderr.index(NEARLY_FULL['message']))
+-    self.assertEqual(result.stdout, '')
+-    # in a batch's runs, `qa batch` says it
+-    result = self.python(code=two_runs, server=self.server(storage_quota=NEARLY_FULL), QA_BATCH='true')
+-    self.assertNotIn(NEARLY_FULL['message'], result.stderr)
+-    # nothing nearly full, or a server that doesn't say it
+-    result = self.python(code=two_runs, server=self.server())
+-    self.assertNotIn('storage and uses', result.stderr)
+-
+-  def test_an_answer_without_words_about_the_quota_says_nothing(self):
+-    from qaboard.storage_quota import quota_in
+-    self.assertEqual(quota_in({'storage_quota': NEARLY_FULL}), NEARLY_FULL)
+-    for answer in (None, [], {}, {'storage_quota': None}, {'storage_quota': 'full'}, {'storage_quota': {'left': 3}}, {'storage_quota': {'message': ''}}):
+-      self.assertIsNone(quota_in(answer), answer)
+-
+   def test_a_resumed_run_keeps_what_it_sent(self):
+     server = self.server()
+     code = "import qaboard as qb\nwith qb.start_run(input='a', resume={resume}) as run:\n  (run.output_dir / '{name}').write_text('x')"
+diff --git a/tests/test_batch.py b/tests/test_batch.py
+index 6a3d605..eb83a34 100644
+--- a/tests/test_batch.py
++++ b/tests/test_batch.py
+@@ -143,7 +143,6 @@ class QaBatchTestCase(unittest.TestCase):
+         'shared_local_changes_ready': event('local changes: ready'),
+         'restore_local_changes': lambda previous: events.append(('local changes: restore', previous)),
+         'print_batch_summary': event('summary'),
+-        'warn_storage_quota': event('storage quota'),
+       }.items():
+         stack.enter_context(mock.patch.object(qa_module, name, patched))
+       stack.enter_context(mock.patch('qaboard.runners.job.JobGroup.start', start_jobs))
+@@ -189,7 +188,6 @@ class TestSteps(QaBatchTestCase):
+       'local changes: ready',
+       'start',
+       'summary',
+-      'storage quota',
+       'stop if QA-Board refused results',
+       'local changes: restore',
+       'print url',
+@@ -204,7 +202,7 @@ class TestSteps(QaBatchTestCase):
+   def test_runs_that_failed(self):
+     outcome = self.batch('--runner=local', start=lambda group: True)
+     self.assertEqual(outcome.exit_code, 1)
+-    self.assertEqual(outcome.names()[-5:], ['summary', 'storage quota', 'stop if QA-Board refused results', 'local changes: restore', 'print url'])
++    self.assertEqual(outcome.names()[-4:], ['summary', 'stop if QA-Board refused results', 'local changes: restore', 'print url'])
+     self.assertEqual(outcome.of('print url'), ['starting', 'failure'])
+ 
+   def test_offline(self):
+@@ -214,7 +212,7 @@ class TestSteps(QaBatchTestCase):
+       # nothing about the runs is sent, and the page is only asked for at the start (print_url says nothing offline)
+       self.assertEqual(outcome.names(), [
+         'print url', 'read the known runs', 'local changes: capture', 'stop if QA-Board refused results', 'local changes: ready', 'start',
+-        'summary', 'storage quota', 'stop if QA-Board refused results', 'local changes: restore',
++        'summary', 'stop if QA-Board refused results', 'local changes: restore',
+       ])
+       self.assertTrue(all(' --offline run ' in f' {job.run_context.command} ' for job in outcome.jobs))
+ 
+@@ -224,7 +222,6 @@ class TestSteps(QaBatchTestCase):
+     self.assertEqual(outcome.exit_code, 0, outcome.stderr)
+     self.assertEqual(outcome.of('start'), [False])
+     self.assertNotIn('summary', outcome.names())
+-    self.assertNotIn('storage quota', outcome.names())
+     self.assertEqual(outcome.of('print url'), ['starting', 'starting'])
+ 
+   def test_dry_runs_change_nothing(self):
+@@ -275,7 +272,6 @@ class TestSteps(QaBatchTestCase):
+     parent = {'QA_BATCH': 'true', 'QA_BATCHES_FILES': '["parent.yaml"]', 'QA_BATCH_ROOT_COMMAND_ID': 'the-root'}
+     outcome = self.batch('--runner=local', env=parent)
+     self.assertEqual(outcome.exit_code, 0, outcome.stderr)
+-    self.assertNotIn('storage quota', outcome.names())
+     self.assertEqual({run['data']['root_command_id'] for run in outcome.of('tell QA-Board: output')}, {'the-root'})
+ 
+   def test_the_command_id_is_given_by_qaboard(self):
+@@ -722,7 +718,7 @@ class TestCiStatus(QaBatchTestCase):
+     outcome = self.batch('--runner=local', *args, **{'ci': True, 'host': self.host, **kwargs})
+     self.assertEqual(outcome.names().count('CI status'), 1, outcome.stderr)
+     # after what the runs say, before the batch exits
+-    self.assertLess(outcome.names().index('storage quota') if '--no-wait' not in args else 0, outcome.names().index('CI status'))
++    self.assertLess(outcome.names().index('summary') if '--no-wait' not in args else 0, outcome.names().index('CI status'))
+     self.assertEqual(outcome.names()[-4:], ['CI status', 'stop if QA-Board refused results', 'local changes: restore', 'print url'])
+     return outcome.of('CI status')[0]
+ 
+diff --git a/tests/test_upload_command.py b/tests/test_upload_command.py
+index 275f896..8094496 100644
+--- a/tests/test_upload_command.py
++++ b/tests/test_upload_command.py
+@@ -12,7 +12,7 @@ import unittest
+ import click
+ from pathlib import Path
+ 
+-from .test_active_run import ActiveRunTestCase, NEARLY_FULL, ROOT, git
++from .test_active_run import ActiveRunTestCase, ROOT, git
+ 
+ REPORT = """<?xml version="1.0"?>
+ <testsuites>
+@@ -57,23 +57,6 @@ class TestReadMetrics(unittest.TestCase):
+ 
+ 
+ class TestUpload(QaTestCase):
+-  def test_a_nearly_full_quota_is_said_once_for_all_the_runs(self):
+-    server = self.server(storage_quota=NEARLY_FULL)
+-    for name in ('a.bin', 'b.bin'):
+-      (self.work / name).write_bytes(b'x')
+-    result = self.qa('upload', '--each', 'a.bin', 'b.bin', server=server, NO_COLOR='1')
+-    self.assertEqual(result.returncode, 0, result.stderr)
+-    self.assertEqual(len([body for body in server.outputs() if not body.get('is_pending')]), 2)
+-    self.assertEqual(result.stderr.count(f"warning: {NEARLY_FULL['message']}"), 1, result.stderr)
+-    self.assertEqual(result.stderr.count(NEARLY_FULL['message']), 1, result.stderr)
+-
+-  def test_a_full_quota_is_said_by_the_refusal_only(self):
+-    full = (507, {'error': 'alice can store 50 GB: no room for 1 B more.', 'reason': 'quota_exceeded'})
+-    result = self.qa('upload', 'junit.xml', server=self.server(storage_quota=NEARLY_FULL, file_errors={'junit.xml': [full]}))
+-    self.assertEqual(result.returncode, 1, result.stderr)
+-    self.assertIn('no room for 1 B more', result.stderr)
+-    self.assertNotIn(NEARLY_FULL['message'], result.stderr)
+-
+   def test_a_test_report_from_a_ci_job_without_a_project(self):
+     server = self.server()
+     result = self.qa('upload', 'junit.xml', server=server)
+@@ -802,36 +785,6 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
+     self.assertEqual(sorted(body['metrics']['length'] for body in finished), [2, 5])
+     self.assertEqual(len([1 for path, _, content in server.puts('result.txt')]), 2)
+ 
+-  def test_a_nearly_full_quota_is_said_once_per_command(self):
+-    said = f"warning: {NEARLY_FULL['message']}"
+-    server = self.server(storage_quota=NEARLY_FULL, batch_info=True)
+-    result = self.qa_in_project('--share', 'run', '-i', 'inputs/a.txt', server=server, NO_COLOR='1')
+-    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+-    self.assertEqual((result.stderr.count(said), result.stdout.count(said)), (1, 0), result.stderr)
+-    # no request more
+-    self.assertFalse([url for method, url, _, _ in server.requests if method == 'GET' and '/output/' in url])
+-    # once for a batch, not once per run: it asks when they ended
+-    server = self.server(storage_quota=NEARLY_FULL, batch_info=True)
+-    (self.project / 'inputs' / 'b.txt').write_text('hi')
+-    (self.project / 'batches.yaml').write_text("texts:\n  inputs:\n    - inputs/a.txt\n    - inputs/b.txt\n")
+-    batch = ('--share', 'batch', '--batches-file', 'batches.yaml', 'texts', '--runner=local')
+-    result = self.qa_in_project(*batch, server=server, NO_COLOR='1')
+-    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+-    self.assertEqual((result.stderr.count(said), result.stdout.count(said)), (1, 0), result.stderr)
+-    self.assertEqual([url for method, url, _, _ in server.requests if method == 'GET' and '/output/' in url], ['/api/v1/output/42?storage_quota=1'])
+-    result = self.qa_in_project(*batch, '--json', server=self.server(storage_quota=NEARLY_FULL, batch_info=True), NO_COLOR='1')
+-    self.assertEqual(json.loads(result.stdout)['storage_quota'], NEARLY_FULL)
+-    self.assertEqual(result.stderr.count(said), 1, result.stderr)
+-
+-  def test_servers_that_say_nothing_of_quotas_change_nothing(self):
+-    # an older server, or no quota nearly full; one that fails to say
+-    (self.project / 'batches.yaml').write_text("texts:\n  inputs:\n    - inputs/a.txt\n")
+-    for server in (self.server(batch_info=True), self.server()):
+-      result = self.qa_in_project('--share', 'batch', '--batches-file', 'batches.yaml', 'texts', '--runner=local', '--json', server=server)
+-      self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+-      self.assertIsNone(json.loads(result.stdout)['storage_quota'])
+-      self.assertNotIn('quota', result.stderr)
+-
+   def test_files_that_cant_be_sent_fail_the_ci_job(self):
+     too_large = (413, {'error': 'result.txt is larger than what this server accepts', 'reason': 'too_large'})
+     server = self.server(file_errors={'result.txt': [too_large]})
+diff --git a/website/docs/backend-admin/settings.mdx b/website/docs/backend-admin/settings.mdx
+index e3ffe42..e6783ec 100644
+--- a/website/docs/backend-admin/settings.mdx
++++ b/website/docs/backend-admin/settings.mdx
+@@ -356,7 +356,7 @@ See [server actions](/docs/backend-admin/server-actions).
+ | `storage.bucket_redirect_min_mb` | `QABOARD_BUCKET_REDIRECT_MIN_MB` | `100` MB | Files of projects' buckets from this size that people download, or open in a tab, come [straight from the bucket](/docs/backend-admin/uploads-reference#downloads-straight-from-the-bucket) instead of through the server, for the buckets whose owners turned it on. Never HTML, SVG or XML, nor what the web app's viewers read. `0`: every file goes through the server. |
+ | `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `report` | What happens when a run's files would go over a [storage quota](/docs/backend-admin/storage-quotas): `report` only shows who is over, `enforce` refuses them. |
+ | `storage.quota_emails` | `QABOARD_STORAGE_QUOTA_EMAILS` | `true` | Email those who can act when a storage quota is nearly full (storage.quota_warn_at), and when it is full: a project's owners for its quota, each person for their own, the owners of a group of projects for its quota, else the admins. Once per level, after each computation of the storage usage. Needs emails (Admin → Settings → Email). |
+-| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a storage quota is shown as nearly full, in the web app and by `qa` once it sent files. |
++| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a storage quota is shown as nearly full. |
+ | `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | What a terabyte costs you per month in the storage the server provides, for [cost estimates](/docs/backend-admin/storage-quotas#costs). |
+ | `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | The currency of storage prices. |
+ | `storage.image_cache_gb` | `QABOARD_IMAGE_CACHE_GB` | `20` GB | The disk space of the decoded images users read pixel values of, or compare with "Where they differ": the least recently used are removed. A 12 MP 16-bit RGB image takes 72 MB. |
+diff --git a/website/docs/backend-admin/storage-quotas.mdx b/website/docs/backend-admin/storage-quotas.mdx
+index 2af7c97..9c8aa35 100644
+--- a/website/docs/backend-admin/storage-quotas.mdx
++++ b/website/docs/backend-admin/storage-quotas.mdx
+@@ -101,7 +101,7 @@ them through their API, and a bill also depends on storage classes, discounts, r
+ | Setting | Environment variable | Default | |
+ |---|---|---|---|
+ | `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `report` | `report`: show who is over, refuse nothing. `enforce`: refuse files over a limit |
+-| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, also by `qa` after it sends files, and emailed about |
++| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, and emailed about |
+ | `storage.quota_emails` | `QABOARD_STORAGE_QUOTA_EMAILS` | `true` | [Emails](#emails) when a quota is nearly full, then full |
+ | `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | For cost estimates |
+ | `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | Shown next to cost estimates |
+diff --git a/website/docs/storage/uploads.mdx b/website/docs/storage/uploads.mdx
+index 486754e..1df8ac5 100644
+--- a/website/docs/storage/uploads.mdx
++++ b/website/docs/storage/uploads.mdx
+@@ -63,8 +63,6 @@ outputs:
+ - **Files the server can't take**, e.g. larger than its limit (1 GB by default): `qa` names them, and the run still
+   shows with its other files. In CI the command fails; elsewhere it prints the error and goes on. For a file that is too
+   large, it says what you can do [on this server](#too-large).
+-- **A storage quota nearly full**: `qa` [says what is left](/docs/user-guide/storage-quotas#in-your-terminal) once it sent
+-  the files.
+ - **`qa batch`** names the runs the server doesn't have entirely, with any [runner](/docs/runners): in CI, it fails,
+   even when all the runs passed. `--action-on-existing=skip` does those runs again.
+ - **Links to folders**, and links to files outside the run's folder, aren't sent: `qa` lists them. Copy what you want
+diff --git a/website/docs/user-guide/storage-quotas.mdx b/website/docs/user-guide/storage-quotas.mdx
+index cd3a659..8a6ee0b 100644
+--- a/website/docs/user-guide/storage-quotas.mdx
++++ b/website/docs/user-guide/storage-quotas.mdx
+@@ -23,17 +23,6 @@ is used, of how much.
+ A limit turns orange when it is nearly full (80% unless your administrators chose otherwise), red when it is full.
+ Storage usage also shows a notice at the top when one of your limits is nearly full.
+ 
+-### In your terminal {/* #in-your-terminal */}
+-When a limit is nearly full, `qa run`, `qa batch`, `qa upload` and [`start_run()`](/docs/log-from-code) say what is left
+-once they sent the files, once per command:
+-
+-```
+-warning: alice can store 50 GB in team-a/camera (QA-Board's storage) and uses 44 GB (88%), 6 GB left. To make room, ...
+-```
+-
+-They tell you about the limit with the least room left. They say nothing when there is enough room, or when your runs
+-save files in a storage shared with the server. `qa batch --json` has it in `storage_quota`.
+-
+ What counts is the size of your runs' files, and what runs you deleted left behind. Runs count for the account that
+ sent them: the one whose token `qa` used.
+ 
+diff --git a/website/docs/using-the-qa-cli.mdx b/website/docs/using-the-qa-cli.mdx
+index 7743167..284e82d 100755
+--- a/website/docs/using-the-qa-cli.mdx
++++ b/website/docs/using-the-qa-cli.mdx
+@@ -200,7 +200,7 @@ qa run -i a.jpg | tail -n 1 | jq .loss    # qa run and qa postprocess end with t
+ 
+ | Command | Prints |
+ |---|---|
+-| `qa batch <batch> --json` | `ok`, `exit_code`, `batch_label` (as saved: `@you\| <label>` from your computer), `label` (as given to `qa --label`), `commit`, `platform`, `shared`, `url` (the batch's page), `waited`, `dryrun`, `counts` (`runs`, `skipped`, `missed`), `storage_quota` (the [storage quota](/docs/user-guide/storage-quotas#in-your-terminal) nearly full once the files were sent, else `null`: `scope`, `used`, `limit`, `left`, `message`...), and `runs`, as `--list` describes them (`id`, `input_path`, `configurations`, `output_dir`, `skipped`...), with `local_output_dir` when the files were sent to the server, and `is_failed`, `missed` (why it [misses its targets](/docs/computing-quantitative-metrics#missed-targets), `[]` when it doesn't) and `metrics` once done. With `--commit`: `started`, `url`, `error`, `try_later`. |
++| `qa batch <batch> --json` | `ok`, `exit_code`, `batch_label` (as saved: `@you\| <label>` from your computer), `label` (as given to `qa --label`), `commit`, `platform`, `shared`, `url` (the batch's page), `waited`, `dryrun`, `counts` (`runs`, `skipped`, `missed`), and `runs`, as `--list` describes them (`id`, `input_path`, `configurations`, `output_dir`, `skipped`...), with `local_output_dir` when the files were sent to the server, and `is_failed`, `missed` (why it [misses its targets](/docs/computing-quantitative-metrics#missed-targets), `[]` when it doesn't) and `metrics` once done. With `--commit`: `started`, `url`, `error`, `try_later`. |
+ | `qa batch --list <batch>` | The runs the batch would do (already JSON, no need for `--json`). |
+ | `qa batch --list-batches --json` | `batches`: `name`, `kind` (`batch` or `alias`), `file`. |
+ | `qa runs <url> --json` | The runs of a web app page: input, configurations, parameters, metrics, `status`, `missed`, `output_dir`... ([Runs in scripts](/docs/apis#runs-in-scripts)). |
+diff --git a/website/release-notes/2027-07.md b/website/release-notes/2027-07.md
+index a9ecacb..fb13ea6 100644
+--- a/website/release-notes/2027-07.md
++++ b/website/release-notes/2027-07.md
+@@ -51,7 +51,7 @@ description: >-
+ ### Files and storage
+ - Compare any two files from your agent or chat app, without a project or a run: give [`qa mcp`](/docs/mcp#compare-files) two paths, on your computer or in the storage you share with QA-Board, or two URLs. Images show where they differ, benchmarks and test reports open in their viewers in the conversation, and the rest is a diff. On your computer, it reads the folder it starts in and those of `--files`. Experimental.
+ - Know what went wrong in a robot's recording: `qa upload drive.mcap` counts the errors and warnings of its log, and says what the first ones are and when. Name topics in *qaboard.yaml* to get their plots and metrics. It reads MCAP files and ROS bags, with `pip install "qaboard[recordings]"`, and is experimental ([robots' recordings](/docs/robot-recordings)).
+-- See it coming when storage runs out: after it sends files, `qa` says [what is left](/docs/user-guide/storage-quotas#in-your-terminal) of a quota that is nearly full, and what to do. A batch says it once. Runs done again no longer count twice while they run, which could refuse files that fit.
++- Do runs again near your [storage quota](/docs/user-guide/storage-quotas): they no longer count twice while they run, which could refuse files that fit.
+ - Know what to do about a file that is [too large](/docs/storage/uploads#too-large): `qa` says its size, the limit, and who can raise it on your server. When a proxy or a CDN refused it, it says so instead of printing a web page.
+ 
+ ## Server and administration

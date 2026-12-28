@@ -1,0 +1,399 @@
+diff --git a/backend/backend/clean.py b/backend/backend/clean.py
+index 700682f..8ea25da 100755
+--- a/backend/backend/clean.py
++++ b/backend/backend/clean.py
+@@ -246,29 +246,6 @@ def recorded_size(data, key: str):
+   return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+ 
+ 
+-@contextmanager
+-def finishing(events: list):
+-  """
+-  Around a job's deletions: finishes the GarbageEvents of `events`, also when it stops or fails in the middle. What it
+-  deleted until then is recorded, and its error stays the one people see.
+-  """
+-  def finish():
+-    for event in events:
+-      event.finish()
+-    db_session.commit()
+-  try:
+-    yield
+-  except BaseException:
+-    try:
+-      db_session.rollback()  # after an error of the database, nothing else works
+-      finish()
+-    except Exception:
+-      db_session.rollback()
+-      logger.exception("Could not record in the audit log what a job deleted before it failed")
+-    raise
+-  finish()
+-
+-
+ class Limits(NamedTuple):
+   """What a cleanup deletes in a project: the commits without new runs since these dates (None: whatever their age, nothing)"""
+   results: Optional[datetime.datetime]
+diff --git a/backend/backend/jobs/hard_delete.py b/backend/backend/jobs/hard_delete.py
+index 6e49d9b..85f76f2 100644
+--- a/backend/backend/jobs/hard_delete.py
++++ b/backend/backend/jobs/hard_delete.py
+@@ -30,7 +30,7 @@ from ..storage import check_storage_path
+ from ..fs_utils import rmtree, rm_empty_parents
+ from ..attempts import forget_attempts
+ from ..run_folders import SharedFolderError, other_runs_in
+-from ..clean import GarbageEvent, finishing, recorded_size
++from ..clean import GarbageEvent, recorded_size
+ from . import params as p
+ from .common import matching_projects, quiet, Folders, StorageUnavailable, Protection
+ from .report import Reporter, utcnow
+@@ -166,8 +166,13 @@ class HardDelete:
+       "which": self.runs, "created_before": self.params['created_before'], "created_after": self.params['created_after'],
+       **({"job_id": self.report.job_id} if self.report.job_id else {}),
+     }, action='storage.hard_delete', label='hard delete', counts=("runs", "batches", "runs_with_files", "bytes"))
+-    with finishing([self.event]):
++    try:
+       return self._project(project_id)
++    finally:
++      # also when asked to stop
++      if self.event.event is not None:
++        self.event.finish()
++        db_session.commit()
+ 
+   def _project(self, project_id: str) -> bool:
+     report = self.report
+diff --git a/backend/backend/jobs/storage_actions.py b/backend/backend/jobs/storage_actions.py
+index a432692..8de2ebf 100644
+--- a/backend/backend/jobs/storage_actions.py
++++ b/backend/backend/jobs/storage_actions.py
+@@ -26,7 +26,7 @@ from ..missed import save_missed
+ from . import params as p
+ from .common import quiet
+ from .report import Reporter, utcnow
+-from .scan import DELETABLE, live_run_in
++from .scan import DELETABLE, LEAVES, live_run_in
+ 
+ 
+ MAX_ITEMS = 10_000
+@@ -51,65 +51,29 @@ def deletable(entry: StorageScanEntry) -> bool:
+   return kinds <= DELETABLE | {'untracked_files', 'deleted_run', 'deleted_artifacts', 'untracked_run', 'untracked_export', 'export'}
+ 
+ 
+-def folder_deleted(entry: StorageScanEntry) -> bool:
+-  """Whether a folder it's in was deleted from the scan already: its files went, and were counted, with it"""
+-  parents = [str(parent) for parent in Path(entry.path).parents]
+-  return (db_session.query(StorageScanEntry.path)
+-          .filter(StorageScanEntry.scan_id == entry.scan_id, StorageScanEntry.path.in_(parents), StorageScanEntry.action == 'deleted')
+-          .first()) is not None
+-
+-
+ def in_projects(entry: StorageScanEntry) -> dict:
+-  """
+-  What projects have in a scan's folder: {project: [(path, bytes)]}, the biggest first. Their runs, artifacts and exports,
+-  and whatever is in their batches' folders. The other files aren't there: nothing says for sure whose they are.
+-  """
+-  # the batch whose folder it's in
+-  project_id = db_session.execute(text("""
+-    WITH RECURSIVE above AS (
+-      SELECT parent, ref FROM storage_scan_entries WHERE scan_id = :scan_id AND path = :path
+-      UNION ALL
+-      SELECT e.parent, e.ref FROM above JOIN storage_scan_entries e ON e.scan_id = :scan_id AND e.path = above.parent
+-      WHERE above.ref ->> 'project_id' IS NULL
+-    )
+-    SELECT ref ->> 'project_id' FROM above WHERE ref ->> 'project_id' IS NOT NULL
+-  """), {"scan_id": entry.scan_id, "path": entry.path}).scalar()
+-  # from folder to folder, parents first (their index is on the parent)
++  """What a scan's folder has of projects: {project: [(path, bytes)]}, the biggest first. Files outside of any aren't in it."""
++  # (from folder to folder: their index is on the parent)
+   found = db_session.execute(text("""
+     WITH RECURSIVE inside AS (
+-      SELECT path, parent, bytes, ref, action, 0 AS level FROM storage_scan_entries WHERE scan_id = :scan_id AND path = :path
++      SELECT path, kind, bytes, ref FROM storage_scan_entries WHERE scan_id = :scan_id AND path = :path
+       UNION ALL
+-      SELECT e.path, e.parent, e.bytes, e.ref, e.action, inside.level + 1
+-      FROM inside JOIN storage_scan_entries e ON e.scan_id = :scan_id AND e.parent = inside.path
+-      WHERE inside.action IS DISTINCT FROM 'deleted'
++      SELECT e.path, e.kind, e.bytes, e.ref FROM inside JOIN storage_scan_entries e ON e.scan_id = :scan_id AND e.parent = inside.path
++      WHERE e.action IS NULL
+     )
+-    SELECT inside.path, inside.parent, inside.bytes, inside.action = 'deleted' AS deleted,
+-           COALESCE(inside.ref ->> 'project_id', exports.project_id, ci_commits.project_id) AS project_id
++    SELECT inside.path, inside.bytes, COALESCE(inside.ref ->> 'project_id', exports.project_id, ci_commits.project_id) AS project_id
+     FROM inside
+     LEFT JOIN exports ON exports.id = CAST(inside.ref ->> 'export_id' AS integer)
+     LEFT JOIN outputs ON outputs.id = CAST(inside.ref ->> 'output_id' AS integer)
+     LEFT JOIN batches ON batches.id = COALESCE(outputs.batch_id, CAST(inside.ref ->> 'batch_id' AS integer))
+     LEFT JOIN ci_commits ON ci_commits.id = batches.ci_commit_id
+-    ORDER BY inside.level, inside.path
+-  """), {"scan_id": entry.scan_id, "path": entry.path})
+-  # each file counts once, in the innermost folder that says whose it is: {path: [project, bytes]}
+-  folders: dict = {}
+-  folder_of = {}
+-  for path, parent, size, deleted, owner_id in found:
+-    outer = folder_of.get(parent)
+-    owner_id = owner_id or (folders[outer][0] if outer else project_id)
+-    inherited = outer is not None and folders[outer][0] == owner_id
+-    if outer and (deleted or not inherited):
+-      folders[outer][1] -= size or 0
+-    if deleted:
+-      continue
+-    if owner_id and not inherited:
+-      folders[path] = [owner_id, size or 0]
+-      outer = path
+-    folder_of[path] = outer
++    WHERE inside.kind = ANY(:kinds)
++    ORDER BY inside.bytes DESC, inside.path
++  """), {"scan_id": entry.scan_id, "path": entry.path, "kinds": list(LEAVES)})
+   projects: dict = {}
+-  for path, (owner_id, size) in sorted(folders.items(), key=lambda item: (-item[1][1], item[0])):
+-    projects.setdefault(owner_id, []).append((path, max(size, 0)))
++  for path, size, project_id in found:
++    if project_id:
++      projects.setdefault(project_id, []).append((path, size or 0))
+   return projects
+ 
+ 
+@@ -132,32 +96,34 @@ class DeletePaths:
+ 
+   @staticmethod
+   def run(params, report: Reporter):
+-    from ..clean import finishing
+-    events = []
+-    with finishing(events):
++    events = {}
++    try:
+       DeletePaths.delete(params, report, events)
++    finally:
++      # also when asked to stop
++      for event in events.values():
++        event.finish()
++      db_session.commit()
+ 
+   @staticmethod
+-  def record(events: list, projects: dict, params, report: Reporter):
++  def record(events: dict, projects: dict, params, report: Reporter):
+     """In the audit log of each project it had files of, for people who look for them. An event per project and job."""
+     from ..clean import GarbageEvent
+     for project_id, paths in projects.items():
+-      event = next((e for e in events if e.project_id == project_id), None)
+-      if event is None:
+-        event = GarbageEvent(project_id, {
++      if project_id not in events:
++        events[project_id] = GarbageEvent(project_id, {
+           "paths": [], "scan_id": params['scan_id'], "requested_by": params.get('requested_by'),
+           **({"job_id": report.job_id} if report.job_id else {}),
+         }, action='storage.delete_paths', label='storage cleanup', counts=("deleted", "bytes"))
+-        events.append(event)
++      event = events[project_id]
+       event.settings = {**event.settings, "paths": [*event.settings["paths"], *(capped(path) for path, _ in paths)][:MAX_PATHS]}
+       event.add(deleted=len(paths), bytes=sum(size for _, size in paths))
+ 
+   @staticmethod
+-  def delete(params, report: Reporter, events: list):
++  def delete(params, report: Reporter, events: dict):
+     done = set(report.progress.get('paths_finished') or [])
+     report.set(paths_total=len(params['paths']))
+-    # folders before what is inside them, when both were selected
+-    for path in sorted(params['paths']):
++    for path in params['paths']:
+       if path in done:
+         continue
+       if report.should_stop():
+@@ -173,8 +139,7 @@ class DeletePaths:
+         report.error('other', f"{path} has files of a run, in {run_folder}: it's not deleted. Scan the storage again.", path=path)
+         report.add(paths_failed=1)
+         continue
+-      already_counted = folder_deleted(entry)
+-      projects = in_projects(entry) if not already_counted else {}
++      projects = in_projects(entry)
+       try:
+         check_storage_path(path)
+         with quiet():
+@@ -186,7 +151,7 @@ class DeletePaths:
+         continue
+       entry.action = 'deleted'
+       DeletePaths.record(events, projects, params, report)
+-      report.add(paths_deleted=1, bytes_deleted=0 if already_counted else entry.bytes or 0)
++      report.add(paths_deleted=1, bytes_deleted=entry.bytes or 0)
+       ref = entry.ref or {}
+       if ref.get('export_id'):
+         export = db_session.get(Export, ref['export_id'])
+diff --git a/backend/integration_tests/test_audit_events.py b/backend/integration_tests/test_audit_events.py
+index 5880ccf..e424af9 100644
+--- a/backend/integration_tests/test_audit_events.py
++++ b/backend/integration_tests/test_audit_events.py
+@@ -257,7 +257,7 @@ def test_deleting_what_a_scan_found_is_recorded_in_its_projects(admin, world, st
+   assert (event.target_type, event.target_id, event.actor_kind) == ('project', 'proj/a', 'system')
+   assert event.meta["deleted"] == 61 and event.meta["bytes"] > 600 and event.meta["requested_by"] == 'root' and event.meta["job_id"] == answer["id"]
+   # not all of them: events stay small
+-  assert len(event.meta["paths"]) == 50 and set(event.meta["paths"]) < set(paths)
++  assert len(event.meta["paths"]) == 50 and event.meta["paths"][0] == str(deleted.output_dir)
+   assert recorded['proj/b'].meta["paths"] == [str(other)]
+ 
+ 
+@@ -276,110 +276,6 @@ def test_deleting_a_folder_is_recorded_in_the_projects_it_has_files_of(admin, wo
+     ('proj/a', 1, 2, str(runs[0].output_dir)), ('proj/b', 1, 2, str(runs[1].output_dir))}
+ 
+ 
+-def deleted_paths(admin, storage, paths):  # noqa: F811
+-  """Deletes what a scan found: {project: (number, bytes, paths)} in the projects' audit logs"""
+-  from .test_jobs import start, run_jobs, job
+-  from .test_storage_scan import scan
+-  result = scan(admin, storage)
+-  answer = start(admin, kind='delete_paths', scan_id=result["id"], paths=[str(path) for path in paths])
+-  run_jobs()
+-  progress = job(admin, answer["id"])["progress"]
+-  return progress, {e.project_id: (e.meta["deleted"], e.meta["bytes"], sorted(e.meta["paths"])) for e in events('storage.delete_paths')}
+-
+-
+-def test_files_in_a_batchs_folder_are_its_projects(admin, world, storage):  # noqa: F811
+-  """Not only runs: notes, or a folder of some script. Elsewhere, no one says whose they are"""
+-  from .test_storage_scan import write
+-  batch, nested = world.batch('proj/a'), world.batch('proj/a/nested')
+-  world.run(batch, deleted=False, files=True)
+-  world.run(nested, deleted=False, files=True)
+-  world.commit()
+-  notes, deep = write(batch.batch_dir / 'notes', size=100), write(nested.batch_dir / 'x' / 'y', size=10)
+-  # beside the batches: maybe of a project whose name starts the same
+-  beside = write(storage / 'proj' / 'a' / 'stuff', size=1000)
+-  _, recorded = deleted_paths(admin, storage, [notes, deep, beside])
+-  assert not notes.exists() and not deep.exists() and not beside.exists()
+-  assert recorded == {'proj/a': (1, 100, [str(notes)]), 'proj/a/nested': (1, 10, [str(deep)])}
+-
+-
+-@pytest.mark.parametrize('inner_first', [True, False])
+-def test_a_folder_and_what_is_inside_count_once(admin, world, storage, inner_first):  # noqa: F811
+-  from .test_storage_scan import write
+-  batch = world.batch('proj')
+-  world.run(batch, deleted=False, files=True)
+-  world.commit()
+-  untracked = write(batch.batch_dir / 'x' / 'untracked', size=100, name='run.json')
+-  paths = [untracked, untracked.parent] if inner_first else [untracked.parent, untracked]
+-  progress, recorded = deleted_paths(admin, storage, paths)
+-  assert not untracked.parent.exists()
+-  assert recorded == {'proj': (1, 100, [str(untracked.parent)])}
+-  assert progress["bytes_deleted"] == 100 and progress["paths_deleted"] == 2
+-
+-
+-def test_a_folder_after_what_was_inside(admin, world, storage):  # noqa: F811
+-  """Of the same scan, in two times: the folder's size was measured before"""
+-  from .test_jobs import start, run_jobs
+-  from .test_storage_scan import scan, write
+-  batch = world.batch('proj')
+-  world.run(batch, deleted=False, files=True)
+-  world.commit()
+-  untracked = write(batch.batch_dir / 'x' / 'untracked', size=100, name='run.json')
+-  write(batch.batch_dir / 'x', size=5)
+-  scan_id = scan(admin, storage)["id"]
+-  for path in (untracked, untracked.parent):
+-    start(admin, kind='delete_paths', scan_id=scan_id, paths=[str(path)])
+-    run_jobs()
+-  assert [(e.meta["deleted"], e.meta["bytes"]) for e in events('storage.delete_paths')] == [(1, 100), (1, 5)]
+-
+-
+-def test_the_error_of_a_job_isnt_hidden_by_its_events(admin, world, storage, monkeypatch):  # noqa: F811
+-  """The database fails in the middle: the job says that error, and what it had deleted is recorded"""
+-  from sqlalchemy import text
+-  from backend.database import db_session
+-  from backend.jobs import hard_delete, storage_actions
+-  from .test_jobs import start, run_jobs, job
+-  from .test_storage_scan import scan, write
+-  first, second = world.batch('proj', label='first'), world.batch('proj', label='second')
+-  world.run(first)
+-  world.run(second)
+-  world.commit()
+-  paths = [write(first.batch_dir / name, size=100, name='run.json') for name in ('a', 'b')]
+-  world.run(first, deleted=False, files=True)
+-  world.commit()
+-  scan_id = scan(admin, storage)["id"]
+-
+-  def fails_at(real, time):
+-    calls = []
+-    def call(*args, **kwargs):
+-      calls.append(args)
+-      if len(calls) == time:
+-        db_session.execute(text("SELECT nothing FROM nowhere"))
+-      return real(*args, **kwargs)
+-    return call
+-  with monkeypatch.context() as patched:
+-    patched.setattr(hard_delete.HardDelete, 'batch', fails_at(hard_delete.HardDelete.batch, 2))
+-    answer = start(admin, projects=['proj'])
+-    run_jobs()
+-  failed = job(admin, answer["id"])
+-  assert failed["status"] == 'failed' and 'nowhere' in failed["error"], failed["error"]
+-  assert [e.meta["runs"] for e in events('storage.hard_delete')] == [1]
+-
+-  with monkeypatch.context() as patched:
+-    # its files are gone, the database didn't save it: the event does
+-    real = storage_actions.DeletePaths.record
+-
+-    def record(*args):
+-      real(*args)
+-      db_session.execute(text("SELECT nothing FROM nowhere"))
+-    patched.setattr(storage_actions.DeletePaths, 'record', staticmethod(record))
+-    answer = start(admin, kind='delete_paths', scan_id=scan_id, paths=[str(path) for path in paths])
+-    run_jobs()
+-  failed = job(admin, answer["id"])
+-  assert failed["status"] == 'failed' and 'nowhere' in failed["error"], failed["error"]
+-  assert not paths[0].exists() and paths[1].exists()
+-  assert [(e.meta["deleted"], e.meta["paths"]) for e in events('storage.delete_paths')] == [(1, [str(paths[0])])]
+-
+-
+ def test_restoring_artifacts(world, monkeypatch):
+   """It runs code on the server or in CI: recorded, unless a recreation already in progress is waited for"""
+   from backend.database import db_session
+diff --git a/docs/todo/backend.md b/docs/todo/backend.md
+index 9ec62a4..26807fc 100644
+--- a/docs/todo/backend.md
++++ b/docs/todo/backend.md
+@@ -23,10 +23,6 @@ change with it.
+ - The web app shows one branch per commit and no tags; the search's `branch:` only looks at that branch (`search.py`). [S]
+ - `git_refs` keeps the names of branches whose commits were all deleted. Deleting them must not race with results
+   that arrive on the same branch (foreign key). [S]
+-- **Files deleted from a scan outside of batches' folders aren't in any project's audit log** (`in_projects`,
+-  jobs/storage_actions.py): folders next to the commits' in a project's storage, or in a commit's folder but not in a batch's.
+-  Projects can share a storage root, and sub-projects are in their parents' folders, so their path isn't enough to say
+-  whose they are. Say it when only one project saves there. Smaller folders than the scan's `min_size_mb` aren't known either. [S]
+ - **Transactions open during slow work** block the migrations of the tables they read (`end_transaction`, `backend/database.py`).
+   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
+   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
+diff --git a/website/docs/backend-admin/audit-log.mdx b/website/docs/backend-admin/audit-log.mdx
+index 0a4f804..c0dc782 100644
+--- a/website/docs/backend-admin/audit-log.mdx
++++ b/website/docs/backend-admin/audit-log.mdx
+@@ -25,8 +25,7 @@ redone or deleted...
+   runs redone, batches stopped, and CI jobs started from the web app (GitLab, GitHub Actions, Jenkins).
+ - **Deleting**: batches, runs, milestones, files deleted from **Storage usage** or by the cleanup jobs, and old results
+   deleted by the projects' [retention](/docs/storage/deleting-old-data) (one event per project and cleanup). Hard deletes, and
+-  deletions from a storage scan, are also in the audit log of each project whose runs, batches' folders, artifacts or
+-  exports they deleted something of. Other files from a scan are only here: QA-Board can't say whose they are.
++  deletions from a storage scan, are also in the audit log of each project they deleted something of.
+ - **Changing results**: runs marked as failed, or whose metrics or status were edited, with their old and new values.
+   Renamed and moved batches, and milestones.
+ - **Access**: sign-ins (and failed ones), tokens, `qa auth login` approvals, [apps](/docs/backend-admin/mcp-clients) registered, allowed or revoked, users, groups, roles on projects,
+diff --git a/website/docs/user-guide/project-audit-log.mdx b/website/docs/user-guide/project-audit-log.mdx
+index d499c66..3833ff4 100644
+--- a/website/docs/user-guide/project-audit-log.mdx
++++ b/website/docs/user-guide/project-audit-log.mdx
+@@ -11,9 +11,7 @@ A batch disappeared, a tuning of 2,000 runs is filling the cluster, a run's metr
+ Open **Admin → Audit log** in the project's sidebar. Events are newest first, about the project and the subprojects you can see:
+ - batches and tunings started from the web app, runs redone, batches stopped, CI jobs started from the web app,
+ - batches, runs and milestones deleted, and old results deleted by the project's [retention](/docs/storage/deleting-old-data),
+-- what is deleted to free space: deleted runs purged for good, and, from a scan of the storage, what QA-Board doesn't use
+-  in the folders of the project's batches, what is left of deleted artifacts, and exports, with their folders. Files that
+-  a scan found elsewhere in the storage aren't listed: QA-Board can't say whose they are,
++- what administrators delete to free space: deleted runs purged for good, and files QA-Board doesn't track, with their folders,
+ - runs marked as failed or whose metrics were edited, with their old and new values, batches renamed or moved,
+ - roles, visibility and access requests,
+ - the project's [secrets](/docs/triggering-third-party-tools#secrets) added, changed or removed, and each request that sent them.
+diff --git a/website/release-notes/2027-08.md b/website/release-notes/2027-08.md
+index 6067aaf..0316275 100644
+--- a/website/release-notes/2027-08.md
++++ b/website/release-notes/2027-08.md
+@@ -36,7 +36,7 @@ description: >-
+ - Know when `start_run()` [replaces a run](/docs/log-from-code#identity) that ended well, because the experiment, the input and the configurations are the same: it says so, and how to keep both.
+ 
+ ## Server and administration
+-- Find what administrators deleted in the [project's audit log](/docs/user-guide/project-audit-log): deleted runs purged for good, and what a storage scan found in its batches' folders, with how many and how big. Only the jobs' pages said it.
++- Find what administrators deleted in the [project's audit log](/docs/user-guide/project-audit-log): deleted runs purged for good, and the folders a storage scan found, with how many and how big. Only the jobs' pages said it.
+ 
+ ## Performance
+ - Get answers about 5 times faster from `/api/v1/projects` on servers with hundreds of projects, for the scripts that call it. Its `total_commits` can be a minute old. Many requests at once no longer slow the server for everyone as much.

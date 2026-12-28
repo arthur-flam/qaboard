@@ -1,0 +1,1402 @@
+diff --git a/backend/backend/api/compare.py b/backend/backend/api/compare.py
+index f0d14c1..32b4419 100644
+--- a/backend/backend/api/compare.py
++++ b/backend/backend/api/compare.py
+@@ -32,7 +32,7 @@ from ..missed import definitions_of
+ from ..storage import is_storage_path
+ from ..milestone_numbers import find as find_by_ref
+ from ..attempts import reruns_of, rerun_counts
+-from ..project_settings import gate_settings, metrics_settings
++from ..project_settings import gate_settings
+ 
+ 
+ def is_ci_alias(label: str) -> bool:
+@@ -272,10 +272,7 @@ def compare_commit(commit_id):
+ 
+   definitions = definitions_of(batch, commit)
+   ref_definitions = definitions_of(ref_batch, ref_commit) if ref_commit else {}
+-  # Failed runs are left out of the numbers, unless the project's owners count them, or the request says
+-  asked = request.args.get('count_failed_runs', '').lower()
+-  count_failed_runs = asked in ('1', 'true', 'yes') if asked else (metrics_settings(db_session, project_id) or {}).get('count_failed_runs') is True
+-  comparison = compare_outputs(new_dicts, ref_dicts, definitions, metrics, count_failed_runs)
++  comparison = compare_outputs(new_dicts, ref_dicts, definitions, metrics)
+   # Which way was better at the reference: a commit that says otherwise doesn't change how `qa gate` checks the
+   # project's rules. null when the reference doesn't declare the metric: a guess wouldn't win over what the commit declares.
+   ref_info_of = metrics_info(ref_definitions, comparison['metrics'])
+@@ -312,8 +309,6 @@ def compare_commit(commit_id):
+       'gate': own_gate_config(ref_commit),
+     },
+     'metrics': comparison['metrics'],
+-    # `qa gate` and `qa mcp` compute other numbers from `tests`: they count the same runs
+-    'count_failed_runs': count_failed_runs,
+     'target_changes': target_changes([o for o in new_dicts if o.get('output_type') != 'optim_iteration'], definitions, ref_definitions),
+     'tests': comparison['tests'],
+     'bit_accuracy': bit_accuracy,
+diff --git a/backend/backend/api/project_settings.py b/backend/backend/api/project_settings.py
+index 88f275f..b4bfb69 100644
+--- a/backend/backend/api/project_settings.py
++++ b/backend/backend/api/project_settings.py
+@@ -102,7 +102,7 @@ def set_project_metrics():
+   if forbidden := may_manage(project_id):
+     return forbidden
+   if 'metrics' not in body:
+-    return jsonify({"error": "`metrics` is required: {key, definitions, count_failed_runs}, or null to remove them"}), 400
++    return jsonify({"error": "`metrics` is required: {key, definitions}, or null to remove them"}), 400
+   try:
+     metrics = clean_metrics(body['metrics'])
+   except SettingsError as e:
+diff --git a/backend/backend/compare.py b/backend/backend/compare.py
+index 12b64f5..09b2a73 100644
+--- a/backend/backend/compare.py
++++ b/backend/backend/compare.py
+@@ -225,19 +225,11 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
+ 
+ # ---------------------------------------------------------------------------- the comparison
+ 
+-def finished_outputs(outputs: List[Dict]) -> List[Dict]:
+-  return [o for o in outputs if not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
+-
+-
+-def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], count_failed: bool = False) -> Tuple[List[Dict], List[Dict]]:
+-  """
+-  The runs `qa gate`'s medians are over: finished runs, and all the reference's runs on the same inputs. Not those that
+-  failed, whose metrics are what they sent before, unless the project counts them.
+-  """
+-  counts = lambda o: not o.get('is_pending') and (count_failed or not o.get('is_failed'))  # noqa: E731
+-  new = [o for o in finished_outputs(new_outputs) if counts(o)]
++def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
++  """The runs `qa gate`'s medians are over: finished runs, and all the reference's runs on the same inputs"""
++  new = [o for o in new_outputs if not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
+   new_inputs = {o.get('test_input_path') for o in new}
+-  ref = [o for o in ref_outputs if counts(o) and o.get('test_input_path') in new_inputs]
++  ref = [o for o in ref_outputs if not o.get('is_pending') and o.get('test_input_path') in new_inputs]
+   return new, ref
+ 
+ 
+@@ -260,28 +252,22 @@ def compared_values(new_values: List[float], matched_values: List[float], paired
+   return [new for new, _ in paired], [ref for _, ref in paired]
+ 
+ 
+-def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None, count_failed: bool = False) -> Dict[str, Any]:
++def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None) -> Dict[str, Any]:
+   """
+   Per metric, {value, median, count, pass_rate} of the new and reference runs.
+   - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
+     many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
+   - `median`, `count`, and the medians' `delta` and `delta_relative`: for `qa gate`, over all the reference's runs on the same
+-    inputs.
+-  Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
++    inputs. They decide merges: they didn't change when the Summary's did.
+   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
+   `metrics` restricts the metrics, by default all those with numbers in the new runs.
+   """
+   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
+   ref_all = sorted((prepare_output(o) for o in ref_outputs), key=lambda o: o['id'])
+-  new = finished_outputs(new_all)
+-  new_counted, ref = summary_outputs(new_all, ref_all, count_failed)
++  new, ref = summary_outputs(new_all, ref_all)
+   reference_runs = ReferenceRuns(ref_all)
+   matches = [matching_output(o, reference_runs.candidates(o)) for o in new]
+-  # the runs in the numbers, each with its reference run if that one counts too
+-  counted_ids = {o['id'] for o in new_counted}
+-  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) else None)
+-             for o, (output_ref, _) in zip(new, matches) if o['id'] in counted_ids]
+-  matched = list({output_ref['id']: output_ref for _, output_ref in counted if output_ref}.values())
++  matched = list({output_ref['id']: output_ref for output_ref, _ in matches if output_ref}.values())
+ 
+   if metrics is None:
+     keys = []
+@@ -294,12 +280,12 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
+   summary = {}
+   for key in keys:
+     m = info[key]
+-    new_values = [o['metrics'][key] for o in new_counted if is_number((o.get('metrics') or {}).get(key))]
++    new_values = [o['metrics'][key] for o in new if is_number((o.get('metrics') or {}).get(key))]
+     ref_values = [o['metrics'][key] for o in ref if is_number((o.get('metrics') or {}).get(key))]
+     matched_values = [o['metrics'][key] for o in matched if is_number((o.get('metrics') or {}).get(key))]
+     new_median, ref_median = median(new_values), median(ref_values)
+     aggregation = aggregation_of(m)
+-    paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, output_ref in counted) if None not in pair]
++    paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, (output_ref, _) in zip(new, matches)) if None not in pair]
+     new_compared, ref_compared = compared_values(new_values, matched_values, paired, aggregation)
+     new_value, ref_value = aggregate(new_compared, aggregation), aggregate(ref_compared, aggregation)
+     summary[key] = {
+@@ -340,7 +326,6 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
+       'configurations': o.get('configurations'),
+       'extra_parameters': o.get('extra_parameters'),
+       'is_failed': bool(o.get('is_failed')),
+-      'reference_is_failed': bool(output_ref.get('is_failed')) if output_ref else None,
+       # the targets it misses, and its reference run's (backend/missed.py): null for none
+       'missed': o.get('missed'),
+       'reference_missed': output_ref.get('missed') if output_ref else None,
+diff --git a/backend/backend/openapi.yaml b/backend/backend/openapi.yaml
+index 13d3cdd..224ebc6 100644
+--- a/backend/backend/openapi.yaml
++++ b/backend/backend/openapi.yaml
+@@ -1583,7 +1583,7 @@ paths:
+         reference's, and each run against its reference run. `qa gate` uses it.
+ 
+         The reference's `value` and `pass_rate` are over its runs matched with the commit's, its `median` and `count` over all its
+-        runs on the same inputs. Failed runs aren't in these numbers, unless `count_failed_runs`: they are in `tests`.
++        runs on the same inputs.
+ 
+         Check `status` first: the numbers are final only when it is `complete`.
+       parameters:
+@@ -1619,12 +1619,6 @@ paths:
+           in: query
+           description: "`true` also compares the runs' files, like `qa check-bit-accuracy`."
+           schema: {type: boolean, default: false}
+-        - name: count_failed_runs
+-          in: query
+-          description: >-
+-            Whether failed runs count in `metrics`, with what they returned before they failed. Default: `count_failed_runs` in the
+-            project's metrics settings, else `false`.
+-          schema: {type: boolean}
+       responses:
+         "200":
+           description: The comparison.
+@@ -9638,7 +9632,6 @@ components:
+               configurations: {type: array, items: {}}
+               extra_parameters: {type: object, additionalProperties: true}
+               is_failed: {type: boolean}
+-              reference_is_failed: {type: [boolean, "null"], description: "`null` without a reference run."}
+               missed:
+                 type: [array, "null"]
+                 items: {type: object, additionalProperties: true}
+@@ -9692,7 +9685,6 @@ components:
+             checked: {type: integer}
+             mismatched: {type: integer}
+             unavailable: {type: integer}
+-        count_failed_runs: {type: boolean, description: Whether failed runs are in the numbers of `metrics`.}
+         project_gate:
+           type: [object, "null"]
+           description: >-
+@@ -11031,7 +11023,6 @@ components:
+             properties:
+               smaller_is_better: {type: [boolean, "null"], description: "`null`: neither way is better."}
+               tolerance: {type: [number, string], description: "How much it may change before it matters: `2%` of the reference's value, `0.1 dB` in the unit QA-Board shows, or a number, a value like those runs return. The gate only uses its own limits."}
+-        count_failed_runs: {type: boolean, description: "Failed runs count in comparisons and in the gate's rules on all the runs, with what they returned before they failed. Left out when `false`."}
+     ProjectMetrics:
+       type: object
+       properties:
+diff --git a/backend/backend/project_settings.py b/backend/backend/project_settings.py
+index 583a1be..ca4cfc4 100644
+--- a/backend/backend/project_settings.py
++++ b/backend/backend/project_settings.py
+@@ -7,7 +7,7 @@ project's rules on top of the commit's own: a commit can't change them.
+ 
+ The metrics' settings (the Quality page's table, docs/rfcs/metrics.md) say which metrics come first on every page, and
+ which way is better and how much change is tolerated where the owners decide it rather than the code: {"key": ["psnr",
+-"runtime"], "definitions": {"psnr": {"smaller_is_better": false, "tolerance": "1%"}}, "count_failed_runs": true}. They win over what commits declare: qaboard/key_metrics.py applies them.
++"runtime"], "definitions": {"psnr": {"smaller_is_better": false, "tolerance": "1%"}}}. They win over what commits declare: qaboard/key_metrics.py applies them.
+ """
+ import json
+ from typing import Any, Dict, Optional, Tuple
+@@ -25,8 +25,7 @@ MAX_GATE_BYTES = 64 * 1024
+ # "Key" metrics are the few people look at first. The server aggregates 20 at once in lists (max_aggregated_metrics)
+ MAX_KEY_METRICS = 20
+ MAX_METRIC_DEFINITIONS = 500
+-# count_failed_runs: comparisons and the gate's rules on all the runs leave failed runs out, unless it's true (compare.py)
+-METRICS_KEYS = ('key', 'definitions', 'count_failed_runs')
++METRICS_KEYS = ('key', 'definitions')
+ 
+ 
+ class SettingsError(ValueError):
+@@ -136,9 +135,6 @@ def clean_metrics(metrics: Any) -> Optional[Dict[str, Any]]:
+     raise SettingsError("metrics.definitions: expected an object, {metric: {smaller_is_better, tolerance}}")
+   if len(definitions) > MAX_METRIC_DEFINITIONS:
+     raise SettingsError(f"metrics.definitions: at most {MAX_METRIC_DEFINITIONS} metrics")
+-  count_failed_runs = metrics.get('count_failed_runs')
+-  if not isinstance(count_failed_runs, (bool, type(None))):
+-    raise SettingsError("metrics.count_failed_runs: expected true or false")
+   cleaned = {}
+   for name, definition in definitions.items():
+     _metric_name(name, 'metrics.definitions')
+@@ -151,10 +147,9 @@ def clean_metrics(metrics: Any) -> Optional[Dict[str, Any]]:
+       cleaned[name]['tolerance'] = clean_tolerance(definition['tolerance'])
+       if cleaned[name]['tolerance'] is None:
+         raise SettingsError(f"metrics.definitions.{name}.tolerance: expected a percentage of the reference's value, like \"2%\", or a number in the metric's unit, like \"0.1 dB\" or 0.05, got {str(definition['tolerance'])[:50]!r}")
+-  if not key and not cleaned and not count_failed_runs:
++  if not key and not cleaned:
+     return None
+-  # only when set, like in the settings saved before it existed
+-  return {'key': key, 'definitions': cleaned, **({'count_failed_runs': True} if count_failed_runs else {})}
++  return {'key': key, 'definitions': cleaned}
+ 
+ 
+ def get_settings(session, project_id: str):
+@@ -170,7 +165,7 @@ def gate_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
+ 
+ 
+ def metrics_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
+-  """What the project's owners set about its metrics, {key, definitions, count_failed_runs}, None if nothing"""
++  """What the project's owners set about its metrics, {key, definitions}, None if nothing"""
+   settings = get_settings(session, project_id)
+   metrics = (settings.data or {}).get('metrics') if settings is not None else None
+   return metrics if isinstance(metrics, dict) else None
+diff --git a/backend/integration_tests/test_project_settings.py b/backend/integration_tests/test_project_settings.py
+index 0b451d8..cea016a 100644
+--- a/backend/integration_tests/test_project_settings.py
++++ b/backend/integration_tests/test_project_settings.py
+@@ -149,20 +149,6 @@ def save_metrics(client, metrics):
+   return client.post('/api/v1/project/settings/metrics', json={"project": PROJECT, "metrics": metrics})
+ 
+ 
+-def test_owners_choose_whether_failed_runs_count(team):
+-  alice, bob = team['alice'], team['bob']
+-  assert ingest(bob, rel_input_path="inputs/ok.txt", metrics={"score": 2.0}).status_code == 200
+-  assert ingest(bob, rel_input_path="inputs/crashed.txt", metrics={"score": 10.0}, is_failed=True).status_code == 200
+-  def score(query=''):
+-    answer = bob.get(f'/api/v1/commit/{SHA}/compare?project={PROJECT}{query}').get_json()
+-    return answer["count_failed_runs"], answer["metrics"]["score"]["new"]["count"], answer["metrics"]["score"]["new"]["value"]
+-  assert score() == (False, 1, 2.0)
+-  assert score('&count_failed_runs=true') == (True, 2, 6.0)
+-  assert save_metrics(alice, {"count_failed_runs": True}).get_json()["metrics"]["count_failed_runs"] is True
+-  assert score() == (True, 2, 6.0)
+-  assert score('&count_failed_runs=false') == (False, 1, 2.0)
+-
+-
+ def test_owners_choose_the_metrics(team):
+   alice, bob, carol = team['alice'], team['bob'], team['carol']
+   # the code has PSNR the wrong way around
+diff --git a/backend/tests/test_compare.py b/backend/tests/test_compare.py
+index b1ef8f7..f8f2a68 100644
+--- a/backend/tests/test_compare.py
++++ b/backend/tests/test_compare.py
+@@ -106,34 +106,6 @@ def test_metrics_definitions():
+   assert metrics_info({'m': {'smaller_is_better': None}}, ['m'])['m']['smaller_is_better'] is None
+ 
+ 
+-def test_failed_runs_count_only_when_asked():
+-  definitions = FIXTURE['available_metrics']
+-  comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), definitions, count_failed=True)
+-  check_summary(comparison['metrics'], FIXTURE['expected']['summary_with_failed'])
+-  # they are in the tests either way
+-  check_diff(comparison['tests'], FIXTURE['expected']['diff'])
+-  assert [t['id'] for t in comparison['tests'] if t['is_failed']] == [104]
+-  assert {t['reference_is_failed'] for t in comparison['tests'] if t['reference_id'] is None} == {None}
+-
+-
+-def test_failed_reference_runs_are_left_out():
+-  ref = [{**o, 'is_failed': o['id'] == 201} for o in fixture_outputs('ref')]
+-  comparison = compare_outputs(fixture_outputs('new'), ref, FIXTURE['available_metrics'])
+-  psnr = comparison['metrics']['psnr']
+-  # 29, 33, 32, 30 against 29.5, 33, 32.5, 29: neither 101 nor its failed reference count in the averages
+-  assert (psnr['compared'], psnr['new']['value'], psnr['ref']['value']) == (4, approx(31), approx(31))
+-  # the gate's medians: over all the new runs that worked, and the reference's that did
+-  assert (psnr['new']['count'], psnr['ref']['count']) == (5, 4)
+-  test = next(t for t in comparison['tests'] if t['id'] == 101)
+-  assert (test['is_failed'], test['reference_is_failed'], test['metrics']['psnr']['delta']) == (False, True, approx(1))
+-
+-
+-def test_when_every_run_failed_there_are_no_numbers():
+-  new = [{**o, 'is_failed': True} for o in fixture_outputs('new')]
+-  psnr = compare_outputs(new, fixture_outputs('ref'), FIXTURE['available_metrics'])['metrics']['psnr']
+-  assert (psnr['compared'], psnr['new']['value'], psnr['new']['median'], psnr['new']['count'], psnr['new']['pass_rate']) == (0, None, None, 0, None)
+-
+-
+ def test_undeclared_metrics_are_compared():
+   # all the metrics with numbers, declared or not; without a direction there is no pass rate
+   comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), {'psnr': {'smaller_is_better': None, 'target': 30}})
+@@ -495,7 +467,7 @@ def test_ci_names_the_ci_batch(compare_api, dummy_app):
+   ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2)
+   data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&batch=ci', branch_commit=ref).get_json()
+   assert data['commit']['batch'] == 'default' and data['reference']['batch'] == 'default'
+-  assert data['metrics']['psnr']['new']['count'] == 5
++  assert data['metrics']['psnr']['new']['count'] == 6
+ 
+ 
+ def test_missing_reference(compare_api, dummy_app):
+@@ -505,7 +477,7 @@ def test_missing_reference(compare_api, dummy_app):
+   assert data['reference']['id'] is None
+   assert 'no commit on the branch "main" has runs in the batch "default"' in data['messages'][0]
+   # what can be computed without a reference still is
+-  assert data['metrics']['psnr']['new']['median'] == 31 and data['metrics']['psnr']['ref']['median'] is None
++  assert data['metrics']['psnr']['new']['median'] == 30.5 and data['metrics']['psnr']['ref']['median'] is None
+ 
+ 
+ def test_reference_without_runs(compare_api, dummy_app):
+diff --git a/backend/tests/test_project_settings.py b/backend/tests/test_project_settings.py
+index 44e1d24..c3a82fe 100644
+--- a/backend/tests/test_project_settings.py
++++ b/backend/tests/test_project_settings.py
+@@ -80,11 +80,8 @@ def test_clean_metrics():
+   assert clean_metrics({"key": ["psnr"]}) == {"key": ["psnr"], "definitions": {}}
+   tolerances = {"psnr": {"tolerance": 0.05}, "runtime": {"tolerance": " 2.0 %", "smaller_is_better": True}}
+   assert clean_metrics({"definitions": tolerances})["definitions"] == {"psnr": {"tolerance": 0.05}, "runtime": {"tolerance": "2%", "smaller_is_better": True}}
+-  assert clean_metrics({"count_failed_runs": True}) == {"key": [], "definitions": {}, "count_failed_runs": True}
+-  assert clean_metrics({"count_failed_runs": False}) is None
+   for bad, message in [
+     ([], "expected an object"),
+-    ({"count_failed_runs": "no"}, "metrics.count_failed_runs: expected"),
+     ({"keys": ["psnr"]}, "unknown keys keys"),
+     ({"key": "psnr"}, "metrics.key: expected a list"),
+     ({"key": ["psnr", 3]}, "metrics.key: expected the name of a metric"),
+@@ -102,4 +99,3 @@ def test_clean_metrics():
+       clean_metrics(bad)
+     assert message in str(error.value), bad
+   assert gate_changes(None, clean_metrics({"key": ["psnr"]}), METRICS_KEYS) == {"key": {"from": None, "to": ["psnr"]}, "definitions": {"from": None, "to": {}}}
+-  assert gate_changes(clean_metrics({"key": ["psnr"]}), clean_metrics({"key": ["psnr"], "count_failed_runs": True}), METRICS_KEYS) == {"count_failed_runs": {"from": None, "to": True}}
+diff --git a/docs/pypi-releases/qaboard-2.2.0.md b/docs/pypi-releases/qaboard-2.2.0.md
+index a6038f2..5d20b23 100644
+--- a/docs/pypi-releases/qaboard-2.2.0.md
++++ b/docs/pypi-releases/qaboard-2.2.0.md
+@@ -17,7 +17,6 @@ It has everything since 2.1.0 (December 24, 2026), for `qa` (`pip install --upgr
+ Also check:
+ - **Averages instead of medians:** the Summary, Trends, emails and `qa mcp` now show a metric's average over the runs. Declare `aggregation="median"` to keep the median, or the new `"geomean"` for runs of very different sizes. `qa gate` still checks medians by default ([aggregation](https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#fields)).
+ - **The Summary compares input by input:** runs without a reference run are left out, and a line says how many, so some numbers move, in `qa mcp` too. **All runs** counts them all, and a menu chooses how runs make one number ([Summary](https://samsung.github.io/qaboard/docs/user-guide/metrics#summary)).
+-- **Failed runs no longer count** in the Summary, `qa mcp` and the gate's medians, like in Trends. **The gate's verdict can change** if you allow failed runs with `max_failed_runs`. Turn on **Count failed runs** above the Summary, or [for the project](https://samsung.github.io/qaboard/docs/user-guide/project-gate#count-failed-runs) ([failed runs left out](https://samsung.github.io/qaboard/docs/user-guide/metrics#failed-runs-left-out)).
+ - **Plots are drawn on the reference's axes** unless they would hide each other. `side_by_side: true` in *qaboard.yaml* now only sets the view people see first ([plots](https://samsung.github.io/qaboard/docs/viewers#plots)).
+ - **Scripts that call `/api/v1/projects`:** it answers about 5 times faster on servers with hundreds of projects, and its `total_commits` can be a minute old.
+ 
+diff --git a/docs/todo/webapp.md b/docs/todo/webapp.md
+index ae012a5..2953edd 100644
+--- a/docs/todo/webapp.md
++++ b/docs/todo/webapp.md
+@@ -128,6 +128,9 @@ What each section means: [README.md](README.md).
+ - Tuning ideas: a Pareto frontier that accounts for noisy metrics, and initial guesses (e.g. clustered from past runs) for the Bayesian optimization.
+ - **Point clouds, next**: picking a point for its coordinates and values (a GPU picking pass: raycasting millions of points is slow), LAZ files (laz-perf, WebAssembly), distances with several workers (2 clouds of 5M points against a ground truth of 5M: ~17 s of computing in one worker in Node, ~25 s in headless Chromium), and an option to read every point of clouds over `MAX_POINTS` (`pointcloud/cloud.js`). Frame times were only measured in headless Chromium, where WebGL runs on the CPU (`e2e/perf/pointcloud.bench.js`): measure on a GPU.
+ - **Flame graphs on a canvas**: d3-flame-graph 5 still renders SVG recursively, so `viewers/flamegraph/profile.js` drops narrow and deep frames. Our own canvas renderer, like `viewers/parallel/`, would lift those limits (3-4 days).
++- **Failed runs count in averages** with the metrics they sent before they failed: in the Summary (it says so), `qa mcp` and the gate's medians
++  (`backend/backend/compare.py`). The Runs page and the tuning analysis leave them out. To leave them out everywhere, change all of them
++  together: verdicts of the gate can change.
+ 
+ ### The app of qa mcp
+ - **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
+@@ -190,8 +193,6 @@ What each section means: [README.md](README.md).
+ ### Pages and viewers
+ - **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
+   read backwards. Decided in December 2026: not for now. Pick the commit before as the reference.
+-- **Projects that count failed runs** (`count_failed_runs` in their metrics settings) do in comparisons and the gate only: Trends, lists, emails and
+-  the Runs page still leave them out, since their numbers are aggregated in SQL and cached for everyone.
+ - **The gate's medians aren't input by input** (`compare_outputs` in `backend/backend/compare.py`): they are over all the reference's runs on the
+   same inputs, unlike the Summary. A sweep with more runs on some inputs can move them. CI batches run each input as often.
+ - **Local changes** (`components/LocalChanges/`): what differs between two runs' code leaves out what changed between their commits, and
+diff --git a/qaboard/evidence.py b/qaboard/evidence.py
+index f5e9cdc..fbf60e9 100644
+--- a/qaboard/evidence.py
++++ b/qaboard/evidence.py
+@@ -343,9 +343,6 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
+   order = metric_order(infos, api.project(project), metrics)
+   # one test per metric and direction: correct for testing several metrics (Bonferroni)
+   tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None]) or 1
+-  # failed runs are left out of the averages by the server, unless the project counts them. Older servers don't say, and count them
+-  counts_failed = data.get('count_failed_runs') is not False
+-  counted = [t for t in tests if counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))]
+   rows: List[Dict[str, Any]] = []
+   for name in order:
+     info = infos[name]
+@@ -354,7 +351,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
+     # in the metric's unit, for dB, temperatures... (`change: absolute`)
+     absolute = info.get('change') == 'absolute'
+     changes, deltas = [], []
+-    for test in counted:
++    for test in tests:
+       cell = (test.get('metrics') or {}).get(name) or {}
+       change = change_of(cell.get('new'), cell.get('ref'))
+       if change is None:
+@@ -401,7 +398,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
+   movers = []
+   for row in [r for r in rows if r['smaller_is_better'] is not None][:3]:
+     scored = []
+-    for test in counted:
++    for test in tests:
+       cell = (test.get('metrics') or {}).get(row['metric'])
+       gain = improvement(cell, row['smaller_is_better']) if cell else None
+       if cell and gain is not None and abs(gain) > EPSILON and cell.get('within_tolerance') is not True:
+@@ -513,8 +510,8 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
+       lines.append(f"Which way is better is a guess from the name for {', '.join(guessed)}: the project doesn't declare it (`smaller_is_better`).")
+     if unknown:
+       lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
+-    lines.append(f"Reference and new are averages over the runs{'' if counts_failed else ' that worked'}, unless the metric says otherwise.")
+-    lines.append(f"Per-test columns count the tests with a value in both runs: {'' if counts_failed else 'failed runs and '}tests without a reference run are left out. "
++    lines.append("Reference and new are averages over the runs, unless the metric says otherwise.")
++    lines.append(f"Per-test columns count the tests with a value in both runs: failed runs and tests without a reference run are left out. "
+                  f"\"Tests moved\" is a sign test, corrected for the {tested} metric(s) tested; with fewer than {MIN_SIGN_TEST} tests it can't say anything.")
+   for mover in movers:
+     if mover['regressions'] or mover['improvements']:
+diff --git a/qaboard/gate.py b/qaboard/gate.py
+index f502e8c..756a011 100644
+--- a/qaboard/gate.py
++++ b/qaboard/gate.py
+@@ -540,35 +540,6 @@ def aggregate_of(values: list[float], how: str) -> float | None:
+   return statistics.median(values)
+ 
+ 
+-def counts_failed_runs(data: dict[str, Any]) -> bool:
+-  """
+-  Whether the numbers over all the runs count those that failed, with what they returned before: when the project's owners
+-  ask for it, and with servers from before August 2027, whose medians always do.
+-  """
+-  return data.get('count_failed_runs') is not False
+-
+-
+-def counted_tests(tests: list[dict[str, Any]], metric: str, data: dict[str, Any]) -> list[dict[str, Any]]:
+-  """The tests whose value counts in the rules on all the runs: without failed runs, nor the values of failed reference runs"""
+-  if counts_failed_runs(data):
+-    return tests
+-  counted = []
+-  for test in tests:
+-    if test.get('is_failed'):
+-      continue
+-    cell = (test.get('metrics') or {}).get(metric)
+-    if test.get('reference_is_failed') and cell:
+-      test = {**test, 'metrics': {metric: {**cell, 'ref': None, 'delta': None, 'delta_relative': None}}}
+-    counted.append(test)
+-  return counted
+-
+-
+-def no_values(metric: str, where: str, tests: list[dict[str, Any]], counted: list[dict[str, Any]]) -> str:
+-  if len(counted) < len(tests) and tests_values(tests, metric)[0]:
+-    return f"no values of {metric} in {where}, but those of failed runs, that don't count"
+-  return f"no values of {metric} in {where}"
+-
+-
+ def tests_values(tests: list[dict[str, Any]], metric: str) -> tuple[list[float], list[float]]:
+   """
+   The metric's values in each new run, and in the reference runs they're compared with (the Metrics diff's).
+@@ -679,11 +650,8 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any],
+     if not tests:
+       return {**check, 'status': 'unknown', 'message': f"no runs {runs_text(rule)} yet"}
+   where = f"the runs {runs_text(rule)}" if scoped else "the new runs"
+-  # the rules on each test check failed runs too: what they returned can already be too bad
+-  counted = counted_tests(tests, rule.metric, data) if rule.kind not in PER_TEST_KINDS else tests
+-  has_values = bool(info) and (info['new']['count'] or (rule.kind in PER_TEST_KINDS and tests_values(tests, rule.metric)[0]))
+-  if not info or not has_values:
+-    return {**check, 'status': 'fail', 'message': no_values(rule.metric, where, tests, counted)}
++  if not info or not info['new']['count']:
++    return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
+   # Medians of all the runs are the server's numbers, those of the Summary. Other aggregates, and the aggregates
+   # of some runs only, come from each test's values, as the Metrics diff shows them.
+   aggregate = rule.aggregate or 'median'
+@@ -691,15 +659,15 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any],
+     check['new'] = info['new']['median']
+     check['ref'] = info['ref']['median']
+   else:
+-    new_values, ref_values = tests_values(counted, rule.metric)
++    new_values, ref_values = tests_values(tests, rule.metric)
+     if not new_values:
+-      return {**check, 'status': 'fail', 'message': no_values(rule.metric, where, tests, counted)}
++      return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
+     check['new'] = aggregate_of(new_values, aggregate)
+     check['ref'] = aggregate_of(ref_values, aggregate) if ref_values else None
+     if check['new'] is None:
+-      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, counted, 'new', all_tests)}
++      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, tests, 'new', all_tests)}
+     if aggregate in ('min', 'max'):
+-      check['new_run'] = run_with_value(counted, rule.metric, check['new'], all_tests)
++      check['new_run'] = run_with_value(tests, rule.metric, check['new'], all_tests)
+     if aggregate == 'sum':
+       note = runs_counts_differ(rule, data, info, new_values, ref_values)
+       if note:
+@@ -709,12 +677,12 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any],
+     if within_limit(rule, check['new']):
+       # a trap: the median, the default, says nothing of the runs over the limit. Those who choose a mean or a percentile
+       # accept some.
+-      over = runs_over_limit(rule, counted, all_tests) if aggregate == 'median' else {}
++      over = runs_over_limit(rule, tests, all_tests) if aggregate == 'median' else {}
+       if over.get('over_limit'):
+         check.update(over, note=over_limit_note(rule, over, check))
+       return {**check, 'status': 'pass'}
+     if aggregate == rule.kind:
+-      check.update(runs_over_limit(rule, counted, all_tests))
++      check.update(runs_over_limit(rule, tests, all_tests))
+     return {**check, 'status': 'fail'}
+ 
+   both_ways = rule.kind in CHANGE_KINDS
+@@ -744,7 +712,7 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any],
+   if rule.kind not in PER_TEST_KINDS:
+     if check['ref'] is None and aggregate == 'geomean' and ref_values:
+       # skipped, not failed: the commit that removes the zeros must be able to pass
+-      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, counted, 'ref', all_tests)}
++      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, tests, 'ref', all_tests)}
+     if check['ref'] is None or (not scoped and not info['ref']['count']):
+       return {**check, 'status': 'skip', 'message': f"the reference has no values of {rule.metric}"}
+     if aggregate == 'median' and not scoped:
+diff --git a/qaboard/key_metrics.py b/qaboard/key_metrics.py
+index 0154146..91dca65 100644
+--- a/qaboard/key_metrics.py
++++ b/qaboard/key_metrics.py
+@@ -111,15 +111,11 @@ def with_key_metrics(metrics: Mapping[str, Any] | None, settings: Mapping[str, A
+   """
+   The metrics file with those declared in code, as the project's owners set it: the metrics they chose, else those the
+   code marks, replace all the file's lists, so that what reads these needs no other rule.
+-  - settings: {key: [metrics, in order], definitions: {metric: {smaller_is_better, tolerance}}, count_failed_runs: true}, None when they set nothing
++  - settings: {key: [metrics, in order], definitions: {metric: {smaller_is_better, tolerance}}}, None when they set nothing
+   """
+   metrics = dict(metrics) if isinstance(metrics, Mapping) else {}
+   available = metrics.get('available_metrics')
+   metrics['available_metrics'] = with_owners_definitions(available if isinstance(available, Mapping) else {}, settings)
+-  # only the owners say it: a commit can't change what the gate counts
+-  metrics.pop('count_failed_runs', None)
+-  if isinstance(settings, Mapping) and settings.get('count_failed_runs') is True:
+-    metrics['count_failed_runs'] = True
+   keys = _names(settings.get('key')) if isinstance(settings, Mapping) else []
+   keys = keys or marked_metrics(metrics['available_metrics'])
+   if keys:
+diff --git a/qaboard/point_of_view/facts.py b/qaboard/point_of_view/facts.py
+index 15ffc5a..56fc791 100644
+--- a/qaboard/point_of_view/facts.py
++++ b/qaboard/point_of_view/facts.py
+@@ -219,7 +219,7 @@ def changes_of(tests: Sequence[Dict[str, Any]], key: str, info: Dict[str, Any],
+   for test in tests:
+     cell = (test.get('metrics') or {}).get(key) or {}
+     gain = evidence.improvement(cell, bool(info['smaller_is_better']))
+-    if gain is None or test.get('is_failed') or test.get('reference_is_failed'):
++    if gain is None or test.get('is_failed'):
+       continue
+     changes.append(Change(test, cell['new'], cell['ref'], gain, size_of(cell['new'], cell['ref'], info), is_small(cell['new'], cell['ref'], info, threshold), traits[test['id']]))
+   return changes
+diff --git a/skills/qaboard-integration/references/qaboard-yaml.md b/skills/qaboard-integration/references/qaboard-yaml.md
+index 9a4c336..c8ad64d 100644
+--- a/skills/qaboard-integration/references/qaboard-yaml.md
++++ b/skills/qaboard-integration/references/qaboard-yaml.md
+@@ -79,8 +79,7 @@ CI's is `default`; `batches` is its older name), `expect_batches` (the `qa batch
+ the gate decides: a list, or a list per label), `rules` (`metric` with `max_regression`, `per_test_max_regression`,
+ `max_change` and `per_test_max_change` (up or down, for results that shouldn't move), each as `5%`, or `1 dB` in the metric's unit,
+ `min`, `max`, `aggregate`: median (default), mean, geomean, sum, min, max or a percentile like p99; and optionally `batch`, `label` and `input`: a name, a list or patterns, to check only those runs),
+-`max_failed_runs` (default 0; failed runs aren't in the medians and other aggregates, unless the project's owners turn on **Count failed runs** in
+-**Admin → Quality**), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
++`max_failed_runs` (default 0), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
+ server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate
+ 
+ ## bit_accuracy
+diff --git a/skills/qaboard-results/SKILL.md b/skills/qaboard-results/SKILL.md
+index 12f78ff..6f2c032 100644
+--- a/skills/qaboard-results/SKILL.md
++++ b/skills/qaboard-results/SKILL.md
+@@ -107,7 +107,7 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
+    ```
+    `batch` is the label as saved (`@<user>| <topic>` for local runs, `default` for CI's); `reference_batch` is the
+    reference's, by default the same.
+-   `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`, input by input: over the new runs that have a reference run, `compared` of them, each against its own) and `median` (`qa gate`'s, over all the reference's runs on the same inputs); `delta` and `delta_relative` are the medians'; failed runs aren't in these numbers, unless the answer's `count_failed_runs` is true (`?count_failed_runs=true` asks for it); share of runs meeting the target.
++   `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`, input by input: over the new runs that have a reference run, `compared` of them, each against its own) and `median` (`qa gate`'s, over all the reference's runs on the same inputs); `delta` and `delta_relative` are the medians'; share of runs meeting the target.
+    `tests[]`: each run, its reference run and the change per metric, and its `batch` (the `qa batch` name);
+    `reference_mismatch` when the pairing isn't exact.
+    `status` must be `complete`; `running`/`missing` say why.
+diff --git a/tests/fake_qaboard.py b/tests/fake_qaboard.py
+index 56a9d19..f1af744 100644
+--- a/tests/fake_qaboard.py
++++ b/tests/fake_qaboard.py
+@@ -195,7 +195,7 @@ def compare_answer(reference=None):
+     tests.append({'id': id, 'reference_id': pairs[id], 'public_id': o['public_id'], 'reference_public_id': ref['public_id'],
+                   'reference_mismatch': None, 'test_input_path': o['test_input_path'],
+                   'test_input_database': '/data', 'label': None, 'platform': 'linux', 'configurations': o['configurations'],
+-                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'reference_is_failed': ref['is_failed'], 'missed': o['missed'], 'reference_missed': ref['missed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
++                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'missed': o['missed'], 'reference_missed': ref['missed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
+   return {
+     'project': PROJECT, 'status': 'complete', 'messages': [],
+     'commit': {'id': NEW, 'message': 'Faster denoiser\n\nbody', 'committer_name': 'agent', 'branch': 'feature', 'batch': 'default',
+@@ -212,7 +212,7 @@ def compare_answer(reference=None):
+                      'new': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None}, 'ref': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None},
+                      'delta': 0.0, 'delta_relative': 0.0},
+     },
+-    'tests': tests, 'bit_accuracy': None, 'project_gate': None, 'count_failed_runs': False,
++    'tests': tests, 'bit_accuracy': None, 'project_gate': None,
+   }
+ 
+ 
+diff --git a/tests/fixtures/metrics-compare.json b/tests/fixtures/metrics-compare.json
+index fbdff4e..272a2bf 100644
+--- a/tests/fixtures/metrics-compare.json
++++ b/tests/fixtures/metrics-compare.json
+@@ -45,26 +45,6 @@
+   },
+   "expected": {
+     "summary": {
+-      "psnr": {
+-        "compared": 5,
+-        "new": {"value": 31.0, "median": 31.0, "count": 5, "pass_rate": 0.8},
+-        "ref": {"value": 30.8, "median": 30.0, "count": 5, "pass_rate": 0.6, "matched": 5},
+-        "delta": 1.0, "delta_relative": 0.03333333333333333
+-      },
+-      "latency_p99": {
+-        "compared": 5,
+-        "new": {"value": 11.6, "median": 11.5, "count": 6, "pass_rate": 0.6666666666666666},
+-        "ref": {"value": 10.6, "median": 11.0, "count": 4, "pass_rate": 0.8, "matched": 5},
+-        "delta": 0.5, "delta_relative": 0.045454545454545456
+-      },
+-      "runtime": {
+-        "compared": 2,
+-        "new": {"value": 2.5, "median": 2.0, "count": 3, "pass_rate": null},
+-        "ref": {"value": 2.5, "median": 2.5, "count": 3, "pass_rate": null, "matched": 3},
+-        "delta": -0.5, "delta_relative": -0.2
+-      }
+-    },
+-    "summary_with_failed": {
+       "psnr": {
+         "compared": 6,
+         "new": {"value": 29.166666666666668, "median": 30.5, "count": 6, "pass_rate": 0.6666666666666666},
+diff --git a/tests/test_gate.py b/tests/test_gate.py
+index bd4c34f..fb0bcad 100644
+--- a/tests/test_gate.py
++++ b/tests/test_gate.py
+@@ -30,14 +30,11 @@ def gate_module():
+   return gate
+ 
+ 
+-def fixture_comparison(status='complete', count_failed=True):
+-  """
+-  What GET /api/v1/commit/<sha>/compare returns for the fixture (see backend/backend/compare.py). By default as servers did
+-  before they left failed runs out, and as they do when the project counts them.
+-  """
++def fixture_comparison(status='complete'):
++  """What GET /api/v1/commit/<sha>/compare returns for the fixture (see backend/backend/compare.py)"""
+   expected = FIXTURE['expected']
+   metrics = {}
+-  for key, numbers in expected['summary_with_failed' if count_failed else 'summary'].items():
++  for key, numbers in expected['summary'].items():
+     definition = FIXTURE['available_metrics'][key]
+     metrics[key] = {
+       'label': definition['label'], 'short_label': definition['label'], 'suffix': definition['suffix'], 'scale': 1.0,
+@@ -61,7 +58,7 @@ def fixture_comparison(status='complete', count_failed=True):
+     'commit': {'id': SHA, 'branch': 'feature', 'batch': 'default', 'runs': {'total': 8, 'valid': 6, 'failed': 1, 'pending': 0, 'running': 0}},
+     'reference': {'requested': 'main', 'type': 'branch', 'milestone': None, 'id': REF_SHA, 'branch': 'main', 'batch': 'default',
+                   'runs': {'total': 9, 'valid': 8, 'failed': 0, 'pending': 0, 'running': 0}},
+-    'metrics': metrics, 'tests': tests, 'bit_accuracy': None, **({} if count_failed else {'count_failed_runs': False}),
++    'metrics': metrics, 'tests': tests, 'bit_accuracy': None,
+   }
+ 
+ 
+@@ -351,39 +348,6 @@ class TestGateRules(unittest.TestCase):
+     self.assertEqual(self.checks(evaluate([], max_failed_runs=0)), [('max_failed_runs', None, 'fail')])
+     self.assertEqual(evaluate([], max_failed_runs=1)['verdict'], 'pass')
+ 
+-  def test_failed_runs_are_left_out_of_the_rules_on_all_the_runs(self):
+-    # run 104 failed, after it returned a psnr of 20
+-    rules = [{'metric': 'psnr', 'min': 30}, {'metric': 'psnr', 'min': 25, 'aggregate': 'min'}, {'metric': 'psnr', 'max_regression': '1%', 'aggregate': 'mean'}]
+-    found = evaluate(rules, fixture_comparison(count_failed=False))['checks'][:3]
+-    self.assertEqual([(c['new'], c['status']) for c in found], [(31, 'pass'), (29, 'pass'), (31, 'pass')])
+-    self.assertEqual(found[2]['ref'], 30.8)
+-    # it counts when the project says so, and with servers that don't say
+-    counting = {**fixture_comparison(), 'count_failed_runs': True}
+-    for comparison in (counting, fixture_comparison()):
+-      found = evaluate(rules, comparison)['checks'][:3]
+-      self.assertEqual([(c['new'], c['status']) for c in found][:2], [(30.5, 'pass'), (20, 'fail')])
+-      self.assertEqual(found[2]['status'], 'fail')
+-    # the rules on each test check it either way
+-    per_test = {'metric': 'psnr', 'per_test_max_regression': '10%'}
+-    self.assertEqual(evaluate([per_test], fixture_comparison(count_failed=False))['checks'][0]['worst']['id'], 104)
+-
+-  def test_failed_reference_runs_are_left_out(self):
+-    comparison = fixture_comparison(count_failed=False)
+-    next(t for t in comparison['tests'] if t['id'] == 101)['reference_is_failed'] = True
+-    check = evaluate([{'metric': 'psnr', 'max_regression': '1%', 'aggregate': 'max'}, {'metric': 'psnr', 'max_regression': '1%', 'aggregate': 'min'}], comparison)['checks']
+-    # 30 is the failed reference's: 29.5, 33, 32.5 and 29 are left
+-    self.assertEqual([c['ref'] for c in check[:2]], [33, 29])
+-    comparison['tests'] = [{**t, 'reference_is_failed': True} for t in comparison['tests']]
+-    self.assertEqual(evaluate([{'metric': 'psnr', 'max_regression': '1%', 'aggregate': 'mean'}], comparison)['checks'][0]['status'], 'skip')
+-
+-  def test_says_when_only_failed_runs_have_values(self):
+-    comparison = fixture_comparison(count_failed=False)
+-    comparison['tests'] = [{**t, 'is_failed': True} for t in comparison['tests']]
+-    comparison['metrics']['psnr']['new'] = {'value': None, 'median': None, 'count': 0, 'pass_rate': None}
+-    for rule in ({'min': 30}, {'min': 30, 'aggregate': 'mean'}):
+-      check = evaluate([{'metric': 'psnr', **rule}], comparison)['checks'][0]
+-      self.assertEqual((check['status'], check['message']), ('fail', "no values of psnr in the new runs, but those of failed runs, that don't count"))
+-
+   def test_runs_that_miss_their_targets(self):
+     g = gate_module()
+     definitions = {'psnr': {'label': 'PSNR', 'suffix': ' dB'}}
+diff --git a/webapp/e2e/summary-runs.spec.js b/webapp/e2e/summary-runs.spec.js
+index 529466c..d20a6c6 100644
+--- a/webapp/e2e/summary-runs.spec.js
++++ b/webapp/e2e/summary-runs.spec.js
+@@ -4,10 +4,10 @@ import { test, expect } from '@playwright/test';
+ 
+ const project = 'group/repo';
+ const qatools_metrics = { available_metrics: { psnr: { label: 'PSNR', smaller_is_better: false, suffix: 'dB', target: 30 } }, summary_metrics: ['psnr'] };
+-const output = (id, input, psnr, configuration = 'base', more = {}) => ({
++const output = (id, input, psnr, configuration = 'base') => ({
+   id, platform: 'linux', configurations: [configuration], extra_parameters: {}, metrics: { psnr }, data: {},
+   is_failed: false, is_pending: false, is_running: false, deleted: false, created_date: '2026-09-01T10:00:00Z', output_dir_url: `/s/mnt/qaboard/${id}/output`,
+-  test_input_database: '/mnt/database', test_input_path: `images/${input}.png`, test_input_metadata: {}, ...more,
++  test_input_database: '/mnt/database', test_input_path: `images/${input}.png`, test_input_metadata: {},
+ });
+ const commit = (hexsha, branch, runs) => ({
+   id: hexsha, hexsha, project_id: project, branch, committer_name: 'Alice', message: `On ${branch}`,
+@@ -18,15 +18,13 @@ const commit = (hexsha, branch, runs) => ({
+     outputs: Object.fromEntries(runs.map(run => [run.id, run])),
+   } },
+ });
+-const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map(letter => letter.repeat(40));
++const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(letter => letter.repeat(40));
+ const commits = {
+   [a]: commit(a, 'feat/denoise', [output(1, 'day', 40), output(2, 'dusk', 36)]),
+   // two inputs more than the new results
+   [b]: commit(b, 'master', [output(11, 'day', 38), output(12, 'dusk', 34), output(13, 'night', 24), output(14, 'fog', 20)]),
+   // a sweep on day, and an input that master doesn't have: each run is its reference's
+   [d]: commit(d, 'sweep', [output(31, 'day', 38, 'x1'), output(32, 'day', 38, 'x2'), output(33, 'day', 38, 'x3'), output(34, 'fog', 20), output(35, 'rain', 90)]),
+-  // night crashed after it sent a first value
+-  [e]: commit(e, 'crash', [output(41, 'day', 40), output(42, 'dusk', 36), output(43, 'night', 2, 'base', { is_failed: true })]),
+   [c]: commit(c, 'tuning', [output(21, 'day', 39), output(22, 'dusk', 35), output(23, 'night', 25)]),
+ };
+ 
+@@ -113,20 +111,3 @@ test('with several references, the Summary counts all their runs if asked', asyn
+   await page.screenshot({ path: test.info().outputPath('phone.png') });
+   await page.waitForLoadState('networkidle');
+ });
+-
+-test('the Summary leaves failed runs out, and counts them if asked', async ({ page }) => {
+-  await page.setViewportSize({ width: 1300, height: 700 });
+-  await page.goto(`/${project}/commit/${e}?reference=${b}&selected_views=summary`);
+-  await expect(page.getByText('1 failed run of new left out')).toBeVisible();
+-  await expect(average_of(page, 'new')).toHaveText('38dB');
+-  // nor its reference's run
+-  await expect(average_of(page, 'master')).toHaveText('36dB');
+-  await page.getByText('Count failed runs').click();
+-  await expect(average_of(page, 'new')).toHaveText('26dB');
+-  await expect(average_of(page, 'master')).toHaveText('32dB');
+-  await expect(page).toHaveURL(/summary_failed/);
+-  await page.reload();
+-  await expect(average_of(page, 'new')).toHaveText('26dB');
+-  await page.getByText('Count failed runs').click();
+-  await expect(page).not.toHaveURL(/summary_failed/);
+-});
+diff --git a/webapp/src/CiCommitResults.jsx b/webapp/src/CiCommitResults.jsx
+index c8240f8..010d817 100755
+--- a/webapp/src/CiCommitResults.jsx
++++ b/webapp/src/CiCommitResults.jsx
+@@ -560,8 +560,6 @@ const CiCommitResults = () => {
+                   sides={comparison.sides}
+                   counts_all={controls.summary_runs === 'all'}
+                   onCountsAll={all => updateControls({ summary_runs: all ? 'all' : undefined })}
+-                  count_failed={controls.summary_failed}
+-                  onCountFailed={count => updateControls({ summary_failed: count === (metrics?.count_failed_runs === true) ? undefined : count })}
+                   aggregation={controls.summary_aggregation}
+                   onAggregation={aggregation => updateControls({ summary_aggregation: aggregation })}
+                   unrelated_reference={comparison.unrelated_reference}
+diff --git a/webapp/src/__tests__/keyMetrics.test.js b/webapp/src/__tests__/keyMetrics.test.js
+index c65641c..26d208e 100644
+--- a/webapp/src/__tests__/keyMetrics.test.js
++++ b/webapp/src/__tests__/keyMetrics.test.js
+@@ -46,13 +46,6 @@ describe("what the project's owners choose", () => {
+     expect(with_key_metrics(metrics, settings, metrics)).toMatchObject({ main_metrics: ['psnr'], new_key_metrics: [] });
+   });
+ 
+-  test('only the owners say that failed runs count', () => {
+-    const plain = filled({ available_metrics: { a: {} } });
+-    expect(with_key_metrics(plain, { count_failed_runs: true })).toMatchObject({ count_failed_runs: true });
+-    expect(with_key_metrics(undefined, { count_failed_runs: true })).toMatchObject({ count_failed_runs: true });
+-    expect(with_key_metrics({ ...plain, count_failed_runs: true }, null)).not.toHaveProperty('count_failed_runs');
+-  });
+-
+   test('nothing set changes nothing', () => {
+     const plain = filled({ main_metrics: ['a'], available_metrics: { a: {} } });
+     expect(with_key_metrics(plain)).toBe(plain);
+diff --git a/webapp/src/comparison/__tests__/summary.test.js b/webapp/src/comparison/__tests__/summary.test.js
+index 46e6d28..c4eba15 100644
+--- a/webapp/src/comparison/__tests__/summary.test.js
++++ b/webapp/src/comparison/__tests__/summary.test.js
+@@ -70,23 +70,6 @@ test("each new run is compared with its own run in each result; those that didn'
+   expect(third.nb_matched).toBe(1);
+ });
+ 
+-test("failed runs are left out of each result's numbers, unless they count", () => {
+-  const run = (id, psnr, more) => ({ id, metrics: { psnr }, ...more });
+-  const batch = runs => ({ outputs: Object.fromEntries(runs.map(r => [r.id, r])), filtered: { outputs: runs.map(r => r.id) } });
+-  const new_batch = batch([run(1, 30, { reference_id: 'a' }), run(2, 40, { reference_id: 'b' }), run(3, 5, { reference_id: 'c', is_failed: true })]);
+-  const ref_batch = batch([run('a', 30), run('b', 10, { is_failed: true }), run('c', 20)]);
+-  const sides = [{ key: 'new', is_new: true }, { key: 'reference', is_compared: true, is_base: true }];
+-  // the page's (compute_batches)
+-  new_batch.reference_of = output => ref_batch.outputs[output.reference_id];
+-  const outputs_new = [new_batch.outputs[1], new_batch.outputs[2]];
+-  const [on_new, reference] = summary_sides(sides, outputs_new, ref_batch, { new_batch });
+-  expect([on_new, reference].map(side => side.counted.map(run => run.id))).toEqual([[1, 2], ['a']]);
+-  expect([on_new, reference].map(side => side.failed.map(run => run.id))).toEqual([[3], ['b']]);
+-  expect(reference.nb_others).toBe(0);
+-  const all = summary_sides(sides, Object.values(new_batch.outputs), ref_batch, { new_batch, count_failed: true });
+-  expect(all.map(side => side.counted.length)).toEqual([3, 3]);
+-});
+-
+ test("the runs of a reference that no new run matches are left out, until people count all of them", () => {
+   const run = (id, psnr) => ({ id, metrics: { psnr } });
+   const batch = runs => ({ outputs: Object.fromEntries(runs.map(r => [r.id, r])), filtered: { outputs: runs.map(r => r.id) } });
+diff --git a/webapp/src/comparison/summary.js b/webapp/src/comparison/summary.js
+index 44fe4ad..b24e36f 100644
+--- a/webapp/src/comparison/summary.js
++++ b/webapp/src/comparison/summary.js
+@@ -10,29 +10,22 @@ import { metric_cells, side_runs } from "./sides";
+ // outputs_new: the finished runs the Summary aggregates (summary_outputs)
+ // => [{ ...side, runs, counted, nb_matched, nb_others }], runs: for each new run, the side's finished run or undefined.
+ //    counted: the runs in the numbers, each once: those, or with counts_all all of the side's.
+-//    failed: the side's failed runs, each once: left out of all these unless count_failed
+ //    compared: those the averages are over, one per new run that has one. With counts_all, counted.
+ //    nb_matched: how many new runs have one. nb_others: how many of the side's runs no new run matches
+ // new_batch: to know the runs matched by new runs we don't count (unmatched_runs)
+-export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = false, count_failed = false, new_batch } = {}) => {
++export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = false, new_batch } = {}) => {
+   const uncounted = uncounted_runs(new_batch, outputs_new);
+-  const counts = run => count_failed || !run.is_failed;
+   const rows = outputs_new.map(output => side_runs(sides, output, ref_batch?.outputs?.[output.reference_id])
+     .map(({ output }) => output && !output.is_pending ? output : undefined));
+   return sides.map((side, index) => {
+-    const finished = rows.map(row => row[index]);
+-    const runs = finished.map(run => run && counts(run) ? run : undefined);
++    const runs = rows.map(row => row[index]);
+     const matched = runs.filter(Boolean);
+     const distinct = new Set(matched);
+-    const unmatched = side.is_new ? [] : side.is_compared
+-      ? unmatched_runs(ref_batch, finished, uncounted, new_batch?.reference_of)
+-      : unmatched_runs(side.batch, finished, uncounted, output => side.find(output).output);
+-    const others = unmatched.filter(counts);
+-    const failed = side.is_new
+-      ? finished_runs(new_batch).filter(run => run.is_failed)
+-      : [...new Set([...finished, ...(counts_all ? unmatched : [])])].filter(run => run?.is_failed);
++    const others = side.is_new ? [] : side.is_compared
++      ? unmatched_runs(ref_batch, distinct, uncounted, new_batch?.reference_of)
++      : unmatched_runs(side.batch, distinct, uncounted, output => side.find(output).output);
+     const counted = counts_all ? [...distinct, ...others] : [...distinct];
+-    return { ...side, runs, counted, failed, compared: counts_all ? counted : matched, nb_matched: matched.length, nb_others: others.length };
++    return { ...side, runs, counted, compared: counts_all ? counted : matched, nb_matched: matched.length, nb_others: others.length };
+   });
+ };
+ 
+diff --git a/webapp/src/components/SummaryNotes.jsx b/webapp/src/components/SummaryNotes.jsx
+index 48bfc47..bdca5d5 100644
+--- a/webapp/src/components/SummaryNotes.jsx
++++ b/webapp/src/components/SummaryNotes.jsx
+@@ -1,6 +1,6 @@
+ // What the Summary (MetricsSummary, metrics.jsx) says about its numbers. A line above them only for what changes how to read
+ // them: which runs they count, and that they mix parameters. How to set metrics up is a hover away: readers rarely own the code.
+-import { Button, Icon, Intent, PopoverNext, SegmentedControl, Switch } from "@blueprintjs/core";
++import { Button, Icon, Intent, PopoverNext, SegmentedControl } from "@blueprintjs/core";
+ 
+ import { useSiteConfig } from "../hooks";
+ import { aggregation_name } from "../utils/compare";
+@@ -69,16 +69,13 @@ const runs_of = (sides, noun) => {
+   return sides.length === 1 ? [`${total} of ${sides[0].label}`, ''] : [total, ` (${sides.map(({ label, count }) => `${count} of ${label}`).join(', ')})`];
+ };
+ 
+-// Whether the numbers count the runs that failed, with the metrics they sent before. Only when some did.
++// Failed runs count in the numbers with the metrics they sent before they failed, like in the quality gate's medians. Only when some did.
+ // failed: [{ label, count }], per result that has some
+-export const FailedRuns = ({ failed, counts, onChange }) => {
++export const FailedRuns = ({ failed }) => {
+   const [runs, which] = runs_of(failed, 'failed run');
+-  return <span>
+-    {!!onChange && <Switch inline className={styles.switch} checked={counts} onChange={e => onChange(e.currentTarget.checked)} label="Count failed runs"/>}
+-    <span className={counts ? undefined : styles.counted} title={counts ? "With the metrics they sent before failing" : "What a run sent before failing isn't its result"}>
+-      {counts && <><Icon icon="warning-sign" size={12} className={styles.warning}/>{" "}</>}
+-      {counts ? `Includes ${runs}${which}` : `${runs} left out${which}`}
+-    </span>
++  return <span title="With the metrics they sent before failing">
++    <Icon icon="warning-sign" size={12} className={styles.warning}/>{" "}
++    Includes {runs}{which}
+   </span>;
+ };
+ 
+diff --git a/webapp/src/components/SummaryNotes.module.css b/webapp/src/components/SummaryNotes.module.css
+index 9524c11..b90767a 100644
+--- a/webapp/src/components/SummaryNotes.module.css
++++ b/webapp/src/components/SummaryNotes.module.css
+@@ -12,5 +12,4 @@
+ 
+ .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; color: var(--qa-text-muted); }
+ .counted { color: var(--qa-text-muted); }
+-.switch:global(.bp6-control) { margin: 0 10px 0 0; }
+ .warning { color: var(--qa-text-warning); }
+diff --git a/webapp/src/components/__tests__/tables.test.jsx b/webapp/src/components/__tests__/tables.test.jsx
+index c282a56..c59e876 100644
+--- a/webapp/src/components/__tests__/tables.test.jsx
++++ b/webapp/src/components/__tests__/tables.test.jsx
+@@ -323,51 +323,13 @@ describe('MetricsSummary', () => {
+     expect(screen.getByText('No finished run to summarize yet')).toBeInTheDocument();
+   });
+ 
+-  it('leaves failed runs out of its numbers, until people count them', () => {
++  it('says when its numbers count failed runs', () => {
+     const metrics = { available_metrics, summary_metrics: ['loss'] };
+     const failing = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, is_failed: true } } };
+-    const onCountFailed = vi.fn();
+-    const summary = props => renderWithProviders(<MetricsSummary metrics={metrics} new_batch={failing} ref_batch={ref_a} onCountFailed={onCountFailed} {...props}/>);
+-    const { container, unmount } = summary();
+-    expect(container).toHaveTextContent('1 failed run of new left out');
+-    fireEvent.click(screen.getByLabelText('Count failed runs'));
+-    expect(onCountFailed).toHaveBeenCalledWith(true);
++    const { container, unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={failing} ref_batch={ref_a}/>);
++    expect(container).toHaveTextContent('Includes 1 failed run of new');
+     unmount();
+-    const counted = 'Includes 1 failed run of new';
+-    const { container: asked, unmount: unmount_asked } = summary({ count_failed: true });
+-    expect(asked).toHaveTextContent(counted);
+-    unmount_asked();
+-    // the project's owners count them: people can still leave them out
+-    const owners = { ...metrics, count_failed_runs: true };
+-    const { container: by_owners, unmount: unmount_owners } = summary({ metrics: owners });
+-    expect(by_owners).toHaveTextContent(counted);
+-    unmount_owners();
+-    const { container: left_out, unmount: unmount_left_out } = summary({ metrics: owners, count_failed: false });
+-    expect(left_out).toHaveTextContent('1 failed run of new left out');
+-    unmount_left_out();
+-    // a reference that failed isn't "without a match"
+-    const failed_ref = { ...ref_a, outputs: Object.fromEntries(Object.entries(ref_a.outputs).map(([id, run], i) => [id, i === 0 ? { ...run, is_failed: true } : run])) };
+-    const { container: with_ref, unmount: unmount_ref } = summary({ new_batch, ref_batch: failed_ref, onCountsAll: () => {} });
+-    expect(with_ref).toHaveTextContent('1 failed run of reference left out');
+-    expect(with_ref).not.toHaveTextContent(/without a match|\d runs? of/);
+-    unmount_ref();
+-    // the rows stay when people count them, though the failed run's loss moved more than the time
+-    const crashed = { ...failing, outputs: { ...failing.outputs, b: { ...failing.outputs.b, metrics: { loss: 1000, time: 1 } } } };
+-    const rows = count_failed => {
+-      const { unmount } = summary({ metrics: { available_metrics, summary_metrics: [] }, new_batch: crashed, count_failed });
+-      const names = screen.getAllByRole('rowheader').map(row => row.textContent);
+-      unmount();
+-      return names;
+-    };
+-    expect(rows(false).length).toBeGreaterThan(1);
+-    expect(rows(true)).toEqual(rows(false));
+-    // nothing but failed runs: it says so, and can count them
+-    const all_failed = { ...new_batch, outputs: Object.fromEntries(Object.entries(new_batch.outputs).map(([id, run]) => [id, { ...run, is_failed: true }])) };
+-    const { container: none, unmount: unmount_none } = summary({ new_batch: all_failed });
+-    expect(none).toHaveTextContent('All the finished runs failed');
+-    expect(screen.getByLabelText('Count failed runs')).not.toBeChecked();
+-    unmount_none();
+-    // one that sent no metric before it failed can't be in the numbers
++    // one that sent no metric before it failed isn't in the numbers
+     const silent = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, is_failed: true, metrics: {} } } };
+     expect(renderWithProviders(<MetricsSummary metrics={metrics} new_batch={silent} ref_batch={ref_a}/>).container).not.toHaveTextContent('failed run');
+   });
+diff --git a/webapp/src/components/metrics.jsx b/webapp/src/components/metrics.jsx
+index 87aeb73..c51da05 100755
+--- a/webapp/src/components/metrics.jsx
++++ b/webapp/src/components/metrics.jsx
+@@ -399,12 +399,10 @@ const automatic_summary = (metrics, summary, used_metrics) => {
+ // labels: what the commit page calls the new and reference results, and their colors (useComparison().labels)
+ // sides: the results shown (useComparison().sides). With 2 references or more, a row per result instead of a row per metric
+ // counts_all, onCountsAll(bool): count all the runs, not only those matched (comparison/summary.js)
+-// count_failed, onCountFailed(bool): count the runs that failed too. undefined: as the project's owners said (metrics.count_failed_runs)
+ // aggregation, onAggregation(name or undefined): how to make one number of the runs', instead of what each metric's definition says
+ // unrelated_reference: the reference ran none of the inputs. onCompareSets(): opens what compares the parameter sets
+-const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll, count_failed: count_failed_, onCountFailed, aggregation: aggregation_, onAggregation, unrelated_reference = false, onCompareSets }) => {
++const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll, aggregation: aggregation_, onAggregation, unrelated_reference = false, onCompareSets }) => {
+   const counts_all = counts_all_ && !!onCountsAll;
+-  const count_failed = count_failed_ ?? metrics?.count_failed_runs === true;
+   const forced_aggregation = onAggregation && AGGREGATIONS.includes(aggregation_) ? aggregation_ : undefined;
+   const labels = useLabels(labels_);
+   const { available_metrics = {} } = metrics ?? {};
+@@ -412,19 +410,18 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
+ 
+   // The same runs as GET /api/v1/commit/<sha>/compare, see utils/compare.js
+   const summary = useMemo(
+-    () => summary_outputs(new_batch?.filtered ? new_batch : no_runs, ref_batch?.filtered ? ref_batch : no_runs, { count_failed }),
+-    [new_batch, ref_batch, count_failed],
++    () => new_batch?.filtered ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : { outputs_new: [], outputs_ref: [], refs: [] },
++    [new_batch, ref_batch],
+   );
+-  const { outputs_new, outputs_ref, failed_new, failed_ref } = summary;
++  const { outputs_new, outputs_ref } = summary;
+   const several = useMemo(
+-    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch, { counts_all, count_failed, new_batch }) : null,
+-    [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all, count_failed, new_batch],
++    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch, { counts_all, new_batch }) : null,
++    [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all, new_batch],
+   );
+-  const unmatched = useMemo(
+-    () => breakdown_by_tag || several ? [] : unmatched_runs(ref_batch, [...outputs_ref, ...failed_ref], uncounted_runs(new_batch, outputs_new), new_batch?.reference_of),
+-    [breakdown_by_tag, several, ref_batch, outputs_ref, failed_ref, new_batch, outputs_new],
++  const others = useMemo(
++    () => breakdown_by_tag || several ? [] : unmatched_runs(ref_batch, outputs_ref, uncounted_runs(new_batch, outputs_new), new_batch?.reference_of),
++    [breakdown_by_tag, several, ref_batch, outputs_ref, new_batch, outputs_new],
+   );
+-  const others = useMemo(() => unmatched.filter(run => count_failed || !run.is_failed), [unmatched, count_failed]);
+   // the reference's runs in the numbers. Which metrics show doesn't depend on it: rows stay when people switch
+   const counted_ref = useMemo(() => counts_all ? [...outputs_ref, ...others] : outputs_ref, [counts_all, outputs_ref, others]);
+   const not_matched = several
+@@ -434,12 +431,10 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
+   // Else the first ones (keyMetrics.js), and among those as important, those that changed the most vs the reference.
+   const configured_keys = configured_summary(selected_metrics_, metrics, used_metrics);
+   const is_automatic = configured_keys === null;
+-  const changed_keys = useMemo(() => {
+-    if (!is_automatic) return [];
+-    // rows stay when people count the failed runs, unless there are no others
+-    const worked = count_failed && failed_new.length < outputs_new.length ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : summary;
+-    return automatic_summary(metrics, worked, used_metrics);
+-  }, [is_automatic, count_failed, failed_new, outputs_new, new_batch, ref_batch, summary, metrics, used_metrics]);
++  const changed_keys = useMemo(
++    () => is_automatic ? automatic_summary(metrics, summary, used_metrics) : [],
++    [is_automatic, summary, metrics, used_metrics],
++  );
+   const default_keys = is_automatic ? changed_keys : configured_keys;
+   // Users can change the selection, until the configuration changes: not when runs finish or are filtered.
+   const default_signature = is_automatic ? '(automatic)' : configured_keys.join('\n');
+@@ -451,8 +446,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
+   // the averages are over the new runs that have a run in the reference, input by input. Totals are over all of them
+   const only_totals = selected_metrics.every(m => summary_aggregation(m) === 'sum');
+   const leaves_out_new = !breakdown_by_tag && !several && outputs_ref.length > 0 && !only_totals;
+-  // (when their reference run failed, the line on failed runs says it)
+-  const nb_new_alone = leaves_out_new ? outputs_new.filter((output, i) => !summary.refs[i] && !ref_batch.outputs[output.reference_id]?.is_failed).length : 0;
++  const nb_new_alone = leaves_out_new ? summary.refs.filter(ref => !ref).length : 0;
+   const counted_new = useMemo(
+     () => leaves_out_new && !counts_all ? outputs_new.filter((_, i) => summary.refs[i]) : outputs_new,
+     [leaves_out_new, counts_all, outputs_new, summary],
+@@ -467,8 +461,8 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
+       .map(k => metric_info(available_metrics, k));
+     if (hidden.length === 0) return [];
+     if (several) return hidden_changes_of(several, hidden);
+-    return unshown_changes(outputs_new, summary.refs, hidden);
+-  }, [breakdown_by_tag, ref_batch, shown_signature, available_metrics, used_metrics, new_batch, outputs_new, summary, several]);
++    return unshown_changes(outputs_new, outputs_new.map(o => ref_batch.outputs[o.reference_id]), hidden);
++  }, [breakdown_by_tag, ref_batch, shown_signature, available_metrics, used_metrics, new_batch, outputs_new, several]);
+   const { tags, outputs_by_tag } = useMemo(
+     () => breakdown_by_tag ? tags_breakdown(outputs_new) : { tags: {}, outputs_by_tag: {} },
+     [breakdown_by_tag, outputs_new],
+@@ -484,22 +478,19 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
+ 
+   if (new_batch === null) return <span />;
+ 
+-  const has_runs = new_batch.filtered?.outputs?.length > 0;
+-  const is_filtered = Object.keys(new_batch.outputs ?? {}).length > (new_batch.filtered?.outputs?.length ?? 0);
+-  // the failed runs that sent one of these metrics: the others can't be in the numbers
++  // the failed runs in the numbers: those that sent one of these metrics
+   const has_metrics = run => selected_metrics.some(({ key }) => is_number(run.metrics?.[key]));
+-  const failed = (several?.map(({ label, failed }) => ({ label, runs: failed }))
+-    ?? [{ label: labels.new, runs: failed_new }, { label: labels.reference, runs: breakdown_by_tag ? [] : counts_all ? [...failed_ref, ...unmatched.filter(run => run.is_failed)] : failed_ref }])
+-    .map(({ label, runs }) => ({ label, count: runs.filter(has_metrics).length }))
++  const failed = (several?.map(({ label, counted }) => ({ label, runs: counted }))
++    ?? [{ label: labels.new, runs: outputs_new }, { label: labels.reference, runs: breakdown_by_tag ? [] : counted_ref }])
++    .map(({ label, runs }) => ({ label, count: runs.filter(run => run.is_failed && has_metrics(run)).length }))
+     .filter(({ count }) => count > 0);
+-  const failed_runs = failed.length > 0 && <FailedRuns failed={failed} counts={count_failed} onChange={onCountFailed}/>;
+-  const no_runs_state = outputs_new.length === 0 && (failed_new.length > 0
+-    ? <NonIdealState icon="error" title="All the finished runs failed" description="The summary is over the runs that succeed.">{failed_runs}</NonIdealState>
+-    : <NonIdealState
+-      icon={is_filtered && !has_runs ? "filter" : "inbox"}
+-      title={is_filtered && !has_runs ? "No finished run matches the filter" : "No finished run to summarize yet"}
+-      description={has_runs ? "The summary appears once runs finish." : undefined}
+-    />);
++  const has_runs = new_batch.filtered?.outputs?.length > 0;
++  const is_filtered = Object.keys(new_batch.outputs ?? {}).length > (new_batch.filtered?.outputs?.length ?? 0);
++  const no_runs_state = outputs_new.length === 0 && <NonIdealState
++    icon={is_filtered && !has_runs ? "filter" : "inbox"}
++    title={is_filtered && !has_runs ? "No finished run matches the filter" : "No finished run to summarize yet"}
++    description={has_runs ? "The summary appears once runs finish." : undefined}
++  />;
+   // the header says what the numbers are ("new average"), unless metrics have different ones: then each says its own
+   const aggregations = [...new Set(selected_metrics
+     .map(m => [m, metric_values(outputs_new, m.key)])
+@@ -538,7 +529,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
+           counts_all={counts_all}
+           onChange={onCountsAll}
+         />}
+-        {failed_runs}
++        {failed.length > 0 && <FailedRuns failed={failed}/>}
+       </SummaryOptions>}
+       {!no_runs_state && selected_metrics.length > 0 && <MixedParameters aggregation={aggregation} sides={mixed} onCompare={onCompareSets}/>}
+       {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}
+diff --git a/webapp/src/keyMetrics.js b/webapp/src/keyMetrics.js
+index 64a32f4..3b9a84d 100644
+--- a/webapp/src/keyMetrics.js
++++ b/webapp/src/keyMetrics.js
+@@ -77,23 +77,14 @@ const with_owners_definitions = (available_metrics, definitions) => {
+ // Those the code marks, in the automatic order: the server doesn't keep the code's
+ const marked_metrics = available_metrics => ordered(Object.keys(available_metrics).filter(key => available_metrics[key]?.is_key), available_metrics);
+ 
+-const with_count_failed_runs = (metrics, count_failed_runs) => {
+-  if (count_failed_runs) return metrics?.count_failed_runs === true ? metrics : { ...metrics, count_failed_runs };
+-  if (metrics?.count_failed_runs === undefined) return metrics;
+-  const { count_failed_runs: _not_theirs, ...rest } = metrics;
+-  return rest;
+-};
+-
+ /**
+  * The metrics file with those declared in code (normalize_metrics in api/normalize.js), as the project's owners set it:
+  * the metrics they chose, else those the code marks, replace all the file's lists, so that pages need no other rule.
+- * - settings: { key: [metrics, in order], definitions: { metric: { smaller_is_better, tolerance } }, count_failed_runs }, the project's
+- *   data.metrics_settings. Only the owners say whether failed runs count: a commit can't change what the gate counts.
++ * - settings: { key: [metrics, in order], definitions: { metric: { smaller_is_better, tolerance } } }, the project's data.metrics_settings
+  * - project_metrics: the project's, for the pages of a commit. Metrics that only the commit marks come after those the
+  *   owners chose, in new_key_metrics: people see them before owners decide.
+  */
+-export const with_key_metrics = (file, settings, project_metrics) => {
+-  const metrics = with_count_failed_runs(file, settings?.count_failed_runs === true);
++export const with_key_metrics = (metrics, settings, project_metrics) => {
+   const available_metrics = with_owners_definitions(metrics?.available_metrics ?? no_metrics, settings?.definitions);
+   const chosen = names(settings?.key);
+   const marked = marked_metrics(available_metrics);
+diff --git a/webapp/src/pointOfView/facts.js b/webapp/src/pointOfView/facts.js
+index 9239544..fcf22b8 100644
+--- a/webapp/src/pointOfView/facts.js
++++ b/webapp/src/pointOfView/facts.js
+@@ -302,10 +302,10 @@ export const facts_of = ({ new_batch, ref_batch, attention, metrics, reference =
+     metrics: [], others_worse: 0, slices: [], first: [],
+   };
+ 
+-  const compared = outputs.filter(o => !o.is_failed && !unlike.has(o) && reference_of(o) && !reference_of(o).is_failed);
++  const compared = outputs.filter(o => !o.is_failed && !unlike.has(o) && reference_of(o));
+   const pairs = compared.map(output => [output.metrics ?? {}, reference_of(output).metrics ?? {}]);
+   const traits = shared_traits(compared);
+-  const summary = summary_outputs(new_batch, ref_batch, { count_failed: metrics.count_failed_runs });
++  const summary = summary_outputs(new_batch, ref_batch);
+   const main = new Set(main_metrics_of(metrics));
+   const worst_runs = new Map(), slices = [];
+   for (const key of metrics_to_read(metrics, new_batch.used_metrics, outputs)) {
+diff --git a/webapp/src/projectAdmin/MetricsTable.jsx b/webapp/src/projectAdmin/MetricsTable.jsx
+index 2e8426e..4731381 100644
+--- a/webapp/src/projectAdmin/MetricsTable.jsx
++++ b/webapp/src/projectAdmin/MetricsTable.jsx
+@@ -3,7 +3,7 @@
+ // is better and how much change is tolerated, and start a gate rule from a row.
+ import { useState } from "react";
+ import { useQuery, useQueryClient } from "@tanstack/react-query";
+-import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, Switch } from "@blueprintjs/core";
++import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent } from "@blueprintjs/core";
+ import { DateTime } from "luxon";
+ 
+ import { Link } from "../router";
+@@ -249,14 +249,6 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
+       <ChosenBy {...{ form, default_key, can_manage }}/>{' '}
+       {form.key && can_manage && <Button variant="minimal" size="small" text={default_key.source === 'automatic' ? "Let QA-Board choose" : `Use the ${default_key.source === 'code' ? "code's" : "metrics file's"} choice`} onClick={() => setForm({ ...form, key: null })}/>}
+     </p>
+-    <Switch
+-      checked={form.count_failed_runs}
+-      disabled={!can_manage}
+-      onChange={e => setForm({ ...form, count_failed_runs: e.currentTarget.checked })}
+-      label="Count failed runs, with the metrics they returned before they failed"
+-      style={{ margin: '12px 0 0' }}
+-    />
+-    <p className={`${Classes.TEXT_MUTED} qa-note`}>Otherwise comparisons, and the gate's rules on all the runs, leave them out.</p>
+     {error && <Callout intent={Intent.DANGER} role="alert" compact style={{ marginTop: 12, maxWidth: 720 }}>{error}</Callout>}
+     {can_manage && <div className={styles.actions}>
+       <Button type="submit" intent={Intent.PRIMARY} text="Save the metrics" loading={saving} disabled={!changed || invalid}/>
+diff --git a/webapp/src/projectAdmin/__tests__/quality.test.jsx b/webapp/src/projectAdmin/__tests__/quality.test.jsx
+index 7d473ef..4d335a5 100644
+--- a/webapp/src/projectAdmin/__tests__/quality.test.jsx
++++ b/webapp/src/projectAdmin/__tests__/quality.test.jsx
+@@ -85,9 +85,7 @@ describe('the rows', () => {
+     expect(problems('1%', '0.2 dB')).toEqual([]);
+     expect(problems('0.3 dB', '2 ms')).toHaveLength(1);
+     const saved = { key: [], definitions: { psnr: { tolerance: 0.05 }, runtime: { smaller_is_better: true, tolerance: '2%' } } };
+-    expect(form_from_metrics(saved)).toEqual({ key: null, directions: { runtime: true }, tolerances: { psnr: '0.05', runtime: '2%' }, count_failed_runs: false });
+-    const counting = { ...saved, count_failed_runs: true };
+-    expect(metrics_from_form(form_from_metrics(counting))).toEqual(counting);
++    expect(form_from_metrics(saved)).toEqual({ key: null, directions: { runtime: true }, tolerances: { psnr: '0.05', runtime: '2%' } });
+     expect(metrics_from_form(form_from_metrics(saved))).toEqual(saved);
+     expect(metrics_from_form(set_tolerance(form_from_metrics(saved), 'psnr', ' '))).toEqual({ key: [], definitions: { runtime: saved.definitions.runtime } });
+     expect(usual_change_text({ relative: 0.00837, absolute: 0.1 }, {})).toBe('0.84%');
+@@ -180,13 +178,6 @@ describe('the table', () => {
+     expect(save).toBeDisabled();
+   });
+ 
+-  it('owners choose whether failed runs count', async () => {
+-    const sent = renderPage(settings());
+-    fireEvent.click(await screen.findByLabelText(/Count failed runs/));
+-    fireEvent.click(screen.getByRole('button', { name: 'Save the metrics' }));
+-    await waitFor(() => expect(sent).toEqual([['/api/v1/project/settings/metrics', { project, metrics: { key: [], definitions: {}, count_failed_runs: true } }]]));
+-  });
+-
+   it('owners choose how much change is tolerated', async () => {
+     const sent = renderPage(settings());
+     const input = await screen.findByRole('textbox', { name: 'Tolerance of psnr' });
+diff --git a/webapp/src/projectAdmin/quality.js b/webapp/src/projectAdmin/quality.js
+index 29ae0c8..2a717f5 100644
+--- a/webapp/src/projectAdmin/quality.js
++++ b/webapp/src/projectAdmin/quality.js
+@@ -9,19 +9,18 @@ import { default_aggregate, is_change_kind, limit_change, limit_text, rule_rows,
+ 
+ // What owners edit. key: the metrics shown first, in order, null when they leave it to the code.
+ // directions: { metric: true | false | null (neither is better) }, tolerances: { metric: "2%" or "0.05", as typed },
+-// for those they decide. count_failed_runs: failed runs count in comparisons and the gate, with the metrics they sent
++// for those they decide
+ const set_by_owners = (metrics, field) => Object.entries(metrics?.definitions ?? {}).filter(([, definition]) => definition?.[field] !== undefined);
+ export const form_from_metrics = metrics => ({
+   key: metrics?.key?.length > 0 ? metrics.key : null,
+   directions: Object.fromEntries(set_by_owners(metrics, 'smaller_is_better').map(([key, { smaller_is_better }]) => [key, smaller_is_better])),
+   tolerances: Object.fromEntries(set_by_owners(metrics, 'tolerance').map(([key, { tolerance }]) => [key, String(tolerance)])),
+-  count_failed_runs: metrics?.count_failed_runs === true,
+ });
+-export const metrics_from_form = ({ key, directions, tolerances, count_failed_runs }) => {
++export const metrics_from_form = ({ key, directions, tolerances }) => {
+   const definitions = Object.fromEntries(Object.entries(directions).map(([metric, smaller_is_better]) => [metric, { smaller_is_better }]));
+   for (const [metric, text] of Object.entries(tolerances))
+     definitions[metric] = { ...definitions[metric], tolerance: clean_tolerance(text) };
+-  return { key: key ?? [], definitions, ...(count_failed_runs ? { count_failed_runs } : {}) };
++  return { key: key ?? [], definitions };
+ };
+ // Whether owners must fix a row's tolerance before they save: it doesn't read, or they just gave it another unit than the
+ // metric's, and it would do nothing. One saved before the code changed the unit only shows a problem.
+diff --git a/webapp/src/utils/__tests__/compare.test.jsx b/webapp/src/utils/__tests__/compare.test.jsx
+index 84ff826..34fe96a 100644
+--- a/webapp/src/utils/__tests__/compare.test.jsx
++++ b/webapp/src/utils/__tests__/compare.test.jsx
+@@ -36,12 +36,11 @@ const expectClose = (actual, expected) => {
+ 
+ 
+ describe('the Summary', () => {
+-  it.each([['summary', false], ['summary_with_failed', true]])('gives the numbers of the fixture: %s', (expected_summary, count_failed) => {
++  it('gives the numbers of the fixture', () => {
+     const { new_batch, ref_batch, available_metrics } = load();
+-    const summary = summary_outputs(new_batch, ref_batch, { count_failed });
++    const summary = summary_outputs(new_batch, ref_batch);
+     const { outputs_new, outputs_ref } = summary;
+-    expect(summary.failed_new.map(o => o.id)).toEqual([104]);
+-    Object.entries(fixture.expected[expected_summary]).forEach(([key, expected]) => {
++    Object.entries(fixture.expected.summary).forEach(([key, expected]) => {
+       const new_values = metric_values(outputs_new, key);
+       const ref_values = metric_values(outputs_ref, key);
+       expect(new_values.length).toBe(expected.new.count);
+@@ -58,16 +57,6 @@ describe('the Summary', () => {
+     });
+   });
+ 
+-  it("leaves out runs whose reference failed, unless failed runs count", () => {
+-    const batch = outputs => ({ outputs: Object.fromEntries(outputs.map(o => [o.id, o])), filtered: { outputs: outputs.map(o => o.id) } });
+-    const new_batch = batch([{ id: 1, reference_id: 11, metrics: { m: 1 } }, { id: 2, reference_id: 12, metrics: { m: 2 } }]);
+-    const ref_batch = batch([{ id: 11, is_failed: true, metrics: { m: 9 } }, { id: 12, metrics: { m: 4 } }]);
+-    const summary = summary_outputs(new_batch, ref_batch);
+-    expect(compared_values(summary, { key: 'm' })).toEqual({ new_values: [2], ref_values: [4] });
+-    expect(summary.failed_ref.map(o => o.id)).toEqual([11]);
+-    expect(compared_values(summary_outputs(new_batch, ref_batch, { count_failed: true }), { key: 'm' })).toEqual({ new_values: [1, 2], ref_values: [9, 4] });
+-  });
+-
+   it('only counts the reference runs matched, each once', () => {
+     const run = (id, reference_id) => ({ id, reference_id });
+     const batch = outputs => ({ outputs: Object.fromEntries(outputs.map(o => [o.id, o])), filtered: { outputs: outputs.map(o => o.id) } });
+diff --git a/webapp/src/utils/compare.js b/webapp/src/utils/compare.js
+index af37bd4..98d2626 100644
+--- a/webapp/src/utils/compare.js
++++ b/webapp/src/utils/compare.js
+@@ -27,24 +27,12 @@ export const finished_runs = batch => (batch?.filtered?.outputs ?? [])
+ // The runs the Summary aggregates: the finished runs, and the reference runs they are matched with (`reference_id`, see
+ // src/matching/match.js), like the Metrics diff. refs: for each new run, its own, or undefined. outputs_ref: those, each once.
+ // The numbers are over them input by input: compared_values.
+-// Runs that failed are left out, on both sides, unless count_failed: their metrics are what they sent before. failed_new,
+-// failed_ref: those runs, each once, counted or not.
+ // People can count all the reference's runs instead: `counts_all` in src/comparison/summary.js.
+ // The quality gate's medians are over all the reference's runs on the same inputs: `median` in backend/backend/compare.py.
+-export const summary_outputs = (new_batch, ref_batch, { count_failed = false } = {}) => {
+-  const finished = finished_runs(new_batch);
+-  const reference_of = o => {
+-    const run = ref_batch.outputs[o.reference_id];
+-    return run && !run.is_pending ? run : undefined;
+-  };
+-  const counts = o => count_failed || !o.is_failed;
+-  const outputs_new = finished.filter(counts);
+-  const refs = outputs_new.map(reference_of).map(o => o && counts(o) ? o : undefined);
+-  return {
+-    outputs_new, outputs_ref: [...new Set(refs)].filter(Boolean), refs,
+-    failed_new: finished.filter(o => o.is_failed),
+-    failed_ref: [...new Set(finished.map(reference_of))].filter(o => o?.is_failed),
+-  };
++export const summary_outputs = (new_batch, ref_batch) => {
++  const outputs_new = finished_runs(new_batch);
++  const refs = outputs_new.map(o => ref_batch.outputs[o.reference_id]).map(o => o && !o.is_pending ? o : undefined);
++  return { outputs_new, outputs_ref: [...new Set(refs)].filter(Boolean), refs };
+ };
+ 
+ // The values of a metric that the Summary's numbers are over: { new_values, ref_values }. Input by input, each new run and the
+diff --git a/website/docs/computing-quantitative-metrics.mdx b/website/docs/computing-quantitative-metrics.mdx
+index 6547723..a44b9d3 100755
+--- a/website/docs/computing-quantitative-metrics.mdx
++++ b/website/docs/computing-quantitative-metrics.mdx
+@@ -279,9 +279,6 @@ and when you split your code between `run()` and `postprocess()`, `qa` doesn't c
+ If `run()` raises an exception, or doesn't return a dict, `qa` marks the run failed. If it returns metrics without
+ `is_failed`, `qa` adds `"is_failed": False`.
+ 
+-A failed run can have metrics: those it returned, or logged before it crashed. You see them on the run, and averages
+-[leave them out](/docs/user-guide/metrics#failed-runs-left-out), unless the project's owners [count them](/docs/user-guide/project-gate#count-failed-runs).
+-
+ <Anchor id="stopped-runs" />
+ 
+ **When a scheduler kills a run** (time limit, `scancel`, a preempted node), it sends SIGTERM first. `qa run`, `qa batch` and
+diff --git a/website/docs/http-api.mdx b/website/docs/http-api.mdx
+index 70aa9d0..db6eeee 100644
+--- a/website/docs/http-api.mdx
++++ b/website/docs/http-api.mdx
+@@ -251,7 +251,6 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
+   `missing` means runs or the reference are missing, and `messages` says what.
+ - `value` and `pass_rate` are the [Summary's](/docs/user-guide/metrics#summary), over the reference runs matched with the commit's.
+   `median`, `count` and `delta` are [`qa gate`'s](/docs/quality-gate), over all the reference's runs on the same inputs.
+-  Failed runs aren't in these numbers, unless `count_failed_runs` is `true` in the answer. They are in `tests`, with `is_failed`.
+ - `reference` is a branch (its latest commit with runs with the label), a commit sha, or a shared
+   [milestone](/docs/references-and-milestones)'s name. Without it, the commit's `gate.reference` in *qaboard.yaml*,
+   else the project's `reference_branch`.
+@@ -273,13 +272,12 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
+ | `reference_batch` | `batch` | The reference's label, to compare runs with two different labels. |
+ | `metrics` | all | Metrics to compare, separated by commas. |
+ | `bit_accuracy` | `false` | `true` compares the runs' output files. |
+-| `count_failed_runs` | what the [project's owners chose](/docs/user-guide/project-gate#count-failed-runs), else `false` | Whether failed runs count in `metrics`, with what they returned before they failed (servers from August 2027: before, they always count). |
+ 
+ Besides `status`, `messages`, `metrics` and `tests`, the answer has:
+ - in `tests`, each run's `batch`, the name after `qa batch` that started it (servers from November 2026), and
+   `attempts` when the run was [done again](/docs/storage/where-is-the-data#reruns);
+ - in `tests`, `missed`, why the run [misses its targets](/docs/computing-quantitative-metrics#missed-targets), and `reference_missed`, why its reference run does
+-  (`null` when they don't), and `reference_is_failed`, whether its reference run failed. `commit.runs.missed` counts them among the `valid` runs (servers from December 2026);
++  (`null` when they don't). `commit.runs.missed` counts them among the `valid` runs (servers from December 2026);
+ - `commit.reruns`, the counts of runs that were done again;
+ - `reference.gate`, the `gate:` section of the reference's *qaboard.yaml*, and `project_gate`, the
+   [rules the project's owners set](/docs/user-guide/project-gate) in the web app.
+diff --git a/website/docs/quality-gate.mdx b/website/docs/quality-gate.mdx
+index 1f4278a..0bb2a89 100644
+--- a/website/docs/quality-gate.mdx
++++ b/website/docs/quality-gate.mdx
+@@ -300,16 +300,13 @@ The other keys of the `gate:` section:
+ <summary>Which numbers the gate compares</summary>
+ 
+ The gate compares the same runs as the commit page:
+-- **Medians**, unless the rule has an [`aggregate`](#aggregates): over the commit's runs that worked (its tuning iterations are
+-  left out), and over all the reference's runs that worked on the same inputs, whatever
++- **Medians**, unless the rule has an [`aggregate`](#aggregates): over the commit's finished runs, including failed runs
++  that returned the metric (its tuning iterations are left out), and over all the reference's runs on the same inputs, whatever
+   their configuration. The **Summary** shows averages by default, input by input: each run against the reference run it's matched with.
+   For the numbers closest to it, set `aggregate: mean` in the rule.
+ - **The other aggregates, and rules with `batch` or `input`**: over the tests that have both a run and a reference run,
+   so a scoped median can differ from the Summary's.
+-- **Failed runs** don't count in these numbers, nor do failed reference runs: `max_failed_runs` is about them. The project's owners can
+-  [count them](/docs/user-guide/project-gate#count-failed-runs), with the metrics they returned before they failed. It needs a server and a `qa`
+-  from August 2027: before, they always count.
+-- **Each test**, as in the **Metrics diff**, failed runs included: each run is compared with the reference run that matches it best (the
++- **Each test**, as in the **Metrics diff**: each run is compared with the reference run that matches it best (the
+   same input, then the closest configuration and tuning parameters, then the same platform).
+ - The table shows each check's values, and how much worse or better they are.
+ 
+diff --git a/website/docs/user-guide/metrics.mdx b/website/docs/user-guide/metrics.mdx
+index 7334f96..163d073 100644
+--- a/website/docs/user-guide/metrics.mdx
++++ b/website/docs/user-guide/metrics.mdx
+@@ -68,14 +68,13 @@ each. It needs values above 0, and shows *–* otherwise.
+   [it's matched with](/docs/user-guide/comparing-results#how-runs-are-matched). If a sweep ran 20 settings on an easy input and 5 on a hard
+   one, the reference's runs weigh the same: when no run changed, the average doesn't either. A line above the table says how
+   many of your runs have no reference run, and are left out. Totals are over all the runs, each once.
+-- <Anchor id="failed-runs-left-out" />**Failed runs are left out**, and so are runs whose reference run failed: what a run sent before it crashed
+-  isn't its result. A line above the table says how many. Turn on **Count failed runs** there to count them; the link keeps it. The project's owners can
+-  [count them by default](/docs/user-guide/project-gate#count-failed-runs). An average over the runs that worked says nothing of those that crashed: check
+-  the **N failed** message above the views before you trust it.
++- **Failed runs count**, with the metrics they sent before they failed: a line above the table says how many. Filter them out to
++  compare the others.
+ - **All the runs, if you want them**: when some of the reference's match none of your commit's, or the reverse, the same line says how
+   many are left out. Pick **All runs** there to count them, e.g. to read a release's own average. The change then also
+   comes from tests that only one of them ran. The link keeps your choice. When none match, the page
+   [says it once](/docs/user-guide/comparing-results#same-inputs), above.
++- **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust an average.
+ - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
+ - **When the project doesn't choose its metrics**, you see up to 8: those with targets first, those that say
+   which way is better, then those that changed the most. Hover the ⓘ next to them to know why, or see [the order](/docs/computing-quantitative-metrics#what-qa-board-shows-by-default).
+diff --git a/website/docs/user-guide/project-gate.mdx b/website/docs/user-guide/project-gate.mdx
+index 415dc42..63d0a01 100644
+--- a/website/docs/user-guide/project-gate.mdx
++++ b/website/docs/user-guide/project-gate.mdx
+@@ -27,12 +27,6 @@ one their runs have. As an owner:
+    in the metric's unit. A number alone is a value like those the code returns. Smaller changes are neither better nor worse, and don't make a run regress.
+ 5. **Save the metrics.**
+ 
+-<Anchor id="count-failed-runs" />
+-
+-**Count failed runs**, under the table, is off: comparisons (the [Summary](/docs/user-guide/metrics#summary), `qa mcp`) and the gate's rules on all
+-the runs leave out failed runs, the commit's and the reference's. Turn it on to count them, with the metrics they returned before they failed.
+-Trends, the lists of commits and emails always leave them out.
+-
+ To help you choose a tolerance, the page says how much each metric usually **moves by** between commits: the median of
+ its changes over the reference branch's last 20 finished commits. It includes real changes, so it's a hint and not a measure of
+ noise. It needs 5 commits with as many runs, and covers the first 20 metrics.
+diff --git a/website/release-notes/2027-08.md b/website/release-notes/2027-08.md
+index 6067aaf..b8aae39 100644
+--- a/website/release-notes/2027-08.md
++++ b/website/release-notes/2027-08.md
+@@ -25,7 +25,6 @@ description: >-
+ - Compare a sweep with the CI's results without a wrong average: the [Summary](/docs/user-guide/metrics#summary) and `qa mcp` compare input by input, so running more settings on easy inputs no longer looks like an improvement. Numbers can differ from before when some runs have no reference run: they are left out, and a line says how many. Pick **All runs** to count them.
+ - Choose how the runs make one number, from a menu above the [Summary](/docs/user-guide/metrics#summary): average, median, sum, or the new geometric mean, for runs of very different sizes. Projects can make it a metric's default with [`aggregation="geomean"`](/docs/computing-quantitative-metrics#fields), also for Trends, lists and emails.
+ - Get to the numbers sooner in the [Summary](/docs/user-guide/metrics#summary): only what changes how you read them is above the table, in a few words, like the runs left out or *Average over 6 parameter sets*. Why these metrics show, and which don't say if higher is better, are a hover away.
+-- Read averages that crashes don't skew: [failed runs](/docs/user-guide/metrics#failed-runs-left-out) no longer count in the Summary, `qa mcp` and the [gate's](/docs/quality-gate) medians, like in Trends. **The gate's verdict can change** if you allow failed runs with `max_failed_runs`. Turn on **Count failed runs** in the Summary, or [for the project](/docs/user-guide/project-gate#count-failed-runs).
+ 
+ ### Finding results
+ - Compare with a batch that ran the same inputs: when the default reference ran none of yours, the page [picks the closest batch](/docs/user-guide/comparing-results#same-inputs) and says why, and the reference's picker lists the others first. If you chose an unrelated reference, one line says so and offers a better one, instead of a warning on each run.

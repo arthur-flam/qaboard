@@ -1,0 +1,33 @@
+id: group-page
+commit: 4f460c7a
+places:
+  - webapp/src/api/queries.js
+  - webapp/src/explore/ExplorePage.jsx
+  - webapp/src/notFound/ProjectNotFoundGate.jsx
+  - website/docs/user-guide/finding-results.mdx
+  - website/docs/user-guide/overview.mdx
+  - website/release-notes/2027-07.md
+ask: >
+  People shorten a project's URL to its group, `/group` for `/group/repo`, and get "Sign in to see group", "You don't have
+  access" or a 404, even when the group's projects are public. When no project of that name can be opened, but there are
+  projects below it that they can see, `/group` must list these projects, signed in or not.
+
+  The page's title is the group's path, in the browser's tab too. Projects are shown like in Explore, named from the group
+  ("a" for group/a), but quiet projects aren't folded: they come last. Under the title, it says how many there are:
+  "2 projects" when signed in, and "2 public projects. Sign in to see those shared with you." when signed out. With more
+  than 10 projects, a "Filter projects" box like Explore's lists the matches with their full path, or says
+  "No matching projects".
+
+  Some servers hide private projects, and answer the same for those and for what doesn't exist. Signed-in users then see
+  the list too, with a "Request access" button to `/group/access`, if they can ask for it. Without such an answer, there
+  is no button. Signed out, there is no button, and no message pops up about signing in.
+
+  The other pages don't change: a project they can open, a private project when the server says that it exists (who to ask
+  for access), a group without any project they can see, the group's Access page, and pages below the group's address like
+  `/group/commits`, still a 404.
+tests:
+  python: []
+  backend: []
+  integration: []
+  webapp: [src/notFound/__tests__/NotFound.test.jsx]
+skip: []

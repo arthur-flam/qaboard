@@ -1,0 +1,48 @@
+id: bit-accuracy-merge-base
+commit: d246230e
+places:
+  - qaboard/bit_accuracy.py
+  - qaboard/git.py
+  - qaboard/git_hosts.py
+  - qaboard/sample_project/qaboard.yaml
+  - qaboard/schemas/qaboard.schema.json
+  - skills/qaboard-integration/references/qaboard-yaml.md
+  - website/docs/bit-accuracy.mdx
+  - website/snippets/ci/github-actions-bit-accuracy.yml
+  - website/snippets/ci/gitlab-ci-bit-accuracy.yml
+  - website/release-notes/2027-07.md
+ask: >
+  On a branch, `qa check-bit-accuracy` compares with the latest commit of the reference branch. That commit has changes
+  that aren't ours, more of them every day, and its CI may still be running. By default, compare with the commit of the
+  reference branch we started from: the merge base. After people merge the reference branch in theirs, it's the commit they
+  merged, even if their clone's `origin/main` is older: fetch the branch's new commits when they're missing.
+
+  To compare with the latest commit like today: `bit_accuracy.compare_with: latest` in qaboard.yaml, or the option
+  `--compare-with latest`, which wins. The other choice, the default, is `merge-base`. Another value in qaboard.yaml is an
+  error that says which ones exist.
+
+  It's the same for any branch of a git remote given as the reference, like `--reference origin/main`. Tags, commits, and
+  what isn't on a remote are compared with exactly. In the CI of the reference branch, a commit is still compared with its
+  parents. So is, in the CI of another branch, a commit that is already in the reference branch: it would be compared with
+  its own results. Outside of a CI, that commit is compared with itself: with its CI's results. Offline, use the reference
+  branch as of the last fetch, like today.
+
+  Most CIs make shallow clones, where git can't tell the merge base. In GitLab's merge request pipelines, when the merge
+  request targets the reference branch, it is `CI_MERGE_REQUEST_DIFF_BASE_SHA`: no token is needed. Otherwise, with a token
+  for the git host, ask its API for the merge base of our commit and of the reference branch's latest commit. If nobody can
+  say, or the request fails, compare with the latest commit, with a warning: "qa can't tell where <commit> left <reference>",
+  then what to do about it.
+
+  Names to use, others will call them. `find_reference_commits(reference, compare_with, commit_id, commit_branch, is_ci)` in
+  `qaboard.bit_accuracy` returns the list of commits to compare with. `find_reference(reference)` in `qaboard.git` does what
+  `latest_commit` does (keep it too), but returns a named tuple `Reference(commit, remote=None, branch=None)`, whose remote
+  and branch are only set for branches of a git remote. The command finds its reference with it. The clients of GitHub and
+  GitLab get a method `merge_base(commit_id, reference)`, which returns a commit's id: from
+  `compare/<reference>...<commit_id>` for GitHub, and from `repository/merge_base` for GitLab, with both as `refs[]`
+  in the request's `params`.
+tests:
+  python: [tests/test_git.py, tests/test_git_hosts.py, tests/test_cli.py, tests/test_cli_surface.py]
+  backend: []
+  integration: []
+  webapp: []
+skip: []

@@ -1,0 +1,43 @@
+id: events-was
+commit: "23398807"
+places:
+  - qaboard/events.py
+  - qaboard/evidence_outputs.py
+  - webapp/src/viewers/events/events.js
+  - webapp/src/viewers/events/EventsList.jsx
+  - docs/design/recordings.md
+  - website/docs/user-guide/other-viewers.mdx
+  - website/docs/viewers.mdx
+  - website/release-notes/2027-07.md
+ask: >
+  When a run's events are compared with the reference's, a collision with a person is paired with the reference's
+  collision with a pallet, and folded in "in both" under "Nothing new". People and agents miss the worst thing that
+  happened. An error that isn't the reference's must show as changed, with what it was, in the run's card and in what
+  `look_at_output` tells agents.
+
+  Pairing: among events of the same name and severity, first pair those with the same text, then what is left, each time
+  the closest in time first, however far apart. Numbers don't count in a text, whole or with decimals: "pallet_12 at 3 m/s"
+  says the same as "pallet_3 at 0.25 m/s". Then a pair of errors whose texts still differ is changed, also when only one
+  of them has a text. Pairs of warnings and of infos never are. `is_changed(event, reference_event)` says it for a pair of
+  `compare_events`, under this name in Python and in JavaScript; `compare_events` answers the same things as today.
+  20,000 events of the same name must still be compared in a few seconds, whether they have no text, a few texts or one each.
+
+  In the card, changed errors are listed by time with the new and gone events, not in "in both". The header counts them, and
+  the errors that stay in both, when there are some: "Nothing new, 1 changed vs main, 1 error in both". The row's label is
+  "changed", and before it a `<span className="qa-events-was">` has what it was: "was at 00:10.0: with pallet_3" (the time
+  isn't repeated in the row's other facts). When more than three share a row, it has no time and says each text once,
+  numbers aside: "was: with pallet_1". When the reference's had no text, it says so.
+
+  `look_at_output` has a row for each in its table, with the change "changed", no repeats nor duration of its own to add,
+  and the text "`with a person`, was `with pallet_3` at 00:10.0" (only "was `no path` at 00:41.0" when it has no text now).
+  Rows that more than three events share say their first three texts, once each, numbers aside, then how many more, without
+  the time: "`with a person 0`, `with a dog 1`, `with a door 3`, … and 1 more, was `with a shelf 0`". The summary starts with
+  "0 new, 2 changed, 0 gone, 1 in both (`gripper`), warnings aside.", without the changed when there are none. When errors
+  are in both, the next line is "Errors in both: 1 (`gripper`)." The line on times ends with "the reference's for what is
+  gone and what it was." when some changed.
+tests:
+  python: [tests/test_events.py, tests/test_mcp_server.py]
+  backend: []
+  integration: []
+  webapp: [src/viewers/__tests__/events.test.js, src/viewers/__tests__/eventsViewer.test.jsx]
+skip: []

@@ -1,0 +1,931 @@
+diff --git a/backend/backend/api/api.py b/backend/backend/api/api.py
+index 24cfea1..57e8bec 100755
+--- a/backend/backend/api/api.py
++++ b/backend/backend/api/api.py
+@@ -493,7 +493,7 @@ def get_batches():
+     people we only know from git
+   - ?status=pending: with runs that wait or run, failed: with failed runs, missed: with runs that worked and
+     miss their targets. ?since_days=7: with runs in the last days. ?from=&to=: whose latest run is between two dates, days
+-    (the last one included) or dates and times, like /api/v1/runs.
++    (the last one included) or dates and times.
+   - ?metrics={"name": target}: aggregate those metrics over each batch's runs, like /api/v1/commits.
+     ?metrics=default: each project's first key metric (qaboard/key_metrics.py), its name is the batch's `default_metric`,
+     its definition `default_metric_info` (label, unit...): lists across projects don't fetch each project
+diff --git a/backend/backend/api/runs.py b/backend/backend/api/runs.py
+index 595e591..5a5c5ad 100644
+--- a/backend/backend/api/runs.py
++++ b/backend/backend/api/runs.py
+@@ -17,7 +17,6 @@ from qaboard.filters import searched_text_of
+ from backend import app, db_session
+ from ..models import CiCommit, Output, Batch
+ from ..mine import identity_of, parse_origins, BATCH_SCOPES
+-from ..date_args import date_arg
+ from ..runs_list import RunsFilter, STATUSES, count_older, experiments, parse_sort, run_ids, experiment_of
+ from ..run_filters import FilterError, match_query
+ from ..public_ids import parse_ref, ref_of
+@@ -79,23 +78,16 @@ def runs_filter(args=None):
+   origins = parse_origins(args.get('origin'))
+   with_ci = not origins or 'ci' in origins
+   days = _int('since_days', DEFAULT_DAYS, 1, MAX_DAYS, args)
+-  now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+-  start, until = date_arg('from', args), date_arg('to', args, end=True)
+-  since = start or (until or now) - datetime.timedelta(days=days)
+-  if until and until <= since:
+-    raise ValueError("`to` is before `from`")
+-  # (from the morning of the first day)
+-  if with_ci and (days > MAX_DAYS_WITH_CI if start is None else now - since > datetime.timedelta(days=MAX_DAYS_WITH_CI + 1)):
+-    raise ValueError(f"With the CI's runs, ask for at most {MAX_DAYS_WITH_CI} days (since_days, from), or leave them out with origin=webapp,local")
++  if with_ci and days > MAX_DAYS_WITH_CI:
++    raise ValueError(f"With the CI's runs, ask for at most {MAX_DAYS_WITH_CI} days (since_days), or leave them out with origin=webapp,local")
+   statuses = [s.strip() for s in (args.get('status') or '').split(',') if s.strip()]
+   unknown = [s for s in statuses if s not in STATUSES]
+   if unknown:
+     raise ValueError(f"Unknown status {', '.join(unknown)}: use {', '.join(STATUSES)}")
+   return RunsFilter(
+     project=project,
+-    since=since,
+-    until=until,
+-    exact=start is not None or until is not None,
++    # naive UTC, like the database's dates
++    since=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(days=days),
+     experiment=(args.get('experiment') or '').strip('/') or None,
+     identity=identity,
+     scope=scope,
+@@ -145,7 +137,7 @@ def get_experiments():
+   """
+   A project's experiments: its batches' labels without the "@user| " prefix of runs made outside the CI, with
+   how many runs each has, how many run or failed, and when it last got a run. The web app folds them by their slashes.
+-  ?project= (required), ?since_days= (default 30) or ?from= and ?to=, ?scope=mine|others|all, ?origin=webapp,local,ci, ?user=, ?status=,
++  ?project= (required), ?since_days= (default 30), ?scope=mine|others|all, ?origin=webapp,local,ci, ?user=, ?status=,
+   ?from_code=1 (only runs started with qaboard.start_run()). X-Has-More: more experiments than we list.
+   """
+   try:
+@@ -222,9 +214,8 @@ def get_runs():
+     selection. Runs without the metric, or whose last value was NaN, are last.
+   - Pages: ?limit= (default 100, at most 500) &offset= (at most 100000). X-Has-More says if there are more.
+   - ?ids=a,b: those runs of the project, whatever the rest of the selection says (at most 200).
+-  - ?from=2026-12-01&to=2026-12-05, instead of ?since_days=: the runs that started then, the last day included.
+-  With the CI's runs (no ?origin=, or with ci), only the last 90 days. With ?since_days=, runs that run now are listed whenever they started.
+-  X-Older, on the first page: how many runs of the selection (but ?q=) are older than ?since_days= or ?from=. 1001: more than 1000.
++  With the CI's runs (no ?origin=, or with ci), ?since_days= is at most 90. Runs that run now are listed whenever they started.
++  X-Older, on the first page: how many runs of the selection (but ?q=) are older than ?since_days=. 1001: more than 1000.
+   """
+   try:
+     selection = runs_filter()
+diff --git a/backend/backend/date_args.py b/backend/backend/date_args.py
+index 1d0ae2f..e378ad0 100644
+--- a/backend/backend/date_args.py
++++ b/backend/backend/date_args.py
+@@ -1,5 +1,5 @@
+ """
+-The dates of ?from= and ?to=, for the endpoints that list runs and batches. Only the standard library: api.py imports it,
++The dates of ?from= and ?to=, for the endpoints that list batches. Only the standard library: api.py imports it,
+ and must not import more of the server with it.
+ """
+ import datetime
+diff --git a/backend/backend/openapi.yaml b/backend/backend/openapi.yaml
+index 13d3cdd..765b143 100644
+--- a/backend/backend/openapi.yaml
++++ b/backend/backend/openapi.yaml
+@@ -551,8 +551,6 @@ paths:
+       parameters:
+         - {$ref: "#/components/parameters/project"}
+         - {$ref: "#/components/parameters/RunsSinceDays"}
+-        - {$ref: "#/components/parameters/RunsFrom"}
+-        - {$ref: "#/components/parameters/RunsTo"}
+         - {$ref: "#/components/parameters/RunsScope"}
+         - {$ref: "#/components/parameters/RunsOrigin"}
+         - {$ref: "#/components/parameters/RunsUser"}
+@@ -600,8 +598,6 @@ paths:
+           schema: {type: string}
+           example: backbone/lr-sweep
+         - {$ref: "#/components/parameters/RunsSinceDays"}
+-        - {$ref: "#/components/parameters/RunsFrom"}
+-        - {$ref: "#/components/parameters/RunsTo"}
+         - {$ref: "#/components/parameters/RunsScope"}
+         - {$ref: "#/components/parameters/RunsOrigin"}
+         - {$ref: "#/components/parameters/RunsUser"}
+@@ -645,7 +641,7 @@ paths:
+               schema: {type: string}
+             X-Older:
+               description: >-
+-                On the first page, without the CI's runs: how many runs are older than `since_days` or `from` (1001: more than 1000).
++                On the first page, without the CI's runs: how many runs `since_days` leaves out (1001: more than 1000).
+               schema: {type: string}
+           content:
+             application/json:
+@@ -705,8 +701,6 @@ paths:
+                 dry_run: {type: boolean, default: false, description: "Delete nothing, say what would go."}
+                 experiment: {type: string, description: "With `dry_run`: this experiment and those under it."}
+                 since_days: {type: integer, default: 30, description: "With `dry_run`: use 3650 for all the runs."}
+-                from: {type: string, description: "With `dry_run`."}
+-                to: {type: string, description: "With `dry_run`."}
+                 origin: {type: string, description: "With `dry_run`: `webapp,local` leaves out the CI's runs."}
+                 scope: {type: string, enum: [all, mine, others], description: "With `dry_run`."}
+                 user: {type: string, description: "With `dry_run`."}
+@@ -8560,20 +8554,6 @@ components:
+       in: query
+       description: Only runs from the last days. At most 90 with the CI's runs (no `origin`, or one with `ci`).
+       schema: {type: integer, minimum: 1, maximum: 3650, default: 30}
+-    RunsFrom:
+-      name: from
+-      in: query
+-      description: >-
+-        Instead of `since_days`: only runs that started since then. A day, or a date and time (in UTC unless it says).
+-        At most 90 days ago with the CI's runs.
+-      schema: {type: string}
+-      example: "2026-12-01"
+-    RunsTo:
+-      name: to
+-      in: query
+-      description: Only runs that started before then. A day is included.
+-      schema: {type: string}
+-      example: "2026-12-05"
+     RunsStatus:
+       name: status
+       in: query
+diff --git a/backend/backend/runs_list.py b/backend/backend/runs_list.py
+index 45a7710..36b962d 100644
+--- a/backend/backend/runs_list.py
++++ b/backend/backend/runs_list.py
+@@ -66,15 +66,6 @@ class RunsFilter:
+   statuses: Sequence[str] = field(default_factory=tuple)
+   # only the batches of runs started from code (qaboard.start_run()), see Batch.data['sdk']
+   from_code: bool = False
+-  # only runs that started before, naive UTC
+-  until: Optional[datetime.datetime] = None
+-  # with exact dates, a run that runs now but started before them is left out. "The last 30 days" has it.
+-  exact: bool = False
+-
+-  def in_window(self) -> str:
+-    """When the runs (o) started. A batch with a recent run can have old runs: we keep the window"""
+-    since = f"{STARTED} >= :since" if self.exact else f"({STARTED} >= :since OR {RUNNING})"
+-    return f"{since} AND {STARTED} < :until" if self.until else since
+ 
+   def batches_where(self) -> Tuple[List[str], Dict[str, Any]]:
+     """The conditions on the batches (b) and their commits (c), with their parameters"""
+@@ -82,9 +73,6 @@ class RunsFilter:
+     where = ["c.project_id = :project", """(b.latest_output_datetime >= :since OR EXISTS (
+       SELECT 1 FROM outputs active WHERE active.batch_id = b.id AND active.is_pending AND active.is_running))"""]
+     params: Dict[str, Any] = {'project': self.project, 'since': self.since}
+-    if self.until:
+-      # not on the batches: runs logged offline started before theirs exists here (`qa sync`)
+-      params['until'] = self.until
+     if self.experiment:
+       experiment = normalized(self.experiment)
+       where.append(f"({EXPERIMENT_SQL} = :experiment OR {EXPERIMENT_SQL} LIKE :experiment_prefix ESCAPE '\\')")
+@@ -114,7 +102,8 @@ class RunsFilter:
+     """...and on their runs (o)"""
+     where, params = self.batches_where()
+     where.append("o.output_type IS DISTINCT FROM 'optim_iteration'")
+-    where.append(self.in_window())
++    # a batch with a recent run can have old runs: we keep the window
++    where.append(f"({STARTED} >= :since OR {RUNNING})")
+     where.extend(self.statuses_where())
+     return where, params
+ 
+@@ -166,7 +155,7 @@ def experiments_sql(selection: RunsFilter) -> Tuple[str, Dict[str, Any]]:
+     -- not a LEFT JOIN: an experiment whose runs were all deleted isn't one anymore
+     JOIN outputs o ON o.batch_id = r.id
+       AND o.output_type IS DISTINCT FROM 'optim_iteration'
+-      AND {' AND '.join([selection.in_window(), *selection.statuses_where()])}
++      AND {' AND '.join([f'({STARTED} >= :since OR {RUNNING})', *selection.statuses_where()])}
+     GROUP BY r.experiment
+     ORDER BY latest DESC NULLS LAST, r.experiment
+     LIMIT {MAX_EXPERIMENTS + 1}
+@@ -262,7 +251,7 @@ MAX_OLDER = 1000
+ 
+ def count_older_sql(selection: RunsFilter) -> Tuple[str, Dict[str, Any]]:
+   # the same selection, whenever the runs started
+-  where, params = replace(selection, since=datetime.datetime(1970, 1, 1), until=None).batches_where()
++  where, params = replace(selection, since=datetime.datetime(1970, 1, 1)).batches_where()
+   sql = f"""
+     SELECT count(*) FROM (
+       SELECT 1
+@@ -271,7 +260,7 @@ def count_older_sql(selection: RunsFilter) -> Tuple[str, Dict[str, Any]]:
+       JOIN outputs o ON o.batch_id = b.id
+       WHERE {' AND '.join([*where, *selection.statuses_where()])}
+         AND o.output_type IS DISTINCT FROM 'optim_iteration'
+-        AND {STARTED} < :older_than{'' if selection.exact else f' AND NOT {RUNNING}'}
++        AND {STARTED} < :older_than AND NOT {RUNNING}
+       LIMIT {MAX_OLDER + 1}
+     ) older
+   """
+diff --git a/backend/tests/test_runs_list.py b/backend/tests/test_runs_list.py
+index 7354c48..7d7fd5d 100644
+--- a/backend/tests/test_runs_list.py
++++ b/backend/tests/test_runs_list.py
+@@ -223,23 +223,6 @@ def test_runs_that_run_are_listed_whenever_they_started(postgres):
+   assert ids(postgres, since=long_ago) != [training] and ended in ids(postgres, since=long_ago)
+ 
+ 
+-def test_exact_dates(postgres):
+-  data = Data(postgres)
+-  day = lambda n: NOW - datetime.timedelta(days=n)
+-  batch = data.batch('@alice| sweep')
+-  runs = {n: data.run(batch, started=day(n), status='failed' if n == 3 else 'finished') for n in (1, 3, 5, 20)}
+-  # it runs now, but didn't start then
+-  data.run(batch, started=day(30), status='running')
+-  dates = dict(since=day(6), until=day(2), exact=True)
+-  assert ids(postgres, **dates) == [runs[3], runs[5]]
+-  assert tree(postgres, **dates)['sweep']['runs'] == 2
+-  # what is older, not what is later
+-  assert older(postgres, **dates) == 2
+-  # a run logged offline then, that the server got today
+-  late = data.run(data.batch('@alice| offline'), started=day(4), created=NOW)
+-  assert late in ids(postgres, **dates)
+-
+-
+ def test_the_tree_counts_the_statuses_shown(postgres):
+   data = Data(postgres)
+   data.run(data.batch('@alice| good'))
+@@ -355,9 +338,6 @@ def call(dummy_app, handler, url, user=None):
+   ('project=p&status=done', 'Unknown status'),
+   ('project=p&origin=laptop', 'Unknown origin'),
+   ('project=p&since_days=0', 'since_days'),
+-  ('project=p&from=yesterday', "isn't a date"),
+-  ('project=p&to=2026-13-01', "isn't a date"),
+-  ('project=p&origin=local&from=2026-12-05&to=2026-12-01', '`to` is before `from`'),
+ ])
+ def test_bad_selections_are_refused(runs_api, dummy_app, query, error):
+   status, body, _ = call(dummy_app, runs_api.get_runs, f'/api/v1/runs?{query}')
+@@ -422,27 +402,12 @@ def test_text_filter_says_when_it_did_not_see_every_run(runs_api, dummy_app, fak
+   ('offset=100001', 'offset must be between'),
+   ('since_days=365', 'at most 90 days'),
+   ('since_days=365&origin=ci,local', 'at most 90 days'),
+-  ('from=2020-01-01&to=2020-01-02', 'at most 90 days'),
+ ])
+ def test_wide_selections_are_refused(runs_api, dummy_app, query, error):
+   status, body, _ = call(dummy_app, runs_api.get_runs, f'/api/v1/runs?project=p&{query}')
+   assert status == 400 and error in body['error']
+ 
+ 
+-def test_dates_are_days_or_times_in_any_zone(runs_api, dummy_app):
+-  def window(query):
+-    with dummy_app.test_request_context(f'/api/v1/runs?project=p&origin=local&{query}'):
+-      selection = runs_api.runs_filter()
+-      return selection.since, selection.until, selection.exact
+-  day = datetime.datetime
+-  # the last day is included
+-  assert window('from=2026-12-01&to=2026-12-05') == (day(2026, 12, 1), day(2026, 12, 6), True)
+-  assert window('from=2026-12-01T00:00:00%2B02:00') == (day(2026, 11, 30, 22), None, True)
+-  # without a start, the days before the end
+-  assert window('to=2026-12-05T10:00:00Z&since_days=2') == (day(2026, 12, 3, 10), day(2026, 12, 5, 10), True)
+-  assert window('since_days=2')[1:] == (None, False)
+-
+-
+ def test_long_windows_without_the_ci(runs_api, dummy_app, fake_db):
+   fake_db(3)
+   status, body, _ = call(dummy_app, runs_api.get_runs, '/api/v1/runs?project=p&since_days=3650&origin=webapp,local')
+diff --git a/qaboard/results.py b/qaboard/results.py
+index fb5d4d4..071df36 100644
+--- a/qaboard/results.py
++++ b/qaboard/results.py
+@@ -156,7 +156,6 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
+   days = _text(query, 'days')
+   experiment = '/'.join(segments[index + 1:]) or None
+   include_ci = _text(query, 'ci') == '1'
+-  start, end = _day(_text(query, 'from')), _day(_text(query, 'to'))
+   statuses = [s for s in (_text(query, 'status') or '').split(',') if s in STATUSES]
+   # the runs' public ids, or integer ids in links from before them
+   selected = [i.strip() for i in (_text(query, 'selected') or '').split(',') if RUN_REF.fullmatch(i.strip())]
+@@ -168,10 +167,9 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
+     'experiment': experiment,
+     # like the web app (webapp/src/runs/state.js): what it doesn't know is the default
+     'scope': 'mine' if _text(query, 'scope') == 'mine' else 'all',
+-    'since': start or (min(int(days), MAX_DAYS) if days and days.isdigit() and int(days) > 0
+-                       # a project's latest runs, all those of an experiment
+-                       else 30 if not experiment else MAX_DAYS_WITH_CI if include_ci else MAX_DAYS),
+-    'until': end,
++    'since': (min(int(days), MAX_DAYS) if days and days.isdigit() and int(days) > 0
++              # a project's latest runs, all those of an experiment
++              else 30 if not experiment else MAX_DAYS_WITH_CI if include_ci else MAX_DAYS),
+     'status': statuses or None,
+     'filter': _text(query, 'q'),
+     'user': _text(query, 'user'),
+@@ -193,14 +191,6 @@ FIRST_ROUTES = ('committer', 'commits', 'commit', 'dashboard', 'trends', 'histor
+ RUN_REF = re.compile(r'[a-z2-7]{16}|\d+')
+ 
+ 
+-def _day(text: str | None) -> datetime.date | None:
+-  """A day of a page's address, 2026-12-05. Like the web app, what isn't one is ignored"""
+-  try:
+-    return datetime.date.fromisoformat(text) if text and len(text) == 10 else None
+-  except ValueError:
+-    return None
+-
+-
+ def _exact_route(segments: list[str]) -> bool:
+   """The pages matched before the Runs page when they end the address (route_paths.js exact_route_names)"""
+   last, before = segments[-1], (segments[-2] if len(segments) > 1 else None)
+@@ -627,14 +617,7 @@ def _since_days(since: int | datetime.timedelta | datetime.datetime | datetime.d
+   return max(1, math.ceil(days))
+ 
+ 
+-def _moment(date: datetime.datetime | datetime.date, end: bool = False) -> str:
+-  """A date for the server, in this machine's time zone unless it says: the start of a day, or its end"""
+-  if not isinstance(date, datetime.datetime):
+-    date = datetime.datetime.combine(date + datetime.timedelta(days=1) if end else date, datetime.time())
+-  return date.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+-
+-
+-def _project_runs(project: str, *, experiment: str | None, since: Any, until: datetime.datetime | datetime.date | None = None, scope: str | None, user: str | None,
++def _project_runs(project: str, *, experiment: str | None, since: Any, scope: str | None, user: str | None,
+                   status: str | Sequence[str] | None, include_ci: bool | None, filter: str | None,
+                   limit: int | None, server: str | None, token: str | None, include_deleted: bool,
+                   include_hidden: bool, dry_run: bool, ids: Sequence[str] = ()) -> Runs:
+@@ -654,13 +637,6 @@ def _project_runs(project: str, *, experiment: str | None, since: Any, until: da
+   days = _since_days(since)
+   if days:
+     params['since_days'] = days
+-  if isinstance(since, datetime.date):
+-    # the exact date. Older servers only know the days
+-    params['from'] = _moment(since)
+-  if until is not None:
+-    if not isinstance(until, datetime.date):
+-      raise TypeError(f"until={until!r}: a date, or a date and time")
+-    params['to'] = _moment(until, end=True)
+   if scope:
+     params['scope'] = scope
+   if user:
+@@ -715,7 +691,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
+          batch: str | None = None, filter: str | None = None, side: str = 'new', server: str | None = None,
+          token: str | None = None, include_deleted: bool = False, include_hidden: bool = False, dry_run: bool = False,
+          experiment: str | None = None, since: int | datetime.timedelta | datetime.datetime | datetime.date | None = None,
+-         until: datetime.datetime | datetime.date | None = None, scope: str | None = None, user: str | None = None, status: str | Sequence[str] | None = None,
++         scope: str | None = None, user: str | None = None, status: str | Sequence[str] | None = None,
+          include_ci: bool | None = None, limit: int | None = None) -> Runs:
+   """
+   The runs a web app page shows, as `Run` objects.
+@@ -728,7 +704,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
+   Runs across commits, like the web app's Runs page (whose address works too): give the project and `experiment=`, `since=`, `scope=`, `user=` or
+   `status=`, without a commit or a URL. `runs(project='group/repo', experiment='backbone/lr-sweep', since=7)`: the runs
+   of that experiment and of those under it, whoever ran them, on any commit, the running first, then the latest.
+-  `since`: days, a timedelta or a date (default: 30 days). `until`: a date, included: the runs that started before its end. `scope`: "mine", "others" or "all". `status`: "running",
++  `since`: days, a timedelta or a date (default: 30 days). `scope`: "mine", "others" or "all". `status`: "running",
+   "pending", "failed", "finished", "missed" (finished, and it misses its targets), or several. `include_ci=True`: the CI's runs too, left out by default like on
+   the page. `filter` is the web app's filter: it looks at the 5000 latest runs of the selection, and warns when there were
+   more. `limit`: at most this many runs (default: all of them), before runs whose files were deleted are left out.
+@@ -747,14 +723,12 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
+     if page['nb_selected'] and not page['selected']:
+       raise ValueError(f"{page['nb_selected']} runs were selected in the page, too many for its address, which doesn't name them. "
+                        "Filter the runs in the page instead, or remove nb_selected from the address to read every run it lists.")
+-    narrowed = any(value is not None for value in (experiment, since, until, scope, user, status, include_ci, filter, limit))
++    narrowed = any(value is not None for value in (experiment, since, scope, user, status, include_ci, filter, limit))
+     found = _project_runs(
+       project or page['project'],
+       ids=() if narrowed or len(page['selected']) > MAX_IDS else page['selected'],
+       experiment=experiment if experiment is not None else page['experiment'],
+       since=since if since is not None else page['since'],
+-      # other dates replace the page's
+-      until=until if until is not None or since is not None else page['until'],
+       scope=scope if scope is not None else page['scope'],
+       user=user if user is not None else page['user'],
+       status=status if status is not None else page['status'],
+@@ -766,7 +740,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
+       # the run open in the page, else the runs selected in the table: the page plots those
+       found = Runs([r for r in found if r.public_id in page['selected'] or str(r.id) in page['selected']], server=found.server)
+     return found
+-  across = {'experiment': experiment, 'since': since, 'until': until, 'scope': scope, 'user': user, 'status': status, 'include_ci': include_ci, 'limit': limit}
++  across = {'experiment': experiment, 'since': since, 'scope': scope, 'user': user, 'status': status, 'include_ci': include_ci, 'limit': limit}
+   if any(value is not None for value in across.values()):
+     given = [name for name, value in (('url', url), ('commit', commit), ('branch', branch), ('batch', batch)) if value is not None]
+     if given or side != 'new':
+@@ -774,7 +748,7 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
+                        "For the runs of one commit, use runs(project=, commit=, batch=), or a web app URL.")
+     if not project:
+       raise ValueError("Which project? runs(project='group/repo', experiment='backbone/lr-sweep')")
+-    return _project_runs(project, experiment=experiment, since=since, until=until, scope=scope, user=user, status=status,
++    return _project_runs(project, experiment=experiment, since=since, scope=scope, user=user, status=status,
+                          include_ci=include_ci, filter=filter, limit=limit, server=server, token=token,
+                          include_deleted=include_deleted, include_hidden=include_hidden, dry_run=dry_run)
+   if side not in SIDES:
+diff --git a/tests/fixtures/runs-page.json b/tests/fixtures/runs-page.json
+index 280592e..665bf01 100644
+--- a/tests/fixtures/runs-page.json
++++ b/tests/fixtures/runs-page.json
+@@ -4,8 +4,6 @@
+     "read_by_both": [
+       "scope",
+       "days",
+-      "from",
+-      "to",
+       "status",
+       "ci",
+       "q",
+@@ -34,7 +32,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 30,
+-        "until": null,
+         "status": null,
+         "include_ci": false,
+         "filter": null,
+@@ -49,7 +46,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 3650,
+-        "until": null,
+         "status": null,
+         "include_ci": false,
+         "filter": null,
+@@ -64,7 +60,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 90,
+-        "until": null,
+         "status": null,
+         "include_ci": true,
+         "filter": null,
+@@ -79,7 +74,6 @@
+       "reads": {
+         "scope": "mine",
+         "since": 7,
+-        "until": null,
+         "status": [
+           "running",
+           "failed"
+@@ -97,7 +91,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 30,
+-        "until": null,
+         "status": [
+           "missed"
+         ],
+@@ -114,37 +107,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 3650,
+-        "until": null,
+-        "status": null,
+-        "include_ci": false,
+-        "filter": null,
+-        "user": null,
+-        "selected": [],
+-        "nb_selected": 0
+-      }
+-    },
+-    {
+-      "search": "?from=2026-12-01&to=2026-12-05",
+-      "experiment": null,
+-      "reads": {
+-        "scope": "all",
+-        "since": "2026-12-01",
+-        "until": "2026-12-05",
+-        "status": null,
+-        "include_ci": false,
+-        "filter": null,
+-        "user": null,
+-        "selected": [],
+-        "nb_selected": 0
+-      }
+-    },
+-    {
+-      "search": "?from=yesterday&to=2026-13-45",
+-      "experiment": null,
+-      "reads": {
+-        "scope": "all",
+-        "since": 30,
+-        "until": null,
+         "status": null,
+         "include_ci": false,
+         "filter": null,
+@@ -159,7 +121,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 30,
+-        "until": null,
+         "status": null,
+         "include_ci": false,
+         "filter": null,
+@@ -177,7 +138,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 30,
+-        "until": null,
+         "status": null,
+         "include_ci": false,
+         "filter": null,
+@@ -194,7 +154,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 30,
+-        "until": null,
+         "status": null,
+         "include_ci": false,
+         "filter": "lr",
+@@ -209,7 +168,6 @@
+       "reads": {
+         "scope": "all",
+         "since": 30,
+-        "until": null,
+         "status": null,
+         "include_ci": false,
+         "filter": null,
+diff --git a/tests/test_results.py b/tests/test_results.py
+index ec1e162..2bd7e5c 100644
+--- a/tests/test_results.py
++++ b/tests/test_results.py
+@@ -1,14 +1,12 @@
+ """
+ Tests for qaboard/results.py: the runs a web app page shows, as `Run` objects, from Python and `qa runs`.
+ """
+-import datetime
+ import io
+ import json
+ import os
+ import subprocess
+ import sys
+ import tempfile
+-import time
+ import unittest
+ from contextlib import redirect_stderr
+ from pathlib import Path, PurePosixPath
+@@ -847,23 +845,6 @@ class TestRunsPageUrl(unittest.TestCase):
+     with self.assertRaisesRegex(ValueError, 'Runs page'):
+       runs("https://qaboard/kitefin/detector/runs", commit='abc')
+ 
+-  def test_the_dates_of_a_page(self):
+-    with mock_get([]) as get, mock.patch.dict(os.environ, {'TZ': 'UTC'}):
+-      time.tzset()
+-      self.addCleanup(time.tzset)
+-      runs("https://qaboard/kitefin/detector/runs?from=2026-12-01&to=2026-12-05&days=7")
+-      params = get.call_args.kwargs['params']
+-      self.assertEqual((params['from'], params['to']), ('2026-12-01T00:00:00Z', '2026-12-06T00:00:00Z'))
+-      # other dates replace both, and what isn't a date is ignored like in the page
+-      runs("https://qaboard/kitefin/detector/runs?from=2026-12-01&to=2026-12-05", since=3)
+-      self.assertEqual((get.call_args.kwargs['params'].get('from'), get.call_args.kwargs['params'].get('to')), (None, None))
+-      runs("https://qaboard/kitefin/detector/runs?from=soon&days=7")
+-      self.assertEqual((get.call_args.kwargs['params'].get('from'), get.call_args.kwargs['params']['since_days']), (None, 7))
+-      runs(project='kitefin/detector', until=datetime.datetime(2026, 12, 5, 10, tzinfo=datetime.timezone.utc))
+-      self.assertEqual(get.call_args.kwargs['params']['to'], '2026-12-05T10:00:00Z')
+-    with self.assertRaisesRegex(TypeError, 'until'):
+-      runs(project='kitefin/detector', until=7)
+-
+   def test_the_longest_time_window(self):
+     with mock_get([]) as get:
+       runs("https://qaboard/kitefin/detector/runs/a//b/?days=99999")
+diff --git a/webapp/e2e/fixtures/runs.js b/webapp/e2e/fixtures/runs.js
+index f0bce98..eda920e 100644
+--- a/webapp/e2e/fixtures/runs.js
++++ b/webapp/e2e/fixtures/runs.js
+@@ -181,8 +181,6 @@ const select = (runs, params) => runs.filter(run =>
+   && (!params.get('user') || run.batch.user_name === params.get('user'))
+   && (!params.get('status') || params.get('status').split(',').some(status => status === status_of(run) || (status === 'missed' && run.missed)))
+   && (!params.get('origin') || params.get('origin').split(',').includes(run.batch.origin))
+-  && (!params.get('from') || run.started_at >= params.get('from'))
+-  && (!params.get('to') || run.started_at < params.get('to'))
+   && (!params.get('since_days') || run.is_running || Date.parse(run.started_at) > Date.now() - Number(params.get('since_days')) * 24 * HOUR)
+ );
+ 
+@@ -249,7 +247,7 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ha
+       const node = searchParams.get('experiment');
+       const q = (searchParams.get('q') ?? '').toLowerCase();
+       const all_time = new URLSearchParams(searchParams);
+-      for (const key of ['since_days', 'from', 'to']) all_time.delete(key);
++      all_time.delete('since_days');
+       const in_node = list => list.filter(run => prefix_of(run.batch.experiment, node));
+       const older = in_node(select(runs, all_time)).length - in_node(select(runs, searchParams)).length;
+       const found = sorted_by(in_node(select(runs, searchParams))
+diff --git a/webapp/e2e/runs.spec.js b/webapp/e2e/runs.spec.js
+index 9dea312..655bfa1 100644
+--- a/webapp/e2e/runs.spec.js
++++ b/webapp/e2e/runs.spec.js
+@@ -185,8 +185,8 @@ test('runs grouped by commit: the mean and spread of each metric, folded or not'
+   await expect(page).toHaveURL(/group_by=/);
+ });
+ 
+-test('the runs between two dates, the header in view, the plots folded', async ({ page }) => {
+-  const runs = await mockRunsApi(page);
++test('the header in view, the plots folded', async ({ page }) => {
++  await mockRunsApi(page);
+   await page.goto(`/${project}/runs?days=3650`);
+   const rows = page.getByRole('table', { name: 'Runs' }).locator('tbody tr.qa-run');
+   await expect(rows).toHaveCount(17);
+@@ -199,22 +199,10 @@ test('the runs between two dates, the header in view, the plots folded', async (
+   await expect(page.getByRole('columnheader', { name: /^Run/ })).toBeInViewport();
+   await expect(rows.nth(8).locator('td.qa-pinned')).toBeInViewport();
+ 
+-  const local_day = run => { const date = new Date(run.started_at); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
+-  const day = local_day(runs.toSorted((a, b) => a.started_at.localeCompare(b.started_at))[0]);
+-  await page.goto(`/${project}/runs?from=${day}&to=${day}`);
+-  await expect(page.getByRole('combobox', { name: 'Time window' })).toHaveValue('dates');
+-  await expect(page.getByRole('textbox', { name: 'First day' })).not.toHaveValue('');
+-  await expect(rows).toHaveCount(runs.filter(run => local_day(run) === day).length);
+   // folded for good
++  await page.reload();
++  await expect(rows).toHaveCount(17);
+   await expect(page.locator('.js-plotly-plot')).toHaveCount(0);
+-  // the CI's runs are those of the last 90 days: dates before start there
+-  await page.goto(`/${project}/runs?from=2020-01-01&to=${day}`);
+-  await page.getByText('Hide the CI').click();
+-  await expect(page).toHaveURL(/ci=1/);
+-  await expect(page).not.toHaveURL(/2020/);
+-  // back to the last days
+-  await page.getByRole('combobox', { name: 'Time window' }).selectOption('30');
+-  await expect(page).not.toHaveURL(/from=/);
+ });
+ 
+ test('the best run first, never one that diverged, and why a run failed', async ({ page }) => {
+diff --git a/webapp/src/__tests__/sameAnswers.test.js b/webapp/src/__tests__/sameAnswers.test.js
+index e06feaf..821ee23 100644
+--- a/webapp/src/__tests__/sameAnswers.test.js
++++ b/webapp/src/__tests__/sameAnswers.test.js
+@@ -19,7 +19,7 @@ describe("the Runs page's address", () => {
+   const reads = (search, experiment) => {
+     const state = runs_state(search, experiment ?? '');
+     return {
+-      scope: state.scope, since: state.from || state.days, until: state.to || null, status: state.status.length ? state.status : null,
++      scope: state.scope, since: state.days, status: state.status.length ? state.status : null,
+       include_ci: state.ci, filter: state.q || null, user: state.user || null,
+       // the run open in the page, else the selected ones
+       selected: (state.run === null ? state.selected : [state.run]).map(String), nb_selected: state.not_in_link.selected,
+diff --git a/webapp/src/runs/RunsPage.jsx b/webapp/src/runs/RunsPage.jsx
+index 2ec69db..aa4cc79 100644
+--- a/webapp/src/runs/RunsPage.jsx
++++ b/webapp/src/runs/RunsPage.jsx
+@@ -7,7 +7,6 @@
+ // a panel, with the card of its commit's page. Everything is in the address (state.js): links restore the view.
+ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+ import styled from "styled-components";
+-import { DateTime } from "luxon";
+ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+ import {
+   Button, Card, Checkbox, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup,
+@@ -22,7 +21,6 @@ import { usePageTitle, join_title, project_name } from "../pageTitle";
+ import { CopyLinkButton } from "../components/CopyLinkButton";
+ import { ProjectViews, useProjectView } from "../components/ProjectViews";
+ import { usePrefsStore } from "../stores/prefs";
+-import { format_local_date, parse_local_date } from "../selection";
+ import { LoadMore } from "../components/LoadMore";
+ import { SectionErrorBoundary } from "../components/ErrorFallback";
+ import { copyWithToast } from "../utils/clipboard";
+@@ -146,28 +144,15 @@ const ColumnsMenu = ({ keys, shown, onChange }) => {
+   </PopoverNext>;
+ };
+ 
+-const DateRangeInput = lazy(() => import("../components/DateRangeInput"));
+-const DATE_INPUTS = ['First day', 'Last day'].map(label => ({ 'aria-label': label, placeholder: label, style: { width: 120 } }));
+-// between the address (2026-12-05) and the date picker
+-const from_day = day => day ? DateTime.fromISO(day).toJSDate() : null;
+-const to_day = date => date ? DateTime.fromJSDate(date).toISODate() : '';
+-const default_dates = () => ({ from: DateTime.now().minus({ days: 6 }).toISODate(), to: DateTime.now().toISODate() });
+ // Projects have many more runs from their CI: the server gives those of the last 90 days. What to change to see them
+-const first_ci_day = () => DateTime.now().minus({ days: MAX_DAYS_WITH_CI - 1 }).toISODate();
+-const with_ci = state => {
+-  if (!state.from && !state.to) return { ci: true, ...(state.has_days ? { days: Math.min(state.days, MAX_DAYS_WITH_CI) } : {}) };
+-  const first = first_ci_day();
+-  // dates that are all too old: the last days
+-  if (state.to && state.to < first) return { ci: true, days: MAX_DAYS_WITH_CI };
+-  return { ci: true, from: state.from > first ? state.from : first, to: state.to };
+-};
++const with_ci = state => ({ ci: true, ...(state.has_days ? { days: Math.min(state.days, MAX_DAYS_WITH_CI) } : {}) });
+ 
+ // How many runs the time window hides: the server counts them up to 1000
+ const older_text = older => older > 1000 ? 'more than 1,000' : older.toLocaleString('en-US');
+ 
+ // When the page has nothing to show: say why, and how to get runs here
+ const Empty = ({ state, experiment, docs_root, user, has_runs, older, metric_keys }) => {
+-  const when = state.from || state.to ? 'in these dates' : state.days >= MAX_DAYS ? 'yet' : state.days === 1 ? 'in the last 24 hours' : state.days === 365 ? 'in the last year' : `in the last ${state.days} days`;
++  const when = state.days >= MAX_DAYS ? 'yet' : state.days === 1 ? 'in the last 24 hours' : state.days === 365 ? 'in the last year' : `in the last ${state.days} days`;
+   const filtered = state.status.length > 0 || !!state.q || !!state.user;
+   if (filtered)
+     return <NonIdealState icon="filter" title="No run matches the filters"
+@@ -221,7 +206,7 @@ const RunsPage = () => {
+ 
+   // An experiment shows all its runs. The tree keeps the project's latest: it would fill with old experiments, and move
+   // under the pointer, when people open one
+-  const shows_all = !!experiment && !state.has_days && !state.from && !state.to;
++  const shows_all = !!experiment && !state.has_days;
+   const tree_state = useMemo(() => shows_all ? { ...state, days: DEFAULT_DAYS } : state, [state, shows_all]);
+   const experiments = useQuery(experimentsQuery({ project, state: tree_state }));
+   const opened = useQuery(experimentsQuery({ project, state, experiment, enabled: shows_all }));
+@@ -314,8 +299,6 @@ const RunsPage = () => {
+   const delete_experiment = path => setDeleting({ target: experiment_params({ project, experiment: path }), title: <>the experiment <code>{path}</code></>, experiment: path });
+   const delete_run = (run, { soft }) => setDeleting({ target: { project, ids: [run.id] }, soft });
+ 
+-  const has_dates = !!state.from || !!state.to;
+-  const [today] = useState(() => new Date());
+   const live = loaded.some(run => run.is_running);
+   const node_totals = node?.totals ?? tree.totals;
+   const crumbs = experiment && [
+@@ -416,29 +399,13 @@ const RunsPage = () => {
+       {state.user && <Tag large minimal icon="person" onRemove={() => updateRuns({ user: '' }, { replace: false })} title="Only this person's runs">Runs of {state.user}</Tag>}
+       <HTMLSelect
+         aria-label="Time window"
+-        value={has_dates ? 'dates' : WINDOWS.includes(state.days) ? state.days : ''}
+-        onChange={e => e.target.value === 'dates' ? updateRuns(default_dates(), { replace: false }) : choose({ days: Number(e.target.value) })}
++        value={WINDOWS.includes(state.days) ? state.days : ''}
++        onChange={e => choose({ days: Number(e.target.value) })}
+         options={[
+           ...(WINDOWS.includes(state.days) ? [] : [{ value: '', label: window_label(state.days) }]),
+           ...WINDOWS.map(days => ({ value: days, label: window_label(days), disabled: state.ci && days > MAX_DAYS_WITH_CI })),
+-          { value: 'dates', label: 'Between two dates' },
+         ]}
+       />
+-      {has_dates && <Suspense fallback={<Spinner size={16}/>}>
+-        <DateRangeInput
+-          startInputProps={DATE_INPUTS[0]}
+-          endInputProps={DATE_INPUTS[1]}
+-          value={[from_day(state.from), from_day(state.to)]}
+-          minDate={state.ci ? from_day(first_ci_day()) : undefined}
+-          maxDate={today}
+-          allowSingleDayRange
+-          closeOnSelection
+-          shortcuts={false}
+-          formatDate={date => format_local_date(date)}
+-          parseDate={str => parse_local_date(str)}
+-          onChange={([from, to]) => (from || to) && updateRuns({ from: to_day(from), to: to_day(to) }, { replace: false })}
+-        />
+-      </Suspense>}
+       <span style={{ display: 'flex', gap: 4 }} role="group" aria-label="Quick filters">
+         {STATUS_CHIPS.map(chip => <Button
+           key={chip.key} size="small" icon={chip.icon} text={chip.label} title={chip.title}
+diff --git a/webapp/src/runs/__tests__/runs.test.js b/webapp/src/runs/__tests__/runs.test.js
+index b265891..0f0cd41 100644
+--- a/webapp/src/runs/__tests__/runs.test.js
++++ b/webapp/src/runs/__tests__/runs.test.js
+@@ -122,15 +122,6 @@ describe('the address', () => {
+     expect(has_runs_page({ data: {} })).toBe(false);
+   });
+ 
+-  it('takes exact dates instead of the last days, and the reverse', () => {
+-    expect(runs_state('?from=2026-12-01&to=2026-12-05')).toMatchObject({ from: '2026-12-01', to: '2026-12-05', days: DEFAULT_DAYS });
+-    expect(runs_state('?from=soon&to=2026-13-45')).toMatchObject({ from: '', to: '' });
+-    const at = search => ({ pathname: '/a/runs', search });
+-    expect(runs_url(at('?days=7&q=lr'), { from: '2026-12-01', to: '2026-12-05' }).search).toBe('?q=lr&from=2026-12-01&to=2026-12-05');
+-    expect(runs_url(at('?from=2026-12-01&to=2026-12-05'), { days: 7 }).search).toBe('?days=7');
+-    expect(runs_url(at('?from=2026-12-01&to=2026-12-05'), { days: DEFAULT_DAYS }).search).toBe('');
+-  });
+-
+   it('comes back as people left it, without the filters of one question', () => {
+     const remembered = { ...remembered_query({ scope: 'mine' }), ...remembered_query({ days: 7, q: 'lr', selected: [1] }) };
+     expect(runs_home_url('a/b', remembered)).toBe('/a/b/runs?scope=mine&days=7');
+@@ -372,9 +363,6 @@ describe('the table', () => {
+     expect(code).toContain('qb.runs(project="kitefin/detector", experiment="backbone/lr-sweep", since=7, scope="mine", status="failed", filter="lr")');
+     // the CI's runs, only when the page shows them, like qaboard.runs()
+     expect(python_snippet({ project: 'p', experiment: '', state: runs_state('?ci=1') })).toContain('include_ci=True');
+-    const dates = python_snippet({ project: 'p', experiment: '', state: runs_state('?from=2026-12-01&to=2026-12-05') });
+-    expect(dates).toContain('import datetime');
+-    expect(dates).toContain('since=datetime.date(2026, 12, 1), until=datetime.date(2026, 12, 5)');
+   });
+ });
+ 
+diff --git a/webapp/src/runs/api.js b/webapp/src/runs/api.js
+index 6f0fe1e..40d78f4 100644
+--- a/webapp/src/runs/api.js
++++ b/webapp/src/runs/api.js
+@@ -1,24 +1,16 @@
+ // The Runs page's data: a project's experiments, and its runs across commits (backend/backend/api/runs.py)
+ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+-import { DateTime } from "luxon";
+ 
+ import { http } from "../api/http";
+ import { normalize_output } from "../api/normalize";
+ import { ref } from "../publicIds";
+ import { DEFAULT_DAYS, MAX_DAYS } from "./state";
+ 
+-// Exact dates: the reader's days, both included, as moments. Without a first day: everything until the last one.
+-const dates_params = ({ from, to }) => ({
+-  since_days: MAX_DAYS,
+-  from: from ? DateTime.fromISO(from).startOf('day').toUTC().toISO() : undefined,
+-  to: to ? DateTime.fromISO(to).plus({ days: 1 }).startOf('day').toUTC().toISO() : undefined,
+-});
+-
+ // What both endpoints select, from the page's state (state.js)
+ export const selection_params = ({ project, state }) => ({
+   project,
+   scope: state.scope === 'mine' ? 'mine' : undefined,
+-  ...(state.from || state.to ? dates_params(state) : { since_days: state.days }),
++  since_days: state.days,
+   // the CI's runs are not experiments: left out unless asked
+   origin: state.ci ? undefined : 'webapp,local',
+   user: state.user || undefined,
+diff --git a/webapp/src/runs/state.js b/webapp/src/runs/state.js
+index 64a33b5..e15a873 100644
+--- a/webapp/src/runs/state.js
++++ b/webapp/src/runs/state.js
+@@ -28,8 +28,6 @@ const count = value => /^[1-9]\d*$/.test(text(value)) ? Number(value) : 0;
+ // nginx takes 8 KB for a request's first line: the project and the experiment are in it too, and links pasted into others
+ const MAX_SEARCH = 6000;
+ const ID_LISTS = ['selected', 'hidden'];
+-// a day, 2026-12-05
+-const day = value => /^\d{4}-\d{2}-\d{2}$/.test(text(value)) && !Number.isNaN(Date.parse(value)) ? value : '';
+ 
+ // The page's address for a project and an experiment (a node of the tree, '' for all)
+ export const runs_path = (project, experiment = '') => {
+@@ -42,7 +40,7 @@ const experiment_in = pathname => /^.*\/runs(?:\/(.*))?$/.exec(pathname ?? '')?.
+ 
+ // experiment: the one opened, '' for all. kept: the history entry's state, with the ids that are too many for the address
+ // { not_in_link, lost: how many ids of { selected, hidden } the address doesn't name, and of those we don't have either
+-//   scope, days, has_days (people chose them), from, to, status, ci, q, user, hidden, selected, group_by, lines, metrics, sort, run, compare, series }
++//   scope, days, has_days (people chose them), status, ci, q, user, hidden, selected, group_by, lines, metrics, sort, run, compare, series }
+ export const runs_state = (search, experiment = '', kept = null) => {
+   const query = parse_query(search);
+   const not_in_link = { selected: count(query.nb_selected), hidden: count(query.nb_hidden) };
+@@ -58,9 +56,6 @@ export const runs_state = (search, experiment = '', kept = null) => {
+     scope: query.scope === 'mine' ? 'mine' : 'all',
+     days: has_days ? Math.min(days, MAX_DAYS) : default_days(experiment, query.ci === '1'),
+     has_days,
+-    // exact dates, both included, instead of the last days
+-    from: day(query.from),
+-    to: day(query.to),
+     status: list(query.status).filter(s => STATUSES.includes(s)),
+     // the CI's runs are left out unless asked: they are not experiments
+     ci: query.ci === '1',
+@@ -114,12 +109,7 @@ const as_query = (changes, default_days_ = DEFAULT_DAYS) => {
+     } else if (key === 'scope') {
+       query.scope = value === 'mine' ? 'mine' : undefined;
+     } else if (key === 'days') {
+-      query.days = value && value !== default_days_ && !changes.from && !changes.to ? String(value) : undefined;
+-      // the last days replace exact dates, and the reverse
+-      if (!('from' in changes)) query.from = query.to = undefined;
+-    } else if (key === 'from' || key === 'to') {
+-      query[key] = value || undefined;
+-      if (value) query.days = undefined;
++      query.days = value && value !== default_days_ ? String(value) : undefined;
+     } else if (key === 'compare') {
+       query.vs = value ? String(value) : undefined;
+     } else if (key === 'lines') {
+@@ -176,8 +166,8 @@ export const level_search = location => runs_url(location, { run: null, compare:
+ // between the project's pages
+ export const has_runs_page = project_data => !!project_data?.data?.has_runs_from_code;
+ 
+-// What people choose for a project and find again when they come back, unless a link says otherwise. Not exact dates,
+-// nor filters: they are about one question.
++// What people choose for a project and find again when they come back, unless a link says otherwise. Not filters:
++// they are about one question.
+ const REMEMBERED = ['scope', 'days', 'ci', 'metrics'];
+ // experiment: the one opened. The days chosen there are about it
+ export const remembered_query = (changes, experiment = '') => Object.fromEntries(REMEMBERED.filter(key => key in changes && !(key === 'days' && experiment)).map(key => [key, as_query({ [key]: changes[key] })[key]]));
+diff --git a/webapp/src/runs/table.js b/webapp/src/runs/table.js
+index 2c466c7..f6079b2 100644
+--- a/webapp/src/runs/table.js
++++ b/webapp/src/runs/table.js
+@@ -11,7 +11,6 @@ import { run_status } from "../runStatus";
+ import { value_text } from "./format";
+ import { changes_sentence, is_dirty, local_changes_of, patch_id, short_sha, state_key } from "../components/LocalChanges/localChanges";
+ import { by_relevance } from "../components/LocalChanges/patch";
+-import { MAX_DAYS } from "./state";
+ import { plural } from "../utils/plural";
+ 
+ // Run statuses and bookkeeping, not metrics to show
+@@ -314,10 +313,7 @@ const py = value => JSON.stringify(value);
+ export const python_snippet = ({ project, experiment, state }) => {
+   const args = [`project=${py(project)}`];
+   if (experiment) args.push(`experiment=${py(experiment)}`);
+-  const py_date = day => `datetime.date(${day.split('-').map(Number).join(', ')})`;
+-  const has_dates = !!state.from || !!state.to;
+-  args.push(`since=${state.from ? py_date(state.from) : state.to ? MAX_DAYS : state.days}`);
+-  if (state.to) args.push(`until=${py_date(state.to)}`);
++  args.push(`since=${state.days}`);
+   if (state.scope === 'mine') args.push('scope="mine"');
+   if (state.user) args.push(`user=${py(state.user)}`);
+   if (state.status.length === 1) args.push(`status=${py(state.status[0])}`);
+@@ -325,7 +321,6 @@ export const python_snippet = ({ project, experiment, state }) => {
+   if (state.q) args.push(`filter=${py(state.q)}`);
+   if (state.ci) args.push('include_ci=True');
+   return [
+-    ...(has_dates ? ['import datetime'] : []),
+     'import qaboard as qb',
+     '',
+     `runs = qb.runs(${args.join(', ')})`,
+diff --git a/website/docs/http-api.mdx b/website/docs/http-api.mdx
+index 70aa9d0..cef749c 100644
+--- a/website/docs/http-api.mdx
++++ b/website/docs/http-api.mdx
+@@ -405,7 +405,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
+ - `GET /batches?project=<project>`: the latest batches, each with its commit; `scope=mine` for yours in every
+   project, `status=failed`, `missed` or `pending` for those with such runs.
+ - `GET /runs?project=<project>&experiment=<experiment>`: the runs of an experiment and of those under it, whatever
+-  their commit, the running first, each with its batch and commit; `since_days=`, or `from=2026-12-01&to=2026-12-05` (both included), `scope=mine`, `status=running,failed`
++  their commit, the running first, each with its batch and commit; `since_days=`, `scope=mine`, `status=running,failed`
+   (or `missed`, `pending`, `finished`),
+   `origin=webapp,local` and `q=` (the web app's filter) narrow them, and `sort=-metrics.val/mAP` gives the best first.
+   `GET /experiments?project=<project>`: the experiments, with their counts of runs: what the
+diff --git a/website/docs/user-guide/runs.mdx b/website/docs/user-guide/runs.mdx
+index 745bb73..f16879b 100644
+--- a/website/docs/user-guide/runs.mdx
++++ b/website/docs/user-guide/runs.mdx
+@@ -43,7 +43,6 @@ experiment under it**; **All runs** shows everything.
+ - **An experiment shows all its runs**, however old, and the project's page those of the last 30 days, to stay fast. Pick other
+   dates in either. When they hide runs, the table
+   says how many are older: click it to show them, or pick **All time**. Runs that are still running always show.
+-  Pick **Between two dates** for a given week: both days are included.
+ - **The CI's runs are hidden**: experiments are what people run. Turn off **Hide the CI** to see them too, over at
+   most 90 days.
+ - **The page remembers** whose runs, which last days (picked for the project, not for one experiment) and which metrics you picked in each project. Links say what they show, and
+diff --git a/website/release-notes/2027-08.md b/website/release-notes/2027-08.md
+index 6067aaf..af5fac3 100644
+--- a/website/release-notes/2027-08.md
++++ b/website/release-notes/2027-08.md
+@@ -13,7 +13,7 @@ description: >-
+ - Trust the [best run](/docs/user-guide/runs#table): sorting by a metric looks at every run of the time window, not only those loaded, a training that ended in NaN is marked **diverged** and never wins, and the page says how many older runs it hides. Filter with [numbers](/docs/user-guide/runs#filter), like `lr>0.001`, here and on commit pages: `wd=0` no longer keeps `wd=0.05`.
+ - [Delete runs](/docs/user-guide/runs#delete) from the Runs page: one, those you tick, or a whole experiment. It first says which ones, and whose they are. You can keep the metrics and only delete the files.
+ - Go between a project's **Runs**, **Batches** and **Commits** with one switch. Projects whose results all come from code [open on their runs](/docs/user-guide/runs#home), and the page comes back with the scope, days and metrics you last picked. The table comes first, its header and the runs' names stay in view, and the plots fold.
+-- Compare commits over several seeds: [group runs](/docs/user-guide/runs#groups) by commit, experiment, person, day or parameter, and read each group's mean ± spread per metric, over all its runs. Pick the runs [between two dates](/docs/user-guide/runs#experiments), and batches too.
++- Compare commits over several seeds: [group runs](/docs/user-guide/runs#groups) by commit, experiment, person, day or parameter, and read each group's mean ± spread per metric, over all its runs. Pick batches [between two dates](/docs/user-guide/finding-results#date-range).
+ - See why a run failed without leaving the page: its error is under its name, and it opens on its [logs](/docs/user-guide/runs#open-a-run). Links to older runs open them, and an experiment shows [all its runs](/docs/user-guide/runs#experiments), however old.
+ 
+ ### Code that wasn't committed

@@ -56,6 +56,22 @@ class TestAgentEval(unittest.TestCase):
     self.assertEqual(agent_eval.difference(results("old", 10, 10) + results("new", 5, 5), calls, "new", "old"), "-50% (-50% to -50%)")
     self.assertEqual(agent_eval.difference(results("old", 10) + results("new", 5), calls, "new", "old"), "", "one answer each says nothing of the noise")
 
+  def test_an_agent_that_changes_code_needs_no_answer(self):
+    done = json.dumps({"type": "result", "subtype": "success"})
+    self.assertIsNone(agent_eval.read_events([done], answers=False)["error"])
+
+  def test_the_cases_to_replay(self):
+    """Their patches apply to the code they were made from: `replay.py check` says whether they still do, CI has no history for it"""
+    folder = ROOT / "scripts" / "agent_eval" / "cases"
+    cases = [agent_eval.yaml.safe_load(file.read_text()) for file in folder.glob("*.yaml")]
+    self.assertGreaterEqual(len(cases), 10)
+    for case in cases:
+      with self.subTest(case["id"]):
+        patches = [f"{case['id']}.diff", *(case.get("patches") or {}).values()]
+        for patch in patches:
+          self.assertIn("diff --git ", (folder / patch).read_text())
+        self.assertTrue(case["ask"] and case["places"] and any(case["tests"].values()))
+
   def test_without_an_answer(self):
     self.assertEqual(agent_eval.read_events([])["error"], "no result")
     self.assertEqual(agent_eval.read_events([json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True})])["error"], "error_max_turns")

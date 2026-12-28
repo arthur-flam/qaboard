@@ -1,0 +1,388 @@
+diff --git a/webapp/src/api/queries.js b/webapp/src/api/queries.js
+index afcecde..818c975 100644
+--- a/webapp/src/api/queries.js
++++ b/webapp/src/api/queries.js
+@@ -140,8 +140,7 @@ export const projectsQuery = queryOptions({
+ export const projectQuery = project => queryOptions({
+   queryKey: ['project', project],
+   // the API answers with the project's data, /api/v1/projects with {[id]: {data, ...}}
+-  // background: no toast when signed out, the page says to sign in (NoProjectAccess), or lists the group (GroupPage)
+-  queryFn: async ({ signal }) => normalize_project({ id: project, data: (await http.get('/api/v1/project', { params: { project }, signal, background: true })).data }),
++  queryFn: async ({ signal }) => normalize_project({ id: project, data: (await http.get('/api/v1/project', { params: { project }, signal })).data }),
+   enabled: !!project,
+   staleTime: 60 * 1000,
+ });
+diff --git a/webapp/src/explore/ExplorePage.jsx b/webapp/src/explore/ExplorePage.jsx
+index ea0dc78..4794e5b 100644
+--- a/webapp/src/explore/ExplorePage.jsx
++++ b/webapp/src/explore/ExplorePage.jsx
+@@ -1,6 +1,5 @@
+ // Explore: every project, as a tree of their paths. Groups collapse, quiet projects fade (see ./tree.js).
+ // <ExploreList/> is the list alone, for other pages; <ExplorePage/> adds the navbar and the footer.
+-// A group's own page, /group: ./GroupPage.jsx.
+ import { useMemo, useState } from "react";
+ import { useQuery } from "@tanstack/react-query";
+ import { Link } from "../router";
+@@ -113,7 +112,7 @@ const PinButton = ({ project_id }) => {
+ 
+ // A project, or a group of projects (`node.project` is null). `flat`: in filtered lists, with its full path.
+ // `children`: below, the whole width of the card (Featured's things to try)
+-export const NodeCard = ({ node, expanded, onToggle, flat = false, children }) => {
++const NodeCard = ({ node, expanded, onToggle, flat = false, children }) => {
+   const project = node.project;
+   const data = project?.data || {};
+   // from qaboard.yaml, else from GitHub/GitLab
+@@ -163,7 +162,7 @@ export const NodeCard = ({ node, expanded, onToggle, flat = false, children }) =
+ // We render projects progressively: sites have hundreds
+ const page_size = 50;
+ 
+-export const PagedNodes = ({ nodes, render }) => {
++const PagedNodes = ({ nodes, render }) => {
+   const [nb_shown, setNbShown] = useState(page_size);
+   return <>
+     {nodes.slice(0, nb_shown).map(render)}
+@@ -176,7 +175,7 @@ export const PagedNodes = ({ nodes, render }) => {
+ };
+ 
+ // Groups are open, projects show their subprojects on demand. Users' choices are remembered.
+-export const TreeNode = ({ node }) => {
++const TreeNode = ({ node }) => {
+   const stored = usePrefsStore(state => state.exploreGroups[node.id]);
+   const setExploreGroup = usePrefsStore(state => state.setExploreGroup);
+   const default_expanded = !node.project;
+@@ -257,7 +256,7 @@ const EmptyProjects = ({ docs_root, support_url }) => <div style={{margin: '8vh
+   />
+ </div>;
+ 
+-export const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh'}}>
++const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh'}}>
+   <NonIdealState
+     icon="search"
+     title="No matching projects"
+@@ -266,16 +265,6 @@ export const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop
+   />
+ </div>;
+ 
+-export const FilterInput = ({ query, setQuery }) => <InputGroup
+-  intent={query ? Intent.PRIMARY : undefined}
+-  value={query}
+-  leftIcon="search"
+-  placeholder="Filter projects..."
+-  aria-label="Filter projects"
+-  rightElement={query ? <Button variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => setQuery('')}/> : undefined}
+-  onChange={e => setQuery(e.target.value)}
+-/>;
+-
+ // Placeholder cards while the projects load, the page doesn't jump when they arrive
+ const ProjectCardSkeleton = () => <Card style={card_style}>
+   <div className={Classes.SKELETON} style={{width: 40, height: 40, borderRadius: '50%', flex: 'none'}}/>
+@@ -334,7 +323,15 @@ export const ExploreList = ({ level = 1 }) => {
+     <Heading level={level} look={2} style={{margin: '30px 0 12px'}}>Explore</Heading>
+     <div style={{display: "flex", flexWrap: 'wrap', gap: '8px 10px', justifyContent: "space-between", alignItems: "center", marginBottom: '12px'}}>
+       <div style={{flex: '0 1 300px', minWidth: 0}}>
+-        <FilterInput query={query} setQuery={setQuery}/>
++        <InputGroup
++          intent={query ? Intent.PRIMARY : undefined}
++          value={query}
++          leftIcon="search"
++          placeholder="Filter projects..."
++          aria-label="Filter projects"
++          rightElement={query ? <Button variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => setQuery('')}/> : undefined}
++          onChange={e => setQuery(e.target.value)}
++        />
+       </div>
+       <div style={{display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto'}}>
+         {!isPending && !failed && <Tag intent={query ? Intent.PRIMARY : undefined} minimal>{nb_shown} {query ? 'filtered ' : ''}project{nb_shown === 1 ? '' : 's'}</Tag>}
+diff --git a/webapp/src/explore/GroupPage.jsx b/webapp/src/explore/GroupPage.jsx
+deleted file mode 100644
+index 478da5b..0000000
+--- a/webapp/src/explore/GroupPage.jsx
++++ /dev/null
+@@ -1,46 +0,0 @@
+-// /group, when no project has this id but projects below it do (group/a, group/b): it lists them. People get there by
+-// shortening a project's URL. Only the projects they can see: the server lists no others (/api/v1/projects).
+-// Quiet projects come last, not folded like in Explore: people asked for this group.
+-import { useMemo, useState } from "react";
+-import { useQuery } from "@tanstack/react-query";
+-
+-import { PageShell } from "../components/PageShell";
+-import { LinkButton } from "../components/states";
+-import { HeadingLevel } from "../components/headings";
+-import { userQuery } from "../api/queries";
+-import { useProjects } from "../hooks";
+-import { path_segment } from "../selection";
+-import { FilterInput, NodeCard, NoMatchingProjects, PagedNodes, TreeNode } from "./ExplorePage";
+-import { filter_projects, is_listed } from "./tree";
+-
+-// fewer fit on a screen or two
+-const min_to_filter = 10;
+-
+-// group: its path. subprojects: the projects below it (useSubprojects)
+-// can_request: signed-in users can ask for access to the group, or to the project of that name if there is one
+-export const GroupPage = ({ group, subprojects, can_request = false }) => {
+-  const { data: user } = useQuery(userQuery);
+-  const { data: projects } = useProjects();
+-  const [query, setQuery] = useState('');
+-  const matches = useMemo(() => {
+-    if (!query) return [];
+-    const below = Object.entries(projects ?? {}).filter(([id, details]) => id.startsWith(`${group}/`) && is_listed(details));
+-    return filter_projects(Object.fromEntries(below), query);
+-  }, [projects, group, query]);
+-
+-  const { nodes, quiet_nodes, nb_projects } = subprojects;
+-  const count = `${nb_projects} ${user?.is_logged ? '' : 'public '}project${nb_projects === 1 ? '' : 's'}`;
+-  const can_filter = nb_projects > min_to_filter;
+-  return <PageShell title={group} description={user?.is_logged ? count : `${count}. Sign in to see those shared with you.`}>
+-    {(can_filter || can_request) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 10px', marginBottom: 12 }}>
+-      {can_filter && <div style={{ flex: '0 1 300px', minWidth: 0 }}><FilterInput query={query} setQuery={setQuery}/></div>}
+-      {can_request && <LinkButton to={`/${path_segment(group)}/access`} icon="key" text="Request access" style={{ marginLeft: 'auto' }}/>}
+-    </div>}
+-    <HeadingLevel level={2}>
+-      {!query && <PagedNodes nodes={[...nodes, ...quiet_nodes]} render={node => <TreeNode key={node.id} node={node}/>}/>}
+-      {query && matches.length === 0 && <NoMatchingProjects query={query} onClear={() => setQuery('')}/>}
+-      {/* a new list for each filter: it starts at its first page */}
+-      {query && <div key={query}><PagedNodes nodes={matches} render={node => <NodeCard key={node.id} node={node} flat/>}/></div>}
+-    </HeadingLevel>
+-  </PageShell>;
+-};
+diff --git a/webapp/src/notFound/ProjectNotFoundGate.jsx b/webapp/src/notFound/ProjectNotFoundGate.jsx
+index 54b42ca..aa59498 100644
+--- a/webapp/src/notFound/ProjectNotFoundGate.jsx
++++ b/webapp/src/notFound/ProjectNotFoundGate.jsx
+@@ -1,14 +1,9 @@
+ // Every URL the app's pages don't take is a project's page (src/routes.js): when the server has no such project
+ // (404), users get a 404 page instead of an empty project. The Access page stays: grants can be on groups of projects.
+-// /group lists the projects below it (explore/GroupPage.jsx), when it isn't a project that they can see.
+ import { Suspense, lazy } from "react";
+ import { useQuery } from "@tanstack/react-query";
+ 
+ import { projectQuery } from "../api/queries";
+-import { isNoAccessError } from "../access/NoProjectAccess";
+-import { GroupPage } from "../explore/GroupPage";
+-import { useSubprojects } from "../explore/SubprojectsCard";
+-import { useProjects } from "../hooks";
+ import { useSelected } from "../selection";
+ import EmptyLoading from "../components/EmptyLoading";
+ 
+@@ -16,30 +11,10 @@ const NotFoundPage = lazy(() => import("./NotFoundPage"));
+ 
+ const is_not_found = error => error?.response?.status === 404;
+ 
+-// Signed out, or on servers that hide projects (`may_not_exist`), the answer is the same for groups and for private
+-// projects. Else signed-in users are told whom to ask (access/NoProjectAccess.jsx)
+-const may_be_group = error => is_not_found(error)
+-  || (isNoAccessError(error) && (error.response.status === 401 || !!error.response.data?.may_not_exist));
+-
+-const HomeGate = ({ project, error, children }) => {
+-  const { isPending } = useProjects();
+-  const subprojects = useSubprojects(project);
+-  // not a refusal, then the list
+-  if (isPending)
+-    return <EmptyLoading/>;
+-  if (subprojects)
+-    return <GroupPage key={project} group={project} subprojects={subprojects}
+-      can_request={error.response.status === 403 && error.response.data?.can_request !== false}/>;
+-  return children;
+-};
+-
+ export const ProjectNotFoundGate = ({ children }) => {
+   const { project, route } = useSelected();
+   const { error } = useQuery(projectQuery(project));
+-  const page = !route.is_access && is_not_found(error)
+-    ? <Suspense fallback={<EmptyLoading/>}><NotFoundPage project={project}/></Suspense>
+-    : children;
+-  if (route.is_home && may_be_group(error))
+-    return <HomeGate project={project} error={error}>{page}</HomeGate>;
+-  return page;
++  if (!route.is_access && is_not_found(error))
++    return <Suspense fallback={<EmptyLoading/>}><NotFoundPage project={project}/></Suspense>;
++  return children;
+ };
+diff --git a/webapp/src/notFound/__tests__/NotFound.test.jsx b/webapp/src/notFound/__tests__/NotFound.test.jsx
+index 7e341c9..c38bdfc 100644
+--- a/webapp/src/notFound/__tests__/NotFound.test.jsx
++++ b/webapp/src/notFound/__tests__/NotFound.test.jsx
+@@ -1,5 +1,5 @@
+ /**
+- * URLs of projects that don't exist get a 404 page, not an empty project. /group lists the projects below it.
++ * URLs of projects that don't exist get a 404 page, not an empty project.
+  * Run with: cd webapp && npm test -- NotFound
+  */
+ import { act, fireEvent, screen } from '@testing-library/react';
+@@ -13,12 +13,12 @@ import { projectQuery } from '../../api/queries';
+ 
+ const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+ 
+-// projects: those that exist, and that users can see. refusal: what the server says of the others, [body, status]
+-const mockApi = (projects, refusal) => vi.stubGlobal('fetch', vi.fn(async input => {
++// projects: those that exist
++const mockApi = projects => vi.stubGlobal('fetch', vi.fn(async input => {
+   const url = new URL(input, 'http://localhost');
+   if (url.pathname === '/api/v1/project') {
+     const project = url.searchParams.get('project');
+-    return projects[project] ? json({}) : json(...(refusal ?? [{ error: `There is no project ${project}.` }, 404]));
++    return projects[project] ? json({}) : json({ error: `There is no project ${project}.` }, 404);
+   }
+   if (url.pathname === '/api/v1/projects')
+     return json(projects);
+@@ -32,10 +32,9 @@ const Page = () => {
+   const { match } = matchRoutes(routes, useLocation().pathname);
+   return <RouteMatch match={match}><ProjectNotFoundGate><p>The project's page</p></ProjectNotFoundGate></RouteMatch>;
+ };
+-const alice = { is_logged: true, user_id: 1, user_name: 'alice' };
+-const renderAt = (pathname, user = alice) => {
++const renderAt = pathname => {
+   act(() => history.replace(pathname));
+-  return renderWithProviders(<HistoryRouter history={history}><Page/></HistoryRouter>, { user, siteConfig: {} });
++  return renderWithProviders(<HistoryRouter history={history}><Page/></HistoryRouter>, { user: { is_logged: true, user_id: 1, user_name: 'alice' }, siteConfig: {} });
+ };
+ 
+ const listed = { data: { qatools_config: { project: { name: 'x' } } }, latest_commit_datetime: '2026-10-01T00:00:00Z', total_commits: 1 };
+@@ -71,69 +70,11 @@ test('links to the closest project above the URL', async () => {
+   expect(await screen.findByRole('button', { name: 'Open group/repo' })).toHaveAttribute('href', '/group/repo');
+ });
+ 
+-test("the other pages of a group don't exist, they list the projects below it", async () => {
++test('groups of projects list the projects below them', async () => {
+   mockApi({ 'group/a': listed, 'group/b': listed });
+-  renderAt('/group/commits');
++  renderAt('/group');
+   expect(await screen.findByRole('link', { name: 'a' })).toHaveAttribute('href', '/group/a');
+-  expect(screen.getByRole('heading', { name: '404 Page not found' })).toBeInTheDocument();
+-});
+-
+-describe("a group's page, /group", () => {
+-  const two = { 'group/a': listed, 'group/b': { ...listed, latest_human_activity: null }, 'groupie/c': listed };
+-  const names = () => screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent);
+-  const sign_in = [{ error: 'Sign in to see group.', reason: 'sign_in_required', may_not_exist: true }, 401];
+-  const hidden = [{ error: "You don't have access to group, or it doesn't exist.", reason: 'missing_role', required: 'viewer', project: 'group', owners: [], can_request: true, may_not_exist: true }, 403];
+-
+-  test('lists its public projects to signed-out visitors, also the quiet ones', async () => {
+-    mockApi(two, sign_in);
+-    renderAt('/group', { is_logged: false });
+-    expect(await screen.findByRole('heading', { level: 1, name: 'group' })).toBeInTheDocument();
+-    expect(names()).toEqual(['a', 'b']);
+-    expect(screen.getByRole('link', { name: 'b' })).toHaveAttribute('href', '/group/b');
+-    expect(screen.getByText('2 public projects. Sign in to see those shared with you.')).toBeInTheDocument();
+-    expect(screen.queryByText("The project's page")).not.toBeInTheDocument();
+-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+-    expect(document.title).toMatch(/^group · /);
+-  });
+-
+-  test('lists them to signed-in users: when there is no such project, or when they may not know', async () => {
+-    mockApi(two);
+-    const { unmount } = renderAt('/group');
+-    expect(await screen.findByText('2 projects')).toBeInTheDocument();
+-    expect(names()).toEqual(['a', 'b']);
+-    expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+-    unmount();
+-    mockApi(two, hidden);
+-    renderAt('/group');
+-    expect(await screen.findByRole('button', { name: 'Request access' })).toHaveAttribute('href', '/group/access');
+-    expect(names()).toEqual(['a', 'b']);
+-  });
+-
+-  test("isn't shown without projects to list, nor for a private project: they say why", async () => {
+-    mockApi({ 'other/a': listed }, sign_in);
+-    const refused = queryClient => vi.waitFor(() => {
+-      expect(queryClient.getQueryState(projectQuery('group').queryKey)?.error).toBeTruthy();
+-      expect(queryClient.getQueryState(['projects'])?.status).not.toBe('pending');
+-    });
+-    const { unmount, queryClient: signed_out } = renderAt('/group', { is_logged: false });
+-    await refused(signed_out);
+-    expect(await screen.findByText("The project's page")).toBeInTheDocument();
+-    unmount();
+-    mockApi(two, [{ error: 'You need the viewer role.', reason: 'missing_role', required: 'viewer', project: 'group', owners: [{ type: 'user', id: 2, name: 'bob' }] }, 403]);
+-    const { queryClient } = renderAt('/group');
+-    await vi.waitFor(() => expect(queryClient.getQueryState(projectQuery('group').queryKey)?.error?.response?.status).toBe(403));
+-    await act(async () => {});
+-    expect(screen.getByText("The project's page")).toBeInTheDocument();
+-  });
+-
+-  test('can be filtered when it has many projects', async () => {
+-    mockApi(Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`group/p${i}`, listed])), sign_in);
+-    renderAt('/group', { is_logged: false });
+-    fireEvent.change(await screen.findByRole('textbox', { name: 'Filter projects' }), { target: { value: 'p11' } });
+-    expect(names()).toEqual(['group/p11']);
+-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter projects' }), { target: { value: 'nope' } });
+-    expect(screen.getByText('No matching projects')).toBeInTheDocument();
+-  });
++  expect(screen.getByRole('link', { name: 'b' })).toBeInTheDocument();
+ });
+ 
+ test("projects that exist show their pages, and the Access page stays for groups of projects", async () => {
+diff --git a/webapp/src/selection.js b/webapp/src/selection.js
+index 76f3679..e32939c 100644
+--- a/webapp/src/selection.js
++++ b/webapp/src/selection.js
+@@ -45,8 +45,6 @@ const page_routes = project_routes;
+ export const route_info = (path, params = {}) => {
+   const name = route_names[path];
+   const is_committer = name === 'committer';
+-  // /<project>, nothing after
+-  const is_home = name === 'project';
+   const is_commits = ['project', 'commits', 'branch'].includes(name);
+   const is_commit = ['commit', 'latest_commit'].includes(name);
+   // the Trends page, by its names old and new
+@@ -60,7 +58,7 @@ export const route_info = (path, params = {}) => {
+   // the Inputs page, the collections and a collection's page
+   const is_inputs = ['inputs', 'collection', 'collections'].includes(name);
+   const is_collection = name === 'collection' || name === 'collections';
+-  return { is_home, is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
++  return { is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
+ };
+ 
+ const decode = value => {
+@@ -695,6 +693,9 @@ const same_value = (value, default_value) => Array.isArray(value) || Array.isArr
+   ? JSON.stringify([].concat(value)) === JSON.stringify([].concat(default_value))
+   : String(value) === String(default_value);
+ 
++// The project's own page lists its latest commits, selecting one opens it
++const route_names_project = matched => route_names[matched?.route.path] === 'project';
++
+ // Where to go to apply changes to the selection.
+ // Pure as well, takes the current URL: (changes, {pathname, search}, defaults) => {pathname, search}
+ // Values equal to their default are removed from the URL. Callers give the defaults of their own options.
+@@ -707,7 +708,7 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
+   const project_path = `/${path_segment(project)}`;
+   const on_commit_page = route.is_commit;
+   // the project page lists commits, but selecting one opens it
+-  const on_list_page = route.is_history || (route.is_list && !route.is_home);
++  const on_list_page = route.is_history || (route.is_list && !route_names_project(matched));
+ 
+   // Branches and committers have their own pages
+   if ('branch' in selected || 'committer' in selected) {
+diff --git a/website/docs/user-guide/finding-results.mdx b/website/docs/user-guide/finding-results.mdx
+index 7c55b63..8afe0e5 100644
+--- a/website/docs/user-guide/finding-results.mdx
++++ b/website/docs/user-guide/finding-results.mdx
+@@ -105,8 +105,6 @@ yours with their star, to keep them on top.
+ **You can't find your results?** Check that you're in the right subproject: in a monorepo, each one has its own entry, like
+ `group/repo/sub-project`, under `group/repo`.
+ 
+-**You only know the group?** Its address, `/group`, lists the projects under it that you can see: signed out, the public ones.
+-
+ **A project is missing?** Projects that only the CI ran in the last 90 days, and that nobody opened, are **quiet**: they fade under
+ **N quiet projects**. The filter box finds them too.
+ 
+diff --git a/website/docs/user-guide/overview.mdx b/website/docs/user-guide/overview.mdx
+index 3637021..06d6ad4 100644
+--- a/website/docs/user-guide/overview.mdx
++++ b/website/docs/user-guide/overview.mdx
+@@ -106,7 +106,6 @@ Each page's link, after your server's address:
+ |---|---|
+ | Your home page (Explore when you're signed out) | `/` |
+ | Explore, every project | `/projects` |
+-| A group's projects | `/<group>` |
+ | Commit list | `/<project>`, `/<project>/commits/<branch>`, `/<project>/committer/<name>` |
+ | Commit page | `/<project>/commit/<hash>` |
+ | Trends (formerly History) | `/<project>/trends/<branch>` (`/<project>/history/<branch>` still works) |
+diff --git a/website/release-notes/2027-07.md b/website/release-notes/2027-07.md
+index a9ecacb..d2d11d6 100644
+--- a/website/release-notes/2027-07.md
++++ b/website/release-notes/2027-07.md
+@@ -69,4 +69,3 @@ description: >-
+ - On phones, the menus of a run opened from the rows or the tiles did nothing: they showed behind the run's outputs. **Open the output directory**, **Run actions** and the image viewer's menus work there again.
+ - On phones, [point clouds](/docs/user-guide/other-viewers#point-clouds) were wider than the screen. They fit in it, turned or not, and show the whole scene.
+ - Now and then, a request failed with a 502 error while one of the server's processes restarted, as each does regularly. Busy servers saw it the most.
+-- The address of a group of projects, */group*, said to sign in or that the page doesn't exist. It lists the [projects under it](/docs/user-guide/finding-results#quiet-projects) that people can see: the public ones when they're signed out.

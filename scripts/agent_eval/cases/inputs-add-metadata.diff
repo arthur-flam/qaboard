@@ -1,0 +1,403 @@
+diff --git a/docs/data-plan.md b/docs/data-plan.md
+index 403f1ab..a243b87 100644
+--- a/docs/data-plan.md
++++ b/docs/data-plan.md
+@@ -91,7 +91,7 @@ Nothing here is built. This section is the guidance to start from; expect an RFC
+ 
+ ### Today
+ An input has one JSON, `test_inputs.data.metadata`, shared by every project that uses the input. Runs **replace**
+-it with what their entrypoint's `metadata()` returns; `qaboard.inputs.add(metadata=)` and `qa inputs add` (what `metadata()` returns) **merge** into it. So the
++it with what their entrypoint's `metadata()` returns; `qaboard.inputs.add(metadata=)` **merges** into it. So the
+ last writer wins, across projects, with no record of who said what.
+ 
+ ### An example of why one JSON isn't enough
+diff --git a/docs/design/inputs-and-collections.md b/docs/design/inputs-and-collections.md
+index 0288971..39f1b7b 100644
+--- a/docs/design/inputs-and-collections.md
++++ b/docs/design/inputs-and-collections.md
+@@ -442,8 +442,7 @@ the platform's path (`platform_path`: on Windows through `compat.linux_to_window
+ 
+ `qaboard/inputs.py` (`qaboard.inputs`): `add(paths, database=, project=, metadata=)` over `POST /inputs`, and
+ `qa inputs add <batches or paths>`, which adds the inputs `qa batch` would run on (same `iter_inputs`, so the same
+-databases and globs as the runs that use them later), without running, with what the entrypoint's `metadata()` says of
+-them, as runs send it (`--no-metadata`: without calling it). `qa --dryrun inputs add` lists them.
++databases and globs as the runs that use them later), without running. `qa --dryrun inputs add` lists them.
+ 
+ ## Decisions
+ 
+diff --git a/docs/pypi-releases/qaboard-2.2.0.md b/docs/pypi-releases/qaboard-2.2.0.md
+index a6038f2..c8dd823 100644
+--- a/docs/pypi-releases/qaboard-2.2.0.md
++++ b/docs/pypi-releases/qaboard-2.2.0.md
+@@ -11,7 +11,6 @@ It has everything since 2.1.0 (December 24, 2026), for `qa` (`pip install --upgr
+ - **Gate limits without a unit are now in the metric's unit.** `max_regression: 0.05` meant 5%. It now means 0.05, as the metric is measured. Write `5%` if you meant a percentage. `qa gate` warns about plain limits below 1 ([rules](https://samsung.github.io/qaboard/docs/quality-gate#rules)).
+ - **`qa check-bit-accuracy` compares with the commit you started from:** on a branch, it now uses the merge base with the reference branch, not that branch's latest commit. To keep the old behaviour, set `bit_accuracy.compare_with: latest` in *qaboard.yaml*, or pass `--compare-with latest` ([which reference](https://samsung.github.io/qaboard/docs/bit-accuracy#which-reference)).
+ - **Metrics follow the same rules from every source:** nested dicts become metrics like `latency/p99`, NaN becomes `null`, and texts are cut at 500 characters. Update scripts that read dicts or long texts from metrics ([values](https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#values)).
+-- **`qa inputs add` sends what your entrypoint's `metadata()` returns.** Use `--no-metadata` when it's slow, or when it would download inputs from a bucket.
+ - **`qa upload` keeps your metrics file's definitions:** labels, units and targets that come with test reports, benchmarks and evals no longer replace yours.
+ 
+ Also check:
+diff --git a/qaboard/inputs.py b/qaboard/inputs.py
+index d7b47bc..b59cd63 100644
+--- a/qaboard/inputs.py
++++ b/qaboard/inputs.py
+@@ -5,7 +5,7 @@ and save collections of them, before runs use them.
+     import qaboard
+     qaboard.inputs.add(["night/0001.raw", "night/0002.raw"], database="/mnt/data", metadata={"sensor": "imx766"})
+ 
+-    qa inputs add night-captures     # the inputs `qa batch night-captures` would run on, with their metadata()
++    qa inputs add night-captures     # the inputs `qa batch night-captures` would run on
+     qa inputs add 'night/*.raw'      # or paths, with globs, like `qa batch` takes them
+ 
+     # the project's inputs, filtered like batches filter theirs (`only`, `exclude`), with their metadata
+@@ -15,24 +15,16 @@ and save collections of them, before runs use them.
+ Paths are relative to their database, like runs send theirs: the inputs a run uses later are the same inputs, not
+ copies. Requests go to the server `qa` sends results to, with the token it uses (qaboard/credentials.py).
+ """
+-import json
+ from dataclasses import dataclass, field
+ from pathlib import Path, PurePosixPath
+-from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
++from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
+ 
+ import click
+ 
+ from .input_collections import CollectionError, CollectionInput, current_project
+ 
+-if TYPE_CHECKING:
+-  from .run import RunContext
+-
+ # inputs per request: the server takes at most 10,000 (backend/input_collections.py MAX_ADDED_INPUTS)
+ CHUNK = 5000
+-# and characters of JSON per request: nginx takes at most 10 MB (services/nginx/conf.d/qaboard.conf)
+-CHUNK_SIZE = 5_000_000
+-# characters of JSON per input: the server refuses the whole request past it (backend/input_collections.py MAX_INPUT_METADATA)
+-MAX_METADATA = 20_000
+ 
+ InputLike = Union[str, Path, Tuple[Any, Any], Dict[str, Any]]
+ 
+@@ -88,21 +80,6 @@ def as_input(item: InputLike, database: Optional[Union[str, Path]] = None, metad
+   return {"database": database.as_posix(), "path": PurePosixPath(path.as_posix()).as_posix(), "metadata": merged or None}
+ 
+ 
+-def _chunks(items: List[Dict[str, Any]]) -> Iterator[List[Dict[str, Any]]]:
+-  """The items of each request: at most CHUNK, and about CHUNK_SIZE characters of JSON"""
+-  chunk: List[Dict[str, Any]] = []
+-  size = 0
+-  for item in items:
+-    item_size = len(json.dumps(item, default=str))
+-    if chunk and (len(chunk) >= CHUNK or size + item_size > CHUNK_SIZE):
+-      yield chunk
+-      chunk, size = [], 0
+-    chunk.append(item)
+-    size += item_size
+-  if chunk:
+-    yield chunk
+-
+-
+ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = None, project: Optional[str] = None,
+         metadata: Optional[Dict[str, Any]] = None, server: Optional[str] = None, token: Optional[str] = None) -> AddedInputs:
+   """
+@@ -123,9 +100,9 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
+   from .credentials import default_server
+   from .results import _request, ResultsError
+   server = (server or default_server()[0]).rstrip('/')
+-  for chunk in _chunks(items):
++  for start in range(0, len(items), CHUNK):
+     try:
+-      answer = _request(server, 'inputs', None, token, method='POST', json={"project": project, "inputs": chunk})
++      answer = _request(server, 'inputs', None, token, method='POST', json={"project": project, "inputs": items[start:start + CHUNK]})
+     except ResultsError as e:
+       if e.status is None:
+         from .credentials import describe_network_error
+@@ -165,6 +142,7 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
+   A generator: the server is asked page by page, as you iterate. Save the result with qaboard.collections.create().
+   """
+   from .input_collections import _call, _input_from
++  import json
+   project = project or current_project()
+   if not project:
+     raise CollectionError("Which project's inputs? qaboard.inputs.find(project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
+@@ -195,30 +173,6 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
+       return
+ 
+ 
+-def entrypoint_metadata(contexts: List['RunContext'], config: Dict[str, Any]) -> List[Dict[str, Any]]:
+-  """
+-  What the entrypoint's metadata() says of each input, as runs send it ({} without a metadata(), or when it fails:
+-  that's said on stderr). Inputs of a bucket are downloaded first (iterators.filter_metadata).
+-  """
+-  from .iterators import filter_metadata
+-  from .utils import entrypoint_module
+-  # asked first: entrypoint_module() reports an error without an entrypoint, and projects that only use the SDK have none
+-  if not (config.get('project') or {}).get('entrypoint') or not hasattr(entrypoint_module(config), 'metadata'):
+-    return [{} for _ in contexts]
+-  from .active_run import jsonable
+-  from .payloads import sent_input_metadata
+-  from .ui import echo, warning
+-  echo(f"Getting the metadata of {len(contexts)} input{'s' if len(contexts) != 1 else ''}...", dim=True)
+-  metadatas = []
+-  for context, metadata in zip(contexts, filter_metadata(contexts, config), strict=True):
+-    metadata = sent_input_metadata(jsonable(metadata))
+-    if len(json.dumps(metadata)) > MAX_METADATA:
+-      warning(f"{context.input} is added without its metadata: it's over {MAX_METADATA:,} characters of JSON.")
+-      metadata = {}
+-    metadatas.append(metadata)
+-  return metadatas
+-
+-
+ @click.group(name='inputs')
+ def inputs():
+   """Inputs in QA-Board, before any run uses them."""
+@@ -229,15 +183,13 @@ def inputs():
+ @click.option('--batch', '-b', 'batches', multiple=True, help="A batch whose inputs to add, like `qa batch --batch`.")
+ @click.option('--batches-file', 'batches_files', type=click.Path(), multiple=True, help="YAML files listing batches. Default: qaboard.yaml's inputs.batches.")
+ @click.option('--project', default=None, help="Default: the project of the current qaboard.yaml.")
+-@click.option('--no-metadata', is_flag=True, help="Don't call your entrypoint's metadata(): faster when it's slow, and inputs in a bucket aren't downloaded for it.")
+ @click.argument('batch_names', nargs=-1)
+ @click.pass_context
+-def add_command(ctx, batches, batches_files, project, no_metadata, batch_names):
++def add_command(ctx, batches, batches_files, project, batch_names):
+   """
+   Add to QA-Board the inputs `qa batch` would run on, without running: batch names, or paths (with globs) relative
+   to the database, e.g. `qa inputs add night-captures` or `qa inputs add 'night/*.raw'`. The project's Inputs page
+-  lists them, and collections can have them. They get the metadata your entrypoint's metadata() returns, like when
+-  they run: add them again to update it. With `qa --dryrun`, only prints them.
++  lists them, and collections can have them. With `qa --dryrun`, only prints them.
+   """
+   from .iterators import iter_inputs
+   from .config import default_batches_files, config
+@@ -245,11 +197,13 @@ def add_command(ctx, batches, batches_files, project, no_metadata, batch_names):
+   names = [*batches, *batch_names]
+   if not names:
+     raise click.UsageError("Which inputs? Give batch names or paths, e.g. `qa inputs add night-captures`.")
+-  found: Dict[Tuple[str, str], 'RunContext'] = {}  # once each, in order
++  seen, found = set(), []
+   for run_context in iter_inputs(names, list(batches_files) or default_batches_files, obj['database'], obj.get('configurations') or [],
+                                  obj['platform'], {}, config, obj.get('inputs_settings')):
+     key = (Path(run_context.database).as_posix(), run_context.input)
+-    found.setdefault(key, run_context)
++    if key not in seen:
++      seen.add(key)
++      found.append(key)
+   if not found:
+     raise click.ClickException(f"No inputs found for {' '.join(names)}.")
+   if obj.get('dryrun'):
+@@ -257,7 +211,5 @@ def add_command(ctx, batches, batches_files, project, no_metadata, batch_names):
+       click.echo(f"{database}\t{path}")
+     click.secho(f"{len(found)} input{'s' if len(found) != 1 else ''} would be added.", fg='cyan', err=True)
+     return
+-  metadatas = [{} for _ in found] if no_metadata else entrypoint_metadata(list(found.values()), config)
+-  result = add([{"database": database, "path": path, "metadata": metadata}
+-                for (database, path), metadata in zip(found, metadatas, strict=True)], project=project)
++  result = add(found, project=project)
+   click.secho(f"{result.project}: {result.added} input{'s' if result.added != 1 else ''} added, {result.known} it already had.", fg='green', err=True)
+diff --git a/qaboard/payloads.py b/qaboard/payloads.py
+index 05c8490..3b0d462 100644
+--- a/qaboard/payloads.py
++++ b/qaboard/payloads.py
+@@ -98,7 +98,7 @@ def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapp
+ def sent_input_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
+   """
+   What we send of an input's metadata (`input_metadata`): the entrypoint's metadata() for `qa run`, start_run(metadata=)
+-  and `qa upload --metadata`. `qa inputs add` sends the same before any run (the server merges it). Keys that start with "_" only filter batches, and the input's paths are sent already.
++  and `qa upload --metadata`. Keys that start with "_" only filter batches, and the input's paths are sent already.
+   The server keeps the metadata with the input, for all its runs, and replaces what it had: nothing is sent when empty.
+   """
+   return {key: value for key, value in metadata.items() if not str(key).startswith('_') and key not in ('input_path', 'rel_input_path')}
+diff --git a/skills/qaboard-integration/references/entrypoint.md b/skills/qaboard-integration/references/entrypoint.md
+index d4b87a3..693cd85 100644
+--- a/skills/qaboard-integration/references/entrypoint.md
++++ b/skills/qaboard-integration/references/entrypoint.md
+@@ -141,7 +141,6 @@ def metadata(context):
+     info = json.loads((context.input_path / "info.json").read_text())
+     return {"scene": info["scene"], "lux": info["lux"], "tags": info.get("tags", [])}
+ ```
+-`qa inputs add <batch or paths>` adds inputs to the web app's Inputs page before any run, with this metadata.
+ 
+ ## Checking an integration
+ ```bash
+diff --git a/tests/cli_surface.json b/tests/cli_surface.json
+index bc8bab0..0bb2a37 100644
+--- a/tests/cli_surface.json
++++ b/tests/cli_surface.json
+@@ -1971,21 +1971,6 @@
+                 "required": false,
+                 "secondary_opts": []
+               },
+-              "no_metadata": {
+-                "choices": null,
+-                "count": false,
+-                "envvar": "QA_INPUTS_ADD_NO_METADATA",
+-                "hidden": false,
+-                "is_flag": true,
+-                "kind": "option",
+-                "multiple": false,
+-                "nargs": 1,
+-                "opts": [
+-                  "--no-metadata"
+-                ],
+-                "required": false,
+-                "secondary_opts": []
+-              },
+               "project": {
+                 "choices": null,
+                 "count": false,
+diff --git a/tests/test_inputs.py b/tests/test_inputs.py
+index 86819b0..ea51466 100644
+--- a/tests/test_inputs.py
++++ b/tests/test_inputs.py
+@@ -114,15 +114,6 @@ class TestAdd(FakeServerTestCase):
+     self.assertEqual([len(r['json']['inputs']) for r in server.requests], [2, 2, 1])
+     self.assertEqual(added.added, 5)
+ 
+-  def test_chunks_by_size(self):
+-    # metadata makes requests large: the proxy in front of the server refuses those over 10 MB
+-    import qaboard
+-    server = self.serve()
+-    with mock.patch('qaboard.inputs.CHUNK_SIZE', 1000):
+-      added = qaboard.inputs.add([f'{i}.raw' for i in range(5)], database='/d', project='group/repo', metadata={"notes": "x" * 400})
+-    self.assertEqual([len(r['json']['inputs']) for r in server.requests], [2, 2, 1])
+-    self.assertEqual(added.added, 5)
+-
+   def test_refused(self):
+     import qaboard
+     from qaboard.input_collections import CollectionError
+@@ -177,59 +168,6 @@ class TestCommand(FakeServerTestCase):
+     ])
+     self.assertIn("user/sample_project: 3 inputs added, 0 it already had.", click.unstyle(result.stderr))
+ 
+-  def entrypoint(self, code):
+-    """The project's entrypoint, None without one"""
+-    from qaboard.config import config
+-    path = None
+-    if code is not None:
+-      path = self.database / 'entrypoint.py'
+-      path.write_text(code)
+-    patch = mock.patch.dict(config['project'], {'entrypoint': str(path) if path else None})
+-    patch.start()
+-    self.addCleanup(patch.stop)
+-
+-  def sent_metadata(self):
+-    return {i['path']: i['metadata'] for r in self.server.requests for i in r['json']['inputs']}
+-
+-  def test_metadata_of_the_entrypoint(self):
+-    self.entrypoint("""
+-from pathlib import Path
+-def metadata(context):
+-  if context.input_path.stem == '2':
+-    raise ValueError('unreadable')
+-  return {"iso": 800, "folder": context.rel_input_path.parent, "file": context.input_path.is_file(), "noise": float('nan'), "_changed": True}
+-""")
+-    result = self.qa('inputs', 'add', '*/*.raw')
+-    self.assertEqual(result.exit_code, 0, result.output)
+-    # like runs send it: no paths, nothing that starts with _. An input whose metadata() fails is added without
+-    self.assertEqual(self.sent_metadata(), {
+-      'day/3.raw': {"iso": 800, "folder": "day", "file": True, "noise": None},
+-      'night/1.raw': {"iso": 800, "folder": "night", "file": True, "noise": None},
+-      'night/2.raw': None,
+-    })
+-    self.assertIn('unreadable', result.stderr)
+-    self.assertIn('3 inputs added', result.stderr)
+-    self.assertEqual(result.stdout, '')
+-
+-  def test_no_metadata(self):
+-    self.entrypoint("def metadata(context):\n  raise SystemExit('called')\n")
+-    result = self.qa('inputs', 'add', '--no-metadata', 'night/*.raw')
+-    self.assertEqual(result.exit_code, 0, result.output)
+-    self.assertEqual(self.sent_metadata(), {'night/1.raw': None, 'night/2.raw': None})
+-
+-  def test_too_much_metadata_doesnt_stop_the_others(self):
+-    self.entrypoint("def metadata(context):\n  return {'notes': 'x' * (30_000 if context.input_path.stem == '1' else 3)}\n")
+-    result = self.qa('inputs', 'add', 'night/*.raw')
+-    self.assertEqual(result.exit_code, 0, result.output)
+-    self.assertEqual(self.sent_metadata(), {'night/1.raw': None, 'night/2.raw': {"notes": "xxx"}})
+-    self.assertIn('night/1.raw is added without its metadata', result.stderr)
+-
+-  def test_metadata_needs_an_entrypoint(self):
+-    from qaboard.inputs import entrypoint_metadata
+-    with mock.patch('qaboard.ui.error') as error:
+-      self.assertEqual(entrypoint_metadata([mock.Mock(), mock.Mock()], {'project': {'name': 'group/repo'}}), [{}, {}])
+-    error.assert_not_called()
+-
+   def test_dryrun_only_prints(self):
+     import qaboard
+     result = CliRunner().invoke(qaboard.qa, ['--dryrun', '--database', str(self.database), 'inputs', 'add', 'night/*.raw'], obj={}, auto_envvar_prefix='QA', color=False)
+diff --git a/website/docs/data-lifecycle.mdx b/website/docs/data-lifecycle.mdx
+index 16d997d..434f6d1 100644
+--- a/website/docs/data-lifecycle.mdx
++++ b/website/docs/data-lifecycle.mdx
+@@ -42,8 +42,6 @@ qa inputs add 'night/*.raw'         # or paths, with globs, relative to the data
+ qa --dryrun inputs add 'night/*.raw'   # only lists them
+ ```
+ 
+-They come with [what your entrypoint's `metadata()` says of them](#describe), as if they had run.
+-
+ ```python
+ import qaboard
+ qaboard.inputs.add(["night/0001.raw", "night/0002.raw"], database="/mnt/data", metadata={"sensor": "imx766"})
+@@ -69,7 +67,7 @@ doesn't read, like those in your repository, show the preview their runs sent.
+ Optional. Metadata is what you know about an input: the scene, the sensor, the ISO, tags. Without it, you still
+ search inputs by their path and pick their folders. It comes from:
+ 
+-- your entrypoint's `metadata()`, sent with each run and by `qa inputs add` ([input metadata](/docs/metadata-integration-external-databases));
++- your entrypoint's `metadata()`, sent with each run ([input metadata](/docs/metadata-integration-external-databases));
+ - `metadata=` when you register inputs from Python;
+ - files next to the input, like `0001.metadata.yaml`, that your `metadata()` reads. QA-Board also lists these
+   [sidecar files](/docs/backend-admin/thumbnails#sidecars) with the input.
+diff --git a/website/docs/inputs-in-buckets.mdx b/website/docs/inputs-in-buckets.mdx
+index 0fb2757..5fabc4f 100644
+--- a/website/docs/inputs-in-buckets.mdx
++++ b/website/docs/inputs-in-buckets.mdx
+@@ -168,7 +168,6 @@ for one project and a MinIO bucket for another.
+ - A batch with `only` or `exclude` and a custom `metadata()` downloads every input it lists, where `qa batch` runs,
+   a few at a time, since `metadata()` may read them: put the cache on a disk the runs share. Your own `iter_inputs` sees inputs that
+   aren't downloaded yet ([not stable](/docs/metadata-integration-external-databases#integrating-with-external-input-databases)).
+-  `qa inputs add` also downloads them for `metadata()`, unless you use `--no-metadata`.
+   With a [mount](#mounts) both work as before.
+ - The server makes thumbnails and pixel readouts from a copy of the file, up to 1 GB a file: bigger inputs have no
+   thumbnail. The viewers stream them from the bucket.
+diff --git a/website/docs/metadata-integration-external-databases.mdx b/website/docs/metadata-integration-external-databases.mdx
+index bab45f1..48341ac 100755
+--- a/website/docs/metadata-integration-external-databases.mdx
++++ b/website/docs/metadata-integration-external-databases.mdx
+@@ -17,8 +17,8 @@ a *.metadata.yaml* file next to each input, when there is one:
+ <RepoFile path="examples/image-quality/qa/main.py" title="qa/main.py" lines="57-60" />
+ 
+ `context` is the same as `run(context)` gets: `context.input_path`, `context.rel_input_path`, `context.database`,
+-`context.configurations`, `context.params`, `context.platform`, `context.batch`... When `qa batch` filters inputs, or
+-[`qa inputs add`](/docs/user-guide/inputs-and-collections#add-inputs) adds them, the runs don't exist yet: `context.output_dir` isn't set, and `context.input_metadata` is empty.
++`context.configurations`, `context.params`, `context.platform`, `context.batch`... When `qa batch` filters inputs,
++the runs don't exist yet: `context.output_dir` isn't set, and `context.input_metadata` is empty.
+ 
+ <details>
+ <summary>Older projects: <code>metadata(absolute_input_path, database, input_path)</code></summary>
+diff --git a/website/docs/user-guide/inputs-and-collections.mdx b/website/docs/user-guide/inputs-and-collections.mdx
+index 9779a71..96d46fc 100644
+--- a/website/docs/user-guide/inputs-and-collections.mdx
++++ b/website/docs/user-guide/inputs-and-collections.mdx
+@@ -151,11 +151,7 @@ qa inputs add 'night/*.raw'
+ qa --dryrun inputs add night-captures   # only lists them
+ ```
+ 
+-Inputs get the [metadata](/docs/metadata-integration-external-databases) your entrypoint's `metadata()` returns, so you
+-can read it next to the image and filter by it at once. Add inputs again to update it. `--no-metadata` skips it, when
+-your `metadata()` is slow or your inputs are in a bucket: they're downloaded for it.
+-
+-From Python, you give the metadata: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
++From Python: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
+ inputs needs the [developer role](/docs/user-guide/project-access). When runs use them later, they show next to them.
+ 
+ <details>
+diff --git a/website/release-notes/2027-07.md b/website/release-notes/2027-07.md
+index a9ecacb..fe85285 100644
+--- a/website/release-notes/2027-07.md
++++ b/website/release-notes/2027-07.md
+@@ -31,7 +31,6 @@ description: >-
+ 
+ ### Inputs
+ - Find whose files your inputs are: **Sort** the [Inputs page](/docs/user-guide/inputs-and-collections#owner) by **File owner**, and see the owner in an input's details. On existing servers, owners appear as a background job reads the files, within a day or so.
+-- Read an input's metadata before any run: `qa inputs add` now sends what your entrypoint's `metadata()` returns, so new images [show it and filter by it](/docs/user-guide/inputs-and-collections#add-inputs) at once. Add inputs again to update it. `--no-metadata` skips it, when it's slow or would download inputs from a bucket.
+ 
+ ### Getting around
+ - Pick what a commit's page compares [in one place](/docs/user-guide/comparing-results#picking-a-reference): click the commit in a row for its branch's commits, recent batches and milestones, or type to search them all. <kbd>Ctrl</kbd> <kbd>Enter</kbd> adds references one after the other. Open another commit, and the page offers the references you had.

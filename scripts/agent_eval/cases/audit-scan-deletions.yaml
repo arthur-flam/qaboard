@@ -1,0 +1,43 @@
+id: audit-scan-deletions
+commit: ea99907a
+places:
+  - backend/backend/jobs/hard_delete.py
+  - backend/backend/jobs/storage_actions.py
+  - website/docs/backend-admin/audit-log.mdx
+  - website/docs/user-guide/project-audit-log.mdx
+  - website/release-notes/2027-08.md
+ask: >
+  When admins or users delete what a storage scan found (the `delete_paths` job), the audit log of each project should say
+  what it lost. Today it only knows about runs, artifacts and exports, it can count the same files twice, and it can lose
+  everything when the job fails. Fix the three.
+
+  1. Whatever is in the folder of a project's batch is the project's, at any depth: someone's notes, or the folder of a
+  script, not only runs. A subproject's batches are the subproject's. Files elsewhere, even next to the batches' folders,
+  stay out of the projects' audit logs: nothing says for sure whose they are.
+
+  2. Files count once. When a deleted folder has others inside that belong to the same project, the event's `paths` and
+  `deleted` have only the outermost folder that is the project's, with its size in `bytes`, less what is another
+  project's inside. If people select both a
+  folder and something inside it, in any order, it's the same: only the outer folder is recorded, once, and the job's
+  `bytes_deleted` counts the files once too, though both paths count in its `paths_deleted`. If something inside a folder
+  was deleted before, by an earlier job on the same scan, the folder's event has the folder's size without it.
+
+  3. What a job deleted before it failed is recorded, also when what failed is the database, in the middle of a transaction:
+  the files are gone, even if the database didn't save that they are.
+  The job's error stays the first one, not one about recording events. This is for hard deletes too: they have the same
+  problem.
+tests:
+  python: []
+  backend: []
+  # not the whole file, it takes minutes
+  integration:
+    - integration_tests/test_audit_events.py::test_hard_deletes_record_one_event_per_project
+    - integration_tests/test_audit_events.py::test_hard_deletes_that_fail_arent_recorded
+    - integration_tests/test_audit_events.py::test_deleting_what_a_scan_found_is_recorded_in_its_projects
+    - integration_tests/test_audit_events.py::test_deleting_a_folder_is_recorded_in_the_projects_it_has_files_of
+    - integration_tests/test_audit_events.py::test_files_in_a_batchs_folder_are_its_projects
+    - integration_tests/test_audit_events.py::test_a_folder_and_what_is_inside_count_once
+    - integration_tests/test_audit_events.py::test_a_folder_after_what_was_inside
+    - integration_tests/test_audit_events.py::test_the_error_of_a_job_isnt_hidden_by_its_events
+  webapp: []
+skip: []

@@ -1,0 +1,273 @@
+diff --git a/webapp/src/components/tuning/BatchesEditor.jsx b/webapp/src/components/tuning/BatchesEditor.jsx
+index 083e00d..1c79567 100644
+--- a/webapp/src/components/tuning/BatchesEditor.jsx
++++ b/webapp/src/components/tuning/BatchesEditor.jsx
+@@ -4,6 +4,7 @@ import styled from "styled-components";
+ import { useQueryClient } from "@tanstack/react-query";
+ import { DateTime } from "luxon";
+ import {
++  Alert,
+   Button,
+   ButtonGroup,
+   Classes,
+@@ -81,9 +82,6 @@ const storeDraft = (project, name, doc) => {
+   }
+ };
+ 
+-// The editors on the page, {project, updateDoc}: where the Undo of "Discard" puts the changes back
+-const open_editors = new Set();
+-
+ // The server returns the file as-is: we don't parse it as JSON
+ const getFile = (project, name) =>
+   http.get("/api/v1/tests/groups", { params: { project, name }, responseType: "text" })
+@@ -429,6 +427,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
+   const [docs, setDocs] = useState({});
+   const [reviewing, setReviewing] = useState(false);
+   const [conflict, setConflict] = useState(null); // {name, server}
++  const [confirmDiscard, setConfirmDiscard] = useState(false);
+   const [preview, setPreview] = useState({ isOpen: false, batch: "", id: 0 }); // batch: "" for an empty search
+   const [outlineFilter, setOutlineFilter] = useState("");
+   const [, setNow] = useState(0); // refreshes "saved 1 min ago"
+@@ -448,12 +447,6 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
+     return { ...prev, [name]: { ...current, ...(typeof update === "function" ? update(current) : update) } };
+   }), []);
+ 
+-  useEffect(() => {
+-    const editor = { project, updateDoc };
+-    open_editors.add(editor);
+-    return () => { open_editors.delete(editor); };
+-  }, [project, updateDoc]);
+-
+   const load = useCallback(name => {
+     updateDoc(name, { status: "loading", loadError: null });
+     getFile(project, name)
+@@ -560,18 +553,13 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
+   const discard = () => {
+     if (!file || !doc) return;
+     const { name } = file;
+-    const { base, draft } = doc;
++    const { draft } = doc;
+     updateDoc(name, d => ({ draft: d.base, saveError: null, restoredAt: null }));
+     setReviewing(false);
+     toaster.show({
+       message: `Discarded your changes to ${name}.yml`,
+       icon: "trash",
+-      timeout: 10 * 1000,
+-      action: { text: "Undo", icon: "undo", onClick: () => {
+-        // people may have left the view since: the changes come back when they open it again
+-        storeDraft(project, name, { base, draft });
+-        for (const editor of open_editors) if (editor.project === project) editor.updateDoc(name, { draft });
+-      } },
++      action: { text: "Undo", icon: "undo", onClick: () => updateDoc(name, { draft }) },
+     });
+   };
+ 
+@@ -724,7 +712,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
+           text={reviewing ? "Back to editing" : "Review changes"}
+           onClick={() => setReviewing(!reviewing)}
+         />
+-        <Button variant="minimal" icon="undo" text="Discard" onClick={discard} />
++        <Button variant="minimal" icon="undo" text="Discard" onClick={() => setConfirmDiscard(true)} />
+       </>}
+       <Tooltip content={<span>Save <Tag minimal>{SAVE_SHORTCUT}</Tag></span>} placement="bottom" disabled={!dirty}>
+         <Button
+@@ -746,7 +734,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
+             {doc.serverChanged && " Someone saved this file since: review the changes before saving."}{" "}
+             <ButtonGroup variant="minimal" style={{ marginLeft: 4 }}>
+               <Button size="small" intent={Intent.PRIMARY} icon="changes" text="Review" onClick={() => setReviewing(true)} />
+-              <Button size="small" intent={Intent.PRIMARY} icon="undo" text="Discard" onClick={discard} />
++              <Button size="small" intent={Intent.PRIMARY} icon="undo" text="Discard" onClick={() => setConfirmDiscard(true)} />
+             </ButtonGroup>
+           </Callout>}
+           {doc?.saveError && <Callout intent={Intent.DANGER} title={`Could not save ${file.name}.yml`} icon="error" style={{ marginBottom: 8 }}>
+@@ -904,6 +892,18 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
+       </ErrorBoundary>
+     </Drawer>
+ 
++    <Alert
++      isOpen={confirmDiscard}
++      icon="undo"
++      intent={Intent.DANGER}
++      cancelButtonText="Keep editing"
++      confirmButtonText="Discard changes"
++      onCancel={() => setConfirmDiscard(false)}
++      onConfirm={() => { setConfirmDiscard(false); discard(); }}
++    >
++      <p>Discard your unsaved changes to <code>{file.name}.yml</code>?</p>
++    </Alert>
++
+     <Dialog
+       isOpen={!!conflict}
+       onClose={() => setConflict(null)}
+diff --git a/webapp/src/components/tuning/OptimizeSetup.jsx b/webapp/src/components/tuning/OptimizeSetup.jsx
+index 106bf08..a6f0127 100644
+--- a/webapp/src/components/tuning/OptimizeSetup.jsx
++++ b/webapp/src/components/tuning/OptimizeSetup.jsx
+@@ -5,13 +5,12 @@
+ import { useId, useMemo, useState } from "react";
+ import styled from "styled-components";
+ import {
+-  Button, Checkbox, Classes, Collapse, FormGroup, HTMLSelect, Icon, InputGroup, Intent,
++  Alert, Button, Checkbox, Classes, Collapse, FormGroup, HTMLSelect, Icon, InputGroup, Intent,
+   NumericInput, Radio, RadioGroup, SegmentedControl, Switch, TagInput, Tooltip,
+ } from "@blueprintjs/core";
+ 
+ import MonacoEditor from "../MonacoEditor";
+ import { useSiteConfig } from "../../hooks";
+-import { toaster } from "../../toaster";
+ import {
+   KINDS, KIND_LABELS, template, parse, set, parameters as get_parameters, setParameter, addParameter, removeParameter,
+   changeKind, objectiveMetrics, objective_options, objective_goal, setObjectiveMetric, renameObjectiveMetric,
+@@ -129,6 +128,7 @@ const sampler_options = [
+ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, experiment_name, mode = 'guided', onModeChange, support_url }) => {
+   const id = useId();
+   const { docs_root } = useSiteConfig();
++  const [confirm_reset, setConfirmReset] = useState(false);
+   const [advanced, setAdvanced] = useState(false);
+   const [other_metric, setOtherMetric] = useState(false);
+   const { config, errors: parse_errors } = useMemo(() => parse(value), [value]);
+@@ -154,16 +154,6 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
+   const solver = config?.solver && typeof config.solver === 'object' ? config.solver : {};
+   const continuing = useMemo(() => continuation(commit, experiment_name, config), [commit, experiment_name, config]);
+ 
+-  // the YAML is all there is to lose, and Undo puts it back
+-  const startOver = () => {
+-    onChange(default_value);
+-    toaster.show({
+-      message: 'Started over with an empty configuration',
+-      icon: 'reset', timeout: 10 * 1000,
+-      action: { text: 'Undo', icon: 'undo', onClick: () => onChange(value) },
+-    }, 'tuning-start-over');
+-  };
+-
+   const header = <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 14 }}>
+     <SegmentedControl
+       aria-label="How to edit the configuration"
+@@ -180,7 +170,19 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
+       }}
+       options={[{ value: '', label: 'Start from a previous tuning…' }, ...previous.map(b => ({ value: b.label, label: b.label }))]}
+     />}
+-    <Button variant="minimal" icon="reset" disabled={value === default_value} onClick={startOver}>Start over</Button>
++    <Button variant="minimal" icon="reset" disabled={value === default_value} onClick={() => setConfirmReset(true)}>Start over</Button>
++    <Alert
++      isOpen={confirm_reset}
++      icon="reset"
++      intent={Intent.WARNING}
++      cancelButtonText="Cancel"
++      confirmButtonText="Start over"
++      canEscapeKeyCancel
++      onCancel={() => setConfirmReset(false)}
++      onConfirm={() => { setConfirmReset(false); onChange(default_value); }}
++    >
++      <p>Replace this configuration with an empty one? Your edits will be lost.</p>
++    </Alert>
+   </div>;
+ 
+   const yaml_editor = <>
+diff --git a/webapp/src/components/tuning/__tests__/BatchesEditor.test.jsx b/webapp/src/components/tuning/__tests__/BatchesEditor.test.jsx
+index b6b2558..728f3b5 100644
+--- a/webapp/src/components/tuning/__tests__/BatchesEditor.test.jsx
++++ b/webapp/src/components/tuning/__tests__/BatchesEditor.test.jsx
+@@ -59,8 +59,6 @@ afterEach(() => act(() => toaster.clear()));
+ 
+ const editor = () => screen.findByLabelText('editor alice.yml');
+ const type = async text => fireEvent.change(await editor(), { target: { value: text } });
+-// the toast of the last discard
+-const undo_button = () => vi.mocked(toaster.show).mock.lastCall[0].action;
+ const pressSave = () => fireEvent.keyDown(document, { key: 's', ctrlKey: true });
+ 
+ 
+@@ -142,39 +140,11 @@ it('restores unsaved changes after switching views', async () => {
+   expect(await editor()).toHaveValue('draft: {}\n');
+   expect(screen.getByText(/Restored the changes you didn't save/)).toBeInTheDocument();
+ 
+-  // discarding doesn't ask: it can be undone
++  // discarding can be undone, but is confirmed first
+   fireEvent.click(screen.getAllByRole('button', { name: 'Discard' })[0]);
++  fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
+   expect(await editor()).toHaveValue(server.alice);
+   await waitFor(() => expect(localStorage.getItem('qaboard:batches-draft:group/repo/sub/alice')).toBeNull());
+-  expect(undo_button().text).toBe('Undo');
+-  act(() => undo_button().onClick());
+-  await waitFor(async () => expect(await editor()).toHaveValue('draft: {}\n'));
+-  expect(localStorage.getItem('qaboard:batches-draft:group/repo/sub/alice')).toContain('draft: {}');
+-});
+-
+-it('undoes a discard after leaving the view, and in the editor opened since', async () => {
+-  const first = render(<BatchesEditor {...props} />);
+-  await type('draft: {}\n');
+-  fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+-  const undo = undo_button();
+-  first.unmount();
+-  const other = render(<BatchesEditor {...props} project="group/other"/>);
+-  await editor();
+-  act(() => undo.onClick());
+-  // not in another project's file, though it has the same name
+-  expect(await editor()).toHaveValue(server.alice);
+-  other.unmount();
+-  const again = render(<BatchesEditor {...props} />);
+-  expect(await editor()).toHaveValue('draft: {}\n');
+-
+-  fireEvent.click(screen.getAllByRole('button', { name: 'Discard' })[0]);
+-  expect(await editor()).toHaveValue(server.alice);
+-  const undo_again = undo_button();
+-  again.unmount();
+-  render(<BatchesEditor {...props} />);
+-  expect(await editor()).toHaveValue(server.alice);
+-  act(() => undo_again.onClick());
+-  await waitFor(async () => expect(await editor()).toHaveValue('draft: {}\n'));
+ });
+ 
+ it('lists the tests in a batch, and starts runs', async () => {
+diff --git a/webapp/src/components/tuning/__tests__/forms.test.jsx b/webapp/src/components/tuning/__tests__/forms.test.jsx
+index 3a573f5..139f0fe 100644
+--- a/webapp/src/components/tuning/__tests__/forms.test.jsx
++++ b/webapp/src/components/tuning/__tests__/forms.test.jsx
+@@ -546,17 +546,14 @@ describe('TuningForm', () => {
+     expect(screen.getByTestId('optimize-no-metrics')).toHaveTextContent("This commit's runs return no metrics yet");
+   });
+ 
+-  it('starts the automated tuning over, with an Undo', async () => {
++  it('asks before starting the automated tuning over', async () => {
+     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
+     usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', optimize_mode: 'yaml', parameter_search_auto: 'my: edits' });
+-    const { unmount } = renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
++    renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
+     fireEvent.click(screen.getByText('Start over'));
+-    expect(screen.getByTestId('editor-tuning-auto').value).toContain('search_space: []');
+-    expect(screen.queryByRole('alertdialog')).toBeNull();
+-    // also once people left the form
+-    unmount();
+-    vi.mocked(toaster.show).mock.lastCall[0].action.onClick();
+-    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toBe('my: edits');
++    expect(screen.getByTestId('editor-tuning-auto')).toHaveValue('my: edits');
++    await act(async () => fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Start over')));
++    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).not.toBe('my: edits');
+   });
+ 
+   it('builds the automated tuning step by step, and starts it once it is complete', async () => {
+diff --git a/website/docs/user-guide/automated-tuning.mdx b/website/docs/user-guide/automated-tuning.mdx
+index 1340005..f1d7a40 100644
+--- a/website/docs/user-guide/automated-tuning.mdx
++++ b/website/docs/user-guide/automated-tuning.mdx
+@@ -50,7 +50,6 @@ Each evaluation runs the whole batch with new parameters, under the label `tune-
+ 
+ The form edits a YAML configuration: the **YAML** button shows it, and you can edit it there too. Your comments in it
+ are kept. **Start from a previous tuning…** copies the settings of an automated tuning of the same commit.
+-**Start over** goes back to an empty configuration, with an **Undo**.
+ 
+ ## Choose the parameters, the goal and the budget {/* #choosing */}
+ Good choices here matter more than any setting of the search.
+diff --git a/website/release-notes/2027-07.md b/website/release-notes/2027-07.md
+index a9ecacb..3e79d87 100644
+--- a/website/release-notes/2027-07.md
++++ b/website/release-notes/2027-07.md
+@@ -36,7 +36,7 @@ description: >-
+ ### Getting around
+ - Pick what a commit's page compares [in one place](/docs/user-guide/comparing-results#picking-a-reference): click the commit in a row for its branch's commits, recent batches and milestones, or type to search them all. <kbd>Ctrl</kbd> <kbd>Enter</kbd> adds references one after the other. Open another commit, and the page offers the references you had.
+ - See at a glance what everything is compared to: the anchor is now called [the **baseline**](/docs/user-guide/comparing-results#several-references), and its row is highlighted, also when it's the new results. References are [named by what differs](/docs/user-guide/comparing-results#how-references-are-named): `main`, `main · Sep 2` for an older commit, a tuning's batches by their own name. Copy a commit's branch or id with a click.
+-- See small edits at once: favorites, pins, archiving a collection, and moving or sharing several milestones no longer wait for the server, and go back with a message if it refuses. Archiving a collection, discarding your changes to the lists of tests and starting an automated tuning over have an **Undo**: the last two no longer ask first ([collections](/docs/user-guide/inputs-and-collections#find-collections)).
++- See small edits at once: favorites, pins, archiving a collection, and moving or sharing several milestones no longer wait for the server, and go back with a message if it refuses. Archiving a collection has an **Undo** ([collections](/docs/user-guide/inputs-and-collections#find-collections)).
+ - Do more from the search box, <kbd>Ctrl</kbd> <kbd>K</kbd>: it starts with what the page you're on can do. On a commit's page, go to the next failed or regressed run, show only the failed runs, switch to tiles, open a view, swap the results or copy a link; on a project's page, choose whose batches to list. Actions with a shortcut show its key ([search from anywhere](/docs/user-guide/finding-results#command-palette)).
+ - Use QA-Board on your phone as an app: [added to your home screen](/docs/user-guide/overview), it has a sharp icon and splash screen, and runs' files open in the same window instead of a browser's over it. In the file browser, names have more room there. Save a [milestone](/docs/user-guide/milestones#saving-a-milestone) from the **⋯** menu of a commit's row, and tap the names above a text diff to swap its sides.
+ - [Resize the columns](/docs/user-guide/files#what-you-can-do) of the file browser to read long names: drag the line between two columns, and your browser remembers the widths.
