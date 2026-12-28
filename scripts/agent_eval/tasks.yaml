@@ -1,0 +1,90 @@
+# What agents are asked, and what a right answer names. Read only by run.py, which hides this folder from the agents.
+#
+# expect: regular expressions looked for in the whole answer (names, files, explanation), each worth the same. Prefer
+# the names of functions and fields to those of files: they survive a refactor. When one is renamed, `run.py check`
+# says so: change it here, or list both names (old|new) to compare the versions before and after.
+# documented: the answer is in a CLAUDE.md. Those tasks tell apart what the docs give from what the code gives.
+
+- id: web-run-fields
+  ask: >
+    Components of the web app get a run as an object usually called `output`. Which fields does it have that the server's
+    answer doesn't send as such, because the web app computes them once when it fetches a commit? Name them all, and the
+    function that does it.
+  expect: [normalize_output, '\bparams\b', configurations_str, extra_parameters_str, input_path, added_metrics]
+
+- id: web-metric-definition
+  ask: >
+    I'm writing a component of the web app's commit page. I have the commit, as components get it, and the name of a metric,
+    that the project may not have declared. How do I get the metric's name for people, its unit, and which way is better?
+    Name the path to the definitions in the commit's object, the helper to read one, and the three fields.
+  expect: [qatools_metrics, available_metrics, metric_info, '\blabel\b', suffix, smaller_is_better]
+
+- id: web-default-reference
+  ask: >
+    On the web app's commit page, when nobody chose what to compare with and the reference branch's latest commit isn't a good
+    choice, the page picks something else. Which functions make this decision? Name the hook, the function that says the usual
+    reference won't do, the one that finds the experiment's earlier runs, and the one that picks a batch with the same inputs.
+  expect: [useDefaultReference, other_reference, previous_runs, related_batch]
+  documented: true
+
+- id: web-commit-status
+  ask: >
+    In the web app's lists of commits, each commit can have an icon: failed, running, misses its targets, finished... I want
+    to add a state. Which function decides the icon and its text, which one chooses the batch it looks at, and which component
+    draws it?
+  expect: [commit_status, ci_batch_of, CommitStatusIcon]
+
+- id: sync-aggregation
+  ask: >
+    Metrics have an `aggregation` that says how the runs' values make one number: sum, average, median, geomean. I want to add
+    `max`, everywhere it matters. Which files have to change, tests' shared fixtures included?
+  expect: ['qaboard/metrics\.py', 'metrics\.schema\.json', 'utils/compare\.js', 'trends/model\.js', 'models/Batch\.py', 'metrics-compare\.json']
+  documented: true
+
+- id: server-run-again
+  ask: >
+    A run failed, and is started again in the same folder. On the server, when `qa` says that it runs: which function makes it
+    stop showing as failed, which one saves a summary of the attempt it replaces, and which one checks that it isn't the same
+    attempt sent again?
+  expect: [set_run_results, record_attempt, is_same_attempt]
+
+- id: server-missed
+  ask: >
+    The API's list of batches can be filtered with ?status=missed. Which endpoint function does it, on which column of the
+    runs does it rely, which server function fills that column when results arrive, and which module shared with `qa`
+    has the rule?
+  expect: [get_batches, '\bmissed\b', save_missed, 'qaboard/targets\.py|qaboard\.targets']
+
+- id: server-quota-again
+  ask: >
+    A run that stored files on the server is done again. Its storage quota must not count both attempts. Which function
+    empties the folder, which one corrects the quota's count, and in which two tables?
+  expect: [empty_for_new_attempt, starts_again, 'storage_received|StorageReceived', 'storage_admissions|StorageAdmission']
+
+- id: server-silent-run
+  ask: >
+    The machine of a run died: the run will never say that it ended. What ends it on the server? Name the function, the process
+    that calls it, the environment variable with the delay, the key it leaves in the run's data, and the function that
+    revives the run if it reports after all.
+  expect: [fail_silent_runs, 'jobs[ /]worker|jobs\.worker', QABOARD_SILENT_RUN_TIMEOUT_MINUTES, silent_since, '\breported\b']
+
+- id: server-batch-token
+  ask: >
+    I'm adding GET /api/v1/hints, that the SDK will call during runs of batches the server starts. Besides the route itself and
+    the SDK's call, what must I add so that those runs aren't refused, and which tests have a list or a fake server to update?
+  expect: [BATCH_TOKEN_READS, test_access_matrix, 'FakeServer|test_active_run']
+  documented: true
+
+- id: qa-run-failed
+  ask: >
+    With `qa run`, the user's postprocess() raises an exception. Follow what happens until the server knows: which function
+    catches it and marks the run as failed, which one sends the run's files then how it ended, which one makes the last request,
+    and which one builds the body of the request?
+  expect: ['postprocess_', send_results, 'notify_run_ended|notify_qa_database', results_payload]
+
+- id: gate-failed-runs
+  ask: >
+    `qa gate` leaves failed runs out of its rules on all the runs, unless the project's owners count them. Which function of the gate
+    drops them, which one reads the owners' choice, what is this setting called, and which function of the server drops them from
+    the numbers it answers?
+  expect: [counted_tests, counts_failed_runs, count_failed_runs, summary_outputs]
