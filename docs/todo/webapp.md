@@ -59,12 +59,6 @@ What each section means: [README.md](README.md).
   that the code had uncommitted changes. With **Hide the CI**, a commit shows a local batch's averages without its name. [S, behaviour]
 - On a phone, the comparison's header doesn't name the batch, and cuts the reference's name. [S]
 
-### Covers of runs
-- **Behind some proxies, the covers of the Tiles and Rows layouts load whole images**: `layouts/cover.js` asks the image server for
-  `/full/!320,320/0/...`, and a server behind a CDN answered 400 *Invalid size* to every size with a `!` (likely sent on as `%21`:
-  not proven). The cover then falls back to the file itself, up to many MB each. `qa mcp` had it too, and now asks by width (`320,`). Do the
-  same, with the height capped in CSS, or decode the size in the image server's delegate. [S, Viewers]
-
 ### Performance
 - **JUnit reports still move the commit page as they open** (December 2026, layout shift around 0.11; other pages are under
   0.06, and 0.1 is "good"): the height of `JunitViewer` depends on how many tests failed, unknown until its file is read.

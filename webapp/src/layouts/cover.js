@@ -179,8 +179,10 @@ export const sample_of = (outputs, attention, count = 6) => {
 export const max_full_size = 4 * 1024 * 1024;
 
 const same_stem = ['.jpg', '.png', '.webp'];
-// What shows a cover: { urls, video }. urls: images to try, in order: `side` pixels wide or high from the image server,
-// else the file itself; for a video, the image saved next to it (clip.jpg for clip.mp4). video: else, one of its frames
+// What shows a cover: { urls, video }. urls: images to try, in order: `side` pixels wide from the image server; as wide as
+// it is, when it's narrower (the server refuses to enlarge: 403); the file itself. For a video, the image saved next to it
+// (clip.jpg for clip.mp4). video: else, one of its frames.
+// By the width, not "!w,h" (fit in a box): proxies such as CDNs can send "!" on as "%21", which Cantaloupe refuses (400)
 export const cover_sources = ({ output, path, kind = 'image' }, manifest, image_servers, side) => {
   if (kind === 'video') {
     const poster = same_stem.map(extension => path.replace(/\.[^./]+$/, extension)).find(file => manifest?.[file]);
@@ -189,5 +191,5 @@ export const cover_sources = ({ output, path, kind = 'image' }, manifest, image_
   }
   const { iiif, url } = run_image_urls(output.output_dir_url, path, manifest, image_servers);
   const size = manifest?.[path]?.st_size ?? 0;
-  return { urls: [`${iiif}/full/!${side},${side}/0/default.jpg`, ...(url && size <= max_full_size ? [url] : [])], video: null };
+  return { urls: [...[`${side},`, 'full'].map(asked => `${iiif}/full/${asked}/0/default.jpg`), ...(url && size <= max_full_size ? [url] : [])], video: null };
 };

@@ -131,15 +131,17 @@ test('runs that saved another format are found, like in the cards', () => {
   expect(file_in(undefined, 'a.png')).toBeNull();
 });
 
-test('the image server makes it small; else the file itself, unless it is large', () => {
+test('the image server makes it small, or gives it as it is when it is narrower; else the file itself, unless it is large', () => {
   const urls = size => cover_sources({ output: run(), path: 'photo.png' }, { 'photo.png': { md5: 'a', st_size: size } }, undefined, 360).urls;
-  expect(urls(10)).toHaveLength(2);
-  expect(urls(10)[0]).toMatch(/\/full\/!360,360\/0\/default\.jpg$/);
-  expect(urls(max_full_size + 1)).toHaveLength(1);
+  expect(urls(10)).toHaveLength(3);
+  // by its width: proxies can write "!360,360" as "%21360,360", which the image server refuses
+  expect(urls(10)[0]).toMatch(/\/full\/360,\/0\/default\.jpg$/);
+  expect(urls(10)[1]).toMatch(/\/full\/full\/0\/default\.jpg$/);
+  expect(urls(max_full_size + 1)).toHaveLength(2);
 });
 
 test('a video shows the image saved next to it, else one of its frames', () => {
   const source = manifest => cover_sources({ output: run(), path: 'a b/clip.mp4', kind: 'video' }, manifest, undefined, 360);
-  expect(source(files(['a b/clip.mp4', 'a b/clip.jpg'])).urls).toHaveLength(2);
+  expect(source(files(['a b/clip.mp4', 'a b/clip.jpg'])).urls).toHaveLength(3);
   expect(source(files(['a b/clip.mp4']))).toEqual({ urls: [], video: '/s/out/1/a%20b/clip.mp4' });
 });
