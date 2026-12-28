@@ -37,7 +37,8 @@ ask: >
   `qa run`, `qa upload` (once for all its runs, as the last one left it) and `qa batch` print it as a usual "warning: ...",
   and `start_run()` prints "qaboard: WARNING: ..." after the line that says the run finished, once per process. `qa run`,
   `qa upload` and `start_run()` make no request more for it. The runs of a batch say nothing (`QA_BATCH`): `qa batch`
-  asks the server once, about one of its runs, when they ended. `qa batch --json` has what the server answered in
+  asks the server once, about one of its runs, when they ended (at the address above, without a `/`
+  before the `?`). `qa batch --json` has what the server answered in
   `storage_quota`, null when there is nothing to say. When the server refused the files because a quota is full, only the
   refusal is said. With older servers, or when asking fails, nothing is printed and nothing fails.
 tests:

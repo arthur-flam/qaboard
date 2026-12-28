@@ -12,6 +12,8 @@ ask: >
   access" or a 404, even when the group's projects are public. When no project of that name can be opened, but there are
   projects below it that they can see, `/group` must list these projects, signed in or not.
 
+  `ProjectNotFoundGate` decides it, for what is inside of it: no other component around the page.
+
   The page's title is the group's path, in the browser's tab too. Projects are shown like in Explore, named from the group
   ("a" for group/a), but quiet projects aren't folded: they come last. Under the title, it says how many there are:
   "2 projects" when signed in, and "2 public projects. Sign in to see those shared with you." when signed out. With more

@@ -38,7 +38,7 @@ ask: >
   `latest_commit` does (keep it too), but returns a named tuple `Reference(commit, remote=None, branch=None)`, whose remote
   and branch are only set for branches of a git remote. The command finds its reference with it. The clients of GitHub and
   GitLab get a method `merge_base(commit_id, reference)`, which returns a commit's id: from
-  `compare/<reference>...<commit_id>` for GitHub, and from `repository/merge_base` for GitLab, with both as `refs[]`
+  `compare/<reference>...<commit_id>` for GitHub, and from `repository/merge_base` for GitLab, with both as `refs[]`, our commit first,
   in the request's `params`.
 tests:
   python: [tests/test_git.py, tests/test_git_hosts.py, tests/test_cli.py, tests/test_cli_surface.py]

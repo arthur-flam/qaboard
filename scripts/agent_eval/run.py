@@ -92,7 +92,7 @@ def size_of(content) -> int:
 
 def read_events(lines, answers: bool = True) -> dict:
   """What an agent did, from its events (--output-format stream-json). `answers`: it had to give a structured answer"""
-  files, searched, calls, characters, result = [], [], {}, 0, None
+  files, searched, commands, calls, characters, refused, seconds, result = [], [], [], {}, 0, 0, 0, None
   for line in lines:
     try:
       event = json.loads(line)
@@ -104,22 +104,28 @@ def read_events(lines, answers: bool = True) -> dict:
         calls[part["name"]] = calls.get(part["name"], 0) + 1
         if part["name"] == "Read":
           files.append(part["input"].get("file_path", ""))
+        elif part["name"] == "Bash":
+          commands.append(part["input"].get("command", ""))
         elif part["name"] in ("Grep", "Glob"):
           searched += [str(part["input"][k]) for k in ("path", "pattern") if part["input"].get(k) and (k == "path" or part["name"] == "Glob")]
       elif part.get("type") == "tool_result":
         characters += size_of(part.get("content"))
+        refused += bool(part.get("is_error")) and "Permission to use" in json.dumps(part.get("content"))
     if event.get("type") == "result":
+      # several when what it left in the background woke it up: each has its own duration, and the cost so far
       result = event
+      seconds += (event.get("duration_ms") or 0) / 1000
   usage = (result or {}).get("usage") or {}
   return {
     "answer": (result or {}).get("structured_output"),
     "error": None if result and not result.get("is_error") and (result.get("structured_output") or not answers) else (result or {}).get("subtype") or "no result",
     "calls": sum(calls.values()), "calls_by_tool": calls, "files_opened": len(set(files)), "files": sorted(set(files)), "searched": sorted(set(searched)),
+    "commands": commands, "refused": refused,
     "characters_read": characters,
     "input_tokens": sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")),
     "output_tokens": usage.get("output_tokens") or 0,
     "cost_usd": (result or {}).get("total_cost_usd") or 0,
-    "seconds": ((result or {}).get("duration_ms") or 0) / 1000,
+    "seconds": seconds,
   }
 
 
@@ -155,6 +161,7 @@ def ask(task: dict, folder: Path, events: Path, model: str | None, effort: str |
     return {**read_events([]), "error": f"no answer in {TIMEOUT} s"}
   events.write_text(done.stdout)
   found = read_events(done.stdout.splitlines())
+  found.pop("commands")
   if found["error"] and done.stderr.strip():
     found["error"] += f": {done.stderr.strip()[-300:]}"
   # a right answer read elsewhere (another checkout, with tasks.yaml) would count for nothing

@@ -36,7 +36,8 @@ ask: >
   `since=datetime.date(2026, 12, 1), until=datetime.date(2026, 12, 5)`, with `import datetime`.
 
   In Python, `qaboard.runs()` takes `until=`, a date (included) or a date and time; anything else is a TypeError that
-  names `until`. `since=` with a date is now exact too, not rounded to days. It sends moments in UTC, written like
+  names `until`. `since=` with a date is now exact too, not rounded to days; `since_days` is still
+  sent with it, for older servers. It sends moments in UTC, written like
   `2026-12-05T10:00:00Z`; days are those of the machine's time zone, and `to` is then the midnight that ends the last
   day. Given a Runs page's address, it reads its dates, ignores those that aren't a day like the page does, and `since=`
   or `until=` arguments replace both dates of the address.

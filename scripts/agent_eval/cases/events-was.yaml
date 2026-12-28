@@ -28,10 +28,10 @@ ask: >
   isn't repeated in the row's other facts). When more than three share a row, it has no time and says each text once,
   numbers aside: "was: with pallet_1". When the reference's had no text, it says so.
 
-  `look_at_output` has a row for each in its table, with the change "changed", no repeats nor duration of its own to add,
-  and the text "`with a person`, was `with pallet_3` at 00:10.0" (only "was `no path` at 00:41.0" when it has no text now).
+  `look_at_output` has a row for each in its table, with the change "changed" and the text "`with a person`, was `with pallet_3` at 00:10.0" (only "was `no path` at 00:41.0" when it has no text now).
   Rows that more than three events share say their first three texts, once each, numbers aside, then how many more, without
-  the time: "`with a person 0`, `with a dog 1`, `with a door 3`, … and 1 more, was `with a shelf 0`". The summary starts with
+  the time: "`with a person 0`, `with a dog 1`, `with a door 3`, … and 1 more, was `with a shelf 0`". Their time and "×5, until 00:04.0"
+  are written like for other rows. The summary starts with
   "0 new, 2 changed, 0 gone, 1 in both (`gripper`), warnings aside.", without the changed when there are none. When errors
   are in both, the next line is "Errors in both: 1 (`gripper`)." The line on times ends with "the reference's for what is
   gone and what it was." when some changed.

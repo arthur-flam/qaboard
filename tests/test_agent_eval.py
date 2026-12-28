@@ -72,6 +72,14 @@ class TestAgentEval(unittest.TestCase):
           self.assertIn("diff --git ", (folder / patch).read_text())
         self.assertTrue(case["ask"] and case["places"] and any(case["tests"].values()))
 
+  def test_refused_commands_and_wake_ups(self):
+    refused = {"type": "tool_result", "is_error": True, "content": "Permission to use Bash has been denied"}
+    done = [json.dumps({"type": "result", "subtype": "success", "duration_ms": ms, "total_cost_usd": cost}) for ms, cost in ((2000, 0.5), (1000, 0.6))]
+    found = agent_eval.read_events([
+      said({"type": "tool_use", "name": "Bash", "input": {"command": "uv run pytest"}}),
+      json.dumps({"type": "user", "message": {"content": [refused, {"type": "tool_result", "is_error": True, "content": "exit 1"}]}}), *done], answers=False)
+    self.assertEqual((found["commands"], found["refused"], found["seconds"], found["cost_usd"]), (["uv run pytest"], 1, 3, 0.6))
+
   def test_without_an_answer(self):
     self.assertEqual(agent_eval.read_events([])["error"], "no result")
     self.assertEqual(agent_eval.read_events([json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True})])["error"], "error_max_turns")

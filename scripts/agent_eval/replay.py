@@ -50,13 +50,18 @@ DATABASE = "QABOARD_TEST_DATABASE_URL"
 COMMANDS = ["cd", "ls", "cat", "head", "tail", "sed", "grep", "rg", "find", "wc", "sort", "uniq", "diff", "mkdir", "cp", "mv", "rm", "export", "env", "echo", "true",
             "git status", "git diff", "git log", "git show", "git stash", "git checkout", "git restore", "git add", "git mv", "git rm",
             "uv run", "python", "python3", ".venv/bin/python", ".venv/bin/ruff", ".venv/bin/ty", ".venv/bin/green", ".venv/bin/qa", "npx vitest", "npx tsc", "npx oxlint", "npx playwright", "npm run", "npm test", "node"]
+RUNS_TESTS = re.compile(r"\b(vitest|pytest|green|unittest|npm (run )?test)\b")
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write", *(f"Bash({command}:*)" for command in COMMANDS)]
 PROMPT = """{ask}
 
 Do the whole change, like for a pull request ready to merge in this repository, but don't commit it. Python's environments
 (.venv, backend/.venv) and webapp/node_modules are installed. The machine is shared: run the tests of what you change, not
-whole suites.{database}"""
-DATABASE_PROMPT = f" The backend's integration tests can run: {DATABASE} is set, add BACKEND_TEST_MODE=no-mock."
+whole suites.
+
+Bash works, for these commands: {commands}. Another command is refused, also inside a longer line (`$(...)`, `for`, `timeout`,
+`VARIABLE=x command`: use `env VARIABLE=x command`). A refusal is about that line only: run simple commands, one at a time,
+from this folder, and do run the tests before you finish.{database}"""
+DATABASE_PROMPT = f" The backend's integration tests can run: {DATABASE} is set, run them with `env BACKEND_TEST_MODE=no-mock`."
 TESTS = re.compile(r"(^|/)(tests|__tests__|integration_tests|e2e)/")
 
 
@@ -188,7 +193,7 @@ def grades(ref: str, case: dict, tmp: Path) -> dict:
 def replay(ref: str, case: dict, grade: dict, folder: Path, logs: Path, model: str | None, effort: str | None) -> dict:
   prepare(grade["tree"], case, folder)
   command = [
-    "claude", "-p", PROMPT.format(ask=case["ask"].strip(), database=DATABASE_PROMPT if "integration" in case["tests"] else ""),
+    "claude", "-p", PROMPT.format(ask=case["ask"].strip(), commands=", ".join(COMMANDS), database=DATABASE_PROMPT if "integration" in case["tests"] else ""),
     "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk", "--allowedTools", ",".join(ALLOWED),
     "--setting-sources", "project", "--strict-mcp-config", "--no-session-persistence",
     *(["--model", model] if model else []), *(["--effort", effort] if effort else []),
@@ -201,12 +206,14 @@ def replay(ref: str, case: dict, grade: dict, folder: Path, logs: Path, model: s
       error = f"not finished in {TIMEOUT} s"
   text = logs.with_suffix(".jsonl").read_text()
   found = read_events(text.splitlines(), answers=False)
+  commands = found.pop("commands")
   outside = [f for f in found["files"] + found.pop("searched") if is_outside(f, folder)]
   if outside or f'{ROOT}/' in text:
     error = f"it looked out of its copy of the code: {outside[:3] or ROOT}"
   git("add", "-A", "--intent-to-add", cwd=folder)
   changed = git("diff", "--name-only", cwd=folder).splitlines()
-  logs.with_suffix(".diff").write_text(git("diff", "--binary", cwd=folder) + "\n")
+  # not git(): it strips the last lines, that patches need
+  logs.with_suffix(".diff").write_bytes(subprocess.run(["git", "diff", "--binary"], cwd=folder, check=True, capture_output=True).stdout)
   expected = grade["graded"] | grade["kept"]
   passed = passing(with_its_tests(ref, case, folder), case)
   if expected - passed:
@@ -218,7 +225,7 @@ def replay(ref: str, case: dict, grade: dict, folder: Path, logs: Path, model: s
   places_missed = sorted(place for place in case["places"] if place not in changed and not (place.startswith(notes) and any(f.startswith(notes) for f in changed)))
   found["files"] = [f.removeprefix(f"{folder}/") for f in found["files"]]
   return {
-    **found, "error": error or found["error"],
+    **found, "error": error or found["error"], "test_runs": sum(bool(RUNS_TESTS.search(command)) for command in commands),
     "solved": not expected - passed,
     "tests": len(grade["graded"] & passed) / len(grade["graded"]),
     "failed": sorted(grade["graded"] - passed), "broken": sorted(grade["kept"] - passed),
@@ -254,6 +261,9 @@ def report(out: Path) -> str:
         if times:
           shown = [f"`{name}` {n}/{len(rows)}" for name, n in sorted(times.items(), key=lambda item: -item[1])]
           lines.append(f"- {case}, {ref}, {what.replace('_', ' ')}: {', '.join(shown[:12])}{f' and {len(shown) - 12} more' if len(shown) > 12 else ''}")
+  # agents that can't work like usual: the numbers above are then about that
+  lines += ["", f"Agents that never tried to run a test: {sum(not r.get('test_runs') for r in results)} of {len(results)}. "
+                f"Refused calls per agent: {statistics.mean(r.get('refused', 0) for r in results):.1f}."]
   if errors := [r for r in results if r["error"]]:
     lines += ["", f"{len(errors)} not counted above:", *(f"- {r['task']}, {r['ref']}: {r['error']}" for r in errors)]
   lines += ["", f"{len(results)} agents, ${sum(r['cost_usd'] for r in results):.2f}."]
