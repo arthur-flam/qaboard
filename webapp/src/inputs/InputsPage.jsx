@@ -75,7 +75,7 @@ export const Page = styled.div`
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 66px clamp(16px, 3%, 32px) 96px;
+  padding: 66px var(--qa-gutter) 96px;
   display: flex;
   flex-direction: column;
   gap: 16px;

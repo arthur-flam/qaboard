@@ -56,7 +56,7 @@ const RunPanel = lazy(() => import("./RunPanel"));
 const Page = styled.div`
   box-sizing: border-box;
   /* below the navbar */
-  padding: 66px clamp(16px, 2%, 40px) 40px;
+  padding: 66px var(--qa-gutter) 40px;
   .qa-runs-layout {
     display: grid;
     grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);

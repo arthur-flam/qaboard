@@ -263,7 +263,7 @@ const CommitsListNavbar = () => {
   const is_searching = route.is_commits && !!selected.search?.trim()
   return (
     <StyledNavbar>
-      <NavbarGroup style={{marginLeft: '20px'}}>
+      <NavbarGroup style={{marginLeft: 'var(--qa-gutter)'}}>
         {/* Until the picker loads, the same inputs, so that the navbar doesn't move */}
         <Suspense fallback={<ControlGroup>
           {date_range.map((date, index) => <InputGroup key={index} {...date_inputs_props[index]} value={format_local_date(date)} disabled readOnly/>)}

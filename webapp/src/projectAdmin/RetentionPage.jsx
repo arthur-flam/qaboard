@@ -31,7 +31,7 @@ const Page = styled.div`
   width: 100%;
   max-width: 1100px;
   min-width: 0;
-  padding: 66px clamp(16px, 4%, 40px) 40px;
+  padding: 66px var(--qa-gutter) 40px;
 
   section + section {
     margin-top: 28px;

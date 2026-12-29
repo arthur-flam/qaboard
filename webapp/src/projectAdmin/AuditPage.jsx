@@ -21,7 +21,7 @@ const Page = styled.div`
   width: 100%;
   max-width: 1100px;
   min-width: 0;
-  padding: 66px clamp(16px, 4%, 40px) 40px;
+  padding: 66px var(--qa-gutter) 40px;
 `;
 
 // The server says why, e.g. "You need the developer role to see the history of group/repo: you're a viewer."

@@ -3,7 +3,7 @@
 // them with their reference runs. A run's card has the same series against its reference alone (series.jsx).
 import { useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Button, Card, Classes, HTMLSelect, InputGroup, Spinner, Switch, Tag } from "@blueprintjs/core";
+import { Button, Classes, HTMLSelect, InputGroup, Spinner, Switch, Tag } from "@blueprintjs/core";
 
 import { axis_choices, sorted_keys } from "./series/series";
 import { SeriesOptions, useSeriesOptions } from "./series/SeriesOptions";
@@ -26,6 +26,8 @@ const swatch_style = (style, shown) => ({
   opacity: shown ? 1 : 0.25,
 });
 const legend_style = { flex: '0 0 270px', maxWidth: 320, maxHeight: 620, overflowY: 'auto', fontSize: 12 };
+// under the metrics' summary: a line, not a box (App.css .qa-flat)
+const section_style = { marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--qa-border)' };
 const row_style = { display: 'flex', alignItems: 'center', width: '100%', padding: '3px 4px', border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left', color: 'inherit', borderRadius: 3 };
 const label_style = { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const toolbar_style = { display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 8 };
@@ -74,7 +76,7 @@ const SeriesComparison = ({ project, new_batch, ref_batch, controls, onControlsC
   const logged = outputs.map((output, index) => ({ output, model: queries[index].data, ref_model: references[index] ? reference_models.get(references[index].id) : null }))
     .filter(({ model }) => model && Object.keys(model.series).length > 0);
   if (logged.length === 0)
-    return loading ? <Card style={{ marginTop: 12 }}><Spinner size={20} aria-label="Loading the runs' series"/></Card> : null;
+    return loading ? <div style={section_style}><Spinner size={20} aria-label="Loading the runs' series"/></div> : null;
 
   const logged_outputs = logged.map(({ output }) => output);
   const names = run_labels(logged_outputs);
@@ -124,7 +126,7 @@ const SeriesComparison = ({ project, new_batch, ref_batch, controls, onControlsC
     </div>;
   };
 
-  return <Card style={{ marginTop: 12 }} data-testid="series-comparison">
+  return <div style={section_style} data-testid="series-comparison">
     <style>{'.qa-series-run:hover { background: var(--qa-hover); border-radius: 3px; }'}</style>
     <Heading look={4} style={{ marginBottom: 10 }}>
       Logged series
@@ -196,7 +198,7 @@ const SeriesComparison = ({ project, new_batch, ref_batch, controls, onControlsC
         {visible.length === 0 && <p className={Classes.TEXT_MUTED}>Every run is hidden: click a run to show it.</p>}
       </div>
     </div>
-  </Card>;
+  </div>;
 };
 
 export default SeriesComparison;

@@ -80,11 +80,11 @@ does the same from a shell. `run.experiment` is the run's experiment.
 Save it as *sharpness.py* and run `uv run sharpness.py`: the `# /// script` header says what to install, and `uv`
 does it in a throwaway environment. Or install the packages yourself (`pip install qaboard imageio`) and run
 `python sharpness.py`. **The header must list your site's package too** when your QA-Board has one, next to
-`qaboard`: it tells `qa` where your server and storage are. The web app's **Script** button writes the right header
-for your server, so start from it; admins set it with `QABOARD_CLI_REQUIREMENTS`
+`qaboard`: it tells `qa` where your server and storage are. The web app writes the right header for your server
+(**⋯** next to **Export**, then **Use the runs in a script**), so start from it; admins set it with `QABOARD_CLI_REQUIREMENTS`
 ([server settings](/docs/backend-admin/settings#every-setting)).
 
-In the web app's **Visualizations** and **Output files** views, **Script** shows this snippet with the page's
+In the web app's **Visualizations** and **Output files** views, **⋯** > **Use the runs in a script** shows this snippet with the page's
 address, ready to copy, and the shell version. The filter is applied like in the web app
 ([filter syntax](/docs/user-guide/finding-results#filter-syntax)), so the script works on exactly the runs you looked
 at. Add `status:success` to the filter to skip failed and unfinished runs, which may have no files or metrics.

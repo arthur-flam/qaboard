@@ -5,6 +5,8 @@
   --qa-sider-width: 200px;
   /* the room of the menu button that opens the sidebar on phones (AppSider.jsx), at the left of the pages' bars */
   --qa-menu-room: 0px;
+  /* the side margins of the pages' content, and of the bars above it: their text lines up */
+  --qa-gutter: 24px;
   --qa-background: #f0f2f5;
   --qa-surface: #ffffff;
   --qa-surface-alt: #f6f7f9;
@@ -187,6 +189,39 @@ span.bp6-popover-target {
 .output-card-views > * + * {
   margin-top: 16px;
 }
+/* The commit page (commitPage/CiCommitResults.jsx) is one surface: a border there means that something can be clicked, or
+   floats. What it shows is told apart by room, titles and a line between runs, not by a box in a box, and starts at the
+   same place, --qa-gutter: text, tables and images. */
+.qa-flat {
+  /* what sticks (sections' headers...) covers what scrolls under it */
+  --qa-background: var(--qa-surface);
+  /* down to the footer */
+  flex: 1 0 auto;
+  background: var(--qa-background);
+}
+.bp6-dark .qa-flat {
+  --qa-background: #15181d;
+  /* the tables' cells that stay in view, on the page and not on a card */
+  --qa-surface: #15181d;
+}
+.qa-flat .bp6-card.output-card {
+  padding: 10px 0 0;
+  margin-bottom: 24px;
+  border-top: 1px solid var(--qa-border);
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+}
+.qa-flat .bp6-card.output-card.compact {
+  padding-top: 6px;
+  margin-bottom: 12px;
+}
+/* what has margins of its own: their text, or their background, starts at the margin */
+.qa-flat .qa-reason, .qa-flat .qa-reason.is-inline { margin-left: 0; }
+.qa-flat .qa-run-tags { margin-left: -3px; }
+.qa-flat .qa-run-failed { margin-left: -7px; }
+/* tables: their text lines up with the rest, the background of their rows starts in the margin */
+.qa-flat .qa-table-frame { margin-left: -10px; }
 .output-card.compact .output-card-views > * + * {
   margin-top: 8px;
 }
@@ -229,7 +264,7 @@ span.bp6-popover-target {
 }
 
 @media (max-width: 640px) {
-  :root { --qa-menu-room: 48px; }
+  :root { --qa-menu-room: 48px; --qa-gutter: 16px; }
   /* long lines of code scroll in their block, rather than widening the page */
   .bp6-code-block { overflow-x: auto; contain: inline-size; }
   /* side drawers take the screen (Blueprint's are half the window, or a size in pixels wider than phones), dialogs

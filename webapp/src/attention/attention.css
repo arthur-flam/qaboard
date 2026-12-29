@@ -135,6 +135,8 @@
 /* the run people went to (j, k, a link) */
 .qa-runs-cards > .output-card:focus { outline: none; }
 .qa-runs-cards > .output-card[aria-current] > .bp6-card { box-shadow: 0 0 0 2px var(--qa-intent-primary); }
+/* without a box (App.css .qa-flat), a bar in the page's margin */
+.qa-flat .qa-runs-cards > .output-card[aria-current] > .bp6-card { box-shadow: -9px 0 0 var(--qa-background), -12px 0 0 var(--qa-intent-primary); }
 
 /* How many runs of each kind, next to the name of a section that isn't about what changed */
 .qa-kind-counts { display: inline-flex; gap: 12px; }

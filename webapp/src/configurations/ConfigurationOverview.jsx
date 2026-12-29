@@ -12,12 +12,9 @@ import { is_from_code } from "../comparison/sameInputs";
 import { ReferenceMatchingActions, ReferenceMatchingValues, useReferenceMatching } from "../matching/ReferenceMatching";
 
 
+// rows of the page, not a box: nothing in them is more important than the runs below
 const Box = styled.div`
-  background: var(--qa-surface);
-  border: 1px solid var(--qa-border);
-  border-radius: 4px;
-  padding: 8px 12px;
-  margin-bottom: 10px;
+  font-size: 13px;
 `;
 
 const Row = styled.div`

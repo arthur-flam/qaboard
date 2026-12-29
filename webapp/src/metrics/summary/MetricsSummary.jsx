@@ -197,7 +197,7 @@ export const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics
       </SummaryOptions>}
       {!no_runs_state && selected_metrics.length > 0 && <MixedParameters aggregation={aggregation} sides={mixed} onCompare={onCompareSets}/>}
       {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}
-      {!no_runs_state && selected_metrics.length > 0 && !several && <SummaryScroll><SummaryTable aria-label="Summary of the metrics">
+      {!no_runs_state && selected_metrics.length > 0 && !several && <SummaryScroll className="qa-table-frame"><SummaryTable aria-label="Summary of the metrics">
         <thead>
           <tr>
             <th scope="col">Metric</th>

@@ -20,7 +20,7 @@ test('its own box: the text as text, one run to start with, the details folded',
   expect(screen.getByText('PSNR improved')).toBeInTheDocument();
 });
 
-test('in the box of the failed runs: which are new, no run to start with', () => {
+test('on the line of the failed runs: which are new, no run to start with', () => {
   render(<PointOfViewText view={{ ...view, failures: 'They worked in main.', text: 'Halo got worse.' }}/>);
   expect(screen.getByText('They worked in main. Halo got worse.')).toBeInTheDocument();
   expect(screen.queryByText('edge.png')).toBeNull();

@@ -1,5 +1,5 @@
 /**
- * Tests for the callout about the runs that failed, and the filters it sets.
+ * Tests for the line about the runs that failed, and the filters it sets.
  * Run with: cd webapp && npm test -- FailedRuns
  */
 import { screen, fireEvent, waitFor } from '@testing-library/react';
@@ -26,21 +26,24 @@ beforeEach(() => window.history.replaceState(null, '', '/p/commit/abc'));
 
 
 describe('the failed runs', () => {
-  it('lists a few failed runs, with links to their logs', () => {
+  it('lists the failed runs on demand, with links to their logs', () => {
     render([run(1, 'a.raw'), run(2, 'b.raw'), run(3, 'ok.raw', { is_failed: false })]);
     expect(screen.getByText('2 failed')).toBeInTheDocument();
+    // even a few: the page has their section
+    expect(screen.queryByText('a.raw')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'List the 2 runs', expanded: false }));
     expect(screen.getByText('a.raw').closest('a')).toHaveAttribute('href', '/s/1/log.txt');
     expect(screen.getAllByLabelText('Show only this run')).toHaveLength(2);
-    expect(screen.queryByText(/List the/)).not.toBeInTheDocument();
   });
 
   it('filters the page to show one run', async () => {
     render([run(1, 'a.raw'), run(2, 'b.raw')], 'night');
+    fireEvent.click(screen.getByText('List the 2 runs'));
     fireEvent.click(screen.getAllByLabelText('Show only this run')[1]);
     await waitFor(() => expect(url_filter()).toBe('night id:2'));
   });
 
-  it('collapses a long list, and filters the page to show only the failed runs', async () => {
+  it('hides the list again, and filters the page to show only the failed runs', async () => {
     const runs = Array.from({ length: 40 }, (_, i) => run(i + 1, `input-${i + 1}.raw`));
     render(runs, 'night');
     expect(screen.getByText('40 failed')).toBeInTheDocument();

@@ -107,7 +107,7 @@ export const SidesSummary = ({ sides, metrics, counts_all }) => {
     <p className={Classes.TEXT_MUTED} style={note_style}>
       {aggregation ? `The ${aggregation_name(aggregation)} over each result's runs` : "Over each result's runs"}, the best in bold. Under it, the change vs <b>{baseline.label}</b>, the baseline.
     </p>
-    <SummaryScroll><SidesTable aria-label="Summary of the metrics, for each result">
+    <SummaryScroll className="qa-table-frame"><SidesTable aria-label="Summary of the metrics, for each result">
       <thead>
         <tr>
           <th scope="col">Result</th>

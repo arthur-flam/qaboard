@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Button, Classes, PopoverNext, SegmentedControl, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, SegmentedControl } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { useSharedPaths, useSiteConfig } from "../hooks/server";
@@ -8,8 +8,6 @@ import { path_segment } from "../routing/selection";
 import { copyWithToast } from "../utils/clipboard";
 import { CodeBlock } from "../components/CodeBlock";
 
-
-export const script_help = "Work on the runs shown from a script: copy a Python or shell snippet that lists them";
 
 // The address of what the page shows, as qaboard.runs(url) and `qa runs <url>` read it (like routing/selection.js does): the
 // project, commit, batch and filter, without the view, the sorting or the other settings of the page.
@@ -103,15 +101,15 @@ export const MetricsScript = ({ compact = false, ...props }) => {
   </div>;
 };
 
-// A snippet that lists the runs shown, for people who want to post-process them from a script
-const ScriptPlugin = props => {
+// A snippet that lists the runs shown, for people who want to post-process them from a script. Opened from RunsMenu.jsx
+export const ScriptPlugin = props => {
   const { docs_root, cli_requirements } = useSiteConfig();
   const shared_paths = useSharedPaths();
   const [language, setLanguage] = useState('python');
   const url = runs_url(props);
   const requirements = cli_requirements?.length ? cli_requirements : ['qaboard'];
   const snippet = language === 'python' ? python_snippet(url, requirements) : shell_snippet(url, { shared_paths });
-  const content = <Content>
+  return <Content>
     <p className={Classes.TEXT_MUTED} style={{ marginBottom: 8 }}>
       Work on the runs shown from a script: read their metrics and files, add metrics or files to them. The filter is in the address.
       {' '}<a href={`${docs_root}docs/apis#runs-in-scripts`} target="_blank" rel="noopener noreferrer">All the APIs</a>
@@ -129,12 +127,4 @@ const ScriptPlugin = props => {
       {' '}<code data-testid="install-command">{install_command(requirements)}</code>. Sign in once with <code>qa auth login</code> to read private projects and to add metrics or files.
     </p>
   </Content>;
-  return <PopoverNext content={content} placement="bottom-end">
-    <Tooltip content={script_help} placement="top" openOnTargetFocus={false}>
-      <Button variant="outlined" icon="code" text="Script" aria-label="Use the runs in a script"/>
-    </Tooltip>
-  </PopoverNext>;
 };
-
-
-export { ScriptPlugin };

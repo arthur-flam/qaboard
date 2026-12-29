@@ -1,5 +1,5 @@
 /**
- * Tests for the "Script" button: a snippet that lists the runs shown, from Python or the shell.
+ * Tests for "Use the runs in a script" (RunsMenu.jsx): a snippet that lists the runs shown, from Python or the shell.
  * Run with: cd webapp && npm test -- ScriptPlugin
  */
 import { screen, fireEvent, waitFor } from '@testing-library/react';
@@ -36,8 +36,6 @@ describe('ScriptPlugin', () => {
 
   it('shows a Python snippet with the page\'s address, then a shell one', async () => {
     renderWithProviders(<ScriptPlugin project="g/repo" commit_id="abc" batch="ci" filter="night"/>);
-    expect(screen.queryByTestId('script-snippet')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Use the runs in a script' }));
     const snippet = await screen.findByTestId('script-snippet');
     const url = `${window.location.origin}/g/repo/commit/abc?batch=ci&filter=night`;
     expect(snippet).toHaveTextContent(`qb.runs("${url}")`);
@@ -48,7 +46,6 @@ describe('ScriptPlugin', () => {
 
   it("doesn't print the server's folders where people don't open them, and reads files with local_path", async () => {
     renderWithProviders(<ScriptPlugin project="g/repo" commit_id="abc"/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
-    fireEvent.click(screen.getByRole('button', { name: 'Use the runs in a script' }));
     expect(await screen.findByTestId('script-snippet')).toHaveTextContent('run.local_path("output.png")');
     fireEvent.click(screen.getByRole('radio', { name: 'Shell' }));
     const snippet = screen.getByTestId('script-snippet');
@@ -62,7 +59,6 @@ describe('ScriptPlugin', () => {
       ? Promise.resolve(new Response(JSON.stringify({ cli_requirements: requirements }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       : Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })));
     renderWithProviders(<ScriptPlugin project="g/repo" commit_id="abc" batch="ci"/>);
-    fireEvent.click(screen.getByRole('button', { name: 'Use the runs in a script' }));
     const snippet = await screen.findByTestId('script-snippet');
     await waitFor(() => expect(snippet.textContent).toContain('qaboard-site-acme @ git+ssh'));
     expect(snippet.textContent.startsWith('# /// script\n# dependencies = ["qaboard", "qaboard-site-acme @ git+ssh://git@git.example.com/infra/qaboard#subdirectory=deployments/acme/cli"]\n# ///\n')).toBe(true);
@@ -73,7 +69,6 @@ describe('ScriptPlugin', () => {
   it('copies the snippet', async () => {
     const copy = (await import('copy-to-clipboard')).default;
     renderWithProviders(<ScriptPlugin project="g/repo" commit_id="abc" batch="ci"/>);
-    fireEvent.click(screen.getByRole('button', { name: 'Use the runs in a script' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Copy' }));
     expect(copy).toHaveBeenCalledWith(expect.stringContaining('qb.runs('), expect.anything());
   });

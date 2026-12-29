@@ -92,13 +92,17 @@ export const ReferenceMatchingValues = ({ status }) => {
     <Button size="small" intent={primary ? Intent.PRIMARY : undefined} text="Pair" aria-label={`Pair ${rule_text(s.rule)}`} onClick={() => add_pair(s.rule, s.pairs)}/>
   </span>;
 
+  // on the line of the runs without reference when nothing else is suggested there
+  const pair_button = <Button size="small" variant="minimal" icon="add" text="Pair other names…" className={Classes.TEXT_MUTED} onClick={() => setTyping(true)}/>;
+
   return <>
     {status.without > 0 && <div style={line_style}>
       <span>
         <Icon icon="disable" size={12} className={Classes.TEXT_MUTED} style={{ marginRight: 5 }}/>
         {plural(status.without, 'run')} {status.without === 1 ? 'has' : 'have'} no reference run.
-        {!suggestions.length && <span className={Classes.TEXT_MUTED}> No name change pairs them: click a run's <b>no reference</b> tag to pick any reference run, or pair other names.</span>}
+        {!suggestions.length && <span className={Classes.TEXT_MUTED}> Click a run's <b>no reference</b> tag to pick one.</span>}
       </span>
+      {!first && !typing && pair_button}
       {first && <span className={Classes.TEXT_MUTED}>Pair them by name:</span>}
       {first && suggestion(first, true)}
       {others.length > 0 && <Tag round minimal interactive icon={all_suggestions ? 'chevron-up' : 'more'} onClick={() => setAllSuggestions(!all_suggestions)}>
@@ -136,7 +140,7 @@ export const ReferenceMatchingValues = ({ status }) => {
 
     {typing
       ? <PairNames rules={rules} outputs={status.outputs} ref_lookup={status.ref_lookup} onDone={() => setTyping(false)}/>
-      : (status.without > 0 || rules.pairs.length > 0) && <Button size="small" variant="minimal" icon="add" text="Pair other names…" className={Classes.TEXT_MUTED} onClick={() => setTyping(true)} style={{ marginLeft: -6 }}/>}
+      : (status.without > 0 ? !!first : rules.pairs.length > 0) && <span style={{ marginLeft: -6 }}>{pair_button}</span>}
   </>;
 };
 

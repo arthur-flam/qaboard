@@ -77,7 +77,7 @@ const Ledger = styled(Navbar)`
   position: fixed !important;
   top: 0 !important;
   height: auto !important;
-  padding: ${ledger_padding}px 12px ${ledger_padding}px calc(${sider_width} + var(--qa-menu-room) + 8px) !important;
+  padding: ${ledger_padding}px 12px ${ledger_padding}px calc(${sider_width} + var(--qa-menu-room) + var(--qa-gutter) - 4px) !important;
   display: grid;
   /* slot, name, context (why, message), who and when, commit id, batch, filter, actions.
      The batches are as wide as the longest name shown: the messages, that open the picker and are cut anyway, give them
@@ -633,6 +633,7 @@ const Ledger = styled(Navbar)`
      rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
   @media (max-width: 760px) {
     && {
+      padding-left: calc(${sider_width} + var(--qa-menu-room) + 8px) !important;
       grid-template-columns: minmax(24px, max-content) fit-content(94px) minmax(0, 1fr) 0 0 max-content max-content max-content;
       column-gap: 4px;
     }

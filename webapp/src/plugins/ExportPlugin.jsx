@@ -30,7 +30,7 @@ const ExportPlugin = props => {
   return <>
     {/* the focus comes back to the button when the dialog closes: that shouldn't open the tooltip */}
     <Tooltip content={export_help(destinations)} placement="top" openOnTargetFocus={false}>
-      <Button variant="outlined" icon="export" text="Export" aria-label="Export files"
+      <Button variant="minimal" icon="export" text="Export" aria-label="Export files"
         onMouseEnter={loadDialog} onFocus={loadDialog}
         onClick={() => { setOpen(true); setOpened(true); }}/>
     </Tooltip>

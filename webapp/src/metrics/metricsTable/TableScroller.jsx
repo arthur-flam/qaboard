@@ -160,7 +160,7 @@ export const TableScroller = ({ stickyTop, label, children }) => {
   }, [overflow]);
 
   return <Box>
-    <Frame ref={frame}>
+    <Frame className="qa-table-frame" ref={frame}>
       <Scroll
         ref={scroll}
         onScroll={on_scroll}

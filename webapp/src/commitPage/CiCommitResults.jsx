@@ -2,14 +2,11 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 
 import {
-  AnchorButton,
   Button,
   ButtonGroup,
   Classes,
-  Card,
   Intent,
   SegmentedControl,
-  Tooltip,
 } from "@blueprintjs/core";
 
 import { Container, Section, commit_header_height, shows_reference_bar, useLedgerStore } from "../components/layout";
@@ -37,8 +34,7 @@ import { started_from_code } from "../viewers/runView";
 import { ExportPlugin } from "../plugins/ExportPlugin";
 import EmptyLoading from "../components/EmptyLoading";
 import { KeepHeight } from "../components/KeepHeight";
-import { LegacyExportPlugin } from "../plugins/LegacyExportPlugin";
-import { ScriptPlugin } from "../plugins/ScriptPlugin";
+import { RunsMenu } from "../plugins/RunsMenu";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "../viewers/bit_accuracy/utils";
 import { useAgents } from "../batches/agents";
 import { useBatchSituation } from "../batches/batchSituation";
@@ -304,18 +300,18 @@ const CiCommitResults = () => {
     nb_references={comparison.references?.length ?? 1}
   />;
   // the previous export, while people move to the new one
-  const legacy_export_plugin = <LegacyExportPlugin
-    project={new_project}
-    ref_project={ref_project}
-    config={config}
-    new_commit_id={new_commit?.id ?? new_commit_id}
-    ref_commit_id={ref_commit?.id ?? ref_commit_id}
-    selected_batch_new={selected_batch_new}
-    selected_batch_ref={selected_batch_ref}
-    filter_batch_new={filter_batch_new}
-    filter_batch_ref={filter_batch_ref}
-    batch_dir_url={new_batch.batch_dir_url}
-  />;
+  const legacy_export = {
+    project: new_project,
+    ref_project,
+    config,
+    new_commit_id: new_commit?.id ?? new_commit_id,
+    ref_commit_id: ref_commit?.id ?? ref_commit_id,
+    selected_batch_new,
+    selected_batch_ref,
+    filter_batch_new,
+    filter_batch_ref,
+    batch_dir_url: new_batch.batch_dir_url,
+  };
   const output_cards_props = {
     project: new_project,
     config: views_config,
@@ -421,18 +417,13 @@ const CiCommitResults = () => {
     .map(id => new_batch.outputs[id]?.data?.storage ?? 0)
     .reduce((running_total, storage) => running_total + storage, 0);
   const nb_runs = new_batch.filtered.outputs.length;
-  // the runs shown, from a script: the same selection as the export
-  const script_plugin = <ScriptPlugin
-    project={new_project}
-    commit_id={new_commit?.id ?? new_commit_id}
-    batch={selected_batch_new}
-    filter={filter_batch_new}
-    ref_project={ref_project}
-    ref_commit_id={ref_commit?.id ?? ref_commit_id}
-    batch_ref={selected_batch_ref}
-    filter_ref={filter_batch_ref}
-  />;
-  const runs_actions = <>{export_plugin}{legacy_export_plugin}{script_plugin}</>;
+  // the runs shown, for scripts: the same selection as the export
+  const runs_selection = {
+    project: new_project, commit_id: new_commit?.id ?? new_commit_id, batch: selected_batch_new, filter: filter_batch_new,
+    ref_project, ref_commit_id: ref_commit?.id ?? ref_commit_id, batch_ref: selected_batch_ref, filter_ref: filter_batch_ref,
+  };
+  const runs_menu = <RunsMenu script={runs_selection} legacy_export={legacy_export}/>;
+  const runs_actions = <>{export_plugin}{runs_menu}</>;
   // with a width in qaboard.yaml, cards are side by side: users can see them as wide as the page
   const configured_width = views_config.outputs?.style?.width;
   // The metrics view shown, if any: Summary, each run's values or their changes (one entry of the sidebar)
@@ -444,15 +435,7 @@ const CiCommitResults = () => {
   // What the runs say: whether they have metrics about their results, not only how long they took
   const facts = batch_facts({ config_outputs: views_config.outputs, outputs: new_batch.outputs });
   const has_result_metrics_ = has_result_metrics(new_batch.used_metrics);
-  // the runs shown, for the script that adds metrics to them
-  const runs_selection = {
-    project: new_project, commit_id: new_commit?.id ?? new_commit_id, batch: selected_batch_new, filter: filter_batch_new,
-    ref_project, ref_commit_id: ref_commit?.id ?? ref_commit_id, batch_ref: selected_batch_ref, filter_ref: filter_batch_ref,
-  };
-  const metrics_docs = <Tooltip content="How to return, declare and choose the metrics shown" placement="top" openOnTargetFocus={false}>
-    <AnchorButton variant="minimal" icon="manual" text="Docs" href={`${docs_root}docs/user-guide/metrics`} target="_blank" rel="noopener noreferrer"/>
-  </Tooltip>;
-  const metrics_actions = <>{metrics_docs}{runs_actions}</>;
+  const metrics_actions = <>{export_plugin}<RunsMenu script={runs_selection} legacy_export={legacy_export} docs={{ text: 'Docs: return, declare and choose metrics', href: `${docs_root}docs/user-guide/metrics` }}/></>;
   // The tables sort runs like the other views, and keep their header under the page's fixed headers
   const sort_runs = ({ by, order }) => updateSelected({
     sort_by: by === comparison.sorting?.default_by ? undefined : by,
@@ -504,7 +487,7 @@ const CiCommitResults = () => {
     <OpensRunsContext value={opens_runs}>
     <RunsLayoutContext value={runs_layout}>
     {/* --qa-sticky-top: what stays at the top of run cards (e.g. the logged media's timeline) stays under the header */}
-    <Container style={{ marginTop: 0, paddingTop: header_height + header_gap, '--qa-sticky-top': `${header_height}px` }}>
+    <Container className="qa-flat" style={{ marginTop: 0, marginBottom: 0, paddingTop: header_height + header_gap, '--qa-sticky-top': `${header_height}px` }}>
       {/* the page's h1, for screen readers: the header above shows the commit in rows of pickers */}
       <h1 className="qa-sr-only">{page_title}</h1>
 
@@ -545,10 +528,10 @@ const CiCommitResults = () => {
                 />
                 {metrics_view !== 'summary' && <RunsToolbar/>}
               </ViewTitle>
-              {!has_result_metrics_ && facts.ready && <Card style={{ marginBottom: 16 }}>
+              {!has_result_metrics_ && facts.ready && <div style={{ marginBottom: 16 }}>
                 <NoMetricsGuide runs={runs_selection} has_visualizations={has_cards} has_compute_time={new_batch.used_metrics?.has('compute_time')}/>
-              </Card>}
-              {metrics_view === 'summary' && (has_result_metrics_ || !facts.ready) && <Card>
+              </div>}
+              {metrics_view === 'summary' && (has_result_metrics_ || !facts.ready) && <div>
                 <MetricsSummary
                   project={new_project}
                   project_data={project_data}
@@ -568,12 +551,12 @@ const CiCommitResults = () => {
                   // (the message above the results has the same button)
                   onCompareSets={tuning_result(new_batch, selected_metrics_keys, available_metrics) ? undefined : open_tuning_analysis}
                 />
-              </Card>}
+              </div>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}
               {metrics_view === 'summary' && has_logged_runs && <Suspense fallback={null}>
                 <SeriesComparison project={new_project} new_batch={new_batch} ref_batch={ref_batch} controls={controls} onControlsChange={updateControls} labels={comparison.labels}/>
               </Suspense>}
-              {metrics_view === 'metrics-table' && <Card>
+              {metrics_view === 'metrics-table' && <div>
                 <TableKpi
                   new_batch={new_batch}
                   ref_batch={ref_batch}
@@ -584,8 +567,8 @@ const CiCommitResults = () => {
                   hide_reference={!!controls.hide_reference}
                   {...table_props}
                 />
-              </Card>}
-              {metrics_view === 'metrics-diff' && <Card>
+              </div>}
+              {metrics_view === 'metrics-diff' && <div>
                 <TableCompare
                   new_batch={new_batch}
                   ref_batch={ref_batch}
@@ -595,12 +578,12 @@ const CiCommitResults = () => {
                   labels={table_labels}
                   {...table_props}
                 />
-              </Card>}
+              </div>}
             </ViewSection>}
 
             {views.includes('artifacts') && <ViewSection>
               <ViewTitle title={VIEWS.artifacts.label}/>
-              <Card>
+              <div>
                 <ArtifactsView
                   project={new_project}
                   ref_project={ref_project}
@@ -608,14 +591,14 @@ const CiCommitResults = () => {
                   new_commit={new_commit}
                   ref_commit={ref_commit}
                 />
-              </Card>
+              </div>
              </ViewSection>}
 
             {views.includes(local_changes_view) && <ViewSection>
               <ViewTitle title={VIEWS[local_changes_view].label}/>
-              <Card>
+              <div>
                   <LocalChangesView groups={local_changes} ref_batch={ref_batch}/>
-              </Card>
+              </div>
             </ViewSection>}
 
             {views.includes('test-lists') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
@@ -654,7 +637,7 @@ const CiCommitResults = () => {
                         <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/storage/artifacts`}>Learn how to declare artifacts</a> and <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/tuning-from-the-webapp`}>run tests from the web app</a>.
                       </p>}
                     />
-                : <Card>
+                : <div>
                   <PrivateContent enabled={true}>
                       <TuningForm
                       project={project}
@@ -667,7 +650,7 @@ const CiCommitResults = () => {
                       web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
                       />
                   </PrivateContent>
-                </Card>}
+                </div>}
             </ViewSection>}
 
             {/* as wide as the page, not as its widest log line or run configuration */}
@@ -685,7 +668,7 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}<LayoutSwitch layouts={offered_layouts(runs_layouts)} layout={runs_layout} top={header_height}/>{runs_actions}{configured_width && !is_dense(runs_layout) && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}<LayoutSwitch layouts={offered_layouts(runs_layouts)} layout={runs_layout} top={header_height}/>{runs_actions}{configured_width && !is_dense(runs_layout) && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : runs_menu}>
                 {has_cards && <RunsToolbar groups={query.by_parameters !== '1'}/>}
               </ViewTitle>
               {!has_cards
@@ -717,7 +700,7 @@ const CiCommitResults = () => {
 
             {views.includes('tuning-analysis') && <ViewSection>
               <ViewTitle title={VIEWS['tuning-analysis'].label}/>
-              <Card>
+              <div>
                   <TuningAnalysis
                     project={new_project}
                     commit={new_commit}
@@ -726,7 +709,7 @@ const CiCommitResults = () => {
                     selected_metrics={selected_metrics_keys}
                     batch={new_batch}
                   />
-              </Card>
+              </div>
              </ViewSection>}
             </Suspense>
 

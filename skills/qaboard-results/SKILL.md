@@ -63,7 +63,7 @@ folders yourself. For metrics the project's code should own, add them to `postpr
 `qa batch <batch> --action-on-existing postprocess`.
 
 The script's `# /// script` header must list the site's package next to `qaboard` when the server has one (the web
-app's **Script** button writes it; `GET /api/v1/config` gives `cli_requirements`).
+app writes it: **⋯** next to **Export**, **Use the runs in a script**; `GET /api/v1/config` gives `cli_requirements`).
 
 ## Did my change help? (before saying so)
 A change is better when its runs beat the *same* runs on the reference, not when a mean moved.

@@ -117,6 +117,8 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   pane's keys are in `components/runPane/keys.js`, `j` and `k` in `src/attention/runKeys.js` and `viewers/runCards.js`. Opening it from
   a tile, and closing it, is animated: wrap them like `components/runPane/transition.js` says.
   Design: `docs/design/exploring-runs.md`.
+- **The commit page is one surface** (`.qa-flat` in `App.css`): a border says that something can be clicked, or floats. No `Card` around a view;
+  room, titles and a line between runs tell things apart. The side margins of all pages are `--qa-gutter`: text, tables and images start there.
 - **Layouts of the runs** in Visualizations (Cards, Sheet, Tiles, Rows): `src/layouts/layout.js` says which one shows
   (`?layout=`, else the preference `runsLayout`) and where each makes sense; images ask `useContactSheet()`. Tiles and rows
   render by the thousand: no component that measures itself, like Blueprint's `Tag` or `Text`. Which image stands for a run

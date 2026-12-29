@@ -1,7 +1,7 @@
 // What to say of the results at a glance: a sentence or two, and the run to open first. Not a list: the page has the runs. Rules
 // write it (rules.js) from what the page has already (facts.js): it follows the filter.
 //
-// When runs failed, it goes in the box that lists them (FailedRunsCallout in commitPage/messages.jsx), else in its own.
+// When runs failed, it goes in the line that says so (FailedRunsCallout in commitPage/messages.jsx), else in its own.
 import { useMemo, useState } from "react";
 import { Button, Icon } from "@blueprintjs/core";
 
@@ -59,7 +59,7 @@ const Text = ({ view, className, children }) => {
   </div>;
 };
 
-// In the box of the runs that failed, above them
+// On the line of the runs that failed (commitPage/messages.jsx)
 export const PointOfViewText = ({ view }) => <Text view={view} className={styles.with_failures}/>;
 
 export const PointOfView = ({ view }) => {

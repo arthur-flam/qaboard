@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 
 import { http, errorMessage } from "../api/http";
 import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from "../utils/paths";
-import { useSharedPaths, useSiteConfig } from "../hooks/server";
+import { useSiteConfig } from "../hooks/server";
 
 import {
   Classes,
@@ -12,9 +12,7 @@ import {
   ControlGroup,
   InputGroup,
   Button,
-  PopoverNext,
   SegmentedControl,
-  Tooltip,
 } from "@blueprintjs/core";
 
 import { toaster } from "../toaster"
@@ -35,15 +33,12 @@ const default_path = (config, path) => {
 
 const no_errors = [];
 
-export const legacy_export_help = "The previous export, unchanged: same names and folders as before. It stays until the new Export does what you need.";
-
 // The previous export (POST /api/v1/export, deprecated), kept while people move to the new one (ExportPlugin.jsx):
 // scripts that read its names and folders keep working. Remove it with the older API.
-// A button opens the form: its state, and the last export's paths, stay while it's closed.
-// Only where people open the server's folders (useSharedPaths): it writes in a folder there, the server refuses it elsewhere.
-const LegacyExportPlugin = props => useSharedPaths() ? <LegacyExport {...props}/> : null;
-
-const LegacyExport = props => {
+// Its form, and the ref of its first field: a hook, so that what people typed and the last export's paths stay while it's
+// closed. RunsMenu.jsx opens it, only where people open the server's folders (useSharedPaths): it writes in a folder
+// there, the server refuses it elsewhere.
+export const useLegacyExport = props => {
   const { config, batch_dir_url } = props;
   const [edited_path, setEditedPath] = useState(null);
   const [export_dir, setExportDir] = useState("");
@@ -211,13 +206,5 @@ const LegacyExport = props => {
     </FormGroup>
   </div>;
 
-  return <PopoverNext content={form} placement="bottom-end" onOpened={() => path_input.current?.focus()}>
-    {/* the focus comes back to the button when the popover closes: that shouldn't open the tooltip */}
-    <Tooltip content={legacy_export_help} placement="top" openOnTargetFocus={false}>
-      <Button variant="outlined" icon="history" text="Export (legacy)" aria-label="Export files (legacy)"/>
-    </Tooltip>
-  </PopoverNext>
+  return { form, path_input };
 };
-
-
-export { LegacyExportPlugin };

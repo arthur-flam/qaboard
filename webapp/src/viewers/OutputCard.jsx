@@ -264,7 +264,7 @@ const RunProblems = ({ output_new, output_ref, no_header, onOpenLogs }) => {
     {/* History shows cards as hover previews, without a logs view */}
     {output_new.is_failed && (no_header
       ? <Tag intent={Intent.DANGER} title={failed_because}>Failed</Tag>
-      : <Button size="small" variant="minimal" intent={Intent.DANGER} icon="error" text={`Failed: ${failed_because ?? 'see the logs'}`} title={failed_because && 'See the logs'} style={{ textAlign: 'left' }} onClick={() => onOpenLogs ? onOpenLogs() : updateSelected({ selected_views: 'logs' })}/>
+      : <Button className="qa-run-failed" size="small" variant="minimal" intent={Intent.DANGER} icon="error" text={`Failed: ${failed_because ?? 'see the logs'}`} title={failed_because && 'See the logs'} style={{ textAlign: 'left' }} onClick={() => onOpenLogs ? onOpenLogs() : updateSelected({ selected_views: 'logs' })}/>
     )}
     {output_ref?.is_failed && <Tag intent={Intent.WARNING}>Reference failed</Tag>}
     {output_new.deleted && <Tag intent={Intent.DANGER}>Deleted</Tag>}
@@ -702,14 +702,13 @@ const SeenCard = memo(function SeenCard(props) {
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
-        : tag_keys.length > 0 && <MetricsTags
-            key="content-metrics-tags"
+        : tag_keys.length > 0 && <span key="content-metrics-tags" className="qa-run-tags"><MetricsTags
             selected_metrics={tag_keys}
             available_metrics={available_metrics}
             metrics_new={output_new.metrics ?? {}}
             added_metrics={output_new.added_metrics}
             metrics_ref={compared_run(output_new, output_ref)?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
-          />}
+          /></span>}
       {/* one visualization under the other, with room between them */}
       <div className="output-card-views">{ordered_views.map(render_view)}</div>
       {/* the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card */}

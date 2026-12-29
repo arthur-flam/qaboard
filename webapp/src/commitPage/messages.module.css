@@ -1,0 +1,34 @@
+/* The runs that failed: a tinted line. Its list, on demand, goes under it */
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2px 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--qa-kind-regressed) 11%, transparent);
+}
+.icon {
+  flex: none;
+  margin-top: 4px;
+  color: var(--qa-text-danger);
+}
+.text {
+  /* beside the icon, also on phones */
+  flex: 1 1 min(360px, calc(100% - 32px));
+  min-width: 0;
+  padding: 2px 0;
+}
+.count {
+  margin-right: 8px;
+  color: var(--qa-text-danger);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.list {
+  flex: 1 1 100%;
+  padding-left: 24px;
+}

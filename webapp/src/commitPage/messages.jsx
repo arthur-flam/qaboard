@@ -4,6 +4,7 @@ import {
   Classes,
   Intent,
   Button,
+  Icon,
   Tooltip,
   } from "@blueprintjs/core";
 import { ConfigurationsTags } from '../components/tags'
@@ -30,6 +31,7 @@ import { files_missing, files_missing_text, SendMissingFiles } from "../componen
 import { region_not_read, ReadTheRegion } from "../components/RegionNotRead";
 import { Details, NonIdealState } from "../components/states";
 import { PointOfView, PointOfViewText } from "../pointOfView/PointOfView";
+import styles from "./messages.module.css";
 
 
 const CommitWarningMessages = ({ project, commit }) => {
@@ -100,42 +102,45 @@ const SimpleOutputList = ({outputs, intent, link_logs = false, actions}) => {
 
 
 
-// Up to this many failed runs, we list them. When more fail, it's often for a common reason: the list would push
-// the page down, users rather filter the page to show only the runs that failed, and list them on demand.
-const few_failed_runs = 5
+// Up to this many runs, the callouts about files list them. Not those of the failed runs: the page has their section
+const few_runs = 5
 
 // Filters the page to show only this run (Back shows them all again)
 const goToRun = (id, filter) => updateSelected({ filter_batch_new: only_run_filter(filter, id) })
 
-// The runs that failed, among those the filter keeps, and what else there is to say of the results: one box, not two
+// The runs that failed, among those the filter keeps, and what else there is to say of the results: one line, so that the
+// results stay near the top. The runs' own section says which failed, and the list is a click away
 const FailedRunsCallout = ({ runs, filter, onShowLogs, point_of_view }) => {
   const [expanded, setExpanded] = useState(false)
   if (runs.length === 0) return null
-  const is_long = runs.length > few_failed_runs
   const only_failed = shows_only_failed(filter)
   const setFilter = value => updateSelected({ filter_batch_new: value })
-  return <Callout icon="error" intent={Intent.DANGER} title={`${runs.length} failed`}>
-    {point_of_view && <PointOfViewText view={point_of_view}/>}
-    {(!is_long || expanded) && <SimpleOutputList
+  return <section className={styles.failed} aria-label="Failed runs">
+    <Icon icon="error" className={styles.icon}/>
+    <div className={styles.text}>
+      <strong className={styles.count}>{runs.length} failed</strong>
+      {point_of_view && <PointOfViewText view={point_of_view}/>}
+    </div>
+    <div className={styles.actions}>
+      {only_failed
+        ? <Button size="small" variant="minimal" icon="filter-remove" onClick={() => setFilter(without_failed_filter(filter))}>Show all the runs</Button>
+        : <Button size="small" variant="minimal" icon="filter" onClick={() => setFilter(only_failed_filter(filter))}>
+            Show only the failed runs
+          </Button>}
+      <Button size="small" variant="minimal" icon="console" onClick={onShowLogs}>Open the logs</Button>
+      <Button size="small" variant="minimal" icon={expanded ? 'chevron-up' : 'chevron-down'} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Hide the list' : runs.length === 1 ? 'Which one' : `List the ${runs.length} runs`}
+      </Button>
+    </div>
+    {expanded && <div className={styles.list}><SimpleOutputList
       outputs={runs}
       intent={Intent.DANGER}
       link_logs
       actions={o => <Tooltip content="Show only this run" placement="right">
         <Button size="small" variant="minimal" icon="locate" aria-label="Show only this run" onClick={() => goToRun(run_ref(o), filter)}/>
       </Tooltip>}
-    />}
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-      {only_failed
-        ? <Button size="small" icon="filter-remove" onClick={() => setFilter(without_failed_filter(filter))}>Show all the runs</Button>
-        : <Button size="small" icon="filter" intent={is_long ? Intent.DANGER : Intent.NONE} onClick={() => setFilter(only_failed_filter(filter))}>
-            Show only the failed runs
-          </Button>}
-      {is_long && <Button size="small" variant="minimal" icon={expanded ? 'chevron-up' : 'chevron-down'} onClick={() => setExpanded(!expanded)}>
-        {expanded ? 'Hide the list' : `List the ${runs.length} runs`}
-      </Button>}
-      <Button size="small" icon="console" onClick={onShowLogs}>Open the logs</Button>
-    </div>
-  </Callout>
+    /></div>}
+  </section>
 }
 
 
@@ -144,9 +149,9 @@ const FilesMissingCallout = ({ runs }) => {
   if (runs.length === 0) return null
   const list = <SimpleOutputList outputs={runs} link_logs actions={o => files_missing_text(files_missing(o))}/>
   return <Callout icon="warning-sign" intent={Intent.WARNING} title={`${runs.length} ${runs.length > 1 ? 'runs without all their' : 'run without all its'} files`}>
-    {runs.length <= few_failed_runs && list}
+    {runs.length <= few_runs && list}
     QA-Board didn't get them. <SendMissingFiles/>
-    {runs.length > few_failed_runs && <Details summary={`List the ${runs.length} runs`}>{list}</Details>}
+    {runs.length > few_runs && <Details summary={`List the ${runs.length} runs`}>{list}</Details>}
   </Callout>
 }
 

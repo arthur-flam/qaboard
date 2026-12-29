@@ -6,15 +6,14 @@ export { shows_reference_bar };
 
 
 // The page's content: its width follows the content area (the window minus the sidebar), not the window,
-// so that pages look the same whatever the sidebar takes. The side margins grow with the content area.
+// so that pages look the same whatever the sidebar takes. The side margins (App.css --qa-gutter) are those of the bars above.
 const Container = styled.div`
   box-sizing: border-box;
   width: 100%;
   margin-top: 20px;
   margin-bottom: 10px;
-  /* percentages are of the content area's width */
-  padding-left: clamp(16px, 4%, 96px);
-  padding-right: clamp(16px, 4%, 96px);
+  padding-left: var(--qa-gutter);
+  padding-right: var(--qa-gutter);
 `;
 
 // A view of the page: as wide as the content area, wider if its content needs it (e.g. a table with many metrics)
