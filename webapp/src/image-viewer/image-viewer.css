@@ -169,7 +169,8 @@
   background: var(--qiv-warning);
 }
 .qiv-zoom {
-  min-width: 52px;
+  /* room for "1000%": the toolbar must not wrap while people zoom, the image would move under the pointer */
+  min-width: 80px;
   font-variant-numeric: tabular-nums;
 }
 .qiv-segmented {

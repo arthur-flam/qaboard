@@ -34,8 +34,9 @@ test("compares a profile with the reference's: colors, zoom, search, both profil
 
   // the frames grow until they fill the graph: measured before the end, their widths would mean nothing
   await expect.poll(async () => await width('main') / (await chart.boundingBox()).width).toBeCloseTo(1, 1);
-  // the graph fits in the page
-  await expect.poll(() => width('main')).toBeLessThan(960);
+  // the graph fits in the run's card (to a pixel: its frames are rounded)
+  const card = await page.locator('.output-card.bp6-card').first().boundingBox();
+  await expect.poll(() => width('main')).toBeLessThanOrEqual(card.width + 1);
   // frames are as wide as their share; a click zooms on one
   // (compared with main's width at that moment: frames grow to theirs when the graph is drawn)
   const share = async name => await width(name) / await width('main');
