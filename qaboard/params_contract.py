@@ -46,7 +46,7 @@ OPTIONAL: dict[str, Callable[[Any], bool]] = {
   'shape': lambda v: isinstance(v, list) and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in v),
   'default': lambda v: True,
   'description': lambda v: isinstance(v, str),
-  'group': lambda v: isinstance(v, str) or isinstance(v, list) and all(isinstance(p, str) for p in v),
+  'path': lambda v: isinstance(v, str) or isinstance(v, list) and all(isinstance(p, str) for p in v),
   'source': lambda v: isinstance(v, dict) and all(isinstance(v.get(k, ''), str) for k in ('path', 'comment')),
   'structural': lambda v: isinstance(v, bool),
   'readonly': lambda v: isinstance(v, bool),

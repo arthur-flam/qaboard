@@ -1888,7 +1888,7 @@ paths:
                               description: {type: string}
                               step: {type: number, description: "A hint: values between two steps are accepted."}
                               unit: {type: string}
-                              group: {description: "Where it belongs, e.g. its block: a name, or a list of names for nested groups."}
+                              path: {description: "Where it belongs among the parameters: a name, or a list of names, e.g. `[frontend, denoise]`. Not a file's path."}
                               source:
                                 type: object
                                 description: "Where the parameter comes from, when the project says."
