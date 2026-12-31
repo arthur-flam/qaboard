@@ -216,7 +216,7 @@
   color: #ffffff;
 }
 .choice[aria-pressed="true"] :global(.bp6-text-muted) {
-  color: rgba(255, 255, 255, 0.85);
+  color: #ffffff;
 }
 .choice[aria-pressed="true"] .swatch {
   box-shadow: 0 0 0 1px #ffffff;

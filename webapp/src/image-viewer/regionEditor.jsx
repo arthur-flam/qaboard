@@ -93,10 +93,11 @@ const Placed = ({ surface, children }) => {
   if (!transform?.scale) return null;
   return <g transform={`translate(${transform.origin.x} ${transform.origin.y}) scale(${transform.scale})`}>{children}</g>;
 };
-const Outlines = memo(({ surface, regions, width, height, except, dimmed }) => <svg className={`qiv-edit-outlines ${dimmed ? 'qiv-dimmed' : ''}`} width="100%" height="100%" aria-hidden="true">
+// `except`, `except_too`: the ids of those drawn over the others. `dimmed`: the class that says how much these leave them the stage
+const Outlines = memo(({ surface, regions, width, height, except, except_too, dimmed = '' }) => <svg className={`qiv-edit-outlines ${dimmed}`} width="100%" height="100%" aria-hidden="true">
   <Placed surface={surface}>
     {regions.map(region => {
-      if (region.id === except || !isPlaced(region)) return null;
+      if (region.id === except || region.id === except_too || !isPlaced(region)) return null;
       const { sx, sy } = regionFrame(region, { width, height });
       const { x, y, w, h } = boxOf(region);
       return <Shape
@@ -151,11 +152,11 @@ const Drawn = ({ drag, transform, color = ACCENT }) => {
   </svg>;
 };
 
-const Label = memo(({ id, name, color, left, top, active, muted, described, ticked, readOnly, onPick }) => <button
+const Label = memo(({ id, name, color, left, top, active, spotlit, far, muted, described, ticked, readOnly, onPick }) => <button
   type="button"
   tabIndex={-1}
   data-region={id}
-  className={`qiv-outline-label ${active ? 'qiv-active' : ''} ${muted ? 'qiv-muted-label' : ''} ${described ? 'qiv-described' : ''}`}
+  className={`qiv-outline-label ${active ? 'qiv-active' : ''} ${spotlit ? 'qiv-spotlit' : ''} ${far ? 'qiv-far' : ''} ${muted ? 'qiv-muted-label' : ''} ${described ? 'qiv-described' : ''}`}
   style={{ left, top, borderLeftColor: color }}
   aria-label={`${name}${ticked ? ', ticked' : ''}${readOnly ? ' (read-only)' : ''}`}
   aria-pressed={active}
@@ -253,7 +254,7 @@ const Panel = ({ region, render, box, pane, pad, hidden }) => {
 // selected, that the arrows move. { pickCorner(step) => bool }, { removeCorner() => bool }.
 // regions: [{ id, x, y, w, h, type?, points?, label?, description?, layer?: { label, owner? }, color?, imageWidth?, imageHeight?, readOnly?, ticked?, passive? }]:
 // boxes, or outlines and points (`type`, see shapes.js). passive: clicks go to what's under it.
-// selected: the id of the selected region, or null. hovered: the one the app points at, e.g. in a list. draft: { id, rect } shown instead of
+// selected: the id of the selected region, or null. hovered: the one the app points at, e.g. in a list. spotlight: the one people came for, the others are dimmed. draft: { id, rect } shown instead of
 // the region's rectangle (e.g. moved with the arrows, not saved yet). size: the image shown ({ width, height }).
 // drawing: drags draw, until the app says otherwise. tool: what they draw, 'box', 'outline' or 'point'. drawingLabel: { text, color? }, what the next region will be.
 // hidden: the outlines don't show. panWithSpace: Space held pans (not in a player). canEdit(region): people can move and resize it.
@@ -262,7 +263,7 @@ const Panel = ({ region, render, box, pane, pad, hidden }) => {
 // { reason: 'move' | 'resize' }) in the region's own pixels (a corner that moves is a 'resize'); onDuplicate(id, rect), where the copy goes. Then onSelect(id | null), onHover(id | null),
 // onToggle(id) (Shift+click), onEdit(id) (double-click). renderSelected(region): shown next to it.
 export const RegionEditor = ({
-  ref, surface, regions, selected = null, hovered: pointed_by_app = null, draft, size, drawing = false, tool = 'box', drawingLabel = null, hidden = false, panWithSpace = false,
+  ref, surface, regions, selected = null, hovered: pointed_by_app = null, spotlight = null, draft, size, drawing = false, tool = 'box', drawingLabel = null, hidden = false, panWithSpace = false,
   canEdit, onSelect, onHover, onToggle, onEdit, onCreate, onChange, onDuplicate, onDragStart, renderSelected,
 }) => {
   const transform = useTransform(surface);
@@ -745,6 +746,7 @@ export const RegionEditor = ({
   const placeOf = (region, rect = rectOf(region)) => toScreen(rect, regionFrame(region, size), transform);
   const active = regions.find(region => region.id === selected && isPlaced(region)) ?? null;
   const pointed = pointed_id !== null && pointed_id !== selected ? regions.find(region => region.id === pointed_id && isPlaced(region)) ?? null : null;
+  const spotlit = spotlight !== null ? regions.find(region => region.id === spotlight && isPlaced(region)) ?? null : null;
   const copying = drag?.kind === 'move' && drag.alt && !!onDuplicate;
   const active_box = active ? placeOf(active) : null;
   // the original stays while its copy is dragged
@@ -784,15 +786,16 @@ export const RegionEditor = ({
     onPointerDown={onDown}
     data-testid="qiv-region-editor"
   >
-    {!hidden && <Outlines surface={surface} regions={regions} width={size.width} height={size.height} except={active ? selected : undefined} dimmed={!!active} />}
+    {!hidden && <Outlines surface={surface} regions={regions} width={size.width} height={size.height} except={active ? selected : undefined} except_too={spotlit ? spotlight : undefined} dimmed={spotlit ? 'qiv-far' : active ? 'qiv-dimmed' : ''} />}
+    {spotlit && spotlit !== active && !hidden && <Standing shape={placeOf(spotlit)} region={spotlit} state="qiv-outline-spotlit" />}
     {pointed && <Standing shape={placeOf(pointed)} region={pointed} state="qiv-outline-hovered" className={drawing ? 'qiv-while-drawing' : ''} />}
     {!hidden && <Labels
-      regions={regions} size={size} transform={transform} pane={pane} except={dragged_id} selected={selected} pointed={pointed?.id ?? null}
+      regions={regions} size={size} transform={transform} pane={pane} except={dragged_id} selected={selected} pointed={pointed?.id ?? null} spotlit={spotlit?.id ?? null}
       active_box={drag?.id === undefined ? active_box : null} layout={editable ? layout : null} pad={is_box ? pad : corners ? 5 : pad} onPick={pick}
     />}
     {pointed && !drawing && hovered === pointed.id && (pointed.layer || pointed.description) && <RegionTip region={pointed} box={placeOf(pointed)} named={regions.length > MAX_LABELED} />}
     {stays && <Standing shape={stays} region={active} state="" />}
-    {active && (!hidden || changing) && <Standing shape={active_box} region={active} state="qiv-outline-active" />}
+    {active && (!hidden || changing) && <Standing shape={active_box} region={active} state={`qiv-outline-active ${active === spotlit && !editable ? 'qiv-outline-spotlit' : ''}`} />}
     {new_box && <Standing shape={new_box} color={drawingLabel?.color} state="qiv-outline-active" className="qiv-edit-drawn" />}
     {drag?.kind === 'outline' && <Drawn drag={drag} transform={transform} color={drawingLabel?.color} />}
     {grabs && !is_box && <div className="qiv-edit-parts">
@@ -883,12 +886,12 @@ const badgePlace = (box, pane) => {
 const labelProps = region => ({
   id: region.id, name: regionName(region), color: region.color ?? ACCENT, muted: !region.label, described: !!region.description, ticked: !!region.ticked, readOnly: !!region.readOnly,
 });
-const Labels = memo(({ regions, size, transform, pane, except, selected, pointed, active_box, layout, pad, onPick }) => {
+const Labels = memo(({ regions, size, transform, pane, except, selected, pointed, spotlit, active_box, layout, pad, onPick }) => {
   const boxes = regions.filter(region => region.id !== except && isPlaced(region))
     .map(region => ({ region, box: region.id === selected && active_box ? active_box : placeRegion(region, regionFrame(region, size), transform) }));
   const taken = layout ? layout.handles.map(({ x, y }) => ({ left: x - 5, top: y - 5, width: 10, height: 10 })) : [];
-  const shown = labelsShown(boxes, pane, { first: [selected, pointed].filter(id => id !== null), taken, margin: region => region.id === selected ? pad + 6 : 1 });
-  return shown.map(({ region, left, top }) => <Label key={region.id} {...labelProps(region)} left={left} top={top} active={region.id === selected} onPick={onPick} />);
+  const shown = labelsShown(boxes, pane, { first: [...new Set([selected, spotlit, pointed])].filter(id => id !== null), taken, margin: region => region.id === selected ? pad + 6 : 1 });
+  return shown.map(({ region, left, top }) => <Label key={region.id} {...labelProps(region)} left={left} top={top} active={region.id === selected} spotlit={region.id === spotlit} far={spotlit !== null && region.id !== spotlit && region.id !== pointed} onPick={onPick} />);
 });
 Labels.displayName = 'Labels';
 

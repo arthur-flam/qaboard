@@ -562,7 +562,8 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `regionTools`, `regionTool`, `defaultRegionTool`, `onRegionToolChange` | `('box' \| 'outline' \| 'point')[]`, one of them | `['box']` | What users can draw, and the one they do (b, l, x) |
 | `drawingLabel` | `{ text, color? }` | | What the next region will be, shown at the pointer |
 | `hoveredRegion`, `onRegionHover` | id or `null` | | The region pointed at, by your app, or on the image |
-| `focusRegion` | `{ id }` | | Zooms to a region. A new object does it again |
+| `spotlightRegion` | id or `null` | | The region people came for: it stands out, the others are dimmed |
+| `focusRegion` | `{ id, reveal? }` | | Zooms to a region (`reveal`: only moves when it isn't all in view). A new object does it again |
 | `renderSelectedRegion` | `(region) => ReactNode` | | Shown next to the selected region. Give a stable function |
 | `onRegionEdit`, `onRegionToggle`, `onRegionLabelKey` | `(id)`, `(id)`, `(digit) => boolean` | | Enter or double-click, Shift+click, the keys 1 to 9 (`true`: used) |
 | `onRegionDuplicate`, `onRegionCopy`, `onRegionPaste` | `(id, { x, y, w, h })`, `(id)`, `() => boolean` | | Ctrl+D or Alt+drag, Ctrl+C, Ctrl+V |

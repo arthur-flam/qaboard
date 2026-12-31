@@ -167,6 +167,8 @@ describe('what people say of a whole input', () => {
     // the most used label isn't the key 1
     press('1');
     await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'nothing to mark,good']]));
+    expect(within(dialog()).queryByTitle(/found nothing to mark$/)).not.toBeInTheDocument();
+    expect(within(dialog()).getByText('1 annotation')).toBeInTheDocument();
     press('n');
     await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'good']]));
   });
@@ -185,6 +187,9 @@ describe('what people say of a whole input', () => {
     expect(screen.getByTitle('Someone looked at it, and found nothing to mark')).toBeInTheDocument();
     rerender(annotations_badge({ annotations: 2, whole_labels: ['nothing to mark'] }));
     expect(screen.getByTitle('2 annotations in the sets shown')).toBeInTheDocument();
+    // bug: a tick next to "bad"
+    rerender(annotations_badge({ annotations: 1, whole_labels: ['bad', 'nothing to mark'] }));
+    expect(screen.getByTitle('1 annotation in the sets shown')).toBeInTheDocument();
   });
 });
 

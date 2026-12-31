@@ -16,6 +16,9 @@ import { by_namespace } from '../annotationsPage/Rail';
 import { without_marks } from '../annotationsPage/Tile';
 import { save_snippet } from '../annotationsPage/UseIt';
 
+// the image viewer needs a canvas, that jsdom doesn't have: it loads after some tests, not others
+vi.mock('../InputImage', () => ({ default: () => null }));
+
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
 const bob = { id: 2, public_id: 'bobbobbobbobbobb', user_name: 'bob', full_name: 'Bob B' };
 const truth = {

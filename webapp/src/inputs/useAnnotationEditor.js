@@ -80,12 +80,14 @@ const next_key = () => ++opened;
 // What people draw on images. Videos and sounds have boxes and times
 const IMAGE_TOOLS = ['box', 'outline', 'point'];
 const HOW = { box: 'drag where the region goes', outline: 'click each corner, or draw around it', point: 'click where it is' };
+// of a side of the image: smaller, a region opened is zoomed on
+const SMALL = 0.2;
 // what only images have
 const is_shape = region => is_polygon(region) || is_point(region);
 
 // `media`: 'image', 'video', 'audio' or 'text', whose viewers differ in what a region is (a box, a time, or both, lines), or 'other': no regions,
-// only what's said of the whole input (useAboutInput.js)
-export const useAnnotationEditor = ({ project, input, media: expected = 'image', is_folder = false }) => {
+// only what's said of the whole input (useAboutInput.js). `came_for`: the id of the annotation people opened, if they opened one
+export const useAnnotationEditor = ({ project, input, media: expected = 'image', is_folder = false, came_for = null }) => {
   const user = useUser();
   const { annotation_sources } = useSiteConfig();
   const [selected_id, setSelected] = useState(null);
@@ -309,13 +311,27 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const external_regions = external.flatMap(source => source.regions
     .filter(region => source.shown.has(region.group))
     .map(region => ({ ...region, readOnly: true, label: region.label ?? source.label, layer: { label: source.groups.find(group => group.id === region.group)?.label ?? source.label, owner: source.label } })));
-  // Opened as a region of its image, e.g. from a collection, that has it as it was then: it stands out, until people point at another one
-  const opened = media === 'image' && has_place(input?.region) && !has_time(input.region) ? input.region : null;
+  // Opened as a region of its image, e.g. from a collection, that has it as it was then
+  const opened = input?.region && (has_place(input.region) || has_time(input.region) || has_lines(input.region)) ? input.region : null;
   const opened_annotation = opened && qaboard_regions.find(region => (region.id === opened.annotation?.id || same_region(region, opened)) && same_region(region, opened));
   const opened_size = opened && (opened.image_width ? { width: opened.image_width, height: opened.image_height } : fallback_size);
-  const opened_region = opened && !opened_annotation && opened_size && {
+  const opened_region = media === 'image' && opened && !has_time(opened) && has_place(opened) && !opened_annotation && opened_size && {
     ...shapeOf(opened), id: 'opened', imageWidth: opened_size.width, imageHeight: opened_size.height, label: opened.annotation ? annotation_label(opened.annotation) : undefined, readOnly: true, passive: true,
   };
+  // What people came for stands out, until they draw or select another one
+  const spot_id = came_for ?? opened_annotation?.id ?? opened_region?.id ?? null;
+  const spotlit = spot_id !== null && !drawing && (selected === null || selected === spot_id) ? spot_id : null;
+  // ...in view: large enough to be seen, if it's small. The gallery's are already (focusOn)
+  const opened_shape = opened_annotation ?? opened_region;
+  const opened_frame = opened_shape?.imageWidth ? { width: opened_shape.imageWidth, height: opened_shape.imageHeight } : opened_size;
+  const reveal = !!opened_shape && !!opened_frame && Math.max((opened_shape.w ?? 0) / opened_frame.width, (opened_shape.h ?? 0) / opened_frame.height) >= SMALL;
+  const opened_id = opened_shape?.id ?? null;
+  // (sounds and videos would play)
+  const plays = media === 'audio' || media === 'video';
+  // another region of the same image can have the same id
+  const opened_key = opened_id === null || plays ? null : [input.id, opened_id, opened.x, opened.y, opened.w, opened.h, opened.first_line, reveal].join();
+  const [opened_focus, setOpenedFocus] = useState(null);
+  if ((opened_focus?.key ?? null) !== opened_key) setOpenedFocus(opened_key === null ? null : { id: opened_id, reveal, key: opened_key });
   const regions = [...(opened_region ? [opened_region] : []), ...qaboard_regions, ...external_regions];
 
   const annotation = !is_external_id(selected) ? store.annotations.find(a => a.id === selected) ?? null : null;
@@ -649,12 +665,15 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     setDialog,
     // Esc is for the viewer (stop drawing, unselect) or the dialog, not to close the Inputs viewer
     captures_escape: marking || about.turned_on || (drawing && can_draw) || selected !== null || dialog !== null,
+    // the one people came for, while it stands out
+    spotlit,
     // the viewers' props
     viewer: {
       editableRegions: regions,
       selectedRegion: selected,
       onRegionSelect: select,
-      hoveredRegion: hovered ?? (selected === null && !drawing ? opened_annotation?.id ?? opened_region?.id : undefined) ?? null,
+      // the other viewers point at it
+      ...(media === 'image' ? { hoveredRegion: hovered, spotlightRegion: spotlit } : { hoveredRegion: hovered ?? spotlit }),
       onRegionHover: setHovered,
       drawing: drawing && can_draw,
       // people go on drawing until they stop
@@ -680,7 +699,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       canRedo: store.can_redo,
       onUndo: store.undoLast,
       onRedo: store.redoLast,
-      focusRegion: focus,
+      focusRegion: opened_focus ?? focus,
       ...(media === 'image' ? { onImageSize: setImageSize } : { onImageSize: setImageSize, onMedia: setPlaying, onMarkingChange: setMarking, pageKeys: true }),
       ...(media === 'text' ? { onLinesPicked: () => about.setOn(false) } : {}),
     },

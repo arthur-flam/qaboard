@@ -717,9 +717,14 @@ it('opened as a region of its image, e.g. from a collection: it stands out, thou
   const { show } = await open(serve({ 5: [annotation(9)] }), { input: photo(5, { region }) });
   // it moved since
   expect(viewer().editableRegions[0]).toMatchObject({ id: 'opened', x: 500, label: 'night', readOnly: true, passive: true });
-  expect(viewer().hoveredRegion).toBe('opened');
+  expect(viewer().spotlightRegion).toBe('opened');
+  // small: zoomed on
+  expect(viewer().focusRegion).toMatchObject({ id: 'opened', reveal: false });
   // it didn't: once
   show(photo(5, { region: { ...region, x: 10, y: 20, w: 30, h: 40 } }));
   await waitFor(() => expect(viewer().editableRegions.map(r => r.id)).toEqual([9]));
-  expect(viewer().hoveredRegion).toBe(9);
+  expect(viewer().spotlightRegion).toBe(9);
+  // until people draw
+  act(() => viewer().onDrawingChange(true));
+  expect(viewer().spotlightRegion).toBeNull();
 });

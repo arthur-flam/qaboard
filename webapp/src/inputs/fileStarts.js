@@ -2,7 +2,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { ref } from "../publicIds";
-import { summarize } from "../viewers/audio/dsp";
 import { inputQuery } from "./api";
 import { lines_of, plain_text } from "./textLines";
 
@@ -74,14 +73,14 @@ const in_turn = async (task, signal) => {
   }
 };
 
-// {url, duration, summary (dsp.js), peak, sample_rate}, or {url} alone: too big, or not one that the browser decodes. null: no file that
+// {url, duration, levels}, or {url} alone: too big, or not one that the browser decodes. null: no file that
 // the server gives
 export const soundQuery = (project, input) => queryOptions({
   queryKey: ['sound-waveform', project, ref(input)],
   queryFn: async ({ client, signal }) => {
     const url = await url_of(client, project, input);
     return url && in_turn(async () => {
-      const { decodeAudio } = await import('../viewers/audio/tracks');
+      const { sound_levels } = await import('../viewers/audio-viewer');
       const response = await fetch(url, { signal });
       if (!response.ok) return null;
       if (!(Number(response.headers.get('Content-Length') ?? Infinity) <= max_sound_bytes)) {
@@ -90,13 +89,7 @@ export const soundQuery = (project, input) => queryOptions({
       }
       const bytes = await response.arrayBuffer();
       try {
-        const { sample_rate, channels } = await decodeAudio(bytes);
-        const length = channels[0]?.length ?? 0;
-        if (!length) return { url };
-        // 4,096 bins: enough for tiles, the samples aren't kept
-        const summary = summarize(channels, Math.max(1, Math.floor(length / 4096)));
-        const peak = summary.max.reduce((most, high, i) => Math.max(most, high, -summary.min[i]), 0);
-        return { url, duration: length / sample_rate, sample_rate, summary, peak };
+        return { url, ...await sound_levels(bytes) };
       } catch {
         return { url };
       }
@@ -105,10 +98,18 @@ export const soundQuery = (project, input) => queryOptions({
   ...kept,
 });
 
-export const bars_shown = 56;
 // The part of a sound that shows a time of it: with some of what's before and after. All of it without a time
 export const sound_view = (duration, region) => {
   if (!region) return { from: 0, to: duration };
   const around = Math.max(0.4 * (region.end - region.start), Math.min(0.5, duration * 0.1));
   return { from: Math.max(0, region.start - around), to: Math.min(duration, Math.max(region.end + around, region.start + 0.01)) };
+};
+// `count` bars for this part of it: the loudest of each
+export const bars_of = ({ duration, levels }, { from, to }, count) => {
+  const per_second = levels.length / duration;
+  return Array.from({ length: count }, (_, i) => {
+    const first = Math.min(levels.length - 1, Math.floor((from + i * (to - from) / count) * per_second));
+    const last = Math.max(first + 1, Math.ceil((from + (i + 1) * (to - from) / count) * per_second));
+    return levels.subarray(first, last).reduce((most, level) => Math.max(most, level), 0);
+  });
 };

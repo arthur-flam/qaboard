@@ -432,9 +432,9 @@ const input_badges = input => {
   const badges = [annotations_badge(input), missing_badge(input)].filter(Boolean);
   return badges.length ? <>{badges.map((badge, i) => <span key={i} style={{ marginLeft: i ? 4 : 0 }}>{badge}</span>)}</> : null;
 };
-// Someone looked at it, and found nothing: said apart, at a glance
+// Someone looked at it, found nothing and said nothing else: shown apart, at a glance
 export const annotations_badge = input => input?.annotations > 0
-  ? input.annotations === 1 && input.whole_labels?.includes(NOTHING_TO_MARK) ? <Tag round intent={Intent.SUCCESS} icon="tick" aria-label="Nothing to mark" title="Someone looked at it, and found nothing to mark"/>
+  ? input.annotations === 1 && input.whole_labels?.length === 1 && input.whole_labels[0] === NOTHING_TO_MARK ? <Tag round intent={Intent.SUCCESS} icon="tick" aria-label="Nothing to mark" title="Someone looked at it, and found nothing to mark"/>
   : <Tag round intent={Intent.PRIMARY} icon="draw" title={`${plural_number(input.annotations, 'annotation')} in the sets shown`}>{input.annotations.toLocaleString('en')}</Tag>
   : null;
 

@@ -569,6 +569,8 @@ export interface ImageViewerProps {
   onRegionSelect?: (id: string | number | null) => void;
   /** The region your app points at, e.g. the row under the mouse in a list: it's highlighted on the image */
   hoveredRegion?: string | number | null;
+  /** The region people came for, e.g. from a list of regions: it stands out, selected or not, and the others are dimmed */
+  spotlightRegion?: string | number | null;
   /** The region under the mouse on the image (null: none) */
   onRegionHover?: (id: string | number | null) => void;
   /**
@@ -621,8 +623,8 @@ export interface ImageViewerProps {
    * another region is selected, or when the region gets another id (what's typed isn't lost): give it a `key` to start afresh.
    */
   renderSelectedRegion?: (region: EditableRegion) => ReactNode;
-  /** Shows a region: zooms and pans to it. Give a new object to do it again */
-  focusRegion?: { id: string | number } | null;
+  /** Shows a region: zooms and pans to it, or with `reveal`, only moves when it isn't all in view. Give a new object to do it again */
+  focusRegion?: { id: string | number; reveal?: boolean } | null;
   /** Users pressed Ctrl+Z (or Cmd+Z), or the button: undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */
   onUndo?: () => void;
   /** Ctrl+Shift+Z, Ctrl+Y, or the button */

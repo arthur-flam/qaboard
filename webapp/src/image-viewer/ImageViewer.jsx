@@ -193,6 +193,7 @@ export const ImageViewer = ({
   defaultSelectedRegion = null,
   onRegionSelect,
   hoveredRegion = null,
+  spotlightRegion = null,
   onRegionHover,
   drawing: drawing_prop,
   defaultDrawing = false,
@@ -773,7 +774,7 @@ export const ImageViewer = ({
   const focused = useRef(null);
   useEffect(() => {
     if (!asked_region || !size_a || focused.current === focusRegion) return;
-    if (controller.focusRegion(asked_region)) focused.current = focusRegion;
+    if (focusRegion.reveal ? controller.revealRegion(asked_region) : controller.focusRegion(asked_region)) focused.current = focusRegion;
   }, [controller, focusRegion, asked_region, size_a]);
   // The size of the first image, for the app, e.g. to make regions in its pixels
   const image_width = size_a?.width ?? null;
@@ -1197,6 +1198,7 @@ export const ImageViewer = ({
       regions={editable_regions}
       selected={selected_region?.id ?? null}
       hovered={hoveredRegion}
+      spotlight={spotlightRegion}
       draft={nudged ?? held_nudge}
       size={size_a}
       drawing={drawing}

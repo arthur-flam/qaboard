@@ -5,7 +5,9 @@ import { Button } from "@blueprintjs/core";
 
 import { useLabels, usePage } from "../comparison/useComparison";
 import { AudioViewer } from "./audio/AudioViewer";
+import { summarize } from "./audio/dsp";
 import { isRegion } from "./audio/regions";
+import { decodeAudio } from "./audio/tracks";
 import { file_state, state_of_file } from "./fileState";
 import { usePutAway } from "./putAway";
 import { usePrefsStore } from "../stores/prefs";
@@ -18,6 +20,18 @@ const useAudioPrefs = () => ({
   waveform_db: usePrefsStore(state => state.audioWaveformDb),
   onWaveformDb: usePrefsStore(state => state.setAudioWaveformDb),
 });
+
+// How loud a sound is over time, for the tiles that show it (inputs/fileStarts.js): {duration, levels}, 0 to 1, the loudest. null if it's empty.
+// Its samples aren't kept
+export const sound_levels = async bytes => {
+  const { sample_rate, channels } = await decodeAudio(bytes);
+  const length = channels[0]?.length ?? 0;
+  if (!length) return null;
+  const { min, max } = summarize(channels, Math.ceil(length / 32768));
+  const levels = max.map((high, i) => Math.max(high, -min[i]));
+  const peak = levels.reduce((most, level) => Math.max(most, level), 0) || 1;
+  return { duration: length / sample_rate, levels: levels.map(level => level / peak) };
+};
 
 // what identifies a file's contents, from its run's manifest: decoded tracks are cached by it
 const version_of = entry => entry ? entry.md5_data ?? entry.md5 ?? (entry.st_size !== undefined ? `${entry.st_size}:${entry.st_mtime ?? ''}` : undefined) : undefined;

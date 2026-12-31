@@ -1155,6 +1155,32 @@
 .qiv-edit-outlines.qiv-dimmed {
   opacity: 0.75;
 }
+/* one is what people came for: it reads at first sight */
+.qiv-edit-outlines.qiv-far {
+  opacity: 0.35;
+}
+.qiv-editor .qiv-outline-label.qiv-far {
+  opacity: 0.5;
+}
+.qiv-editor .qiv-outline-label.qiv-far:hover {
+  opacity: 1;
+}
+.qiv-editor .qiv-outline-label.qiv-spotlit {
+  z-index: 2;
+  background: #fff;
+  color: #111418;
+  font-weight: 600;
+}
+.qiv-edit-standing .qiv-outline-spotlit.qiv-outline-halo {
+  stroke: #fff;
+  stroke-width: 8;
+}
+.qiv-edit-standing .qiv-outline-spotlit.qiv-outline-line,
+.qiv-edit-standing .qiv-outline-line.qiv-outline-readonly.qiv-outline-spotlit.qiv-outline-spotlit {
+  stroke-width: 4;
+  stroke-dasharray: none;
+  fill-opacity: 0;
+}
 .qiv-edit-outlines .qiv-outline-line {
   stroke-width: 2;
 }
@@ -1198,12 +1224,15 @@
 .qiv-point.qiv-outline-hovered .qiv-point-core {
   stroke-width: 9px;
 }
+.qiv-point.qiv-outline-spotlit .qiv-point-halo,
 .qiv-point.qiv-outline-active .qiv-point-halo {
   stroke-width: 22px;
 }
+.qiv-point.qiv-outline-spotlit .qiv-point-ring,
 .qiv-point.qiv-outline-active .qiv-point-ring {
   stroke-width: 19px;
 }
+.qiv-point.qiv-outline-spotlit .qiv-point-core,
 .qiv-point.qiv-outline-active .qiv-point-core {
   stroke-width: 13px;
 }

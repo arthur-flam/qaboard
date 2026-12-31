@@ -427,8 +427,9 @@ const ExternalDetails = ({ editor, selected }) => {
 const AnnotationItem = ({ editor, id, label, detail, place, description, color, picking }) => {
   const row = useRef(null);
   const selected = editor.selected === id;
+  const shown_first = selected || editor.spotlit === id;
   // selected in the viewer: seen in a long list
-  useEffect(() => { if (selected) row.current?.scrollIntoView?.({ block: 'nearest' }); }, [selected]);
+  useEffect(() => { if (shown_first) row.current?.scrollIntoView?.({ block: 'nearest' }); }, [shown_first]);
   return <li ref={row} className="qa-annotation-row">
   {picking && is_saved_id(id) && <Checkbox
     className="qa-pick"
@@ -440,7 +441,7 @@ const AnnotationItem = ({ editor, id, label, detail, place, description, color, 
   />}
   {/* pointing at it shows which one it is on the picture, and the other way round */}
   <button
-    type="button" className={`qa-annotation-item ${editor.hovered === id ? 'qa-hovered' : ''}`} aria-current={selected}
+    type="button" className={`qa-annotation-item ${editor.hovered === id || editor.spotlit === id ? 'qa-hovered' : ''}`} aria-current={selected}
     title={`${description ? `${description}\n` : ''}Double-click: ${editor.media === 'image' ? 'zoom on it' : 'go to it'}`}
     // a double-click's second one doesn't unselect it. With the keyboard, Enter on the one selected is for its label, as in the viewer
     onClick={event => {

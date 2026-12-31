@@ -475,7 +475,7 @@ const LookedAt = ({ editor }) => {
   if (editor.isPending || editor.error) return null;
   const all = editor.annotations.filter(a => !editor.group_of(a.group)?.archived);
   if (all.length === 0) return <Tag minimal icon="circle" title="Nobody annotated it yet, in the sets you see">Not annotated</Tag>;
-  const nothing = all.filter(a => a.labels.includes(NOTHING_TO_MARK));
+  const nothing = all.filter(a => a.labels.length === 1 && a.labels[0] === NOTHING_TO_MARK);
   if (nothing.length === all.length) return <Tag minimal icon="tick-circle" intent={Intent.SUCCESS} title={`${[...new Set(nothing.map(a => person(a.created_by) ?? 'Someone'))].join(', ')} looked, and found nothing to mark`}>Nothing to mark</Tag>;
   return <Tag minimal icon="annotation" title="In the sets you see">{plural_number(all.length, 'annotation')}</Tag>;
 };
@@ -544,7 +544,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const is_image = !data?.is_folder && kind === 'image';
   const no_file = !!data && kind !== 'image' && !data.file_url;
   // the input's annotations: drawn and edited in the viewers, listed in the panel
-  const annotations = useAnnotationEditor({ project, input, is_folder: !!data?.is_folder, media: data?.is_folder || no_file ? 'other' : kind });
+  const annotations = useAnnotationEditor({ project, input, is_folder: !!data?.is_folder, media: data?.is_folder || no_file ? 'other' : kind, came_for: annotation });
   const can_annotate = annotations.media !== 'other';
   // their arrows and letters are the player's
   const plays = ['audio', 'video'].includes(annotations.media);

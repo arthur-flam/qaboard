@@ -329,6 +329,16 @@ describe('selecting', () => {
     expect(container.querySelector('.qiv-outline-line.qiv-outline-hovered').getAttribute('width')).toBe('100');
   });
 
+  it('the one people came for stands out, the others are dimmed', () => {
+    const show = props => <div><RegionEditor surface={surface} regions={regions} size={size} canEdit={() => true} spotlight={regions[0].id} {...props} /></div>;
+    const { container, rerender } = render(show());
+    expect(container.querySelectorAll('.qiv-outline-line.qiv-outline-spotlit')).toHaveLength(1);
+    expect(container.querySelector('.qiv-edit-outlines').classList).toContain('qiv-far');
+    expect(container.querySelectorAll('.qiv-outline-label.qiv-spotlit')).toHaveLength(1);
+    rerender(show({ spotlight: null }));
+    expect(container.querySelector('.qiv-outline-spotlit, .qiv-far, .qiv-spotlit')).toBeNull();
+  });
+
   // on screen, half as large: the corners at (200, 50), (300, 50), (300, 100), (200, 100)
   const leaf = { id: 7, type: 'polygon', points: [[400, 100], [600, 100], [600, 200], [400, 200]], x: 400, y: 100, w: 200, h: 100, label: 'leaf' };
   const eye = { id: 8, type: 'point', x: 300, y: 400, label: 'eye' };

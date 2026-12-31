@@ -57,11 +57,11 @@ const Sound = ({ project, input, region, color, label }) => {
     audio.current.play().catch(error => { if (error?.name !== 'AbortError') setFailed(true); });
   };
   const play = <button type="button" className={styles.play} tabIndex={-1} aria-label={`${playing ? 'Pause' : 'Play'} ${label}`} disabled={failed || !sound?.url} onClick={toggle} onDoubleClick={event => event.stopPropagation()}>
-    <Icon icon={playing ? 'pause' : 'play'} size={sound?.summary ? 14 : 20}/>
+    <Icon icon={playing ? 'pause' : 'play'} size={sound?.levels ? 14 : 20}/>
   </button>;
   const long = <span className={Classes.TEXT_MUTED}>{failed ? "Your browser can't play this file" : no_file ? "The server can't read this file" : `${Math.round((end - start) * 10) / 10} s long`}</span>;
-  return <span className={styles.sound} data-waveform={!!sound?.summary || undefined}>
-    {sound?.summary ? <>
+  return <span className={styles.sound} data-waveform={!!sound?.levels || undefined}>
+    {sound?.levels ? <>
       <Waveform sound={sound} region={region} color={color} at={at}/>
       <span className={styles.controls}>{play}<span className={styles.time}>{interval_words(region)}</span>{long}</span>
     </> : <>{play}<span className={styles.time}>{interval_words(region)}</span>{long}</>}
