@@ -17,7 +17,7 @@ import { track } from "../telemetry/analytics";
 import { plural_number } from "../utils/plural";
 import {
   annotationGroupQuery, annotationGroupsQuery, answer_asked, inputAnnotationsQuery, createAnnotationGroup, updateAnnotationGroup, stale_annotation, person, annotation_label, change_done,
-  is_narrower, other_annotators, whose_set, REGION_FIELDS,
+  is_narrower, is_whole, other_annotators, whose_set, REGION_FIELDS,
 } from "./annotations";
 import { add_group, annotations_with, pending_annotations, same } from "./pendingAnnotations";
 
@@ -32,13 +32,16 @@ const describe_changes = changes => {
   return parts.join(' and ') || 'your change';
 };
 
+// "The whole input: +good"
+const whole_done = (sign, annotation) => `The whole input: ${annotation.labels?.length ? annotation.labels.map(label => `${sign}${label}`).join(' ') : `${sign}description`}`;
+
 // One at a time: the last thing people did
 const undo_toast = 'annotation-undo';
 
 // The Inputs page's filters by set and label, and its tiles' counts: asked again once people are back on it (InputsPage.jsx), not
-// for every box they draw
+// for every box they draw. A collection's page asks once its viewer is closed (CollectionPage.jsx)
 const refresh_inputs = (queryClient, { counts = false } = {}) => queryClient.invalidateQueries({
-  predicate: ({ queryKey }) => queryKey[0] === 'inputs' && (counts || queryKey[2] === 'facets'), refetchType: 'none',
+  predicate: ({ queryKey }) => (queryKey[0] === 'inputs' && (counts || queryKey[2] === 'facets')) || ['collection-inputs', 'collection-summary'].includes(queryKey[0]), refetchType: 'none',
 });
 
 // The sets of the project, and what users can do: {groups, can_create, own_set_name}
@@ -159,16 +162,18 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   const queryClient = useQueryClient();
   const undos = useUndos();
   const undo_action = entry => ({ text: 'Undo', icon: 'undo', onClick: () => undos.undo(entry) });
+  // The last thing done, in words: {input_id, message, undo()?, action?: {text, title, onClick}, what else they may have meant}. For the image shown only
+  const [said, setSaid] = useState(null);
   const said_undo = (message, entry, icon = 'edit') => {
     entry.words = message;
+    // not what was done before it
+    setSaid(null);
     return toaster.show({ message, intent: Intent.NONE, icon, timeout: 10000, action: undo_action(entry) }, undo_toast);
   };
-  // The last thing done, in words: {input_id, message, undo()?}. For the image shown only
-  const [said, setSaid] = useState(null);
   // `saved`: whether it's about a change, that the server has
-  const say = (message, entry, { saved = !!entry } = {}) => {
+  const say = (message, entry, { saved = !!entry, action = null } = {}) => {
     if (entry) entry.words = message;
-    setSaid({ input_id, message, saved, undo: entry ? () => over(undos.undo, entry, 'Undone') : null });
+    setSaid({ input_id, message, saved, action, undo: entry ? () => over(undos.undo, entry, 'Undone') : null });
   };
   // Said once saved, unless people did something else since: that's what is said then
   const say_done = (message, entry) => {
@@ -199,9 +204,10 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     for (const [queryKey, pages] of queryClient.getQueriesData({ queryKey: ['inputs'] })) {
       if (!pages?.pages) continue;
       const only = queryKey[2]?.annotation_set;
-      const count = now.filter(a => only ? only === a.set_public_id || only === String(a.group) : !archived.has(a.group)).length;
+      const counted = now.filter(a => only ? only === a.set_public_id || only === String(a.group) : !archived.has(a.group));
+      const count = counted.length, whole_labels = [...new Set(counted.filter(is_whole).flatMap(a => a.labels))];
       queryClient.setQueryData(queryKey, {
-        ...pages, pages: pages.pages.map(page => page?.inputs ? { ...page, inputs: page.inputs.map(i => String(i.id) === String(input_id) ? { ...i, annotations: count } : i) } : page),
+        ...pages, pages: pages.pages.map(page => page?.inputs ? { ...page, inputs: page.inputs.map(i => String(i.id) === String(input_id) ? { ...i, annotations: count, whole_labels } : i) } : page),
       });
     }
     queryClient.invalidateQueries({ queryKey: ['annotation-sets'] });
@@ -255,8 +261,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     const saved_one = saving.then(({ saved, made }) => {
       drawings.current.set(saved.id, drawn);
       onSaved?.(id, saved, made);
-      // who sees their set: the panel always says it, under "Draw into"
-      if (!quiet) say_done(`Added ${annotation_label(fields) || 'a region'}${made ? ` to your own set, ${made.name}` : ''}`, drawn);
+      // who sees their set: the panel always says it, next to "Save in"
+      if (!quiet) say_done(`${is_whole(fields) ? whole_done('+', fields) : `Added ${annotation_label(fields) || 'a region'}`}${made ? ` to your own set, ${made.name}` : ''}`, drawn);
       track('annotation_create', { method: fields.method ?? 'manual', labels: fields.labels?.length ?? 0 }, { project_id: project });
       recount();
       return saved;
@@ -303,7 +309,9 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     }
     queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
     queryClient.invalidateQueries({ queryKey: ['collection-changed-regions'] });
-    if ('labels' in changes) refresh_inputs(queryClient);
+    // the tiles have the labels of whole inputs
+    if ('labels' in changes && is_whole(before)) recount();
+    else if ('labels' in changes) refresh_inputs(queryClient);
     // moved, resized, relabeled: said, as it's easy to do by mistake. Louder in someone else's set
     const group = set_of?.(before);
     const words = entry && (entry === drawn ? `Added ${annotation_label({ ...before, ...changes }) || 'a region'}` : change_done(before, { ...before, ...changes }, group));
@@ -348,7 +356,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     track('annotation_delete', {}, { project_id: project });
     if (undoes) return gone;
     const group = set_of?.(before);
-    const words = `Deleted ${annotation_label(before) || 'the region'}`;
+    const words = is_whole(before) ? whole_done('−', before) : `Deleted ${annotation_label(before) || 'the region'}`;
     if (group && !group.mine) said_undo(`${words}, in ${whose_set(group)}`, entry, 'trash');
     else say_done(words, entry);
     return gone;
@@ -393,7 +401,10 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     left = done;
     if (done.length === 0) undos.forget(entry);
     const not_all = `the other ${failed}: ${why}`;
-    if (done.length > 0 && undos.is_done(entry)) said_undo(`${verb} ${plural_number(done.length, 'region')}${failed ? `. Not ${not_all}` : ''}`, entry, icon);
+    // people don't see these
+    const elsewhere = done.filter(({ input }) => String(input.id) !== String(input_id)).length;
+    const where = elsewhere === 0 ? '' : done.length === 1 ? ', on another input' : elsewhere === done.length ? ', on other inputs' : `, ${elsewhere} of them on other inputs`;
+    if (done.length > 0 && undos.is_done(entry)) said_undo(`${verb} ${plural_number(done.length, 'region')}${where}${failed ? `. Not ${not_all}` : ''}`, entry, icon);
     else if (failed) warn(`Could not do it for ${done.length > 0 ? not_all : `${plural_number(failed, 'region')}: ${why}`}`);
     return done;
   };

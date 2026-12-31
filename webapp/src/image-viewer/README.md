@@ -447,7 +447,14 @@ const [selected, setSelected] = useState(null);
   button or two fingers pan. Drawing stops after a rectangle (`keepDrawing` goes on), or with <kbd>Esc</kbd>. Without it,
   <kbd>Ctrl</kbd>+drag (<kbd>Cmd</kbd>) draws one. Control it with `drawing` / `onDrawingChange`; `drawingLabel` says next to the pointer what the
   next one will be.
-- **Select**: click a region; where several are stacked, the smallest, then the next one at each click. A click elsewhere unselects it, so does
+- **Outlines and points**: `regionTools={['box', 'outline', 'point']}` adds a choice next to Draw, with the keys <kbd>b</kbd>, <kbd>l</kbd> and <kbd>x</kbd>.
+  Outlines: each click adds a corner, a drag draws around it freehand. A click on the first corner, a double-click or <kbd>Enter</kbd> closes it,
+  <kbd>Backspace</kbd> takes a corner back. Selected, its corners move, the middles of its edges add one, <kbd>Alt</kbd>+click removes one;
+  <kbd>,</kbd> and <kbd>.</kbd> pick a corner for the arrows and <kbd>Delete</kbd>. A click makes a point, that keeps its size on screen.
+  `onRegionCreate` and `onRegionChange` give `{ type: 'polygon', points: [[x, y], ...], x, y, w, h }`, with the box around it, or
+  `{ type: 'point', x, y }`; boxes have no `type`. Give these fields back in `editableRegions`: spread them. Coordinates are rounded to 1/100 of a pixel. They also show in `layers`
+  and `regionSets`. Remember the tool with `regionTool` / `onRegionToolChange`.
+- **Select**: click a region; where several are stacked, the smallest, then the next one at each click. An outline is where it's drawn, not the box around it. A click elsewhere unselects it, so does
   <kbd>Esc</kbd>. <kbd>[</kbd> <kbd>]</kbd> go to the previous and the next one, <kbd>z</kbd> zooms to it and back. Control it with `selectedRegion` /
   `onRegionSelect`; `focusRegion` shows one, `hoveredRegion` / `onRegionHover` link the image with your list.
 - **Change**: drag the selected region to move it (<kbd>Shift</kbd>: along one direction), a handle or anywhere on a side to resize it (<kbd>Shift</kbd> keeps
@@ -459,13 +466,13 @@ const [selected, setSelected] = useState(null);
 - **Many**: <kbd>Shift</kbd>+click calls `onRegionToggle` (give `ticked` back), <kbd>Ctrl</kbd>+<kbd>D</kbd> or <kbd>Alt</kbd>+drag `onRegionDuplicate`,
   <kbd>Ctrl</kbd>+<kbd>C</kbd> and <kbd>V</kbd> `onRegionCopy` and `onRegionPaste`.
 - Every key works only when you give its callback: without `onRegionLabelKey`, <kbd>1</kbd>–<kbd>4</kbd> pick the mode.
-- Regions are in **whole pixels, inside the image**: of the image shown, or of an image of `imageWidth` x `imageHeight`
+- Boxes are in **whole pixels**, and all regions **inside the image**: of the image shown, or of an image of `imageWidth` x `imageHeight`
   (e.g. the full-size image an annotation was drawn on, shown here downscaled): they're scaled like `regionSets`', and
   edits stay in their own pixels. Drawn rectangles come in the pixels of the image shown, with its size.
 - `readOnly: true` regions show without handles, and can be selected. Elsewhere on the image, drags still pan and the
   wheel zooms.
 - They're edited on the first image (not in tiles of more than two images). For users without a pointer, offer a way
-  to add a rectangle (`centeredRect(size)` makes one in the middle of the image) and to type its coordinates: the
+  to add a region (`centeredShape(tool, size)` makes one in the middle of the image) and to type its coordinates: the
   arrows then move it.
 
 ### Blind test
@@ -548,11 +555,12 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `layerGroupsKept`, `onLayersReset`, `layersResetText` | `string[]`, `() => void`, `string` | | Groups shown even with one layer. The menu's **Back to the default** |
 | `layersText` | `string` | "Layers 1/3" | What the layers' button says |
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
-| `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly?, ticked? }]` | | [Regions users edit](#editable-regions) on the first image |
+| `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly?, ticked?, type?, points? }]` | | [Regions users edit](#editable-regions) on the first image |
 | `selectedRegion`, `defaultSelectedRegion`, `onRegionSelect` | id or `null` | `null` | The editable region selected |
 | `drawing`, `defaultDrawing`, `onDrawingChange`, `keepDrawing` | `boolean` | `false` | Whether users draw a rectangle by dragging (r) |
 | `onRegionCreate`, `onRegionChange`, `onRegionDelete` | `({ x, y, w, h, imageWidth, imageHeight })`, `(id, { x, y, w, h }, { reason })`, `(id)` | | Drawn, moved or resized, deleted |
-| `drawingLabel` | `{ text, color? }` | | What the next rectangle will be, shown at the pointer |
+| `regionTools`, `regionTool`, `defaultRegionTool`, `onRegionToolChange` | `('box' \| 'outline' \| 'point')[]`, one of them | `['box']` | What users can draw, and the one they do (b, l, x) |
+| `drawingLabel` | `{ text, color? }` | | What the next region will be, shown at the pointer |
 | `hoveredRegion`, `onRegionHover` | id or `null` | | The region pointed at, by your app, or on the image |
 | `focusRegion` | `{ id }` | | Zooms to a region. A new object does it again |
 | `renderSelectedRegion` | `(region) => ReactNode` | | Shown next to the selected region. Give a stable function |
@@ -569,7 +577,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `className`, `style` | | | On the viewer's root |
 
 The types are in `index.d.ts`. The package also exports helpers: `iiifUrl`, `thumbnailUrl`, `openImage`,
-`DIFF_METHODS`, `AGGREGATIONS`, `normalizeDiff`, `diffAt`, `regionAsYaml`, `scaleRegion`, `clipRegion`, `centeredRect`, `clampRect`,
+`DIFF_METHODS`, `AGGREGATIONS`, `normalizeDiff`, `diffAt`, `regionAsYaml`, `scaleRegion`, `clipRegion`, `centeredRect`, `centeredShape`, `clampRect`,
 `snapRect`, `MODES`.
 
 ### Keyboard
@@ -577,7 +585,7 @@ Anywhere on the page: for the viewer in full screen, else under the mouse, else 
 last if it's in view, else the first in view. <kbd>1</kbd>–<kbd>4</kbd> the mode, <kbd>t</kbd> toggle: in single mode
 the other image (like a click on the image), else swap the sides (or the order of the difference alone), <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom, <kbd>p</kbd> pixel values, <kbd>a</kbd> analysis panel,
 <kbd>h</kbd> blind test (then reveal, then end), <kbd>c</kbd> compare with the reference, or the image of `compareWith` picked last, <kbd>f</kbd> full screen (<kbd>Esc</kbd> leaves), <kbd>[</kbd> <kbd>]</kbd> previous / next region, <kbd>o</kbd> the regions' outlines. With editable regions:
-<kbd>r</kbd> draw, <kbd>[</kbd> <kbd>]</kbd> select the previous / next one, the arrows move it, <kbd>Enter</kbd> edits its label, <kbd>z</kbd> zooms to it, <kbd>Delete</kbd> deletes it, <kbd>Esc</kbd> drops what's being dragged, then unselects, then stops drawing. [All of them](#editable-regions). The wheel or a pinch zooms, a drag pans, a
+<kbd>r</kbd> draw (<kbd>b</kbd> boxes, <kbd>l</kbd> outlines, <kbd>x</kbd> points), <kbd>[</kbd> <kbd>]</kbd> select the previous / next one, the arrows move it, <kbd>Enter</kbd> edits its label, <kbd>z</kbd> zooms to it, <kbd>Delete</kbd> deletes it, <kbd>Esc</kbd> drops what's being dragged, then unselects, then stops drawing. [All of them](#editable-regions). The wheel or a pinch zooms, a drag pans, a
 double-click zooms in.
 
 

@@ -1,5 +1,5 @@
 /**
- * The page of the sets of annotations (AnnotationSetsPage.jsx): whose they are, how many annotations; who sees them, their name, archiving
+ * The table of the sets of annotations (annotationsPage/SetsView.jsx, ?view=sets): whose they are, how many annotations; who sees them, their name, archiving
  * them, changed from there; what it says when there are none.
  * Run with: cd webapp && npm test -- annotationSets
  */
@@ -31,7 +31,7 @@ const answers = (overrides = {}) => ({
   'PATCH /api/v1/annotation-sets/1': (url, body) => [200, { ...truth, ...body }],
   ...overrides,
 });
-const renderPage = (served = answers(), user = alice) => {
+const renderPage = (served = answers(), user = alice, address = '/p/annotations?view=sets') => {
   const calls = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const method = init.method ?? 'GET';
@@ -42,7 +42,7 @@ const renderPage = (served = answers(), user = alice) => {
     const [status, data] = typeof answer === 'function' ? answer(url, body) : [200, answer];
     return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
   }));
-  history.replace('/p/annotations');
+  history.replace(address);
   renderWithProviders(
     <HistoryRouter history={history}><RouteMatch match={{ path: route_paths.annotations, url: '/p/annotations', params: { project_id: 'p' } }}><AnnotationSetsPage/></RouteMatch></HistoryRouter>,
     { user, siteConfig: {} },
@@ -61,7 +61,8 @@ afterEach(() => {
 test("one's own sets first, with their annotations here and elsewhere, and links to the inputs", async () => {
   const calls = renderPage();
   const mine = await screen.findByRole('region', { name: 'Your sets' });
-  expect(within(mine).getByRole('link', { name: '1,200 on 300 inputs' })).toHaveAttribute('href', '/p/inputs?annotation_set=1');
+  expect(within(mine).getByRole('link', { name: '1,200' })).toHaveAttribute('href', '/p/annotations?set=1');
+  expect(within(mine).getByRole('link', { name: '300 inputs' })).toHaveAttribute('href', '/p/inputs?annotation_set=1');
   expect(within(mine).getByText('40 in other projects')).toBeInTheDocument();
   const others = screen.getByRole('region', { name: "Others' sets" });
   expect(within(others).getByText('by Bob B')).toBeInTheDocument();
@@ -71,10 +72,10 @@ test("one's own sets first, with their annotations here and elsewhere, and links
   expect(calls[0].url).toContain('counts=1');
 });
 
-test('a set opens on its labels, that filter the inputs, and how to use it', async () => {
+test('a set opens on its labels, that lead to its regions, and how to use it', async () => {
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: 'labels/road-users' }));
-  expect(await screen.findByRole('link', { name: /^car 900/ })).toHaveAttribute('href', '/p/inputs?annotation_set=1&label=car');
+  expect(await screen.findByRole('link', { name: /^car 900/ })).toHaveAttribute('href', '/p/annotations?set=1&label=car');
   expect(screen.getByText(code(/annotations:\n {4}# to keep those of a day: labels\/road-users@\d{4}-\d\d-\d\d\n {4}sets: labels\/road-users\n.*\n {2}# one_run_per: annotation$/))).toBeInTheDocument();
   expect(screen.getByText(code(/annotations\.find\(\n {4}"labels\/road-users"/))).toBeInTheDocument();
 });
@@ -85,7 +86,7 @@ test('search looks at names, descriptions and people', async () => {
   expect(screen.getByRole('button', { name: 'review/missed' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'labels/road-users' })).not.toBeInTheDocument();
   // links to the page keep it
-  await waitFor(() => expect(window.location.search).toBe('?q=bob'));
+  await waitFor(() => expect(window.location.search).toBe('?view=sets&q=bob'));
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search sets' }), { target: { value: 'nothing' } });
   expect(screen.getByText('No set matches')).toBeInTheDocument();
 });
@@ -186,11 +187,18 @@ test("an open set is in the address; its batch runs on inputs like the project's
   }));
   fireEvent.click(await screen.findByRole('button', { name: 'labels/road-users' }));
   expect(await screen.findByText(code(/inputs: \["night\/dual cam\/\*\.raw"\]/))).toBeInTheDocument();
-  expect(window.location.search).toBe('?open=1');
+  expect(window.location.search).toBe('?view=sets&open=1');
   expect(screen.getByRole('button', { name: 'Copy: in a batch' })).toBeInTheDocument();
   expect(calls.find(c => c.url.includes('/labels')).url).toContain('limit=200');
   fireEvent.click(await screen.findByRole('button', { name: '+15 more' }));
   expect(screen.getByRole('link', { name: /^l44/ })).toBeInTheDocument();
+});
+
+test('links from when the page was only this table still open the set', async () => {
+  renderPage(answers(), alice, '/p/annotations?open=1');
+  fireEvent.click(await screen.findByRole('button', { name: 'labels/road-users', expanded: true }));
+  expect(screen.getByRole('button', { name: 'labels/road-users', expanded: false })).toBeInTheDocument();
+  expect(window.location.search).toBe('?view=sets');
 });
 
 test('a double click archives once', async () => {

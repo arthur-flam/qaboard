@@ -471,9 +471,10 @@ import json, qaboard
 from qaboard.input_collections import CollectionInput
 box = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 30, 'h': 40}
 item = CollectionInput(id=1, database='/data', path='street/a.jpg', region=box, annotation={'id': 'abcdefghijklmnop', 'set': 'labels/cars', 'set_id': 'uri77krxte74puod', 'labels': ['car'], 'version': 2, 'region': box})
-for given in (iter([item, {'labels': ['mine'], 'region': box}]), [], None):
+whole = {'labels': ['blurry'], 'region': None}
+for given in (iter([item, {'labels': ['mine'], 'region': box}, whole]), [], None):
   with qaboard.start_run('street/a.jpg', database='/data', annotations=given, capture_output=False) as run: pass
-  print(json.dumps([run.annotations, dict(run.params)]))
+  print(json.dumps([run.annotations, dict(run.params), run.input_labels]))
 try:
   qaboard.start_run('street/a.jpg', annotations=['car'])
 except TypeError as e:
@@ -482,18 +483,20 @@ except TypeError as e:
     result = self.python(code=code, server=server, QA_STORAGE='upload')
     self.assertEqual(result.returncode, 0, result.stderr)
     *runs, refused = [json.loads(line) for line in result.stdout.splitlines()]
-    self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, _ in runs], [[['car'], ['mine']], [], None])
+    self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, *_ in runs], [[['car'], ['mine']], [], None])
     # the same run whatever they are
-    self.assertEqual([params for _, params in runs], [{}, {}, {}])
+    self.assertEqual([params for _, params, _ in runs], [{}, {}, {}])
+    # what's said of the whole input is apart, and counts
+    self.assertEqual([labels and [a['labels'] for a in labels] for *_, labels in runs], [[['blurry']], [], None])
     used = [body['data'].get('annotations_used') for body in server.outputs() if not body['is_pending']]
-    self.assertEqual([u and (u['count'], u.get('sets')) for u in used], [(2, ['uri77krxte74puod']), (0, None), None])
+    self.assertEqual([u and (u['count'], u.get('sets')) for u in used], [(3, ['uri77krxte74puod']), (0, None), None])
     self.assertIn("a list of what qaboard.annotations.find() gives", refused)
 
   def test_a_region_is_a_box_or_some_time(self):
     for region in ('[0, 0, 10, 10]', "{'start': 5, 'end': 5}", "{'start': 5}"):
       result = self.python(code=f"import qaboard\nqaboard.start_run('a.jpg', region={region})")
-      self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, or in seconds, "
-                    f"like {{'start': 12.4, 'end': 15}}, not {region}", result.stderr)
+      self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, in seconds, "
+                    f"like {{'start': 12.4, 'end': 15}}, or in lines, like {{'first_line': 41, 'last_line': 46}}, not {region}", result.stderr)
 
 
 class TestMissedTargets(ActiveRunTestCase):

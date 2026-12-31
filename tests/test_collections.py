@@ -365,6 +365,27 @@ class TestBatches(FakeServerTestCase):
                 {'start': 1, 'end': sys.float_info.max}, {'start': 1, 'end': 10**400}, {'start': 1, 'end': 10_000_001}):
       self.assertIsNone(region_of(bad), bad)
 
+  def test_outlines_points_and_lines_are_given_to_their_runs(self):
+    from qaboard.conventions import run_dir_in_commit
+    from qaboard.iterators import region_of
+    points = [[10, 10], [60.5, 12], [40, 80]]
+    outline = {'type': 'polygon', 'points': points, 'x': 10, 'y': 10, 'w': 51, 'h': 70}
+    point, lines = {'type': 'point', 'x': 5, 'y': 9.5}, {'type': 'lines', 'first_line': 41, 'last_line': 46}
+    answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'a.txt'))
+    for item, region in zip(answer['inputs'], ({**outline, 'image_width': 100, 'image_height': 100}, point, {**lines, 'quote': 'ERROR'}), strict=True):
+      item['region'] = region
+    self.serve({('group/repo/sub', 'odd'): (200, answer)})
+    runs = self.runs('my-batch:\n  collections: odd\n')
+    self.assertEqual([r.extra_parameters['input_region'] for r in runs], [outline, point, lines])
+    self.assertEqual(len({run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}), 3)
+    # as scripts write them: without a type nor bounds, closed
+    self.assertEqual([region_of(r) for r in ({'points': [*points, points[0]]}, {'x': 5, 'y': 9.5}, {'first_line': 41, 'last_line': 46.0})], [outline, point, lines])
+    inf, nan = float('inf'), float('nan')
+    for bad in ({'points': points[:2]}, {'points': [[1, 0], [1, 5], [1, 9]]}, {'points': [[-1, 0], [1, 5], [5, 9]]}, {'points': [[0, 0], [1, inf], [5, 9]]}, {'points': [[0, 0], [1], [5, 9]]}, {'points': 5},
+                {'points': [[i, i * i] for i in range(1001)]}, {'x': inf, 'y': 1}, {'x': nan, 'y': 1}, {'x': -1, 'y': 1}, {'x': True, 'y': 1},
+                {'first_line': 0, 'last_line': 1}, {'first_line': 2, 'last_line': 1}, {'first_line': 1.5, 'last_line': 2}, {'first_line': 1, 'last_line': inf}, {'first_line': 1}):
+      self.assertIsNone(region_of(bad), bad)
+
   def test_only_collections(self):
     """Without inputs, a batch runs on its collections only, not on every input of the database"""
     self.serve({('group/repo/sub', 'night'): (200, resolved(name='night', inputs=self.inputs('b.txt')))})

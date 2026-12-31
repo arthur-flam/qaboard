@@ -389,6 +389,21 @@
                 "required": false,
                 "secondary_opts": []
               },
+              "outlines": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_OUTLINES",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--outlines"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
               "project": {
                 "choices": null,
                 "count": false,

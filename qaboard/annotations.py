@@ -10,6 +10,9 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
       item.absolute_path, item.annotation["labels"], [item.region[key] for key in "xywh"]
       # a region of a sound or a video is some time of it: item.region["start"], item.region["end"], in seconds
 
+    # an outline has the box around it too, and its item.region["points"], a point has x and y, lines of a text item.region["first_line"], ["last_line"].
+    # item.region is None when it's about the whole input: someone said that a photo is blurry, or rated an answer
+
     # the ground truth of some images, from several sets
     truth = qaboard.annotations.find(["labels/*", "dana/missed"], inputs=["/mnt/data/street/0001.png", "/mnt/data/street/0002.png"])
 
@@ -32,6 +35,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Iterator, List,
 import click
 
 from .input_collections import CollectionError, CollectionInput, CollectionNotFound, _call, _input_from, current_project
+from .matching import MAX_POINTS
 from .run_annotations import asking
 
 if TYPE_CHECKING:
@@ -48,24 +52,25 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
          database: Union[str, Path, None] = None, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None,
          _for_a_batch: Optional[Dict[str, Any]] = None) -> Iterator[CollectionInput]:
   """
-  The regions people marked on the project's inputs: items like those of collections, by input, each with its `region`:
-  {type: 'bbox', x, y, w, h} in the input's pixels, or {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
-  when it's also a box in the picture), and its `annotation`: {id, set, set_id, labels, description, color, attributes, version, region}, like context.annotations in run(),
+  What people said of the project's inputs: items like those of collections, by input, each with its `region`:
+  {type: 'bbox', x, y, w, h} in the input's pixels, {type: 'polygon', points: [[x, y], ...], x, y, w, h} (an outline, and the box around it),
+  {type: 'point', x, y}, {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
+  when it's also a box in the picture), {type: 'lines', first_line, last_line, quote?} of a text, or None when it's about the whole input, and its `annotation`: {id, set, set_id, labels, description, color, attributes, version, region}, like context.annotations in run(),
   and `external_id`, what the file it was imported from calls it. A newer server can have other types of regions: look at `region["type"]`.
   - `sets`: a set's name, its id, a pattern like "noise/*", or a list of them. A renamed set also answers to its names of before.
     With a date, "labels/cars@2027-09-01", its annotations as they were at the end of that day (UTC), or at a time, "labels/cars@2027-09-01T14:05Z": what changed since doesn't count,
     and "noise/*@2027-09-01" leaves out the sets made since. By default every set that you see from the project, but the archived.
-  - `labels`: only the regions that have this label, or one of these.
+  - `labels`: only those that have this label, or one of these.
   - `inputs`: only those of these files: paths, absolute or in `database`, (database, path) pairs, or items of qaboard.inputs.find()
     and collections. By default all the inputs of the project.
   - `project`: by default the project of the current directory's qaboard.yaml.
-  A generator, with a request per 5,000 regions (and per 5,000 `inputs`). Raises CollectionNotFound when the project sees no set with one of the names,
+  A generator, with a request per 5,000 annotations (and per 5,000 `inputs`). Raises CollectionNotFound when the project sees no set with one of the names,
   and a CollectionError for a date that isn't over yet, or before the set was made.
   """
   project = project or current_project()
   if not project:
     raise CollectionError("Which project's inputs? qaboard.annotations.find(..., project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
-  query: Dict[str, Any] = {"project": project, "limit": PAGE}
+  query: Dict[str, Any] = {"project": project, "limit": PAGE, "whole_inputs": True}  # versions of qa that don't know them don't ask for them
   if sets is not None:
     query['sets'] = _names(sets)
   if labels is not None:
@@ -171,7 +176,9 @@ SAVED_INPUTS = 2000
 SAVED_SIZE = 5_000_000
 MAX_SAVED = 10_000
 
-BOX, TIMES = ('x', 'y', 'w', 'h'), ('start', 'end')
+BOX, TIMES, LINES = ('x', 'y', 'w', 'h'), ('start', 'end'), ('first_line', 'last_line')
+# what says a region next to its label, without a `region`
+PLACE = (*BOX, *TIMES, *LINES, 'points', 'quote')
 Annotations = Iterable[Mapping[str, Any]]
 
 
@@ -190,7 +197,7 @@ class Saved:
   kept: int = 0
   # the first of them: {"input", "id" (what you call it), "annotation" (its id in QA-Board)}
   kept_annotations: List[Dict[str, Any]] = field(default_factory=list)
-  # not saved: {"input", "id", "index", "error"} of those the server refused, e.g. boxes that go out of their image
+  # not saved: {"input", "id", "index", "error"} of those the server refused, e.g. regions that go out of their image
   refused: List[Dict[str, Any]] = field(default_factory=list)
 
   def __bool__(self) -> bool:
@@ -217,7 +224,9 @@ def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple
   `annotations`: {input: all its annotations}, or (input, annotations) pairs, e.g. from a generator. An input is a path, absolute or in
   `database`, a (database, path) pair, or an item of qaboard.inputs.find() and collections. Files QA-Board doesn't know are added to the project's inputs.
   Each annotation has:
-  - `x`, `y`, `w`, `h` in the input's pixels, or `start`, `end` in seconds of a sound or a video, or both. Or `region`, like find()'s items.
+  - `x`, `y`, `w`, `h` in the input's pixels, or `start`, `end` in seconds of a sound or a video, or both. Or `points`, [[x, y], ...], for an outline;
+    `x`, `y` alone for a point; `first_line`, `last_line` of a text, from 1, both included, and maybe their `quote`. Or `region`, like find()'s items:
+    `"region": None` for an annotation about the whole input, `{"region": None, "label": "blurry"}`, that needs a label or a description.
   - `label`, or `labels`, in any order. And maybe `description`, `color`, `attributes` ({name: any JSON value}).
   - `id`: what your file calls it, unique for its input. Tools can give others at each export: annotations that say the same are the same. Without it,
     one that moves is another one: the old one is deleted.
@@ -300,9 +309,9 @@ def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], into: str) -> Iterat
     if isinstance(annotations, (Mapping, str)):
       raise CollectionError(f"The annotations of {_name_of(item)} are a list, not {repr(annotations)[:80]}.")
     of_input = [_to_send(annotation, item, into) for annotation in annotations]
-    boxes = [box for sent in of_input if (box := sent['region']).get('w') is not None and box.get('x') is not None]
-    if any(not float(box[key]).is_integer() for box in boxes for key in ('x', 'w')) and all(box['x'] + box['w'] <= 1 and box.get('y', 0) + box.get('h', 0) <= 1 for box in boxes):
-      raise CollectionError(f"The boxes of {_name_of(item)} are all within its first pixel: they look like fractions of the image, from 0 to 1. Multiply x and w by its width, y and h by its height.")
+    corners = [corner for sent in of_input for corner in _corners(sent.get('region') or {})]
+    if any(not float(number).is_integer() for corner in corners for number in corner) and all(number <= 1 for corner in corners for number in corner):
+      raise CollectionError(f"The regions of {_name_of(item)} are all within its first pixel: they look like fractions of the image, from 0 to 1. Multiply x and w by its width, y and h by its height.")
     if len(of_input) > MAX_SAVED:
       raise CollectionError(f"{_name_of(item)} has {len(of_input):,} annotations: an input has at most {MAX_SAVED:,} per set.")
     of_input_size = len(json.dumps(of_input, default=str))
@@ -313,6 +322,18 @@ def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], into: str) -> Iterat
     count, size = count + len(of_input), size + of_input_size
   if chunk:
     yield chunk
+
+
+def _corners(region: Mapping[str, Any]) -> List[Tuple[float, float]]:
+  """The points of a region, those of a box from its first to its last"""
+  if points := region.get('points'):
+    return [(point[0], point[1]) for point in points if len(point) == 2 and None not in point]
+  x, y, w, h = (region.get(key) for key in BOX)
+  return [] if x is None or y is None else [(x, y), (x + (w or 0), y + (h or 0))]
+
+
+def _is_number(value: Any) -> bool:
+  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _plain(value: Any) -> Any:
@@ -336,7 +357,7 @@ def _id_to_send(value: Any) -> Any:
 
 def _to_send(annotation: Mapping[str, Any], item: Any, into: str = '') -> Dict[str, Any]:
   """As the server reads it: {id, region, labels, description, color, attributes}"""
-  known = {'id', 'region', *BOX, *TIMES, 'label', 'labels', 'description', 'color', 'attributes'}
+  known = {'id', 'region', *PLACE, 'label', 'labels', 'description', 'color', 'attributes'}
   if isinstance(annotation, Mapping) and 'version' in annotation and 'set' in annotation:
     # find()'s: its id is QA-Board's, and in the set it was imported in its file's
     if annotation['set'] == into and not annotation.get('external_id'):
@@ -349,24 +370,31 @@ def _to_send(annotation: Mapping[str, Any], item: Any, into: str = '') -> Dict[s
     raise CollectionError(f"An annotation of {_name_of(item)} has both `label` and `labels`: give one of them.")
   annotation = _plain(annotation)
   region = {key: value for key, value in (annotation.get('region') or {}).items() if key != 'annotation'}
-  region.update({key: annotation[key] for key in (*BOX, *TIMES) if annotation.get(key) is not None})
-  if wrong := [key for key in (*BOX, *TIMES) if region.get(key) is not None and (isinstance(region[key], bool) or not isinstance(region[key], (int, float)) or math.isinf(region[key]))]:
+  region.update({key: annotation[key] for key in PLACE if annotation.get(key) is not None})
+  if wrong := [key for key in (*BOX, *TIMES, *LINES) if region.get(key) is not None and not _is_number(region[key])]:
     raise CollectionError(f"An annotation of {_name_of(item)} can't be saved: {wrong[0]} is {region[wrong[0]]!r}, not a number.")
-  region.setdefault('type', 'interval' if 'start' in region else 'bbox')
+  points = region.get('points')
+  if points is not None and not (isinstance(points, list) and all(isinstance(point, list) and len(point) == 2 and all(map(_is_number, point)) for point in points)):
+    raise CollectionError(f"An annotation of {_name_of(item)} can't be saved: `points` is a list of points, [[x, y], ...], not {repr(points)[:80]}.")
+  if region:
+    from .iterators import type_of
+    region['type'] = region.get('type') or type_of(region)
   labels = [annotation['label']] if annotation.get('label') is not None else annotation.get('labels')
-  sent = {'id': _id_to_send(annotation.get('id')), 'region': region, 'labels': [labels] if isinstance(labels, str) else list(labels or []),
+  sent = {'id': _id_to_send(annotation.get('id')), 'region': region or None, 'labels': [labels] if isinstance(labels, str) else list(labels or []),
           **{key: annotation[key] for key in ('description', 'color', 'attributes') if annotation.get(key)}}
-  return {key: value for key, value in sent.items() if value is not None}
+  # a forgotten region isn't an annotation about the whole input: the server says so
+  return {key: value for key, value in sent.items() if value is not None or (key == 'region' and 'region' in annotation)}
 
 
-def from_coco(file: Union[str, Path, Dict[str, Any]], images: Union[str, Path, Callable[[Dict[str, Any]], Any], None] = None) -> "Iterator[Tuple[Any, List[Dict[str, Any]]]]":
+def from_coco(file: Union[str, Path, Dict[str, Any]], images: Union[str, Path, Callable[[Dict[str, Any]], Any], None] = None, outlines: bool = False) -> "Iterator[Tuple[Any, List[Dict[str, Any]]]]":
   """
   The boxes of a COCO file, for save(): qaboard.annotations.save("labels/road-users", qaboard.annotations.from_coco("labels.json", images="/mnt/data/street")).
   `file`: its path, or what's in it. `images`: the folder its `file_name`s are in, by default the file's own; or a function that gives an image's input from
   its entry in the file, e.g. `lambda image: ("s3://bucket", image["file_name"])`.
   Each image comes with its boxes, also those without any: boxes the file doesn't have anymore are deleted. Labeled with their category; `iscrowd`, `score` and
-  `attributes` (CVAT's exports) are kept in their attributes, and their `area` when it's the one of a mask. Not their segmentation nor their keypoints: QA-Board has
-  boxes, it says so on stderr. A box that goes out of its image by less than a pixel is cut to it, by more it's refused, and so are those of an image that QA-Board knows with another size.
+  `attributes` (CVAT's exports) are kept in their attributes, and their `area` when it's the one of a mask. Not their keypoints.
+  `outlines`: the objects drawn as one polygon are outlines. Not by default, nor those in several parts, with holes (RLE) or of more than 1,000 points: only
+  their box is kept, it says so on stderr. A box that goes out of its image by less than a pixel is cut to it, by more it's refused, and so are those of an image that QA-Board knows with another size.
   """
   if isinstance(file, (str, Path)):
     folder: Union[str, Path] = Path(file).resolve().parent
@@ -396,18 +424,19 @@ def from_coco(file: Union[str, Path, Dict[str, Any]], images: Union[str, Path, C
     attributes = {**(annotation.get('attributes') or {}), **({'iscrowd': True} if annotation.get('iscrowd') else {}),
                   **({'score': annotation['score']} if annotation.get('score') is not None else {})}
     width, height = annotation['bbox'][2:4]
+    size, outline = sizes[annotation['image_id']], None
     if _has_mask(annotation, width * height):
-      masks += 1
+      outline = _outline(annotation['segmentation'], *size) if outlines else None
+      masks += outline is None
       if isinstance(annotation.get('area'), (int, float)):
         attributes['area'] = annotation['area']
-    size = sizes[annotation['image_id']]
     of_image[annotation['image_id']].append({
-      **({'id': annotation['id']} if annotation.get('id') is not None else {}), **_inside(annotation['bbox'], *size),
+      **({'id': annotation['id']} if annotation.get('id') is not None else {}), **({'points': outline} if outline else _inside(annotation['bbox'], *size)),
       **({'region': {'image_width': size[0], 'image_height': size[1]}} if all(size) else {}),
       'label': categories[annotation['category_id']], **({'attributes': attributes} if attributes else {}),
     })
   if masks:
-    click.secho(f"{masks:,} of the {len(coco['annotations']):,} annotations have a mask: only their boxes are kept.", fg='yellow', err=True)
+    click.secho(f"{masks:,} of the {len(coco['annotations']):,} annotations have a mask{' that is more than an outline' if outlines else ''}: only their boxes are kept.{'' if outlines else ' Their outlines too with outlines=True (--outlines).'}", fg='yellow', err=True)
   for image in coco['images']:
     yield images(image) if callable(images) else (Path(images) / image['file_name']).as_posix(), of_image[image['id']]
 
@@ -419,6 +448,18 @@ def _has_mask(annotation: Mapping[str, Any], box_area: float) -> bool:
     return False
   is_box = isinstance(segmentation, list) and len(segmentation) == 1 and len(segmentation[0]) in (8, 10) and (area is None or math.isclose(area, box_area, rel_tol=0.01, abs_tol=1))
   return not is_box
+
+
+def _outline(segmentation: Any, width: Optional[float], height: Optional[float]) -> Optional[List[List[float]]]:
+  """The points of a COCO segmentation in one part, [[x1, y1, x2, y2...]], cut to its image like _inside(). None for what isn't one outline: several parts, or RLE"""
+  if not isinstance(segmentation, list) or len(segmentation) != 1 or not isinstance(segmentation[0], list):
+    return None
+  numbers = segmentation[0]
+  if len(numbers) % 2 or not 3 <= len(numbers) // 2 <= MAX_POINTS or not all(map(_is_number, numbers)):
+    return None
+  def cut(value: float, size: Optional[float]) -> float:
+    return 0 if -1 < value < 0 else size if size and size < value < size + 1 else value
+  return [[cut(x, width), cut(y, height)] for x, y in zip(numbers[::2], numbers[1::2], strict=True)]
 
 
 def _inside(bbox: Sequence[float], width: Optional[float], height: Optional[float]) -> Dict[str, float]:
@@ -436,7 +477,7 @@ def _inside(bbox: Sequence[float], width: Optional[float], height: Optional[floa
 
 @click.group(name='annotations')
 def annotations():
-  """The regions people and tools marked on inputs, in QA-Board."""
+  """What people and tools marked on inputs, in QA-Board."""
   pass
 
 
@@ -444,10 +485,11 @@ def annotations():
 @click.argument('set_name', metavar='SET')
 @click.argument('file', type=click.Path(exists=True, dir_okay=False))
 @click.option('--images', default=None, help="The folder of the file's images, from the current folder. Default: the file's own folder.")
+@click.option('--outlines', is_flag=True, help="Keep the outlines of objects drawn as one polygon, not only their boxes.")
 @click.option('--allow-missing', is_flag=True, help="Also when the images aren't on this machine: only the server has them.")
 @click.option('--project', default=None, help="Default: the project of the current qaboard.yaml.")
 @click.option('--visibility', type=click.Choice(['everyone', 'project', 'personal']), default=None, help="Who sees the set, when it's made. Default: everyone.")
-def import_command(set_name, file, images, allow_missing, project, visibility):
+def import_command(set_name, file, images, outlines, allow_missing, project, visibility):
   """
   Save the boxes of a COCO file in a set of annotations, made if there's none: `qa annotations import labels/road-users labels.json --images /mnt/data/street`.
   Run it again when the file changes: boxes are added, updated and deleted to follow it, except what people changed in QA-Board. For
@@ -459,7 +501,7 @@ def import_command(set_name, file, images, allow_missing, project, visibility):
   try:
     if images is not None and '://' not in images:
       images = str(Path(images).resolve())
-    found = list(from_coco(file, images))
+    found = list(from_coco(file, images, outlines=outlines))
     if '://' not in str(images) and not allow_missing:
       _check_images([path for path, _ in found])
     saved = save(set_name, found, project=project, visibility=visibility)

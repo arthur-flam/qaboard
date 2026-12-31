@@ -38,7 +38,7 @@ from ..inputs.collections import CollectionError, clean_project, clean_text, fla
 from ..inputs.annotation_imports import clean_import, plan_import, AUTO
 from ..inputs.annotations import (
   AnnotationError, clean_strings, clean_asked_inputs, choose_sets, name_and_date, names_of_file, MAX_SETS_ASKED, MAX_LABELS_ASKED, MAX_ANNOTATIONS_FOUND,
-  normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_said, clean_method,
+  normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_said, require_said, clean_method,
   clean_version, clean_label_query, clean_visibility, clean_editors, refuse_renamed, clean_path, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_annotation,
   serialize_change, stale_error, snapshot, scope_of as scope_of_sets, MAX_ANNOTATIONS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
 )
@@ -489,11 +489,12 @@ def asked_input_ids(names, project_id: str, scope, viewer: Viewer):
 @reads_only
 def find_annotations():
   """
-  {project, sets?, labels?, inputs?, after?, limit?} => {annotations: [Annotation], sets: [Set], inputs: [{id, database, path, metadata}], missing, renamed, at, next}
+  {project, sets?, labels?, inputs?, whole_inputs?, after?, limit?} => {annotations: [Annotation], sets: [Set], inputs: [{id, database, path, metadata}], missing, renamed, at, next}
   The annotations seen from the project, by input. It only reads: a POST because `inputs` can be long. As open as an input's annotations (GET).
   `sets`: names (also those that sets had before they were renamed), public ids, or patterns like `noise/*`, by default all but the archived. With a date, `labels/cars@2027-09-01`,
   their annotations as they were then (annotations.name_and_date). `labels`: the annotations with one of them. `inputs`:
-  [{database, path}], as runs name them, by default all those the project sees. In the answer, `sets` and `inputs` are those of the
+  [{database, path}], as runs name them, by default all those the project sees. `whole_inputs`: true to also get the annotations about whole inputs (`region`
+  null): not by default, as versions of `qa` that don't know them would stop their batches. In the answer, `sets` and `inputs` are those of the
   page's annotations, `missing` the `sets` asked that don't exist, `renamed` {name asked: name now} of the sets asked by a name they had, `at` the server's time (UTC) of the answer, and `next` what to send as `after` for the next page.
   """
   try:
@@ -537,6 +538,7 @@ def annotations_found(body: dict):
     raise AnnotationError("`personal_sets` is all or named")
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return None, forbidden
+  whole_inputs = clean_flag(body.get('whole_inputs', False), 'whole_inputs')
   viewer, scope, at = Viewer(), readable_scope(project_id), annotation_catalog.utcnow()
   input_ids = None if asked is None else asked_input_ids(asked, project_id, scope, viewer)
   bare_names = [(name, *name_and_date(name, at)) for name in names or []]
@@ -550,7 +552,7 @@ def annotations_found(body: dict):
   chosen, missing = choose_sets(list(known.values()), names, personal_sets, old_names, names_ever, at)
   # an empty list of labels asks for none
   found = [] if labels == [] else annotation_catalog.find_annotations(
-    [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels,
+    [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels, whole_inputs=whole_inputs,
     after=None if after is None else id_of(Annotation, after) or MISSING, limit=limit + 1,
     **({"at": dates} if (dates := {row['id']: row['at'] for row in chosen if row.get('at') is not None}) else {}))
   if found is None:
@@ -608,7 +610,7 @@ def set_with_id(ref: str) -> Optional[dict]:
 @login_required
 def import_annotations():
   """
-  {project, set, inputs: [{input, annotations: [{id?, region, labels?, description?, color?, attributes?}]}], method?,
+  {project, set, inputs: [{input, annotations: [{id?, region (null: the whole input), labels?, description?, color?, attributes?}]}], method?,
   description?, color?, visibility?, editors?} => {set, created, added, updated, deleted, unchanged, kept, kept_annotations, refused}
   `set`: its name, one it had, or its public id. Made if there's none, with this description, color, visibility and editors: those of an existing set don't change.
   `input`: an id (POST /inputs registers files, and answers their ids). Each comes with all its annotations: those that earlier imports made
@@ -690,6 +692,8 @@ def fit_inputs(by_id: dict):
   for input_id, of_input in by_id.items():
     known, checked = sizes.get(input_id, (None, None)), False
     for external_id, values in list(of_input.annotations.items()):
+      if values['region'] is None:
+        continue
       try:
         values['region'] = with_input_size(values['region'], *known)
       except AnnotationError as e:
@@ -739,10 +743,11 @@ def set_to_draw_in(value, project_id: Optional[str]):
 @resolves(TestInput, 'input_id')
 def create_annotation(input_id):
   """
-  {set?, region: {x, y, w, h, image_width?, image_height?}, labels?, description?, color?, attributes?, method?, project?} => the
+  {set?, region: {x, y, w, h, image_width?, image_height?} or null, labels?, description?, color?, attributes?, method?, project?} => the
   Annotation, 201. `set`: its id, or its name (`project` is then required). In the input's pixels; inside the image
   when its size is known (sent, or recorded by the server: then they must be the same).
-  Of a sound or a video, `region` can be {type: 'interval', start, end} in seconds, with a box or not (annotations.clean_region).
+  Of a sound or a video, `region` can be {type: 'interval', start, end} in seconds, with a box or not (annotations.clean_region). An outline is {type: 'polygon', points},
+  a point {type: 'point', x, y}, lines of a text {type: 'lines', first_line, last_line, quote?}. null (not left out): about the whole input, with a label or a description.
   Without `set` (`project` is then required), it goes to the user's own set (own_set), made if it's their first box.
   """
   viewer = Viewer()
@@ -769,9 +774,12 @@ def create_annotation(input_id):
   elif forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
   try:
-    if body.get('region') is None:
-      raise AnnotationError("`region` is required: annotations are the only annotations written here for now", reason='invalid_region')
-    values = {'region': clean_region(body.get('region')), 'labels': [], **clean_said(body), 'method': clean_method(body.get('method'))}
+    if 'region' not in body:
+      # forgotten: not a note about the whole input
+      raise AnnotationError("`region` is required: null for an annotation about the whole input", reason='invalid_region')
+    region = None if body['region'] is None else clean_region(body['region'])
+    values = {'region': region, 'labels': [], **clean_said(body), 'method': clean_method(body.get('method'))}
+    require_said(region, values)
   except CollectionError as e:
     return error_response(e)
   if annotation_set is not None and annotation_set.get('archived_at') is not None:
@@ -779,7 +787,8 @@ def create_annotation(input_id):
   if input_id == MISSING or catalog.input_by_id(input_id) is None or not input_is_visible(input_id, project_id):
     return jsonify({"error": f"No run of {project_id} used this input.", "reason": "input_not_found"}), 404
   try:
-    values['region'] = with_input_size(values['region'], *size_for(input_id, values['region']))
+    if region is not None:
+      values['region'] = with_input_size(region, *size_for(input_id, region))
     annotation_set = annotation_set or own_set(viewer, project_id)
   except CollectionError as e:
     return error_response(e)
@@ -829,10 +838,11 @@ def editable_annotation(annotation_id: int, viewer: Viewer, project_id: Optional
 @resolves(Annotation, 'annotation_id')
 def edit_annotation(annotation_id):
   """
-  {version, region?: {x?, y?, w?, h?, start?, end?}, labels?, description?, color?, attributes?, project?} => the Annotation. `version`: the one the change starts from,
+  {version, region?: {x?, y?, w?, h?, start?, end?, points?, first_line?, last_line?, quote?}, labels?, description?, color?, attributes?, project?} => the Annotation. `version`: the one the change starts from,
   else 409 `stale_version` with the current `annotation`. A moved box is checked like a new one: in the input's pixels,
   inside its size (as drawn, and as the server recorded it). `region` can say the size, `image_width` and `image_height`: it's only
   used when it's the input's and the box was saved with width and height swapped (region_to_edit). An interval's x, y, w, h all null take its box off.
+  An outline's `points` are sent whole.
   What isn't sent stays as it is.
   """
   viewer = Viewer()
@@ -855,6 +865,8 @@ def edit_annotation(annotation_id):
     return jsonify(stale_error(annotation, True)), 409
   values: Dict[str, Any] = {}
   try:
+    if 'region' in body and body['region'] is None and annotation.get('region') is not None:
+      raise AnnotationError("This annotation is about a region: for the whole input, add another one", reason='invalid_region')
     if body.get('region') is not None:
       if annotation.get('region') is None:
         raise AnnotationError("This annotation is about the whole input: it has no region to move", reason='invalid_region')
@@ -862,9 +874,10 @@ def edit_annotation(annotation_id):
       # size, or without one, is checked against it), and inside the size it was drawn on
       region = clean_region(body['region'], region_to_edit(annotation, body['region']))
       # new times leave its box where it is: nothing to check
-      moved = any(key in body['region'] for key in REGION_COORDINATES)
+      moved = any(key in body['region'] for key in (*REGION_COORDINATES, 'points'))
       values['region'] = with_input_size(region, *size_for(annotation['input_id'], region)) if moved else region
     values.update(clean_said(body))
+    require_said(annotation.get('region'), {**annotation, **values})
   except CollectionError as e:
     return error_response(e)
   before = snapshot(annotation)

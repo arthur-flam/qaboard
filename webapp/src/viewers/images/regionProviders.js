@@ -39,7 +39,7 @@ import { http } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
 import { is_time_region, run_view } from '../runView';
 import { place_on_image } from './regionPlacement';
-import { is_box, labels_text } from '../../utils/runArea';
+import { is_box, is_point, labels_text } from '../../utils/runArea';
 import { LABEL_COLORS, colorIndex, is_color } from '../media/media';
 import { resetAfterEachTest } from '../../testState';
 import { input_link } from '../../inputs/address';
@@ -167,11 +167,14 @@ const said_of = said => ({
   ...(is_color(said?.color) ? { color: said.color } : {}),
 });
 
-// What the viewer draws of an annotation's region, by its type: boxes. null for some time of a sound or a video (their viewers show them), for a type
+// What the viewer draws of an annotation's region, by its type: boxes, outlines, points. An outline with too many corners for the run's data
+// comes without them: its box. null for some time of a sound or a video (their viewers show them), for a type
 // this version doesn't know, and for annotations about the whole input
 const drawn_region = region => {
   switch (region?.type ?? 'bbox') {
     case 'bbox': return is_box(region) ? { x: region.x, y: region.y, w: region.w, h: region.h } : null;
+    case 'polygon': return is_box(region) ? { type: 'polygon', x: region.x, y: region.y, w: region.w, h: region.h, ...(region.points ? { points: region.points } : {}) } : null;
+    case 'point': return is_point(region) ? { type: 'point', x: region.x, y: region.y } : null;
     default: return null;
   }
 };
@@ -196,7 +199,7 @@ export const qaboardAnnotationsToRegions = ({ annotations = [], sets = [], image
       id: a.id,
       public_id: a.public_id,
       group: a.group,
-      x: a.x, y: a.y, w: a.w, h: a.h,
+      ...drawn_region(a),
       imageWidth: a.image_width ?? image_width,
       imageHeight: a.image_height ?? image_height,
       label: a.labels.join(', ') || by_id[a.group].name,
@@ -218,7 +221,8 @@ export const USED_GROUP = 'used';
 export const run_annotations = (found, output, used_on = true) => {
   const used = used_annotations(output);
   const now = new Map((found?.regions ?? []).flatMap(region => [[String(region.id), region], [String(region.public_id), region]]));
-  const same = (a, b) => ['x', 'y', 'w', 'h'].every(key => a[key] === b[key]);
+  // (corners: when both have them)
+  const same = (a, b) => ['x', 'y', 'w', 'h'].every(key => a[key] === b[key]) && (!a.points || !b.points || JSON.stringify(a.points) === JSON.stringify(b.points));
   // the sets' regions by the annotation the run used: 'same' isn't drawn twice
   const since = new Map();
   const regions = used.map(({ id, set, labels, region, ...annotation }) => {

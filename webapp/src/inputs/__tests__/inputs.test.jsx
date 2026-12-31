@@ -14,7 +14,7 @@ import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
   is_text, set_meta_text, checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
-  python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
+  python_snippet, region_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
 } from '../api';
@@ -31,6 +31,7 @@ import { InputViewer, run_location, runs_count } from '../InputViewer';
 import { SaveCollectionDialog, AddToCollectionDialog } from '../CollectionDialogs';
 import { copyWithToast } from '../../utils/clipboard';
 import { usePrefsStore } from '../../stores/prefs';
+import { collection_part, summary } from '../collections/__tests__/answers';
 
 vi.mock('../../utils/clipboard', async original => ({ ...await original(), copyWithToast: vi.fn() }));
 
@@ -58,7 +59,7 @@ const stubApi = (answers = {}) => {
     const method = init.method ?? 'GET';
     calls.push({ url, method, body: init.body ? JSON.parse(init.body) : undefined });
     const key = Object.keys(answers).find(k => `${method} ${url}`.startsWith(k));
-    const answer = key ? answers[key] : {};
+    const answer = (/\/(summary|batches)\b/.test(key ?? '') ? null : collection_part(url)) ?? (key ? answers[key] : {});
     const [status, body] = typeof answer === 'function' ? answer(url, init) : [200, answer];
     return new Response(JSON.stringify(body), { status });
   }));
@@ -135,7 +136,7 @@ describe('the API', () => {
   });
 
   test('unknown sorts and folders are normalized from the URL', () => {
-    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, recorded: '', modified: '', live: false, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', ask: '', similar: '', annotation_set: '', label: '', has_annotations: false });
+    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, recorded: '', modified: '', live: false, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', ask: '', similar: '', annotation_set: '', label: '', has_annotations: false, without_annotations: false });
     expect(inputs_filters_from_query({ meta: '{"iso": [800, true], "x": [], "w": "rain"}' }).meta).toEqual({ iso: ['800', 'true'], w: ['rain'] });
   });
 
@@ -181,7 +182,7 @@ describe('the API', () => {
     expect(collectionQuery('abcdefgh234567ab').queryKey).toEqual(['collection', 'abcdefgh234567ab', 'latest', null]);
     expect(collectionQuery('abcdefgh234567ab').enabled).toBe(true);
     expect(collectionQuery('nope').enabled).toBe(false);
-    expect(collectionInputsQuery(7, 2, { q: ' ', project: 'p' }).queryKey).toEqual(['collection-inputs', '7', 2, { q: undefined, project: 'p' }]);
+    expect(collectionInputsQuery(7, 2, { q: 'a', project: 'p' }).queryKey).toEqual(['collection-inputs', '7', 2, { q: 'a', project: 'p' }]);
     const calls = stubApi({
       'GET /api/v1/collections/7/inputs?version=2&project=p&limit=2&offset=0': { inputs: [input(1), input(2)], total: 3 },
       'GET /api/v1/collections/7/inputs?version=2&project=p&limit=2&offset=2': { inputs: [input(3)], total: 3 },
@@ -361,6 +362,26 @@ describe('helpers', () => {
       'hard-cases:', '  configurations: [base]', '  collections:', '    - night/hard-cases@2',
     ].join('\n'));
     expect(batch_name('a/!!!')).toBe('collection');
+  });
+
+  test('code for regions reads what their type has', () => {
+    // outlines have their bounds: they're cut like boxes
+    expect(python_snippet('a@1', { types: ['bbox', 'polygon'] })).toContain('image.crop((x, y, x + w, y + h))');
+    expect(region_snippet(['polygon'])).toContain('image.crop((x, y, x + w, y + h))');
+    // points only have x and y
+    for (const code of [python_snippet('a@1', { types: ['point'] }), region_snippet(['point'])]) {
+      expect(code).toContain('x, y = region["x"], region["y"]');
+      expect(code).not.toMatch(/xywh|crop/);
+    }
+    expect(region_snippet(['lines'])).toContain('region["first_line"], region["last_line"]');
+    expect(region_snippet(['interval'])).toContain('region["start"], region["end"]');
+    // several types: by type, those read the same way together
+    const mixed = python_snippet('a@1', { types: ['bbox', 'point', 'polygon'], whole: true });
+    expect(mixed).toContain('if region is None:');
+    expect(mixed).toContain('if region["type"] in ("bbox", "polygon"):');
+    expect(mixed).toContain('elif region["type"] == "point":');
+    // one type: nothing to choose from
+    expect(region_snippet(['point'])).not.toContain('region["type"]');
   });
 
   test('the next version: removed inputs go, added ones come once, at the end', () => {
@@ -1212,7 +1233,12 @@ describe('a collection', () => {
     expect(tile.querySelector('img')).toHaveAttribute('src', '/api/v1/inputs/3/thumbnail?project=p');
     expect(screen.getByText('Removed blurry ones')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /Python/ }));
+    screen.getByRole('button', { name: 'Run on it' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Run on it' }));
+    expect(await screen.findByLabelText('qa/batches.yaml')).toHaveTextContent('collections: - night/hard-cases@2');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the YAML' }));
+    expect(copyWithToast).toHaveBeenCalledWith(expect.stringContaining('  collections:\n    - night/hard-cases@2'), { what: 'the YAML' });
+    fireEvent.click(screen.getByRole('tab', { name: 'In Python' }));
     await waitFor(() => expect(query_of().tab).toBe('python'));
     expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('collections.get("night/hard-cases@2")');
     expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('for item in collection:');
@@ -1220,10 +1246,9 @@ describe('a collection', () => {
     fireEvent.click(screen.getByRole('radio', { name: /The latest/ }));
     expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('collections.get("night/hard-cases")');
 
-    fireEvent.click(screen.getByRole('tab', { name: /Batch file/ }));
-    expect(screen.getByLabelText('qa/batches.yaml')).toHaveTextContent('collections: - night/hard-cases@2');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy the YAML' }));
-    expect(copyWithToast).toHaveBeenCalledWith(expect.stringContaining('  collections:\n    - night/hard-cases@2'), { what: 'the YAML' });
+    // closed: the focus is back where it was
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run on it' })).toHaveFocus());
   });
 
   test('favorite', async () => {
@@ -1303,7 +1328,7 @@ describe('a collection', () => {
       if (!screen.queryByRole('menuitem', { name })) fireEvent.click(await screen.findByRole('button', { name: 'Pin' }));
       fireEvent.click(await screen.findByRole('menuitem', { name }));
     };
-    const meta = () => document.querySelector('.qa-meta');
+    const meta = () => screen.getByRole('heading', { level: 1 }).parentElement;
     await pin('optics');
     await waitFor(() => expect(meta()).toHaveTextContent('optics'));
     await pin('isp');
@@ -1374,6 +1399,69 @@ describe('a collection', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Editing' })).not.toBeInTheDocument());
   });
 
+  test("what's in it: a value filters the inputs, and the numbers", async () => {
+    const metadata = [{ key: 'scene', type: 'text', count: 3, distinct: 2, values: [{ value: 'night', count: 2 }, { value: 'indoor', count: 1 }] }];
+    const calls = stubApi({
+      'GET /api/v1/collections/7/summary': summary({ metadata, annotations: { annotated: 1, of: 3, labels: [{ label: 'car', count: 1 }] }, never_run: 2 }),
+      'GET /api/v1/collections/7/inputs': url => [200, { inputs: inputs.slice(0, url.includes('scene') ? 2 : 3), total: url.includes('scene') ? 2 : 3 }],
+      'GET /api/v1/collections/7': collection_answer(),
+      'GET /api/v1/collections': { collections: [collection()] },
+    });
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    fireEvent.click(within(await screen.findByRole('region', { name: 'scene' })).getByRole('button', { name: /night/ }));
+    expect(await screen.findByText('2 of 3 inputs')).toBeInTheDocument();
+    expect(calls.some(c => c.url.includes('/summary?') && c.url.includes('scene'))).toBe(true);
+    expect(within(screen.getByRole('region', { name: 'scene' })).getByRole('button', { name: /night/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(screen.getByRole('region', { name: 'To check' })).getByRole('button', { name: /Never run/ }));
+    await waitFor(() => expect(calls.some(c => c.url.includes('/inputs?') && c.url.includes('scene') && c.url.includes('never_run=1'))).toBe(true));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(query_of().meta).toBe(undefined));
+    expect(query_of().never_run).toBe(undefined);
+  });
+
+  test('annotate: opens the first input without annotations', async () => {
+    const calls = stubApi({
+      'GET /api/v1/collections/7/inputs': url => [200, url.includes('without_annotations=1') ? { inputs: [inputs[1]], total: 1 } : { inputs: inputs.slice(0, 3), total: 3 }],
+      'GET /api/v1/collections/7': collection_answer(),
+      'GET /api/v1/collections': { collections: [collection()] },
+    });
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Annotate' }));
+    await waitFor(() => expect(query_of()).toMatchObject({ without_annotations: '1', input: inputs[1].path }));
+    expect(calls.some(c => c.url.includes('limit=1&') || c.url.endsWith('limit=1'))).toBe(true);
+  });
+
+  test('batches that ran on it, latest first, each to its results', async () => {
+    const batch = { id: 1, label: 'release', project: 'p', commit: 'abcdef', branch: 'main', message: 'Sharper', user: 'bob', at: '2026-11-03T10:00:00Z', runs: 3, pending: 0, failed: 1, deleted: 0, versions: [1] };
+    stubApi({
+      'GET /api/v1/collections/7/batches': { batches: [batch], more: false },
+      'GET /api/v1/collections/7/inputs': { inputs: inputs.slice(0, 3), total: 3 },
+      'GET /api/v1/collections/7': collection_answer(),
+      'GET /api/v1/collections': { collections: [collection()] },
+    });
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    const link = await screen.findByRole('link', { name: /release/ });
+    expect(link).toHaveAttribute('href', '/p/commit/abcdef?batch=release');
+    expect(link).toHaveTextContent('release@11 failedSharper3 runs');
+    // on an older version than the latest
+    expect(within(link).getByText('@1')).toHaveAttribute('title', expect.stringContaining('The latest version is @2'));
+  });
+
+  test('makes an old version the latest again', async () => {
+    const calls = stubApi({
+      'POST /api/v1/collections/7/versions': () => [201, collection_answer({ latest_version: 3 })],
+      'GET /api/v1/collections/7/inputs': { inputs: inputs.slice(0, 3), total: 3 },
+      'GET /api/v1/collections/7': collection_answer(),
+      'GET /api/v1/collections': { collections: [collection()] },
+    });
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions on version 1' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Make @1 the latest again/ }));
+    fireEvent.change(await screen.findByLabelText('Why'), { target: { value: 'too strict' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save as @3' }));
+    await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body).toEqual({ restore: 1, base_version: 2, notes: 'Back to @1: too strict' }));
+  });
+
   test("an older version, and collections that don't exist", async () => {
     stubApi({
       'GET /api/v1/collections/7/inputs': { inputs: inputs.slice(0, 4), total: 4 },
@@ -1406,37 +1494,60 @@ describe('the Collections page', () => {
     expect(await screen.findByText(/2 regions of 1 input/)).toBeInTheDocument();
   });
 
-  test('pinned and favorites first, then by group like milestones, and the parent projects\' marked', async () => {
-    const calls = stubApi({ 'GET /api/v1/collections': { collections: list }, 'PUT /api/v1/collections/1/favorite': { id: 1, favorite: true } });
+  test("pinned and favorites first, then by folder, and the parent projects' marked", async () => {
+    const more = ['night/b', 'night/c', 'night/d'].map((name, i) => collection({ id: 11 + i, name, ref: name, description: '' }));
+    const named = [...list.slice(1), { ...list[0], ref: 'night/b' }, ...more.slice(1), collection({ id: 20, name: 'solo/one', ref: 'solo/one' })];
+    const calls = stubApi({ 'GET /api/v1/collections': { collections: named }, 'PUT /api/v1/collections/1/favorite': { id: 1, favorite: true } });
     renderAt('collections', '/p/collections', <CollectionsPage/>);
     // the loading skeleton has the same heading: wait for the list
     const pinned = await screen.findByRole('region', { name: 'Pinned' });
     expect(screen.getByRole('heading', { name: 'Collections' })).toBeInTheDocument();
     expect(within(pinned).getByRole('link', { name: 'ci / regression' })).toHaveAttribute('href', '/p/collections/3');
-    expect(within(pinned).getByText(/pinned for af-team/)).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Favorites' })).getByRole('link', { name: 'night / a' })).toBeInTheDocument();
-    // grouped by name prefix: "night" holds a and b
-    const all = screen.getByRole('region', { name: 'All of p' });
-    const night = within(all).getByRole('button', { name: /^night/ });
-    expect(night).toHaveAttribute('aria-expanded', 'true');
-    const b = within(all).getByRole('link', { name: 'b' });
+    // "night" holds b, c and d, and says that a is above. A folder of one doesn't take a row
+    const night = screen.getByRole('region', { name: 'night' });
+    const fold = within(night).getByRole('button', { name: /^night/ });
+    expect(fold).toHaveTextContent('night3, and 1 above');
+    expect(within(screen.getByRole('region', { name: 'Others' })).getByRole('link', { name: 'solo / one' })).toBeInTheDocument();
+    const b = within(night).getByRole('link', { name: 'b' });
     expect(b).toHaveAttribute('href', '/p/collections/1');
-    // name, description, size, latest version, updated by and when
-    const row = b.closest('li');
-    expect(row).toHaveTextContent('Blurry nights');
-    expect(row).toHaveTextContent('@2 · 1 input');
-    expect(row).toHaveTextContent('updated by Bob B');
-    // folding a group
-    fireEvent.click(night);
-    expect(within(all).queryByRole('link', { name: 'b' })).toBeNull();
-    fireEvent.click(night);
-    // the parent's: listed apart, and marked
-    const parent = screen.getByRole('region', { name: 'From parent' });
-    expect(within(parent).getByRole('link', { name: 'calib' })).toBeInTheDocument();
-    expect(within(parent).getByText('from parent')).toBeInTheDocument();
-    // favorites
-    fireEvent.click(within(all).getByRole('button', { name: 'Add night / b to favorites' }));
+    const card = b.closest('li');
+    expect(card).toHaveTextContent('Blurry nights');
+    expect(card).toHaveTextContent('1 input · @2');
+    expect(card).toHaveTextContent('by Bob B');
+    fireEvent.click(fold);
+    expect(within(night).queryByRole('link', { name: 'b' })).toBeNull();
+    fireEvent.click(fold);
+    // the parent's: listed apart
+    expect(within(screen.getByRole('region', { name: 'From parent' })).getByRole('link', { name: 'calib' })).toBeInTheDocument();
+    fireEvent.click(within(night).getByRole('button', { name: 'Add night / b to favorites' }));
     await waitFor(() => expect(calls.some(c => c.method === 'PUT' && c.url.includes('/collections/1/favorite'))).toBe(true));
+  });
+
+  test('covers are asked with the list, not one by one', async () => {
+    const calls = stubApi({ 'GET /api/v1/collections': { collections: [{ ...list[0], covers: [{ input: input(1), region: null }, { input: input(2), region: null }] }] } });
+    renderAt('collections', '/p/collections', <CollectionsPage/>);
+    await waitFor(() => expect(document.querySelectorAll('img[src*="/inputs/"]')).toHaveLength(2));
+    expect(calls.filter(c => c.url.includes('/collections')).every(c => /\/api\/v1\/collections\?/.test(c.url))).toBe(true);
+    expect(calls.some(c => c.url.includes('covers=4'))).toBe(true);
+  });
+
+  test('a list to sort, and to archive several at once', async () => {
+    usePrefsStore.setState({ collectionsView: 'list' });
+    const named = [collection({ id: 1, name: 'a', size: 2 }), collection({ id: 2, name: 'b', size: 9 }), collection({ id: 3, name: 'c', size: 5, can_edit: false })];
+    const calls = stubApi({ 'GET /api/v1/collections': { collections: named }, 'PATCH /api/v1/collections/': {} });
+    renderAt('collections', '/p/collections', <CollectionsPage/>);
+    const table = await screen.findByRole('table', { name: 'Collections' });
+    fireEvent.click(within(table).getByRole('button', { name: "What's in it" }));
+    await waitFor(() => expect(within(table).getAllByRole('link').map(link => link.textContent)).toEqual(['b', 'c', 'a']));
+    expect(query_of().sort).toBe('size');
+    // not those that they can't change
+    fireEvent.click(within(table).getByRole('checkbox', { name: 'Select them all' }));
+    expect(within(table).queryByRole('checkbox', { name: 'Select c' })).toBeNull();
+    const bar = screen.getByRole('region', { name: 'Selected collections' });
+    expect(bar).toHaveTextContent('2 selected');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(calls.filter(c => c.method === 'PATCH').map(c => [c.url.split('?')[0], c.body])).toEqual([['/api/v1/collections/2', { archived: true }], ['/api/v1/collections/1', { archived: true }]]));
   });
 
   test('search, archived, and how to make a new one', async () => {
@@ -1446,8 +1557,7 @@ describe('the Collections page', () => {
     renderAt('collections', '/p/collections', <CollectionsPage/>);
     const search = await screen.findByRole('searchbox', { name: 'Search collections' });
     fireEvent.change(search, { target: { value: 'blurry' } });
-    // searching opens the groups
-    expect(screen.getByRole('link', { name: 'b' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'night / b' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'calib' })).toBeNull();
     fireEvent.change(search, { target: { value: 'nothing like it' } });
     expect(screen.getByText('No collection matches')).toBeInTheDocument();
@@ -1469,7 +1579,7 @@ describe('the Collections page', () => {
     stubApi({ 'GET /api/v1/collections': { collections: [list[3]] } });
     renderAt('collections', '/p/collections', <CollectionsPage/>);
     expect(await screen.findByRole('heading', { name: 'No collections in p yet' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Browse inputs/ })).toHaveAttribute('href', '/p/inputs');
+    expect(screen.getByRole('link', { name: 'Select inputs' })).toHaveAttribute('href', '/p/inputs');
     expect(screen.getByRole('link', { name: 'parent:calib' })).toHaveAttribute('href', '/p/collections/4');
     // the batch file's syntax
     expect(screen.getByText(code(/collections:\s+- night\/hard-cases@1/))).toBeInTheDocument();
@@ -1799,7 +1909,8 @@ describe('the viewer', () => {
     ];
     stubApi({
       'GET /api/v1/inputs/1': { ...items[0], runs: [], file_url: '/s/data/calls/0001.wav', size: 1000 },
-      'GET /api/v1/inputs/2': { ...items[1], runs: [], file_url: '/s/data/tasks/refund.json', size: 9e6 },
+      'GET /api/v1/inputs/2': { ...items[1], runs: [], file_url: '/s/data/tasks/refund.json', size: 30 },
+      'GET /s/data/tasks/refund.json': { answer: 'yes' },
       'GET /api/v1/inputs/3': { ...items[2], runs: [], file_url: '/s/data/slices/indoor', is_folder: true, files_truncated: false, files: [
         { name: 'labels.json', size: 20, url: '/s/data/slices/indoor/labels.json' },
         { name: 'images/a.png', size: 2000, url: '/s/data/slices/indoor/images/a.png' },
@@ -1811,11 +1922,10 @@ describe('the viewer', () => {
     expect(await screen.findByLabelText('Play 0001.wav')).toHaveAttribute('src', '/s/data/calls/0001.wav');
     expect(screen.getByRole('button', { name: 'File' })).toHaveAttribute('href', '/s/data/calls/0001.wav');
     expect(screen.queryByText(/full screen/)).not.toBeInTheDocument();
-    // a text file too big for the viewer: a link
+    // a text file
     shown_view.unmount();
     shown_view = renderAt('inputs', '/p/inputs', view(1));
-    expect(await screen.findByText('Too big to show')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the file' })).toHaveAttribute('href', '/s/data/tasks/refund.json');
+    expect(await screen.findByText('1 line')).toBeInTheDocument();
     // a folder: its files, the first image shown first
     shown_view.unmount();
     renderAt('inputs', '/p/inputs', view(2));

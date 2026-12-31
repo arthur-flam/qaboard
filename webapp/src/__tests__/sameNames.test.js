@@ -40,7 +40,7 @@ it('the Runs page', () => {
 it('regions of inputs', () => {
   expect(differs(REGION_TYPES, 'region_types')).toBe('');
   expect(differs([INPUT_REGION, INPUT_ANNOTATIONS], 'input_parameters')).toBe('');
-  const region = { x: 0, y: 1, w: 2, h: 3, start: 1.5, end: 2 };
+  const region = { x: 0, y: 1, w: 2, h: 3, start: 1.5, end: 2, points: [[0, 1], [2, 1], [2, 4]], first_line: 1, last_line: 2 };
   expect(differs(value('region_types').filter(type => is_region({ ...region, type })), 'region_types')).toBe('');
 });
 

@@ -4,7 +4,8 @@
 // The viewer scales a region from its image's size (imageWidth x imageHeight) to the image shown: enough for a run on the
 // whole input. For a run about a region of its input (a collection's crop, ../../utils/runArea.js), the image is often the
 // crop: its pixel (0, 0) is the region's corner.
-import { area_of, is_box } from '../../utils/runArea';
+import { area_of, is_box, is_point } from '../../utils/runArea';
+import { boundsOf, clipOutline, isOutline, round2 } from '../../image-viewer/shapes';
 import { same_aspect } from '../../inputs/annotations';
 
 const size_of = (width, height) => width > 0 && height > 0 ? { width, height } : null;
@@ -31,13 +32,22 @@ export const place_on_image = (regions, output, size = null) => {
   const input = size_of(drawn_on?.image_width, drawn_on?.image_height) ?? size_of(metadata?.width, metadata?.height);
   if (!shows_crop(size, crop, input)) return regions;
   return regions.flatMap(region => {
-    if (!is_box(region)) return [];
+    if (!is_box(region) && !is_point(region)) return [];
     // drawn on the input at another size
     const sx = input && region.imageWidth ? input.width / region.imageWidth : 1;
     const sy = input && region.imageHeight ? input.height / region.imageHeight : 1;
+    const image = { imageWidth: crop.w, imageHeight: crop.h };
+    if (is_point(region)) {
+      const x = round2(region.x * sx - crop.x), y = round2(region.y * sy - crop.y);
+      return x < 0 || y < 0 || x > crop.w || y > crop.h ? [] : [{ ...region, x, y, ...image }];
+    }
+    if (isOutline(region)) {
+      const points = clipOutline(region.points.map(([x, y]) => [x * sx, y * sy]), crop);
+      return points.length ? [{ ...region, points, ...boundsOf(points, { width: crop.w, height: crop.h }), ...image }] : [];
+    }
     const x0 = Math.max(0, region.x * sx - crop.x), x1 = Math.min(crop.w, (region.x + region.w) * sx - crop.x);
     const y0 = Math.max(0, region.y * sy - crop.y), y1 = Math.min(crop.h, (region.y + region.h) * sy - crop.y);
     if (x1 <= x0 || y1 <= y0) return [];
-    return [{ ...region, x: x0, y: y0, w: x1 - x0, h: y1 - y0, imageWidth: crop.w, imageHeight: crop.h }];
+    return [{ ...region, x: x0, y: y0, w: x1 - x0, h: y1 - y0, ...image }];
   });
 };

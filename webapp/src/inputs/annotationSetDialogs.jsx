@@ -98,8 +98,8 @@ export const useKeptDialog = dialog => {
 const run_copies = 'Runs and collections that used its regions keep their copy.';
 
 // Who sees a set and who edits its annotations: whoever may change it does, in a menu. `onShare(group, {visibility} or {editors})`,
-// `onSettings(group)`: its dialog, for sets that are made. `text`: the button's
-export const SharingMenu = ({ group, project, dark, text, onShare, onSettings }) => {
+// `onSettings(group)`: its dialog, for sets that are made. `text`: the button's, `label` what it says in full
+export const SharingMenu = ({ group, project, dark, text, label, onShare, onSettings }) => {
   const owner = group.project ?? project;
   const choice = (title, text, chosen, fields, props) => <MenuItem
     multiline text={text} icon={chosen ? 'tick' : 'blank'} aria-label={`${title}: ${text}`} aria-current={chosen || undefined}
@@ -119,7 +119,7 @@ export const SharingMenu = ({ group, project, dark, text, onShare, onSettings })
       </>}
       <li className={Classes.TEXT_MUTED} style={{ padding: '6px 7px 2px', fontSize: 12 }}>{run_copies}</li>
     </Menu>}>
-      <Button size="small" variant="minimal" endIcon="caret-down" title="Change who sees it and who edits it" style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }} text={text}/>
+      <Button size="small" variant="minimal" endIcon="caret-down" title={label ? `${label} Change it…` : 'Change who sees it and who edits it'} aria-label={label} style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }} text={text}/>
   </PopoverNext>;
 };
 
@@ -217,6 +217,7 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
   return <Dialog isOpen={isOpen} onClose={onClose} onClosed={onClosed} title={editing ? `Set ${group.name}` : 'New set of annotations'} icon={editing ? 'cog' : 'new-object'} className={dark ? Classes.DARK : undefined} style={{ width: 520, maxWidth: 'calc(100vw - 32px)' }}>
     <form onSubmit={save}>
       <DialogBody>
+        {!editing && <p className={Classes.TEXT_MUTED}>A set has annotations: labels, boxes, notes on inputs. To choose which inputs to run on, save them as a collection.</p>}
         <FormGroup
           label="Name"
           labelFor={`${id}-name`}

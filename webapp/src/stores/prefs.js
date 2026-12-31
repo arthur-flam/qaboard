@@ -25,6 +25,8 @@ export const usePrefsStore = create()(persist(
     milestones: {},
     // "mine/tuning/denoiser" => true: groups of milestones the user collapsed in the milestones menus
     milestoneGroupsCollapsed: {},
+    // the Collections page: 'covers' (their pictures) or 'list' (a table, for those with many)
+    collectionsView: 'covers',
     // "group/repo" => true (expanded) or false (collapsed): the groups users opened or closed in Explore.
     // Others have their default (src/explore/ExplorePage.jsx)
     exploreGroups: {},
@@ -97,6 +99,8 @@ export const usePrefsStore = create()(persist(
     annotationLabels: {},
     // the colors of the regions people mark: 'set' (whose they are) or 'label'
     annotationColorBy: 'set',
+    // what they draw on images: 'box', 'outline' or 'point'
+    annotationTool: 'box',
     // project => { [layer]: { on, name } }: the layers people turned on or off over its runs' images: a set of annotations, a
     // whole namespace, the boxes runs log... (viewers/images/runLayers.js). Nothing for those they didn't touch
     imageLayers: {},
@@ -207,6 +211,7 @@ export const usePrefsStore = create()(persist(
     // choices: { [group id]: shown }, merged
     setAnnotationGroups: (source, choices) => set(state => ({ annotationGroups: { ...state.annotationGroups, [source]: { ...state.annotationGroups[source], ...choices } } })),
     setAnnotationColorBy: annotationColorBy => set({ annotationColorBy }),
+    setAnnotationTool: annotationTool => set({ annotationTool }),
     setAnnotationLabels: (id, labels) => set(state => ({ annotationLabels: Object.fromEntries([...Object.entries(state.annotationLabels).filter(([other]) => other !== id).slice(-39), [id, labels]]) })),
     setAnnotationDrawInto: (project, id) => set(state => ({ annotationDrawInto: { ...state.annotationDrawInto, [project ?? '']: String(id), '': String(id) } })),
     // choices: null to go back to the default
@@ -260,6 +265,7 @@ export const usePrefsStore = create()(persist(
     }),
     toggleHideSharedSettings: () => set(state => ({ hide_shared_settings: !state.hide_shared_settings })),
     toggleShortenLongSettings: () => set(state => ({ shorten_long_settings: !state.shorten_long_settings })),
+    setCollectionsView: view => set({ collectionsView: view === 'list' ? 'list' : 'covers' }),
     setTuningForm: version => set({ tuningForm: version === 'previous' ? 'previous' : 'new' }),
     updateTuning: (project, form) => set(state => ({
       tuning: { ...state.tuning, [project]: { ...state.tuning[project], ...form } },

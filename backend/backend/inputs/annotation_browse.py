@@ -1,0 +1,262 @@
+"""
+The SQL of the Annotations page (api/annotations_browse.py): the annotations seen from a project, filtered, by pages, and what there is of them
+(counts by set, label, type, person and week). Who sees what is decided as for POST /annotations/find: the sets are the caller's, the inputs those of
+annotation_catalog.seen_sql. Contract: docs/design/data-pages.md, "Browsing annotations: the API".
+
+Both read every annotation of the sets, once (found_sql), then count or sort them.
+"""
+import datetime
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Sequence
+
+from . import catalog
+from .annotation_catalog import ANNOTATION_COLUMNS, ANNOTATION_FROM, seen_sql
+from .annotations import AnnotationError
+from ..search import escape_like
+
+# what a region is: its type, and `whole`, an annotation about the whole input (no region)
+TYPES = ('bbox', 'polygon', 'point', 'interval', 'lines', 'whole')
+TYPE = "CASE WHEN a.region IS NULL THEN 'whole' ELSE coalesce(a.region ->> 'type', 'bbox') END"
+# who made it isn't known: their account was deleted
+NOBODY = 'none'
+
+MAX_LABELS = 200
+WEEKS = 26
+
+SORTS = ('recent', 'oldest', 'largest', 'smallest', 'label', 'input')
+GROUPS = ('label', 'set', 'input')
+
+
+@dataclass
+class AnnotationFilters:
+  """
+  `set_ids`: the sets looked at. `chosen`: those filtered by, among them (None: no filter). `labels`: one of them, '' for those without any label.
+  `by`: users' ids, None in it for people who left. `week`: a Monday. `tokens`: words that the labels, the description, the quote or the input's path
+  have, all of them. `collection_version`: only on the inputs of this version of a collection. `annotation`: only this one
+  """
+  set_ids: Sequence[int] = ()
+  chosen: Optional[Sequence[int]] = None
+  labels: Sequence[str] = ()
+  types: Sequence[str] = ()
+  by: Optional[Sequence[Optional[int]]] = None
+  week: Optional[datetime.date] = None
+  tokens: Sequence[str] = ()
+  folder: str = ''
+  collection_version: Optional[int] = None
+  annotation: Optional[int] = None
+  params: Dict[str, Any] = field(default_factory=dict, init=False)
+
+  def __post_init__(self):
+    self.params = {
+      "set_ids": list(self.set_ids), "chosen": list(self.chosen or []), "labels": [label for label in self.labels if label], "types": list(self.types),
+      "by": [user_id for user_id in self.by or [] if user_id is not None], "week": self.week, "next_week": self.week and self.week + datetime.timedelta(days=7),
+      "folder_like": f"{escape_like(self.folder)}/%", "collection_version": self.collection_version, "annotation": self.annotation,
+      **{f"token_{i}": f"%{escape_like(token)}%" for i, token in enumerate(self.tokens)},
+    }
+
+  def conditions(self) -> Dict[str, str]:
+    """The filters that the page lists choices for. Each list counts without its own: they're columns of `found`, combined by `but`"""
+    answer = {}
+    if self.chosen is not None:
+      answer['set'] = "a.set_id = ANY(CAST(:chosen AS integer[]))"
+    if self.labels:
+      answer['label'] = ' OR '.join([
+        *(["a.labels && CAST(:labels AS text[])"] if any(self.labels) else []), *(["cardinality(a.labels) = 0"] if '' in self.labels else []),
+      ])
+    if self.types:
+      answer['type'] = f"{TYPE} = ANY(CAST(:types AS text[]))"
+    if self.by is not None:
+      # never null: null AND ... would leave out what the other lists count
+      answer['by'] = ' OR '.join(["coalesce(a.created_by = ANY(CAST(:by AS integer[])), false)", *(["a.created_by IS NULL"] if None in self.by else [])])
+    if self.week is not None:
+      answer['week'] = "a.created_at >= CAST(:week AS timestamp) AND a.created_at < CAST(:next_week AS timestamp)"
+    return answer
+
+  def about(self) -> List[str]:
+    """What all the annotations looked at have, whatever is counted"""
+    clauses = ["a.deleted_at IS NULL", "a.set_id = ANY(CAST(:set_ids AS integer[]))"]
+    if self.annotation is not None:
+      clauses.append("a.id = CAST(:annotation AS bigint)")
+    text = "concat_ws(' ', array_to_string(a.labels, ' '), a.description, a.region ->> 'quote', ti.full_path)"
+    return clauses + [f"{text} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(self.tokens))]
+
+  def inputs(self) -> List[str]:
+    clauses = []
+    if self.folder:
+      clauses.append(f"ti.{'full_path' if self.folder.startswith('/') or '://' in self.folder else 'path'} LIKE :folder_like ESCAPE '\\'")
+    if self.collection_version is not None:
+      clauses.append("ti.id IN (SELECT m.test_input_id FROM collection_members m WHERE m.version_id = CAST(:collection_version AS integer))")
+    return clauses
+
+
+def clean_types(values: Sequence[str]) -> List[str]:
+  if unknown := [value for value in values if value not in TYPES]:
+    raise AnnotationError(f"`type` is one of: {', '.join(TYPES)}, not {unknown[0][:50]}")
+  return list(dict.fromkeys(values))
+
+
+def clean_week(value: Optional[str]) -> Optional[datetime.date]:
+  """The Monday of the week that this day is in"""
+  if not value:
+    return None
+  try:
+    day = datetime.date.fromisoformat(value)
+    # also that the week after exists
+    day + datetime.timedelta(days=7)
+    return day - datetime.timedelta(days=day.weekday())
+  except (ValueError, OverflowError):
+    raise AnnotationError("`week` is a day of it, like 2027-01-04") from None
+
+
+def clean_choice(value: Optional[str], name: str, allowed: Sequence[str]) -> Optional[str]:
+  if value and value not in allowed:
+    raise AnnotationError(f"`{name}` is one of: {', '.join(allowed)}")
+  return value or None
+
+
+def found_sql(filters: AnnotationFilters, columns: str = '') -> str:
+  """WITH found: the annotations of the sets on the inputs that the project sees, each with whether it passes each of the `conditions`"""
+  inputs = filters.inputs()
+  return f"""
+    WITH seen AS MATERIALIZED (
+      -- asked once per input, not per annotation
+      SELECT here.input_id AS id
+      FROM (
+        SELECT DISTINCT a.input_id FROM annotations a
+        WHERE a.deleted_at IS NULL AND a.set_id = ANY(CAST(:set_ids AS integer[])) {'AND a.id = CAST(:annotation AS bigint)' if filters.annotation is not None else ''}
+        OFFSET 0
+      ) here {'JOIN test_inputs ti ON ti.id = here.input_id' if inputs else ''}
+      {catalog.where([*inputs, seen_sql('here.input_id')])}
+    ),
+    found AS MATERIALIZED (
+      SELECT a.id, a.input_id, a.set_id, a.labels, a.created_by, a.created_at, {TYPE} AS type
+             {''.join(f', ({condition}) AS in_{name}' for name, condition in filters.conditions().items())} {columns}
+      FROM annotations a JOIN seen ON seen.id = a.input_id {'JOIN test_inputs ti ON ti.id = a.input_id' if filters.tokens or columns else ''}
+      {catalog.where(filters.about())}
+    )
+  """
+
+
+def but(filters: AnnotationFilters, name: Optional[str] = None) -> str:
+  """The filters on `found`, without the one named"""
+  return " AND ".join([f"found.in_{other}" for other in filters.conditions() if other != name]) or "true"
+
+
+def who_looks(scope: Sequence[str], projects: Sequence[str], user_id: Optional[int]) -> dict:
+  return {"scope": list(scope), "projects": list(projects), "user_id": user_id}
+
+
+# How large a region is, compared with its kind only: boxes and outlines first (pixels), then times (seconds), lines, and what has no size
+SIZE_KIND = "CASE found.type WHEN 'bbox' THEN 0 WHEN 'polygon' THEN 0 WHEN 'interval' THEN 1 WHEN 'lines' THEN 2 ELSE 3 END"
+SIZE = """, CASE a.region ->> 'type'
+    WHEN 'interval' THEN CAST(a.region ->> 'end' AS float) - CAST(a.region ->> 'start' AS float)
+    WHEN 'lines' THEN CAST(a.region ->> 'last_line' AS float) - CAST(a.region ->> 'first_line' AS float)
+    ELSE CAST(a.region ->> 'w' AS float) * CAST(a.region ->> 'h' AS float) END AS size"""
+FULL_PATH = ', ti.full_path COLLATE "C" AS path'
+RECENT = "found.created_at DESC, found.id DESC"
+ORDERS = {
+  'recent': RECENT,
+  'oldest': "found.created_at, found.id",
+  'largest': f"{SIZE_KIND}, found.size DESC NULLS LAST, found.id",
+  'smallest': f"{SIZE_KIND}, found.size NULLS LAST, found.id",
+  # its first label is its main one (webapp/src/inputs/picked.js, relabel)
+  'label': f"found.labels[1] NULLS LAST, {RECENT}",
+  'input': "found.path, found.input_id, found.id",
+}
+# what tells groups apart, and their order: the most used labels first, sets and inputs by name
+GROUPED = {
+  'label': ("found.labels[1]", "found.labels[1] IS NULL, found.group_count DESC, found.labels[1]"),
+  'set': ("found.set_id", "(SELECT s.name FROM annotation_sets s WHERE s.id = found.set_id), found.set_id"),
+  'input': ("found.input_id", "found.path, found.input_id"),
+}
+
+
+def page_of_annotations(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence[str], user_id: Optional[int], sort: str = 'recent', group: Optional[str] = None,
+                        limit: int = 60, offset: int = 0) -> dict:
+  """
+  {annotations, total}: a page of rows of ANNOTATION_COLUMNS, each with its input's columns (`ti_...`) and `group_count`, how many its group has. Ties are
+  ordered by id: pages follow each other. `recent` is when they were made, not changed: what people fix stays where it was
+  """
+  if not filters.set_ids:
+    return {"annotations": [], "total": 0}
+  columns = (FULL_PATH if 'input' in (sort, group) else '') + (SIZE if sort in ('largest', 'smallest') else '')
+  count, order = (f"count(*) OVER (PARTITION BY {GROUPED[group][0]})", f"{GROUPED[group][1]}, ") if group else ("CAST(NULL AS bigint)", "")
+  catalog.no_jit()
+  row = catalog.one_of(f"""{found_sql(filters, columns)},
+    shown AS MATERIALIZED (SELECT found.*, {count} AS group_count FROM found WHERE {but(filters)}),
+    page AS (SELECT found.id, found.group_count, row_number() OVER (ORDER BY {order}{ORDERS[sort]}) AS n FROM shown found ORDER BY n LIMIT :limit OFFSET :offset)
+    SELECT (SELECT count(*) FROM shown) AS total, (SELECT json_agg(json_build_array(page.id, page.group_count) ORDER BY page.n) FROM page) AS page
+  """, {**who_looks(scope, projects, user_id), **filters.params, "limit": limit, "offset": offset}) or {}
+  page = row.get('page') or []
+  # apart, for those of the page only: what takes joins
+  by_id = {} if not page else {r['id']: r for r in catalog.rows_of(f"""
+    SELECT {ANNOTATION_COLUMNS}, ti.database AS ti_database, ti.path AS ti_path, ti.image_width AS ti_image_width, ti.image_height AS ti_image_height,
+           ti.file_missing_since AS ti_file_missing_since
+    {ANNOTATION_FROM} WHERE a.id = ANY(CAST(:ids AS bigint[]))
+  """, {"ids": [annotation_id for annotation_id, _ in page]})}
+  return {"annotations": [{**by_id[annotation_id], "group_count": count} for annotation_id, count in page if annotation_id in by_id], "total": int(row.get('total') or 0)}
+
+
+def summary(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence[str], user_id: Optional[int], today: Optional[datetime.date] = None,
+            label_query: str = '', rare_first: bool = False) -> dict:
+  """
+  {total, inputs, sets: [{id, count, inputs}], labels: [{label, count, inputs}], labels_total, unlabeled, types: [{type, count}], people: [{user_id, count}],
+  weeks: [[monday, count]], last_at: when the last of those that match was made}, each list without its own filter. `labels`: MAX_LABELS at most, those that contain `label_query`, the most used first (`rare_first`: the least)
+  """
+  today = today or catalog.utcnow().date()
+  first = today - datetime.timedelta(days=today.weekday() + 7 * (WEEKS - 1))
+  answer: dict = {"total": 0, "inputs": 0, "sets": [], "labels": [], "labels_total": 0, "unlabeled": 0, "types": [], "people": [], "weeks": [], "last_at": None}
+  if filters.set_ids:
+    catalog.no_jit()
+    rows = lambda query: f"(SELECT coalesce(json_agg(r), '[]') FROM ({query}) r)"  # noqa: E731
+    row = catalog.one_of(f"""{found_sql(filters)},
+      labeled AS MATERIALIZED (
+        SELECT l.label, count(*) AS count, count(DISTINCT found.input_id) AS inputs FROM found CROSS JOIN LATERAL unnest(found.labels) AS l(label)
+        WHERE {but(filters, 'label')} {"AND l.label ILIKE :label_like ESCAPE '" + chr(92) + "'" if label_query else ''} GROUP BY l.label
+      )
+      SELECT
+        (SELECT count(*) FROM found WHERE {but(filters)}) AS total,
+        (SELECT count(DISTINCT found.input_id) FROM found WHERE {but(filters)}) AS inputs,
+        (SELECT max(found.created_at) FROM found WHERE {but(filters)}) AS last_at,
+        {rows(f"SELECT found.set_id AS id, count(*) AS count, count(DISTINCT found.input_id) AS inputs FROM found WHERE {but(filters, 'set')} GROUP BY found.set_id")} AS sets,
+        {rows(f"SELECT label, count, inputs FROM labeled ORDER BY count {'' if rare_first else 'DESC'}, label LIMIT {MAX_LABELS}")} AS labels,
+        (SELECT count(*) FROM labeled) AS labels_total,
+        (SELECT count(*) FROM found WHERE cardinality(found.labels) = 0 AND {but(filters, 'label')}) AS unlabeled,
+        {rows(f"SELECT found.type, count(*) AS count FROM found WHERE {but(filters, 'type')} GROUP BY found.type ORDER BY count(*) DESC, found.type")} AS types,
+        {rows(f"SELECT found.created_by AS user_id, count(*) AS count FROM found WHERE {but(filters, 'by')} GROUP BY found.created_by ORDER BY count(*) DESC, found.created_by")} AS people,
+        {rows(f"SELECT CAST(date_trunc('week', found.created_at) AS date) AS week, count(*) AS count FROM found WHERE found.created_at >= CAST(:first_week AS timestamp) AND {but(filters, 'week')} GROUP BY 1")} AS weeks
+    """, {**who_looks(scope, projects, user_id), **filters.params, "first_week": first, "label_like": f"%{escape_like(label_query)}%"}) or {}
+    answer.update({key: value for key, value in row.items() if value is not None})
+  by_week = {week['week']: week['count'] for week in answer['weeks']}
+  mondays = [(first + datetime.timedelta(days=7 * i)).isoformat() for i in range(WEEKS)]
+  return {**answer, "weeks": [[monday, by_week.get(monday, 0)] for monday in mondays]}
+
+
+def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequence[int]) -> dict:
+  """
+  {project_inputs, annotated}: how many inputs the Inputs page lists with these filters, and how many of them have annotations in the sets. The others are
+  those that it lists with `without_annotations`: the same filters, for the same count
+  """
+  row = catalog.one_of(f"""
+    WITH s AS ({catalog.scope_sql(scope)}),
+    with_some AS MATERIALIZED (SELECT DISTINCT a.input_id FROM annotations a WHERE a.deleted_at IS NULL AND a.set_id = ANY(CAST(:coverage_sets AS integer[])))
+    SELECT count(*) AS project_inputs, count(with_some.input_id) AS annotated
+    FROM {catalog.SCOPE_INPUTS} LEFT JOIN with_some ON with_some.input_id = ti.id
+    {catalog.where(inputs.search() + inputs.narrow())}
+  """, {**catalog.query_params(scope, inputs), "coverage_sets": list(set_ids)}) or {}
+  return {"project_inputs": int(row.get('project_inputs') or 0), "annotated": int(row.get('annotated') or 0)}
+
+
+def users_by_ids(user_ids: Sequence[int]) -> Dict[int, dict]:
+  """{id: its columns as collections.user_of reads them}"""
+  if not user_ids:
+    return {}
+  return {row['created_by_id']: row for row in catalog.rows_of("""
+    SELECT u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name
+    FROM users u WHERE u.id = ANY(CAST(:ids AS integer[]))
+  """, {"ids": list(user_ids)})}
+
+
+def version_id(collection_id: int, version: int) -> int:
+  row = catalog.one_of("SELECT id FROM collection_versions WHERE collection_id = :id AND version = :version", {"id": collection_id, "version": version})
+  return row['id'] if row else 0

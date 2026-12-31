@@ -1,9 +1,11 @@
-// Annotations of inputs: regions (a box on an image, a time in a sound, both in a video), with labels, a description and a color, in sets
+// Annotations of inputs: regions (a box, an outline or a point on an image, a time in a sound, lines of a text...) or whole inputs, with labels, a description and a color, in sets
 // named like paths ("review/flare"), with their history (docs/rfcs/input-annotations.md). The API is backend/backend/api/input_annotations.py,
 // documented in backend/backend/openapi.yaml.
 //
-// In the web app, an annotation has its region's fields next to its own, as the viewers and the panel use them: {id, group, input, x, y, w, h,
-// image_width, image_height, start, end (seconds), labels, description, color, ...}, null for what it doesn't have (docs/design/annotations-editor.md); the conversion is here (from_annotation, annotation_changes). Sets are "groups"
+// In the web app, an annotation has its region's fields next to its own, as the viewers and the panel use them: {id, group, input, type, x, y, w, h,
+// points, image_width, image_height, start, end (seconds), first_line, last_line, quote, labels, description, color, ...}, null for what it doesn't have
+// (docs/design/annotations-editor.md, data-pages.md); the conversion is here (from_annotation, annotation_changes). `type`: the region's, 'whole' for
+// one about the whole input. An outline ('polygon') has its bounds in x, y, w, h; a point only x and y. Sets are "groups"
 // in the code, like the groups of regions of the image viewer's providers, and "sets" in what users read.
 // Edits send the version they saw: 409 `stale_version` answers the current annotation (`annotation`).
 import { queryOptions } from "@tanstack/react-query";
@@ -11,32 +13,53 @@ import { queryOptions } from "@tanstack/react-query";
 import { http } from "../api/http";
 import { is_color } from "../viewers/media/media";
 import { box_text, interval_words } from "../utils/runArea";
+import { boundsOf, closedOutline } from "../image-viewer/shapes";
 import { max_name_length } from "./api";
 
 
 // -- The server's annotations and the app's
 
-// Regions are typed: this app draws those, and skips the types it doesn't know (a newer server's)
-const REGION_TYPES = ['bbox', 'interval'];
+// Regions are typed: this app shows those, and skips the types it doesn't know (a newer server's)
+const REGION_TYPES = ['bbox', 'polygon', 'point', 'interval', 'lines'];
 export const is_region = annotation => !!annotation?.region && REGION_TYPES.includes(annotation.region.type ?? 'bbox');
+// ...and those about the whole input, whose region is null
+export const WHOLE = 'whole';
+// The label of an input that someone looked at, where there's nothing to mark. A label like any other: people filter by it, scripts read it
+export const NOTHING_TO_MARK = 'nothing to mark';
 
-// What an annotation has: a time, a box in the picture, or both
+// What an annotation has: a time, a box in the picture (an outline has its bounds), both, a place in the picture (a point has no size), lines
 export const has_time = a => Number.isFinite(a?.start) && Number.isFinite(a?.end);
 export const has_box = a => [a?.x, a?.y, a?.w, a?.h].every(Number.isFinite);
+export const has_place = a => Number.isFinite(a?.x) && Number.isFinite(a?.y);
+export const has_lines = a => Number.isFinite(a?.first_line) && Number.isFinite(a?.last_line);
+export const is_polygon = a => Array.isArray(a?.points);
+export const is_point = a => has_place(a) && !has_box(a) && !is_polygon(a);
+// The type of an annotation, or of the fields of one to make
+export const type_of = a => a?.type ?? (is_polygon(a) ? 'polygon' : has_lines(a) ? 'lines' : has_time(a) ? 'interval' : has_box(a) ? 'bbox' : has_place(a) ? 'point' : WHOLE);
+export const is_whole = a => type_of(a) === WHOLE;
 const BOX = ['x', 'y', 'w', 'h'], TIME = ['start', 'end'];
-export const REGION_FIELDS = [...BOX, ...TIME];
+export const REGION_FIELDS = [...BOX, 'points', ...TIME, 'first_line', 'last_line'];
+export const same_value = (a, b) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// The bounds of an outline are the server's: they follow from its points
+export const same_region = (a, b) => is_polygon(a) || is_polygon(b) ? same_value(a?.points, b?.points) : REGION_FIELDS.every(key => (a?.[key] ?? null) === (b?.[key] ?? null));
+// {x, y, w, h} around the points of an outline, as the server computes it. `size`: its image's, {width, height}
+export const bounds_of = boundsOf;
 
 // The server's annotation => the app's annotation. Its set and input are named by `set_id` and `input_id` (with their public
 // ids next to them; servers that hide integer ids send the public ones there, as the sets' `id`).
 export const from_annotation = annotation => {
   if (!annotation || typeof annotation !== 'object') return annotation;
   const region = annotation.region ?? {};
+  // (older servers' boxes don't say their type)
+  const whole = annotation.region === null;
   return {
     ...annotation,
     group: annotation.set_id ?? annotation.group,
     input: annotation.input_id ?? annotation.input,
-    x: region.x ?? null, y: region.y ?? null, w: region.w ?? null, h: region.h ?? null,
+    type: whole ? WHOLE : region.type ?? 'bbox',
+    x: region.x ?? null, y: region.y ?? null, w: region.w ?? null, h: region.h ?? null, points: region.points ?? null,
     start: region.start ?? null, end: region.end ?? null,
+    first_line: region.first_line ?? null, last_line: region.last_line ?? null, quote: region.quote ?? null,
     image_width: region.image_width ?? null, image_height: region.image_height ?? null,
     labels: annotation.labels ?? [],
     description: annotation.description ?? '',
@@ -48,10 +71,12 @@ export const from_annotation = annotation => {
 // A set as the app uses it: `personal` while it isn't shared
 export const from_set = set => set && typeof set === 'object' ? { ...set, personal: set.visibility === 'personal' } : set;
 
-// What PATCH /annotations/<id> takes for changes of {x, y, w, h, start, end, labels, description, color}: only those, it keeps the rest
+// What PATCH /annotations/<id> takes for changes of the region's fields, labels, description, color: only those, it keeps the rest.
+// An outline's bounds come with its points, for what shows meanwhile: the server computes them
 export const annotation_changes = changes => {
   const body = said_fields(changes);
-  const region = Object.fromEntries(REGION_FIELDS.filter(k => k in changes).map(k => [k, changes[k]]));
+  const fields = changes.points ? ['points'] : [...REGION_FIELDS, 'quote'];
+  const region = Object.fromEntries(fields.filter(k => k in changes).map(k => [k, changes[k]]));
   return Object.keys(region).length ? { region, ...body } : body;
 };
 // {labels, description, color, attributes}, those in `fields`, as the server has them
@@ -113,8 +138,7 @@ export const answer_asked = (input_id, project) => asked.get(inputAnnotationsKey
 export const fetchInputAnnotations = async (input_id, project, signal) => {
   const data = (await http.get(`/api/v1/inputs/${input_id}/annotations`, { params: { project }, signal })).data;
   return {
-    // regions only: annotations about the whole input (later) aren't drawn
-    annotations: (data?.annotations ?? []).filter(is_region).map(from_annotation), groups: (data?.sets ?? []).map(from_set),
+    annotations: (data?.annotations ?? []).filter(a => a.region === null || is_region(a)).map(from_annotation), groups: (data?.sets ?? []).map(from_set),
     image_width: data?.image_width ?? null, image_height: data?.image_height ?? null,
   };
 };
@@ -157,10 +181,21 @@ export const groupLabelsQuery = (group_id, q = '', project, { limit } = {}) => q
 
 // -- Changes: they answer what the server saved. `project`: the project they're made from (see annotationHistoryQuery)
 
-const region_of = ({ x, y, w, h, start, end, image_width, image_height }) => ({
-  ...(has_time({ start, end }) ? { type: 'interval', start, end } : {}),
-  ...(has_box({ x, y, w, h }) ? { x, y, w, h, ...(image_width && image_height ? { image_width, image_height } : {}) } : {}),
-});
+// null: about the whole input
+export const region_of = fields => {
+  const { x, y, w, h, points, start, end, first_line, last_line, quote, image_width, image_height } = fields;
+  const size = image_width && image_height ? { image_width, image_height } : {};
+  switch (type_of(fields)) {
+    case WHOLE: return null;
+    case 'polygon': return { type: 'polygon', points, ...size };
+    case 'point': return { type: 'point', x, y, ...size };
+    case 'lines': return { type: 'lines', first_line, last_line, ...(quote ? { quote } : {}) };
+    default: return {
+      ...(has_time({ start, end }) ? { type: 'interval', start, end } : {}),
+      ...(has_box({ x, y, w, h }) ? { x, y, w, h, ...size } : {}),
+    };
+  }
+};
 export const createAnnotation = async (input_id, { group, labels, description, color, attributes, method = 'manual', ...region }, project) =>
   from_annotation((await http.post(`/api/v1/inputs/${input_id}/annotations`, {
     // without a set, the server makes the user's own
@@ -170,7 +205,7 @@ export const createAnnotation = async (input_id, { group, labels, description, c
     method,
     project: project || undefined,
   })).data);
-// changes: some of {x, y, w, h, start, end, labels, description, color}
+// changes: some of {x, y, w, h, points, start, end, first_line, last_line, labels, description, color}
 export const updateAnnotation = async (id, version, changes, project) =>
   from_annotation((await http.patch(`/api/v1/annotations/${id}`, { ...annotation_changes(changes), version, project: project || undefined })).data);
 // in the query string: proxies may drop the body of DELETEs
@@ -317,32 +352,38 @@ export const annotation_label = annotation => (annotation?.labels ?? []).join(',
 // An annotation as the viewer draws it. `fallback_size`: its image's size when it doesn't say (the input's)
 export const annotation_region = (annotation, { color, fallback_size, editable = true } = {}) => ({
   id: annotation.id,
-  ...(has_box(annotation) ? {
+  ...(has_place(annotation) ? {
+    ...(is_polygon(annotation) ? { type: 'polygon', points: annotation.points } : is_point(annotation) ? { type: 'point' } : {}),
     x: annotation.x,
     y: annotation.y,
-    w: annotation.w,
-    h: annotation.h,
+    ...(has_box(annotation) ? { w: annotation.w, h: annotation.h } : {}),
     imageWidth: annotation.image_width ?? fallback_size?.width ?? undefined,
     imageHeight: annotation.image_height ?? fallback_size?.height ?? undefined,
   } : {}),
   ...(has_time(annotation) ? { start: annotation.start, end: annotation.end } : {}),
+  ...(has_lines(annotation) ? { first_line: annotation.first_line, last_line: annotation.last_line, quote: annotation.quote } : {}),
   label: annotation_label(annotation),
   description: annotation.description || undefined,
   color,
   readOnly: !editable || annotation.can_edit === false,
 });
 
-// A rectangle drawn on the image shown ({x, y, w, h, imageWidth, imageHeight}) in the input's pixels, when the image
-// shown isn't the input itself (e.g. the server's preview) and its size is known. Else as it is.
+// What was drawn on the image shown ({x, y, w, h, points?, imageWidth, imageHeight}; a point: {x, y, ...}) in the input's pixels, when the image
+// shown isn't the input itself (e.g. the server's preview) and its size is known. Else as it is. null: an outline too small to be one there
 export const to_input_pixels = (rect, size) => {
-  if (!size?.width || !rect.imageWidth || (rect.imageWidth === size.width && rect.imageHeight === size.height)) {
-    return { x: rect.x, y: rect.y, w: rect.w, h: rect.h, image_width: rect.imageWidth ?? null, image_height: rect.imageHeight ?? null };
+  const same = !size?.width || !rect.imageWidth || (rect.imageWidth === size.width && rect.imageHeight === size.height);
+  const [width, height] = same ? [rect.imageWidth ?? null, rect.imageHeight ?? null] : [size.width, size.height];
+  const sx = same ? 1 : size.width / rect.imageWidth, sy = same ? 1 : size.height / rect.imageHeight;
+  const frame = { image_width: width, image_height: height };
+  if (is_polygon(rect)) {
+    const outline = closedOutline(rect.points.map(([x, y]) => [x * sx, y * sy]), { width, height });
+    return outline && { ...outline, ...frame };
   }
-  const sx = size.width / rect.imageWidth;
-  const sy = size.height / rect.imageHeight;
+  if (is_point(rect)) return { type: 'point', x: Math.round(rect.x * sx * 100) / 100, y: Math.round(rect.y * sy * 100) / 100, ...frame };
+  if (same) return { x: rect.x, y: rect.y, w: rect.w, h: rect.h, ...frame };
   const x0 = Math.round(rect.x * sx), y0 = Math.round(rect.y * sy);
   const x1 = Math.min(size.width, Math.round((rect.x + rect.w) * sx)), y1 = Math.min(size.height, Math.round((rect.y + rect.h) * sy));
-  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0), image_width: size.width, image_height: size.height };
+  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0), ...frame };
 };
 
 // Labels as users type them: trimmed, once each, in order
@@ -361,7 +402,7 @@ export const method_label = method => {
 
 // Copies say what they are copies of, in the attributes that tools and scripts also use: {copied_from: {id, set, by}}
 export const copy_fields = (annotation, from_group, group) => ({
-  group: group.id, method: 'manual', x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h, start: annotation.start, end: annotation.end,
+  group: group.id, method: 'manual', type: type_of(annotation), ...Object.fromEntries([...REGION_FIELDS, 'quote'].map(key => [key, annotation[key] ?? null])),
   image_width: annotation.image_width, image_height: annotation.image_height,
   labels: annotation.labels, description: annotation.description, color: annotation.color,
   attributes: { ...annotation.attributes, copied_from: { id: annotation.public_id ?? annotation.id, ...(from_group ? { set: from_group.name } : {}), ...(person(annotation.created_by) ? { by: person(annotation.created_by) } : {}) } },
@@ -369,7 +410,7 @@ export const copy_fields = (annotation, from_group, group) => ({
 // "Copied from truth/objects, by Dana Levi", else how it was made
 export const made_words = annotation => {
   const from = annotation?.attributes?.copied_from;
-  if (!from || typeof from !== 'object') return method_label(annotation?.method);
+  if (!from || typeof from !== 'object') return has_lines(annotation ?? {}) && annotation.method === 'manual' ? 'By hand' : method_label(annotation?.method);
   return ['Copied', typeof from.set === 'string' && ` from ${from.set}`, typeof from.by === 'string' && `, by ${from.by}`].filter(Boolean).join('');
 };
 
@@ -380,8 +421,9 @@ export const person = user => user?.full_name || user?.user_name || (typeof user
 export const change_done = (before, after, group) => {
   const name = annotation_label(before) || 'the region';
   const labels = describe_labels(before, after);
+  if (is_whole(after)) return labels && `The whole input: ${labels}${group && !group.mine ? `, in ${whose_set(group)}` : ''}`;
   const { moved, resized } = region_change(before, after);
-  const words = resized ? `Resized ${name}`
+  const words = resized ? `${is_polygon(after) ? 'Reshaped' : 'Resized'} ${name}`
     : moved ? `Moved ${name}`
     : labels && !before.labels?.length ? `Labeled ${annotation_label(after)}`
     : labels && !after.labels?.length ? `Removed the label ${before.labels.join(', ')}`
@@ -390,17 +432,29 @@ export const change_done = (before, after, group) => {
   return words && group && !group.mine ? `${words}, in ${whose_set(group)}` : words;
 };
 
-// Another size, or length; else another place. A microsecond isn't a change: seconds are floats
-const length_of = a => has_time(a) ? a.end - a.start : 0;
+// Another size, length or shape; else another place. A microsecond isn't a change: seconds are floats
+const length_of = a => has_time(a) ? a.end - a.start : has_lines(a) ? a.last_line - a.first_line : 0;
+// all its points went the same way (they're kept to 1/100th)
+const is_shifted = (before, after) => before.length === after.length && after.every(([x, y], i) =>
+  Math.abs(x - before[i][0] - (after[0][0] - before[0][0])) < 0.025 && Math.abs(y - before[i][1] - (after[0][1] - before[0][1])) < 0.025);
 const region_change = (before, after) => {
+  if (is_polygon(before) && is_polygon(after)) {
+    const resized = !is_shifted(before.points, after.points);
+    return { resized, moved: !same_region(before, after) };
+  }
   const resized = before.w !== after.w || before.h !== after.h || Math.abs(length_of(before) - length_of(after)) > 2e-6;
-  return { resized, moved: resized || before.x !== after.x || before.y !== after.y || before.start !== after.start };
+  return { resized, moved: resized || ['x', 'y', 'start', 'first_line'].some(key => (before[key] ?? null) !== (after[key] ?? null)) };
 };
 
-// "0:12.4–0:15", "800×600 at (20, 10)", or both
-export const place_words = a => [has_time(a) && interval_words(a), has_box(a) && box_text(a)].filter(Boolean).join(', ');
-// Shorter, for lists: "0:12.4–0:15", "800×600"
-export const size_words = a => has_time(a) ? interval_words(a) : `${a.w}×${a.h}`;
+export const lines_words = a => a.first_line === a.last_line ? `line ${a.first_line}` : `lines ${a.first_line}–${a.last_line}`;
+// "0:12.4–0:15", "800×600 at (20, 10)", or both. "800×600 at (20, 10), 7 points", "(20.5, 10)", "lines 3–7", "the whole input"
+export const place_words = a => {
+  if (has_lines(a)) return lines_words(a);
+  if (is_point(a)) return `(${a.x}, ${a.y})`;
+  return [has_time(a) && interval_words(a), has_box(a) && box_text(a), is_polygon(a) && `${a.points.length} points`].filter(Boolean).join(', ') || 'the whole input';
+};
+// Shorter, for lists: "0:12.4–0:15", "800×600", "7 points", "(20.5, 10)"
+export const size_words = a => has_time(a) ? interval_words(a) : has_lines(a) ? lines_words(a) : is_polygon(a) ? `${a.points.length} points` : is_point(a) ? 'point' : has_box(a) ? `${a.w}×${a.h}` : 'whole input';
 // "+street −day", '' for the same labels
 const describe_labels = (before, after) => {
   const old_labels = new Set(before.labels ?? []), new_labels = new Set(after.labels ?? []);
@@ -408,14 +462,15 @@ const describe_labels = (before, after) => {
 };
 // What a change did: ['Created 120×80 at (10, 20), labels night'] ['Moved to (12, 20)', 'Labels: +street −day']
 export const describe_change = ({ action, before, after }) => {
+  if (action === 'create' && after && is_whole(after)) return [['Said of the whole input', after.labels?.join(', ')].filter(Boolean).join(': ')];
   if (action === 'create') return [`Created ${after ? place_words(after) : ''}${after?.labels?.length ? `, labels ${after.labels.join(', ')}` : ''}`.trim()];
   if (action === 'delete') return ['Deleted'];
   if (action === 'restore') return ['Restored'];
   if (!before || !after) return ['Changed'];
   const lines = [];
   const { moved, resized } = region_change(before, after);
-  if (resized) lines.push(`Resized to ${place_words(after)}`);
-  else if (moved) lines.push(`Moved to ${has_time(after) ? place_words(after) : `(${after.x}, ${after.y})`}`);
+  if (resized) lines.push(`${is_polygon(after) ? 'Reshaped' : 'Resized'} to ${place_words(after)}`);
+  else if (moved) lines.push(`Moved to ${has_time(after) || has_lines(after) ? place_words(after) : `(${after.x}, ${after.y})`}`);
   const labels = describe_labels(before, after);
   if (labels) lines.push(`Labels: ${labels}`);
   if ((before.color ?? null) !== (after.color ?? null)) lines.push(after.color ? `Color: ${after.color}` : 'Color: automatic');

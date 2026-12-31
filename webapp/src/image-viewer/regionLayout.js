@@ -65,7 +65,7 @@ export const handleLayout = (box, pane, { coarse = false, drawing = false } = {}
 export const LABEL_HEIGHT = 16;
 const MAX_LABEL = 180;
 // Above so many regions in view, labels would hide the picture: only those of the regions selected, pointed at and ticked show
-const MAX_LABELED = 60;
+export const MAX_LABELED = 60;
 const MIN_LABELED_WIDTH = 28;
 // The image's name, in the pane's corner
 const NAME = { left: 0, top: 0, width: 190, height: 30 };
@@ -73,11 +73,11 @@ const NAME = { left: 0, top: 0, width: 190, height: 30 };
 export const regionName = region => region.label || 'No label';
 const labelWidth = region => Math.min(MAX_LABEL, 14 + 6.4 * regionName(region).length + (region.description ? 10 : 0) + (region.ticked ? 14 : 0));
 
-// Above the box, else under it, else inside. margin: what's around the box, e.g. its handles
+// Above the box, else under it, else inside. box: maybe with `label_left`, where it starts, and `mark` for a point's. margin: what's around the box, e.g. its handles
 export const labelPlace = (region, box, pane, margin = 1) => {
   const { width, height } = roomy(pane);
   const size = { width: labelWidth(region), height: LABEL_HEIGHT };
-  const left = clamp(box.left, 0, Math.max(0, width - size.width));
+  const left = clamp(box.label_left ?? box.left, 0, Math.max(0, width - size.width));
   const bottom = box.top + box.height;
   const places = [box.top - margin - LABEL_HEIGHT, bottom + margin, Math.max(box.top, 0) + 2 + (margin > 1 ? margin : 0)];
   const fits = top => top >= 0 && top + LABEL_HEIGHT <= height && !(width < Infinity && overlap({ left, top, ...size }, NAME));
@@ -99,7 +99,7 @@ export const labelsShown = (boxes, pane, { first = [], taken = [], margin = () =
     if (entry) add(entry, true);
   }
   for (const entry of visible)
-    if (!first.includes(entry.region.id) && (entry.region.ticked || (few && entry.box.width >= MIN_LABELED_WIDTH))) add(entry, false);
+    if (!first.includes(entry.region.id) && (entry.region.ticked || (few && (entry.box.width >= MIN_LABELED_WIDTH || entry.box.mark)))) add(entry, false);
   return written;
 };
 

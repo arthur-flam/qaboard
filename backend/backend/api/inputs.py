@@ -3,7 +3,7 @@ The inputs of a project, that runs used or that were added before any run, for a
 The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalog.py, thumbnails in backend/thumbnails.py.
 
 GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&origin=runs&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
-                  &annotation_set=&label=&has_annotations=1     filters by annotations, e.g. boxes (docs/rfcs/input-annotations.md)
+                  &annotation_set=&label=&has_annotations=1|without_annotations=1     filters by annotations, e.g. boxes (docs/rfcs/input-annotations.md)
 GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/embeddings.py): the inputs that match the
                                          filters, by what they show or by how much they look like an input, the most similar
                                          first, with their `score`; `smart: {model, ranked, matches}`
@@ -11,7 +11,7 @@ GET /api/v1/inputs?...&fields=id         only the ids of every input that matche
 GET /api/v1/inputs?...&fields=regions    the regions annotated on them, in the set and with the label filtered by, as members of a collection
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
-GET /api/v1/inputs/by-path?project=&path=&database=   the inputs with this path: several databases can have it
+GET /api/v1/inputs/by-path?project=&path=&database=   the inputs with this path, or full path: several databases can have it
 GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, its sidecar files, its lineage
                                          (what it was made from, what was made from it), and where the viewers read it
                                          (`file_url`; a folder input's `files`)
@@ -147,18 +147,27 @@ def shown_annotation_sets(project_id: str, user_id: Optional[int], selected: Opt
   return sets
 
 
+# on a tile there's room for one or two
+MAX_WHOLE_LABELS = 10
+
+
 def with_annotation_counts(inputs: List[dict], set_ids: List[int]) -> List[dict]:
-  """Adds `annotations` to each Input: how many it has in the sets, counted for the page in one query"""
+  """
+  Adds to each Input `annotations`: how many it has in the sets, and `whole_labels`: what those about the whole of it say, for its tile.
+  Two queries for the page
+  """
   counts = annotation_catalog.annotation_counts([i['id'] for i in inputs], set_ids)
+  whole = annotation_catalog.whole_input_labels(list(counts), set_ids)
   for i in inputs:
     i['annotations'] = counts.get(i['id'], 0)
+    i['whole_labels'] = whole.get(i['id'], [])[:MAX_WHOLE_LABELS]
   return inputs
 
 
 def with_annotation_filters(filters: catalog.InputFilters, project_id: str):
   """
   (filters with the annotations' filters of the query string, the sets shown, None), or (None, None, an error response):
-  ?annotation_set= (an integer or public id), ?label=, ?has_annotations=1, on the sets the user sees.
+  ?annotation_set= (an integer or public id), ?label=, ?has_annotations=1, ?without_annotations=1, on the sets the user sees.
   """
   from ..inputs.annotations import clean_ref, clean_label_filter
   try:
@@ -168,13 +177,15 @@ def with_annotation_filters(filters: catalog.InputFilters, project_id: str):
       set_id = id_of(AnnotationSet, clean_ref(set_ref, 'annotation_set'))
       set_id = MISSING if set_id is None else set_id
     label = clean_label_filter(request.args.get('label'))
-    has_annotations = flag(request.args.get('has_annotations'), False)
+    has_annotations, without_annotations = flag(request.args.get('has_annotations'), False), flag(request.args.get('without_annotations'), False)
+    if has_annotations and without_annotations:
+      raise CollectionError("`has_annotations` or `without_annotations`: no input passes both")
   except CollectionError as e:
     return None, None, error_response(e)
   sets = shown_annotation_sets(project_id, current_user_info()[1], set_id)
   if sets is None:
     return None, None, (jsonify({"error": f"No set {set_ref} in {project_id}.", "reason": "annotation_set_not_found"}), 404)
-  filters = filters.but(annotation_sets=[s['id'] for s in sets], annotation_set=set_id, label=label, has_annotations=has_annotations)
+  filters = filters.but(annotation_sets=[s['id'] for s in sets], annotation_set=set_id, label=label, has_annotations=has_annotations, without_annotations=without_annotations)
   return filters, sets, None
 
 
@@ -480,7 +491,8 @@ def serialize_run(row) -> dict:
 def get_inputs_by_path():
   """
   {inputs: [Input]}: the project's inputs with ?path= (in ?database=, if said), the latest used first: what the address of
-  an opened input names (webapp/src/inputs/address.js). Several databases can have the path. 404 without any, like for ids.
+  an opened input names (webapp/src/inputs/address.js). Several databases can have the path. Also with a full path, what the web app
+  shows and copies: the database and the path joined. 404 without any, like for ids.
   """
   try:
     project_id = clean_project(request.args.get('project'))
@@ -494,7 +506,10 @@ def get_inputs_by_path():
   if '\x00' in f"{path}{database}":
     # no input has it, and PostgreSQL refuses it
     return input_not_found(project_id)
-  rows = catalog.inputs_at(path, database, readable_scope(project_id), prefixes(project_id), current_user_info()[1])
+  seen_from = (readable_scope(project_id), prefixes(project_id), current_user_info()[1])
+  rows = catalog.inputs_at(path, database, *seen_from)
+  if not rows and database is None:
+    rows = catalog.inputs_at_full_path(path, *seen_from)
   if not rows:
     return input_not_found(project_id)
   return jsonify({"inputs": [serialize_input(row, project_id) for row in rows]})

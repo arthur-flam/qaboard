@@ -247,10 +247,12 @@ def settings_key(value: Any) -> tuple:
 INPUT_REGION = 'input_region'
 # The parameter with the annotations that the run's batch asked for (qaboard/run_annotations.py): {"sets": [...], "labels": [...]}
 INPUT_ANNOTATIONS = 'input_annotations'
-# What a region is, its `type`: a box in a picture, or some time of a sound or a video, maybe with a box
-# (docs/design/annotations-editor.md). backend/backend/inputs/annotations.py checks what each has. A key that says less of the input than the
+# What a region is, its `type`: a box, an outline (`points`, and the box around them) or a point of a picture, some time of a sound or a
+# video, maybe with a box, or lines of a text (docs/design/data-pages.md). backend/backend/inputs/annotations.py checks what each has. A key that says less of the input than the
 # others alone (an angle, a frame, a mask) comes with a new type: those that don't know it stop, instead of using too much of the input (knows_region)
-REGION_TYPES = ('bbox', 'interval')
+REGION_TYPES = ('bbox', 'polygon', 'point', 'interval', 'lines')
+# of an outline, at most (backend/inputs/collections.py)
+MAX_POINTS = 1000
 # seconds: 115 days, where floats still have the microseconds. Later times are refused (iterators.region_of, the server's clean_times)
 MAX_TIME = 10_000_000
 
@@ -262,9 +264,17 @@ def is_interval(value) -> TypeGuard[Mapping]:
   """{type: 'interval', start, end}, in seconds, and maybe a box"""
   return isinstance(value, Mapping) and value.get('type') == 'interval' and _is_number(value.get('start')) and _is_number(value.get('end'))
 
+def is_point(value) -> TypeGuard[Mapping]:
+  """{type: 'point', x, y}: without a size"""
+  return isinstance(value, Mapping) and value.get('type') == 'point' and _is_number(value.get('x')) and _is_number(value.get('y'))
+
+def is_lines(value) -> TypeGuard[Mapping]:
+  """{type: 'lines', first_line, last_line} of a text, from 1, both included. Its `quote` doesn't say which region it is"""
+  return isinstance(value, Mapping) and value.get('type') == 'lines' and _is_number(value.get('first_line')) and _is_number(value.get('last_line'))
+
 def is_region(value) -> TypeGuard[Mapping]:
-  """A box ({type?, x, y, w, h}) or an interval: else `input_region` is a project's own parameter"""
-  return is_interval(value) or (is_box(value) and value.get('type') != 'interval')
+  """A box ({type?, x, y, w, h}), an outline (a box with points), a point, an interval or lines: else `input_region` is a project's own parameter"""
+  return is_interval(value) or is_point(value) or is_lines(value) or (is_box(value) and value.get('type') not in ('interval', 'point', 'lines'))
 
 def knows_region(value) -> bool:
   """Whether we know what the region is: a newer server can have other types, that say more than their box (REGION_TYPES)"""
@@ -273,18 +283,27 @@ def knows_region(value) -> bool:
 @dataclass(frozen=True)
 class Area:
   """The region of its input a run is about"""
-  box: tuple                    # its type, start and end if it has them, x, y, w, h, and 'not read' when the run ran on the whole input
+  box: tuple                    # its type, start and end if it has them, x, y, w, h (_box), and 'not read' when the run ran on the whole input
   annotation: Any = None        # the id of the annotation, when the run says which it's about (`annotations`, qaboard/payloads.py)
 
 def _box(region: Mapping) -> tuple:
+  """What says which region it is: two runs with the same are about the same one"""
+  if is_point(region):
+    return ('point', region['x'], region['y'])
+  if is_lines(region):
+    return ('lines', region['first_line'], region['last_line'])
   box = tuple(region[key] for key in ('x', 'y', 'w', 'h')) if is_box(region) else ()
-  return ('interval', region['start'], region['end'], *box) if is_interval(region) else (region.get('type') or 'bbox', *box)
+  if is_interval(region):
+    return ('interval', region['start'], region['end'], *box)
+  # two outlines can have the same box
+  return (region.get('type') or 'bbox', *box, *([json.dumps(region['points'])] if region.get('points') else []))
 
 def _annotation(run: Mapping) -> Mapping | None:
   """The annotation whose region is the run's: a crop's run has one, and maybe the others that its batch gave it, after it"""
   data = run.get('data')
   said = data.get('annotations') if isinstance(data, Mapping) else None
-  found = [a for a in said if isinstance(a, Mapping)] if isinstance(said, list) else []
+  # (`region: null`: about the whole input, not the one the run is about)
+  found = [a for a in said if isinstance(a, Mapping) and a.get('region', '') is not None] if isinstance(said, list) else []
   if len(found) > 1 or (found and is_region(found[0].get('region'))):
     box = _box(run['extra_parameters'][INPUT_REGION])
     found = [a for a in found if is_region(a.get('region')) and _box(a['region']) == box]
@@ -316,11 +335,19 @@ def is_redrawn(area: Area | None, reference: Area | None) -> bool:
   return area is not None and reference is not None and area.box != reference.box
 
 def regions_overlap(a: Mapping, b: Mapping) -> bool:
-  """Whether two regions of an input have something in common. What one of them doesn't say (no box: the whole picture, no times: all of it) is no limit"""
-  apart = lambda start, end, other_start, other_end: end <= other_start or other_end <= start  # noqa: E731
+  """
+  Whether two regions of an input have something in common. What one of them doesn't say (no box: the whole picture, no times: all of it) is no limit.
+  Outlines count as their box, and a point on the edge of a box is in it
+  """
+  def apart(start, end, other_start, other_end) -> bool:
+    is_a_point = start == end or other_start == other_end
+    return (end < other_start or other_end < start) if is_a_point else (end <= other_start or other_end <= start)
   if is_interval(a) and is_interval(b) and apart(a['start'], a['end'], b['start'], b['end']):
     return False
-  return not (is_box(a) and is_box(b) and any(apart(a[x], a[x] + a[size], b[x], b[x] + b[size]) for x, size in (('x', 'w'), ('y', 'h'))))
+  if is_lines(a) and is_lines(b) and apart(a['first_line'], a['last_line'] + 1, b['first_line'], b['last_line'] + 1):
+    return False
+  in_picture = lambda region: is_box(region) or is_point(region)  # noqa: E731
+  return not (in_picture(a) and in_picture(b) and any(apart(a[x], a[x] + a.get(size, 0), b[x], b[x] + b.get(size, 0)) for x, size in (('x', 'w'), ('y', 'h'))))
 
 def is_comparable(test: Mapping) -> bool:
   """
@@ -351,8 +378,17 @@ def interval_words(region: Mapping) -> str:
   """0:12.4–0:15"""
   return f"{time_text(region['start'])}–{time_text(region['end'])}"
 
+def lines_words(region: Mapping) -> str:
+  """lines 41–46, line 41"""
+  first, last = js_number(region['first_line']), js_number(region['last_line'])
+  return f"line {first}" if first == last else f"lines {first}–{last}"
+
 def region_words(region: Mapping) -> str:
-  """Where it is: 256×128 at (120, 64), 0:12.4–0:15, or 0:12.4–0:15, 256×128 at (120, 64)"""
+  """Where it is: 256×128 at (120, 64) (the box of an outline too), at (120, 64), 0:12.4–0:15, 0:12.4–0:15, 256×128 at (120, 64), or lines 41–46"""
+  if is_lines(region):
+    return lines_words(region)
+  if is_point(region):
+    return f"at ({js_number(region['x'])}, {js_number(region['y'])})"
   return ', '.join([*([interval_words(region)] if is_interval(region) else []), *([box_text(region)] if is_box(region) else [])])
 
 def _own_label(run: Mapping) -> str | None:

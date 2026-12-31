@@ -10,11 +10,17 @@ import {
   is_pinned_for, pin_key, pin_label, everyone, collection_keys,
 } from "./api";
 import { ref } from '../publicIds';
+import { plural_number } from "../utils/plural";
 
 
 // The collections users see from a project: its own and its ancestors'. Empty while they load.
-export const useCollections = (project, { archived = false } = {}) => {
-  const query = useQuery(collectionsQuery(project, { archived }));
+// `covers`: collectionsQuery's. The list without them, that other parts of the app may have, shows meanwhile
+export const useCollections = (project, { archived = false, covers = 0 } = {}) => {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    ...collectionsQuery(project, { archived, covers }),
+    placeholderData: covers ? () => queryClient.getQueryData(collectionsQuery(project, { archived }).queryKey) : undefined,
+  });
   return {
     list: query.data?.collections ?? [],
     my_groups: query.data?.my_groups ?? [],
@@ -25,6 +31,8 @@ export const useCollections = (project, { archived = false } = {}) => {
     can_pin_everyone: query.data?.can_pin_everyone,
     // how many are archived (older servers: unknown, null)
     archived_count: query.data?.archived_count ?? null,
+    // whether the covers are there
+    isPlaceholderData: query.isPlaceholderData,
     isPending: query.isPending && !!project,
     error: query.error,
     refetch: query.refetch,
@@ -39,9 +47,8 @@ export const useCollectionActions = project => {
     queryClient.invalidateQueries({ queryKey: ['collections'] });
     // pages are cached by the id their URL has: public or integer
     for (const key of collection_keys(collection)) {
-      queryClient.invalidateQueries({ queryKey: ['collection', key] });
-      queryClient.invalidateQueries({ queryKey: ['collection-inputs', key] });
-      queryClient.invalidateQueries({ queryKey: ['collection-changed-regions', key] });
+      for (const kind of ['collection', 'collection-inputs', 'collection-summary', 'collection-changed-regions'])
+        queryClient.invalidateQueries({ queryKey: [kind, key] });
     }
   };
   // The changes of a cached collection everywhere, lists and pages. `change(collection)`: the fields that change
@@ -74,9 +81,10 @@ export const useCollectionActions = project => {
   };
 
   // a new version with these inputs, on top of `base_version` (`update_regions`: see saveVersion)
-  const save = async (collection, { inputs, base_version, notes, update_regions }) => {
+  // `restore`: a version whose inputs it has
+  const save = async (collection, { inputs, base_version, notes, update_regions, restore }) => {
     try {
-      const saved = await saveVersion(ref(collection), { inputs, base_version, notes, update_regions });
+      const saved = await saveVersion(ref(collection), { inputs, base_version, notes, update_regions, restore });
       track('collection_version', { inputs: inputs?.length ?? saved?.version?.size }, { project_id: project });
       refresh(collection);
       return saved;
@@ -125,6 +133,22 @@ export const useCollectionActions = project => {
     });
   };
 
+  // Several at once, to tidy a long list: one message, and one Undo
+  const archiveAll = async (collections, archived = true) => {
+    const answers = await Promise.allSettled(collections.map(collection => updateCollection(ref(collection), { archived })));
+    const done = collections.filter((_, i) => answers[i].status === 'fulfilled');
+    const failed = answers.find(answer => answer.status === 'rejected');
+    refresh();
+    for (const collection of done) patch(collection, { archived });
+    if (failed) toaster.show({ message: `Could not ${archived ? 'archive' : 'unarchive'} ${collections.length - done.length} of the ${collections.length} collections: ${errorMessage(failed.reason)}`, intent: Intent.DANGER, timeout: 8000 });
+    if (done.length) toaster.show({
+      message: archived ? `Archived ${plural_number(done.length, 'collection')}: hidden from lists, they still work in code and batch files` : `Unarchived ${plural_number(done.length, 'collection')}`,
+      intent: Intent.SUCCESS, icon: archived ? 'archive' : 'unarchive', timeout: 8000,
+      action: archived ? { text: 'Undo', icon: 'undo', onClick: () => archiveAll(done, false) } : undefined,
+    });
+  };
+
+  // its name (another folder moves it) or its description
   const describe = async (collection, fields) => {
     try {
       const saved = await updateCollection(ref(collection), fields);
@@ -150,5 +174,5 @@ export const useCollectionActions = project => {
     }
   };
 
-  return { create, save, toggleFavorite, togglePin, setArchived, setShared, describe, refresh };
+  return { create, save, toggleFavorite, togglePin, setArchived, setShared, archiveAll, describe, refresh };
 };

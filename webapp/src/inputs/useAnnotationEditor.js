@@ -13,7 +13,8 @@ import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
 import { errorMessage } from "../api/http";
 import { ref } from "../publicIds";
-import { centeredRect, clampRect } from "../image-viewer/regionEditing";
+import { centeredShape, placeShape } from "../image-viewer/regionEditing";
+import { shapeOf } from "../image-viewer/shapes";
 import { annotationProvider, isGroupShown, set_color } from "../viewers/images/regionProviders";
 import { regionsQuery } from "../viewers/images/regionSearch";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
@@ -22,11 +23,12 @@ import { LABEL_COLORS, labelColor } from "../viewers/media/media";
 import { plural_number } from "../utils/plural";
 import { ctrl_key } from "../utils/keyNames";
 import { useLabelKeys } from "./labelKeys";
+import { useAboutInput } from "./useAboutInput";
 import { thumbnail_url } from "./api";
 import {
   annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, own_group, to_input_pixels, same_aspect,
   group_owner, OWN_GROUP, inputAnnotationsQuery,
-  annotation_label, clean_labels, has_box, has_time, is_saved_id, REGION_FIELDS,
+  annotation_label, clean_labels, has_lines, has_place, has_time, is_point, is_polygon, is_saved_id, is_whole, REGION_FIELDS, same_region, type_of,
 } from "./annotations";
 
 // The frame annotations are drawn and edited in: the input's own pixels, as shown (EXIF applied).
@@ -50,7 +52,7 @@ export const annotation_frame = ({ known, shown, preview, rendered = false }) =>
   return { size: null, problem: null };
 };
 
-const unknown_picture = { preview: null, rendered: false };
+const unknown_picture = { preview: null, rendered: false, nothing: false };
 
 // What QA-Board's groups are called in the preferences that remember which groups users see (shared with run viewers)
 export const QABOARD_SOURCE = 'qaboard';
@@ -75,10 +77,15 @@ const useClipboard = createStore()(() => ({ items: [], from: null, pasted: 0 }))
 let opened = 0;
 const next_key = () => ++opened;
 
-const same_region = (a, b) => REGION_FIELDS.every(key => (a[key] ?? null) === (b[key] ?? null));
+// What people draw on images. Videos and sounds have boxes and times
+const IMAGE_TOOLS = ['box', 'outline', 'point'];
+const HOW = { box: 'drag where the region goes', outline: 'click each corner, or draw around it', point: 'click where it is' };
+// what only images have
+const is_shape = region => is_polygon(region) || is_point(region);
 
-// `media`: 'image', 'video' or 'audio', whose viewers differ in what a region is (a box, a time, or both)
-export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
+// `media`: 'image', 'video', 'audio' or 'text', whose viewers differ in what a region is (a box, a time, or both, lines), or 'other': no regions,
+// only what's said of the whole input (useAboutInput.js)
+export const useAnnotationEditor = ({ project, input, media: expected = 'image', is_folder = false }) => {
   const user = useUser();
   const { annotation_sources } = useSiteConfig();
   const [selected_id, setSelected] = useState(null);
@@ -96,7 +103,9 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const [focus, setFocus] = useState(null);
   // the image the viewer shows: its size, and whether it's the server's preview or an image server's (InputPicture says it)
   const [image_size, setImageSize] = useState(null);
-  const [{ preview, rendered }, setPicture] = useState(unknown_picture);
+  const [{ preview, rendered, nothing }, setPicture] = useState(unknown_picture);
+  // a format that neither browsers nor the server show: nothing to draw on
+  const media = expected === 'image' && nothing ? 'other' : expected;
   // of a sound or a video, once its viewer knows it: { duration, snap(time), frameAt(time) }
   const [playing, setPlaying] = useState(null);
   // a start was marked, and waits for its end: Esc is for it
@@ -121,11 +130,12 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
 
   const group_info = useAnnotationGroups(project);
   const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
+  const draw_before = here => [drawn_into?.[project], drawn_into?.[''], ...here.filter(group => group.mine).map(group => group.id)];
   const store = useInputAnnotations(project, input?.id, {
     user: me,
     own_set_name: group_info.own_set_name,
     set_of: a => group_of(a.group),
-    next_set: groups => default_draw_group(groups, [drawn_into?.[project], drawn_into?.['']]) ?? own_group(group_info.own_set_name, me),
+    next_set: groups => default_draw_group(groups, draw_before(groups)) ?? own_group(group_info.own_set_name, me),
     onSaved: (temporary, saved, made) => {
       if (!made) return;
       label_keys.move(made);
@@ -168,18 +178,31 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   // Drawing into: the group picked (remembered for the project), else one of the user's, else the one their first box makes
   const drawable = drawable_groups(all_groups);
   const can_create_groups = !!group_info.can_create && !!user?.is_logged;
-  const draw_group = default_draw_group(all_groups, [drawn_into?.[project], drawn_into?.['']]) ?? new_group;
+  // (one of theirs with regions here, before the first of their sets, that may be for sounds)
+  const draw_group = default_draw_group(all_groups, draw_before(store.groups)) ?? new_group;
   const known = store.image_size ?? input_size(input);
   // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
   // sounds have no frame; a video's is the one it plays in, which the viewer knows
   const frame = annotation_frame({ known, shown: image_size, preview: media === 'image' ? preview : null, rendered: media === 'image' && rendered });
   const can_write = !!draw_group || can_create_groups;
   // (not before we know what's there: the regions copied would be there twice)
-  const can_draw = !!input && can_write && !store.isPending && (media !== 'image' || !!frame.size);
+  const can_draw = !!input && can_write && !store.isPending && media !== 'other' && (media !== 'image' || !!frame.size);
   const label_keys = useLabelKeys(project, draw_group);
+  const about = useAboutInput({
+    store, user: me, group: draw_group, label_keys, only: media === 'other', can_write: !!input && !!user?.is_logged && can_write && !store.isPending && !group_info.isPending,
+    is_shown: a => shown_groups.has(a.group), onUse: group => remember_used(group),
+  });
   // Whose each region is, or what it is. Labels on the keys each have a color; the others', from their name, may be the same as another's
   const color_by = usePrefsStore(state => state.annotationColorBy);
   const setColorBy = usePrefsStore(state => state.setAnnotationColorBy);
+  const tool_setting = usePrefsStore(state => state.annotationTool);
+  const rememberTool = usePrefsStore(state => state.setAnnotationTool);
+  const tool_of = value => media === 'image' && IMAGE_TOOLS.includes(value) ? value : 'box';
+  const tool = tool_of(tool_setting);
+  const setTool = value => {
+    rememberTool(value);
+    if (drawing) store.say(`Drawing: ${HOW[value]}`);
+  };
   const label_color = label => label ? LABEL_COLORS[label_keys.keys.indexOf(label)] ?? labelColor(label) : null;
   // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
   // it said it doesn't know it, as both are asked for together. Asked again once the image shows.
@@ -228,7 +251,9 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   });
   const setDrawing = value => {
     setDrawingState(value);
-    if (value !== drawing) store.say(value ? 'Drawing: drag where the region goes' : 'Not drawing anymore');
+    if (value) about.setOn(false);
+    // (the tool people just took: they start with it)
+    if (value !== drawing) store.say(value ? `Drawing: ${HOW[tool_of(usePrefsStore.getState().annotationTool)]}` : 'Not drawing anymore');
     if (value) return;
     setActiveLabel(null);
     setDrawnLabeled(null);
@@ -266,11 +291,12 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   // What the viewer shows and edits
   // Annotations without their size are in the input's: not placed when it's unknown (never in the preview's pixels)
   const fallback_size = frame.size;
-  const placeable = a => !has_box(a) || media === 'video' || !!(a.image_width && a.image_height) || !!fallback_size;
+  const placeable = a => is_whole(a) || !has_place(a) || media === 'video' || !!(a.image_width && a.image_height) || !!fallback_size;
   const ticks = usePicked(project);
   const color_of = a => a.color ?? ((color_by === 'label' && label_color(a.labels[0])) || colors[a.group]);
   const qaboard_regions = store.annotations
-    .filter(a => (shown_groups.has(a.group) || a.id === selected) && placeable(a))
+    // (scripts may say anything of any file, e.g. lines of an image)
+    .filter(a => (shown_groups.has(a.group) || a.id === selected) && !is_whole(a) && has_lines(a) === (media === 'text') && placeable(a))
     .map(a => {
       const group = group_of(a.group);
       return {
@@ -283,7 +309,14 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const external_regions = external.flatMap(source => source.regions
     .filter(region => source.shown.has(region.group))
     .map(region => ({ ...region, readOnly: true, label: region.label ?? source.label, layer: { label: source.groups.find(group => group.id === region.group)?.label ?? source.label, owner: source.label } })));
-  const regions = [...qaboard_regions, ...external_regions];
+  // Opened as a region of its image, e.g. from a collection, that has it as it was then: it stands out, until people point at another one
+  const opened = media === 'image' && has_place(input?.region) && !has_time(input.region) ? input.region : null;
+  const opened_annotation = opened && qaboard_regions.find(region => (region.id === opened.annotation?.id || same_region(region, opened)) && same_region(region, opened));
+  const opened_size = opened && (opened.image_width ? { width: opened.image_width, height: opened.image_height } : fallback_size);
+  const opened_region = opened && !opened_annotation && opened_size && {
+    ...shapeOf(opened), id: 'opened', imageWidth: opened_size.width, imageHeight: opened_size.height, label: opened.annotation ? annotation_label(opened.annotation) : undefined, readOnly: true, passive: true,
+  };
+  const regions = [...(opened_region ? [opened_region] : []), ...qaboard_regions, ...external_regions];
 
   const annotation = !is_external_id(selected) ? store.annotations.find(a => a.id === selected) ?? null : null;
   const external_selected = is_external_id(selected) ? (() => {
@@ -299,6 +332,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     setSelected(id);
     setLabeling(current => current && saved_id(current.id) === id ? current : null);
     setDrawnLabeled(null);
+    // a region, or none: the keys are for the regions again
+    about.setOn(false);
   };
   const editLabel = id => {
     if (!editable(id)) return;
@@ -310,30 +345,42 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const remember_used = group => {
     if (group.id !== OWN_GROUP && drawn_into?.[project] !== String(ref(group))) rememberGroup(project, ref(group));
   };
-  // What viewers draw, in the input's pixels, and seconds
+  // What viewers draw, in the input's pixels, and seconds. null: an outline that isn't one in the input's
   const region_fields = rect => {
-    const { image_width, image_height, ...box } = has_box(rect) ? to_input_pixels(rect, same_aspect({ width: rect.imageWidth, height: rect.imageHeight }, frame.size) ? frame.size : null) : {};
+    if (has_lines(rect)) return { type: 'lines', first_line: rect.first_line, last_line: rect.last_line, quote: rect.quote ?? null };
+    const placed_there = has_place(rect) ? to_input_pixels(rect, same_aspect({ width: rect.imageWidth, height: rect.imageHeight }, frame.size) ? frame.size : null) : {};
+    if (!placed_there) return null;
+    const { image_width, image_height, ...box } = placed_there;
     return { ...box, ...(image_width && image_height ? { image_width, image_height } : {}), ...(has_time(rect) ? { start: rect.start, end: rect.end } : {}) };
   };
-  // `label`: whether its label field opens. Not when people mark while they listen (`by: 'keys'`): they'd type in it
-  const create = (rect, { label = rect.by !== 'keys' } = {}) => {
+  // `label`: whether its label field opens. Not when people mark while they listen (`by: 'keys'`): they'd type in it. `label_key`: made with the
+  // key of a label, that it has
+  const create = (rect, { label = rect.by !== 'keys', label_key } = {}) => {
     if (!draw_group) return null;
     if (media === 'image' && !frame.size) {
       toaster.show({ message: frame.problem ?? "The image isn't loaded yet.", intent: Intent.WARNING, timeout: 6000 });
       return null;
     }
+    const fields = region_fields(rect);
+    if (!fields) {
+      store.say('Too small to outline: zoom in');
+      return null;
+    }
     remember_used(draw_group);
-    const { id } = store.create({ group: draw_group.id, method: 'manual', ...region_fields(rect), labels: active_label ? [active_label] : [] });
+    const its_label = active_label ?? label_keys.keys[label_key - 1];
+    if (label_key && its_label) label_keys.used([its_label]);
+    const { id } = store.create({ group: draw_group.id, method: 'manual', ...fields, labels: its_label ? [its_label] : [] });
+    about.setOn(false);
     setSelected(id);
     setDrawnLabeled(active_label ? id : null);
-    setLabeling(label && !active_label ? { id, key: next_key(), drawn: true } : null);
+    setLabeling(label && !its_label ? { id, key: next_key(), drawn: true } : null);
     return id;
   };
-  // Without a pointer: a rectangle in the middle of the image, to adjust with its fields or the arrows
+  // Without a pointer: a region in the middle of the image, to adjust with its fields or the arrows
   const addRectangle = () => {
     const size = frame.size;
     if (!size) return toaster.show({ message: frame.problem ?? "The image isn't loaded yet: its size is needed to add a region.", intent: Intent.WARNING, timeout: 4000 });
-    create({ ...centeredRect(size), imageWidth: size.width, imageHeight: size.height });
+    create({ ...centeredShape(tool, size), imageWidth: size.width, imageHeight: size.height });
   };
   // A box as it is, for the set users draw into. `size`: its image's
   const copy_of = (a, size) => {
@@ -342,7 +389,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   };
   // Someone else's box, in the set users draw into
   const copy = a => {
-    if (!draw_group || !can_draw) return;
+    if (!draw_group || !(is_whole(a) ? about.can_write : can_draw)) return;
     remember_used(draw_group);
     const { id } = store.create(copy_of(a, frame.size), { quiet: true });
     store.say_made(id, `Copied to ${draw_group.name}`);
@@ -374,6 +421,10 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   // the same: people press again when they aren't sure. `toggle`: a click on the label of the next ones stops it
   const pickLabel = (main, { toggle = false } = {}) => {
     if (!main) return false;
+    if (about.active) {
+      about.toggle(main);
+      return true;
+    }
     if (ticked_here.length > 0) {
       setLabeling(null);
       label_keys.used([main]);
@@ -385,10 +436,19 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
       label(selected, { labels: with_main_label(find(selected).labels, main) });
       return true;
     }
+    // no lines are picked: of the file
+    if (media === 'text' && about.can_write) {
+      about.toggle(main);
+      return true;
+    }
     if (!can_draw) return false;
     const next = toggle && active_label === main ? null : main;
     setActiveLabel(next);
-    store.say(next ? `The next regions are ${next}` : 'The next regions have no label');
+    // the one just drawn has the label before: maybe it's that one they want to change
+    const last = next && drawn_labeled !== null && find(drawn_labeled);
+    store.say(next ? `The next regions are ${next}` : 'The next regions have no label', undefined, {
+      action: last && editable(last.id) && last.labels[0] !== next ? { text: 'The last one too', title: `Change the last region you drew, ${annotation_label(last) || 'without a label'}, to ${next}`, onClick: () => label(last.id, { labels: with_main_label(last.labels, next) }) } : null,
+    });
     if (next) {
       label_keys.used([next]);
       setDrawingState(true);
@@ -398,14 +458,14 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
 
   // -- Copies: to another place, another input, or from the input before
   const plain_copy = a => ({
-    group: can_edit(a) ? a.group : draw_group?.id, method: 'manual', labels: a.labels, description: a.description, color: a.color,
+    group: can_edit(a) ? a.group : draw_group?.id, method: 'manual', type: type_of(a), labels: a.labels, description: a.description, color: a.color,
     ...Object.fromEntries([...REGION_FIELDS, 'image_width', 'image_height'].filter(key => a[key] !== null && a[key] !== undefined).map(key => [key, a[key]])),
   });
   const duplicate = (id, rect) => {
     const a = find(id);
     if (!a || !can_draw) return null;
     const copied = can_edit(a) ? plain_copy(a) : copy_of(a, frame.size);
-    const made = store.create({ ...copied, ...Object.fromEntries(REGION_FIELDS.filter(key => Number.isFinite(rect?.[key])).map(key => [key, rect[key]])) });
+    const made = store.create({ ...copied, ...Object.fromEntries(REGION_FIELDS.filter(key => (rect?.[key] ?? null) !== null).map(key => [key, rect[key]])) });
     select(made.id);
     return made.id;
   };
@@ -432,12 +492,12 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     const start = Number.isFinite(time) ? time : fields.start;
     return {
       ...fields,
-      ...(has_box(fields) ? { ...clampRect({ x: fields.x + step, y: fields.y + step, w: fields.w, h: fields.h }, size), image_width: size?.width, image_height: size?.height } : {}),
+      ...(has_place(fields) ? { ...placeShape(shapeOf(fields), step, step, size), image_width: size?.width, image_height: size?.height } : {}),
       ...(has_time(fields) ? fit_time({ start: playing ? Math.max(0, Math.min(start, playing.duration - length)) : start, end: start + length }) : {}),
     };
   };
   // a box is for a picture, a time for what plays
-  const fits = fields => media === 'audio' ? has_time(fields) && !has_box(fields) : media === 'image' ? has_box(fields) && !has_time(fields) : true;
+  const fits = fields => is_whole(fields) || has_lines(fields) || ['text', 'other'].includes(media) ? false : media === 'audio' ? has_time(fields) && !has_place(fields) : media === 'image' ? has_place(fields) && !has_time(fields) : !is_shape(fields);
   const paste = ({ time } = {}) => {
     const { items: copied, from, pasted } = useClipboard.getState();
     const items = copied.filter(fits);
@@ -496,7 +556,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     input,
     user,
     // QA-Board's groups
-    groups: listed,
+    // (the one they draw into first: it doesn't move when it gets its first region)
+    groups: [...listed.filter(group => group.id === draw_group?.id), ...listed.filter(group => group.id !== draw_group?.id)],
     all_groups,
     group_of,
     visible,
@@ -511,8 +572,12 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     copy,
     can_create_groups,
     group_info,
-    // the annotations
+    // the annotations: about regions, and what's said of the whole input apart
     annotations: store.annotations,
+    about,
+    noun: is_folder ? 'folder' : 'file',
+    // of a text, once it's shown: {lines, truncated}
+    text: media === 'text' ? playing : null,
     // how many: not those of archived sets, unless they show
     count: store.annotations.filter(a => shown_groups.has(a.group) || !group_of(a.group)?.archived).length,
     isPending: store.isPending,
@@ -558,6 +623,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     redoLast: store.redoLast,
     drawing,
     setDrawing,
+    tool,
+    setTool,
     can_draw,
     // whether they have a set to draw in: `can_draw` is also false while the image loads
     can_write,
@@ -581,21 +648,22 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     dialog,
     setDialog,
     // Esc is for the viewer (stop drawing, unselect) or the dialog, not to close the Inputs viewer
-    captures_escape: marking || (drawing && can_draw) || selected !== null || dialog !== null,
+    captures_escape: marking || about.turned_on || (drawing && can_draw) || selected !== null || dialog !== null,
     // the viewers' props
     viewer: {
       editableRegions: regions,
       selectedRegion: selected,
       onRegionSelect: select,
-      hoveredRegion: hovered,
+      hoveredRegion: hovered ?? (selected === null && !drawing ? opened_annotation?.id ?? opened_region?.id : undefined) ?? null,
       onRegionHover: setHovered,
       drawing: drawing && can_draw,
       // people go on drawing until they stop
       keepDrawing: true,
       onDrawingChange: setDrawing,
+      ...(media === 'image' ? { regionTools: IMAGE_TOOLS, regionTool: tool, onRegionToolChange: setTool } : {}),
       drawingLabel: active_label ? { text: active_label, color: (color_by === 'label' && label_color(active_label)) || colors[draw_group?.id] } : null,
       onRegionCreate: can_draw ? create : undefined,
-      onRegionChange: (id, changes) => update(id, Object.fromEntries(REGION_FIELDS.filter(key => key in changes).map(key => [key, changes[key]]))),
+      onRegionChange: (id, changes) => update(id, Object.fromEntries([...REGION_FIELDS, 'quote'].filter(key => key in changes).map(key => [key, changes[key]]))),
       onRegionDelete: id => remove(id),
       onRegionDuplicate: can_draw ? duplicate : undefined,
       onRegionCopy: copySelected,
@@ -614,6 +682,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
       onRedo: store.redoLast,
       focusRegion: focus,
       ...(media === 'image' ? { onImageSize: setImageSize } : { onImageSize: setImageSize, onMedia: setPlaying, onMarkingChange: setMarking, pageKeys: true }),
+      ...(media === 'text' ? { onLinesPicked: () => about.setOn(false) } : {}),
     },
   };
 };

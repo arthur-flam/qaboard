@@ -73,7 +73,7 @@ def apis(monkeypatch):
     setattr(fake, name, mock)
   annotations = SimpleNamespace()
   for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
-               'annotation_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
+               'annotation_counts', 'whole_input_labels', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(annotation_catalog, name, mock)
     setattr(annotations, name, mock)
@@ -93,6 +93,7 @@ def apis(monkeypatch):
   annotations.set_named.return_value = annotations.set_with_case.return_value = None
   annotations.annotation_by_id.return_value = annotation_row()
   annotations.annotation_counts.return_value = {}
+  annotations.whole_input_labels.return_value = {}
   annotations.sets_on_input.return_value = []
   annotations.inputs_named.return_value = []
   annotations.sets_on_inputs.return_value = []
@@ -164,10 +165,88 @@ def test_regions_are_typed():
     assert clean_region(sent) == clean_member_region(sent) == {'type': 'bbox', **box}
   assert clean_region({'x': 5}, {'type': 'bbox', **box}) == {'type': 'bbox', **box, 'x': 5}
   for clean, error in ((clean_region, AnnotationError), (clean_member_region, CollectionError)):
-    for kind in ('polygon', ['bbox'], 1):
+    for kind in ('mask', ['bbox'], 1):
       with pytest.raises(error) as e:
         clean({**box, 'type': kind})
       assert e.value.reason == 'unknown_region_type'
+
+
+OUTLINE = {'type': 'polygon', 'points': [[10, 10], [60.5, 12], [40, 80]]}
+
+
+def both_cleans():
+  from backend.inputs import annotations, collections
+  return (annotations.clean_region, annotations.AnnotationError), (collections.clean_region, collections.CollectionError)
+
+
+def test_outlines():
+  from backend.inputs.annotations import clean_region, changes_since
+  from backend.inputs.collections import region_key
+  bounds = {'x': 10, 'y': 10, 'w': 51, 'h': 70}
+  size = {'image_width': 640, 'image_height': 480}
+  for clean, error in both_cleans():
+    # whole pixels around it, whatever the client says
+    assert clean(OUTLINE) == clean({**OUTLINE, 'x': 1, 'y': 'a', 'w': 3, 'h': None}) == clean({**OUTLINE, **bounds}) == {**OUTLINE, **bounds}
+    assert clean({**OUTLINE, **size}) == {**OUTLINE, **bounds, **size}
+    # closed by its first point again, and to 1/100th of a pixel
+    assert clean({**OUTLINE, 'points': [*OUTLINE['points'], [10.001, 10]]}) == {**OUTLINE, **bounds}
+    assert clean({**OUTLINE, 'points': [[0, 0], [640, 0], [640, 480]], **size})['w'] == 640
+    for points in (None, [], 'abc', {}, [[0, 0], [1, 1]], [[0, 0], [5, 5], [0, 0]], [[1, 0], [1, 5], [1, 9]], [[0, 1], [5, 1], [9, 1]], [[0, 0], [5, 5], [5]], [[0, 0], [5, 5], [5, 0, 1]],
+                   [[0, 0], [5, 5], 5], [[0, 0], [5, 5], [True, 0]], [[0, 0], [5, 5], ['5', 0]], [[0, 0], [5, 5], [-1, 0]], [[0, 0], [5, 5], [float('nan'), 0]],
+                   [[0, 0], [5, 5], [float('inf'), 0]], [[0, 0], [5, 5], [10**400, 0]], [[0, 0], [5, 5], [None, 0]], [[i, i * i] for i in range(1001)]):
+      with pytest.raises(error) as e:
+        clean({'type': 'polygon', 'points': points})
+      assert e.value.reason == 'invalid_region', str(points)[:50]
+    with pytest.raises(error):
+      clean({'type': 'polygon', 'points': [[0, 0], [641, 0], [5, 5]], **size})
+    with pytest.raises(error):
+      clean({'x': 1, 'y': 1, 'w': 5, 'h': 5, 'points': OUTLINE['points']})
+  # PATCH: the points whole, the size stays
+  moved = [[20, 20], [30, 20], [30, 40]]
+  assert clean_region({'points': moved}, {**OUTLINE, **bounds, **size}) == {'type': 'polygon', 'points': moved, 'x': 20, 'y': 20, 'w': 10, 'h': 20, **size}
+  # two outlines in the same box are two members, and one redrawn there has moved
+  other = {**OUTLINE, **bounds, 'points': [[10, 10], [60.5, 12], [30, 80]]}
+  assert len({region_key(r) for r in ({**OUTLINE, **bounds}, other, {'type': 'bbox', **bounds}, {**OUTLINE, **bounds, **size})}) == 3
+  annotation = {'id': 1, 'region': other, 'labels': ['car'], 'version': 2, 'deleted_at': None}
+  assert changes_since({**OUTLINE, **bounds, 'annotation': {'labels': ['car'], 'version': 1}}, annotation) == ['moved']
+
+
+def test_points():
+  from backend.inputs.annotations import clean_region
+  from backend.inputs.collections import region_key
+  size = {'image_width': 640, 'image_height': 480}
+  for clean, error in both_cleans():
+    assert clean({'type': 'point', 'x': 1.234, 'y': 2.0}) == {'type': 'point', 'x': 1.23, 'y': 2}
+    assert clean({'type': 'point', 'x': 640, 'y': 0, **size}) == {'type': 'point', 'x': 640, 'y': 0, **size}
+    for bad in ({'x': 1}, {'x': 1, 'y': None}, {'x': 1, 'y': True}, {'x': 1, 'y': -1}, {'x': float('nan'), 'y': 1}, {'x': 1, 'y': 1, 'w': 2, 'h': 2}, {'x': 641, 'y': 1, **size}):
+      with pytest.raises(error) as e:
+        clean({'type': 'point', **bad})
+      assert e.value.reason == 'invalid_region', bad
+  assert clean_region({'x': 5}, {'type': 'point', 'x': 1, 'y': 2, **size}) == {'type': 'point', 'x': 5, 'y': 2, **size}
+  assert region_key({'type': 'point', 'x': 5, 'y': 9}) != region_key({'type': 'lines', 'first_line': 5, 'last_line': 9})
+
+
+def test_lines():
+  from backend.inputs.annotations import clean_region, changes_since
+  from backend.inputs.collections import region_key
+  lines = {'type': 'lines', 'first_line': 41, 'last_line': 46}
+  for clean, error in both_cleans():
+    assert clean(lines) == clean({**lines, 'quote': None}) == clean({**lines, 'quote': ' \n'}) == lines
+    assert clean({**lines, 'quote': 'a\x00\ud800b'}) == {**lines, 'quote': 'ab'}
+    assert len(clean({**lines, 'quote': 'x' * 5000})['quote']) == 1000
+    for bad in ({'first_line': 0}, {'first_line': 47}, {'first_line': None}, {'last_line': 46.5}, {'last_line': True}, {'last_line': '46'}, {'last_line': 10**400}, {'quote': 3},
+                {'x': 1}, {'image_width': 5, 'image_height': 5}):
+      with pytest.raises(error) as e:
+        clean({**lines, **bad})
+      assert e.value.reason == 'invalid_region', bad
+  quoted = {**lines, 'quote': 'ERROR'}
+  assert clean_region({'quote': 'WARNING'}, quoted) == {**lines, 'quote': 'WARNING'}
+  # what other lines said isn't what these say
+  assert clean_region({'last_line': 50}, quoted) == {**lines, 'last_line': 50}
+  assert clean_region({'last_line': 50, 'quote': 'more'}, quoted) == {**lines, 'last_line': 50, 'quote': 'more'}
+  # what they said doesn't tell which lines
+  assert region_key(quoted) == region_key(lines)
+  assert changes_since({**quoted, 'annotation': {'labels': [], 'version': 1}}, {'id': 1, 'region': lines, 'labels': [], 'version': 2, 'deleted_at': None}) == []
 
 
 def test_intervals():
@@ -596,7 +675,7 @@ def test_find_annotations(apis, dummy_app):
   apis.annotations.find_annotations.return_value = [found_row(), found_row(id=41, set_id=8), found_row(id=42, set_id=8, input_id=6, input_path='y.png')]
   data = find(apis, dummy_app, sets=['isp/cars', 'noise/*', 'typo', 'no*'], labels='car', limit=2).get_json()
   args, kwargs = apis.annotations.find_annotations.call_args
-  assert args == ([7, 8, 9], ['a', 'a/b'], ['a'], 2) and kwargs == {'input_ids': None, 'labels': ['car'], 'after': None, 'limit': 3}
+  assert args == ([7, 8, 9], ['a', 'a/b'], ['a'], 2) and kwargs == {'input_ids': None, 'labels': ['car'], 'whole_inputs': False, 'after': None, 'limit': 3}
   assert [(f['id'], f['can_edit']) for f in data['annotations']] == [(40, True), (41, False)]
   # the sets and the inputs of the page only
   assert [s['name'] for s in data['sets']] == ['isp/cars', 'noise/hum']
@@ -608,6 +687,11 @@ def test_find_annotations(apis, dummy_app):
   assert apis.annotations.find_annotations.call_args[1]['after'] == 41 and apis.annotations.find_annotations.call_args[0][0] == [7, 8, 9]
   apis.annotations.find_annotations.return_value = None
   assert find(apis, dummy_app, after=41).get_json()['reason'] == 'invalid_after'
+  # those about whole inputs: only for who says it knows them
+  apis.annotations.find_annotations.return_value = [found_row(region=None)]
+  assert find(apis, dummy_app, whole_inputs=True).get_json()['annotations'][0]['region'] is None
+  assert apis.annotations.find_annotations.call_args[1]['whole_inputs'] is True
+  assert find(apis, dummy_app, whole_inputs='yes').status_code == 400
   # no labels asked for is none, not all
   assert find(apis, dummy_app, labels=[]).get_json()['annotations'] == []
 
@@ -953,6 +1037,27 @@ def test_imports_without_ids():
   assert (len(moved.add), len(moved.delete), moved.unchanged) == (1, 1, 2)
 
 
+def test_imports_of_every_kind():
+  outline, lines = {**OUTLINE, 'x': 10, 'y': 10, 'w': 51, 'h': 70}, {'type': 'lines', 'first_line': 2, 'last_line': 3}
+  point = {'type': 'point', 'x': 4, 'y': 5}
+  first = planned([{'region': OUTLINE, 'labels': ['car']}, {'region': point}, {'region': {**lines, 'quote': 'a'}}, {'region': None, 'labels': ['blurry']}, {'region': None, 'description': 'Hum'}, {'region': None, 'description': 'Buzz'}])
+  assert [new['region'] for new in first.add] == [outline, point, {**lines, 'quote': 'a'}, None, None, None]
+  rows = [imported_row(new['external_id'], id=i, **{k: new[k] for k in ('region', 'labels', 'description')}) for i, new in enumerate(first.add)]
+  # what the lines say isn't where they are: nothing new
+  again = planned([{'region': None, 'description': 'Buzz'}, {'region': {**lines, 'quote': 'b'}}, {'region': point}, {'region': None, 'labels': ['blurry']}, {'region': None, 'description': 'Hum'}, {'region': OUTLINE, 'labels': ['car']}], rows)
+  assert again.unchanged == 6 and not (again.add or again.delete or again.update)
+  # a source that now has outlines instead of boxes: the same annotations
+  plan = planned([{'id': 1, 'region': OUTLINE, 'labels': ['car']}], [imported_row('1', region={'type': 'bbox', 'x': 10, 'y': 10, 'w': 51, 'h': 70})])
+  assert [(a['id'], v['region']['type']) for a, v in plan.update] == [(40, 'polygon')] and not (plan.add or plan.delete)
+  # one about the whole input doesn't become a region's: how a set was at a date reads which it is
+  plan = planned([{'id': 1, 'region': point, 'labels': ['car']}], [imported_row('1', region=None)])
+  assert [new['region'] for new in plan.add] == [point] and [a['id'] for a in plan.delete] == [40] and not plan.update
+  # those about the whole input say something, and that they are about it
+  from backend.inputs.annotation_imports import clean_import
+  of_input = clean_import({'inputs': [{'input': 5, 'annotations': [{'region': None}, {'labels': ['car']}, {'region': None, 'labels': ['car']}]}]})[0][0]
+  assert [r['index'] for r in of_input.refused] == [0, 1] and len(of_input.annotations) == 1
+
+
 def test_imports_that_are_refused():
   from backend.inputs.annotation_imports import clean_import, MAX_IMPORTED
   from backend.inputs.annotations import AnnotationError
@@ -1291,11 +1396,12 @@ def test_inputs_filtered_and_counted_by_annotations(apis, dummy_app):
     "total": 2, "databases": [], "folders": [], "annotation_sets": [{"id": 7, "count": 2}, {"id": 8, "count": 1}], "labels": [{"label": "car", "count": 2}],
   }
   apis.annotations.annotation_counts.return_value = {5: 3}
+  apis.annotations.whole_input_labels.return_value = {5: ['blurry']}
   data = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&label=%20car%20&has_annotations=1').get_json()
   filters = apis.sql.list_inputs.call_args[0][1]
   assert (filters.annotation_sets, filters.annotation_set, filters.label, filters.has_annotations) == ([7, 8], None, 'car', True)
   assert apis.annotations.sets_of.call_args[0] == (['a'], ['a', 'a/b'], 2)
-  assert [i['annotations'] for i in data['inputs']] == [3, 0]
+  assert [(i['annotations'], i['whole_labels']) for i in data['inputs']] == [(3, ['blurry']), (0, [])]
   assert apis.annotations.annotation_counts.call_args[0] == ([5, 6], [7, 8])
   # by name
   assert data['annotation_sets'] == [{'id': 8, 'public_id': None, 'name': 'a-first', 'count': 1}, {'id': 7, 'public_id': None, 'name': 'isp/cars', 'count': 2}]

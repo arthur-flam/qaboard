@@ -41,7 +41,7 @@ const types = {
 const type_of = facet => facet.type === 'number' && facet.numbers_as_text
   ? { icon: 'numerical', title: 'Numbers (some written as text, e.g. "800": filtered as numbers)' }
   : types[facet.type] ?? types.mixed;
-const value_label = (facet, value) => {
+export const value_label = (facet, value) => {
   if (value === '') return <em>empty</em>;
   if (facet.type === 'boolean') return value === 'true' ? 'True' : value === 'false' ? 'False' : value;
   // 0.06666666666666667 => 0.0667 (the full value in the tooltip)

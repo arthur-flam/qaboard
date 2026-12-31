@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { usePrefsStore } from "../stores/prefs";
 import { ref } from "../publicIds";
-import { clean_labels, groupLabelsQuery } from "./annotations";
+import { clean_labels, groupLabelsQuery, NOTHING_TO_MARK } from "./annotations";
 
 export const max_keys = 9;
 const max_recent = 20;
@@ -20,7 +20,7 @@ export const useLabelKeys = (project, group) => {
   const save = usePrefsStore(state => state.setAnnotationLabels);
   const recent = useRecentStore(state => state[id]) ?? none;
   const { data: known = none } = useQuery(groupLabelsQuery(group?.id, '', project));
-  const keys = Array.isArray(chosen) ? chosen.slice(0, max_keys) : known.slice(0, max_keys).map(({ label }) => label);
+  const keys = Array.isArray(chosen) ? chosen.slice(0, max_keys) : known.map(({ label }) => label).filter(label => label !== NOTHING_TO_MARK).slice(0, max_keys);
   return {
     // the label of the key 1 first
     keys,
@@ -51,7 +51,7 @@ const none = [];
 export const suggest = (typed, { keys = [], recent = [], known = [], taken = [], max = 8 }) => {
   const text = typed.trim().toLowerCase();
   const counts = new Map(known.map(({ label, count }) => [label, count]));
-  const all = clean_labels([...recent, ...keys, ...counts.keys()]).filter(label => !taken.includes(label));
+  const all = clean_labels([...recent, ...keys, ...counts.keys()]).filter(label => !taken.includes(label) && (label !== NOTHING_TO_MARK || !!text));
   const option = label => ({ label, key: keys.indexOf(label) + 1 || undefined, count: counts.get(label) });
   if (!text) return { options: all.slice(0, max).map(option), completes: null };
   // the case they gave it before

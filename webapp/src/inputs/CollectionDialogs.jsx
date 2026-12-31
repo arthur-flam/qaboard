@@ -16,7 +16,7 @@ import {
   collection_search_text, conflict_data, members_words, plan_adding, changedRegionsQuery,
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
-import { TileThumbnail } from "./InputGrid";
+import { MemberPicture } from "./collections/MemberPicture";
 import { useImagesOrRegions } from "./ImagesOrRegions";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
@@ -30,6 +30,7 @@ const Strip = styled.div`
   align-items: center;
   margin-bottom: 16px;
   .qa-strip-thumb {
+    position: relative;
     width: 56px;
     height: 42px;
     flex: none;
@@ -56,7 +57,7 @@ export const InputsStrip = ({ project, inputs = [], ids }) => {
   const shown = inputs.slice(0, 6);
   const words = members_words(ids);
   return <Strip aria-label={words}>
-    {shown.map((input, i) => <span key={`${input.member_key ?? input.id}-${i}`} className="qa-strip-thumb" title={input.path}><TileThumbnail project={project} input={input} about_folder={false}/></span>)}
+    {shown.map((input, i) => <span key={`${input.member_key ?? input.id}-${i}`} className="qa-strip-thumb" title={input.path}><MemberPicture project={project} input={input} about_folder={false} pixels={56}/></span>)}
     <span className={Classes.TEXT_MUTED} style={{ marginLeft: 4 }}>
       <strong style={{ color: 'var(--qa-text, inherit)' }}>{words}</strong>
       {ids.length > shown.length && shown.length > 0 && <>, {shown.length} shown</>}
@@ -182,6 +183,7 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs: given_in
   return <Dialog isOpen={isOpen} onClose={onClose} title="Save as a collection" icon="folder-new" style={{ width: 560, maxWidth: 'calc(100vw - 32px)' }}>
     <form onSubmit={save}>
       <DialogBody>
+        <p className={Classes.TEXT_MUTED}>A collection is what batches and scripts run on: inputs, or regions of them. What people say of an input, its labels and boxes, is in sets of annotations.</p>
         {choice}
         <InputsStrip project={project} inputs={inputs} ids={ids}/>
         <FormGroup

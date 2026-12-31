@@ -1045,10 +1045,13 @@ export const SHORTCUTS = [
 // [keys, what they do, the callback they need (a prop of Shortcuts)]
 export const EDITING_SHORTCUTS = [
   ['r', 'Draw regions: drag, or click twice. r or Esc stops. Ctrl+drag draws one at any time', 'drawing'],
+  ['b, l, x', 'Draw boxes, outlines, points. The same key again stops', 'outlines'],
+  ['Click, drag', 'With outlines: a click adds a corner, a drag draws freehand. Enter, a double-click or a click on the first corner closes it, Backspace takes a corner back, Esc drops it', 'outlines'],
   ['Shift, Alt', 'While drawing or resizing: keep it square, or its proportions; around its center', 'drawing'],
   ['Space', 'Held while drawing: move the rectangle. Else: drag to pan, like the middle button'],
   ['Click', 'Select a region; again: the next one under it'],
   ['← ↑ → ↓', 'Move it by a pixel, Shift: by 10, Alt: resize it. Delete deletes it, Esc unselects it'],
+  [', .', "Previous / next corner of an outline: the arrows move it, Delete removes it (or Alt+click on it). A drag on an edge's middle adds one", 'outlines'],
   ['[ ]', 'Previous / next region'],
   ['Enter', 'Edit its label (or double-click it)', 'edit'],
   ['1 … 9', 'Its label; when none is selected, the label of the next ones', 'labels'],
@@ -1061,12 +1064,12 @@ export const EDITING_SHORTCUTS = [
 ];
 
 // `editing`: whether regions can be edited (drawn, moved): their shortcuts are listed only then, those of the callbacks the app gives
-export const Shortcuts = ({ editing = false, drawing = editing, ...given } = {}) => {
+export const Shortcuts = ({ editing = false, drawing = editing, tools, ...given } = {}) => {
   const list = rows => rows.map(([keys, action]) => <tr key={keys}><td><kbd>{keys}</kbd></td><td>{action}</td></tr>);
   return <table className="qiv-shortcuts">
     {editing && <tbody>
       <tr><th colSpan={2}>Regions</th></tr>
-      {list(EDITING_SHORTCUTS.filter(([, , needs]) => !needs || { drawing, ...given }[needs]))}
+      {list(EDITING_SHORTCUTS.filter(([, , needs]) => !needs || { drawing, outlines: drawing && tools?.length > 1, ...given }[needs]))}
       <tr><th colSpan={2}>Images</th></tr>
     </tbody>}
     <tbody>{list(SHORTCUTS)}</tbody>

@@ -82,14 +82,14 @@ shot('inputs/collection-of-regions', {
   project: DE,
   // the collection's address has its id: from the list
   url: d => d.url(DE, 'collections'),
-  alt: 'The page of the collection street/missed, version 1: four tiles, each a region cut out of its photo, tagged with its labels: '
+  alt: 'The page of the collection street/missed, version 1: what it has, by scene and label, the batches that ran on it, and four tiles, each a region cut out of its photo, tagged with its labels: '
     + 'cyclist, pedestrians and sign, hiker and backpack, parked cars at night.',
   caption: 'A collection of regions: each tile shows its region, with the labels it had when it was saved.',
-  viewport: { width: 1280, height: 720 },
+  viewport: { width: 1280, height: 900 },
   actions: async ui => {
-    await ui.click(ui.page.locator('main').getByRole('link', { name: /street\/missed|^missed/ }).first());
+    await ui.click(ui.page.locator('main').getByRole('link', { name: /street ?\/ ?missed|^missed/ }).first());
     await ui.page.locator('.qa-input-tile').nth(3).waitFor();
-    await ui.cursor.moveTo({ x: 1270, y: 710 });
+    await ui.cursor.moveTo({ x: 1270, y: 890 });
     await ui.settle();
   },
 });

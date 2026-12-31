@@ -15,6 +15,7 @@ import datetime
 import logging
 import math
 import re
+from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 
 from ..hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
@@ -466,7 +467,7 @@ class InputFilters:
   Annotations of inputs (docs/rfcs/input-annotations.md): `annotation_sets` are the sets whose annotations count (those the user sees from
   the project, not archived: the API lists them), `annotation_set` one to filter by (even archived), `label` a label its
   annotations have, `has_annotations` only inputs with annotations (in the set, else in
-  any of `annotation_sets`).
+  any of `annotation_sets`). `without_annotations`: only the inputs without any like that (in the set, with the label).
   `dates`: {recorded or modified: [first day, last day]} (input_dates.clean_days), those whose date is unknown are left
   out. `tz`: the time zone of the days of the files' and runs' dates, also in the facets.
   """
@@ -475,7 +476,8 @@ class InputFilters:
                only: Optional[dict] = None, exclude: Optional[dict] = None, missing: str = 'hide', reach: str = 'show',
                readable: Optional[List[str]] = None, unreachable: Optional[List[str]] = None, own: Optional[List[str]] = None,
                dates: Optional[Dict[str, List[Optional[str]]]] = None, tz: str = 'UTC', origin: Optional[str] = None,
-               annotation_sets: Sequence[int] = (), annotation_set: Optional[int] = None, label: Optional[str] = None, has_annotations: bool = False):
+               annotation_sets: Sequence[int] = (), annotation_set: Optional[int] = None, label: Optional[str] = None, has_annotations: bool = False,
+               without_annotations: bool = False):
     from .collections import match_sql
     from .lineage import ORIGINS
     if origin is not None and origin not in ORIGINS:
@@ -514,6 +516,7 @@ class InputFilters:
     self.annotation_set = annotation_set
     self.label = label or None
     self.has_annotations = bool(has_annotations)
+    self.without_annotations = bool(without_annotations)
 
   def key(self, annotations: bool = True) -> str:
     """
@@ -528,7 +531,7 @@ class InputFilters:
                        "missing": self.missing, "reach": self.reach, "readable": self.readable,
                        "unreachable": self.unreachable, "own": self.own, "origin": self.origin, "dates": self.dates, "tz": self.tz,
                        **({"annotation_sets": self.annotation_sets, "annotation_set": self.annotation_set, "label": self.label,
-                           "has_annotations": self.has_annotations} if with_annotations else {})},
+                           "has_annotations": self.has_annotations, "without_annotations": self.without_annotations} if with_annotations else {})},
                       sort_keys=True)
 
   @classmethod
@@ -575,7 +578,7 @@ class InputFilters:
     return [self.annotation_set] if self.annotation_set is not None else self.annotation_sets
 
   def has_annotation_filters(self) -> bool:
-    return self.has_annotations or self.annotation_set is not None or self.label is not None
+    return self.has_annotations or self.without_annotations or self.annotation_set is not None or self.label is not None
 
   def in_annotations(self, alias: str = 'ti', by_set: bool = True, by_label: bool = True) -> List[str]:
     """
@@ -585,12 +588,12 @@ class InputFilters:
     from .annotation_catalog import has_label_sql
     by_set = by_set and self.annotation_set is not None
     by_label = by_label and self.label is not None
-    if not (self.has_annotations or by_set or by_label):
+    if not (self.has_annotations or self.without_annotations or by_set or by_label):
       return []
     p = self.prefix
     sets = f"{p}_annotation_set_ids" if by_set else f"{p}_annotation_sets"
     with_label = f" AND {has_label_sql(f'{p}_annotation_label')}" if by_label else ""
-    return [f"""EXISTS (
+    return [f"""{'NOT ' if self.without_annotations else ''}EXISTS (
       SELECT 1 FROM annotations a
       WHERE a.input_id = {alias}.id AND a.deleted_at IS NULL AND a.set_id = ANY(CAST(:{sets} AS integer[])){with_label}
     )"""]
@@ -1670,6 +1673,24 @@ def inputs_at(path: str, database: Optional[str], projects: Sequence[str], colle
   first. From the index on the path (or the unique one on the database and the path): 0.2 ms among 300,000 inputs. How many
   inputs of the server have the path counts, a lookup each: 40 ms for 10,000 databases with a video.mp4.
   """
+  where = f"ti.path = :path {'AND ti.database = :database' if database is not None else ''}"
+  return inputs_where(where, {"path": path, **({"database": database} if database is not None else {})}, projects, collection_projects, user_id, limit)
+
+
+def inputs_at_full_path(full_path: str, projects: Sequence[str], collection_projects: Sequence[str], user_id: Optional[int] = None,
+                        limit: int = MAX_SAME_PATH) -> List[dict]:
+  """
+  Like inputs_at, by what users see and copy: the database and the path joined. We don't know where the first ends: every end of it can
+  be the path in its database, looked for in the index on the path (`full_path` has none that can find one value).
+  """
+  parts = full_path.split('/')
+  paths = {end for i in range(len(parts)) for end in ('/'.join(parts[i:]), '/' + '/'.join(parts[i:]))}
+  return inputs_where("ti.path = ANY(CAST(:paths AS text[])) AND ti.full_path = :full_path", {"paths": sorted(paths), "full_path": full_path},
+                      projects, collection_projects, user_id, limit)
+
+
+def inputs_where(where: str, params: dict, projects: Sequence[str], collection_projects: Sequence[str], user_id: Optional[int], limit: int) -> List[dict]:
+  """The inputs a project sees among those of `where`: see inputs_at"""
   no_jit()
   return rows_of(f"""
     SELECT {INPUT_COLUMNS} FROM test_inputs ti
@@ -1677,14 +1698,13 @@ def inputs_at(path: str, database: Optional[str], projects: Sequence[str], colle
       SELECT min(first_run_at) AS first_run_at, max(last_run_at) AS last_run_at, coalesce(sum(runs), 0)::int AS runs, count(*) AS found
       FROM input_projects WHERE test_input_id = ti.id AND project_id = ANY(:projects)
     ) s
-    WHERE ti.path = :path {'AND ti.database = :database' if database is not None else ''} AND (s.found > 0 OR EXISTS (
+    WHERE {where} AND (s.found > 0 OR EXISTS (
       SELECT 1 FROM collection_members m
       JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
       WHERE m.test_input_id = ti.id AND c.project_id = ANY(:collection_projects) AND {VISIBLE}
     ))
     ORDER BY s.last_run_at DESC NULLS LAST, ti.id DESC LIMIT :limit
-  """, {"path": path, **({"database": database} if database is not None else {}), "projects": list(projects),
-        "collection_projects": list(collection_projects), "user_id": user_id, "limit": limit})
+  """, {**params, "projects": list(projects), "collection_projects": list(collection_projects), "user_id": user_id, "limit": limit})
 
 
 # batches listed with an input
@@ -1933,9 +1953,9 @@ MAX_COMPARED_MEMBERS = 40_000
 
 def version_changes(collection_id: int) -> Dict[int, dict]:
   """
-  {version: {regions, region_inputs, added, removed, changed}}: how many of its members are regions, of how many inputs, and
-  what it changed of the version before: `changed` are the same regions with other labels or another description, a moved region is
-  one removed and one added. The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
+  {version: {regions, region_inputs, added, removed, moved, changed}}: how many of its members are regions, of how many inputs, and
+  what it changed of the version before: `changed` are the same regions with other labels or another description, `moved` those of an
+  annotation that is elsewhere now (like collection_contents.compare_versions). The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
   """
   versions = versions_of(collection_id)
   counted: List[dict] = []
@@ -1955,26 +1975,33 @@ def version_changes(collection_id: int) -> Dict[int, dict]:
   """, params)}
   # {version: {(input, box): what's said of the region}}, and how many there are
   regions: Dict[int, Dict[tuple, str]] = {}
+  annotations: Dict[int, Dict[tuple, str]] = {}
   total: Dict[int, int] = {}
+  from .collection_contents import PLACE, SAID
   for row in rows_of(f"""
-    SELECT v.version, m.test_input_id,
-           concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h', m.region ->> 'start', m.region ->> 'end') AS box,
-           concat(m.region #>> '{{annotation,labels}}', '|', m.region #>> '{{annotation,description}}') AS said
+    SELECT v.version, m.test_input_id, {PLACE} AS box, {SAID} AS said, m.region #>> '{{annotation,id}}' AS annotation
     {of_versions} AND m.region IS NOT NULL
   """, params):
     regions.setdefault(row['version'], {})[(row['test_input_id'], row['box'])] = row['said']
+    if row.get('annotation') is not None:
+      annotations.setdefault(row['version'], {})[(row['test_input_id'], row['box'])] = row['annotation']
     total[row['version']] = total.get(row['version'], 0) + 1
   answer: Dict[int, dict] = {}
   # from the oldest: each is compared with the one before
   before: Optional[tuple] = None
   for row in reversed(counted):
     inputs, boxes = set(whole.get(row['version'], [])), regions.get(row['version'], {})
-    answer[row['version']] = {"regions": total.get(row['version'], 0), "region_inputs": len({input_id for input_id, _ in boxes}), "added": None, "changed": None, "removed": None}
+    answer[row['version']] = {"regions": total.get(row['version'], 0), "region_inputs": len({input_id for input_id, _ in boxes}), "added": None, "removed": None, "moved": None, "changed": None}
     if before is not None:
       kept, same = len(inputs & before[0]), boxes.keys() & before[1].keys()
-      answer[row['version']].update(added=len(inputs) + len(boxes) - kept - len(same), removed=len(before[0]) + len(before[1]) - kept - len(same),
-                                    changed=sum(1 for box in same if boxes[box] != before[1][box]))
-    before = (inputs, boxes)
+      def moving(version, places):
+        # by annotation: (its input, its id), once per region of it
+        ids = annotations.get(version, {})
+        return Counter((box[0], ids[box]) for box in places if box in ids)
+      moved = (moving(row['version'], boxes.keys() - same) & moving(before[2], before[1].keys() - same)).total()
+      answer[row['version']].update(added=len(inputs) + len(boxes) - kept - len(same) - moved, removed=len(before[0]) + len(before[1]) - kept - len(same) - moved,
+                                    moved=moved, changed=sum(1 for box in same if boxes[box] != before[1][box]))
+    before = (inputs, boxes, row['version'])
   return answer
 
 

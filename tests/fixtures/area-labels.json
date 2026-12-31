@@ -58,9 +58,31 @@
       "labels": ["0:01.5–1.7976931348623157e+308 s", "-1.5 s–2777:46:40", "0:00–10000000.5 s"]
     },
     {
+      "name": "outlines by their box, points and lines by where they are",
+      "runs": [
+        {"region": {"type": "polygon", "points": [[10, 10], [60.5, 12], [40, 80]], "x": 10, "y": 10, "w": 51, "h": 70}},
+        {"region": {"type": "point", "x": 120, "y": 64.5}},
+        {"path": "server.log", "region": {"type": "lines", "first_line": 41, "last_line": 46, "quote": "ERROR"}},
+        {"path": "server.log", "region": {"type": "lines", "first_line": 41, "last_line": 41}},
+        {"path": "server.log", "region": {"type": "lines", "first_line": 7, "last_line": 9}, "annotations": [{"id": "a", "labels": ["wrong"]}]},
+        {"region": {"type": "point", "x": 1, "y": 2}, "annotations": [{"id": "b", "labels": ["blurry"], "region": null}]}
+      ],
+      "labels": ["51×70 at (10, 10)", "at (120, 64.5)", "lines 41–46", "line 41", "wrong", "at (1, 2)"]
+    },
+    {
+      "name": "points, lines and outlines with the same labels are told apart",
+      "runs": [
+        {"region": {"type": "point", "x": 1, "y": 2}, "annotations": [{"id": "a", "labels": ["nose"]}]},
+        {"region": {"type": "point", "x": 3, "y": 2}, "annotations": [{"id": "b", "labels": ["nose"]}]},
+        {"path": "server.log", "region": {"type": "lines", "first_line": 1, "last_line": 2}, "annotations": [{"id": "c", "labels": ["wrong"]}]},
+        {"path": "server.log", "region": {"type": "lines", "first_line": 5, "last_line": 5}, "annotations": [{"id": "d", "labels": ["wrong"]}]}
+      ],
+      "labels": ["nose at (1, 2)", "nose at (3, 2)", "wrong lines 1–2", "wrong line 5"]
+    },
+    {
       "name": "a project's own input_region isn't an area",
-      "runs": [{"region": "left"}, {"region": {"start": 1, "end": 2}}, {"region": {"type": "interval", "start": "a", "end": 2}}],
-      "labels": [null, null, null]
+      "runs": [{"region": "left"}, {"region": {"type": "point", "x": 1}}, {"region": {"type": "lines", "first_line": 1}}, {"region": {"type": "lines", "x": 1, "y": 2, "w": 3, "h": 4}}, {"region": {"start": 1, "end": 2}}, {"region": {"type": "interval", "start": "a", "end": 2}}],
+      "labels": [null, null, null, null, null, null]
     }
   ]
 }

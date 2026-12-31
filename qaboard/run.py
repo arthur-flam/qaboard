@@ -95,11 +95,15 @@ class RunContext:
     # {region, labels, id, set, version, description?, color?}, only its region and no labels when a script made it. None for a run on its whole input.
     # `region` is a box, {type: 'bbox', x, y, w, h} in the input's pixels (as shown: EXIF orientation and videos' rotation applied), or some time of a
     # sound or a video, {type: 'interval', start, end} in seconds from its start (`end` excluded), with x, y, w, h when it's also a box in the picture.
+    # Or an outline, {type: 'polygon', points: [[x, y], ...], x, y, w, h} (the box around it), a point, {type: 'point', x, y}, or lines of a text,
+    # {type: 'lines', first_line, last_line, quote?}, from 1, both included.
     # The region is in the run's extra parameters too, `input_region` (INPUT_REGION): it makes it another run than the whole input's, or another region's. For an annotation of a batch, with its id: two at the same place are two runs.
     annotation: dict[str, Any] | None = None
     # Those of the run's input that the batch's `annotations` keep, like the one above: [] when there are none. None when the batch didn't ask for any
     # (qaboard/run_annotations.py)
     annotations: list[dict[str, Any]] | None = None
+    # ...and those about the whole input, `region: None`: "blurry", an answer's rating. Apart, as code loops over the regions of `annotations`
+    input_labels: list[dict[str, Any]] | None = None
     # when QA-Board gave them, by its clock
     annotations_at: str | None = None
 
@@ -264,11 +268,12 @@ class RunContext:
             click_context=ctx,
         )
         if given := ctx.meta.get('annotations'):
-            from .run_annotations import told
-            annotation, run_context.annotations, run_context.annotations_at = given
+            from .run_annotations import all_of, split, told
+            annotation, annotations, run_context.annotations_at = given
+            run_context.annotations, run_context.input_labels = split(annotations)
             run_context.annotation = annotation or run_context.annotation
             # what `qa batch` said when it created the run
-            ctx.obj.update(told(run_context.annotation, run_context.annotations, run_context.annotations_at))
+            ctx.obj.update(told(run_context.annotation, all_of(run_context), run_context.annotations_at))
         # FIXME: workaround for one project, inputs with /tv/ in their path skip metadata() and get no input_metadata.
         #        It's an easy fix on its side, then we remove this special case (docs/todo/deployments.md).
         #        Nothing else in qaboard depends on it. Note that `qa batch` still calls metadata() for those inputs when filtering.
@@ -328,10 +333,10 @@ class RunContext:
             _obj["forwarded_args"] = self.forwarded_args
             return _obj
         else:
-            from .run_annotations import told
+            from .run_annotations import all_of, told
             return {
-                **{key: value for key, value in self.asdict().items() if key not in ('annotation', 'annotations_at')},
-                **told(self.annotation, self.annotations, self.annotations_at),
+                **{key: value for key, value in self.asdict().items() if key not in ('annotation', 'input_labels', 'annotations_at')},
+                **told(self.annotation, all_of(self), self.annotations_at),
                 "batch": self.batch,
                 "rel_input_path": self.rel_input_path,
                 # the API expects it to be relative for now... let's fix this when possible

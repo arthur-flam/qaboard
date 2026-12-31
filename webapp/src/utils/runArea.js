@@ -11,40 +11,56 @@ export const INPUT_REGION = 'input_region';
 export const INPUT_ANNOTATIONS = 'input_annotations';
 /** @typedef {{ type?: string, x: number, y: number, w: number, h: number }} Box */
 /** @typedef {{ type?: string, start: number, end: number, x?: number, y?: number, w?: number, h?: number }} Interval */
-/** @typedef {Box | Interval} Region */
+/** @typedef {{ type: 'polygon', points?: Array<[number, number]>, x: number, y: number, w: number, h: number }} Outline */
+/** @typedef {{ type: 'point', x: number, y: number }} Point */
+/** @typedef {{ type: 'lines', first_line: number, last_line: number, quote?: string }} Lines */
+/** @typedef {Box | Outline | Point | Interval | Lines} Region */
 /** @typedef {{ box: string, region: Region, annotation: RunAnnotation | null }} Area */
 
-// What a region is, its `type`: a box in a picture, or some time of a sound or a video, maybe with a box
-export const REGION_TYPES = ['bbox', 'interval'];
-// Where in the picture. Intervals can have one too
+// What a region is, its `type`: a box, an outline (its points, and the box around them) or a point of a picture, some time of a sound or a video,
+// maybe with a box, or lines of a text
+export const REGION_TYPES = ['bbox', 'polygon', 'point', 'interval', 'lines'];
+// Where in the picture. Intervals can have one too, and outlines have theirs
 /** @param {any} value @returns {value is Box} */
 export const is_box = value => is_object(value) && ['x', 'y', 'w', 'h'].every(key => is_number(value[key]));
 // {type: 'interval', start, end}, in seconds, and maybe a box
 /** @param {any} value @returns {value is Interval} */
 export const is_interval = value => is_object(value) && value.type === 'interval' && is_number(value.start) && is_number(value.end);
+// {type: 'point', x, y}: without a size
+/** @param {any} value @returns {value is Point} */
+export const is_point = value => is_object(value) && value.type === 'point' && is_number(value.x) && is_number(value.y);
+// {type: 'lines', first_line, last_line}, from 1, both included. Their `quote` doesn't say which region it is
+/** @param {any} value @returns {value is Lines} */
+export const is_lines = value => is_object(value) && value.type === 'lines' && is_number(value.first_line) && is_number(value.last_line);
 // Else `input_region` is a project's own parameter
 /** @param {any} value @returns {value is Region} */
-export const is_region = value => is_interval(value) || (is_box(value) && value.type !== 'interval');
+export const is_region = value => is_interval(value) || is_point(value) || is_lines(value) || (is_box(value) && !['interval', 'point', 'lines'].includes(value.type ?? 'bbox'));
 
 // Whether two regions of an input have something in common. What one doesn't say (no box: the whole picture, no times: all of it) is no limit.
-// Like regions_overlap in qaboard/matching.py
+// Outlines count as their box, and a point on the edge of a box is in it. Like regions_overlap in qaboard/matching.py
 /** @type {(a: Region, b: Region) => boolean} */
 export const regions_overlap = (a, b) => {
   /** @type {(start: number, end: number, other_start: number, other_end: number) => boolean} */
-  const apart = (start, end, other_start, other_end) => end <= other_start || other_end <= start;
+  const apart = (start, end, other_start, other_end) => start === end || other_start === other_end
+    ? end < other_start || other_end < start : end <= other_start || other_end <= start;
   if (is_interval(a) && is_interval(b) && apart(a.start, a.end, b.start, b.end)) return false;
-  return !(is_box(a) && is_box(b) && (apart(a.x, a.x + a.w, b.x, b.x + b.w) || apart(a.y, a.y + a.h, b.y, b.y + b.h)));
+  if (is_lines(a) && is_lines(b) && apart(a.first_line, a.last_line + 1, b.first_line, b.last_line + 1)) return false;
+  const [p, q] = [a, b].map(region => is_box(region) ? region : is_point(region) ? { ...region, w: 0, h: 0 } : null);
+  return !(p && q && (apart(p.x, p.x + p.w, q.x, q.x + q.w) || apart(p.y, p.y + p.h, q.y, q.y + q.h)));
 };
 
 /** @type {(region: Region) => string} */
-const box_key = region => [
+const box_key = region => is_point(region) ? `point,${region.x},${region.y}` : is_lines(region) ? `lines,${region.first_line},${region.last_line}` : [
   ...(is_interval(region) ? ['interval', region.start, region.end] : [region.type ?? 'bbox']),
   ...(is_box(region) ? [region.x, region.y, region.w, region.h] : []),
+  // two outlines can have the same box
+  ...('points' in region && region.points?.length ? [JSON.stringify(region.points)] : []),
 ].join();
 // The annotation whose region is the run's: a crop's run has one, and maybe the others that its batch gave it, after it
 /** @type {(annotations: unknown, region: Region) => RunAnnotation | null} */
 const annotation_of = (annotations, region) => {
-  const found = Array.isArray(annotations) ? annotations.filter(is_object) : [];
+  // (`region: null`: about the whole input, not the one the run is about)
+  const found = Array.isArray(annotations) ? annotations.filter(a => is_object(a) && a.region !== null) : [];
   return /** @type {RunAnnotation | undefined} */ (found.length > 1 || is_region(found[0]?.region) ? found.find(a => is_region(a.region) && box_key(a.region) === box_key(region)) : found[0]) ?? null;
 };
 // null for a run on the whole input
@@ -84,9 +100,12 @@ export const time_text = seconds => {
 // "0:12.4–0:15"
 /** @type {(region: { start: number, end: number }) => string} */
 export const interval_words = ({ start, end }) => `${time_text(start)}–${time_text(end)}`;
-// Where it is: "256×128 at (120, 64)", "0:12.4–0:15", or both: "0:12.4–0:15, 256×128 at (120, 64)"
+// "lines 41–46", "line 41"
+/** @type {(region: { first_line: number, last_line: number }) => string} */
+export const lines_words = ({ first_line, last_line }) => first_line === last_line ? `line ${first_line}` : `lines ${first_line}–${last_line}`;
+// Where it is: "256×128 at (120, 64)" (the box of an outline too), "at (120, 64)", "0:12.4–0:15", "0:12.4–0:15, 256×128 at (120, 64)", "lines 41–46"
 /** @type {(region: Region) => string} */
-export const region_words = region => [is_interval(region) && interval_words(region), is_box(region) && box_text(region)].filter(Boolean).join(', ');
+export const region_words = region => is_lines(region) ? lines_words(region) : is_point(region) ? `at (${region.x}, ${region.y})` : [is_interval(region) && interval_words(region), is_box(region) && box_text(region)].filter(Boolean).join(', ');
 
 // "flat-dark, sky", '' without labels. Of a run's annotation, or a collection's member's (`region.annotation`)
 /** @type {(annotation: { labels?: string[] } | null | undefined) => string} */

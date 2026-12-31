@@ -1,0 +1,158 @@
+.text {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1200px;
+  height: 100%;
+  min-height: 320px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #252a31;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  color: #abb3bf;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gap {
+  flex: 1;
+}
+
+.editor {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  /* what's over the text stays in it, but for the options of a label */
+  isolation: isolate;
+}
+
+/* on the lines (Monaco's decorations). Two that cross: their tints add up */
+.lines {
+  background: color-mix(in srgb, var(--lines-color) 10%, transparent);
+}
+
+.lines.hovered {
+  background: color-mix(in srgb, var(--lines-color) 16%, transparent);
+}
+
+.lines.selected {
+  background: color-mix(in srgb, var(--lines-color) 20%, transparent);
+}
+
+/* in the margin: a column each when they cross. Monaco sets `left` and `width` on the element */
+.mark::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 6px;
+  width: 3px;
+  background: var(--lines-color);
+  content: '';
+  opacity: 0.75;
+}
+
+.mark.hovered::before,
+.mark.selected::before {
+  opacity: 1;
+}
+
+.mark.selected::before {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 55%);
+}
+
+.column1::before {
+  left: 11px;
+}
+
+.column2::before {
+  left: 16px;
+}
+
+.column3::before {
+  left: 21px;
+}
+
+.label {
+  margin-left: 14px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--lines-color) 32%, #1c2127);
+  color: #f6f7f9;
+  font-family: var(--qa-font-sans, system-ui, sans-serif);
+  font-size: 11px;
+}
+
+.label.selected {
+  background: color-mix(in srgb, var(--lines-color) 60%, #1c2127);
+}
+
+.over {
+  position: absolute;
+  z-index: 11;
+  top: 0;
+  right: 28px;
+}
+
+.edge {
+  position: absolute;
+  z-index: 10;
+  top: -4px;
+  right: 14px;
+  left: 0;
+  height: 9px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.edge::before {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 55%);
+  content: '';
+}
+
+.edge::after {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: rgb(255 255 255 / 25%);
+  content: '';
+}
+
+.edge:hover::before {
+  background: #fff;
+}
+
+.key {
+  margin-left: 4px;
+  opacity: 0.8;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.hint {
+  position: absolute;
+  z-index: 11;
+  bottom: 12px;
+  left: 50%;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background: #383e47;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 18%), 0 4px 12px rgb(0 0 0 / 45%);
+  color: #f6f7f9;
+  font-size: 12px;
+  transform: translateX(-50%);
+}

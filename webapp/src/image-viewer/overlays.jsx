@@ -7,9 +7,12 @@ import { renderDiff } from './diffRenderer';
 import { drawHighlight } from './highlightRenderer';
 import { HIGHLIGHT } from './histogram';
 import { MASK } from './imageAnalysis';
-import { LINES, isDark } from './layers';
+import { LINES } from './layers';
 import { cellFont, formatNumber, formatSigned, MIN_CELL, subtractValues, textColorOn, visiblePixels } from './pixels';
+import { regionFrame } from './regionEditing';
+import { MARK, PointMark, haloClass, topOf } from './regionShapes';
 import { clipRegion } from './regions';
+import { isInside, isOutline, isPoint, outlinePath } from './shapes';
 import { RegionTip } from './RegionTip';
 import { onTiles } from './serverTiles';
 import { imageKey, thumbnailUrl } from './sources';
@@ -439,7 +442,8 @@ export const Minimap = ({ controller, image, size }) => {
 };
 
 
-// Where the regions are drawn in a pane, in CSS pixels: [{ index, x, y, w, h }], without those outside the image.
+// Where the regions are drawn in a pane, in CSS pixels: [{ index, x, y, w, h }], without those outside the image. With the `path` of an outline,
+// the `mark` of a point ({ x, y }), and has(x, y): whether they're under the pointer there.
 // Regions are in the pixels of the first image (size), the pane's image may have another resolution (pane_size).
 // None on an image of another shape, e.g. a crop next to the whole image: nothing says where they are in it.
 const same_shape = (a, b) => !a?.width || !b?.width || Math.abs(a.height / a.width - b.height / b.width) * Math.min(a.width, b.width) <= 2;
@@ -447,7 +451,21 @@ export const regionBoxes = (regions, size, pane_size, transform) => {
   if (!transform?.scale || !size?.width || !same_shape(size, pane_size)) return [];
   const k = (pane_size?.width ? pane_size.width / size.width : 1) * transform.scale;
   return regions.flatMap((region, index) => {
+    const { sx, sy } = regionFrame(region, size);
+    if (isPoint(region)) {
+      if (region.x < 0 || region.y < 0 || region.x * sx > size.width || region.y * sy > size.height) return [];
+      const mark = { x: transform.origin.x + region.x * sx * k, y: transform.origin.y + region.y * sy * k };
+      return [{ index, x: mark.x - MARK / 2, y: mark.y - MARK / 2, w: MARK, h: MARK, mark }];
+    }
     const clipped = clipRegion(region, size);
+    if (clipped && isOutline(region)) {
+      const place = { sx: sx * k, sy: sy * k, left: transform.origin.x, top: transform.origin.y };
+      return [{
+        index, x: transform.origin.x + clipped.x * k, y: transform.origin.y + clipped.y * k, w: clipped.w * k, h: clipped.h * k,
+        path: outlinePath(region.points, place), label_x: place.left + topOf(region.points)[0] * place.sx,
+        has: (x, y) => isInside(region.points, (x - place.left) / place.sx, (y - place.top) / place.sy),
+      }];
+    }
     return clipped ? [{ index, x: transform.origin.x + clipped.x * k, y: transform.origin.y + clipped.y * k, w: clipped.w * k, h: clipped.h * k }] : [];
   });
 };
@@ -459,8 +477,8 @@ const LABEL_ROOM = 48;
 
 // At a corner of the region: 0 top left, 1 top right, 2 bottom left, 3 bottom right. On top, it's above the region, else inside at
 // its bottom: the top of the pane has the image's name
-const labelStyle = ({ x, y, w, h }, corner = 0) => ({
-  ...(corner % 2 ? { left: Math.max(0, x + w), transform: 'translateX(-100%)' } : { left: Math.max(0, x) }),
+const labelStyle = ({ x, y, w, h, label_x = x }, corner = 0) => ({
+  ...(corner % 2 ? { left: Math.max(0, x + w), transform: 'translateX(-100%)' } : { left: Math.max(0, corner === 0 ? label_x : x) }),
   top: corner < 2 ? (y >= LABEL_ROOM ? y - 18 : Math.max(0, y + h - 18)) : y + h + 2,
 });
 
@@ -483,7 +501,7 @@ const says = region => region.labels?.length ? region.labels.join(', ') : region
 export const labeledRegions = (boxes, regions, active) => {
   const written = [];
   const first = boxes.filter(box => box.index === active);
-  const others = boxes.length <= MAX_LABELED ? boxes.filter(box => box.index !== active && box.w >= MIN_LABELED_WIDTH) : [];
+  const others = boxes.length <= MAX_LABELED ? boxes.filter(box => box.index !== active && (box.w >= MIN_LABELED_WIDTH || box.mark)) : [];
   for (const box of [...first, ...others]) {
     const region = regions[box.index];
     const rect = labelRect(region, box);
@@ -492,11 +510,16 @@ export const labeledRegions = (boxes, regions, active) => {
   return new Set(written.map(({ box }) => box.index));
 };
 
-const halo = (region, box, state) => <rect key={box.index} className={`qiv-outline-halo ${state} ${isDark(region.color) ? 'qiv-outline-dark' : ''}`} x={box.x} y={box.y} width={box.w} height={box.h} />;
-const line = (region, box, state) => <rect
-  key={box.index} className={`qiv-outline-line ${state}`} x={box.x} y={box.y} width={box.w} height={box.h}
-  strokeDasharray={LINES[region.line]} style={{ stroke: region.color, fill: region.color }}
-/>;
+const halo = (region, box, state) => {
+  if (box.mark) return null;
+  const className = haloClass(region.color, state);
+  return box.path ? <path key={box.index} className={className} d={box.path} /> : <rect key={box.index} className={className} x={box.x} y={box.y} width={box.w} height={box.h} />;
+};
+const line = (region, box, state) => {
+  if (box.mark) return <PointMark key={box.index} {...box.mark} color={region.color} state={state} />;
+  const props = { className: `qiv-outline-line ${state}`, strokeDasharray: LINES[region.line], style: { stroke: region.color, fill: region.color } };
+  return box.path ? <path key={box.index} {...props} d={box.path} /> : <rect key={box.index} {...props} x={box.x} y={box.y} width={box.w} height={box.h} />;
+};
 // over the others: what has gaps, so that boxes at the same place all show
 const LINE_ORDER = { dashed: 1, dotted: 2 };
 
@@ -555,15 +578,17 @@ export const HoveredRegion = ({ controller, pane, boxes, regions, active, hasLab
   // the smallest under the pointer
   let hovered = null;
   for (const box of boxes)
-    if (at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h && (!hovered || box.w * box.h < hovered.w * hovered.h)) hovered = box;
+    if (at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h && (!box.has || box.has(at.x, at.y)) && (!hovered || box.w * box.h < hovered.w * hovered.h)) hovered = box;
   if (!hovered) return null;
   const region = regions[hovered.index];
+  // e.g. a box the run found, on the one people drew: both are said
+  const also = boxes.filter(box => box !== hovered && !box.mark && !hovered.mark && sameBox(box, hovered)).slice(0, 4).map(box => regions[box.index]);
   return <>
     <svg width="100%" height="100%" className="qiv-outlines-hovered"><g>{halo(region, hovered, 'qiv-outline-hovered')}</g><g>{line(region, hovered, 'qiv-outline-hovered')}</g></svg>
     {!hasLabel(hovered) && <OutlineLabel region={region} box={hovered} onSelect={onSelect} />}
     {/* another viewer's pointer, synced: the label is enough. The one users are on: it's said above the image */}
-    {!pointer.remote && hovered.index !== active && (region.layer || region.description) && <RegionTip
-      region={region} box={{ left: hovered.x, top: hovered.y, width: hovered.w, height: hovered.h }} labels="anywhere"
+    {!pointer.remote && hovered.index !== active && (region.layer || region.description || also.length > 0) && <RegionTip
+      region={region} also={also} named={boxes.length > MAX_LABELED} box={{ left: hovered.x, top: hovered.y, width: hovered.w, height: hovered.h }} labels="anywhere"
       className={pointer.pinned && (pointer.pane ?? pane) === pane ? 'qiv-tapped' : ''}
     />}
   </>;

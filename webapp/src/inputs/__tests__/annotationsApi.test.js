@@ -6,7 +6,7 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
 
 import {
-  annotationGroupsQuery, inputAnnotationsQuery, annotationHistoryQuery, groupLabelsQuery, createAnnotation, updateAnnotation,
+  annotationGroupsQuery, inputAnnotationsQuery, annotationHistoryQuery, groupLabelsQuery, createAnnotation, updateAnnotation, region_of, place_words, size_words, change_done,
   deleteAnnotation, restoreAnnotation, createAnnotationGroup, stale_annotation, group_name_problem, normalize_group_name,
   default_draw_group, drawable_groups, listed_groups, sharing_words, is_narrower, other_annotators, OWN_GROUP, annotation_region, to_input_pixels, clean_labels, said_fields, annotation_changes, from_annotation,
   describe_change, same_aspect, method_label, input_size, is_saved_id, temporary_id, is_group_visible,
@@ -47,6 +47,28 @@ const answered = (id, { labels = [], description = '', x = 10, y = 20, w = 30, h
 
 
 describe('the API', () => {
+  test('outlines and points: what is sent, and what is shown', async () => {
+    const points = [[1.25, 2], [30, 2.5], [10, 40]];
+    const outline = from_annotation({ ...answered(9), region: { type: 'polygon', points, x: 1, y: 2, w: 29, h: 38, image_width: 400, image_height: 300 } });
+    expect(outline).toMatchObject({ type: 'polygon', points, x: 1, y: 2, w: 29, h: 38, start: null });
+    const point = from_annotation({ ...answered(9), region: { type: 'point', x: 1.5, y: 2 } });
+    expect(point).toMatchObject({ type: 'point', x: 1.5, y: 2, w: null, h: null, points: null });
+    // the server computes the bounds of an outline
+    expect(annotation_changes({ points, x: 1, y: 2, w: 29, h: 38 })).toEqual({ region: { points } });
+    expect([region_of(outline), region_of(point), region_of({ ...outline, type: undefined }), region_of({ labels: ['night'] })]).toEqual([
+      { type: 'polygon', points, image_width: 400, image_height: 300 }, { type: 'point', x: 1.5, y: 2 }, { type: 'polygon', points, image_width: 400, image_height: 300 }, null,
+    ]);
+    // drawn on a preview, half as large as the input
+    expect(to_input_pixels({ type: 'polygon', points, imageWidth: 200, imageHeight: 150 }, { width: 400, height: 300 }))
+      .toEqual({ type: 'polygon', points: [[2.5, 4], [60, 5], [20, 80]], x: 2, y: 4, w: 58, h: 76, image_width: 400, image_height: 300 });
+    expect(to_input_pixels({ type: 'point', x: 1.25, y: 2, imageWidth: 200, imageHeight: 150 }, { width: 400, height: 300 })).toEqual({ type: 'point', x: 2.5, y: 4, image_width: 400, image_height: 300 });
+    // in words
+    expect([place_words(outline), size_words(outline), place_words(point)]).toEqual(['29×38 at (1, 2), 3 points', '3 points', '(1.5, 2)']);
+    const moved = { ...outline, points: points.map(([x, y]) => [x + 5, y - 1]), x: 6, y: 1 };
+    const reshaped = { ...outline, points: [...points, [1, 30]] };
+    expect([change_done(outline, moved), change_done(outline, reshaped), change_done(outline, { ...outline })]).toEqual(['Moved the region', 'Reshaped the region', null]);
+  });
+
   test("attributes from tools: kept when labels or the description change", () => {
     expect(from_annotation({ ...answered(9), attributes: { score: 0.9 } }).attributes).toEqual({ score: 0.9 });
     // the server keeps what isn't sent
@@ -57,7 +79,7 @@ describe('the API', () => {
   test('queries: sets, an input\'s boxes, history, labels', async () => {
     const calls = stubApi({
       'GET /api/v1/annotation-sets': { sets: [annotation_set(1), annotation_set(2, { visibility: 'personal' })], can_create: true, own_set_name: 'alice/annotations' },
-      'GET /api/v1/inputs/5/annotations': { annotations: [answered(9), { ...answered(10), region: null }, { ...answered(11), region: { type: 'interval', start: 1, end: 2 } }, { ...answered(12), region: { type: 'polygon', points: [] } }], sets: [annotation_set(1)] },
+      'GET /api/v1/inputs/5/annotations': { annotations: [answered(9), { ...answered(10), region: null }, { ...answered(11), region: { type: 'interval', start: 1, end: 2 } }, { ...answered(12), region: { type: 'mask' } }], sets: [annotation_set(1)] },
       'GET /api/v1/annotations/9/history': { changes: [{ version: 1, action: 'create', before: null, after: { region: { x: 1, y: 2, w: 3, h: 4 }, labels: ['car'] } }] },
       'GET /api/v1/annotation-sets/1/labels': { labels: [{ label: 'night', count: 3 }] },
     });
@@ -67,11 +89,12 @@ describe('the API', () => {
     expect((await groups.queryFn({})).groups.map(g => [g.id, g.personal])).toEqual([[1, false], [2, true]]);
     expect(calls[0].url).toBe('/api/v1/annotation-sets?project=a%2Fb&archived=0');
     const of_input = inputAnnotationsQuery(5, 'a/b');
-    // regions only: annotations about the whole input, or about regions of a type this app doesn't know, aren't drawn
+    // about the whole input too. Not about regions of a type this app doesn't know
     const { annotations, ...rest } = await of_input.queryFn({});
-    expect(annotations.map(a => a.id)).toEqual([9, 11]);
+    expect(annotations.map(a => a.id)).toEqual([9, 10, 11]);
     expect(annotations[0]).toMatchObject({ ...answered(9), ...annotation(9), start: null, end: null });
-    expect(annotations[1]).toMatchObject({ x: null, start: 1, end: 2 });
+    expect(annotations[1]).toMatchObject({ type: 'whole', x: null, start: null, first_line: null });
+    expect(annotations[2]).toMatchObject({ x: null, start: 1, end: 2 });
     expect(rest).toEqual({ groups: [group(1)], image_width: null, image_height: null });
     expect(calls[1].url).toBe('/api/v1/inputs/5/annotations?project=a%2Fb');
     expect(inputAnnotationsQuery(null, 'p').enabled).toBe(false);
@@ -290,6 +313,11 @@ describe("the Inputs page's filters", () => {
     expect(filters_key(filters)).not.toBe(filters_key(inputs_filters_from_query({})));
     expect(describe_filters({ ...filters, annotation_set_name: 'isp/defects', live: false })).toEqual(['annotations of isp/defects', 'label "night"']);
     expect(describe_filters({ has_annotations: true, live: false })).toEqual(['with annotations']);
+    // what's left to annotate
+    const left = inputs_filters_from_query({ annotation_set: '3', without_annotations: '1', has_annotations: '1' });
+    expect(left).toMatchObject({ without_annotations: true, has_annotations: false });
+    expect(inputs_params('p', left)).toMatchObject({ annotation_set: '3', without_annotations: 1 });
+    expect(describe_filters({ ...left, live: false, annotation_set_name: 'labels/cars' })).toEqual(['without annotations in labels/cars']);
   });
 });
 

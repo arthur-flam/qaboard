@@ -14,7 +14,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from .annotations import AnnotationError, MAX_ANNOTATIONS, REGION_SIZE, clean_method, clean_ref, clean_region, clean_said
+from .annotations import AnnotationError, MAX_ANNOTATIONS, REGION_SIZE, clean_method, clean_ref, clean_region, clean_said, require_said
 
 # per request. One input's annotations are always in one request: as many as an input can have
 MAX_IMPORTED = MAX_ANNOTATIONS
@@ -40,8 +40,8 @@ def clean_external_id(value) -> Optional[str]:
 
 
 def where(region: dict) -> dict:
-  """The region without its input's size, that the server can learn later"""
-  return {key: value for key, value in region.items() if key not in REGION_SIZE}
+  """The region without its input's size, that the server can learn later, nor the text of lines: they're the same lines"""
+  return {key: value for key, value in region.items() if key not in REGION_SIZE and key != 'quote'}
 
 
 # written as they are: most of what annotations say. An import reads each value of thousands of them, several times
@@ -65,8 +65,9 @@ def as_text(value) -> str:
   return encode(canonical(value))
 
 
-def place(values: dict) -> str:
-  return as_text(where(values['region'] or {}))
+def place(values: dict) -> Optional[str]:
+  """None for an annotation about the whole input: several can be, and it's no place that tells one from another"""
+  return None if values['region'] is None else as_text(where(values['region']))
 
 
 def content(values: dict) -> str:
@@ -76,10 +77,11 @@ def content(values: dict) -> str:
 
 def id_from_what_it_says(values: dict, given: Dict[str, int]) -> str:
   """
-  The id of an annotation the source gave none: from its region and labels, so that importing the same file twice changes nothing.
-  `given`: how many had it already, identical ones are numbered
+  The id of an annotation the source gave none: from its region and labels, so that importing the same file twice changes nothing. Without a region nor
+  labels, from its description. `given`: how many had it already, identical ones are numbered
   """
-  digest = hashlib.sha256(as_text([where(values['region']), sorted(values['labels'])]).encode()).hexdigest()[:16]
+  said = [where(values['region'] or {}), sorted(values['labels'])]
+  digest = hashlib.sha256(as_text(said if values['region'] or values['labels'] else [*said, values['description']]).encode()).hexdigest()[:16]
   given[digest] = n = given.get(digest, 0) + 1
   return f"{AUTO}{digest}{f'-{n}' if n > 1 else ''}"
 
@@ -135,7 +137,11 @@ def clean_annotations(ref, items: list) -> Asked:
       external_id = clean_external_id(item.get('id'))
       if unknown := [str(key) for key in item if key not in SENT]:
         raise AnnotationError(f"Unknown keys: {', '.join(unknown[:5])}. Annotations have {', '.join(sorted(SENT))}")
-      values = {'labels': [], 'description': '', 'color': None, 'attributes': None, **clean_said(item), 'region': clean_region(item.get('region'))}
+      values = {'labels': [], 'description': '', 'color': None, 'attributes': None, **clean_said(item)}
+      if 'region' not in item:
+        raise AnnotationError("`region` is required: null for an annotation about the whole input")
+      values['region'] = None if item['region'] is None else clean_region(item['region'])
+      require_said(values['region'], values)
     except AnnotationError as e:
       of_input.refuse(external_id, index, str(e))
       continue
@@ -214,7 +220,7 @@ def pair(asked: Dict[str, dict], imported: List[dict], content: Callable[[dict],
     if not waiting or not left:
       return
     keys = [(annotation, of_annotation(annotation)) for annotation in waiting]
-    key_of = {external_id: of_values(values) for external_id, values in left.items()}
+    key_of = {external_id: key for external_id, values in left.items() if (key := of_values(values)) is not None}
     others = []
     for annotation, key in keys:
       if key is not None and key_of.get(annotation['external_id']) == key:
@@ -239,7 +245,9 @@ def pair(asked: Dict[str, dict], imported: List[dict], content: Callable[[dict],
   matching(lambda a: content(a) if is_edited(a) and a['deleted_at'] is None else None, content)
   matching(lambda a: place(as_imported(a)) if a['deleted_at'] is None else None, place)
   if not any(annotation['external_id'] != external_id and (external_id in ids or annotation['external_id'] in asked) for annotation, external_id in pairs):
-    pairs.extend((annotation, annotation['external_id']) for annotation in waiting if annotation['external_id'] in left)
+    # (an annotation about the whole input never gets a region, nor the reverse: it's another one)
+    pairs.extend((annotation, annotation['external_id']) for annotation in waiting
+                 if (values := left.get(annotation['external_id'])) is not None and (values['region'] is None) == (annotation['region'] is None))
   return pairs
 
 

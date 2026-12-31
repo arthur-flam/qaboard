@@ -5,6 +5,7 @@ import { Fragment, useState } from "react";
 import { Button, Classes, Tooltip } from "@blueprintjs/core";
 
 import { LINES } from "../../image-viewer/layers";
+import { isOutline, isPoint, outlinePath } from "../../image-viewer/shapes";
 import { useMediaContext } from "./context";
 import { LABEL_TEXT_COLOR, boxInPixels, boxLabel, filterBoxes, boxColor, matchItem, referenceFilters, sampleKeys, validBoxes } from "./media";
 
@@ -90,9 +91,13 @@ export const Thumbnail = ({ src, item, size = 150, label, color, selected, filte
       })}
     </svg>}
     {measured && annotations && <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" className="qa-media-annotations">
-      {annotations({ width, height }).map((region, i) => <rect
-        key={i} x={region.x} y={region.y} width={region.w} height={region.h} fill="none" stroke={region.color} strokeWidth={1.75} vectorEffect="non-scaling-stroke" strokeDasharray={LINES[region.line]}
-      />)}
+      {annotations({ width, height }).map((region, i) => {
+        const line = { fill: 'none', stroke: region.color, strokeWidth: 1.75, vectorEffect: 'non-scaling-stroke', strokeDasharray: LINES[region.line] };
+        if (isOutline(region)) return <path key={i} d={outlinePath(region.points)} {...line} />;
+        // a line without a length, with round ends: a dot, as large whatever the image's size
+        if (isPoint(region)) return <g key={i} strokeLinecap="round">{[['#fff', 9], [region.color, 6]].map(([stroke, strokeWidth]) => <path key={strokeWidth} d={`M${region.x} ${region.y}l0.001 0`} fill="none" stroke={stroke} strokeWidth={strokeWidth} vectorEffect="non-scaling-stroke" />)}</g>;
+        return <rect key={i} x={region.x} y={region.y} width={region.w} height={region.h} {...line} />;
+      })}
     </svg>}
     {measured && size >= CHIPS_FROM && labelChips(boxes, width, height, slot).map(chip => <span
       key={chip.key}

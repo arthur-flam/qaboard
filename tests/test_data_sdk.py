@@ -123,7 +123,7 @@ class FakeServer:
       before, now = saved.get(of_input['input'], {}), {}
       for index, annotation in enumerate(of_input['annotations']):
         key = str(annotation.get('id') or f"auto:{index}")
-        if (annotation['region'].get('x') or 0) < 0:
+        if ((annotation['region'] or {}).get('x') or 0) < 0:
           refused.append({"input": of_input['input'], "id": annotation.get('id') and key, "index": index, "error": "`x` must be from 0"})
           continue
         now[key] = annotation
@@ -132,13 +132,13 @@ class FakeServer:
       saved[of_input['input']] = now
     return response(200, {"set": {"id": 1, "name": body['set']}, "created": created, **done, "refused": refused})
 
-  def find_annotations(self, project, sets=None, labels=None, inputs=None, after=None, limit=5000):
+  def find_annotations(self, project, sets=None, labels=None, inputs=None, whole_inputs=False, after=None, limit=5000):
     """Like the server (backend/api/input_annotations.py find_annotations), but for archived sets, that only answer to their exact name"""
     current = [s for s in self.sets if not s['archived']]
     chosen = {s['id']: s for s in current if sets is None or any(fnmatch(s['name'], name) for name in sets)}
     path_of = {i['id']: f"{i['database']}/{i['path']}" for i in self.inputs}
     asked = None if inputs is None else {f"{i['database']}/{i['path']}".replace('//', '/') for i in inputs}
-    found = sorted((f for f in self.annotations if f['set_id'] in chosen and (asked is None or path_of[f['input_id']] in asked)
+    found = sorted((f for f in self.annotations if f['set_id'] in chosen and (asked is None or path_of[f['input_id']] in asked) and (whole_inputs or f['region'])
                     and (labels is None or set(f['labels']) & set(labels))), key=lambda f: (path_of[f['input_id']], f['id']))
     start = 0 if after is None else [f['public_id'] for f in found].index(after) + 1
     page = found[start:start + limit]
@@ -200,6 +200,14 @@ class TestSaveAnnotations(DataTestCase):
     self.assertEqual((changed.refused[0]['input'], changed.refused[0]['id']), ("/mnt/data/night/b.raw", '5'))
     self.assertEqual(str(changed), "labels/cars: 1 updated, 1 deleted, 1 refused")
 
+  def test_outlines_points_lines_and_whole_inputs(self):
+    triangle = [[0, 0], [5, 0], [5, 5]]
+    self.save({"/mnt/data/a.raw": [{"points": triangle, "label": "roof"}, {"points": [(0, 0), (5, 0), (5, 5)]}, {"x": 1, "y": 2}, {"first_line": 3, "last_line": 4, "quote": "ERROR"},
+                                   {"region": None, "label": "blurry"}, {"region": {"type": "polygon", "points": triangle}}]})
+    self.assertEqual([a['region'] for a in self.sent()[0]['inputs'][0]['annotations']], [
+      {"type": "polygon", "points": triangle}, {"type": "polygon", "points": triangle}, {"type": "point", "x": 1, "y": 2}, {"type": "lines", "first_line": 3, "last_line": 4, "quote": "ERROR"},
+      None, {"type": "polygon", "points": triangle}])
+
   def test_what_find_gives_can_be_saved(self):
     import qaboard
     item = next(qaboard.inputs.find(project=PROJECT))
@@ -252,7 +260,22 @@ class TestSaveAnnotations(DataTestCase):
       self.assertIsNone(said(area=1200, segmentation=[]))
       echo.assert_not_called()
       self.assertEqual(said(area=700, segmentation=[[*corners, 5, 5]]), {'area': 700})
-      self.assertEqual(echo.call_args.args[0], "1 of the 1 annotations have a mask: only their boxes are kept.")
+      self.assertEqual(echo.call_args.args[0], "1 of the 1 annotations have a mask: only their boxes are kept. Their outlines too with outlines=True (--outlines).")
+
+  def test_coco_outlines(self):
+    from qaboard.annotations import from_coco
+    annotation = COCO['annotations'][0]
+    triangle = [1.5, 2, 31.5, 2, 31.5, 42]
+    def one(segmentation):
+      return next(from_coco({**COCO, "annotations": [{**annotation, "area": 600, "segmentation": segmentation}]}, images="", outlines=True))[1][0]
+    with mock.patch('click.secho') as echo:
+      outline = one([triangle])
+      self.assertEqual((outline['points'], 'w' in outline, outline['region']), ([[1.5, 2], [31.5, 2], [31.5, 42]], False, {"image_width": 100, "image_height": 50}))
+      echo.assert_not_called()
+      # in several parts, or a mask: their box
+      for segmentation in ([triangle, triangle], {"counts": "abc", "size": [50, 100]}):
+        self.assertEqual((one(segmentation)['w'], 'points' in one(segmentation)), (30, False))
+      self.assertIn("1 of the 1", echo.call_args.args[0])
 
   def test_what_find_gives_again(self):
     """Its annotations, in another set or in the one they were imported in"""
@@ -475,6 +498,12 @@ class TestAnnotations(DataTestCase):
     self.assertNotEqual(first, second)
     self.assertEqual((first, hash(first), len({first, second, third, again})), (again, hash(again), 3))
     self.assertNotIn(second, [first, third])
+
+  def test_about_the_whole_input(self):
+    import qaboard
+    self.server.annotations = [{**self.server.annotations[0], "region": None}]
+    found, = qaboard.annotations.find("dana/missed", project=PROJECT)
+    self.assertEqual((found.region, found.annotation['region'], found.annotation['labels']), (None, None, ['car', 'dark']))
 
   def test_saved_as_a_collection(self):
     import qaboard

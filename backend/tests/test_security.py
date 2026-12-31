@@ -1776,6 +1776,8 @@ PROJECT_CHECKS = {
   "check_create",
   # what POST /annotations/find answers (api/input_annotations.py): require_project_access on the request's project
   "annotations_found",
+  # and GET /annotations, /annotations/summary (api/annotations_browse.py)
+  "annotations_asked",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
   # people's pages (api/people.py): can('project.read') on each project of what they list, memoized

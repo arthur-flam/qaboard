@@ -8,7 +8,7 @@
 //   &ask=<text> or &similar=<input id>: smart search, the inputs that match ranked by what they show (servers with an
 //   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py; and on for the project: `smart_search` in
 //   the inputs' answer, Admin → Settings → Smart search)
-//   &annotation_set=<id>&label=<label>&has_annotations=1: by their annotations, in sets (docs/rfcs/input-annotations.md)
+//   &annotation_set=<id>&label=<label>&has_annotations=1|without_annotations=1: by their annotations, in sets (docs/rfcs/input-annotations.md)
 // Users see full paths (database/path joined): the folders start at the deepest one every input is in.
 //   &add_to=<collection id>: users came from a collection to add inputs to it
 // Selecting: by hand in the grid, "Select all loaded", or "Select all N matching" (the ids of every match, up to what a
@@ -31,10 +31,10 @@ import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
-  database_label, input_name, annotation_sets_path, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
+  database_label, input_name, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
 } from "./api";
-import { annotationGroupsQuery } from "./annotations";
+import { annotationGroupsQuery, NOTHING_TO_MARK } from "./annotations";
 import { Metadata } from "./Metadata";
 import { Dates } from "./Dates";
 import { date_kinds, describe_days } from "./dates";
@@ -44,6 +44,7 @@ import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
 import { InputViewer } from "./InputViewer";
+import { annotations_path } from "./annotationsPage/browse";
 import { usePreloadedViewer } from "./preload";
 import { input_address, no_input } from "./address";
 import { usePicked } from "./picked";
@@ -431,8 +432,10 @@ const input_badges = input => {
   const badges = [annotations_badge(input), missing_badge(input)].filter(Boolean);
   return badges.length ? <>{badges.map((badge, i) => <span key={i} style={{ marginLeft: i ? 4 : 0 }}>{badge}</span>)}</> : null;
 };
+// Someone looked at it, and found nothing: said apart, at a glance
 export const annotations_badge = input => input?.annotations > 0
-  ? <Tag round intent={Intent.PRIMARY} icon="draw" title={`${plural_number(input.annotations, 'annotation')} in the sets shown`}>{input.annotations.toLocaleString('en')}</Tag>
+  ? input.annotations === 1 && input.whole_labels?.includes(NOTHING_TO_MARK) ? <Tag round intent={Intent.SUCCESS} icon="tick" aria-label="Nothing to mark" title="Someone looked at it, and found nothing to mark"/>
+  : <Tag round intent={Intent.PRIMARY} icon="draw" title={`${plural_number(input.annotations, 'annotation')} in the sets shown`}>{input.annotations.toLocaleString('en')}</Tag>
   : null;
 
 // Where the inputs are: a tree of the folders of their full paths, from the folder every input is in. The arrow opens a
@@ -528,7 +531,7 @@ const FacetRow = ({ name, count, pressed, onClick, icon, title }) => <li>
 </li>;
 
 const AnnotationFacets = ({ project, filters, setFilters, sets, labels, set_name }) => {
-  const active = !!(filters.annotation_set || filters.label || filters.has_annotations);
+  const active = !!(filters.annotation_set || filters.label || filters.has_annotations || filters.without_annotations);
   if (!active && sets.length === 0 && labels.length === 0) return null;
   // sets by their public id (their integer id in older links)
   const key = s => String(s.public_id ?? s.id);
@@ -536,14 +539,21 @@ const AnnotationFacets = ({ project, filters, setFilters, sets, labels, set_name
   const set_listed = sets.some(is_filtered);
   const label_listed = labels.some(l => l.label === filters.label);
   return <section aria-label="Annotations" className="qa-annotation-facet">
-    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Annotations <Link to={annotation_sets_path(project)} style={{ float: 'right', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }} title="Whose each set is, who sees it, rename it, archive it">Manage sets</Link></h2>
+    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Annotations <Link to={annotations_path(project, { set: filters.annotation_set, label: filters.label })} style={{ float: 'right', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }} title="The regions themselves, side by side">See them</Link></h2>
     <ul className="qa-facet-list">
       <FacetRow
         icon="draw"
         name="With annotations"
         pressed={filters.has_annotations}
         title="Inputs with annotations in the sets shown"
-        onClick={() => setFilters({ has_annotations: filters.has_annotations ? '' : '1' })}
+        onClick={() => setFilters({ has_annotations: filters.has_annotations ? '' : '1', without_annotations: '' })}
+      />
+      <FacetRow
+        icon="circle"
+        name="Without annotations"
+        pressed={filters.without_annotations}
+        title={`Inputs without annotations${filters.label ? ` labelled ${filters.label}` : ''}${filters.annotation_set ? ' in this set' : ''}: what's left to annotate`}
+        onClick={() => setFilters({ without_annotations: filters.without_annotations ? '' : '1', has_annotations: '' })}
       />
       {sets.map(s => <FacetRow
         key={key(s)}
@@ -603,7 +613,7 @@ const InputsPage = () => {
   const filters = inputs_filters_from_query(query, { shared_paths });
   const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, {
     replace,
-    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_annotations: '' },
+    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_annotations: '', without_annotations: '' },
   });
   const setMissing = missing => setFilters({ missing });
   const setUnreachable = unreachable => setFilters({ unreachable });
@@ -668,7 +678,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, origin: filters.origin, annotation_set: filters.annotation_set, annotation_set_name, label: filters.label, has_annotations: filters.has_annotations, ask: filters.ask, similar: filters.similar } };
+  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, origin: filters.origin, annotation_set: filters.annotation_set, annotation_set_name, label: filters.label, has_annotations: filters.has_annotations, without_annotations: filters.without_annotations, ask: filters.ask, similar: filters.similar } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -731,9 +741,9 @@ const InputsPage = () => {
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.annotation_set || filters.label || filters.has_annotations || smart);
+  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.annotation_set || filters.label || filters.has_annotations || filters.without_annotations || smart);
   const clearFilters = () => setFilters({
-    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', annotation_set: '', label: '', has_annotations: '', ask: '', similar: '',
+    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', annotation_set: '', label: '', has_annotations: '', without_annotations: '', ask: '', similar: '',
     missing: filters.missing === 'only' ? 'hide' : filters.missing,
     unreachable: filters.unreachable === 'only' ? 'hide' : filters.unreachable,
   });
@@ -852,6 +862,7 @@ const InputsPage = () => {
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
           {filters.annotation_set && <Tag minimal icon="draw" onRemove={() => setFilters({ annotation_set: '' })} title="Inputs with annotations in this set">{set_name}</Tag>}
           {filters.label && <Tag minimal icon="tag" onRemove={() => setFilters({ label: '' })} title="Inputs with an annotation with this label">{filters.label}</Tag>}
+          {filters.without_annotations && <Tag minimal icon="circle" onRemove={() => setFilters({ without_annotations: '' })} title="Inputs without annotations in the sets shown">without annotations</Tag>}
           {filters.has_annotations && <Tag minimal icon="draw" onRemove={() => setFilters({ has_annotations: '' })} title="Inputs with annotations in the sets shown">with annotations</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
           {date_kinds.filter(({ kind }) => filters[kind]).map(({ kind, words }) => <Tag key={kind} minimal icon="calendar" onRemove={() => setFilters({ [kind]: '' })}>{words} {describe_days(filters[kind])}</Tag>)}

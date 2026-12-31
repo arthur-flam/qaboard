@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.inputs import catalog
+from backend.inputs import collection_contents
 from backend.inputs import metadata_store
 from backend.inputs.catalog import InputFilters
 from backend.inputs.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
@@ -276,6 +277,148 @@ def test_what_versions_changed_in_time(db, inputs, people):
   assert [row[key] for key in ('regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 1, 1, 1, 0]
 
 
+def test_regions_that_moved_between_versions(db, inputs, people):
+  def region(x, id, label='car', **place):
+    return {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9, **place, 'annotation': {'id': id, 'labels': [label]}}
+  a, b = inputs.street, inputs.rain1
+  outline = lambda x, id: {**region(0, id), 'type': 'polygon', 'points': [[0, 0], [x, 9], [9, 0]]}
+  collection = catalog.create_collection('a', 'x', '', [a, (a, region(1, 'moves')), (a, region(2, 'stays')), (b, region(1, 'goes')), (b, outline(3, 'outline'))], '', 1)
+  catalog.add_version(collection, 1, [(a, region(5, 'moves', 'truck')), (a, region(2, 'stays', 'bus')), (b, region(9, 'new')), (b, outline(4, 'outline')), inputs.rain2], '', 1)
+  row = catalog.version_changes(collection)[2]
+  assert [row[key] for key in ('added', 'removed', 'moved', 'changed')] == [2, 2, 2, 1]
+  # any two versions, with what they are: the same counts
+  ids = {version: catalog.version_of(collection, version)['id'] for version in (1, 2)}
+  found = collection_contents.compare_versions(ids[1], ids[2])
+  assert found['counts'] == {'added': 2, 'removed': 2, 'moved': 2, 'changed': 1}
+  def listed(name):
+    return [(item['input']['id'], (item['region'] or {}).get('annotation', {}).get('id')) for item in found[name]]
+  assert (listed('added'), listed('removed')) == ([(b, 'new'), (inputs.rain2, None)], [(a, None), (b, 'goes')])
+  assert listed('moved') == [(a, 'moves'), (b, 'outline')] and listed('changed') == [(a, 'stays')]
+  assert (found['moved'][0]['was']['x'], found['moved'][0]['region']['x']) == (1, 5)
+  # the other way
+  back = collection_contents.compare_versions(ids[2], ids[1])
+  assert back['counts'] == {'added': 2, 'removed': 2, 'moved': 2, 'changed': 1} and back['moved'][0]['was']['x'] == 5
+  # the first ones only, all are counted
+  few = collection_contents.compare_versions(ids[1], ids[2], limit=1)
+  assert few['counts'] == found['counts'] and [len(few[name]) for name in collection_contents.DIFFERENCES] == [1, 1, 1, 1]
+
+
+def test_covers_of_collections(db, inputs, people):
+  few = catalog.create_collection('a', 'few', '', [inputs.sun, (inputs.street, {'x': 1})], '', 1)
+  many = catalog.create_collection('a', 'many', '', [inputs.street, inputs.rain1, inputs.rain2, inputs.sun, inputs.other, inputs.b_only], '', 1)
+  empty = catalog.create_collection('a', 'empty', '', [], '', 1)
+  covers = {id: [(row['id'], row['region']) for row in rows] for id, rows in collection_contents.covers_of([few, many, empty], 3).items()}
+  # spread over the collection, in its order
+  assert covers == {few: [(inputs.sun, None), (inputs.street, {'x': 1})], many: [(inputs.street, None), (inputs.rain2, None), (inputs.other, None)]}
+  catalog.add_version(many, 1, [inputs.sun], '', 1)
+  assert [row['id'] for row in collection_contents.covers_of([many], 3)[many]] == [inputs.sun]
+  assert collection_contents.covers_of([], 3) == {} == collection_contents.covers_of([many], 0)
+
+
+@pytest.fixture
+def contents(db, inputs, people):
+  """A version with an image that ran, a crop of it, a sound and a scene that didn't, a missing file"""
+  c = db.cursor
+  sound, scene = add_input(c, 'night/horn.WAV'), add_input(c, 'scene_1')
+  for input_id, metadata in ((inputs.street, {'iso': 100, 'scene': 'night'}), (inputs.rain1, {'iso': 800, 'scene': 'night'}), (sound, {'scene': 'day'})):
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({'metadata': metadata}), input_id))
+  c.execute("UPDATE test_inputs SET file_missing_since = %s WHERE id = %s", (NOW, inputs.rain1))
+  region = {'x': 1, 'y': 0, 'w': 9, 'h': 9, 'annotation': {'id': 'n', 'labels': ['flare', 'moon']}}
+  collection = catalog.create_collection('a', 'x', '', [inputs.street, (inputs.street, region), sound, scene, inputs.rain1], '', 1)
+  annotation_set = one(c, "INSERT INTO annotation_sets (name, visibility, shared, created_at, updated_at) VALUES ('s', 'everyone', true, now(), now()) RETURNING id")['id']
+  for input_id, labels in ((inputs.street, ['moon']), (inputs.street, ['moon', 'car']), (sound, ['horn'])):
+    c.execute("INSERT INTO annotations (set_id, input_id, labels, created_at, updated_at) VALUES (%s, %s, %s, now(), now())", (annotation_set, input_id, labels))
+  version = catalog.version_of(collection, 1)['id']
+  def filters(**kwargs):
+    return collection_contents.MemberFilters(live=False, missing=kwargs.pop('missing', 'show'), annotation_sets=[annotation_set], **kwargs)
+  return SimpleNamespace(
+    summary=lambda **kwargs: collection_contents.summary(version, ['a', 'a/b'], filters(**kwargs)),
+    members=lambda limit=100, offset=0, **kwargs: collection_contents.filtered_members(version, ['a', 'a/b'], filters(**kwargs), limit, offset),
+    sound=sound, scene=scene, collection=collection)
+
+
+def test_what_is_in_a_version(contents):
+  found = contents.summary()
+  assert (found['inputs'], found['members'], found['regions'], found['region_inputs']) == (4, 5, 1, 1)
+  assert found['kinds'] == [{'kind': 'image', 'count': 2}, {'kind': 'audio', 'count': 1}, {'kind': 'folder', 'count': 1}]
+  assert (found['location'], found['here'], [(f['name'], f['count']) for f in found['folders']]) == ('/data', 1, [('night', 3)])
+  metadata = {facet['key']: facet for facet in found['metadata']}
+  assert metadata['scene']['values'] == [{'value': 'night', 'count': 2}, {'value': 'day', 'count': 1}] and (metadata['iso']['min'], metadata['iso']['max'], metadata['iso']['count']) == (100, 800, 2)
+  assert found['annotations'] == {'annotated': 2, 'of': 4, 'labels': [{'label': 'car', 'count': 1}, {'label': 'horn', 'count': 1}, {'label': 'moon', 'count': 1}]}
+  assert found['region_labels'] == [{'label': 'flare', 'count': 1}, {'label': 'moon', 'count': 1}]
+  assert found['region_types'] == [{'type': 'bbox', 'count': 1}]
+  assert (found['missing_files'], found['never_run']) == (1, 2)
+
+
+def test_filters_of_a_version_leave_their_own_fact(contents, inputs):
+  found = contents.summary(kind='image', metadata={'scene': ['night']})
+  assert (found['inputs'], found['members']) == (2, 3)
+  # the other kinds of the inputs at night, the other scenes of the images
+  assert found['kinds'] == [{'kind': 'image', 'count': 2}]
+  assert contents.summary(kind='image')['kinds'] == contents.summary()['kinds']
+  assert (found['never_run'], found['missing_files'], found['annotations']['annotated']) == (0, 1, 1)
+  assert contents.summary(never_run=True)['never_run'] == 2 == contents.summary(never_run=True)['inputs']
+  labeled = contents.summary(label='horn')
+  assert (labeled['inputs'], labeled['annotations']['annotated'], labeled['annotations']['of']) == (1, 2, 4)
+  assert [row['label'] for row in labeled['annotations']['labels']] == ['car', 'horn', 'moon']
+  regions = contents.summary(region_label='flare')
+  assert (regions['inputs'], regions['members'], regions['regions']) == (1, 1, 1) and [row['label'] for row in regions['region_labels']] == ['flare', 'moon']
+
+
+def test_the_members_that_filters_keep(contents, inputs):
+  def ids(**kwargs):
+    found = contents.members(**kwargs)
+    return [(row['id'], row['position']) for row in found['inputs']], found['total']
+  assert ids() == ([(inputs.street, 0), (inputs.street, 1), (contents.sound, 2), (contents.scene, 3), (inputs.rain1, 4)], 5)
+  assert ids(kind='image') == ([(inputs.street, 0), (inputs.street, 1), (inputs.rain1, 4)], 3)
+  assert ids(kind='image', limit=1, offset=1) == ([(inputs.street, 1)], 3) and ids(kind='image', offset=9) == ([], 3)
+  # a label of a region: that one, not the others of its input
+  assert ids(region_label='flare') == ([(inputs.street, 1)], 1)
+  assert ids(kind='folder') == ([(contents.scene, 3)], 1) and ids(kind='other') == ([], 0)
+  assert ids(never_run=True) == ([(contents.sound, 2), (contents.scene, 3)], 2)
+  assert ids(missing='only') == ([(inputs.rain1, 4)], 1) and ids(missing='hide')[1] == 4
+  assert ids(folder='/data/night', tokens=['horn']) == ([(contents.sound, 2)], 1) and ids(label='horn')[1] == 1
+  assert [(row['runs'], row['file_missing_since'] is not None) for row in contents.members(kind='image')['inputs']] == [(2, False), (2, False), (1, True)]
+
+
+def test_the_kinds_of_files():
+  # the web app's file_kind says the same of those it opens (webapp/src/inputs/__tests__/inputs.test.jsx)
+  assert sum(map(len, collection_contents.KINDS.values())) == len({e for extensions in collection_contents.KINDS.values() for e in extensions})
+  assert all(e.startswith('.') and e == e.lower() for extensions in collection_contents.KINDS.values() for e in extensions)
+
+
+def test_the_batches_that_ran_on_a_collection(db, inputs, people):
+  c = db.cursor
+  c.execute("""
+    ALTER TABLE batches ADD COLUMN created_date timestamp, ADD COLUMN latest_output_datetime timestamp, ADD COLUMN user_name text;
+    ALTER TABLE ci_commits ADD COLUMN message text, ADD COLUMN authored_datetime timestamp, ADD COLUMN committer_name text;
+  """)
+  collection, other = (catalog.create_collection('a', name, '', [inputs.street], '', 1) for name in ('x', 'other'))
+  row, unused = catalog.collection_by_id(collection), catalog.collection_by_id(other)
+  def run(project, label, days_ago, collection_id, version, **status):
+    output = add_run(c, project, inputs.street, days_ago=days_ago, label=label)
+    batch = one(c, "UPDATE outputs SET data = %s, is_failed = %s, is_pending = %s WHERE id = %s RETURNING batch_id",
+                json.dumps({'collection': 'x', 'collection_id': collection_id, 'collection_version': version}), status.get('failed', False), status.get('pending', False), output)['batch_id']
+    c.execute("UPDATE batches SET latest_output_datetime = %s WHERE id = %s", (NOW - datetime.timedelta(days=days_ago), batch))
+    return output, batch
+  # clients got its integer id, or its public one
+  _, first = run('a', 'nightly', 9, collection, 1)
+  output, second = run('a', 'nightly', 5, row['public_id'], 2, failed=True)
+  # another run of the batch on it, on another version, and one that isn't on it
+  one_more = add_run(c, 'a', inputs.rain1, days_ago=5)
+  c.execute("UPDATE outputs SET batch_id = %s, is_pending = true, data = (SELECT replace(data::text, '2}', '3}')::json FROM outputs WHERE id = %s) WHERE id = %s", (second, output, one_more))
+  c.execute("UPDATE outputs SET batch_id = %s WHERE id = %s", (second, add_run(c, 'a', inputs.rain2)))
+  _, hidden = run('a/b', 'nightly', 1, row['public_id'], 3)
+  found = collection_contents.batches_on(row, ['a'])
+  assert [(b['id'], b['runs'], b['failed'], b['pending'], b['versions']) for b in found] == [(second, 2, 1, 1, ['2', '3']), (first, 1, 0, 0, ['1'])]
+  # with those of its subproject, a page at a time
+  assert [b['id'] for b in collection_contents.batches_on(row, ['a', 'a/b'], limit=2)] == [hidden, second]
+  assert [b['id'] for b in collection_contents.batches_on(row, ['a', 'a/b'], limit=2, before=second)] == [first]
+  assert collection_contents.batches_on(unused, ['a', 'a/b']) == []
+  assert {id: last['batch_id'] for id, last in collection_contents.last_runs([row, unused], ['a', 'a/b']).items()} == {collection: hidden}
+  assert collection_contents.last_runs([], ['a']) == {}
+
+
 def test_how_many_regions_collections_have(db, inputs, people, monkeypatch):
   region = lambda x: {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9}
   a, b = inputs.street, inputs.rain1
@@ -313,6 +456,15 @@ def test_inputs_at_a_path(db, inputs, people):
   assert at('ab_100%.png') == [(inputs.ab, '/data', 0)] and at('ab_100%.png', collections=['c']) == []
   c.execute("UPDATE collections SET shared = false WHERE id = %s", (shared,))
   assert at('ab_100%.png') == [] and at('ab_100%.png', user_id=1) == [(inputs.ab, '/data', 0)]
+
+
+def test_inputs_at_a_full_path(db, inputs):
+  at = lambda full_path, scope=('a', 'a/b'): [row['id'] for row in catalog.inputs_at_full_path(full_path, scope, ['a'])]
+  # as people copy it: which part is the database isn't said
+  assert at('/data/night/street.png') == [inputs.street] and at('/other/night/street.png') == [inputs.other]
+  assert at('night/street.png') == [] == at('/data') == at('') == at('/data/night/%')
+  # only those the project sees
+  assert at('/data/ab_100%.png') == []
 
 
 # Runs

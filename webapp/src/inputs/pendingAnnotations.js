@@ -14,11 +14,11 @@ import { createStore } from "zustand";
 import { keep_trying } from "./keepTrying";
 import {
   annotationGroupsQuery, answer_asked, asked_now, createAnnotation, deleteAnnotation, fetchInputAnnotations, from_annotation, inputAnnotationsKey, inputAnnotationsQuery,
-  own_group, OWN_GROUP, REGION_FIELDS, restoreAnnotation, stale_annotation, temporary_id, updateAnnotation,
+  own_group, OWN_GROUP, REGION_FIELDS, restoreAnnotation, same_region, stale_annotation, temporary_id, type_of, updateAnnotation,
 } from "./annotations";
 
 export const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const no_region = Object.fromEntries(REGION_FIELDS.map(key => [key, null]));
+const no_region = Object.fromEntries([...REGION_FIELDS, 'quote'].map(key => [key, null]));
 const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([k]) => k !== String(key)));
 
 export const add_group = (queryClient, project, group) => queryClient.setQueryData(annotationGroupsQuery(project).queryKey, current =>
@@ -26,7 +26,7 @@ export const add_group = (queryClient, project, group) => queryClient.setQueryDa
 
 // Whether `a`, that the server has, is `fields` that `user` just made: `before`, the ids known then
 const is_the_one = (a, { fields, user, before }) => (user?.id === undefined || a.created_by?.id === user.id) && (fields.group === OWN_GROUP || a.group === fields.group)
-  && !before.has(a.id) && REGION_FIELDS.every(key => (a[key] ?? null) === (fields[key] ?? null)) && same(a.labels, fields.labels ?? []);
+  && !before.has(a.id) && same_region(a, fields) && same(a.labels, fields.labels ?? []);
 
 const nothing = {
   // {temporary id: the server's}
@@ -143,7 +143,7 @@ const make_pending = (queryClient, project) => {
     return found;
   };
 
-  // `fields`: {group, x, y, w, h, image_width, image_height, start, end, labels?, description?, color?}, without what it doesn't have.
+  // `fields`: {group, type?, the region's (REGION_FIELDS), image_width, image_height, labels?, description?, color?}, without what it doesn't have.
   // `user`: who makes it. {id, saving}: its temporary id, and the promise of {saved, made?}, `made` being the set the server made for it
   const make = (input_id, fields, { user, own_set_name } = {}) => {
     const id = temporary_id();
@@ -152,7 +152,7 @@ const make_pending = (queryClient, project) => {
     const making_it = { fields, user, before: ids_of(answer(input_id)) };
     set(state => ({ added: { ...state.added, [id]: { input: input_id, made: making_it, annotation: {
       id, input: input_id, ...no_region, labels: [], description: '', color: null, method: 'manual', created_by: user, created_at: now, updated_by: user,
-      updated_at: now, version: 0, can_edit: true, saving: true, ...fields,
+      updated_at: now, version: 0, can_edit: true, saving: true, ...fields, type: type_of(fields),
     } } } }));
     const saving = queue(id, async () => {
       try {
@@ -196,7 +196,7 @@ const make_pending = (queryClient, project) => {
     return { id, saving };
   };
 
-  // `changes`: some of {x, y, w, h, start, end, labels, description, color}. Shown at once. Resolves what's saved, or null when there was
+  // `changes`: some of REGION_FIELDS, {labels, description, color}. Shown at once. Resolves what's saved, or null when there was
   // nothing to save: it couldn't be made, or a conflict before it dropped this one too.
   const change = (input_id, given_id, changes) => {
     const id = keyOf(given_id);

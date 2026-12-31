@@ -1585,7 +1585,7 @@ shots:
   - id: inputs/collection-of-regions
     kind: still
     project: detection-eval
-    shows: 'The page of the collection street/missed, version 1: four tiles, each a region cut out of its photo, with its labels (cyclist; pedestrians, sign; hiker, backpack; parked cars, night).'
+    shows: 'The page of the collection street/missed, version 1: what it has (labels, folders, annotated), the batches that ran on it, and four tiles, each a region cut out of its photo, with its labels (cyclist; pedestrians, sign; hiker, backpack; parked cars, night).'
     pages: [user-guide/annotations, user-guide/data]
     needs: docs-media/demo/annotated_photos.py
     phase: 3

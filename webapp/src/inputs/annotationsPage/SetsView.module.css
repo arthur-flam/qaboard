@@ -93,35 +93,12 @@
 .label:hover {
   text-decoration: underline;
 }
-.snippet_title {
-  display: flex;
+.back {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-.details .snippet_title h3 {
-  margin: 0;
-}
-.snippets {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 12px;
-}
-.snippets pre,
-.empty pre {
-  margin: 0;
-  overflow-x: auto;
-}
-.empty {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  max-width: 720px;
-  margin: 24px auto 0;
-}
-.empty h2 {
-  margin: 0 0 6px;
-  font-size: 15px;
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
 }
 /* for screen readers */
 .hidden {

@@ -108,26 +108,28 @@ const paintText = (context, element, boxOf) => {
   context.restore();
 };
 
-// The regions' outlines: rectangles, in the pixels of their svg
+// The regions' outlines: rectangles, paths, and points' markers, in the pixels of their svg
 const paintOutlines = (context, svg, boxOf) => {
   const origin = boxOf(svg);
-  for (const rect of svg.querySelectorAll('rect')) {
-    const style = getComputedStyle(rect);
-    const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(name => px(rect.getAttribute(name)));
-    const opacity = Number.parseFloat(style.opacity || '1');
+  for (const element of svg.querySelectorAll('rect, path')) {
+    const style = getComputedStyle(element);
+    const shape = new Path2D(element.getAttribute('d') ?? undefined);
+    if (element.matches('rect')) shape.rect(...['x', 'y', 'width', 'height'].map(name => px(element.getAttribute(name))));
+    const marker = element.closest('.qiv-point');
+    const opacity = Number.parseFloat((marker ? getComputedStyle(marker) : style).opacity || '1');
     context.save();
-    context.beginPath();
-    context.rect(origin.x + x, origin.y + y, w, h);
+    context.translate(origin.x, origin.y);
     if (style.fill && style.fill !== 'none') {
       context.globalAlpha = opacity * Number.parseFloat(style.fillOpacity || '1');
       context.fillStyle = style.fill;
-      context.fill();
+      context.fill(shape);
     }
     context.globalAlpha = opacity;
     context.strokeStyle = style.stroke;
     context.lineWidth = px(style.strokeWidth);
     context.setLineDash((style.strokeDasharray || '').split(/[\s,]+/).map(Number.parseFloat).filter(Number.isFinite));
-    context.stroke();
+    if (style.strokeLinecap) context.lineCap = style.strokeLinecap;
+    context.stroke(shape);
     context.restore();
   }
 };

@@ -12,7 +12,8 @@ import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdj
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { NO_FILTERS, coloredLayers, hiddenRegions, layerRegions } from './layers';
 import { clipRegion, regionAsYaml } from './regions';
-import { NUDGE, copyRect, nudgeRect, regionFrame, sameRect } from './regionEditing';
+import { NUDGE, copyShape, nudgeShape, regionFrame } from './regionEditing';
+import { sameShape } from './shapes';
 import { RegionEditor, useHeld } from './regionEditor';
 import { imageSurface } from './surface';
 import { DEFAULT_MODE, MODES } from './modes';
@@ -34,6 +35,13 @@ import './image-viewer.css';
 const GAP = 4;
 const NO_LAYERS = [];
 const NO_REGIONS = [];
+const BOX_ONLY = ['box'];
+// What people can draw, with its key (regionTools)
+const TOOLS = {
+  box: { name: 'Box', icon: 'draw-rectangle', key: 'b', how: 'drag on the image' },
+  outline: { name: 'Outline', icon: 'polygon-filter', key: 'l', how: 'click its corners, or draw around it' },
+  point: { name: 'Point', icon: 'point', key: 'x', how: 'click on the image' },
+};
 // the layers' regions, among the lists of regions users step through
 const LAYERS = Symbol('layers');
 const ZOOM_STEP = 1.5;
@@ -190,6 +198,11 @@ export const ImageViewer = ({
   defaultDrawing = false,
   onDrawingChange,
   keepDrawing = false,
+  // what drawing makes: 'box', 'outline', 'point'. With more than one, people choose
+  regionTools = BOX_ONLY,
+  regionTool: region_tool_prop,
+  defaultRegionTool,
+  onRegionToolChange,
   drawingLabel = null,
   onRegionCreate,
   onRegionChange,
@@ -662,12 +675,20 @@ export const ImageViewer = ({
   const [drawing_setting, setDrawingSetting] = useControllable(drawing_prop, defaultDrawing, onDrawingChange);
   const can_draw = !!onRegionCreate;
   const drawing = can_draw && !!drawing_setting;
+  const [tool_setting, setToolSetting] = useControllable(region_tool_prop, defaultRegionTool, onRegionToolChange);
+  const tool = regionTools.includes(tool_setting) ? tool_setting : regionTools[0];
   // The editor shows on the first image, when it shows (not with more than two images, nor under the difference alone)
   const editor_shown = editing && !n_way && !(mode === 'single' && first !== 'a') && !(mode === 'difference' && diff_layout === 'alone');
   const region_editor = useRef(null);
   const [surface] = useState(() => imageSurface(controller));
   const setDrawing = value => {
     if (value !== drawing) setDrawingSetting(value);
+  };
+  // The tool people take draws at once; the one they have stops
+  const takeTool = value => {
+    if (drawing && value === tool) return setDrawing(false);
+    if (value !== tool) setToolSetting(value);
+    setDrawing(true);
   };
   // Moved with the arrows: shown at once, saved once users stop for a moment (one change, not one per key)
   const [nudged, setNudged] = useState(null);
@@ -681,7 +702,7 @@ export const ImageViewer = ({
     setNudged(null);
     if (!pending) return;
     const region = editable_regions.find(r => r.id === pending.id);
-    if (region && sameRect(region, pending.rect)) return;
+    if (region && sameShape(region, pending.rect)) return;
     if (region) holdNudge(region, pending.rect);
     onRegionChange?.(pending.id, pending.rect, { reason: 'nudge' });
   };
@@ -712,7 +733,7 @@ export const ImageViewer = ({
   const nudge = (key, shift, resizes) => {
     const region = selected_region;
     const current = nudged_ref.current?.id === region.id ? nudged_ref.current.rect : region;
-    const rect = nudgeRect(current, key, { shift, resizes }, regionFrame(region, size_a));
+    const rect = nudgeShape(current, key, { shift, resizes, corner: region_editor.current?.corner() }, regionFrame(region, size_a));
     if (!rect) return;
     nudged_ref.current = { id: region.id, rect };
     setNudged(nudged_ref.current);
@@ -738,7 +759,7 @@ export const ImageViewer = ({
     // as far on screen whatever the zoom
     const frame = regionFrame(region, size_a);
     const offset = 12 / ((controller.imageTransform('a')?.scale || 1) * frame.sx);
-    onRegionDuplicate(region.id, copyRect({ x: region.x, y: region.y, w: region.w, h: region.h }, offset, frame));
+    onRegionDuplicate(region.id, copyShape(region, offset, frame));
   };
   const stepEditable = step => {
     const count = editable_regions.length;
@@ -906,6 +927,8 @@ export const ImageViewer = ({
       else return false;
       return true;
     }
+    // the corner picked, of the outline selected
+    if ((event.key === 'Delete' || event.key === 'Backspace') && editor_shown && region_editor.current?.removeCorner()) return true;
     if ((event.key === 'Delete' || event.key === 'Backspace') && can_edit(selected_region) && onRegionDelete) {
       onRegionDelete(selected_region.id);
       return true;
@@ -929,9 +952,15 @@ export const ImageViewer = ({
       return true;
     }
     const key = plainKey(event);
+    if ((key === ',' || key === '.') && region_editor.current?.pickCorner(key === ',' ? -1 : 1)) return true;
     if (/^[1-9]$/.test(key) && !event.repeat && onRegionLabelKey?.(Number(key)) === true) return true;
     if (key === 'r' && can_draw) {
       if (!event.repeat) setDrawing(!drawing);
+      return true;
+    }
+    const taken = can_draw && regionTools.length > 1 && !event.shiftKey ? regionTools.find(value => TOOLS[value].key === key) : null;
+    if (taken) {
+      if (!event.repeat) takeTool(taken);
       return true;
     }
     if (key === 'z' && !event.shiftKey && selected_region) {
@@ -1042,7 +1071,7 @@ export const ImageViewer = ({
   }, []);
 
   // A button clicked with the pointer gives the focus to the viewer: Space and Enter are for the regions, not for it again
-  const leaveButton = event => { if (event.detail > 0) root.current?.focus({ preventScroll: true }); };
+  const leaveButton = event => { if (event.detail > 0) root.current?.focus({ preventScroll: true, focusVisible: false }); };
 
   // The wipe's divider
   const wiping = useRef(false);
@@ -1171,6 +1200,7 @@ export const ImageViewer = ({
       draft={nudged ?? held_nudge}
       size={size_a}
       drawing={drawing}
+      tool={tool}
       drawingLabel={drawingLabel}
       hidden={!outlines}
       panWithSpace
@@ -1363,9 +1393,9 @@ export const ImageViewer = ({
       {toolbarExtra}
       {editing && editor_shown && (can_draw || onUndo || onRedo) && <span className="qiv-group qiv-draw">
         {can_draw && <Button
-          icon="draw-rectangle"
+          icon={TOOLS[tool].icon}
           label="Draw"
-          title={drawing ? 'Stop drawing (R, or Esc)' : `Draw regions: drag on the image (R). ${CTRL}+drag draws one`}
+          title={drawing ? 'Stop drawing (R, or Esc)' : `Draw regions: ${TOOLS[tool].how} (R)${tool === 'point' ? '' : `. ${CTRL}+drag draws one`}`}
           className={drawing ? 'qiv-intent' : ''}
           active={drawing}
           aria-pressed={drawing}
@@ -1375,6 +1405,17 @@ export const ImageViewer = ({
             leaveButton(event);
           }}
         >Draw <kbd aria-hidden="true">R</kbd></Button>}
+        {can_draw && regionTools.length > 1 && <span className="qiv-draw-tools" role="group" aria-label="What to draw">
+          {regionTools.map(value => <Button
+            key={value} icon={TOOLS[value].icon} label={TOOLS[value].name}
+            title={`${TOOLS[value].name}: ${TOOLS[value].how} (${TOOLS[value].key.toUpperCase()})`}
+            className={value === tool ? 'qiv-tool-taken' : ''} active={drawing && value === tool} aria-pressed={drawing && value === tool} aria-keyshortcuts={TOOLS[value].key}
+            onClick={event => {
+              takeTool(value);
+              leaveButton(event);
+            }}
+          />)}
+        </span>}
         {onUndo && <Button icon="undo" title={`Undo (${CTRL}+Z)`} label="Undo" disabled={!canUndo} onClick={event => { flushNudge(); onUndo(); leaveButton(event); }} />}
         {onRedo && <Button icon="undo" title={`Redo (${CTRL}+Shift+Z)`} label="Redo" className="qiv-redo" disabled={!canRedo} onClick={event => { onRedo(); leaveButton(event); }} />}
       </span>}
@@ -1446,7 +1487,7 @@ export const ImageViewer = ({
       </Popover>
       <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
         <Shortcuts
-          editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} undo={!!onUndo} redo={!!onRedo}
+          editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} tools={can_draw ? regionTools : BOX_ONLY} undo={!!onUndo} redo={!!onRedo}
           labels={!!onRegionLabelKey} edit={!!onRegionEdit} copy={!!onRegionDuplicate} clipboard={!!onRegionCopy && !!onRegionPaste} toggle={!!onRegionToggle}
         />
       </Popover>

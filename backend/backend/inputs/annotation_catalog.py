@@ -342,19 +342,21 @@ def sets_on_inputs(input_ids: Sequence[int], projects: Sequence[str], user_id: O
 
 
 def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None, input_ids: Optional[Sequence[int]] = None,
-               labels: Optional[Sequence[str]] = None, after: Optional[int] = None, limit: int = 5000,
+               labels: Optional[Sequence[str]] = None, whole_inputs: bool = False, after: Optional[int] = None, limit: int = 5000,
                at: Optional[Mapping[int, datetime.datetime]] = None) -> Optional[List[dict]]:
   """
   The annotations of the sets, not deleted, with one of the `labels` if there are some: on these inputs, or without `input_ids` on all
   those the project sees (seen_sql). By input (its full path), then as they were made: the same order on every server. Each comes
   with its input's `input_database`, `input_path` and `input_metadata`. `after`: the id of the last annotation of the page before, else
   None is returned: where another annotation is would say where inputs the user doesn't see are.
-  `at`: {set id: time}, the sets whose annotations are wanted as they were then, from their history
+  `at`: {set id: time}, the sets whose annotations are wanted as they were then, from their history.
+  `whole_inputs`: also those about whole inputs, not only about regions. An annotation never goes from one to the other: true at any date
   """
   if not set_ids or (input_ids is not None and not input_ids):
     return []
   seen = lambda input_id: f"{input_id} = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql(input_id)  # noqa: E731
-  asked = f"a.set_id = ANY(CAST(:set_ids AS integer[])) AND {seen('a.input_id')}"
+  of_kind = "" if whole_inputs else "AND a.region IS NOT NULL"
+  asked = f"a.set_id = ANY(CAST(:set_ids AS integer[])) {of_kind} AND {seen('a.input_id')}"
   params = {"set_ids": list(set_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id, "input_ids": list(input_ids or []),
             "labels": list(labels or []), "limit": limit}
   catalog.no_jit()
@@ -386,7 +388,7 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
         ORDER BY ti.full_path COLLATE "C", ti.id OFFSET 0
       ) i
       CROSS JOIN LATERAL (
-        SELECT a.id FROM annotations a WHERE a.input_id = i.id AND a.set_id = ANY(CAST(:set_ids AS integer[])) AND a.deleted_at IS NULL {with_label}
+        SELECT a.id FROM annotations a WHERE a.input_id = i.id AND a.set_id = ANY(CAST(:set_ids AS integer[])) AND a.deleted_at IS NULL {of_kind} {with_label}
       ) f
       WHERE {seen('i.id')} {after_last}
       ORDER BY i.path, i.id, f.id LIMIT :limit
@@ -440,6 +442,21 @@ def annotation_counts(input_ids: Sequence[int], set_ids: Sequence[int]) -> Dict[
     GROUP BY a.input_id
   """, {"input_ids": list(input_ids), "set_ids": list(set_ids)})
   return {row['input_id']: int(row['count']) for row in rows}
+
+
+def whole_input_labels(input_ids: Sequence[int], set_ids: Sequence[int]) -> Dict[int, List[str]]:
+  """{input id: the labels said of the whole of it, the first said first}, in the sets: for a page of inputs, in one query"""
+  if not input_ids or not set_ids:
+    return {}
+  labels: Dict[int, List[str]] = {}
+  for row in catalog.rows_of("""
+    SELECT a.input_id, a.labels FROM annotations a
+    WHERE a.input_id = ANY(CAST(:input_ids AS integer[])) AND a.deleted_at IS NULL AND a.region IS NULL AND a.set_id = ANY(CAST(:set_ids AS integer[]))
+    ORDER BY a.id
+  """, {"input_ids": list(input_ids), "set_ids": list(set_ids)}):
+    seen = labels.setdefault(row['input_id'], [])
+    seen.extend(label for label in row['labels'] or [] if label not in seen)
+  return labels
 
 
 def count_live(set_id: int, input_id: int) -> int:

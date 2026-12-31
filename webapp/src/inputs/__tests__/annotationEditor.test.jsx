@@ -12,6 +12,7 @@ import { usePrefsStore } from '../../stores/prefs';
 import { useAnnotationEditor } from '../useAnnotationEditor';
 import { AnnotationsPanel } from '../AnnotationsPanel';
 import { RegionLabel } from '../RegionLabel';
+import { boundsOf } from '../../image-viewer/shapes';
 import { suggest } from '../labelKeys';
 import { pending_annotations } from '../pendingAnnotations';
 
@@ -20,6 +21,8 @@ const mine = { id: 2, name: 'review', description: '', visibility: 'everyone', p
 const photo = (id, fields) => ({ id, database: '/data', path: `night/${id}.png`, name: `${id}.png`, image_width: 1000, image_height: 500, runs: 1, ...fields });
 const annotation = (id, fields = {}) => ({ id, set_id: 2, input_id: 5, region: { type: 'bbox', x: 10, y: 20, w: 30, h: 40, image_width: 1000, image_height: 500 }, labels: ['day'], method: 'manual', version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' }, ...fields });
 
+// an outline's, computed by the server
+const with_bounds = region => region.points ? { ...region, ...boundsOf(region.points) } : region;
 // A server that keeps what it's sent: {input id: [annotation]}
 const serve = (annotations, { labels = [] } = {}) => {
   const calls = [], gone = new Map();
@@ -33,7 +36,7 @@ const serve = (annotations, { labels = [] } = {}) => {
     if (path.startsWith('/api/v1/inputs/')) {
       annotations[id] ??= [];
       if (method === 'GET') return [200, { annotations: annotations[id], sets: [mine], image_width: null, image_height: null }];
-      const made = annotation(next++, { input_id: id, labels: [], ...body, set_id: 2, region: { type: 'bbox', ...body.region } });
+      const made = annotation(next++, { input_id: id, labels: [], ...body, set_id: 2, region: with_bounds({ type: 'bbox', ...body.region }) });
       annotations[id].push(made);
       return [201, made];
     }
@@ -50,7 +53,7 @@ const serve = (annotations, { labels = [] } = {}) => {
     }
     const { version, project: _project, region, ...rest } = body;
     if (version !== current.version) return [409, { reason: 'stale_version', annotation: current }];
-    list[list.indexOf(current)] = { ...current, ...rest, region: { ...current.region, ...region }, version: version + 1 };
+    list[list.indexOf(current)] = { ...current, ...rest, region: with_bounds({ ...current.region, ...region }), version: version + 1 };
     return [200, list.find(f => f.id === id)];
   };
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
@@ -636,4 +639,87 @@ describe('going fast', () => {
     // the region has its id now: it's still the same field
     expect(document.activeElement).toBe(other);
   });
+});
+
+describe('outlines and points', () => {
+  const leaf = { type: 'polygon', points: [[100, 100], [200, 100], [200, 180]], x: 100, y: 100, w: 100, h: 80 };
+  afterEach(() => act(() => { usePrefsStore.setState({ annotationTool: 'box' }); }));
+
+  it('the tool stays, and says how to draw with it', async () => {
+    await open(serve({}));
+    expect(viewer()).toMatchObject({ regionTool: 'box', regionTools: ['box', 'outline', 'point'] });
+    act(() => { viewer().onRegionToolChange('outline'); viewer().onDrawingChange(true); });
+    expect(editor.current.said.message).toBe('Drawing: click each corner, or draw around it');
+    act(() => { viewer().onRegionToolChange('point'); });
+    expect(editor.current.said.message).toBe('Drawing: click where it is');
+    expect(usePrefsStore.getState().annotationTool).toBe('point');
+  });
+
+  it('drawn, reshaped, pasted, duplicated: like boxes', async () => {
+    const { calls, show } = await open(serve({}));
+    draw(0, leaf);
+    type('leaf');
+    await saved();
+    expect(calls[0].body).toMatchObject({ region: { type: 'polygon', points: leaf.points } });
+    const [{ id }] = editor.current.annotations;
+    act(() => { viewer().onRegionChange(id, { ...leaf, points: [[100, 100], [200, 100], [220, 190]], w: 120, h: 90 }, { reason: 'resize' }); });
+    await saved();
+    // the server computes its bounds
+    expect(calls.at(-1).body.region).toEqual({ points: [[100, 100], [200, 100], [220, 190]] });
+    expect(editor.current.said.message).toBe('Reshaped leaf');
+    act(() => { viewer().onRegionDuplicate(id, { type: 'polygon', points: [[0, 0], [100, 0], [100, 80]], x: 0, y: 0, w: 100, h: 80 }); });
+    await saved();
+    expect(calls.at(-1).body).toMatchObject({ labels: ['leaf'], region: { type: 'polygon', points: [[0, 0], [100, 0], [100, 80]] } });
+    act(() => { viewer().onRegionCopy(id); });
+    act(() => show(photo(6, { image_width: 150, image_height: 150 })));
+    await waitFor(() => expect(editor.current.input.id === 6 && editor.current.can_draw && !editor.current.isPending).toBe(true));
+    act(() => { viewer().onRegionPaste({}); });
+    await saved();
+    // whole, inside it
+    expect(calls.at(-1).body.region).toMatchObject({ type: 'polygon', points: [[30, 60], [130, 60], [150, 150]] });
+  });
+
+  it('a point: made, moved, copied a bit further', async () => {
+    const { calls } = await open(serve({}));
+    act(() => { viewer().onRegionCreate({ type: 'point', x: 10.5, y: 20, imageWidth: 1000, imageHeight: 500 }); });
+    type('eye');
+    await saved();
+    expect(calls[0].body.region).toEqual({ type: 'point', x: 10.5, y: 20, image_width: 1000, image_height: 500 });
+    const [{ id }] = editor.current.annotations;
+    act(() => { viewer().onRegionChange(id, { type: 'point', x: 12, y: 21 }, { reason: 'move' }); });
+    await saved();
+    expect(calls.at(-1).body.region).toEqual({ x: 12, y: 21 });
+    act(() => { viewer().onRegionCopy(id); });
+    act(() => { viewer().onRegionPaste({}); });
+    await saved();
+    const { x, y } = calls.at(-1).body.region;
+    expect([x > 12, y > 21]).toEqual([true, true]);
+  });
+});
+
+it("a label's key after drawing with another: for the next ones, and one click for the last one too", async () => {
+  const { annotations } = await open(serve({}, { labels: ['car', 'truck'] }));
+  await waitFor(() => expect(editor.current.label_keys.keys).toEqual(['car', 'truck']));
+  act(() => { viewer().onDrawingChange(true); });
+  act(() => { viewer().onRegionLabelKey(1); });
+  draw(1);
+  await saved();
+  act(() => { viewer().onRegionLabelKey(2); });
+  expect(editor.current.said).toMatchObject({ message: 'The next regions are truck', action: { text: 'The last one too' } });
+  expect(labels_of(annotations[5])).toEqual(['car']);
+  act(() => { editor.current.said.action.onClick(); });
+  await saved();
+  expect(labels_of(annotations[5])).toEqual(['truck']);
+});
+
+it('opened as a region of its image, e.g. from a collection: it stands out, though clicks go through it', async () => {
+  const region = { type: 'bbox', x: 500, y: 100, w: 50, h: 50, image_width: 1000, image_height: 500, annotation: { id: 9, labels: ['night'] } };
+  const { show } = await open(serve({ 5: [annotation(9)] }), { input: photo(5, { region }) });
+  // it moved since
+  expect(viewer().editableRegions[0]).toMatchObject({ id: 'opened', x: 500, label: 'night', readOnly: true, passive: true });
+  expect(viewer().hoveredRegion).toBe('opened');
+  // it didn't: once
+  show(photo(5, { region: { ...region, x: 10, y: 20, w: 30, h: 40 } }));
+  await waitFor(() => expect(viewer().editableRegions.map(r => r.id)).toEqual([9]));
+  expect(viewer().hoveredRegion).toBe(9);
 });

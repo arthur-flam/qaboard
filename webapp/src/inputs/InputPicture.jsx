@@ -18,7 +18,7 @@ const InputImage = lazy(loadInputImage);
 // the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
 const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => ({ default: module.AudioUrlViewer })));
 const VideoViewer = lazy(() => import("../viewers/videos/VideoUrlViewer"));
-const TextViewer = lazy(() => import("../viewers/text"));
+const TextInput = lazy(() => import("./TextInput").then(module => ({ default: module.TextInput })));
 
 export const format_bytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
@@ -83,9 +83,6 @@ const the_input = '';
 // Under the viewer's header, above its keys, with the video's own controls
 const video_height = window_height => window_height - 220;
 
-// Text files bigger than this open as a link: the text viewer loads all of it
-const max_text_bytes = 5 * 1024 ** 2;
-
 // A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
 // iiif: its image server's address, for the images browsers don't decode; onImageError: it doesn't show it
 // editing: the viewer's props for the annotations (useAnnotationEditor)
@@ -105,16 +102,14 @@ const FileView = ({ name, url, size, iiif, onImageError, syncKey, editing }) => 
       <VideoViewer key={url} src={url} maxHeight={video_height} {...editing}/>
     </Suspense>
   </div>;
-  if (kind === 'text' && !(size > max_text_bytes)) return <div className="qa-viewer-file qa-viewer-text">
-    <Suspense fallback={<Spinner size={32}/>}>
-      <TextViewer key={url} text_url_new={url} filename={name} alone max_lines={60} word_wrap/>
-    </Suspense>
-  </div>;
+  if (kind === 'text') return <Suspense fallback={<Spinner size={32}/>}>
+    <TextInput key={url} url={url} name={name} size={size} editing={editing}/>
+  </Suspense>;
   return <NonIdealState
     className={Classes.DARK}
     icon="document"
-    title={kind === 'text' ? 'Too big to show' : 'No viewer for this file'}
-    description={<>{kind === 'text' ? `${format_bytes(size)}: the viewer shows text files up to ${format_bytes(max_text_bytes)}.` : `QA-Board opens images, audio, videos and text here.`} {link}</>}
+    title="No viewer for this file"
+    description={<>QA-Board opens images, audio, videos and text here. {link}</>}
   />;
 };
 
@@ -166,8 +161,8 @@ const Opening = ({ placeholder: { url, width = 4, height = 3 } }) => <div classN
   <img src={url} alt="" style={{ '--qa-aspect': width / height }} onError={event => { event.currentTarget.style.visibility = 'hidden'; }}/>
 </div>;
 
-// onPicture({preview, rendered}): whether the image shown is the server's preview, or an image server's, rather than the file
-// (annotations are in the file's pixels: they're converted)
+// onPicture({preview, rendered, nothing}): whether the image shown is the server's preview, or an image server's, rather than the file
+// (annotations are in the file's pixels: they're converted), and whether there's no image at all
 const InputFile = ({ project, input, data, pending, not_read, editing, onPicture }) => {
   const { image_servers } = useSiteConfig();
   const pictures = input_pictures({ project, input, data, image_servers });
@@ -179,16 +174,17 @@ const InputFile = ({ project, input, data, pending, not_read, editing, onPicture
   const use_preview = is_preview && !waiting;
   // why the image server didn't show it
   const [refusal, setRefusal] = useState(null);
-  useEffect(() => {
-    onPicture?.({ preview: use_preview, rendered });
-    // oxlint-disable-next-line react/exhaustive-deps -- when it changes
-  }, [use_preview, rendered]);
   const [attempt, setAttempt] = useState(0);
   const onRetry = useCallback(() => setAttempt(a => a + 1), []);
   // the largest the server makes
   const preview = use_preview ? attempt_url(image.url, attempt) : null;
   const preview_status = useImageStatus(preview);
-  if (use_preview && preview_status === 'error') return not_read
+  const nothing = use_preview && preview_status === 'error';
+  useEffect(() => {
+    onPicture?.({ preview: use_preview, rendered, ...(nothing ? { nothing } : {}) });
+    // oxlint-disable-next-line react/exhaustive-deps -- when it changes
+  }, [use_preview, rendered, nothing]);
+  if (nothing) return not_read
     ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
     : <NoPreview input={input} url={preview} attempt={attempt} onRetry={onRetry} refusal={refusal}/>;
   // the grid's thumbnail, that the browser has, or the server's preview: loaded ahead (preload.js), or when the image is slow

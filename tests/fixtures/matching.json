@@ -266,6 +266,56 @@
       "differs": []
     },
     {
+      "name": "the same outline, not another one with the same box, nor the box",
+      "run": {"extra_parameters": {"input_region": {"type": "polygon", "points": [[10, 10], [60.5, 12], [40, 80]], "x": 10, "y": 10, "w": 51, "h": 70}}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "polygon", "points": [[10, 10], [60.5, 12], [30, 80]], "x": 10, "y": 10, "w": 51, "h": 70}}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "bbox", "x": 10, "y": 10, "w": 51, "h": 70}}},
+        {"id": 3, "extra_parameters": {"input_region": {"type": "polygon", "points": [[10, 10], [60.5, 12], [40, 80]], "x": 10, "y": 10, "w": 51, "h": 70}}}
+      ],
+      "reference_id": 3,
+      "differs": []
+    },
+    {
+      "name": "an outline redrawn since, of the same annotation",
+      "run": {"extra_parameters": {"input_region": {"type": "polygon", "points": [[10, 10], [60.5, 12], [40, 80]], "x": 10, "y": 10, "w": 51, "h": 70}}, "data": {"annotations": [{"id": "sky"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "polygon", "points": [[10, 10], [60.5, 12], [30, 80]], "x": 10, "y": 10, "w": 51, "h": 70}}, "data": {"annotations": [{"id": "sky"}]}}
+      ],
+      "reference_id": 1,
+      "differs": ["region"]
+    },
+    {
+      "name": "the same point",
+      "run": {"extra_parameters": {"input_region": {"type": "point", "x": 120, "y": 64.5}}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "point", "x": 120, "y": 65}}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "point", "x": 120, "y": 64.5}}}
+      ],
+      "reference_id": 2,
+      "differs": []
+    },
+    {
+      "name": "the same lines, whatever they said",
+      "run": {"extra_parameters": {"input_region": {"type": "lines", "first_line": 41, "last_line": 46}}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "lines", "first_line": 41, "last_line": 47}}},
+        {"id": 2},
+        {"id": 3, "extra_parameters": {"input_region": {"type": "lines", "first_line": 41, "last_line": 46, "quote": "ERROR"}}}
+      ],
+      "reference_id": 3,
+      "differs": []
+    },
+    {
+      "name": "an annotation about the whole input isn't the one a script's region is about",
+      "run": {"extra_parameters": {"input_region": {"type": "point", "x": 1, "y": 2}}, "data": {"annotations": [{"id": "blurry", "region": null}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "point", "x": 5, "y": 2}}, "data": {"annotations": [{"id": "blurry", "region": null}]}}
+      ],
+      "reference_id": null,
+      "differs": []
+    },
+    {
       "name": "a project's own input_region, not a box: a parameter like others",
       "run": {"extra_parameters": {"input_region": "left"}},
       "references": [

@@ -188,11 +188,34 @@ class TestBatches(unittest.TestCase):
     self.assertEqual(warning.call_args.kwargs['hint'], 'There are: car, van.')
 
   def test_stops_on_annotations_it_cant_read(self):
-    """Those of a newer server: a polygon isn't its box"""
-    for region, kind in (({'type': 'polygon', 'points': [[0, 0], [5, 0], [5, 5]]}, 'of type polygon'), ({**BOX, 'type': 'rotated', 'angle': 30}, 'of type rotated'), (None, 'about the whole input')):
+    """Those of a newer server: a rotated box isn't the one around it"""
+    for region, kind in (({'type': 'mask', 'counts': 'abc'}, 'of type mask'), ({**BOX, 'type': 'rotated', 'angle': 30}, 'of type rotated')):
       self.server.annotations = [annotation(1, 'b.png', str(self.database)), {**annotation(2, 'a.png', str(self.database)), 'region': region}]
       with self.subTest(kind), self.assertRaisesRegex(BatchError, f"labels/cars, that has annotations this version of qa can't read on a.png .{kind}"):
         self.given({'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}})
+
+  def test_outlines_points_and_lines(self):
+    regions = [{'type': 'polygon', 'points': [[0, 0], [5, 0], [5, 5]], 'x': 0, 'y': 0, 'w': 5, 'h': 5}, {'type': 'point', 'x': 3, 'y': 4}, {'type': 'lines', 'first_line': 2, 'last_line': 4, 'quote': 'ERROR'}]
+    self.server.annotations = [{**annotation(i, 'a.png', str(self.database)), 'region': region} for i, region in enumerate(regions)]
+    runs = self.given({'inputs': ['a.png'], 'annotations': {'sets': 'labels/cars'}, 'one_run_per': 'annotation'})
+    self.assertEqual([r.annotation['region'] for r in runs], regions)
+    # what the lines said isn't what the run is about
+    self.assertEqual([r.extra_parameters['input_region'] for r in runs], [{**{k: v for k, v in region.items() if k != 'quote'}, 'annotation': f'{i:016d}'} for i, region in enumerate(regions)])
+
+  def test_labels_of_the_whole_input(self):
+    """Apart from the regions, for code that loops over boxes"""
+    whole = {**annotation(9, 'a.png', str(self.database), label='blurry'), 'region': None}
+    self.server.annotations.append(whole)
+    batch = {'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}}
+    first, second, third = self.given(batch)
+    self.assertTrue(self.server.asked[-1]['whole_inputs'])
+    self.assertEqual(([len(r.annotations) for r in (first, second, third)], [a['labels'] for a in first.input_labels], second.input_labels, third.input_labels), ([2, 1, 0], [['blurry']], [], []))
+    # no run is about it, those of its input have it
+    runs = self.given({**batch, 'one_run_per': 'annotation'})
+    self.assertEqual([(r.input, r.annotation['labels'], len(r.input_labels)) for r in runs], [('a.png', ['car'], 1), ('a.png', ['van'], 1), ('b.png', ['car'], 0)])
+    self.server.annotations = [whole]
+    with self.assertRaisesRegex(BatchError, 'one_run_per'):
+      self.given({**batch, 'one_run_per': 'annotation'})
 
   def test_when_the_server_lists_the_runs(self):
     # it doesn't need the annotations to know there is a run per input

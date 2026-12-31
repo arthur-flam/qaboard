@@ -10,7 +10,8 @@ import { is_object } from "./types";
 /** @typedef {{ added?: number, removed?: number, changed?: number, asked?: boolean, only?: "run" | "reference" }} AnnotationsChange */
 /** @typedef {Partial<Pick<Run, "data" | "extra_parameters" | "is_pending">>} AnnotatedRun */
 
-const where = ['type', 'x', 'y', 'w', 'h', 'start', 'end'];
+// (points_digest: a run's annotations have it instead of long outlines, qaboard/run_annotations.py)
+const where = ['type', 'x', 'y', 'w', 'h', 'start', 'end', 'points', 'points_digest', 'first_line', 'last_line'];
 /** @type {(value: any) => any} */
 const sorted = value => Array.isArray(value) ? value.map(sorted)
   : is_object(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value;
@@ -62,7 +63,7 @@ const is_a_crop = run => {
   const about = run.extra_parameters?.[INPUT_REGION], listed = run.data?.annotations ?? [];
   if (run.extra_parameters?.[INPUT_ANNOTATIONS] !== undefined || !is_region(about) || listed.length !== 1 || run.data?.annotations_used?.count !== 1) return false;
   const region = /** @type {any} */ (listed[0]).region;
-  return ['x', 'y', 'w', 'h', 'start', 'end'].every(key => (region?.[key] ?? null) === (/** @type {any} */ (about)[key] ?? null));
+  return where.every(key => key === 'type' || JSON.stringify(region?.[key] ?? null) === JSON.stringify(/** @type {any} */ (about)[key] ?? null));
 };
 
 // the pages ask for each metric of each run

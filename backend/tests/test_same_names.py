@@ -49,7 +49,7 @@ def test_regions():
   same(annotations.REGION_KEYS, 'region_types')
   same(collections.REGION_KEYS, 'region_types')
   spec = (BACKEND / 'openapi.yaml').read_text()
-  schemas = [re.search(rf"^    {name}:\n(.*?)\n\n", spec, re.S | re.M)[1] for name in ('BoxRegion', 'IntervalRegion')]
+  schemas = [re.search(rf"^    {name}:\n(.*?)\n\n", spec, re.S | re.M)[1] for name in ('BoxRegion', 'OutlineRegion', 'PointRegion', 'IntervalRegion', 'LinesRegion')]
   same([re.search(r"        type: \{type: string, enum: \[(\w+)\]", schema)[1] for schema in schemas], 'region_types')
 
 

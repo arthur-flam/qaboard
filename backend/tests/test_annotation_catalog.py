@@ -299,6 +299,16 @@ def test_annotation_counts_of_a_page(db, inputs, annotated):
   assert annotations.annotation_counts([], shown) == {} and annotations.annotation_counts([inputs.street], []) == {}
 
 
+def test_what_is_said_of_whole_inputs(db, inputs, annotated):
+  shown = [annotated.cars, annotated.night]
+  # (theirs are about regions)
+  assert annotations.whole_input_labels([inputs.street, inputs.rain1], shown) == {}
+  for set_id, *labels in ((annotated.cars, 'good', 'night'), (annotated.night, 'night', 'rain'), (annotated.bobs, 'mine')):
+    annotations.create_annotation(set_id, inputs.street, {**labelled(*labels), 'region': None}, 1, NOW)
+  assert annotations.whole_input_labels([inputs.street, inputs.rain1], shown) == {inputs.street: ['good', 'night', 'rain']}
+  assert annotations.annotation_counts([inputs.street], shown) == {inputs.street: 5}
+
+
 def test_find_annotations(db, inputs, annotated):
   sets = [annotated.cars, annotated.night, annotated.sub]
   # on an input that a doesn't see
@@ -668,6 +678,19 @@ def test_annotations_as_they_were(db, inputs, sets):
   while page := annotations.find_annotations([sets.cars, sets.night], ['a'], ['a'], after=after, limit=2, at={sets.cars: day(0)}):
     pages, after = [*pages, *(r['id'] for r in page)], page[-1]['id']
   assert pages == [moved, relabelled, deleted, untouched, other]
+
+
+def test_find_annotations_about_whole_inputs(db, inputs, sets):
+  """Only when asked, also as they were"""
+  day = lambda n: NOW + datetime.timedelta(days=n)
+  region = annotations.create_annotation(sets.cars, inputs.street, labelled('car'), 1, day(0))
+  whole = annotations.create_annotation(sets.cars, inputs.street, {**labelled('blurry'), 'region': None}, 1, day(0))
+  annotations.change_annotation(annotations.annotation_by_id(whole), 'update', {'labels': ['sharp']}, 1, day(2))
+  def found(**kwargs):
+    return {r['id']: (r['region'] and r['region']['x'], r['labels']) for r in annotations.find_annotations([sets.cars], ['a'], ['a'], **kwargs)}
+  assert found() == found(at={sets.cars: day(1)}) == {region: (10, ['car'])}
+  assert found(whole_inputs=True) == {region: (10, ['car']), whole: (None, ['sharp'])}
+  assert found(whole_inputs=True, at={sets.cars: day(1)}) == {region: (10, ['car']), whole: (None, ['blurry'])}
 
 
 def test_imports_as_they_were(db, inputs, sets):

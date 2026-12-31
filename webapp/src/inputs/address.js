@@ -3,12 +3,14 @@
 //   &in=/data/street                   its database, when the project has this path in several (not `database`: the page's filter)
 //   &region=2000,1000,800,800          a collection's page: the member about this region (x,y,w,h in the input's pixels),
 //   &region=12.4-15s                   or about some time of it (region_text)
+//   ?input=/data/street/night/1.png    a path people pasted, whole, e.g. from "Copy path": the page then writes the shorter one
 //   ?input=12, ?input=abcdefgh234567xy the ids of older links: they work forever, and the page then writes the path
 // Never wrong about which is which: what looks like an id is an id. A path that does ("0042"), an empty one, or one that
 // starts with "./" is written with "./" before it, which reading takes off.
 // Every link to an input is made with input_address. Who opens them: opened.jsx.
 import { inputs_path, region_text } from "./api";
 import { is_ref, ref } from "../publicIds";
+import { server_path_of } from "../utils/paths";
 
 const written = path => path === '' || path.startsWith('./') || is_ref(path) ? `./${path}` : path;
 const read = text => text.startsWith('./') ? text.slice(2) : text;
@@ -31,7 +33,7 @@ export const parse_address = query => {
   if (!text('input')) return null;
   const region = text('region');
   if (is_ref(text('input'))) return { id: text('input'), region };
-  return { path: read(text('input')), database: text('in') ? read(text('in')) : undefined, region };
+  return { path: server_path_of(read(text('input'))), database: text('in') ? read(text('in')) : undefined, region };
 };
 
 export const no_input = { input: '', in: '', region: '' };

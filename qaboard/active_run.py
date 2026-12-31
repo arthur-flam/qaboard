@@ -52,7 +52,7 @@ from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .input_collections import CollectionInput
 from .matching import INPUT_REGION
-from .run_annotations import told
+from .run_annotations import all_of, split, told
 from .results import ResultsError, Run, outcome_text, _request, _script_source
 from .targets import KEY as MISSED, as_reasons, describe, misses, split_reasons
 from .series import NOT_AXES, Point, SeriesWriter, as_number, read_series
@@ -481,7 +481,7 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
   from .run_annotations import annotation_of
   region = jsonable(region)
   if region is not None and region_of(region) is None:
-    raise TypeError(f"start_run(region=...) is a region of the input, in its pixels, like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, or in seconds, like {{'start': 12.4, 'end': 15}}, not {region!r}")
+    raise TypeError(f"start_run(region=...) is a region of the input, in its pixels, like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, in seconds, like {{'start': 12.4, 'end': 15}}, or in lines, like {{'first_line': 41, 'last_line': 46}}, not {region!r}")
   about = region_of(region)
   configurations = list(configs) if configs is not None and not isinstance(configs, (str, Mapping)) else ([configs] if configs is not None else [])
   for c in configurations:
@@ -659,11 +659,12 @@ def start_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence
     Or an item of a collection, `for item in qaboard.collections.get("street/cars"): start_run(item)`: its path, its
     database, and the region it is about, if any.
   - `region`: the region of the input the run is about, `{"x": 0, "y": 0, "w": 256, "h": 128}` in its pixels, or
-    `{"start": 12.4, "end": 15}` in seconds for a sound or a video (with `x`, `y`, `w`, `h` too for a part of the picture). It
+    `{"start": 12.4, "end": 15}` in seconds for a sound or a video (with `x`, `y`, `w`, `h` too for a part of the picture), or
+    `{"first_line": 41, "last_line": 46}` of a text, an outline's `{"points": [[x, y], ...]}`, a point's `{"x": 120, "y": 64}`. It
     makes the run: another region of the input is another run, named and compared like those of `qa batch`. Your code
     does the crop, from `run.region`. When it's from an item, `run.annotation` has its labels too.
   - `annotations`: those your code uses of the input, e.g. as the ground truth: `list(qaboard.annotations.find("labels/cars", inputs=[path]))`.
-    `run.annotations` has them, like `context.annotations` in `qa run` projects. QA-Board shows them on the run, and doesn't take for a
+    `run.annotations` has them, like `context.annotations` in `qa run` projects, and `run.input_labels` those about the whole input. QA-Board shows them on the run, and doesn't take for a
     regression a score that changed because they did: give an empty list when the input has none.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
     run: other configurations are another run. `run.params` merges the mappings.
@@ -848,12 +849,14 @@ class ActiveRun:
     # the experiment, as named: the batch without "@you| ", the Runs page's tree
     self.experiment = raw_batch
     self.input = input
-    # the region of the input the run is about, like context.annotation["region"] in run(): {type: 'bbox', x, y, w, h} or {type: 'interval', start, end}. None: the whole input
+    # the region of the input the run is about, like context.annotation["region"] in run(): {type: 'bbox', x, y, w, h}, {type: 'interval', start, end}... None: the whole input
     self.region: dict[str, Any] | None = dict(region) if region else None
     # the annotation it comes from, with its labels, like context.annotation in run(). None for a whole input
     self.annotation: dict[str, Any] | None = dict(annotation) if annotation else None
-    # those start_run(annotations=...) was given, like context.annotations in run()
-    self.annotations: list[dict[str, Any]] | None = None if annotations is None else [dict(a) for a in annotations]
+    # those start_run(annotations=...) was given, like context.annotations and context.input_labels in run(): those about a region, and those about the whole input
+    self.annotations: list[dict[str, Any]] | None
+    self.input_labels: list[dict[str, Any]] | None
+    self.annotations, self.input_labels = split(annotations)
     # what start_run(metadata=) said of the input, for all its runs
     self.input_metadata: Mapping[str, Any] = MappingProxyType(dict(input_metadata or {}))
     self.database = database
@@ -1728,7 +1731,7 @@ class ActiveRun:
       # not `configuration`, their legacy text: the server would parse it instead of the list
       'configurations': list(self.configs),
       'extra_parameters': _region_parameter(self.region),
-      **(told(self.annotation, self.annotations) if self.region or self.annotations is not None else {}),
+      **(told(self.annotation, all_of(self)) if self.region or self.annotations is not None else {}),
       'output_directory': self.output_dir,
       'is_pending': not final,
       'is_running': not final,

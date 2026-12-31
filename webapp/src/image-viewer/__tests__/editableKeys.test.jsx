@@ -67,6 +67,33 @@ describe('the keys of editable regions', () => {
     expect(press('Escape')).toBe(true);
   });
 
+  it('b, l and x take a tool and draw with it, the same again stops; the toolbar too', async () => {
+    const onRegionToolChange = vi.fn();
+    await show({ regionTools: ['box', 'outline', 'point'], onRegionToolChange });
+    press('l');
+    expect(onRegionToolChange).toHaveBeenLastCalledWith('outline');
+    expect(said.drawing).toBe(true);
+    expect(screen.getByRole('button', { name: 'Outline' })).toHaveAttribute('aria-pressed', 'true');
+    press('x');
+    expect(screen.getByRole('button', { name: 'Point' })).toHaveAttribute('aria-pressed', 'true');
+    press('x');
+    expect(said.drawing).toBe(false);
+    // r: with the last one
+    press('r');
+    expect(screen.getByRole('button', { name: 'Point' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Box' }));
+    expect(onRegionToolChange).toHaveBeenLastCalledWith('box');
+    fireEvent.click(screen.getByRole('button', { name: 'Box' }));
+    expect(said.drawing).toBe(false);
+  });
+
+  it('one tool: no choice, and its keys are not taken', async () => {
+    await show();
+    expect(screen.queryByRole('group', { name: 'What to draw' })).toBeNull();
+    press('l');
+    expect(said.drawing).toBe(false);
+  });
+
   it('copy, paste, duplicate, edit, delete', async () => {
     const calls = { onRegionCopy: vi.fn(), onRegionPaste: vi.fn(() => true), onRegionDuplicate: vi.fn(), onRegionEdit: vi.fn(), onRegionDelete: vi.fn() };
     await show({ initial: 1, ...calls });

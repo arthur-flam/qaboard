@@ -10,8 +10,10 @@ import { RouteMatch, history } from '../../routing/router';
 import { route_paths } from '../../routing/route_paths';
 import { renderWithProviders } from '../../test-utils';
 import { input_address, input_link, parse_address } from '../address';
+import { setPathMappings } from '../../utils/paths';
 import InputsPage from '../InputsPage';
 import CollectionPage from '../CollectionPage';
+import { collection_part } from '../collections/__tests__/answers';
 
 // the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
 vi.mock('../InputImage', () => ({ default: () => null }));
@@ -47,6 +49,18 @@ describe('the address', () => {
     // nothing opened, and what isn't text
     for (const query of [{}, { input: '' }, { input: ['a', 'b'] }]) expect(parse_address(query)).toBe(null);
   });
+
+  test('a path people pasted: between quotes, or as Windows writes it', () => {
+    expect(parse_address({ input: '"/data/night/1.png"' }).path).toBe('/data/night/1.png');
+    setPathMappings([['\\\\nas\\data', '/data']]);
+    try {
+      expect(parse_address({ input: '"\\\\nas\\data\\night\\1.png"' }).path).toBe('/data/night/1.png');
+    } finally {
+      setPathMappings([]);
+    }
+    // a name can have these
+    expect(parse_address({ input: 'a\\b "c".png' }).path).toBe('a\\b "c".png');
+  });
 });
 
 describe('opening', () => {
@@ -70,6 +84,7 @@ describe('opening', () => {
       if (pathname === '/api/v1/inputs') return json({ inputs: listed, total: listed.length, databases: [], folders: [] });
       if (collection && pathname === '/api/v1/collections/7') return json(collection);
       if (collection && pathname === '/api/v1/collections/7/inputs') return json({ inputs: listed, total: listed.length });
+      if (collection_part(address)) return json(collection_part(address));
       if (pathname.endsWith('/annotations')) return json({ annotations: [], sets: [] });
       return json({});
     };

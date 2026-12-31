@@ -113,7 +113,40 @@ def test_intervals(world):
   regions = lambda version: [(i['region']['start'], i['region']['end']) for i in alice.get(f'{url}/inputs?version={version}').get_json()['inputs']]
   assert (regions(1), regions(2)) == ([(1.5, 4.0), (1.5, 9.0)], [(1.5, 5.0), (1.5, 9.0)])
   version = alice.get(url).get_json()['versions'][0]
-  assert [version[key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 2, 1, 1, 1, 0]
+  assert [version[key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'moved', 'changed')] == [2, 2, 1, 0, 0, 1, 0]
+
+
+def test_outlines_points_lines_and_whole_inputs(world):
+  alice, x = world['alice'], world['x.png']
+  project = {"project": "optics/denoise"}
+  def add(region, **said):
+    response = alice.post(f'/api/v1/inputs/{x}/annotations', json={**project, "region": region, **said})
+    return response.get_json() if response.status_code == 201 else response.get_json()['reason']
+  def edit(annotation, version, **fields):
+    response = alice.patch(f"/api/v1/annotations/{annotation['id']}", json={**project, "version": version, **fields})
+    return response.get_json() if response.status_code == 200 else response.get_json()['reason']
+  outline, point, lines = add({"type": "polygon", "points": [[1, 1], [20.5, 1], [9, 30]]}), add({"type": "point", "x": 3, "y": 4}), add({"type": "lines", "first_line": 5, "last_line": 9, "quote": "ERROR"})
+  assert [outline['region'][k] for k in 'xywh'] == [1, 1, 20, 29]
+  whole = add(None, labels=['blurry'])
+  assert whole['region'] is None and add(None) == edit(whole, 1, labels=[]) == 'nothing_said'
+  # what an annotation is about doesn't change of kind
+  assert edit(whole, 1, region={"type": "point", "x": 1, "y": 1}) == edit(point, 1, region=None) == edit(point, 1, region={"type": "lines", "first_line": 1, "last_line": 1}) == 'invalid_region'
+  assert edit(whole, 1, labels=['sharp'])['region'] is None
+
+  # a collection of regions follows them: outlines redrawn in the same box too
+  crop = lambda annotation: {"input": x, "region": {**annotation['region'], "annotation": {"id": annotation['public_id']}}}
+  members = [crop(outline), crop(point), crop(lines)]
+  url = f"/api/v1/collections/{alice.post('/api/v1/collections', json={**project, 'name': 'odd', 'inputs': members, 'shared': False}).get_json()['public_id']}"
+  assert alice.post('/api/v1/collections', json={**project, "name": "whole", "shared": False, "inputs": [{"input": x, "region": {"type": "point", "x": 1, "y": 1, "annotation": {"id": whole['public_id']}}}]}).status_code == 400
+  assert edit(outline, 1, region={"points": [[1, 1], [20.5, 1], [12, 30]]})['region']['w'] == 20
+  assert edit(lines, 1, region={"quote": "WARNING"})['region']['quote'] == 'WARNING'
+  assert alice.get(f'{url}/changed-regions').get_json()['counts'] == {"moved": 1}
+  assert alice.post(f'{url}/versions', json={"base_version": 1, "update_regions": True}).status_code == 201
+  version = alice.get(url).get_json()['versions'][0]
+  assert [version[key] for key in ('size', 'regions', 'added', 'removed', 'moved')] == [3, 3, 0, 0, 1]
+
+  find = lambda **asked: [a['region'] and a['region']['type'] for a in alice.post('/api/v1/annotations/find', json={**project, **asked}).get_json()['annotations']]
+  assert (find(), find(whole_inputs=True)) == (['polygon', 'point', 'lines'], ['polygon', 'point', 'lines', None])
 
 
 def test_a_collections_regions_follow_their_annotations(world):
@@ -138,7 +171,7 @@ def test_a_collections_regions_follow_their_annotations(world):
   assert alice.get(f'{url}/changed-regions').get_json()['total'] == 0 and alice.get(f'{url}/changed-regions?version=1').get_json()['total'] == 3
   versions = alice.get(url).get_json()['versions']
   assert versions[0]['notes'] == 'Regions updated as their annotations are now: 1 moved, 2 relabeled, 1 deleted'
-  assert [versions[0][key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 2, 1, 1, 2, 1]
+  assert [versions[0][key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'moved', 'changed')] == [2, 2, 1, 0, 1, 1, 1]
 
 
 def test_the_name_of_an_archived_set(world):

@@ -4,19 +4,20 @@ what clients send (set names, regions, labels, descriptions, colors, methods), w
 SQL is in backend/inputs/annotation_catalog.py, the API in api/input_annotations.py, the tables in models/Annotation.py.
 Annotations of other apps (read-only sources a site installs) are backend/annotations.py's.
 
-An annotation is about a region of an input (a box, or some time of a sound or a video), and says {labels, description (why it's there,
+An annotation is about a region of an input (a box, an outline or a point of an image, some time of a sound or a video, lines of a text), or
+about the whole input, and says {labels, description (why it's there,
 what to look at), color, attributes (what tools and scripts say)}. The same names everywhere: the API, qaboard.annotations, run()'s context.
 """
 import datetime
 import fnmatch
 import json
 import re
-from typing import Dict, Optional, List, Sequence, Tuple
+from typing import Dict, Mapping, Optional, List, Sequence, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
 from ..clock import utcnow
-from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
+from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, clean_outline, clean_lines, coordinates_of, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES, REGION_LINES, REGION_SIZE, REGION_PLACE  # noqa: F401
 from qaboard.conventions import is_id
 from qaboard.matching import REGION_TYPES
 from qaboard.run_annotations import MAX_ATTRIBUTES_KEPT, MAX_KEPT, MAX_SETS_USED
@@ -45,17 +46,25 @@ MAX_LABELS_LISTED = 200
 MAX_LABEL_QUERY = 100
 # what the history keeps, before and after each change
 SNAPSHOT = ('region', 'labels', 'description', 'color', 'attributes', 'method')
-# What a region is, `type` in every region (REGION_TYPES): so that clients know what they can't read when others come (a `span` of a
-# text...): batches stop, instead of scoring without them. So a key that narrows a region (an angle, a frame) comes with a new type. Each type has its own keys:
+# What a region is, `type` in every region (REGION_TYPES): so that clients know what they can't read when others come (a mask, a page
+# of a PDF...): batches stop, instead of scoring without them. So a key that narrows a region (an angle, a frame) comes with a new type. Each type has its own keys:
 # - bbox: x, y, w, h, in the input's pixels as shown (of a video: during all of it)
+# - polygon: points, [[x, y], ...], and x, y, w, h, the whole pixels around them
+# - point: x, y
 # - interval: start, end, in seconds, of a sound or a video. With x, y, w, h too, or none of them for the whole picture
+# - lines: first_line, last_line of a text, from 1, and maybe their `quote`
+# An annotation about the whole input has no region: null (docs/design/data-pages.md)
 # annotations of tools and scripts can say more: {occluded: true, score: 0.9}
 MAX_ATTRIBUTES = 50
 MAX_ATTRIBUTES_SIZE = 10_000
-REGION_SIZE = ('image_width', 'image_height')
+# an outline's 1,000 points
+MAX_REGION_SIZE = 40_000
 REGION_KEYS = {
   'bbox': (*REGION_COORDINATES, *REGION_SIZE),
+  'polygon': ('points', *REGION_COORDINATES, *REGION_SIZE),
+  'point': ('x', 'y', *REGION_SIZE),
   'interval': (*REGION_TIMES, *REGION_COORDINATES, *REGION_SIZE),
+  'lines': (*REGION_LINES, 'quote'),
 }
 
 
@@ -131,7 +140,8 @@ def region_type(value: dict) -> str:
 
 def inside(region: dict, width: Optional[int], height: Optional[int]):
   if width is not None and height is not None and goes_out(region, width, height):
-    raise AnnotationError(f"The box goes out of the image ({width}x{height}): x + w and y + h are at most its width and height", reason='invalid_region')
+    name, sums = {'point': ("point", "x and y"), 'polygon': ("outline", "its points")}.get(region.get('type') or 'bbox', ("box", "x + w and y + h"))
+    raise AnnotationError(f"The {name} goes out of the image ({width}x{height}): {sums} are at most its width and height", reason='invalid_region')
 
 
 def clean_region(value, current: Optional[dict] = None) -> dict:
@@ -140,9 +150,11 @@ def clean_region(value, current: Optional[dict] = None) -> dict:
   or with `current` (the region edited) those sent; edits keep the size it was drawn on. Inside the image when its
   size is known.
   {type: 'interval', start, end} (seconds) the same way, with or without a box: x, y, w, h all null take it off.
+  {type: 'polygon', points}: all its points, also in an edit. Its x, y, w, h are computed (clean_outline).
+  {type: 'point', x, y}, {type: 'lines', first_line, last_line, quote?}: the same way as a box.
   """
   if not isinstance(value, dict):
-    raise AnnotationError("`region` must be {x, y, w, h} in the input's pixels, or an interval's {type, start, end} in seconds", reason='invalid_region')
+    raise AnnotationError("`region` must be {x, y, w, h} in the input's pixels, or another type: {type: 'interval', start, end} in seconds, {type: 'lines', first_line, last_line}...", reason='invalid_region')
   kind = region_type(value) if value.get('type') or current is None else current.get('type') or 'bbox'
   if current is not None and kind != (current.get('type') or 'bbox'):
     raise AnnotationError(f"This region is of type {current.get('type') or 'bbox'}: a region's type doesn't change, add another region", reason='invalid_region')
@@ -150,6 +162,11 @@ def clean_region(value, current: Optional[dict] = None) -> dict:
   if unknown:
     raise AnnotationError(f"`region` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(REGION_KEYS[kind])}", reason='invalid_region')
   region: dict = {'type': kind}
+  if kind == 'lines':
+    return {**region, **clean_lines(value, current, 'region.', AnnotationError)}
+  if kind == 'polygon':
+    region.update(clean_outline(value, 'region.', AnnotationError))
+  coordinates = coordinates_of(kind, value)
   if kind == 'interval':
     region.update(clean_times(value, current, 'region.', AnnotationError))
     sent = [key for key in REGION_COORDINATES if value.get(key) is not None]
@@ -160,11 +177,12 @@ def clean_region(value, current: Optional[dict] = None) -> dict:
       current = None  # its box goes, or is new
     if not sent and current is None:
       return region  # the whole picture: no size to say
-  for key in REGION_COORDINATES:
+    coordinates = REGION_COORDINATES
+  for key in coordinates:
     if value.get(key) is not None:
       region[key] = clean_pixels(value[key], key, error=AnnotationError)
     elif current is None:
-      raise AnnotationError(f"`region.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
+      raise AnnotationError(f"`region.{key}` is required: {', '.join(coordinates)} in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
     else:
       region[key] = current[key]
   if current is None:
@@ -182,14 +200,14 @@ def with_input_size(region: dict, width: Optional[int], height: Optional[int]) -
   """
   A region checked against the input's size as the server recorded it (None: unknown): a region drawn on another size
   (a preview's pixels: a client that didn't convert them) is refused, one without a size gets the input's, and it
-  must be inside it. Nothing to check of an interval without a box. Raises AnnotationError.
+  must be inside it. Nothing to check of what has no place in a picture: an interval without a box, lines. Raises AnnotationError.
   """
   if width is None or height is None or region.get('x') is None:
     return region
   sent = (region.get('image_width'), region.get('image_height'))
   if sent != (None, None) and sent != (width, height):
     raise AnnotationError(
-      f"The input is {width}x{height}, not {sent[0]}x{sent[1]}: send the box in the input's own pixels (a preview's"
+      f"The input is {width}x{height}, not {sent[0]}x{sent[1]}: send regions in the input's own pixels (a preview's"
       " pixels are scaled by the input's size over the preview's).", reason='image_size_mismatch')
   region = {**region, 'image_width': width, 'image_height': height}
   inside(region, width, height)
@@ -282,6 +300,12 @@ def clean_said(body: dict) -> dict:
   return {name: cleaner(body[name]) for name, cleaner in clean.items() if name in body}
 
 
+def require_said(region: Optional[dict], said: Mapping):
+  """A region without a word still says where to look. An annotation about the whole input needs a label or a description"""
+  if region is None and not said.get('labels') and not said.get('description'):
+    raise AnnotationError("An annotation about the whole input needs a label or a description", reason='nothing_said')
+
+
 def is_color(value) -> bool:
   try:
     return clean_color(value) is not None
@@ -310,7 +334,7 @@ def changes_since(saved: dict, annotation) -> List[str]:
     return ['deleted']
   then, now = saved.get('annotation'), said_of_box(annotation, {})
   changes = []
-  if any(saved.get(key) != (annotation.get('region') or {}).get(key) for key in (*REGION_COORDINATES, *REGION_TIMES)):
+  if any(saved.get(key) != (annotation.get('region') or {}).get(key) for key in REGION_PLACE):
     changes.append('moved')
   if isinstance(then, dict) and 'labels' in then:
     if then['labels'] != now['labels']:
@@ -343,7 +367,9 @@ def annotations_of_run(value) -> List[dict]:
       **({'color': color} if is_color(color) else {}),
       **({'attributes': attributes} if isinstance(attributes, dict) and attributes and len(json.dumps(attributes)) <= 2 * MAX_ATTRIBUTES_KEPT else {}),
       **({'version': version} if isinstance(version, int) and not isinstance(version, bool) else {}),
-      **({'region': region} if isinstance(region, dict) and isinstance(region.get('type'), str) and len(json.dumps(region)) <= MAX_ATTRIBUTES_SIZE else {}),
+      # null: about the whole input. The first can be the one the run is about, whose outline says which region it is
+      **({'region': region} if ('region' in item and region is None) or (
+        isinstance(region, dict) and isinstance(region.get('type'), str) and len(json.dumps(region)) <= (MAX_ATTRIBUTES_SIZE if found else MAX_REGION_SIZE)) else {}),
     })
   return found
 

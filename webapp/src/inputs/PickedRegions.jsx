@@ -16,7 +16,9 @@ const images_of = picked => {
 };
 
 // `editor`: the viewer's (useAnnotationEditor), to change the regions: without it, on a page, only collections
-export const PickedRegions = ({ project, ticks, editor, set_name, style }) => {
+// `said`: how they were chosen
+// `wide`: all in one row
+export const PickedRegions = ({ project, ticks, editor, set_name, style, said = 'ticked', wide = !editor }) => {
   const [dialog, setDialog] = useState(null);
   const { picked, clear } = ticks;
   if (picked.length === 0) return null;
@@ -29,10 +31,10 @@ export const PickedRegions = ({ project, ticks, editor, set_name, style }) => {
   // copies: of those that aren't in the set already
   const to_copy = editor?.draw_group ? picked.filter(pick => pick.annotation.group !== editor.draw_group.id) : [];
   const run = task => { close(); task(); };
-  return <div className="qa-crop-actions" role="group" aria-label="Ticked regions" style={style}>
-    <strong aria-live="polite">{members_words(ids.length ? ids : picked.map(pick => ({ input: pick.input.id, region: {} })))} ticked</strong>
+  return <div className="qa-crop-actions" role="group" aria-label={`${said[0].toUpperCase()}${said.slice(1)} regions`} style={style}>
+    <strong aria-live="polite">{members_words(ids.length ? ids : picked.map(pick => ({ input: pick.input.id, region: {} })))} {said}</strong>
     <Button size="small" variant="minimal" text="Clear" onClick={clear}/>
-    <span style={editor ? { flexBasis: '100%', height: 0 } : { flex: 1 }}/>
+    <span style={wide ? { flex: 1 } : { flexBasis: '100%', height: 0 }}/>
     <Button size="small" icon="folder-new" text="Save as collection" disabled={ids.length === 0} onClick={() => setDialog('save')}/>
     <Button size="small" icon="add-to-folder" text="Add to collection…" disabled={ids.length === 0} onClick={() => setDialog('add')}/>
     {to_copy.length > 0 && <Button size="small" icon="duplicate" text={`Copy to ${editor.draw_group.name}`} title={to_copy.length < picked.length ? `${to_copy.length} of them: the others are in it` : undefined} onClick={() => run(() => editor.copyMany(to_copy))}/>}
