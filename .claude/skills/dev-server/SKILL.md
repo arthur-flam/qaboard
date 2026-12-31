@@ -42,6 +42,9 @@ Made by the real `qa batch`, as CI jobs, from three tiny projects in `tests/scri
 - `dev/test-suite`: 2 commits on `main`, 1 on `perf/table-varint`; JUnit reports (a failing and a flaky test) and
   benchmarks, with their metrics.
 
+To work on the Inputs, Annotations and Collections pages, `uv run tests/scripts/dev_data.py` adds photos, sounds, a video, texts and tables to `dev/image-pipeline`
+(`--project` for another), annotated by three people (`dana`, `yoav`, `noa`, password `qaboard-dev`) in several sets, and some collections. Run again, it changes nothing.
+
 `seed` refuses any server but the one `up` started (its database carries this server's id). To add data, change
 `STORIES` in `tests/scripts/dev.py` or the projects, then `reset`, `up`, `seed`. `seed --force` re-runs the batches.
 

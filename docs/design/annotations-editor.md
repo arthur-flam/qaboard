@@ -5,6 +5,7 @@ videos, and the contract between its parts.
 
 **What it's for.** People mark what matters for a review or a test: a few regions with why, or a few hundred boxes. It must be
 fast enough for that, and learnt without a manual. Still not a labeling tool (no masks, tracks, queues): `annotations.md`.
+Outlines, points, lines of a text and labels of whole files came after this page, that says "box" where it means any region: [data-pages.md](data-pages.md).
 
 ## Regions in time: `interval`
 `{type: 'interval', start, end, x?, y?, w?, h?, image_width?, image_height?}`

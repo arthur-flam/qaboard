@@ -57,12 +57,15 @@ ci:                           # qa batch ci
   matrix: {model: [fp32, int8]}   # expands '${matrix.model}' in configs/platform: one run per combination
   lsf: {max_memory: 3072}     # optional: a runner's settings for this batch's runs
   collections: [night/hard-cases@2]   # optional: inputs, or regions of inputs, saved in the web app
-  annotations: {sets: labels/cars, labels: [car, van]}   # optional: what people marked on each input, for context.annotations. `sets` is required
-  one_run_per: annotation     # optional: a run for each of these, context.annotation. Default: input
+  annotations: {sets: labels/cars, labels: [car, van]}   # optional: what people marked on each input, for context.annotations and context.input_labels. `sets` is required
+  one_run_per: annotation     # optional: a run for each region of these, context.annotation. Default: input
 aliases:
   all: [ci, nightly]          # qa batch all
 ```
 Labels the team already has become a set with `qa annotations import labels/cars labels.json --images <folder>` (COCO), or `qaboard.annotations.save()`: https://samsung.github.io/qaboard/docs/data-lifecycle#import-labels
+`--outlines` imports the outlines too, not only the boxes. `save()` takes boxes, outlines, points, times, lines of a text, and labels of a whole input (`{"label": "blurry", "region": None}`), in pixels, never fractions.
+Don't assume that regions are boxes: people mark all of these, on any file. Check `region["type"]` before you read `x`, `y`, `w`, `h` (a point, a time or lines have no size), and raise on a type the code can't score. Whole-input
+ones are never in `context.annotations` and never make a run of their own, but `qaboard.annotations.find()` gives them: skip or use those whose `item.region is None`. https://samsung.github.io/qaboard/docs/annotations-in-batches#regions
 `annotations` don't choose the inputs: one without any runs with `[]`, but not with `one_run_per: annotation`. When someone changes one, its runs are
 done again in place, also with `--action-on-existing skip`. A renamed set still answers to its old name. For a gate that doesn't move when people correct labels, pin a day that is over (UTC): `sets: labels/cars@2027-09-01`, or a time, `@2027-09-01T14:05Z`. In a script: `start_run(path, annotations=list(qaboard.annotations.find("labels/cars", inputs=[path])))`, so that comparisons know when they changed. The reference must run again too: until then, comparisons and the gate leave these runs out. https://samsung.github.io/qaboard/docs/annotations-in-batches
 

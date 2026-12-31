@@ -16,19 +16,20 @@ fields of one (labels, a region, who drew it) mean nothing for the other. Annota
 - **project**: only seen from its project and those under it;
 - **personal** (`shared` false): its creator's only.
 
-Writes go to one set: the one they name, else the user's own; reads list the sets seen from a project. Annotations about the whole input have a null `region`: none is
-written yet.
+Writes go to one set: the one they name, else the user's own; reads list the sets seen from a project. Annotations about the whole input have a null `region`
+(written since `data-pages.md`).
 
-The web app says "annotations" and "boxes", and "sets" where it names the container ("Draw into: review/flare").
+The web app says "annotations" and "boxes", and "sets" where it names the container ("Save in: review/flare").
 
-**QA-Board is not a labeling tool.** It keeps what a review needs: boxes, labels, a description and a color. No
-polygons, masks, keypoints, tracking, model-assisted labeling or labelers' queues: those stay in CVAT, Label Studio or
+**QA-Board is not a labeling tool.** It keeps what a review needs: regions, labels, a description and a color. This page first said boxes only:
+that was reversed in December 2026, outlines (`polygon`), points, lines of a text and labels of whole files exist, see [data-pages.md](data-pages.md). Still no
+masks, keypoints, tracking, model-assisted labeling or labelers' queues: those stay in CVAT, Label Studio or
 FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebuild them").
 
 ## What ships
 - **Rectangles on inputs**, drawn and labelled in the Inputs viewer, saved in QA-Board's database, in **the input's own
   pixels, as the image is shown (EXIF orientation applied)**: `x, y, w, h`, kept to 1/100th of a pixel (datasets' boxes and models' aren't on whole pixels; those drawn are), `w, h > 0`, inside the image.
-  Regions are typed (`type: bbox`, the only one for now): others, for sounds, videos or texts, need no migration.
+  Regions are typed (`type: bbox`, the only one then): the others, for sounds, videos and texts, needed no migration.
   They show on the input and on every image made from it (runs' outputs), scaled from the input's size.
 - **Sets**: every box is in one set, named like a path (`noise/flat-areas`). By default everyone who can open the input
   sees it, and only its creator edits it. The first box needs no set: it makes one, `<user name>/annotations`.
@@ -51,7 +52,7 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
 
 Waits: annotating from code, per-set rules (snapping, fixed sizes, allowed labels),
 copying external annotations into a set, pins and favorites of sets (collections have them), exporting crops as files, `inputs.load()` and the training cache
-(milestone 3). Masks, polygons, points: not planned (see above).
+(milestone 3). Masks: not planned (see above).
 
 ## Annotations in batches
 Built in December 2026: `qaboard/run_annotations.py`.
@@ -336,7 +337,7 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
 - Later, masks and other types: a region has a `type`, one place reads them (`drawn_region` in `regionProviders.js`), one draws them (`RegionOutlines`).
 
 ## Web app
-- **The page of the sets** (`/<project>/annotations`, `AnnotationSetsPage.jsx`): one's own, then the others'. Who sees and edits a set changes in the list, and waits for the server's answer. The dialogs are the
+- **The page of the sets** (now `/<project>/annotations?view=sets`: the page opens on a gallery, `data-pages.md`): one's own, then the others'. Who sees and edits a set changes in the list, and waits for the server's answer. The dialogs are the
   panel's (`annotationSetDialogs.jsx`).
 - **Inputs viewer, Annotations panel**: sets (QA-Board's, then external sources' groups), toggles (theirs first, then
   the others', with who made them), "Draw into" with who sees and edits the set, "New set…", Draw (`R`: a drag draws wherever it starts), Add region, the selected box's rectangle, labels, description, color, history, delete with Undo, a copy of a

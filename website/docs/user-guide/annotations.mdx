@@ -2,13 +2,15 @@
 id: annotations
 title: Annotations
 sidebar_label: Annotations
-description: "Mark regions on your images, sounds and videos, say what they are and what to look at, share them, see several sets at once with your detector's boxes, and run tests on just those regions."
+description: "Mark regions of your images, sounds, videos and texts, label or rate whole files, find everything that's annotated, share it, see several sets at once with your detector's boxes, and run tests on it."
 ---
-Mark the parts of an input that matter: a defect to check on an image, an object your detector should find, the seconds of a recording
-where there's wind. Each region has a label, a description that says why it's there, and a color.
+Say what matters in your inputs: a defect to check on an image, an object your detector should find, the seconds of a recording
+where there's wind, the lines of a log where it went wrong, or that a whole file is blurry. An annotation has labels, a description that says why
+it's there, and a color.
 
 - **Mark**: open an input, press <kbd>R</kbd>, drag, type a label. It's saved.
 - **Share**: everyone who can open the input sees it there, from any project. You can [keep it to yourself](#sets).
+- **Find**: [**Data → Annotations**](#gallery) shows them all, as pictures you filter.
 - **On your runs' results**, people turn on the sets they want to see, next to what your code found: [how](#layers).
 
 <Shot
@@ -22,25 +24,32 @@ Then a batch file uses them, by the name of their set. This one runs once on eac
 to-review:
   inputs: [street/*.jpg]
   annotations: {sets: review/missed}
-  one_run_per: annotation    # without this line, a run per image, that gets all its regions
+  one_run_per: annotation    # without this line, a run per image, that gets all its annotations
 ```
 
-You only draw? Give that name to whoever writes the tests: [test on annotations](/docs/annotations-in-batches) has the rest. New here? [Work with your data](/docs/user-guide/data)
+You only annotate? Give that name to whoever writes the tests: [test on annotations](/docs/annotations-in-batches) has the rest. New here? [Work with your data](/docs/user-guide/data)
 follows a case from the first region to a test. Only looking at results? Read [See several sets at once](#layers).
 
-## Draw a region, and say what to look at {/* #draw */}
+## Annotate an input {/* #draw */}
 <Anchor id="edit" />
 
-1. On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, double-click an input to open it. From a run,
-   **Annotate this input**, in the **⋯** menu of its card, brings you there.
-2. Press <kbd>R</kbd>, or click **Draw**, and drag on the image. The region is saved as you draw it.
-3. Type its **label** in the field that opens next to it, then <kbd>Enter</kbd>: *cyclist*, *flare*. Commas make several. The field
-   suggests the labels of the set: <kbd>Tab</kbd> completes what you typed. <kbd>Enter</kbd> alone uses the last label again.
-4. For regions to review, <kbd>Tab</kbd> then goes to the **description**: why the region is there, and what to look at, e.g. *False colors on the roof:
-   the green tint should be gone*. It shows wherever people point at the region, also on your runs' images.
-5. Draw the next one: drawing stays on, also on the next images, until you press <kbd>R</kbd> or <kbd>Esc</kbd>.
+On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, double-click an input to open it. From a run,
+**Annotate this input**, in the **⋯** menu of its card, brings you there. You need to be signed in, and to see the project: no other role.
 
-You need to be signed in, and to see the project: no other role. On sounds and videos, regions also have [a start and an end](#time).
+| Input | What you can mark |
+|---|---|
+| An image | A box, an [outline or a point](#shapes) |
+| A sound, a video | [A start and an end](#time), and a box in the picture of a video |
+| A text: logs, JSON, CSV, code... | [Some of its lines](#lines) |
+| Any input, also folders and formats no viewer opens | [The whole of it](#files): labels and a description |
+
+### Mark a region of an image {/* #region */}
+1. Press <kbd>R</kbd>, or click **Draw**, and drag on the image. The region is saved as you draw it.
+2. Type its **label** in the field that opens next to it, then <kbd>Enter</kbd>: *cyclist*, *flare*. Commas make several. The field
+   suggests the labels of the set: <kbd>Tab</kbd> completes what you typed. <kbd>Enter</kbd> alone uses the last label again.
+3. For regions to review, <kbd>Tab</kbd> then goes to the **description**: why the region is there, and what to look at, e.g. *False colors on the roof:
+   the green tint should be gone*. It shows wherever people point at the region, also on your runs' images.
+4. Draw the next one: drawing stays on, also on the next images, until you press <kbd>R</kbd> or <kbd>Esc</kbd>.
 
 To change a region, click it, then drag it or its handles, or type its `x`, `y`, `w` and `h` in the **Annotations** panel, in the input's pixels.
 Where several overlap, click again to reach the next one. **History**, in the panel, says who changed what, and when.
@@ -48,43 +57,42 @@ Where several overlap, click again to reach the next one. **History**, in the pa
 Everything is saved as you go: the line under the image says what you just did, with **Undo**. If the server can't be reached, keep
 working: the line says how many changes wait, and QA-Board sends them again. Only don't close the page before they're saved.
 
-### Mark many, fast {/* #fast */}
-- **Labels are on the keys <kbd>1</kbd> to <kbd>9</kbd>**, as the panel shows. Draw, press <kbd>2</kbd>, draw again. Or press <kbd>2</kbd> before you draw: all
-  the next regions have this label, until you press another number. The pencil next to the labels changes which are on the keys.
-- **To see what's missing**, choose **Color by**: **Label**, in the panel. Each label has its color.
-- **Go to the next image** with <kbd>j</kbd>, and back with <kbd>k</kbd> (or <kbd>Page Down</kbd>, <kbd>Page Up</kbd>).
-- **Same regions on the next image?** <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> copies those of the previous one, in the same set.
-- **To change many at once**, tick them in the panel, or <kbd>Shift</kbd>-click them, on as many images as you want: they stay ticked until
-  **Clear**. Then relabel, copy, delete or [collect](#crops) them together. The keys <kbd>1</kbd> to <kbd>9</kbd> and <kbd>Del</kbd> act on those
-  ticked on the image you see.
+### Outline an object, or point at a pixel {/* #shapes */}
+The menu next to **Draw** picks the tool, and so do these keys. <kbd>R</kbd> then draws with the last one you used.
 
-<details>
-<summary>All the keys</summary>
+- **Box**, <kbd>B</kbd>: drag.
+- **Outline**, <kbd>L</kbd>, for what a box describes badly, like a lane or a leaf. Click each corner, or draw around it in one go. The first
+  corner, a double-click or <kbd>Enter</kbd> closes it, and <kbd>Backspace</kbd> takes the last corner back.
+- **Point**, <kbd>X</kbd>, for a dead pixel or a landmark: click.
 
-On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>.
+To change an outline, select it and drag its corners. Drag the middle of a side to add one, <kbd>Alt</kbd>-click a corner to remove it.
 
-| Keys | |
-|---|---|
-| <kbd>R</kbd> | Start, stop drawing. <kbd>Ctrl</kbd>+drag draws one region at any time |
-| <kbd>1</kbd> … <kbd>9</kbd> | Label the regions ticked, else the one selected, else the next ones |
-| <kbd>Enter</kbd> | Change the label of the region selected |
-| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move the region selected by a pixel, with <kbd>Shift</kbd> by ten. When none of yours is selected, <kbd>←</kbd> <kbd>→</kbd> go to the previous and next images |
-| <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Resize it. In a sound, move its end |
-| <kbd>Del</kbd> | Delete it |
-| <kbd>Ctrl</kbd>+<kbd>D</kbd>, or <kbd>Alt</kbd>+drag | Make a copy |
-| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy it, or those ticked if it's one of them, and paste, also on another input |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Copy the regions of the previous input |
-| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo, redo |
-| <kbd>[</kbd> <kbd>]</kbd> | Previous, next region |
-| <kbd>z</kbd> | Zoom on the region selected, and back |
-| <kbd>o</kbd> | Hide the regions, to see the image under them |
-| <kbd>Esc</kbd> | Unselect, then stop drawing, then close the image |
-| While you drag | <kbd>Shift</kbd>: a square, or the same proportions. <kbd>Alt</kbd>: from the center. <kbd>Space</kbd>: move what you're drawing |
+A run on an outline gets its corners and the box around them; a run on a point, where it is ([in the code](/docs/annotations-in-batches#regions)).
 
-</details>
+### Label or rate whole files {/* #files */}
+Some things are about the whole input: *blurry*, *usable*, *bad*, or why a recording was kept. In the panel, **About this image** or **About this file** says them,
+for any input.
+
+1. Press <kbd>T</kbd> and type a label, then <kbd>Enter</kbd>.
+2. The keys <kbd>1</kbd> to <kbd>9</kbd> now label the file, and take a label off when it has it. They keep doing it on the next inputs: to rate 200 files,
+   press a digit, then <kbd>Page Down</kbd>. <kbd>Esc</kbd> gives the keys back to the regions.
+3. To say more, click **Describe**.
+
+**You looked, and there's nothing?** Press <kbd>N</kbd>, **Nothing to mark**: others then know that the input was checked, not skipped. It's a label like the others,
+*nothing to mark*, that you filter by.
+
+When several people rate the same file, each keeps their own labels, and the panel says who said what.
+
+### Mark lines of a log or a text {/* #lines */}
+1. Select the lines: drag over them, or click one and press <kbd>Shift</kbd>+<kbd>↓</kbd>. <kbd>Ctrl</kbd>+<kbd>F</kbd> finds a word first.
+2. Press <kbd>R</kbd>, and type the label. Or press <kbd>1</kbd> to <kbd>9</kbd> for a label that has a key.
+
+With no lines selected, <kbd>1</kbd> to <kbd>9</kbd> label the whole file. Drag the edges of the lines you marked to change where they start and end, or type it in the panel.
+
+QA-Board remembers what the lines said. When the file changed since, the panel says so, and offers to move the annotation to where they are now.
 
 ### Mark sounds and videos {/* #time */}
-Double-click a recording on the Inputs page to open it. Its regions are on the track under the waveform, or under the video.
+The regions of a recording are on the track under the waveform, or under the video.
 
 - **While it plays**, press <kbd>I</kbd> where something starts, and <kbd>O</kbd> where it ends. Label it with a number, or <kbd>Enter</kbd>.
   Paused inside a region you selected, <kbd>I</kbd> and <kbd>O</kbd> trim it.
@@ -92,20 +100,89 @@ Double-click a recording on the Inputs page to open it. Its regions are on the t
 - **To mark where in the picture** of a video, press <kbd>R</kbd> and drag on the picture. The region is about that frame: play or step to where it ends, and
   press <kbd>O</kbd>. The box doesn't follow what moves: draw another one when it moved too much.
 - **To check a region**, select it: <kbd>Shift</kbd>+<kbd>Space</kbd> plays it once, <kbd>L</kbd> loops it. The first also works while you type its label.
-- **The arrows go through time**, or move the region selected. <kbd>Page Down</kbd> opens the next input.
 
 Times are in seconds from the start of the file, e.g. `0:12.4–0:15`. Type them in the panel to be exact.
 
+### Annotate many, fast {/* #fast */}
+- **Labels are on the keys <kbd>1</kbd> to <kbd>9</kbd>**, as the panel shows. Draw, press <kbd>2</kbd>, draw again. Or press <kbd>2</kbd> before you draw: all
+  the next regions have this label, until you press another number. The pencil next to the labels changes which are on the keys.
+- **To annotate what isn't yet**, click **Annotate the next one** on the [Annotations page](#gallery), or **Annotate** on a
+  [collection's](/docs/user-guide/inputs-and-collections#use-a-collection).
+- **To see what's missing**, choose **Color by**: **Label**, in the panel. Each label has its color.
+- **Same regions on the next image?** <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> copies those of the previous one, in the same set.
+- **To change many at once**, tick them in the panel, or <kbd>Shift</kbd>-click them, on as many images as you want: they stay ticked until
+  **Clear**. Then relabel, copy, delete or [collect](#crops) them together. The [Annotations page](#gallery) does it across inputs.
+
+### All the keys {/* #keys */}
+On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>. The line under the input shows those that work at the moment.
+
+| Keys | |
+|---|---|
+| **Everywhere** | |
+| <kbd>R</kbd> | Start, stop drawing. In a text, annotate the lines selected |
+| <kbd>1</kbd> … <kbd>9</kbd> | Label the regions ticked, else the one selected, else the next ones. After <kbd>T</kbd>, label the file |
+| <kbd>T</kbd> | Label the whole file, and the next ones |
+| <kbd>N</kbd> | Say there's nothing to mark, or take it back |
+| <kbd>Page Down</kbd>, <kbd>Page Up</kbd> | Next, previous input. On images and texts, <kbd>j</kbd> and <kbd>k</kbd> too |
+| <kbd>Enter</kbd> | Change the label of the region selected |
+| <kbd>Del</kbd> | Delete it |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo, redo |
+| <kbd>[</kbd> <kbd>]</kbd> | Previous, next region |
+| <kbd>Esc</kbd> | Unselect, then stop drawing, then close the input |
+| **Images** | |
+| <kbd>B</kbd> <kbd>L</kbd> <kbd>X</kbd> | Draw a box, an outline, a point. <kbd>Ctrl</kbd>+drag draws one region at any time |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move the region selected by a pixel, with <kbd>Shift</kbd> by ten. When none of yours is selected, <kbd>←</kbd> <kbd>→</kbd> go to the previous and next images |
+| <kbd>Alt</kbd>+arrows | Resize it |
+| <kbd>,</kbd> <kbd>.</kbd> | Pick a corner of the outline selected: arrows then move it, <kbd>Del</kbd> removes it |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd>, or <kbd>Alt</kbd>+drag | Make a copy |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy it, or those ticked if it's one of them, and paste, also on another input |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Copy the regions of the previous input |
+| <kbd>z</kbd>, <kbd>o</kbd>, <kbd>f</kbd> | Zoom on the region selected and back, hide the regions, full screen |
+| While you draw a box | <kbd>Shift</kbd>: a square, or the same proportions. <kbd>Alt</kbd>: from the center. <kbd>Space</kbd>: move what you're drawing |
+| **Sounds and videos** | |
+| <kbd>I</kbd> <kbd>O</kbd> | Mark the start, the end |
+| <kbd>Space</kbd>, <kbd>Shift</kbd>+<kbd>Space</kbd>, <kbd>L</kbd> | Play, play the region selected once, loop it |
+| <kbd>←</kbd> <kbd>→</kbd> | Go through time, or move the region selected. In a sound, <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> moves its end |
+| **Texts** | |
+| <kbd>↑</kbd> <kbd>↓</kbd>, with <kbd>Shift</kbd> | Go through the lines, select them |
+| <kbd>Alt</kbd>+<kbd>↑</kbd> <kbd>↓</kbd>, with <kbd>Shift</kbd> | Move the annotation selected, or only its last line |
+
 <Anchor id="colors" />
 
-**Color** is **Automatic** until you pick one: a region has its set's color, the same on every image. Give a region its own to make it stand
+**Color** is **Automatic** until you pick one: a region has its set's color, the same on every input. Give a region its own to make it stand
 out, or change the set's with the gear next to its name.
 
+## See everything that's annotated {/* #gallery */}
+<Anchor id="manage" />
+
+**Data → Annotations**, in the project's sidebar, shows what people and tools marked: each region cut out of its image, the waveform of a sound with a button to play
+it, the lines of a text. Click one to open it where it is: <kbd>←</kbd> and <kbd>→</kbd> then go to the previous and next annotations.
+
+| To find... | Use |
+|---|---|
+| All that's labeled *flare* | **Labels**, or **By label** to see each label's side by side |
+| Labels used once, often typos | **Labels**, sorted by **Rarest first** |
+| What a person marked, or what was made one week | **People**, or a bar of **Made each week** |
+| Only outlines, only whole files | **What's marked** |
+| A reason, or what a log says | The search box: labels, descriptions, quoted lines and paths |
+| Boxes too small to be useful | **Sort** by **Smallest** |
+| What nobody looked at | **without any**, next to how many inputs are annotated. Filtered by a set, it's about that set |
+
+The page's address keeps your filters: copy it to show someone the same annotations.
+
+**To act on several**, tick them, or go through them with the arrows and <kbd>Space</kbd>, with <kbd>Shift</kbd> for a range. The bar at the bottom offers:
+- **Labels…** and **Delete**, for those you can edit.
+- **Copy to…**, to keep some of what others marked in a set of yours. The originals don't change, and each copy says where it's from.
+- **Save as collection**, to [run tests on them](#crops).
+
+**To manage the sets**, click **Manage**, next to **Sets**. The table lists yours, then those of others: how many annotations each has, when it changed, and who sees and edits it. For yours, you
+change that there, and rename, describe or archive them. To draw in one, or see how a batch or a script uses it, click it in the list on the left: **Draw in it**, **Use it**.
+
 ## Share it, or keep it to your project {/* #sets */}
-Every region is in a **set**. **Draw into** says which one your regions go in: the last you drew in, or, the first time, one named after
+Every annotation is in a **set**. In the panel, **Save in** says which one yours go in: the last you used, or, the first time, one named after
 you, `alice/annotations`. **New set…** makes one for what you're marking.
 
-Everyone who can open the input sees your set, and only you edit it. The line under **Draw into** says so: click it to change that.
+Everyone who can open the input sees your set, and only you edit it. The button next to **Save in** says so: click it to change that.
 
 | Setting | Choices, the default first |
 |---|---|
@@ -121,17 +198,9 @@ Your annotations are visible to everyone from the start. The [collections](#crop
 - **When you restrict a set** that others drew in, QA-Board first says who won't see their regions anymore. Runs and
   collections that used them keep their copy.
 - **When someone archives or closes the set you're drawing in**, your region isn't lost: the message says why it couldn't be saved, and saves it in another set.
-- **When a set is no longer useful**, archive it: its regions don't show anymore, and you can't draw in it. They're kept: **Show archived**, on the page below,
+- **When a set is no longer useful**, archive it: its regions don't show anymore, and you can't draw in it. They're kept: **Show archived**, in the [table of sets](#gallery),
   finds it to bring it back. A server admin can edit the sets of someone who left.
 - **To check who changed what** in all the sets, developers and owners read the project's [audit log](/docs/user-guide/project-audit-log).
-
-### Manage all the sets {/* #manage */}
-**Data → Annotations**, in the project's sidebar, lists your sets, then those of others that you see: whose they are, how many annotations on how many inputs, and when they last changed.
-
-- **For your sets**, change who sees and edits each right in the list, rename, describe and color it with the pencil, or archive it.
-- **Click a name** for its labels, and how to use the set in a batch or a script, to copy. Links to the page keep the sets you opened, and your search.
-- **To draw in a set you just made**, open an input: it's the one picked. An empty set has **Draw in it**.
-- **Click the count** to open its inputs, e.g. to save its regions [as a collection](#crops).
 
 ### Name sets like folders {/* #namespaces */}
 **A name is for one set on the whole server**, so that `labels/road-users` means the same to everyone, in batches too, and so that you can change who sees a set at any time. When a name is
@@ -207,7 +276,7 @@ A test can be about a region: a defect, a face, a flat area, the seconds with wi
 | **All the regions of a set**, as they are when the batch starts | `annotations: {sets: review/missed}` and `one_run_per: annotation`: [how](/docs/annotations-in-batches#per-annotation) |
 | **The regions you pick**, which stay as they are | `collections: [street/missed@1]`: a collection, made like this |
 
-1. **Tick the regions** in the **Annotations** panel, on one image or several. Leave some context around small objects: the run gets nothing else.
+1. **Tick the regions** on the [Annotations page](#gallery), or in the panel of the images you open. Leave some context around small objects: the run gets nothing else.
 2. Click **Save as collection**, or **Add to collection…** if you have one. For a whole set, or a label, [filter the Inputs page](#find) by it, select the images, **Save as
    collection**, and keep **Their regions**.
 
@@ -242,7 +311,7 @@ Results never change behind your back:
 
 ## Find inputs by their annotations {/* #find */}
 On the Inputs page, **Annotations** lists the sets and labels, with how many inputs have each. Click one to keep those inputs, or
-**With annotations** for all that have some. The page's link keeps the filter.
+**With annotations** for all that have some, **Without annotations** for those left to do. The page's link keeps the filter.
 
 <details>
 <summary>Annotations from another app</summary>
@@ -267,8 +336,8 @@ If the panel says that the input's size isn't known, you can't draw on it: ask y
 </details>
 
 ## What QA-Board leaves to other tools {/* #limits */}
-Regions are boxes, on images and videos, and times, in sounds and videos. For polygons, masks, objects tracked from frame to frame, or thousands of images to label by a team, use a labeling tool and
-[bring its boxes back](/docs/data-lifecycle#annotation-tools). What's next is in the [roadmap](/docs/roadmap#data).
+QA-Board marks boxes, outlines and points on images, times and lines, and labels whole files. For masks, keypoints, objects tracked from frame to frame, or thousands of images to share out between
+people, use a labeling tool and [bring its labels back](/docs/data-lifecycle#annotation-tools). What's next is in the [roadmap](/docs/roadmap#data).
 
 <Cards>
   <Card title="Test on annotations" to="/docs/annotations-in-batches" eyebrow="Project integration">The batch file and the code: a score per input, or a run per region.</Card>

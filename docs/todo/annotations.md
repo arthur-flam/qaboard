@@ -6,6 +6,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 **Start here**
 - What it does: the user guide's *Work with your data* and *Annotations* (`website/docs/user-guide/`), and *Test on annotations* (`website/docs/annotations-in-batches.mdx`).
 - Why it's like this: `docs/design/annotations.md`, `docs/design/annotations-user-stories.md`, `docs/rfcs/input-annotations.md` (sets, typed regions),
+  `docs/design/data-pages.md` (the gallery, outlines, points, lines, whole files, what's in collections),
   `docs/design/export-to-collection.md`.
 - Where it is: `backend/backend/inputs/annotations.py` and `annotation_catalog.py` (rules, SQL), `backend/backend/api/input_annotations.py`; `webapp/src/inputs/` (drawing, sets, collections),
   `webapp/src/viewers/images/runLayers.js` (what shows over runs' images), `webapp/src/image-viewer/layers.js` (how); `qaboard/matching.py` and `webapp/src/utils/runArea.js`
@@ -31,7 +32,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **The Runs page's best values** don't say that some runs of an input were scored against other annotations. `find_runs` (`qa mcp`) does. [S, behaviour]
 - **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
 
-- **From a set of annotations to a test**: nothing leads from the drawing page to a batch that uses the set. The page of the sets gives the YAML to copy: a **Run tests on this set…** could fill the form. [M, behaviour]
+- **From a set of annotations to a test**: **Use it**, on the Annotations page, gives the YAML to copy: a **Run tests on this set…** could fill the form. The same for a collection (inputs.md, *Known limits*). [M, behaviour]
 - **The *Annotations changed* tag can't be clicked**: show what changed, and by whom (the audit log knows). [M, behaviour]
 - **The commit page's filter** has no "scored against annotations" nor "annotations changed". [S, behaviour]
 - **`--action-on-existing skip` on a new commit** reuses the previous attempt's local results without saying so. [S, behaviour]
@@ -39,20 +40,13 @@ inputs and collections in general are in [inputs.md](inputs.md).
 ### Inputs page and collections
 - **An image replaced by one of another size** keeps its annotations, in the pixels of the one before: say it, and offer to scale them. [M, behaviour]
 - **"Compare with flat" when it's already the reference** leads nowhere. [S, behaviour]
-- **1 to 9 don't change the label of the box just drawn** once its label field closed: they choose the next one's. [S, behaviour]
-- **Annotate this input** is offered for inputs that nobody can draw on (unreadable, or whose size isn't known). [S, behaviour]
-- **Draw into…** doesn't remember a set across projects. [S, behaviour]
-- **Set or collection?** Newcomers mix them up: a set has annotations, a collection has inputs or regions at a version. Say it where one makes either. [S, behaviour]
-- **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
-- **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image. [S, behaviour]
 - **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
 - **A phone's video whose size was recorded sideways** keeps it in `GET /inputs/<id>/annotations` until its thumbnail is made again or a box doesn't fit it (`size_for`), a box saved with it cannot be moved in the web app (which does not send the size, that the API takes), and goes in a collection only once it's moved. [S, behaviour]
 - **A region can be made twice when a proxy gives up on a request the server is still working on** (504): the editor asks what's there before it sends it again, and it isn't there yet. A
   key made by the browser, unique on the server (a column of `annotations`), would settle it. Seen with a simulated server only. [S, API]
-- **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
+- **A part of a sound or lines of a text opened from a collection**, changed since they were saved, don't show as they were: only images do (`opened_region` in `webapp/src/inputs/useAnnotationEditor.js`). [S, behaviour]
 
 ### Python and `qa`
-- **Annotations about a whole input** (a photo's label): the server refuses them. When they come, `context.annotations`, collections (`{input, region: null, annotation}`) and the editor need them. [M, API]
 - **Renaming a set in *batches.yaml* too** makes other runs than those with its old name (`input_annotations` has the names as written): the reference has to run again. Keeping the old name in YAML doesn't. [S, behaviour]
 - **A project whose inputs are in its repository** (`database: data`), imported from another folder with absolute paths: they're other inputs than its runs', and `find()` gives both. [S, behaviour]
 - **`previous_attempts`** don't say which annotations an attempt had. [S, API]
@@ -66,7 +60,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 ### Keeping sets in order
 - **Who edits a shared set**: only its creator, or everyone who sees it. A team in between (members of a project, a group)? [M, behaviour]
 - **Giving a set to someone**, e.g. when its creator leaves: only server admins can change it then. [S, behaviour]
-- **Merging sets, renaming a label in a whole set, moving a region to another set** (now: copy, then delete), from the page of the sets. [M, behaviour]
+- **Merging sets, moving annotations to another set**: now, select them on the Annotations page, **Copy to…**, then delete the originals. Renaming a label in a whole set is the same: filter by it, select all, **Labels…**. [M, behaviour]
 - **A set's list of labels**: anyone types what they want, and `truk` next to `truck`. [M, behaviour]
 - **Which set is the project's ground truth**: Layers shows all sets as equals. [M, behaviour]
 - **Set names are like paths, but nobody owns a prefix**, and they're first come, first served on the whole server: anyone can take `labels/cars`, or make `alice/annotations` before alice does (hers is then `alice/annotations-2`). [S, behaviour]
@@ -92,12 +86,11 @@ inputs and collections in general are in [inputs.md](inputs.md).
   their files, the server could copy them itself. [M, behaviour]
 
 ### More kinds of annotations
-- **Masks, polygons**: every region has a `type`, and batches stop on those they don't know. Snapping to a rule (a color filter's pattern) too. [L, behaviour]
-- **"Checked, nothing here"**: an image without regions looks the same whether nobody looked or nothing was found. Roboflow (*Mark null*) and labelImg (*verified*) have a key for it. It
-  would be an annotation about the whole input, in a set. [M, behaviour]
+- **Masks**: outlines and points exist, without holes nor a brush. Every region has a `type`, and batches stop on those they don't know. Snapping to a rule (a color filter's pattern) too. [L, behaviour]
 - **A box that moves with what it's on**, in a video: another region is needed each time. Positions at a few times, and lines between them (CVAT's tracks)? It's the start of a labeling tool. [L, behaviour]
 
 ## To check
+- **In full screen, messages may not show**: they're in the page, not in the element that is full screen (`webapp/src/toaster.js`). A change to someone else's set would then not be announced. Inferred from the code, not tried.
 - **Annotations given to runs on LSF, Kubernetes and Windows** (`as_option` in `qaboard/run_annotations.py`: a file, or compressed): tried with the local runner only.
 - **"Made from"**, for files exported as a collection, on a server that knows people's Unix accounts: none of the testers could try it.
 - **A real touch screen, Firefox, Safari, a screen reader**: only tried in Chromium, and with a phone emulated.
@@ -107,7 +100,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Very old databases**: opening an input by its path uses the index `ix_test_inputs_path`, that the models create and no migration does.
 
 ## Known limits
-- **Imports read COCO's boxes only**, not its masks nor keypoints, and no other format (YOLO, Pascal VOC, CVAT's XML): `qaboard.annotations.save()` takes what a few lines of Python read.
+- **Imports read COCO's boxes, and its outlines with `--outlines`** (one polygon, up to 1,000 points: the others keep their box), not its masks nor keypoints, and no other format (YOLO, Pascal VOC, CVAT's XML): `qaboard.annotations.save()` takes what a few lines of Python read.
 - **Batches with `one_run_per: annotation` that the server lists with the project's code** (*Available Tests*, when the code computes the batches) show a run per input, with a warning: that code has no token to read
   the annotations. The batch itself is right.
 - **Comparisons count the annotations that changed only up to 100 per run**: beyond, they say that they differ.
@@ -118,7 +111,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Regions saved in collections before December 2026** only say if they moved or were deleted.
 - **With a date, who sees a set is as now**: a pattern leaves out one made personal since. When it was archived is only known for the last time. An import that was still saving at that time can count or not. Sets renamed before September 2027 only know their name of then.
 - **The list of sets of a project** has those that everyone sees only once they have a region on one of its inputs. To draw in someone else's before, type its name in **New set…**.
-- **Nobody draws on a folder's pictures** (which file would a region be on?), nor on the preview of an input whose size the server doesn't know, e.g. from a site's decoder that doesn't say
+- **Nobody draws on a folder's pictures** (which file would a region be on?): the folder can only be labeled as a whole. Nor on the preview of an input whose size the server doesn't know, e.g. from a site's decoder that doesn't say
   `image.info['qaboard_size']`.
 - **Annotations of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
 - **Undo and redo are for the input shown**, and forgotten when the viewer closes. Ticked regions are forgotten when the page is reloaded.

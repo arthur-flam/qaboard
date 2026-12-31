@@ -18,7 +18,8 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 | The inputs of a folder | The **Folder** tree |
 | What was recorded, or modified, last week | **Date**: see [where dates come from](#dates) |
 | Night scenes, high ISO, one sensor | **Metadata**, sent by runs or when you [add inputs](#add-inputs) |
-| What people marked, e.g. regions labeled *flare* | **Annotations**: the sets and their labels ([annotations](/docs/user-guide/annotations)) |
+| What people marked, e.g. regions labeled *flare* | **Annotations**: the sets and their labels. **See them** shows [each region](/docs/user-guide/annotations#gallery) |
+| What nobody annotated yet | **Without annotations** |
 | Files that runs made | **N from runs**, above the grid: see [made from runs](#made-from) |
 | What an image shows, e.g. *a pedestrian at night* | [Smart search](#smart-search), if your server has it |
 | The inputs used the most, or the most recently | **Sort** |
@@ -77,7 +78,10 @@ A collection holds at most 50,000 inputs. To sample inputs, or balance several g
 
 ### Versions {/* #versions */}
 Collections never change behind your back: each change saves a new **version**, and older versions stay as they were. To change a
-collection, open it and click **Edit**. Under **Versions**, each says who saved it, when, and what it changed: click **+1 −2** to see which inputs.
+collection, open it and click **Edit**. Under **Versions**, each says who saved it, when, and what it changed.
+
+- **To see what changed**, click **+1 −2**, or **Compare** for any two versions: the inputs added, removed and moved, and the regions whose label changed.
+- **To go back**, choose **Make @2 the latest again…** in a version's **⋯** menu. It saves a new version with the inputs of that one: nothing is lost.
 
 ### Regions of inputs {/* #crops */}
 A collection can also hold regions of inputs, rather than whole ones: a defect, a face, a flat area. You make them from annotations:
@@ -85,15 +89,24 @@ see [run tests on regions](/docs/user-guide/annotations#crops). Its page shows e
 several times, once per region. When someone redraws or relabels a region, the page says so, and updates it [in one click](/docs/user-guide/annotations#redrawn).
 
 ### The Collections page {/* #find-collections */}
-**Collections**, under **Data**, lists those your project can use, also those of its parent projects.
+**Collections**, under **Data**, shows those your project can use, also those of its parent projects: a few of the inputs of each, how many it has, and when a batch last ran on it.
+They're grouped by folder, the part of the name before `/`. **Sort** them by **Last run** to see which are in use, or switch from **Covers** to **List** for a table, where you tick several
+to archive.
 
 - **To find yours quickly**, click their **heart**: they show in your sidebar. **Pin** one to show it in the sidebar of one of your
   groups, or of everyone on the project if you own it.
 - **To retire one**, **Archive** it: it's hidden from the lists, and the batches and scripts that use it keep working.
   **Undo**, or **Unarchive** on its page, brings it back.
 
+### What's in a collection {/* #whats-in-it */}
+Its page counts its inputs by kind of file, folder, metadata and label. Click a number to see those inputs: 40 at night and 2 by day may not be the test you want. Next to it:
+- **Annotations** says how many inputs are annotated. **Annotate** opens those that aren't, one after the other.
+- **To check** lists the files that are missing, and the inputs that never ran.
+- **Batches that ran on it** links to the results, each with the version it used. Batches from before QA-Board recorded it aren't there.
+
 ## Use a collection {/* #use-a-collection */}
-The collection's page shows the code to copy, in its **Python** and **Batch file** tabs.
+To hand a test set over, send the link to its page. **Run on it** gives what to copy, **In a batch**, **In Python** and **In the shell**, with the version you see or always the latest,
+and the lines that [cut its regions](/docs/annotations-in-batches#cut) when it has some.
 
 In a batch, list it under `collections`, next to the batch's `inputs`:
 
@@ -107,6 +120,8 @@ hard-cases:
 Without `@2`, batches use the latest version when they start. Pin a version in CI, so that results stay comparable. On the commit page, the
 batch says which version it ran on, and the latest.
 More in [running on many inputs](/docs/batches-running-on-multiple-inputs#collections).
+
+To rename a collection, choose **Rename or describe…** in its **⋯** menu. Change its name in the batch files and scripts that use it too: they stop finding it. Links to its page and past results still work.
 
 From Python:
 
@@ -164,9 +179,11 @@ Inputs open in the viewer of their kind:
 |---|---|---|
 | An image | Its thumbnail; raw formats need your site's [image reader](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms. [At its full size](#full-size) |
 | A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
-| Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
+| Audio: `.wav`, `.flac`, `.mp3`... | Its waveform | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
 | Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
-| Text: `.json`, `.yaml`, `.csv`, `.txt`... | **Text** | The text, highlighted, up to 5 MB |
+| Text: `.json`, `.yaml`, `.csv`, `.txt`... | Its first lines | The text, highlighted, to [mark lines](/docs/user-guide/annotations#lines). Of files over 5 MB, the start: **Show more** reads on |
+
+You can [label any of them](/docs/user-guide/annotations#files), also those no viewer opens.
 
 Inputs the server doesn't read, like those in your repository, show the preview their runs sent: images, and the first
 image of folders. Their other files can't open here: open them from a run's files, or keep them on a storage the
