@@ -267,7 +267,7 @@ def clean_attributes(value) -> Optional[dict]:
   return value or None
 
 
-def clean_labels(value) -> List[str]:
+def clean_labels(value, of: str = 'Annotations') -> List[str]:
   """The labels, as they were given: trimmed, without empty ones nor duplicates"""
   if value is None:
     return []
@@ -275,7 +275,7 @@ def clean_labels(value) -> List[str]:
     raise AnnotationError("`labels` must be a list of strings", reason='invalid_labels')
   labels = [label for label in dict.fromkeys(clean_label(item) for item in value) if label]
   if len(labels) > MAX_LABELS:
-    raise AnnotationError(f"Annotations have at most {MAX_LABELS} labels: {len(labels)} were sent", reason='invalid_labels')
+    raise AnnotationError(f"{of} have at most {MAX_LABELS} labels: {len(labels)} were sent", reason='invalid_labels')
   return labels
 
 
@@ -638,6 +638,8 @@ def serialize_set(row, project_id: Optional[str] = None, user_id: Optional[int] 
     'mine': is_owner(row, user_id),
     'description': row.get('description') or '',
     'color': row.get('color'),
+    # those it's made for, in order: its annotations can have others
+    'labels': list(row.get('labels') or []),
     # which of the web app's colors it has without one: the same everywhere, and sets made one after the other differ
     'color_index': row['id'] % 10,
     'created_by': user_of(row),

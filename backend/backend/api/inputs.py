@@ -2,7 +2,7 @@
 The inputs of a project, that runs used or that were added before any run, for a project's Inputs tab (docs/design/inputs-and-collections.md).
 The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalog.py, thumbnails in backend/thumbnails.py.
 
-GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&origin=runs&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
+GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&origin=runs&kind=text,audio&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
                   &annotation_set=&label=&has_annotations=1|without_annotations=1     filters by annotations, e.g. boxes (docs/rfcs/input-annotations.md)
 GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/embeddings.py): the inputs that match the
                                          filters, by what they show or by how much they look like an input, the most similar
@@ -38,11 +38,12 @@ from flask import request, jsonify, send_file, make_response, g
 from qaboard.api import dir_to_url
 
 from backend.flask_app import app
-from backend.database import db_session
-from ..inputs import catalog, annotation_catalog
+from backend.database import db_session, end_transaction
+from ..inputs import catalog, annotation_browse, annotation_catalog
+from ..inputs.collection_contents import KIND_NAMES
 from ..inputs.collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
-  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, goes_out, MAX_INPUTS, MAX_RUNS,
+  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, goes_out, user_of, MAX_INPUTS, MAX_RUNS,
 )
 from ..access import can
 from ..access.policy import prefixes
@@ -111,6 +112,10 @@ def filters_from_args() -> catalog.InputFilters:
   origin = request.args.get('origin') or None
   if origin is not None and origin not in input_lineage.ORIGINS:
     raise CollectionError(f"`origin` is one of: {', '.join(input_lineage.ORIGINS)}")
+  # what their file is: `kind=text,audio`
+  kinds = [kind for kind in (request.args.get('kind') or '').split(',') if kind]
+  if any(kind not in KIND_NAMES for kind in kinds):
+    raise CollectionError(f"`kind` is one or more of: {', '.join(KIND_NAMES)}")
   with timed('folders'):
     readable, unreachable = input_files.readable_folders(), input_files.unreachable_folders()
   return catalog.InputFilters(
@@ -129,6 +134,7 @@ def filters_from_args() -> catalog.InputFilters:
     origin=origin,
     dates={kind: days for kind in input_dates.KINDS if (days := input_dates.clean_days(request.args.get(kind), kind))},
     tz=input_dates.clean_timezone(request.args.get('tz')),
+    kinds=kinds,
   )
 
 
@@ -153,12 +159,19 @@ MAX_WHOLE_LABELS = 10
 
 def with_annotation_counts(inputs: List[dict], set_ids: List[int]) -> List[dict]:
   """
-  Adds to each Input `annotations`: how many it has in the sets, and `whole_labels`: what those about the whole of it say, for its tile.
-  Two queries for the page
+  Adds to each Input `annotations`: how many it has in the sets, `whole_labels`: what those about the whole of it say, for its tile, and `disagreements`:
+  who says what in the sets where people say different things of it. Two to four queries for the page
   """
   counts = annotation_catalog.annotation_counts([i['id'] for i in inputs], set_ids)
   whole = annotation_catalog.whole_input_labels(list(counts), set_ids)
+  # with one label, nobody says something else
+  differing = annotation_browse.disagreements([input_id for input_id, labels in whole.items() if len(labels) > 1], set_ids)
+  people = annotation_browse.users_by_ids([said['user_id'] for sets in differing.values() for one in sets for said in one['said'] if said['user_id'] is not None])
   for i in inputs:
+    if i['id'] in differing:
+      i['disagreements'] = [{"set_id": one['set_id'], "said": [
+        {"by": user_of(people[said['user_id']]) if said['user_id'] in people else None, "labels": said['labels']} for said in one['said']
+      ]} for one in differing[i['id']]]
     i['annotations'] = counts.get(i['id'], 0)
     i['whole_labels'] = whole.get(i['id'], [])[:MAX_WHOLE_LABELS]
   return inputs
@@ -403,10 +416,12 @@ def list_metadata_values():
 @login_required
 def add_inputs():
   """
-  {project, inputs: [{database, path, metadata?}]} => {inputs: [{id, database, path, new}], added, known}: the
+  {project, inputs: [{database, path, metadata?}]} => {inputs: [{id, database, path, new, not_found?}], added, known}: the
   project has the inputs before any run, to browse them and save collections of them. `path` is relative to
   `database`, like runs send them. Metadata is merged into the input's (data.metadata, where runs write theirs).
   At most 10,000 inputs per request. Needs collections.write, like saving a collection.
+  `not_found`: true for a new one whose file isn't there, when the server is able to look (backend/inputs/files.py). It's added anyway: its file can be elsewhere.
+  `only_known`: true adds and changes nothing, those the project doesn't have come with a null id. For anyone who reads it.
   """
   body = request.get_json(silent=True)
   try:
@@ -416,10 +431,14 @@ def add_inputs():
     inputs = clean_new_inputs(body.get('inputs'))
   except CollectionError as e:
     return error_response(e)
-  if forbidden := require_project_access(None, project_id, 'collections.write'):
+  only_known = body.get('only_known') is True
+  if forbidden := require_project_access(None, project_id, 'project.read' if only_known else 'collections.write'):
     return forbidden
   if not catalog.project_exists(project_id):
     return jsonify({"error": f"The project {project_id} doesn't exist yet: it does once it has runs.", "reason": "project_not_found"}), 404
+  if only_known:
+    known = catalog.known_inputs(readable_scope(project_id), project_id, inputs)
+    return jsonify({"inputs": [{**row, "new": row['id'] is None} for row in known], "added": 0, "known": sum(row['id'] is not None for row in known)})
   added = catalog.add_inputs(project_id, inputs)
   # added again: their files are back (a file still missing is found missing again by its thumbnail or "Check files")
   back = input_files.unmark(row['id'] for row in added)
@@ -436,10 +455,42 @@ def add_inputs():
     catalog.metadata_changed(project_id)
   # their grid thumbnails, in the background: the first visit of their folder doesn't wait for decodes
   warm_thumbnails(new)
+  gone = not_found_among(new)
   return jsonify({
-    "inputs": [{"id": row['id'], "public_id": row.get('public_id'), "database": row['database'], "path": row['path'], "new": row['new']} for row in added],
+    "inputs": [{"id": row['id'], "public_id": row.get('public_id'), "database": row['database'], "path": row['path'], "new": row['new'],
+                **({"not_found": True} if row['id'] in gone else {})} for row in added],
     "added": len(new), "known": len(added) - len(new),
   })
+
+
+# how long adding inputs may look for their files. Those left aren't said
+ADDED_CHECK_SECONDS = 3
+
+
+def not_found_among(rows: List[dict]) -> set:
+  """The ids of those whose file isn't there. They aren't marked as missing: someone just said they're inputs. Best effort: adding them doesn't fail for it"""
+  import time
+  deadline, gone = time.monotonic() + ADDED_CHECK_SECONDS, set()
+  try:
+    resolve, reach = file_resolver(), input_files.Reachability(input_files.server_folders())
+    for start in range(0, len(rows), 100):
+      if time.monotonic() > deadline:
+        break
+      chunk = rows[start:start + 100]
+      paths = {row['id']: resolve(row) for row in chunk}
+      # the disk can be slow: no transaction stays open meanwhile
+      end_transaction(db_session)
+      states = input_files.check(chunk, lambda row, paths=paths: paths[row['id']], reach)
+      gone |= {input_id for input_id, state in states.items() if state == input_files.MISSING}
+  except Exception as e:
+    logger.warning("Could not check the files of inputs that were added: %s", e)
+    db_session.rollback()
+  return gone
+
+
+def file_resolver():
+  """The file rules, as for thumbnails: we don't tell whether files the user can't read exist. Inputs in buckets are asked about where they are, never copied"""
+  return input_files.resolver(lambda absolute: readable_bucket_input(absolute)[0] if bucket_inputs.is_virtual(absolute) else readable_file(f"/s{quote(absolute)}", explain=False)[0])
 
 
 def warm_thumbnails(rows) -> int:
@@ -554,7 +605,7 @@ def get_input(input_id):
                                       lambda parent_id: input_seen_from(parent_id, project_id, scope)[0] is not None)
   used_to_make = input_lineage.used_to_make(input_id, scope)
   file = file_of(row)
-  not_read = not_read_of(row, file)
+  not_read = not_read_of(row, file, project_id)
   file.pop('bucket_problem', None)
   return jsonify({**serialize_input(row, project_id), "runs": [serialize_run(r) for r in runs], "runs_limit": MAX_RUNS,
                   # `runs` is the list here: how many there are in all (Input's `runs`)
@@ -570,7 +621,7 @@ BUCKET_ADVICE = ("To open inputs in the viewers and compare outputs with them, k
                  "qaboard.yaml (inputs.database), and connect the bucket in the project's Admin → Storage, for \"Inputs\".")
 
 
-def not_read_of(row, file: dict) -> Optional[dict]:
+def not_read_of(row, file: dict, project_id: str) -> Optional[dict]:
   """
   Why the server can't read an input's file, wherever it looks: {reason, message}. None when it reads it, or when the
   reason is about this file only (missing, not allowed: the thumbnail's answer says those).
@@ -580,7 +631,7 @@ def not_read_of(row, file: dict) -> Optional[dict]:
   if file.get('file_url'):
     return None
   database = str(row['database'] or '')
-  preview = " It shows the preview a run sent, not the file." if input_previews.enabled() else ""
+  preview = " It shows the preview a run sent, not the file." if input_previews.exists(project_id, row['id']) else ""
   if file.get('bucket_problem'):
     return {"reason": "bucket_refused", "message": f"QA-Board couldn't read this input in its bucket: {file['bucket_problem']}{preview} "
             "A project owner tests the bucket's connection in the project's Admin → Storage."}
@@ -888,9 +939,7 @@ def check_files():
   # folders remembered as unreachable that are back: their inputs are shown again
   back = input_files.forget_those_back() if after == 0 else []
   rows = catalog.input_refs_after(readable_scope(project_id), filters, after, CHECK_CHUNK)
-  # the file rules, as for thumbnails: we don't tell whether files the user can't read exist
-  # (inputs in buckets are asked about where they are, never copied)
-  resolve = input_files.resolver(lambda absolute: readable_bucket_input(absolute)[0] if bucket_inputs.is_virtual(absolute) else readable_file(f"/s{quote(absolute)}", explain=False)[0])
+  resolve = file_resolver()
   reach = input_files.Reachability()
   states: dict = {}
   last = after

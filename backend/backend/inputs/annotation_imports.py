@@ -5,6 +5,7 @@ database: reading the request, and planning what changes. The SQL is in backend/
 For each input the request lists, it has all that the source says of it: what's new is added, what changed is updated, what the source doesn't
 have anymore is deleted. An import only touches what imports made, and only as they left it (`imported_version` is still the
 annotation's version): what people drew, changed or deleted since stays as it is.
+Neither does it delete what one that it refuses may be: a mistake in the source never costs what it said before.
 
 Which annotation is which: tools give new ids at each export (CVAT's COCO files number the boxes from 1, one more in the first image shifts all the
 next ones). So what an annotation says comes before its id: `pair`.
@@ -97,11 +98,15 @@ class Asked:
   # those that aren't valid, [{input, id, index, error}]: they're not saved, and what QA-Board has of them stays
   refused: List[dict] = field(default_factory=list)
   refused_ids: Set[str] = field(default_factory=set)
+  # one of them has no id: it could be any of those QA-Board has
+  refused_without_id: bool = False
 
   def refuse(self, external_id: Optional[str], index: int, error: str):
-    if external_id is not None:
-      self.refused_ids.add(external_id)
     said = None if external_id is None or external_id.startswith(AUTO) else external_id
+    if said is None:
+      self.refused_without_id = True
+    else:
+      self.refused_ids.add(said)
     self.refused.append({"input": self.input_ref, "id": said, "index": index, "error": error})
 
   def refuse_annotation(self, external_id: str, error: str):
@@ -168,7 +173,7 @@ class Plan:
   # people changed them to what the source says now: the next imports follow the source again
   follow: List[dict] = field(default_factory=list)
   unchanged: int = 0
-  # people changed or deleted them since they were imported
+  # people changed or deleted them since they were imported, or they may be some that are refused
   kept: List[dict] = field(default_factory=list)
   # (annotation id, what the source calls it now)
   new_ids: List[Tuple[int, str]] = field(default_factory=list)
@@ -184,6 +189,11 @@ class Plan:
 def is_edited(annotation: dict) -> bool:
   """Someone changed or deleted it since the last import"""
   return annotation['version'] != annotation['imported_version']
+
+
+def has_new_quote(annotation: dict, values: dict) -> bool:
+  """Lines saved without what they said, that the source now gives: the only time it's a change"""
+  return bool((values['region'] or {}).get('quote')) and not (annotation['region'] or {}).get('quote')
 
 
 def as_imported(annotation: dict) -> dict:
@@ -264,6 +274,9 @@ def plan_import(asked: Dict[int, Asked], imported: List[dict]) -> Plan:
   for input_id, of_input in asked.items():
     paired = {annotation['id']: external_id for annotation, external_id in pair(of_input.annotations, of_inputs[input_id], content)}
     known = set(paired.values())
+    # a refused one may be any that the source seems not to have anymore: without an id, or with one we don't know, or when it gives new ones
+    keeps_all = (of_input.refused_without_id or not of_input.refused_ids <= {a['external_id'] for a in of_inputs[input_id]}
+                 or bool(of_input.refused_ids) and any(paired.get(a['id'], a['external_id']) != a['external_id'] for a in of_inputs[input_id]))
     for annotation in of_inputs[input_id]:
       old_id, external_id = annotation['external_id'], paired.get(annotation['id'])
       values = None if external_id is None else of_input.annotations[external_id]
@@ -272,9 +285,11 @@ def plan_import(asked: Dict[int, Asked], imported: List[dict]) -> Plan:
       elif external_id is None and old_id in of_input.annotations:
         # another one has its id now. We still remember it, for people's changes
         plan.new_ids.append((annotation['id'], f"was:{annotation['id']}"))
-      if external_id is None and old_id in of_input.refused_ids:
-        continue
       deleted = annotation['deleted_at'] is not None
+      if external_id is None and (keeps_all or old_id in of_input.refused_ids):
+        if not deleted:
+          plan.kept.append(annotation)
+        continue
       same = values is not None and not deleted and content(annotation) == content(values)
       if is_edited(annotation):
         if same:
@@ -287,7 +302,7 @@ def plan_import(asked: Dict[int, Asked], imported: List[dict]) -> Plan:
           plan.delete.append(annotation)
       elif deleted:
         plan.restore.append((annotation, values))
-      elif same:
+      elif same and not has_new_quote(annotation, values):
         plan.unchanged += 1
       else:
         plan.update.append((annotation, values))

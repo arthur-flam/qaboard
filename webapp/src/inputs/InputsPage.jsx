@@ -8,6 +8,7 @@
 //   &ask=<text> or &similar=<input id>: smart search, the inputs that match ranked by what they show (servers with an
 //   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py; and on for the project: `smart_search` in
 //   the inputs' answer, Admin → Settings → Smart search)
+//   &kind=text,audio: kinds of files, from their names (file_kinds)
 //   &annotation_set=<id>&label=<label>&has_annotations=1|without_annotations=1: by their annotations, in sets (docs/rfcs/input-annotations.md)
 // Users see full paths (database/path joined): the folders start at the deepest one every input is in.
 //   &add_to=<collection id>: users came from a collection to add inputs to it
@@ -31,22 +32,25 @@ import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
-  database_label, input_name, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
+  database_label, input_name, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
+  file_kinds, kinds_words,
 } from "./api";
 import { annotationGroupsQuery, NOTHING_TO_MARK } from "./annotations";
 import { Metadata } from "./Metadata";
 import { Dates } from "./Dates";
 import { date_kinds, describe_days } from "./dates";
-import { default_input_meta, missing_badge } from "./InputGrid";
+import { default_input_meta, folder_end, missing_badge } from "./InputGrid";
 import { useCheckFiles, CheckFilesStatus } from "./CheckFiles";
 import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
+import { AddingTo } from "./collections/Unsaved";
 import { InputViewer } from "./InputViewer";
 import { annotations_path } from "./annotationsPage/browse";
 import { usePreloadedViewer } from "./preload";
 import { input_address, no_input } from "./address";
+import { close_viewer, open_viewer } from "./viewerHistory";
 import { usePicked } from "./picked";
 import { PickedRegions } from "./PickedRegions";
 import { useOpenedInput, SamePathDialog, NoSuchInput } from "./opened";
@@ -58,7 +62,6 @@ import { empty_selection, toggle_selection, select_matching, selected_inputs } f
 import { toaster } from "../toaster";
 import { ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref } from '../publicIds';
-import { Callout } from "../components/headings";
 import { plural_number } from "../utils/plural";
 
 
@@ -350,7 +353,7 @@ const SelectionBar = styled.div`
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 12px;
+  padding: 8px calc(12px + var(--qa-feedback-room, 0px) / 2) 8px 12px;
   border-radius: 6px;
   background: ${Colors.DARK_GRAY2};
   color: ${Colors.LIGHT_GRAY5};
@@ -611,10 +614,8 @@ const InputsPage = () => {
   // no "Check files", which looks for them on the server's disk
   const shared_paths = useSharedPaths();
   const filters = inputs_filters_from_query(query, { shared_paths });
-  const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, {
-    replace,
-    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_annotations: '', without_annotations: '' },
-  });
+  const defaults = { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_annotations: '', without_annotations: '', kind: '' };
+  const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, { replace, defaults });
   const setMissing = missing => setFilters({ missing });
   const setUnreachable = unreachable => setFilters({ unreachable });
   const setOrigin = origin => setFilters({ origin });
@@ -678,7 +679,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, origin: filters.origin, annotation_set: filters.annotation_set, annotation_set_name, label: filters.label, has_annotations: filters.has_annotations, without_annotations: filters.without_annotations, ask: filters.ask, similar: filters.similar } };
+  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, origin: filters.origin, annotation_set: filters.annotation_set, annotation_set_name, label: filters.label, has_annotations: filters.has_annotations, without_annotations: filters.without_annotations, kind: filters.kind, ask: filters.ask, similar: filters.similar } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -733,17 +734,17 @@ const InputsPage = () => {
   const preload = usePreloadedViewer(project, count > 0);
   const openViewer = index => {
     const input = item_at(index);
-    if (input) setFilters(input_address(input), { replace: true });
+    if (input) open_viewer(input_address(input), { is_open: opened.is_open, defaults });
   };
-  const closeViewer = () => setFilters(no_input, { replace: true });
+  const closeViewer = () => close_viewer(no_input, { defaults });
 
   const meta_filters = Object.entries(filters.meta);
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.annotation_set || filters.label || filters.has_annotations || filters.without_annotations || smart);
+  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.annotation_set || filters.label || filters.has_annotations || filters.without_annotations || filters.kind || smart);
   const clearFilters = () => setFilters({
-    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', annotation_set: '', label: '', has_annotations: '', without_annotations: '', ask: '', similar: '',
+    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', annotation_set: '', label: '', has_annotations: '', without_annotations: '', kind: '', ask: '', similar: '',
     missing: filters.missing === 'only' ? 'hide' : filters.missing,
     unreachable: filters.unreachable === 'only' ? 'hide' : filters.unreachable,
   });
@@ -756,7 +757,7 @@ const InputsPage = () => {
   const hidden_count = (filters.missing === 'hide' ? missing_count : 0) + (filters.unreachable === 'hide' ? offline_count : 0);
   const check = useCheckFiles(project, filters);
   // on the tiles: where the input is, from the folder shown
-  const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
+  const tile_meta = input => [folder_end(folder_from(full_path(input), location)).replace(/^\.\/?$/, ''), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
   const labels_named = useLabelsNamed(project, filters, !isPending && !error && count === 0);
   // people came from a run (runInput.js): where to go back once they annotated its input. The address is written anew as inputs open: not from it
   const [from_run] = useState(() => history.location.state?.from_run);
@@ -769,6 +770,7 @@ const InputsPage = () => {
         <h1 className={Classes.HEADING}>Inputs</h1>
         <p className={`qa-lede ${Classes.TEXT_MUTED}`}>
           Every input the runs of <strong>{project}</strong> and its subprojects used. Find the ones you need, save them as a collection, and run on it from a batch file or Python.
+          Open one to label it, or to mark what's in it: <Link to={annotations_path(project)}>see what's annotated</Link>.
         </p>
       </div>
       <PopoverNext
@@ -788,10 +790,7 @@ const InputsPage = () => {
       </PopoverNext>
     </div>
 
-    {add_to !== null && <Callout intent={Intent.PRIMARY} icon="add-to-folder" title={add_to_collection.data ? `Adding inputs to ${pretty_name(add_to_collection.data.name)}` : 'Adding inputs to a collection'}>
-      Select inputs, then <strong>Add to {add_to_collection.data ? pretty_name(add_to_collection.data.name) : 'the collection'}</strong>: it saves a new version.{' '}
-      {add_to_collection.data && <Link to={collection_path(project, add_to_collection.data)}>Back to the collection</Link>}
-    </Callout>}
+    {add_to !== null && <AddingTo project={project} collection={add_to_collection.data}/>}
 
     {opened.missing && <NoSuchInput query={query} onClose={closeViewer}/>}
     {show_guide && <HowItWorks onDismiss={() => setGuideHidden(true)}/>}
@@ -852,7 +851,7 @@ const InputsPage = () => {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, flexWrap: 'wrap' }} aria-live="polite">
           {!counted && !(counts.isError && !isPending) ? <span className={Classes.SKELETON}>1,000 inputs</span>
-            : <span><strong style={{ fontSize: 15 }}>{count.toLocaleString('en')}</strong> <span className={Classes.TEXT_MUTED}>input{count === 1 ? '' : 's'}{filtered ? ' match' : ''}</span></span>}
+            : <span><strong style={{ fontSize: 15 }}>{count.toLocaleString('en')}</strong> <span className={Classes.TEXT_MUTED}>input{count === 1 ? '' : 's'}{filtered ? count === 1 ? ' matches' : ' match' : ''}</span></span>}
           {filters.ask && !asking && <Tag minimal icon="predictive-analysis" onRemove={() => setFilters({ ask: '' })} title="Ranked by smart search">showing “{filters.ask}”</Tag>}
           {filters.similar && !filters.ask && <Tag minimal icon="predictive-analysis" onRemove={() => setFilters({ similar: '' })} title="Ranked by how much they look like this input">
             like <SimilarName project={project} id={filters.similar}/>
@@ -860,6 +859,7 @@ const InputsPage = () => {
           {smart && <SmartNote smart={counted?.smart}/>}
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
+          {filters.kind && <Tag minimal icon={filters.kind.includes(',') ? 'document' : file_kinds[filters.kind].icon} onRemove={() => setFilters({ kind: '' })} title="Only these kinds of files, from their names">{kinds_words(filters.kind.split(','))}</Tag>}
           {filters.annotation_set && <Tag minimal icon="draw" onRemove={() => setFilters({ annotation_set: '' })} title="Inputs with annotations in this set">{set_name}</Tag>}
           {filters.label && <Tag minimal icon="tag" onRemove={() => setFilters({ label: '' })} title="Inputs with an annotation with this label">{filters.label}</Tag>}
           {filters.without_annotations && <Tag minimal icon="circle" onRemove={() => setFilters({ without_annotations: '' })} title="Inputs without annotations in the sets shown">without annotations</Tag>}
@@ -950,6 +950,7 @@ const InputsPage = () => {
               selection={selection}
               onSelectionChange={changeSelection}
               onOpen={openViewer}
+              viewed={viewed_index >= 0 ? viewed_index : null}
               onHover={preload}
               meta={tile_meta}
               badge={input_badges}

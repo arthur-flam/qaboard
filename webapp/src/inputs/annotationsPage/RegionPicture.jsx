@@ -8,7 +8,7 @@ import { interval_words, lines_words } from "../../utils/runArea";
 import { type_of } from "../annotations";
 import { file_kind } from "../api";
 import { TextLines, Waveform } from "../FilePreview";
-import { soundQuery } from "../fileStarts";
+import { markedLinesQuery, soundQuery } from "../fileStarts";
 import { Thumbnail } from "../InputGrid";
 import { image_size, is_drawn, picture_for, region_view } from "./regionView";
 import styles from "./RegionPicture.module.css";
@@ -75,16 +75,18 @@ const Sound = ({ project, input, region, color, label }) => {
   </span>;
 };
 
-const Quote = ({ region }) => region.quote
-  ? <TextLines lines={region.quote.replace(/\n$/, '').split('\n')} first={region.first_line}/>
-  : <span className={styles.placeholder}><Icon icon="align-left" size={20}/>{lines_words(region)}</span>;
+const Quote = ({ project, input, region, width }) => {
+  const { data: lines } = useQuery({ ...markedLinesQuery(project, input, region), enabled: !region.quote });
+  if (region.quote) return <TextLines lines={region.quote.replace(/\n$/, '').split('\n')} first={region.first_line} width={width}/>;
+  return lines ? <TextLines lines={lines} first={region.first_line} width={width}/> : <span className={styles.placeholder}><Icon icon="align-left" size={20}/>{lines_words(region)}</span>;
+};
 
 // `region`: an annotation of the app (annotations.js), or a region of the API. `color`: its set's. `aspect`: the frame's width / height, `pixels`: its width on
 // the screen. `whole`: the region in all of its image. `label`: what screen readers say
 export const RegionPicture = ({ project, input, region, color = '#fbb360', aspect = 4 / 3, pixels = 240, whole = false, label }) => {
   const type = region ? type_of(region) : 'whole';
   const kind = file_kind(input?.path);
-  if (type === 'lines') return <Quote region={region}/>;
+  if (type === 'lines') return <Quote project={project} input={input} region={region} width={pixels / (globalThis.devicePixelRatio || 1)}/>;
   if (is_drawn(region)) return <>
     <Cut project={project} input={input} region={region} color={color} aspect={aspect} pixels={pixels} whole={whole} label={label}/>
     {type === 'interval' && <span className={styles.badge}><Icon icon="time" size={12}/>{interval_words(region)}</span>}

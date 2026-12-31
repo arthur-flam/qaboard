@@ -325,7 +325,8 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
   image has, never on what shows or is filtered. The new run's and the reference's boxes have the page's colors of sides: those of the group that is what the run
   found (by its name, `is_found`), the other groups have one per name. An automatic color only depends on the
   set (`color_index`), never on the others of the image, the project or those people see: one color everywhere, for everyone. Ten sets made in a row have ten
-  colors that are easy to tell apart (`set_color` in `regionProviders.js`). Two sets can have the same: the line and the name remain, and people can choose one's. The swatch has the boxes' own color when they all have the same.
+  colors that are easy to tell apart (`set_color` in `regionProviders.js`). Two sets can have the same: the line and the name remain, and people can choose one's. For a set made in the web app, the dialog proposes, and saves
+  as the set's own, the first of these colors that no set listed has (`free_color`). The swatch has the boxes' own color when they all have the same.
   **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
 - **On the run's own images**: boxes logged with an image also show on the run's output that is the same file, by its path or the hashes of the manifest
   (`viewers/media/loggedBoxes.js`), e.g. `output.png` when the code logs `qaboard.Image("output.png", boxes=)`. Never by the size: a flipped image, or another

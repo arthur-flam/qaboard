@@ -115,7 +115,7 @@ What each section means: [README.md](README.md).
 - **Run on it**, on a collection's page, gives the batch to copy: it can't open *Run tests / tuning* filled in.
 - The summary of a collection of 50,000 inputs takes ~1.5 s (35 ms for 500): the page shows the inputs without waiting for it.
 - Renaming a collection breaks the batch files and scripts that use its old name, unlike a set of annotations. The dialog says so; links and past results still work.
-- The batches that ran on a collection are those from since runs say their collection: earlier ones aren't listed.
+- The batches that ran on a collection are those from since runs say their collection: earlier ones aren't listed, nor `start_run(item)` from a `qa` older than September 2027's.
 - Every thumbnail is decoded again once after the upgrade: thumbnails now apply the EXIF orientation, and the disk
   cache's keys and the ETags carry `thumbnails.THUMBNAILS_VERSION` so that unrotated ones don't mix with rotated ones.
 - Inputs only a site decoder reads, without `image.info['qaboard_size']`: their size stays unknown, and nobody draws on

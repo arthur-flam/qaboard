@@ -17,7 +17,7 @@ What's a property of the input (its metadata: iso, camera, date...) isn't here: 
 Sets and annotations have public ids (backend/public_ids.py); changes don't (never in a route).
 
 The API reads and writes them with SQL (backend/inputs/annotation_catalog.py). The migrations a6c8e0f2b4d6, b8d0f2a4c6e8, d2f4b6c8e0a3 (as "facts"),
-e4a6c8d0f2b5 f6b8d0e2a4c7 and a9c1e3f5b7d8 create them: keep both the same, since new databases get the tables from these models (Base.metadata.create_all).
+e4a6c8d0f2b5 f6b8d0e2a4c7, a9c1e3f5b7d8 and f7b9d1e3a5c8 create them: keep both the same, since new databases get the tables from these models (Base.metadata.create_all).
 Annotations of other apps, read-only, are backend/annotations.py's sources.
 """
 import datetime
@@ -61,6 +61,8 @@ class AnnotationSet(Base):
   description: Mapped[str] = mapped_column(Text(), nullable=False, default='', server_default='')
   # its boxes', when they don't have their own: "#e5484d" or a CSS name. null: an automatic one
   color: Mapped[str | None] = mapped_column(String(), nullable=True)
+  # those it's made for, in order: what everyone who annotates in it is offered first, with the keys 1 to 9. Its annotations can have others
+  labels: Mapped[list[str]] = mapped_column(ARRAY(Text()), nullable=False, default=list, server_default='{}')
   created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
   created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
   updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)

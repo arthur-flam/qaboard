@@ -505,8 +505,8 @@ them, as runs send it (`--no-metadata`: without calling it). `qa --dryrun inputs
   `Map(id → Input | null)` (`gridSelection.js`), the dialogs take `ids` (and the loaded `inputs` for their thumbnails),
   so nothing needs every Input loaded. Over 50,000 matches it is disabled and says to narrow the filters. Ctrl-click,
   Escape and Clear work as before; "Copy paths" needs the paths, so it is off until they're all loaded.
-- Provenance: the dialogs prefill the version's notes with how the inputs were chosen, editable, e.g. `From Inputs:
-  search "night", folder night/street, only inputs with runs — 212 inputs` (`selection_provenance` in `api.js`; "picked
+- Provenance: the dialogs prefill the version's notes with how the inputs were chosen, editable, e.g. `search
+  "night", folder night/street — 212 inputs` (`selection_provenance` in `api.js`; "picked
   by hand" without Select all, "211 of the 212 matching" after unselecting some). Adding to a collection prefixes "Added N
   inputs." and says before saving how many are already in it. No new columns: it's the version's `notes`.
 - Viewer: full screen, the image viewer on the input's file (or the thumbnail when the viewer can't read the format),

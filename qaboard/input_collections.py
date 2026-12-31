@@ -28,7 +28,7 @@ module reads neither qaboard.yaml nor git: only get() without `project` does, to
 """
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union, cast
 
@@ -72,6 +72,8 @@ class CollectionInput:
   region: Optional[Any] = None
   annotation: Optional[Dict[str, Any]] = None
   metadata: Dict[str, Any] = field(default_factory=dict)
+  # the collection it was read from, as runs say it (qaboard/payloads.py RUN_DATA_FIELDS): start_run(item) sends it
+  from_collection: Optional[Dict[str, Any]] = field(default=None, repr=False)
 
   def _which(self) -> tuple:
     region = json.dumps(self.region, sort_keys=True, default=str) if self.region is not None else None
@@ -381,13 +383,17 @@ def from_api(data: Dict[str, Any], ref: str, project: Optional[str] = None) -> C
     if not isinstance(i, dict) or 'path' not in i:
       continue
     inputs.append(_input_from(i))
+  id = _int_or_none(collection.get('id'))
+  if id is not None:
+    source = {'collection': ref, 'collection_version': version_number, 'collection_id': id}
+    inputs = [replace(i, from_collection=source) for i in inputs]
   return Collection(
     ref=ref,
     project=data.get('project') or collection.get('project') or project,
     name=str(name),
     version=version_number,
     inputs=inputs,
-    id=_int_or_none(collection.get('id')),
+    id=id,
     public_id=_str_or_none(collection.get('public_id')),
   )
 

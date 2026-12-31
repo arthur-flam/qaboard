@@ -11,6 +11,7 @@ import { useUser } from "../../hooks/server";
 import { useUrlText } from "../../hooks/useUrlText";
 import { history } from "../../routing/router";
 import { updateSelected } from "../../routing/selection";
+import { plural_number } from "../../utils/plural";
 import { set_color } from "../../viewers/images/regionProviders";
 import { input_link } from "../address";
 import { inputAnnotationsKey } from "../annotations";
@@ -22,17 +23,19 @@ import { pending_annotations } from "../pendingAnnotations";
 import { PickedRegions } from "../PickedRegions";
 import { usePreloadedViewer } from "../preload";
 import { useInputAnnotations } from "../useAnnotations";
+import { close_viewer, open_viewer } from "../viewerHistory";
 import { week_words } from "./Activity";
 import {
   annotationQuery, annotationsQuery, browse_key, count_filters, defaults, filters_from_query, groupings, kinds, names_set, no_filters, ref_of, sorts,
   summaryQuery, toggled, view_from_query,
 } from "./browse";
+import { CopyTo } from "./CopyTo";
 import { Empty } from "./Empty";
 import { Gallery } from "./Gallery";
 import { Header } from "./Header";
 import { OneSet } from "./OneSet";
 import { Rail } from "./Rail";
-import { image_size } from "./regionView";
+import { image_size, is_drawn } from "./regionView";
 import { ImportDialog } from "./UseIt";
 import { useSetActions } from "./useSetActions";
 import styles from "./page.module.css";
@@ -72,6 +75,7 @@ const Chips = ({ project, filters, summary, toggle }) => {
     {filters.unlabeled && chip('unlabeled', 'no label', () => write({ unlabeled: '' }), { icon: 'tag' })}
     {filters.types.map(type => chip(`type-${type}`, kinds[type].name, () => toggle('type', type), { icon: kinds[type].icon }))}
     {filters.by.map(value => chip(`by-${value}`, person(value)?.full_name || person(value)?.user_name || (value === 'none' ? 'people who left' : 'someone'), () => toggle('by', value), { icon: 'person' }))}
+    {filters.disagree && chip('disagree', 'people disagree', () => write({ disagree: '' }), { icon: 'not-equal-to' })}
     {filters.week && chip('week', week_words(filters.week), () => write({ week: '' }), { icon: 'calendar' })}
     {filters.folder && chip('folder', filters.folder, () => write({ folder: '' }), { icon: 'folder-close' })}
     {filters.collection && chip('collection', collection ? pretty_name(collection.name) : 'a collection', () => write({ collection: '' }), { icon: 'projects' })}
@@ -90,16 +94,27 @@ export const GalleryView = ({ project, query }) => {
   const [importing, setImporting] = useState(false);
   const actions = useSetActions(project);
 
-  const counts = useQuery(summaryQuery(project, filters));
+  const counts = useQuery(summaryQuery(project, filters, { every_kind: view.every_kind }));
   const pages = useInfiniteQuery(annotationsQuery(project, filters, view));
-  const summary = counts.data;
+  const latest = counts.data;
   const loaded = useMemo(() => (pages.data?.pages ?? []).flatMap(page => page.annotations), [pages.data]);
   const total = pages.data?.pages[0]?.total ?? 0;
   const count = Math.max(total, loaded.length);
   const { items, is_deleted } = useLatest(project, loaded, pages.dataUpdatedAt);
+  // What people fix stays where it was until they refresh the list: so do the counts, they're about what's shown
+  const is_new = !!latest && !!pages.data && !counts.isPlaceholderData && !pages.isPlaceholderData;
+  const of_list = JSON.stringify(annotationsQuery(project, filters, view).queryKey.slice(0, 4));
+  const [counted, setCounted] = useState(null);
+  if (is_new && latest.total === total && counted?.summary !== latest) setCounted({ of_list, summary: latest });
+  const differs = is_new && latest.total !== total;
+  const summary = differs && counted?.of_list === of_list ? counted.summary : latest;
   const sets = new Map([...(pages.data?.pages ?? []).flatMap(page => page.sets), ...(summary?.sets ?? [])].map(set => [set.id, set]));
   const set_of = annotation => sets.get(annotation?.group);
   const only_set = filters.sets.length === 1 ? summary?.sets.find(set => names_set(filters.sets[0], set)) : null;
+
+  const declared = [...new Set((summary?.sets ?? []).filter(set => filters.sets.some(value => names_set(value, set))).flatMap(set => set.labels ?? []))];
+  // texts and sounds aren't cut out of anything
+  const has_drawn = items.some(is_drawn) || !!summary?.types.some(({ type }) => ['bbox', 'polygon', 'point'].includes(type) && (filters.types.length === 0 || filters.types.includes(type)));
 
   // pages load one after the other until `wanted` is there
   const [wanted, setWanted] = useState(-1);
@@ -127,7 +142,7 @@ export const GalleryView = ({ project, query }) => {
   const alone = useQuery({ ...annotationQuery(project, opened), enabled: !!opened && going === null && open_index < 0 && !pages.isPending });
   const open = at => {
     const annotation = items[at];
-    if (annotation) return write({ annotation: ref_of(annotation) }, { replace: !!opened });
+    if (annotation) return open_viewer({ annotation: ref_of(annotation) }, { is_open: !!opened, defaults });
     setGoing(at);
     loadMore(at);
   };
@@ -138,7 +153,7 @@ export const GalleryView = ({ project, query }) => {
   }, [arrived]);
   const close = () => {
     setGoing(null);
-    write({ annotation: '' }, { replace: true });
+    close_viewer({ annotation: '' }, { defaults });
   };
   // annotated in the viewer: the counts follow, and the list when people ask for it again
   useEffect(() => {
@@ -146,11 +161,15 @@ export const GalleryView = ({ project, query }) => {
     return () => { queryClient.invalidateQueries({ queryKey: [...browse_key(project), 'summary'] }); };
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- when it closes
   }, [!!opened, project]);
-  const count_again = done => Promise.resolve(done).finally(() => queryClient.invalidateQueries({ queryKey: [...browse_key(project), 'summary'] }));
-  const changed = !!summary && !counts.isPlaceholderData && !counts.isFetching && !pages.isPlaceholderData && !pages.isFetching && summary.total !== total;
+  const changed = differs && !counts.isFetching && !pages.isFetching ? latest.total - total : 0;
+  const changed_words = changed < 0 ? filtered ? `${-changed} here ${changed === -1 ? "doesn't" : "don't"} match anymore` : `${-changed} of these ${changed === -1 ? 'was' : 'were'} deleted`
+    : filtered ? `${changed} more ${changed === 1 ? 'matches' : 'match'}` : plural_number(changed, 'new annotation');
 
   const onHover = usePreloadedViewer(project, items.length > 0);
-  const store = useInputAnnotations(project, undefined, { user: user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null, set_of });
+  const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
+  const store = useInputAnnotations(project, undefined, {
+    user: me, own_set_name: actions.group_info.own_set_name, set_of, onMany: () => queryClient.invalidateQueries({ queryKey: [...browse_key(project), 'summary'] }),
+  });
   const picked = [...selection.selected.values()].map(a => items.find(item => item.id === a.id) ?? a).filter(a => !is_deleted(a)).map(annotation => ({ input: annotation.input, annotation: { ...annotation, input: annotation.input_id }, frame: image_size(annotation, annotation.input), set_name: set_of(annotation)?.name }));
   const picked_input = picked.length > 0 && picked.every(pick => pick.input.id === picked[0].input.id) ? picked[0].input : null;
 
@@ -177,26 +196,27 @@ export const GalleryView = ({ project, query }) => {
   const coverage_linked = filters.sets.length <= 1;
   return <Page className={styles.page}>
     <Header
-      project={project} summary={summary} filtered={filtered > 0} set={only_set} actions={actions} week={filters.week} onWeek={week => write({ week })} onImport={() => setImporting(true)} linked={coverage_linked}
+      project={project} summary={summary} filtered={filtered > 0} set={only_set} filters={filters} actions={actions} onWeek={week => write({ week })} onImport={() => setImporting(true)} linked={coverage_linked}
+      every_kind={view.every_kind} onEveryKind={every => write({ coverage: every ? 'all' : '' }, { replace: true })}
     />
     {opened && alone.data?.annotations.length === 0 && <NonIdealState icon="search" title="This annotation isn't here anymore" description="It was deleted, its set was archived, or you don't see it." action={<Button text="Dismiss" onClick={close}/>}/>}
     <div className={styles.layout}>
       <Button className={styles.rail_toggle} icon="filter" endIcon={rail_open ? 'chevron-up' : 'chevron-down'} text={filtered ? `Filters (${filtered})` : 'Filters'} aria-expanded={rail_open} onClick={() => setRailOpen(!rail_open)}/>
-      <Rail project={project} summary={summary} filters={filters} toggle={toggle} setUnlabeled={() => write({ unlabeled: filters.unlabeled ? '' : '1' })} open={rail_open}/>
+      <Rail project={project} summary={summary} filters={filters} toggle={toggle} setUnlabeled={() => write({ unlabeled: filters.unlabeled ? '' : '1' })} setDisagree={() => write({ disagree: filters.disagree ? '' : '1' })} declared={declared} open={rail_open}/>
       <div className={styles.main}>
         {only_set && <OneSet key={only_set.id} project={project} group={only_set} actions={actions}/>}
         <div className={styles.toolbar}>
           <InputGroup className={styles.search} type="search" leftIcon="search" placeholder="Search labels, reasons, quotes, paths" aria-label="Search annotations" value={search} onChange={setSearch}/>
           <span style={{ flex: 1 }}/>
           <label className={styles.choose}><span className={Classes.TEXT_MUTED}>Sort</span><HTMLSelect value={view.sort} onChange={event => write({ sort: event.target.value })} options={Object.entries(sorts).map(([value, label]) => ({ value, label }))}/></label>
-          <HTMLSelect aria-label="Group" value={view.group} onChange={event => write({ group: event.target.value })} options={Object.entries(groupings).map(([value, label]) => ({ value, label }))}/>
+          <HTMLSelect aria-label="Group" value={view.group} onChange={event => write({ group: event.target.value })} options={Object.entries(groupings).filter(([value]) => value || !filters.disagree).map(([value, label]) => ({ value, label }))}/>
           <SegmentedControl size="small" aria-label="Size of the tiles" value={view.tiles} onValueChange={tiles => write({ tiles }, { replace: true })} options={[{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }]}/>
-          <Switch role="switch" aria-checked={view.whole} checked={view.whole} label="Whole image" title="Each region in all of its image, instead of cut out of it" style={{ margin: 0 }} onChange={() => write({ whole: view.whole ? '' : '1' }, { replace: true })}/>
+          {has_drawn && <Switch role="switch" aria-checked={view.whole} checked={view.whole} label="Whole image" title="Each region in all of its image, instead of cut out of it" style={{ margin: 0 }} onChange={() => write({ whole: view.whole ? '' : '1' }, { replace: true })}/>}
         </div>
-        {(filtered > 0 || changed) && <div className={styles.chips}>
+        {(filtered > 0 || changed !== 0) && <div className={styles.chips}>
           <Chips project={project} filters={filters} summary={summary} toggle={toggle}/>
           {filtered > 0 && (count > 0 || pages.isPending) && <Button size="small" variant="minimal" text="Clear filters" onClick={() => { setSearch(''); clear(); }}/>}
-          {changed && <Button size="small" variant="minimal" intent={Intent.PRIMARY} icon="refresh" text="The list changed: refresh it" onClick={() => pages.refetch()}/>}
+          {changed !== 0 && <Button size="small" variant="minimal" intent={Intent.PRIMARY} icon="refresh" text={`${changed_words}: refresh the list`} onClick={() => pages.refetch()}/>}
         </div>}
         {pages.isPending || count > 0
           ? <Gallery
@@ -205,13 +225,14 @@ export const GalleryView = ({ project, query }) => {
             />
           : <NonIdealState
               icon="search" title={only_set && filtered === 1 ? `Nothing in ${only_set.name} yet` : 'No annotation matches'}
-              description={only_set && filtered === 1 ? (only_set.can_edit ? 'Draw in it: open an input, press R and drag.' : undefined) : filters.q ? <>Nothing has “{filters.q}” with these filters.</> : 'None has all of these filters.'}
+              description={only_set && filtered === 1 ? (only_set.can_edit ? 'Open an input, then label it or mark something in it.' : undefined) : filters.q ? <>Nothing has “{filters.q}” with these filters.</> : 'None has all of these filters.'}
               action={only_set && filtered === 1 && only_set.can_edit ? <LinkButton to={inputs_path(project)} role="link" icon="media" text="Browse inputs"/> : <Button icon="filter-remove" text="Clear filters" onClick={() => { setSearch(''); clear(); }}/>}
             />}
         {picked.length > 0 && <div className={`${styles.selection} ${Classes.DARK}`}>
           <PickedRegions
             project={project} ticks={{ picked, clear: () => setSelection(empty_selection) }} style={{ display: 'contents' }} said="selected" wide
-            editor={{ can_change: pick => pick.annotation.can_edit && !set_of(pick.annotation)?.archived, relabelMany: (...asked) => count_again(store.relabelMany(...asked)), removeMany: picks => count_again(store.removeMany(picks)), label_keys: { keys: (summary?.labels ?? []).slice(0, 8).map(({ label }) => label) } }}
+            copy_to={<CopyTo project={project} picked={picked} set_of={set_of} store={store} actions={actions} user={me}/>}
+            editor={{ can_change: pick => pick.annotation.can_edit && !set_of(pick.annotation)?.archived, relabelMany: (picks, labels_of) => store.relabelMany(picks, a => labels_of(a.labels)), removeMany: store.removeMany, label_keys: { keys: only_set?.labels?.length > 0 ? only_set.labels.slice(0, 9) : (summary?.labels ?? []).slice(0, 8).map(({ label }) => label) } }}
           />
           {picked_input && <LinkButton size="small" to={input_link(project, picked_input)} icon="media" variant="minimal" aria-label="Open in Inputs" title={`Open ${picked_input.path} in Inputs`}/>}
         </div>}

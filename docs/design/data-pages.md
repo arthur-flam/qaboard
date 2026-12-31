@@ -57,16 +57,16 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 
 **Filters**, on both: `project` (required), `set` (ids or names, comma-separated), `label` (repeated: one of them; `label=` empty: without any label), `type` (repeated: `bbox`, `polygon`, `point`, `interval`, `lines`, `whole`),
 `by` (who made it: public ids or user names, comma-separated; `none`: people who left), `week` (made in the week of that monday), `q` (in the labels, the description, the quote and the input's path), `folder`, `collection` (an id, its last version: on its inputs),
-`annotation` (one, by its id). Archived sets only when `set` names them. A set or a collection that people don't see: 404.
+`disagree=1` (what people say of a whole input when others say something else of it in the same set; "nothing to mark" is something they say), `annotation` (one, by its id). Archived sets only when `set` names them. A set or a collection that people don't see: 404.
 
 | Path | What |
 |---|---|
 | `GET /annotations?...&sort=&group_by=&limit=60&offset=0` | `{annotations: [Annotation + input: {id, public_id, name, path, database, folder, full_path, image_width, image_height, thumbnail_url, file_missing_since}], sets: [Set], total}`. `sort`: `recent`, `oldest`, `largest`, `smallest`, `label`, `input`. `group_by` (`label`, `set`, `input`): those of a group follow each other, and say how many it has, `group_count`. `limit` ≤ 200 |
-| `GET /annotations/summary?...&labels_q=&labels_sort=rare` | `{total, inputs, project_inputs, annotated, sets: [Set + count, inputs], labels: [{label, count, inputs}] (200 most used, or least with `labels_sort=rare`), labels_total, unlabeled, types: [{type, count}], people: [{user, count}], weeks: [[monday, count]] (26 last), last_at}`. Each list ignores its own filter. `annotated`: the project's inputs with annotations in the sets filtered by, whatever the other filters |
+| `GET /annotations/summary?...&labels_q=&labels_sort=rare&coverage=all` | `{total, inputs, project_inputs, annotated, all_inputs, kinds, unlisted: {count, missing}, disagreements: {count, inputs}, sets: [Set + count, inputs], labels: [{label, count, inputs}] (200 most used, or least with `labels_sort=rare`), labels_total, unlabeled, types: [{type, count}], people: [{user, count}], weeks: [[monday, count]] (26 last), last_at}`. Each list ignores its own filter. `annotated`: the project's inputs with annotations in the sets filtered by, whatever the label, type, person... filtered by. With `set`, of the kinds of files these sets have annotations on (`kinds`, empty when that's all of them), unless `coverage=all`; with `collection`, that collection's inputs. `unlisted`: annotated, but not among them (their file is missing...) |
 
-`GET /inputs?without_annotations=1`: the inputs with none, in the `annotation_set` and with the `label` asked if any: what's left to annotate. Not with `has_annotations`.
+`GET /inputs?without_annotations=1`: the inputs with none, in the `annotation_set` and with the `label` asked if any: what's left to annotate. Not with `has_annotations`. `kind=text,audio`: only these kinds of files. Its inputs, and a collection's, have `disagreements: [{set_id, said: [{by, labels}]}]` where people disagree.
 
-The page's address has the same names, with `unlabeled=1` for `label=`, `group=` for `group_by=`, and how it looks: `tiles=s|m|l`, `whole=1`, `annotation=<the one opened>`, `view=sets`.
+The page's address has the same names, with `unlabeled=1` for `label=`, `group=` for `group_by=`, and how it looks: `tiles=s|m|l`, `whole=1`, `annotation=<the one opened>`, `view=sets`. `coverage=all`: any kind of file is left to annotate. With `disagree=1` it's grouped by input.
 
 Not a materialized view: on 50,000 annotations of 20,000 inputs, a page takes 0.1 to 0.3 s and a summary 0.2 to 0.4 s.
 

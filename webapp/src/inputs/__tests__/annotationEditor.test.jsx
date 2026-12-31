@@ -526,11 +526,15 @@ describe('in time: sounds and videos', () => {
     expect(annotations[5][1].region).toMatchObject({ x: 10, y: 20, start: 8, end: 10 });
   });
 
-  test('marked while listening: no field to type in', async () => {
+  test('marked with the keys: its label is asked for, not while it plays', async () => {
     await open(serve({}), { input: sound, media: 'audio' });
-    act(() => { viewer().onRegionCreate({ start: 1, end: 2, by: 'keys' }); });
+    act(() => { viewer().onRegionCreate({ start: 1, end: 2, by: 'keys', playing: true }); });
     expect(field()).toBeNull();
     expect(editor.current.selected).not.toBeNull();
+    await saved();
+    expect(editor.current.said.message).toBe('Added a region. Enter to label it');
+    act(() => { viewer().onRegionCreate({ start: 3, end: 4, by: 'keys', playing: false }); });
+    expect(field()).not.toBeNull();
     await saved();
   });
 

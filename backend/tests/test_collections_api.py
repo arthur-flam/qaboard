@@ -3,6 +3,7 @@ The API of inputs and collections (api/inputs.py, api/collections.py) with the S
 permissions, validation, the answers. The SQL itself is tested in test_input_catalog.py. See tests/TESTING.md.
 """
 import datetime
+from pathlib import Path
 from urllib.parse import quote
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -235,11 +236,26 @@ def test_add_inputs_before_any_run(apis, dummy_app):
   # paths relative to their database, once each
   assert apis.sql.add_inputs.call_args[0] == ('a', [{'database': '/d', 'path': 'n/a.raw', 'metadata': {'sensor': 'imx766'}}, {'database': '/d', 'path': 'n/b.raw', 'metadata': None}])
   assert ('a', 'collections.write') in apis.permissions.checked
-  assert apis.db.commit.call_count == 3
+  # once for each, and before looking for the files of the new ones
+  assert apis.db.commit.call_count == 6
   (action, *_), kwargs = apis.audited[-1]
   # audited when metadata changes, even without new inputs
   assert len(apis.audited) == 3
   assert action == 'input.add' and kwargs['meta']['added'] == 1 and kwargs['meta']['with_metadata'] == 1 and kwargs['project_id'] == 'a'
+
+
+def test_add_inputs_whose_file_isnt_there(apis, dummy_app, monkeypatch, tmp_path):
+  (tmp_path / 'a.raw').write_text('a')
+  rows = [{'id': i, 'database': database, 'path': path, 'new': True} for i, (database, path) in enumerate(((str(tmp_path), 'a.raw'), (str(tmp_path), 'typo.raw'), ('/not/mounted', 'x.raw'), (str(tmp_path), 'secret.raw')))]
+  apis.sql.add_inputs.return_value = rows
+  # the server reads this folder, but for one file that this person can't read
+  monkeypatch.setattr(apis.inputs, 'readable_file', lambda url, **_: (None if 'secret' in url else Path(url[2:]), None))
+  body = {'project': 'a', 'inputs': [{'database': row['database'], 'path': row['path']} for row in rows]}
+  answer = add(dummy_app, apis, body)
+  assert answer.status_code == 200 and [i['path'] for i in answer.get_json()['inputs'] if i.get('not_found')] == ['typo.raw']
+  # when it can't tell, they're added all the same
+  monkeypatch.setattr(apis.inputs.input_files, 'check', MagicMock(side_effect=OSError))
+  assert add(dummy_app, apis, body).get_json()['added'] == 4
 
 
 def test_add_inputs_checks(apis, dummy_app):
@@ -1159,7 +1175,7 @@ def test_resolve_errors(apis, dummy_app):
     return call(dummy_app, apis.collections.resolve_collection, url=f'/api/v1/collections/resolve?{query}')
   apis.sql.find_collection.return_value = None
   response = resolve('project=a/b&ref=nope')
-  assert (response.status_code, response.get_json()['error']) == (404, 'No collection named nope in a/b, a.')
+  assert (response.status_code, response.get_json()['error']) == (404, "No collection named nope in a/b, a. Maybe it's someone's personal one: they can share it with the project.")
   assert resolve('project=a&ref=bad:name:x').status_code == 400
   assert resolve('ref=nope').status_code == 400
   assert resolve('project=other&ref=nope').status_code == 403

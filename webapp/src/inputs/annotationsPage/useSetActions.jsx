@@ -23,7 +23,7 @@ export const useSetActions = (project, options) => {
   const user = useUser();
   const queryClient = useQueryClient();
   const group_info = useAnnotationGroups(project, options);
-  // 'new', {edit: a set}, or {narrow: a set, fields}: people are asked before others don't see their regions anymore
+  // 'new', {make: what's done with the new set, use_text}, {edit: a set}, or {narrow: a set, fields}: people are asked before others don't see their regions anymore
   const [dialog, setDialog] = useState(null);
   const kept = useKeptDialog(dialog);
   // the sets being archived: a second click would bring them back
@@ -70,12 +70,14 @@ export const useSetActions = (project, options) => {
     ? <NarrowAlert key={kept.key} {...dialog_props} group={kept.dialog.narrow} fields={kept.dialog.fields} onConfirm={() => change(kept.dialog.narrow, kept.dialog.fields)}/>
     : kept.dialog && <GroupDialog
         key={kept.key} {...dialog_props} group_info={{ ...group_info, update }} group={kept.dialog.edit ? { ...kept.dialog.edit, shown_color: set_color(kept.dialog.edit) } : null}
-        onCreated={created} onBringBack={taken => update(taken, { archived: false })}
+        onCreated={kept.dialog.make ?? created} onUse={kept.dialog.make} use_text={kept.dialog.use_text} onBringBack={taken => update(taken, { archived: false })}
       />;
   return {
     group_info, dialogs, archiving, share, archive,
     edit: group => setDialog({ edit: group }),
     create: !!group_info.can_create && !!user?.is_logged ? () => setDialog('new') : undefined,
+    // `make(set)`: with the set they made, or with the one that has this name. `use_text`: "Copy to"
+    create_for: (make, use_text) => setDialog({ make, use_text }),
     signed_out: !!user && !user.is_logged,
   };
 };

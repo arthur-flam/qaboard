@@ -61,7 +61,7 @@ import qaboard
 qaboard.inputs.add(["night/0001.raw", "night/0002.raw"], database="/mnt/data", metadata={"sensor": "imx766"})
 ```
 
-With absolute paths and no `database`, it uses the one your project's inputs are in, and says which.
+With absolute paths and no `database`, it uses the one your project's inputs are in, and says which. The answer's `not_found` lists the new files that the server looked for and didn't find, e.g. mistyped paths: they're added anyway.
 
 Registering copies nothing: QA-Board records the path. To show thumbnails and open inputs in the viewer, the server
 must read the folder: administrators add it to the [data folders](/docs/backend-admin/storage#data-folders), and
@@ -150,8 +150,10 @@ For a [region of an input](/docs/user-guide/annotations#crops), `item.region` sa
 `/mnt/data/...` into the share's path. `item.database` and `item.path` are the input's name in QA-Board, the same
 everywhere.
 
+To make a run of each item, [give it to `start_run()`](/docs/user-guide/inputs-and-collections#from-python).
+
 From the shell, `qa collections show night/hard-cases@2` prints the paths. On the commit page, each batch says
-the collection and the version it ran on.
+the collection and the version it ran on, and the collection's page lists the batches and the runs of `start_run(item)`.
 
 ## Get a collection as a folder {/* #folders */}
 Some tools want a folder. Make one when you need it, with links to the files:
@@ -202,7 +204,7 @@ saved = qaboard.annotations.save("labels/road-users", {
     "/mnt/datasets/street/0001.png": [
         {"id": 17, "label": "cyclist", "x": 352, "y": 196, "w": 160, "h": 206, "attributes": {"occluded": True}},
     ],
-    "/mnt/datasets/street/0002.png": [],    # nothing to find here
+    "/mnt/datasets/street/0002.png": [],    # not annotated anymore: deletes what was imported
 }, project="kitefin/detector")
 print(saved, saved.refused)
 ```
@@ -215,7 +217,7 @@ print(saved, saved.refused)
   | `"points": [[0, 90], [40, 60], [80, 90]]` | An outline: 3 to 1,000 corners |
   | `"x"`, `"y"` | A point |
   | `"start"`, `"end"` | A part of a sound or a video |
-  | `"first_line"`, `"last_line"` | Lines of a text |
+  | `"first_line"`, `"last_line"` | Lines of a text. What they say is read from the file, when it's on this machine |
   | `"region": None`, with a `label` or a `description` | The whole input: `{"label": "blurry", "region": None}` |
 
   Fractions of the image's size, as in YOLO files, are refused: multiply them by its width and height.
@@ -225,9 +227,14 @@ print(saved, saved.refused)
 - To change a COCO file on the way, or for images that aren't in one folder, use `qaboard.annotations.from_coco("labels.json", images=...)`, that gives `save()` what it needs.
 
 **When the labels change, import them again.** The set follows the file: boxes are added, updated and deleted. What people drew, corrected or deleted in QA-Board stays as they
-left it: `saved.kept_annotations` lists them, to correct your file too. Files you don't give stay as they are too, so you can import a dataset in parts.
+left it: `saved.kept_annotations` lists what they changed, to correct your file too. Files you don't give stay as they are too, so you can import a dataset in parts.
 
-Annotations that aren't valid, e.g. a box outside its image, are listed, and the others are saved. It stops when none of the images are
+Annotations that aren't valid, e.g. a box outside its image, are in `saved.refused`, and the others are saved. They never delete anything: when QA-Board can't tell which one is refused, as it has no `id` it knows, all those
+that the input had stay, and `saved.kept_annotations` lists them too.
+
+**A mistyped path** is added to the project's inputs anyway. `saved.not_found` lists the new files that the server looked for and didn't find, with a warning. It can't tell for folders that it doesn't read.
+
+The import stops when none of the images are
 in the folder; if only the server can see them, add `--allow-missing`.
 
 **Outlines, masks and keypoints of a COCO file**: only boxes are imported, and `qa` says how many annotations have a mask. Add `--outlines` (`outlines=True` in `from_coco()`) for the outlines too. Objects drawn in several
@@ -264,6 +271,8 @@ for item in cyclists:
 truth = list(qaboard.annotations.find("review/usable"))
 unusable = [item for item in truth if item.region is None and "bad" in item.annotation["labels"]]
 ```
+
+`item.annotation` also says who made each, `created_by` (a user name), when, `created_at`, and how, `method`: `manual`, `import`, `script` or `model:<name>`. For an import, it's who ran it.
 
 ## Annotate with other tools {/* #annotation-tools */}
 QA-Board marks [regions and whole files](/docs/user-guide/annotations), for reviews. To label a training set, or for masks, keypoints and tracks,

@@ -600,7 +600,7 @@ describe('the Annotations panel', () => {
     const { calls } = renderPanel();
     await screen.findByRole('button', { name: /^day/ });
     // their own first, until users pick another. Then those of others that they can edit
-    expect(within(screen.getByRole('combobox', { name: 'Save in' })).getAllByRole('option').map(o => o.textContent)).toEqual(['sandbox', 'isp/defects (by Bob B)', 'New set…']);
+    expect(within(screen.getByRole('combobox', { name: 'Save in' })).getAllByRole('option').map(o => o.textContent)).toEqual(['alice/annotations', 'sandbox', 'isp/defects (by Bob B)', 'New set…']);
     expect(screen.getByRole('combobox', { name: 'Save in' })).toHaveValue('2');
     fireEvent.change(screen.getByRole('combobox', { name: 'Save in' }), { target: { value: '1' } });
     // drawn on a preview half the size of the input
@@ -658,7 +658,7 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(last_toast()?.message).toBe('Could not save 2 regions: Only Bob edits isp/defects.'));
     expect(last_toast()).toMatchObject({ timeout: 0, action: { text: 'Save in sandbox' } });
     // the panel knows too
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('sandbox'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('alice/annotations'));
     act(() => last_toast().action.onClick());
     await waitFor(() => expect(sent(calls, 'POST').slice(2).map(({ body }) => [body.set, body.region.x])).toEqual([[2, 10], [2, 50]]));
   });
@@ -724,7 +724,7 @@ describe('the Annotations panel', () => {
       'GET /api/v1/annotation-sets/3': { ...mine, annotators: [{ user: { id: 1, user_name: 'alice' }, count: 3 }, { user: bob, count: 2 }] },
       'PATCH /api/v1/annotation-sets/3': (url, body) => [200, { ...mine, ...body }],
     }));
-    await screen.findByRole('combobox', { name: 'Save in' });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Save in' }), { target: { value: '3' } });
     fireEvent.click(await share(/sees it, and can edit its annotations/, 'Who sees it: Only me'));
     const alert = await screen.findByRole('alertdialog');
     expect(alert).toHaveTextContent("Bob B made 2 annotations in noise/flat. They won't see it anymore, nor their regions in it.");
@@ -745,7 +745,7 @@ describe('the Annotations panel', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'noise/flat' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
     expect(await within(dialog).findByText(/Bob B already has a set named noise\/flat/)).toBeInTheDocument();
-    expect(sent(calls, 'POST')[0].body).toEqual({ project: 'p', name: 'noise/flat', visibility: 'everyone', editors: 'creator' });
+    expect(sent(calls, 'POST')[0].body).toEqual({ project: 'p', name: 'noise/flat', visibility: 'everyone', editors: 'creator', color: expect.stringMatching(/^#/) });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save in noise/flat' }));
     await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
   });

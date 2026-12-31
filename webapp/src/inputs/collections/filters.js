@@ -2,19 +2,12 @@
 //   ?q=&folder=/data/night&meta={"scene":["night"]}&kind=image|video|audio|text|folder|other&missing=only&never_run=1
 //   &region_label=flare                                   a label its regions have, as the collection keeps them
 //   &annotation_set=&label=&has_annotations=1&without_annotations=1        the annotations of its inputs, as they are now
-import { format_number, describe_meta, is_range, parse_meta, set_meta_range, stringify_meta, toggle_meta } from "../api";
+import { file_kinds, format_number, describe_meta, is_range, parse_meta, set_meta_range, stringify_meta, toggle_meta } from "../api";
 
 export const no_filters = { q: '', folder: '', meta: '', kind: '', missing: '', never_run: '', region_label: '', annotation_set: '', label: '', has_annotations: '', without_annotations: '' };
 
 const text = value => typeof value === 'string' ? value : '';
-export const kinds = {
-  image: { icon: 'media', word: 'image', words: 'images' },
-  video: { icon: 'video', word: 'video', words: 'videos' },
-  audio: { icon: 'music', word: 'sound', words: 'sounds' },
-  text: { icon: 'document', word: 'text', words: 'texts' },
-  folder: { icon: 'folder-close', word: 'folder', words: 'folders' },
-  other: { icon: 'cube', word: 'other file', words: 'other files' },
-};
+export const kinds = file_kinds;
 
 export const filters_from_query = query => ({
   q: text(query.q),
@@ -60,3 +53,12 @@ export const active_filters = f => [
   f.missing && { key: 'missing', text: 'file missing', clear: { missing: '' } },
   f.never_run && { key: 'never_run', text: 'never run', clear: { never_run: '' } },
 ].filter(Boolean);
+
+// "scene: night, annotated flare", with what's searched for: for people a link is sent to
+export const filters_words = f => [f.q.trim() && `“${f.q.trim()}”`, ...active_filters(f).map(({ text }) => text)].filter(Boolean).join(', ');
+
+// The same on the Annotations page, for those it has: {query, left_out: the others in words}
+export const in_the_gallery = f => ({
+  query: { label: f.label, set: f.annotation_set, folder: f.folder, q: f.q.trim() },
+  left_out: active_filters({ ...f, label: '', annotation_set: '', folder: '', has_annotations: false }).map(({ text }) => text),
+});

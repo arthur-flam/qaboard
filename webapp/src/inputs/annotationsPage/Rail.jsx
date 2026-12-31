@@ -58,7 +58,8 @@ const labels_shown = 12;
 // a server lists that many at once
 const labels_listed = 200;
 
-const Labels = ({ project, summary, filters, toggle, setUnlabeled }) => {
+// `declared`: those that the sets filtered by want, in their order: also when nobody gave them yet
+const Labels = ({ project, summary, filters, toggle, setUnlabeled, declared = [] }) => {
   const [rare, setRare] = useState(false);
   const [all, setAll] = useState(false);
   const [asked, setAsked] = useState('');
@@ -69,12 +70,14 @@ const Labels = ({ project, summary, filters, toggle, setUnlabeled }) => {
   const { data: found } = useQuery({ ...summaryQuery(project, filters, { labels_q: asked, rare }), enabled: !is_here && (!!asked || rare) });
   const words = search.trim().toLowerCase();
   const listed = !is_here && (asked || rare) ? found?.labels ?? [] : summary.labels.filter(({ label }) => label.toLowerCase().includes(words));
-  const sorted = is_here && rare ? [...listed].sort((a, b) => a.count - b.count || a.label.localeCompare(b.label)) : listed;
+  const unused = is_here && !words ? declared.filter(label => !listed.some(row => row.label === label)).map(label => ({ label, count: 0 })) : [];
+  const used = is_here && rare ? [...listed].sort((a, b) => a.count - b.count || a.label.localeCompare(b.label)) : listed;
+  const sorted = rare ? [...unused, ...used] : [...used, ...unused];
   // what's filtered by shows, also when nothing has it
   const missing = filters.labels.filter(label => !sorted.some(row => row.label === label)).map(label => ({ label, count: summary.labels.find(row => row.label === label)?.count ?? 0 }));
   const shown = [...missing, ...(all || words ? sorted : sorted.slice(0, labels_shown))];
   const most = most_of(summary.labels);
-  if (labels_total === 0 && unlabeled === 0 && missing.length === 0) return null;
+  if (labels_total === 0 && unlabeled === 0 && missing.length === 0 && unused.length === 0) return null;
   return <Facet title="Labels" aside={labels_total > 5 && <button type="button" className={styles.link} aria-pressed={rare} onClick={() => setRare(!rare)} title={rare ? 'Now: the least used first' : 'Now: the most used first'}>{rare ? 'Rarest first' : 'Most used first'}</button>}>
     {labels_total > labels_shown && <InputGroup type="search" size="small" leftIcon="search" placeholder={`Search ${plural_number(labels_total, 'label')}`} aria-label="Search labels" value={search} onChange={setSearch}/>}
     <ul>
@@ -98,21 +101,26 @@ const Types = ({ summary, filters, toggle }) => {
   </ul></Facet>;
 };
 
-const People = ({ summary, filters, toggle }) => {
+const People = ({ summary, filters, toggle, setDisagree }) => {
   const people = summary.people.map(({ user, count }) => ({ ref: user ? ref_of(user) : 'none', name: user ? user.full_name || user.user_name : 'People who left', id: user?.id, user_name: user?.user_name, count }));
   const most = most_of(people);
-  if (people.length < 2 && filters.by.length === 0) return null;
+  const { count: disagreeing = 0, inputs: disagreed = 0 } = summary.disagreements ?? {};
+  if (people.length < 2 && filters.by.length === 0 && !disagreeing && !filters.disagree) return null;
   const chosen = person => filters.by.find(value => value === person.ref || value === String(person.id) || value === person.user_name);
   return <Facet title="People"><ul>
     {people.map(person => <Choice key={person.ref} name={person.name} icon="person" count={person.count} share={person.count / most} pressed={!!chosen(person)} onClick={() => toggle('by', chosen(person) ?? person.ref)}/>)}
+    {(disagreeing > 0 || filters.disagree) && <Choice
+      name="People disagree" icon="not-equal-to" count={disagreeing} share={disagreeing / most} pressed={filters.disagree} onClick={setDisagree}
+      title={`What people of one set said of ${plural_number(disagreed, 'input')}, and don't agree on: good and bad, or a label and “nothing to mark”`}
+    />}
   </ul></Facet>;
 };
 
-export const Rail = ({ project, summary, filters, toggle, setUnlabeled, open }) => <aside className={styles.rail} aria-label="Filters" data-open={open || undefined}>
+export const Rail = ({ project, summary, filters, toggle, setUnlabeled, setDisagree, declared, open }) => <aside className={styles.rail} aria-label="Filters" data-open={open || undefined}>
   {!summary ? Array.from({ length: 8 }, (_, i) => <div key={i} className={Classes.SKELETON} style={{ height: 24, marginBottom: 6 }}/>) : <>
     <Sets project={project} sets={summary.sets} filters={filters} toggle={toggle}/>
-    <Labels project={project} summary={summary} filters={filters} toggle={toggle} setUnlabeled={setUnlabeled}/>
+    <Labels project={project} summary={summary} filters={filters} toggle={toggle} setUnlabeled={setUnlabeled} declared={declared}/>
     <Types summary={summary} filters={filters} toggle={toggle}/>
-    <People summary={summary} filters={filters} toggle={toggle}/>
+    <People summary={summary} filters={filters} toggle={toggle} setDisagree={setDisagree}/>
   </>}
 </aside>;

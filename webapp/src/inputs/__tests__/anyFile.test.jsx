@@ -8,6 +8,7 @@ import { screen, fireEvent, waitFor, within, cleanup, act } from '@testing-libra
 
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
+import { usePrefsStore } from '../../stores/prefs';
 import { InputViewer } from '../InputViewer';
 import { annotations_badge } from '../InputsPage';
 
@@ -51,8 +52,8 @@ const file = (id, path, fields) => ({ id, database: '/data', path, name: path.sp
 const folder = id => file(id, `night/${id}`, { is_folder: true, files: [] });
 const log = file(5, 'logs/device.log', { file_url: '/s/data/logs/device.log', size: text.length });
 
-// Keeps what it's sent
-const serve = (inputs, annotations = {}, labels = ['good', 'bad']) => {
+// Keeps what it's sent. `labels`: of all sets, or {id: [...]}. `sets_here`: those the inputs' annotations are in. `last`: the annotations they made last. `slow`: {input id: a promise its annotations wait for}
+const serve = (inputs, annotations = {}, labels = ['good', 'bad'], { sets = [mine], sets_here, last = [], slow = {} } = {}) => {
   const calls = [];
   let next = 100;
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
@@ -60,14 +61,17 @@ const serve = (inputs, annotations = {}, labels = ['good', 'bad']) => {
     const [path] = url.split('?'), id = Number(path.split('/')[4]);
     if (method !== 'GET') calls.push({ method, path, body });
     const all = Object.values(annotations).flat();
+    if (method === 'GET' && path.endsWith('/annotations')) await slow[id];
     const answer = () => {
       if (path.startsWith('/s/')) return text;
-      if (path === '/api/v1/annotation-sets') return { sets: [mine], can_create: true, own_set_name: 'alice/annotations' };
-      if (path.endsWith('/labels')) return { labels: labels.map((label, i) => ({ label, count: 9 - i })) };
+      if (path === '/api/v1/annotation-sets') return { sets, can_create: true, own_set_name: 'alice/annotations' };
+      if (path === '/api/v1/annotations') return { annotations: last, sets, total: last.length };
+      if (path.startsWith('/api/v1/annotation-sets/') && method === 'PATCH') return Object.assign(sets.find(set => set.id === id), { labels: body.labels });
+      if (path.endsWith('/labels')) return { labels: (Array.isArray(labels) ? labels : labels[id] ?? []).map((label, i) => ({ label, count: 9 - i })) };
       if (path.startsWith('/api/v1/inputs/') && path.endsWith('/annotations')) {
         annotations[id] ??= [];
-        if (method === 'GET') return { annotations: annotations[id], sets: [mine, bobs], image_width: null, image_height: null };
-        annotations[id].push({ id: next++, input_id: id, set_id: 2, labels: [], description: '', version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' }, ...body });
+        if (method === 'GET') return { annotations: annotations[id], sets: sets_here ?? [sets[0], bobs], image_width: null, image_height: null };
+        annotations[id].push({ id: next++, input_id: id, labels: [], description: '', version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' }, ...body, set_id: body.set ?? 2 });
         return annotations[id].at(-1);
       }
       if (path.startsWith('/api/v1/annotations/')) {
@@ -86,12 +90,12 @@ const serve = (inputs, annotations = {}, labels = ['good', 'bad']) => {
   return { calls, annotations };
 };
 
-const Viewer = ({ inputs }) => {
+const Viewer = ({ inputs, annotation }) => {
   const [index, setIndex] = useState(0);
-  return <InputViewer project="p" count={inputs.length} item_at={i => inputs[i]} index={index} onIndexChange={setIndex} onClose={() => {}}/>;
+  return <InputViewer project="p" count={inputs.length} item_at={i => inputs[i]} index={index} onIndexChange={setIndex} onClose={() => {}} annotation={annotation}/>;
 };
-const open = async (inputs, annotations, labels) => {
-  const server = serve(inputs, annotations, labels);
+const open = async (inputs, annotations, labels, more) => {
+  const server = serve(inputs, annotations, labels, more);
   renderWithProviders(<Viewer inputs={inputs}/>, { user: alice, siteConfig: {} });
   await screen.findByRole('button', { name: /^Nothing to mark/ });
   return server;
@@ -100,19 +104,27 @@ const dialog = () => screen.getByRole('dialog');
 const press = (key, more) => fireEvent.keyDown(document.activeElement === document.body ? dialog() : document.activeElement, { key, ...more });
 const said = annotations => (annotations ?? []).map(a => [a.region, a.labels.join()]);
 
+// the prefs are kept from a test to the next: these start without a choice
+const forget = () => usePrefsStore.setState({ annotationDrawInto: {}, annotationLabels: {} });
+
 afterEach(() => {
   cleanup();
+  forget();
   vi.unstubAllGlobals();
   vi.mocked(toaster.show).mockClear();
 });
 
 describe('what people say of a whole input', () => {
-  test('a folder: the keys are its labels, then the next one; twice takes it back', async () => {
+  test('a folder: the keys are its labels, one in place of the other, two with Shift; twice takes it back', async () => {
     const { annotations } = await open([folder(1), folder(2)]);
     await screen.findByText('Label the folder');
     press('1');
     await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'good']]));
     press('2');
+    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'bad']]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'good']]));
+    press('@', { code: 'Digit2', shiftKey: true });
     await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'good,bad']]));
     press('ArrowRight');
     await screen.findByText('2 of 2');
@@ -131,13 +143,13 @@ describe('what people say of a whole input', () => {
     const { calls, annotations } = await open([folder(1)]);
     await screen.findByText('Label the folder');
     act(() => { press('1'); press('2'); });
-    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'good,bad']]));
+    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'bad']]));
     expect(calls.filter(call => call.method === 'POST')).toHaveLength(1);
   });
 
   test('T, a label, Enter: the keys are the viewer\'s again, and 1-9 stay for the file until Esc', async () => {
     const { annotations } = await open([log]);
-    await screen.findByText('6 lines');
+    await screen.findByText('5 lines');
     press('t');
     const field = screen.getByRole('combobox', { name: 'Label the file' });
     expect(field).toHaveFocus();
@@ -166,11 +178,13 @@ describe('what people say of a whole input', () => {
     expect(within(dialog()).getByTitle('Alice A looked, and found nothing to mark')).toBeInTheDocument();
     // the most used label isn't the key 1
     press('1');
-    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'nothing to mark,good']]));
+    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'good']]));
     expect(within(dialog()).queryByTitle(/found nothing to mark$/)).not.toBeInTheDocument();
     expect(within(dialog()).getByText('1 annotation')).toBeInTheDocument();
     press('n');
-    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'good']]));
+    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'nothing to mark']]));
+    press('n');
+    await waitFor(() => expect(annotations[1]).toEqual([]));
   });
 
   test("the others' : who said what, read-only", async () => {
@@ -180,6 +194,19 @@ describe('what people say of a whole input', () => {
     expect(others).toHaveTextContent('Bob B · triage');
     fireEvent.click(within(others).getByRole('button'));
     expect(screen.getByRole('region', { name: 'Selected annotation' })).toHaveTextContent('Only Bob B edits triage.');
+  });
+
+  test("an archived set of someone else isn't listed; its annotation, opened, brings it", async () => {
+    const old = { ...bobs, id: 4, name: 'old', archived: true };
+    const inputs = [log], annotation = { id: 9, set_id: 4, input_id: 5, region: { type: 'lines', first_line: 1, last_line: 1 }, labels: ['x'], version: 1, can_edit: false, created_by: { id: 2 } };
+    serve(inputs, { 5: [annotation] });
+    const answers = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => url.startsWith('/api/v1/inputs/5/annotations') ? new Response(JSON.stringify({ annotations: [annotation], sets: [old] }), { status: 200 }) : answers(url, init));
+    const { rerender } = renderWithProviders(<Viewer inputs={inputs}/>, { user: alice, siteConfig: {} });
+    await screen.findByRole('button', { name: /^Nothing to mark/ });
+    expect(screen.queryByRole('list', { name: "Others' sets" })).not.toBeInTheDocument();
+    rerender(<Viewer inputs={inputs} annotation={9}/>);
+    expect(await screen.findByRole('list', { name: "Others' sets" })).toHaveTextContent('old');
   });
 
   test('its tile: a tick for nothing to mark, else how many', () => {
@@ -196,7 +223,7 @@ describe('what people say of a whole input', () => {
 describe('lines of a text', () => {
   const ready = async (annotations, labels) => {
     const server = await open([log], annotations, labels);
-    await screen.findByText('6 lines');
+    await screen.findByText('5 lines');
     return server;
   };
   const lines = (first_line, last_line, quote) => ({ type: 'lines', first_line, last_line, quote });
@@ -246,7 +273,21 @@ describe('lines of a text', () => {
     const last = screen.getByRole('textbox', { name: 'last line' });
     fireEvent.change(last, { target: { value: '60' } });
     fireEvent.keyDown(last, { key: 'Enter' });
-    expect(await screen.findByText('The file has 6 lines')).toBeInTheDocument();
+    expect(await screen.findByText('The file has 5 lines')).toBeInTheDocument();
+  });
+
+  test('not in UTF-8: read as Windows wrote it, which is said, and so is the quote', async () => {
+    const { annotations } = serve([log]);
+    const answers = fetch.getMockImplementation();
+    // "café", "gêne"
+    const bytes = new Uint8Array([0x63, 0x61, 0x66, 0xE9, 0x0D, 0x0A, 0x67, 0xEA, 0x6E, 0x65]);
+    fetch.mockImplementation((url, init) => url.startsWith('/s/') ? Promise.resolve(new Response(bytes, { status: 200 })) : answers(url, init));
+    renderWithProviders(<Viewer inputs={[log]}/>, { user: alice, siteConfig: {} });
+    expect(await screen.findByText('Windows-1252')).toBeInTheDocument();
+    await screen.findByText('Label the file');
+    act(() => monaco.editor.drag(1, 2));
+    press('1');
+    await waitFor(() => expect(said(annotations[5])).toEqual([[lines(1, 2, 'café\ngêne'), 'good']]));
   });
 
   // bug: a small size, read before the log grew, had all of it downloaded
@@ -260,5 +301,102 @@ describe('lines of a text', () => {
     fetch.mockImplementation((url, init) => url.startsWith('/s/') ? Promise.resolve(new Response('', { status: 416 })) : answers(url, init));
     renderWithProviders(<Viewer inputs={[log]}/>, { user: alice, siteConfig: {} });
     expect(await screen.findByText('An empty file')).toBeInTheDocument();
+  });
+});
+
+describe('keys pressed before the answers', () => {
+  // [folders, a function that lets the second one's annotations come]
+  const slowly = async () => {
+    let come;
+    const slow = { 2: new Promise(resolve => { come = resolve; }) };
+    const server = await open([folder(1), folder(2), folder(3)], {}, undefined, { slow });
+    await screen.findByText('Label the folder');
+    return { ...server, come: () => act(async () => { come(); }) };
+  };
+
+  test('to the next one, then a digit: it waits for it, then rates it', async () => {
+    const { annotations, come } = await slowly();
+    press('ArrowRight');
+    await screen.findByText('2 of 3');
+    press('2');
+    expect(await screen.findByText(/^Loading. You typed/)).toHaveTextContent('Loading. You typed 2, done once it’s there');
+    expect(annotations[2] ?? []).toEqual([]);
+    await come();
+    await waitFor(() => expect(said(annotations[2])).toEqual([[null, 'bad']]));
+    expect(annotations[1] ?? []).toEqual([]);
+  });
+
+  test("a label after T isn't shortcuts; what comes next is for the next one", async () => {
+    const { annotations, come } = await slowly();
+    press('ArrowRight');
+    await screen.findByText('2 of 3');
+    for (const key of ['t', ...'nk-work', 'Enter', 'ArrowRight', '1']) press(key);
+    expect(screen.getByText('2 of 3')).toBeInTheDocument();
+    await come();
+    await screen.findByText('3 of 3');
+    await waitFor(() => expect(said(annotations[3])).toEqual([[null, 'good']]));
+    expect(said(annotations[2])).toEqual([[null, 'nk-work']]);
+    expect(annotations[1] ?? []).toEqual([]);
+  });
+
+  test('a label not entered yet goes on in the field; Esc forgets what waits', async () => {
+    const { annotations, come } = await slowly();
+    press('ArrowRight');
+    await screen.findByText('2 of 3');
+    press('n');
+    press('Escape');
+    for (const key of ['t', ...'nig', 'Backspace']) press(key);
+    await come();
+    const field = await screen.findByRole('combobox', { name: 'Label the folder' });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveValue('ni');
+    expect(annotations[2]).toEqual([]);
+  });
+});
+
+describe('whose labels the keys have', () => {
+  const other = { ...mine, id: 4, name: 'severity' };
+  const whole = { id: 9, set_id: 4, input_id: 5, region: null, type: 'whole', labels: ['minor'], version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' } };
+
+  test('those the set declares, for everyone; edited for everyone', async () => {
+    const declared = { ...mine, labels: ['ok', 'broken'] };
+    const { annotations, calls } = await open([folder(1)], {}, ['good', 'bad'], { sets: [declared] });
+    const keys = screen.getByRole('group', { name: 'Labels on the keys 1 to 9' });
+    await within(keys).findByRole('button', { name: /ok$/ });
+    press('2');
+    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'broken']]));
+    fireEvent.click(within(keys).getByRole('button', { name: 'Choose the labels on the keys 1 to 9' }));
+    const field = await screen.findByLabelText('Labels of review');
+    await waitFor(() => expect(field).toHaveFocus());
+    // for the popover, not the viewer
+    fireEvent.keyDown(field.closest('.bp6-popover'), { key: 'n' });
+    fireEvent.keyDown(field.closest('.bp6-popover'), { key: '1' });
+    fireEvent.change(field, { target: { value: 'blurry' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(calls.find(call => call.path === '/api/v1/annotation-sets/2')?.body).toEqual({ labels: ['ok', 'broken', 'blurry'], project: 'p' }));
+    expect(said(annotations[1])).toEqual([[null, 'broken']]);
+    expect(usePrefsStore.getState().annotationLabels).toEqual({});
+  });
+
+  test("something said of the file in another set, selected: its keys, and it's the one that changes", async () => {
+    usePrefsStore.setState({ annotationDrawInto: { p: '2' } });
+    const { annotations } = await open([log], { 5: [{ ...whole }] }, { 2: ['good', 'bad'], 4: ['minor', 'major'] }, { sets: [mine, other], sets_here: [other] });
+    fireEvent.click(within(await screen.findByRole('list', { name: 'What others say of the file' })).getByRole('button'));
+    await screen.findByText('Label the one selected');
+    expect(await screen.findByText(/label the one selected$/)).toBeInTheDocument();
+    press('2');
+    await waitFor(() => expect(said(annotations[5])).toEqual([[null, 'major']]));
+    // on its set's keys, not on those of the one they write in
+    expect(usePrefsStore.getState().annotationLabels['2']).toBeUndefined();
+  });
+
+  test('without a choice yet: theirs used on this kind of file, else their own by default. Never the first of their sets', async () => {
+    const sounds = { ...mine, id: 6, name: 'audio/events' }, tickets = { ...mine, id: 7, name: 'tickets' };
+    const made = (set_id, path) => ({ id: set_id, set_id, input_id: 1, input: { id: 1, path }, region: null, labels: ['x'], version: 1 });
+    await open([log], {}, undefined, { sets: [sounds, tickets], sets_here: [], last: [made(6, 'a.wav'), made(7, 'b.log')] });
+    expect(await screen.findByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('tickets');
+    cleanup();
+    await open([log], {}, undefined, { sets: [sounds, tickets], sets_here: [], last: [made(6, 'a.wav')] });
+    expect(await screen.findByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('alice/annotations');
   });
 });

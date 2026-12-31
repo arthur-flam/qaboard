@@ -90,8 +90,9 @@
 
 .other {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
   width: 100%;
   padding: 4px 6px;
   border: 0;
@@ -115,7 +116,7 @@
 
 .said {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 4px;
   min-width: 0;
@@ -128,11 +129,9 @@
   white-space: nowrap;
 }
 
+/* next to what they say when there's room, else under it */
 .who {
-  flex: none;
-  max-width: 45%;
-  overflow: hidden;
+  max-width: 100%;
   color: #abb3bf;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }

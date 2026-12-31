@@ -23,7 +23,7 @@ import { is_box } from "../utils/runArea";
 // key {key: [values]} (any of them, compared as text), {key: {not: [values]}} (none of them: the inputs without the key
 // stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
 // `recorded`, `modified`: when, as ranges of days, 2025-03-01..2025-03-31 (dates.js)
-export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, recorded: '', modified: '', live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', annotation_set: '', label: '', has_annotations: false, without_annotations: false };
+export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, recorded: '', modified: '', live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', annotation_set: '', label: '', has_annotations: false, without_annotations: false, kind: '' };
 // where inputs come from: 'runs', those made from runs (exported files saved as a collection), or '' for all
 export const origin_filters = ['', 'runs'];
 // what to do with the inputs whose file the server found missing (Input.file_missing_since): hide them, show them, only them
@@ -157,6 +157,8 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
   // no input passes both: without wins, it's what a link "to annotate" says
   has_annotations: (query.has_annotations === '1' || query.has_annotations === 'true') && query.without_annotations !== '1',
   without_annotations: query.without_annotations === '1',
+  // kinds of files: text,audio
+  kind: text(query.kind).split(',').filter(kind => Object.hasOwn(file_kinds, kind)).join(','),
   // smart search (servers with an embeddings service, `smart_search` in /api/v1/config): the inputs that match, by what
   // they show (`ask`, a text) or by how much they look like an input (`similar`, its id), the most similar first
   ask: text(query.ask),
@@ -177,7 +179,7 @@ export const looks_like_path = text => {
 export const inputs_page_size = 200;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
-export const inputs_params = (project, { q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, sort, annotation_set, label, has_annotations, without_annotations, ask, similar } = {}) => ({
+export const inputs_params = (project, { q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, sort, annotation_set, label, has_annotations, without_annotations, kind, ask, similar } = {}) => ({
   project,
   // a Windows path, or one between quotes, as the server has it
   q: q?.trim() ? server_path_of(q.trim()) : undefined,
@@ -200,6 +202,7 @@ export const inputs_params = (project, { q, folder, database, meta, recorded, mo
   label: label || undefined,
   has_annotations: has_annotations ? 1 : undefined,
   without_annotations: without_annotations ? 1 : undefined,
+  kind: kind || undefined,
 });
 
 // "Check files": whether the files of the inputs that match the filters are still there, a chunk per request (POST
@@ -251,6 +254,10 @@ export const inputsQuery = (project, filters) => {
 // The next input to annotate: the first that has no annotations (in the set filtered by), or null
 export const fetchNextToAnnotate = async (project, filters) =>
   (await http.get('/api/v1/inputs', { params: { ...inputs_params(project, { ...filters, without_annotations: true }), facets: 0, limit: 1 } })).data?.inputs?.[0] ?? null;
+
+// ...of a collection's latest version, in its order. `filters`: as its page's address says them
+export const fetchNextInCollection = async (project, id, filters) =>
+  (await http.get(`/api/v1/collections/${id}/inputs`, { params: { ...filters, without_annotations: 1, project, limit: 1 } })).data?.inputs?.[0] ?? null;
 
 // The metadata of what the filters match: {metadata: [facets], dates: {recorded, modified}, total} (`inputs` is empty),
 // the slowest to count. A date: {count, unknown, days: [[day, count]], estimated?: {file, run}}, counted without its own filter.
@@ -340,21 +347,22 @@ export const matchingRegionsQuery = (project, filters) => {
 // What identifies a set of matching inputs (the sort only orders them)
 export const filters_key = filters => JSON.stringify({ ...inputs_params('', filters), project: undefined, sort: undefined });
 
-// The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow', 'hiding inputs whose runs were deleted']
+// The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow']. Not what the page
+// hides by default: people didn't ask for it
 // `annotation_set_name`: the name of the set filtered by, when known
-export const describe_filters = ({ q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, annotation_set, annotation_set_name, label, has_annotations, without_annotations, ask, similar } = {}) => [
+export const describe_filters = ({ q, folder, database, meta, recorded, modified, missing, unreachable, origin, annotation_set, annotation_set_name, label, has_annotations, without_annotations, kind, ask, similar } = {}) => [
   ask?.trim() && `smart search "${ask.trim()}"`,
   !ask?.trim() && similar && `looking like input ${similar}`,
   q?.trim() && `search "${q.trim()}"`,
   folder && `folder ${folder}`,
   database && `database ${database}`,
+  kind && kinds_words(kind.split(',')),
   ...Object.entries(clean_meta(meta)).map(([key, filter]) => describe_meta(key, filter)),
   ...date_kinds.map(({ kind, words }) => describe_days({ recorded, modified }[kind]) && `${words} ${describe_days({ recorded, modified }[kind])}`),
   without_annotations && `without annotations${label ? ` labeled "${label}"` : ''}${annotation_set ? ` in ${annotation_set_name || 'a set'}` : ''}`,
   !without_annotations && annotation_set && `annotations of ${annotation_set_name || 'a set'}`,
   !without_annotations && label && `label "${label}"`,
   has_annotations && !annotation_set && !label && 'with annotations',
-  live !== false && 'hiding inputs whose runs were deleted',
   missing === 'only' && 'only inputs whose file is missing',
   unreachable === 'only' && 'only inputs not on the server',
   origin === 'runs' && 'only inputs made from runs',
@@ -362,15 +370,16 @@ export const describe_filters = ({ q, folder, database, meta, recorded, modified
 
 const count_inputs = n => `${n.toLocaleString('en-US')} input${n === 1 ? '' : 's'}`;
 // Where a selection of the Inputs page came from, for the notes of the version it saves (users can edit them):
-//   From Inputs: search "night", folder night/street, hiding inputs whose runs were deleted — 212 inputs
-//   From Inputs: search "night", hiding inputs whose runs were deleted — 211 of the 212 matching inputs   (some unselected)
-//   From Inputs, picked by hand: folder night/street, hiding inputs whose runs were deleted — 12 inputs
+//   search "night", folder night/street — 212 inputs
+//   search "night" — 211 of the 212 matching inputs   (some unselected)
+//   picked by hand: folder night/street — 12 inputs
+//   all inputs — 212 inputs,  picked by hand — 3 inputs   (no filters)
 // `matching`: the selection's {filters, count} after "Select all" (else it was picked by hand, in `filters`)
 export const selection_provenance = ({ count, filters, matching }) => {
-  const words = f => describe_filters(f).join(', ') || 'all inputs';
-  if (matching && matching.count === count) return `From Inputs: ${words(matching.filters)} — ${count_inputs(count)}`;
-  if (matching) return `From Inputs: ${words(matching.filters)} — ${count.toLocaleString('en-US')} of the ${count_inputs(matching.count).replace(/inputs?$/, 'matching inputs')}`;
-  return `From Inputs, picked by hand: ${words(filters)} — ${count_inputs(count)}`;
+  const words = f => describe_filters(f).join(', ');
+  if (matching && matching.count === count) return `${words(matching.filters) || 'all inputs'} — ${count_inputs(count)}`;
+  if (matching) return `${words(matching.filters) || 'all inputs'} — ${count.toLocaleString('en-US')} of the ${count_inputs(matching.count).replace(/inputs?$/, 'matching inputs')}`;
+  return `${['picked by hand', words(filters)].filter(Boolean).join(': ')} — ${count_inputs(count)}`;
 };
 
 // An input, with the runs of the project that used it (the 50 latest)
@@ -398,6 +407,20 @@ export const input_file_url = (project, input) => `/api/v1/inputs/${ref(input)}/
 // Formats browsers decode: the image viewer opens their file. For the others (raw...), the server's preview.
 export const is_browser_image = path => /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(path ?? '');
 
+// The kinds the server knows, from the files' names: ?kind= of the Inputs page and of a collection's
+export const file_kinds = {
+  image: { icon: 'media', word: 'image', words: 'images' },
+  video: { icon: 'video', word: 'video', words: 'videos' },
+  audio: { icon: 'music', word: 'sound', words: 'sounds' },
+  text: { icon: 'document', word: 'text', words: 'texts' },
+  folder: { icon: 'folder-close', word: 'folder', words: 'folders' },
+  other: { icon: 'cube', word: 'other file', words: 'other files' },
+};
+// "texts", "texts and sounds"
+export const kinds_words = (kinds, count) => {
+  const words = kinds.map(kind => count === 1 ? file_kinds[kind].word : file_kinds[kind].words);
+  return words.length < 2 ? words.join() : `${words.slice(0, -1).join(', ')} ${count === 1 ? 'or' : 'and'} ${words.at(-1)}`;
+};
 // What kind of file an input is, for the viewer that opens it (InputViewer.jsx) and its tile's placeholder: 'image'
 // (browsers decode it), 'video', 'audio', 'text', else null: the server's preview, when a decoder makes one.
 // The names the run cards' viewers recognize: viewers/fileTypes.js, viewers/OutputViewer.jsx.
@@ -507,6 +530,10 @@ export const parse_ref = ref => {
 };
 
 export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${typeof collection === 'object' ? ref(collection) : collection}${version ? `?version=${version}` : ''}`;
+export const collection_path_with = (project, collection, query = {}) => {
+  const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')));
+  return `${collection_path(project, collection)}${search ? `?${search}` : ''}`;
+};
 export const collections_index_path = project => `/${path_segment(project)}/collections`;
 // the sets of annotations (AnnotationSetsPage.jsx)
 export const annotation_sets_path = project => `/${path_segment(project)}/annotations`;
@@ -525,8 +552,7 @@ const reads_region = {
   lines: region => `first, last = ${region}["first_line"], ${region}["last_line"]  # from 1, both included`,
 };
 const reader_of = type => boxes.includes(type) ? 'box' : type;
-const said_by = { box: 'x, y, w, h', point: 'x, y', interval: 'start, end', lines: 'first, last' };
-const outline_note = '# the box around the outline, whose points are in region["points"]';
+const outline_note = '# an outline has the box around it: its points are in region["points"]';
 // The lines that do something with a region, by its type: `act(reader)` says what, once its place is read. With several types, a branch for each
 const for_each_type = (types, act) => {
   const readers = [...new Set(types.map(reader_of))].filter(reader => reads_region[reader]);
@@ -539,19 +565,29 @@ const for_each_type = (types, act) => {
 };
 const indented = (lines, by) => lines.map(line => `${' '.repeat(by)}${line}`);
 
-export const python_snippet = (ref, { types = [], whole = types.length === 0 } = {}) => {
-  const start = [`collection = collections.get("${ref}")`, 'print(collection.version, len(collection))', 'for item in collection:'];
-  if (types.length === 0) return ['from qaboard import collections', '', ...start, '    print(item.absolute_path)  # item.database / item.path'].join('\n');
-  const only_boxes = types.every(type => boxes.includes(type));
-  const read = only_boxes
-    ? for_each_type(types, () => ['image = image.crop((x, y, x + w, y + h))'])
-    : for_each_type(types, reader => [`print(item.absolute_path, ${said_by[reader]})`]);
+// A run for each input, or region, that shows in QA-Board. It runs as it is: what it measures is there to be replaced.
+// `project`: with it, it works in any folder
+export const python_snippet = (ref, { types = [], whole = types.length === 0, project, experiment = batch_name(parse_ref(ref)?.name) } = {}) => {
+  const log = metrics => `run.log_metrics({${metrics}})  # what your code measures`;
+  const measured = { box: '"pixels": w * h', point: '"x": x, "y": y', interval: '"seconds": end - start', lines: '"lines": last - first + 1' };
+  const of_whole = ['path = item.absolute_path', log('"bytes": path.stat().st_size')];
+  const of_region = for_each_type(types, reader => [log(measured[reader])]);
+  const several = of_region[0].startsWith('if ');
+  const of_project = project ? ', project=project' : '';
   return [
-    ...(only_boxes ? ['from PIL import Image'] : []), 'from qaboard import collections', '', ...start,
-    ...(only_boxes ? ['    image = Image.open(item.absolute_path)  # the whole image'] : []),
-    '    region = item.region',
-    ...(whole && !only_boxes ? ['    if region is None:', '        print(item.absolute_path)  # the whole input', '        continue'] : []),
-    ...(whole && only_boxes ? ['    if region:', ...indented(read, 8)] : indented(read, 4)),
+    'import qaboard as qb', '',
+    ...(project ? [`project = "${project}"`] : []),
+    `collection = qb.collections.get("${ref}"${of_project})`,
+    'for item in collection:',
+    `    with qb.start_run(item${of_project}, experiment="${experiment}") as run:`,
+    ...indented(types.length === 0 ? of_whole : [
+      'path = item.absolute_path  # the whole input',
+      'region = item.region',
+      ...(!whole ? of_region : [
+        'if region is None:', ...indented(of_whole.slice(1), 4),
+        ...(several ? [`el${of_region[0]}`, ...of_region.slice(1)] : ['else:', ...indented(of_region, 4)]),
+      ]),
+    ], 8),
   ].join('\n');
 };
 

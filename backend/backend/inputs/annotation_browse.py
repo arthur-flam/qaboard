@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from . import catalog
 from .annotation_catalog import ANNOTATION_COLUMNS, ANNOTATION_FROM, seen_sql
 from .annotations import AnnotationError
+from .collection_contents import VERSION_SCOPE, kind_sql
 from ..search import escape_like
 
 # what a region is: its type, and `whole`, an annotation about the whole input (no region)
@@ -27,12 +28,27 @@ SORTS = ('recent', 'oldest', 'largest', 'smallest', 'label', 'input')
 GROUPS = ('label', 'set', 'input')
 
 
+# What each person says of a whole input in a set, all their labels together ("nothing to mark" is one), then the inputs on which they don't say the
+# same. Notes without a label say nothing to compare. Those whose account was deleted are one person
+DISAGREEING = """
+  opinions AS (
+    SELECT a.set_id, a.input_id, coalesce(a.created_by, 0) AS person, array_agg(DISTINCT l.label ORDER BY l.label) AS labels
+    FROM annotations a CROSS JOIN LATERAL unnest(a.labels) AS l(label)
+    WHERE a.deleted_at IS NULL AND a.region IS NULL AND a.set_id = ANY(CAST(:set_ids AS integer[])) {inputs}
+    GROUP BY 1, 2, 3
+  ),
+  disagreeing AS MATERIALIZED (SELECT set_id, input_id FROM opinions GROUP BY 1, 2 HAVING min(labels) <> max(labels))
+"""
+DISAGREES = "a.region IS NULL AND cardinality(a.labels) > 0 AND (a.set_id, a.input_id) IN (SELECT d.set_id, d.input_id FROM disagreeing d)"
+
+
 @dataclass
 class AnnotationFilters:
   """
   `set_ids`: the sets looked at. `chosen`: those filtered by, among them (None: no filter). `labels`: one of them, '' for those without any label.
   `by`: users' ids, None in it for people who left. `week`: a Monday. `tokens`: words that the labels, the description, the quote or the input's path
-  have, all of them. `collection_version`: only on the inputs of this version of a collection. `annotation`: only this one
+  have, all of them. `collection_version`: only on the inputs of this version of a collection. `annotation`: only this one. `disagree`: only what people said
+  of a whole input when others said something else of it in the same set (DISAGREEING)
   """
   set_ids: Sequence[int] = ()
   chosen: Optional[Sequence[int]] = None
@@ -44,6 +60,7 @@ class AnnotationFilters:
   folder: str = ''
   collection_version: Optional[int] = None
   annotation: Optional[int] = None
+  disagree: bool = False
   params: Dict[str, Any] = field(default_factory=dict, init=False)
 
   def __post_init__(self):
@@ -70,6 +87,8 @@ class AnnotationFilters:
       answer['by'] = ' OR '.join(["coalesce(a.created_by = ANY(CAST(:by AS integer[])), false)", *(["a.created_by IS NULL"] if None in self.by else [])])
     if self.week is not None:
       answer['week'] = "a.created_at >= CAST(:week AS timestamp) AND a.created_at < CAST(:next_week AS timestamp)"
+    if self.disagree:
+      answer['disagree'] = DISAGREES
     return answer
 
   def about(self) -> List[str]:
@@ -118,7 +137,8 @@ def found_sql(filters: AnnotationFilters, columns: str = '') -> str:
   """WITH found: the annotations of the sets on the inputs that the project sees, each with whether it passes each of the `conditions`"""
   inputs = filters.inputs()
   return f"""
-    WITH seen AS MATERIALIZED (
+    WITH {DISAGREEING.format(inputs='') + ',' if filters.disagree or DISAGREES in columns else ''}
+    seen AS MATERIALIZED (
       -- asked once per input, not per annotation
       SELECT here.input_id AS id
       FROM (
@@ -131,7 +151,7 @@ def found_sql(filters: AnnotationFilters, columns: str = '') -> str:
     found AS MATERIALIZED (
       SELECT a.id, a.input_id, a.set_id, a.labels, a.created_by, a.created_at, {TYPE} AS type
              {''.join(f', ({condition}) AS in_{name}' for name, condition in filters.conditions().items())} {columns}
-      FROM annotations a JOIN seen ON seen.id = a.input_id {'JOIN test_inputs ti ON ti.id = a.input_id' if filters.tokens or columns else ''}
+      FROM annotations a JOIN seen ON seen.id = a.input_id {'JOIN test_inputs ti ON ti.id = a.input_id' if filters.tokens or 'ti.' in columns else ''}
       {catalog.where(filters.about())}
     )
   """
@@ -179,8 +199,10 @@ def page_of_annotations(filters: AnnotationFilters, scope: Sequence[str], projec
   """
   if not filters.set_ids:
     return {"annotations": [], "total": 0}
+  # the opinions on one input side by side, then those of another set
+  apart = "found.set_id, " if filters.disagree and group == 'input' else ""
   columns = (FULL_PATH if 'input' in (sort, group) else '') + (SIZE if sort in ('largest', 'smallest') else '')
-  count, order = (f"count(*) OVER (PARTITION BY {GROUPED[group][0]})", f"{GROUPED[group][1]}, ") if group else ("CAST(NULL AS bigint)", "")
+  count, order = (f"count(*) OVER (PARTITION BY {GROUPED[group][0]})", f"{GROUPED[group][1]}, {apart}") if group else ("CAST(NULL AS bigint)", "")
   catalog.no_jit()
   row = catalog.one_of(f"""{found_sql(filters, columns)},
     shown AS MATERIALIZED (SELECT found.*, {count} AS group_count FROM found WHERE {but(filters)}),
@@ -201,15 +223,15 @@ def summary(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence
             label_query: str = '', rare_first: bool = False) -> dict:
   """
   {total, inputs, sets: [{id, count, inputs}], labels: [{label, count, inputs}], labels_total, unlabeled, types: [{type, count}], people: [{user_id, count}],
-  weeks: [[monday, count]], last_at: when the last of those that match was made}, each list without its own filter. `labels`: MAX_LABELS at most, those that contain `label_query`, the most used first (`rare_first`: the least)
+  weeks: [[monday, count]], disagreements: {count, inputs}, last_at: when the last of those that match was made}, each list without its own filter. `labels`: MAX_LABELS at most, those that contain `label_query`, the most used first (`rare_first`: the least)
   """
   today = today or catalog.utcnow().date()
   first = today - datetime.timedelta(days=today.weekday() + 7 * (WEEKS - 1))
-  answer: dict = {"total": 0, "inputs": 0, "sets": [], "labels": [], "labels_total": 0, "unlabeled": 0, "types": [], "people": [], "weeks": [], "last_at": None}
+  answer: dict = {"total": 0, "inputs": 0, "sets": [], "labels": [], "labels_total": 0, "unlabeled": 0, "types": [], "people": [], "weeks": [], "disagreements": {"count": 0, "inputs": 0}, "last_at": None}
   if filters.set_ids:
     catalog.no_jit()
     rows = lambda query: f"(SELECT coalesce(json_agg(r), '[]') FROM ({query}) r)"  # noqa: E731
-    row = catalog.one_of(f"""{found_sql(filters)},
+    row = catalog.one_of(f"""{found_sql(filters, f", ({DISAGREES}) AS disagrees")},
       labeled AS MATERIALIZED (
         SELECT l.label, count(*) AS count, count(DISTINCT found.input_id) AS inputs FROM found CROSS JOIN LATERAL unnest(found.labels) AS l(label)
         WHERE {but(filters, 'label')} {"AND l.label ILIKE :label_like ESCAPE '" + chr(92) + "'" if label_query else ''} GROUP BY l.label
@@ -222,6 +244,7 @@ def summary(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence
         {rows(f"SELECT label, count, inputs FROM labeled ORDER BY count {'' if rare_first else 'DESC'}, label LIMIT {MAX_LABELS}")} AS labels,
         (SELECT count(*) FROM labeled) AS labels_total,
         (SELECT count(*) FROM found WHERE cardinality(found.labels) = 0 AND {but(filters, 'label')}) AS unlabeled,
+        (SELECT json_build_object('count', count(*), 'inputs', count(DISTINCT found.input_id)) FROM found WHERE found.disagrees AND {but(filters, 'disagree')}) AS disagreements,
         {rows(f"SELECT found.type, count(*) AS count FROM found WHERE {but(filters, 'type')} GROUP BY found.type ORDER BY count(*) DESC, found.type")} AS types,
         {rows(f"SELECT found.created_by AS user_id, count(*) AS count FROM found WHERE {but(filters, 'by')} GROUP BY found.created_by ORDER BY count(*) DESC, found.created_by")} AS people,
         {rows(f"SELECT CAST(date_trunc('week', found.created_at) AS date) AS week, count(*) AS count FROM found WHERE found.created_at >= CAST(:first_week AS timestamp) AND {but(filters, 'week')} GROUP BY 1")} AS weeks
@@ -232,19 +255,50 @@ def summary(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence
   return {**answer, "weeks": [[monday, by_week.get(monday, 0)] for monday in mondays]}
 
 
-def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequence[int]) -> dict:
+def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequence[int], version: Optional[int] = None, by_kind: bool = False) -> dict:
   """
-  {project_inputs, annotated}: how many inputs the Inputs page lists with these filters, and how many of them have annotations in the sets. The others are
-  those that it lists with `without_annotations`: the same filters, for the same count
+  {project_inputs, annotated, all_inputs, kinds}: how many inputs the Inputs page lists with these filters, or a version of a collection has, and how many of
+  them have annotations in the sets. The others are those that it lists with `without_annotations`: the same filters, for the same count.
+  `by_kind`: only the kinds of files that some of those annotated have, `kinds` ([]: that's all of them). `all_inputs`: of any kind
   """
   row = catalog.one_of(f"""
-    WITH s AS ({catalog.scope_sql(scope)}),
-    with_some AS MATERIALIZED (SELECT DISTINCT a.input_id FROM annotations a WHERE a.deleted_at IS NULL AND a.set_id = ANY(CAST(:coverage_sets AS integer[])))
-    SELECT count(*) AS project_inputs, count(with_some.input_id) AS annotated
-    FROM {catalog.SCOPE_INPUTS} LEFT JOIN with_some ON with_some.input_id = ti.id
-    {catalog.where(inputs.search() + inputs.narrow())}
-  """, {**catalog.query_params(scope, inputs), "coverage_sets": list(set_ids)}) or {}
-  return {"project_inputs": int(row.get('project_inputs') or 0), "annotated": int(row.get('annotated') or 0)}
+    WITH s AS ({catalog.scope_sql(scope) if version is None else VERSION_SCOPE}),
+    with_some AS MATERIALIZED (SELECT DISTINCT a.input_id FROM annotations a WHERE a.deleted_at IS NULL AND a.set_id = ANY(CAST(:coverage_sets AS integer[]))),
+    kinds AS (
+      SELECT {kind_sql('ti.path') if by_kind else "'any'"} AS kind, count(*) AS inputs, count(with_some.input_id) AS annotated
+      FROM {catalog.SCOPE_INPUTS} LEFT JOIN with_some ON with_some.input_id = ti.id
+      {catalog.where(inputs.search() + inputs.narrow())} GROUP BY 1
+    )
+    SELECT json_agg(kinds) AS kinds FROM kinds
+  """, {**catalog.query_params(scope, inputs), "coverage_sets": list(set_ids), "version_id": version}) or {}
+  kinds = row.get('kinds') or []
+  shown = [kind for kind in kinds if kind['annotated']] or kinds
+  return {
+    "project_inputs": sum(kind['inputs'] for kind in shown), "annotated": sum(kind['annotated'] for kind in shown), "all_inputs": sum(kind['inputs'] for kind in kinds),
+    "kinds": sorted(kind['kind'] for kind in shown) if len(shown) < len(kinds) else [],
+  }
+
+
+def missing_files(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence[str], user_id: Optional[int]) -> int:
+  """How many of the inputs that these annotations are on have a file that the server found missing"""
+  row = catalog.one_of(f"""{found_sql(filters)}
+    SELECT count(*) AS missing FROM test_inputs ti WHERE ti.file_missing_since IS NOT NULL AND ti.id IN (SELECT found.input_id FROM found WHERE {but(filters)})
+  """, {**who_looks(scope, projects, user_id), **filters.params}) or {}
+  return int(row.get('missing') or 0)
+
+
+def disagreements(input_ids: Sequence[int], set_ids: Sequence[int]) -> Dict[int, List[dict]]:
+  """{input id: [{set_id, said: [{user_id: None when they left, labels}]}]}: the sets in which people don't say the same of the whole of it"""
+  if not input_ids or not set_ids:
+    return {}
+  answer: Dict[int, List[dict]] = {}
+  for row in catalog.rows_of(f"""
+    WITH {DISAGREEING.format(inputs='AND a.input_id = ANY(CAST(:input_ids AS integer[]))')}
+    SELECT o.input_id, o.set_id, json_agg(json_build_object('user_id', nullif(o.person, 0), 'labels', o.labels) ORDER BY o.person) AS said
+    FROM opinions o JOIN disagreeing d ON d.set_id = o.set_id AND d.input_id = o.input_id GROUP BY o.input_id, o.set_id ORDER BY o.input_id, o.set_id
+  """, {"input_ids": list(input_ids), "set_ids": list(set_ids)}):
+    answer.setdefault(row['input_id'], []).append({"set_id": row['set_id'], "said": row['said']})
+  return answer
 
 
 def users_by_ids(user_ids: Sequence[int]) -> Dict[int, dict]:

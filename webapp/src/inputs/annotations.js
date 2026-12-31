@@ -37,6 +37,16 @@ export const is_point = a => has_place(a) && !has_box(a) && !is_polygon(a);
 // The type of an annotation, or of the fields of one to make
 export const type_of = a => a?.type ?? (is_polygon(a) ? 'polygon' : has_lines(a) ? 'lines' : has_time(a) ? 'interval' : has_box(a) ? 'bbox' : has_place(a) ? 'point' : WHOLE);
 export const is_whole = a => type_of(a) === WHOLE;
+// The sets in which people don't say the same of an input: [{set_id, said: [{by, labels}]}], as the server says it in its lists (annotation_browse.py)
+export const disagreements_of = annotations => {
+  const sets = new Map();
+  for (const { group, labels, created_by } of annotations.filter(a => is_whole(a) && a.labels?.length > 0)) {
+    if (!sets.has(group)) sets.set(group, new Map());
+    const people = sets.get(group), who = created_by?.id ?? null;
+    people.set(who, { by: created_by ?? null, labels: [...new Set([...(people.get(who)?.labels ?? []), ...labels])].sort() });
+  }
+  return [...sets].map(([set_id, people]) => ({ set_id, said: [...people.values()] })).filter(({ said }) => new Set(said.map(one => JSON.stringify(one.labels))).size > 1);
+};
 const BOX = ['x', 'y', 'w', 'h'], TIME = ['start', 'end'];
 export const REGION_FIELDS = [...BOX, 'points', ...TIME, 'first_line', 'last_line'];
 export const same_value = (a, b) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -214,10 +224,10 @@ export const deleteAnnotation = async (id, version, project) =>
 export const restoreAnnotation = async (id, project) =>
   from_annotation((await http.post(`/api/v1/annotations/${id}/restore`, { project: project || undefined })).data);
 // visibility: who sees it (SEEN_BY). editors: who edits its annotations, its `creator` or `everyone` who sees it. The set itself stays its creator's
-export const createAnnotationGroup = async ({ project, name, description, color, visibility, editors }) => from_set((await http.post('/api/v1/annotation-sets', {
-  project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, visibility, editors,
+export const createAnnotationGroup = async ({ project, name, description, color, visibility, editors, labels }) => from_set((await http.post('/api/v1/annotation-sets', {
+  project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, visibility, editors, labels: labels?.length > 0 ? labels : undefined,
 })).data);
-// fields: some of {name, description, visibility, editors, archived}
+// fields: some of {name, description, visibility, editors, archived, labels}. `labels`: those the set declares, in order, all of them
 export const updateAnnotationGroup = async (id, fields, project) => from_set((await http.patch(`/api/v1/annotation-sets/${id}`, { ...fields, project: project || undefined })).data);
 
 // 409 stale_version: someone changed the box meanwhile. The server answers the current one (`annotation`):
@@ -296,22 +306,35 @@ export const own_group = (name, user) => name ? from_set({
   mine: true, can_edit: true, can_share: true, archived: false, inherited: false, created_by: user,
 }) : null;
 
+// The one they have already. The server adds -2... when the name is taken, or theirs is archived
+export const is_own_group = (group, name) => !!name && !!group.mine && !group.archived && (group.name === name || (group.name.startsWith(`${name}-`) && /^\d+$/.test(group.name.slice(name.length + 1))));
+
 // Theirs first, then by name
 const by_owner = (a, b) => !!b.mine - !!a.mine || a.name.localeCompare(b.name);
 
 // The sets users draw into: theirs, then the others' that they can edit, not archived
 export const drawable_groups = groups => (groups ?? []).filter(group => group.can_edit && !group.archived).sort(by_owner);
 
-// The set to draw into: the one used last (`last`: its id, or several to try in order) if users still write in it, else one of theirs. Never someone
-// else's that they didn't pick: then null, and the first box makes them one (own_group)
-export const default_draw_group = (groups, last) => {
+// The set to draw into: the one used last (`last`: its id, or several to try in order) if users still write in it, else theirs by default (named
+// `own_name`). Not the first of theirs: it may be for something else, that others use. Then null, and the first box makes them one (own_group)
+export const default_draw_group = (groups, last, own_name) => {
   const drawable = drawable_groups(groups);
   const lasts = [last].flat().filter(id => id !== null && id !== undefined).map(String);
   const by_ref = id => drawable.find(group => String(group.id) === id || group.public_id === id);
   return lasts.map(by_ref).find(Boolean)
-    ?? drawable.find(group => group.mine)
+    ?? drawable.find(group => is_own_group(group, own_name))
     ?? null;
 };
+
+// The sets of the annotations someone made last, with the kind of file each is on: [{kind, set_id}]. For where to propose they write on a kind of
+// file, before they chose. `kind_of(path)`: a file's
+export const lastSetsQuery = (user_id, project, kind_of) => queryOptions({
+  queryKey: ['annotation-sets', 'last-used', user_id ?? null, project ?? null],
+  queryFn: async ({ signal }) => ((await http.get('/api/v1/annotations', { params: { project, by: user_id, sort: 'recent', limit: 100 }, signal })).data?.annotations ?? [])
+    .map(({ input, set_id }) => ({ kind: kind_of(input?.path), set_id })),
+  staleTime: Infinity,
+  retry: false,
+});
 
 // The sets listed: those with annotations of the input, and the user's own, which come first
 export const listed_groups = (groups, annotations) => {

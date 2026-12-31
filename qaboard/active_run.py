@@ -52,7 +52,7 @@ from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .input_collections import CollectionInput
 from .matching import INPUT_REGION
-from .run_annotations import all_of, split, told
+from .run_annotations import all_of, split, told, without_who_made_it
 from .results import ResultsError, Run, outcome_text, _request, _script_source
 from .targets import KEY as MISSED, as_reasons, describe, misses, split_reasons
 from .series import NOT_AXES, Point, SeriesWriter, as_number, read_series
@@ -438,6 +438,8 @@ class RunPlan:
   annotation: dict[str, Any] | None
   # those the code uses, given to start_run(annotations=...)
   annotations: list[dict[str, Any]] | None
+  # the collection the input is an item of, for the collection's page
+  collection: dict[str, Any] | None
   # shown in the web app; `offline`: the server isn't told about it
   share: bool
   offline: bool
@@ -471,8 +473,9 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
   Which run `start_run()` would start with these arguments (see there), and where, without starting it: it reads the
   project, git and the settings, and checks the arguments like start_run(), but writes nothing and sends nothing.
   """
-  said = None
+  said = collection = None
   if isinstance(input, CollectionInput):
+    collection = input.from_collection
     database, region, said = database or input.database, region or input.region, input.annotation if region is None else None
     input = input.path
   if input is not None and (not isinstance(input, (str, os.PathLike)) or not str(input).strip()):
@@ -567,7 +570,7 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
     project=setup.project, commit=setup.commit, batch=batch_label, raw_batch=raw_batch,
     batch_name=batch if label and batch and batch != label else None,
     input=input_path.as_posix(), database=database_path, configurations=tuple(configurations), platform=platform,
-    region=about, annotation=annotation_of(region, said), annotations=None if annotations is None else [_annotation_used(a) for a in annotations],
+    region=about, annotation=annotation_of(region, said), annotations=None if annotations is None else [_annotation_used(a) for a in annotations], collection=collection,
     share=bool(share), offline=offline or not share, uploads_files=uploads_files, in_storage=in_storage,
     output_dir=run_dir, new_attempt=new_attempt, custom_output=output_dir is not None, resume=resume,
     summaries=MappingProxyType(summaries), server=server_url, server_source=server_source, notes=tuple(setup.notes), local_because=local_because, setup=setup,
@@ -579,7 +582,7 @@ def _annotation_used(annotation: Any) -> dict[str, Any]:
   said = annotation.annotation or {'region': annotation.region} if isinstance(annotation, CollectionInput) else annotation
   if not isinstance(said, Mapping) or not (said.get('region') is None or isinstance(said['region'], Mapping)):
     raise TypeError(f"start_run(annotations=...) is a list of what qaboard.annotations.find() gives, or of mappings like {{'labels': ['car'], 'region': {{'x': 0, 'y': 0, 'w': 8, 'h': 8}}}}, not {annotation!r}")
-  return jsonable({'labels': [], **said})
+  return jsonable({'labels': [], **(without_who_made_it(said) if 'set' in said else said)})
 
 
 # What we say of a run that failed or diverged: the server keeps as much (backend/api/outputs.py)
@@ -795,7 +798,7 @@ def _planned_run(plan: RunPlan, run_dir: Path, *, token: str | None = None, capt
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
     capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
-    input_metadata=sent_input_metadata(jsonable(input_metadata or {})), region=plan.region, annotation=plan.annotation, annotations=plan.annotations,
+    input_metadata=sent_input_metadata(jsonable(input_metadata or {})), region=plan.region, annotation=plan.annotation, annotations=plan.annotations, collection=plan.collection,
   )
 
 
@@ -841,8 +844,9 @@ class ActiveRun:
                server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False,
                axes: Mapping[str, str] | None = None, input_metadata: Mapping[str, Any] | None = None,
                region: Mapping[str, Any] | None = None, annotation: Mapping[str, Any] | None = None,
-               annotations: Sequence[Mapping[str, Any]] | None = None):
+               annotations: Sequence[Mapping[str, Any]] | None = None, collection: Mapping[str, Any] | None = None):
     self._setup = setup
+    self._collection = dict(collection or {})
     self.project = setup.project
     self.commit = setup.commit
     self.batch = batch
@@ -1731,6 +1735,7 @@ class ActiveRun:
       # not `configuration`, their legacy text: the server would parse it instead of the list
       'configurations': list(self.configs),
       'extra_parameters': _region_parameter(self.region),
+      **self._collection,
       **(told(self.annotation, all_of(self)) if self.region or self.annotations is not None else {}),
       'output_directory': self.output_dir,
       'is_pending': not final,

@@ -7,6 +7,7 @@ import { Button, Classes, Icon, Tag } from "@blueprintjs/core";
 import { groupLabelsQuery, NOTHING_TO_MARK, person } from "./annotations";
 import { DescriptionField, leave_field } from "./annotationFields";
 import { suggest } from "./labelKeys";
+import { without_marks } from "./annotationsPage/Tile";
 import { full_date, relative } from "./dates";
 import { plural_number } from "../utils/plural";
 import label_styles from "./RegionLabel.module.css";
@@ -16,7 +17,7 @@ const cx = (...names) => names.filter(Boolean).join(' ');
 
 // Type, Enter: said. The suggestions are the set's labels. Several, separated by commas
 const LabelInput = ({ editor, onDone }) => {
-  const { about, draw_group, label_keys } = editor;
+  const { about, draw_group, file_keys } = editor;
   const id = useId();
   const [text, setText] = useState('');
   const [chosen, setChosen] = useState(null);
@@ -24,11 +25,20 @@ const LabelInput = ({ editor, onDone }) => {
   const input = useRef(null);
   const parts = text.split(','), typed = parts.at(-1), before = parts.slice(0, -1);
   const { data: known } = useQuery(groupLabelsQuery(draw_group?.id, typed, editor.project));
-  const { options, completes } = suggest(typed, { ...label_keys, known, taken: [...about.labels, ...before.map(part => part.trim())], max: 7 });
+  const { options, completes } = suggest(typed, { ...file_keys, known, taken: [...about.labels, ...before.map(part => part.trim())], max: 7 });
   const shown = open && options.length > 0;
   // nothing typed: Enter says nothing by itself
   const marked = chosen !== null && options[chosen] ? chosen : typed.trim() && options.length ? 0 : null;
 
+  // with what was typed after the T, before there was a field
+  const [opened, setOpened] = useState(0);
+  if (opened !== about.field) {
+    setOpened(about.field);
+    if (about.field && about.field_text) {
+      setText(about.field_text);
+      setOpen(true);
+    }
+  }
   // T again, on the next input or here
   useEffect(() => {
     if (!about.field) return;
@@ -134,7 +144,7 @@ const Other = ({ editor, annotation }) => {
     <button type="button" className={styles.other} aria-current={selected} title={`In ${group?.name ?? 'a set'}, ${relative(annotation.updated_at ?? annotation.created_at)}`} onClick={() => editor.setSelected(selected ? null : annotation.id)}>
       <span className={styles.said}>
         {annotation.labels.map(label => <Tag key={label} minimal>{label}</Tag>)}
-        {annotation.description && <span className={styles.why}>{annotation.description}</span>}
+        {annotation.description && <span className={styles.why}>{without_marks(annotation.description)}</span>}
       </span>
       <span className={styles.who} title={full_date(annotation.updated_at ?? annotation.created_at)}>{is_me ? 'You' : person(annotation.created_by) ?? 'Someone'} · {group?.name}</span>
     </button>
@@ -173,7 +183,7 @@ export const AboutInput = ({ editor, details }) => {
       <div className={styles.actions}>
         <Button
           size="small" variant={nothing ? 'solid' : 'minimal'} active={nothing} aria-pressed={nothing} aria-keyshortcuts="n" icon={nothing ? 'tick-circle' : 'circle'}
-          text={<>Nothing to mark <Key>N</Key></>}
+          text={<>Nothing to mark {!editor.whole_selected && <Key>N</Key>}</>}
           title={nothing ? 'You looked, and found nothing to mark. Click to take it back' : `Say that you looked and found nothing: the ${noun} gets the label “${NOTHING_TO_MARK}”, that the Inputs page can filter by`}
           onClick={about.toggleNothing}
         />

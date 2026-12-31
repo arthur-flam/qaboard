@@ -36,7 +36,7 @@ import click
 
 from .input_collections import CollectionError, CollectionInput, CollectionNotFound, _call, _input_from, current_project
 from .matching import MAX_POINTS
-from .run_annotations import asking
+from .run_annotations import WHO_MADE_IT, asking
 
 if TYPE_CHECKING:
   from .inputs import InputLike
@@ -64,6 +64,7 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   - `inputs`: only those of these files: paths, absolute or in `database`, (database, path) pairs, or items of qaboard.inputs.find()
     and collections. By default all the inputs of the project.
   - `project`: by default the project of the current directory's qaboard.yaml.
+  Each item's `annotation` also says who made it: `created_by` (a username), `created_at`, and `method`, "manual", "import", "script" or "model:<name>". Runs don't get those.
   A generator, with a request per 5,000 annotations (and per 5,000 `inputs`). Raises CollectionNotFound when the project sees no set with one of the names,
   and a CollectionError for a date that isn't over yet, or before the set was made.
   """
@@ -156,7 +157,9 @@ def _item(annotation: Dict[str, Any], annotation_set: Dict[str, Any], of: Dict[s
   said = {"id": annotation.get('public_id') or annotation['id'], "set": annotation_set['name'], "set_id": annotation_set.get('public_id') or annotation_set['id'], "labels": list(annotation.get('labels') or []),
           **({"description": annotation['description']} if annotation.get('description') else {}), **({"color": color} if color else {}),
           **({"attributes": annotation['attributes']} if annotation.get('attributes') else {}), "version": annotation.get('version'),
-          **({"external_id": annotation['external_id']} if annotation.get('external_id') else {})}
+          **({"external_id": annotation['external_id']} if annotation.get('external_id') else {}),
+          # who made it, when and how: runs don't get them (run_annotations.WHO_MADE_IT)
+          **({"created_by": who} if (who := (annotation.get('created_by') or {}).get('user_name')) else {}), **{key: annotation[key] for key in ('created_at', 'method') if annotation.get(key)}}
   if not annotation.get('region'):
     return replace(_input_from(of), annotation={**said, "region": None})
   return _input_from({**of, "region": {**annotation['region'], "annotation": said}})
@@ -193,19 +196,21 @@ class Saved:
   updated: int = 0
   deleted: int = 0
   unchanged: int = 0
-  # changed or deleted by people in QA-Board since they were saved: left as they are
+  # left as they were: people changed or deleted them in QA-Board since they were saved, or one that's refused may be them
   kept: int = 0
   # the first of them: {"input", "id" (what you call it), "annotation" (its id in QA-Board)}
   kept_annotations: List[Dict[str, Any]] = field(default_factory=list)
   # not saved: {"input", "id", "index", "error"} of those the server refused, e.g. regions that go out of their image
   refused: List[Dict[str, Any]] = field(default_factory=list)
+  # files new to QA-Board that its server looked for and didn't find, e.g. mistyped paths: their annotations are saved. It can't tell for those it doesn't see
+  not_found: List[str] = field(default_factory=list)
 
   def __bool__(self) -> bool:
     return bool(self.created or self.added or self.updated or self.deleted)
 
   def __str__(self) -> str:
     counts = [f"{n:,} {what}" for n, what in ((self.added, 'added'), (self.updated, 'updated'), (self.deleted, 'deleted'), (self.unchanged, 'unchanged'),
-                                               (self.kept, 'left as people changed them'), (len(self.refused), 'refused')) if n]
+                                               (self.kept, 'kept as they were'), (len(self.refused), 'refused')) if n]
     return f"{self.set}{' (new set)' if self.created else ''}: {', '.join(counts) or 'nothing to save'}"
 
 
@@ -222,10 +227,11 @@ def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple
       print(saved, saved.refused)
 
   `annotations`: {input: all its annotations}, or (input, annotations) pairs, e.g. from a generator. An input is a path, absolute or in
-  `database`, a (database, path) pair, or an item of qaboard.inputs.find() and collections. Files QA-Board doesn't know are added to the project's inputs.
+  `database`, a (database, path) pair, or an item of qaboard.inputs.find() and collections. Files QA-Board doesn't know are added to the project's inputs, but those
+  without annotations. Those its server looks for and doesn't find are in `not_found`, with a warning.
   Each annotation has:
   - `x`, `y`, `w`, `h` in the input's pixels, or `start`, `end` in seconds of a sound or a video, or both. Or `points`, [[x, y], ...], for an outline;
-    `x`, `y` alone for a point; `first_line`, `last_line` of a text, from 1, both included, and maybe their `quote`. Or `region`, like find()'s items:
+    `x`, `y` alone for a point; `first_line`, `last_line` of a text, from 1, both included, and maybe their `quote`: read in the file when it's on this machine. Or `region`, like find()'s items:
     `"region": None` for an annotation about the whole input, `{"region": None, "label": "blurry"}`, that needs a label or a description.
   - `label`, or `labels`, in any order. And maybe `description`, `color`, `attributes` ({name: any JSON value}).
   - `id`: what your file calls it, unique for its input. Tools can give others at each export: annotations that say the same are the same. Without it,
@@ -233,7 +239,7 @@ def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple
   Or give the `annotation` of find()'s items, changed or not, to save them in another set, or again in the one they were imported in.
   For each input given, those saved before that aren't there anymore are deleted: give an empty list to delete them all. Inputs that aren't
   given stay as they are. So does all that people drew, changed or deleted in QA-Board: save() only changes what it saved, as it left it.
-  Those that aren't valid are in `refused`, the others are saved.
+  Those that aren't valid are in `refused`, the others are saved. When one has no `id`, it could be any of its input: nothing is deleted there.
   `set`: its name, unique on the server, or its id. Made if there's none, with `description`, `color`, `visibility` (who sees it: "everyone", the default, "project"
   or "personal") and `editors` (who edits its annotations: you, "creator", the default, or "everyone" who sees it): later, change them in QA-Board. `method`: how they were made, "import", "script" or "model:<name>".
   """
@@ -244,10 +250,13 @@ def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple
   saved = Saved(set=set, project=project)
   pairs = _pairs(annotations)
   done: Dict[Any, Any] = {}
-  for chunk in _saved_chunks(pairs, set):
-    files = [item for item, _ in chunk]
-    ids = _ids_of(files, database, project, server, token)
-    for input_id, item in zip(ids, files, strict=True):
+  for chunk in _saved_chunks(pairs, set, database):
+    ids = _ids_of(chunk, database, project, server, token, saved.not_found)
+    # nothing to save, nor to delete: QA-Board doesn't know the file
+    chunk, ids = [pair for pair, input_id in zip(chunk, ids, strict=True) if input_id is not None], [input_id for input_id in ids if input_id is not None]
+    if not chunk:
+      continue
+    for input_id, (item, _) in zip(ids, chunk, strict=True):
       if input_id in done:
         # the second would delete what the first saved
         raise CollectionError(f"{_name_of(item)} is there twice ({_name_of(done[input_id])}): give all the annotations of an input together.", project=project)
@@ -277,29 +286,33 @@ def _name_of(item: Any) -> str:
   return '/'.join(str(part) for part in item) if isinstance(item, tuple) else str(item)
 
 
-def _ids_of(files: List[Any], database: Union[str, Path, None], project: str, server: Optional[str], token: Optional[str]) -> List[Any]:
-  """Their ids in QA-Board: files it doesn't know are added to the project's inputs"""
+def _ids_of(chunk: List[Tuple[Any, List[Dict[str, Any]]]], database: Union[str, Path, None], project: str, server: Optional[str], token: Optional[str],
+            not_found: List[str]) -> List[Any]:
+  """Their ids in QA-Board: files it doesn't know are added to the project's inputs, or have None when they have no annotations. `not_found` gets those its server doesn't find"""
   from . import inputs
-  ids = [item.id if isinstance(item, CollectionInput) else None for item in files]
-  unknown = [i for i, input_id in enumerate(ids) if input_id is None]
-  if unknown:
-    named = [(item.database, item.path) if isinstance(item, CollectionInput) else item for item in (files[i] for i in unknown)]
-    # QA-Board answers once for a file that's there twice
-    first: Dict[Tuple[str, str], Any] = {}
+  ids = [item.id if isinstance(item, CollectionInput) else None for item, _ in chunk]
+  # QA-Board answers once for a file that's there twice
+  first: Dict[Tuple[str, str], Any] = {}
+  for only_known in (False, True):
+    unknown = [i for i, (_, annotations) in enumerate(chunk) if ids[i] is None and bool(annotations) != only_known]
+    if not unknown:
+      continue
+    named = [(item.database, item.path) if isinstance(item, CollectionInput) else item for item in (chunk[i][0] for i in unknown)]
     for item in named:
       asked = inputs.as_input(item, database)
       if (which := (asked['database'], asked['path'])) in first:
         raise CollectionError(f"{_name_of(item)} is there twice: give all the annotations of an input together.", project=project)
       first[which] = item
-    known = list(inputs.add(named, database=database, project=project, server=server, token=token))
+    known = inputs._add(named, database=database, project=project, server=server, token=token, only_known=only_known)
+    not_found.extend(known.not_found)
     if len(known) != len(named):
       raise CollectionError(f"{len(named) - len(known)} of the inputs are there twice, by other names (e.g. absolute, and in a database): give all the annotations of an input together.", project=project)
-    for i, added in zip(unknown, known, strict=True):
+    for i, added in zip(unknown, known.inputs, strict=True):
       ids[i] = added.id
   return ids
 
 
-def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], into: str) -> Iterator[List[Tuple[Any, List[Dict[str, Any]]]]]:
+def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], into: str, database: Union[str, Path, None] = None) -> Iterator[List[Tuple[Any, List[Dict[str, Any]]]]]:
   """The inputs of each request: all the annotations of an input are in the same"""
   chunk: List[Tuple[Any, List[Dict[str, Any]]]] = []
   count = size = 0
@@ -309,6 +322,7 @@ def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], into: str) -> Iterat
     if isinstance(annotations, (Mapping, str)):
       raise CollectionError(f"The annotations of {_name_of(item)} are a list, not {repr(annotations)[:80]}.")
     of_input = [_to_send(annotation, item, into) for annotation in annotations]
+    _quote_lines(of_input, item, database)
     corners = [corner for sent in of_input for corner in _corners(sent.get('region') or {})]
     if any(not float(number).is_integer() for corner in corners for number in corner) and all(number <= 1 for corner in corners for number in corner):
       raise CollectionError(f"The regions of {_name_of(item)} are all within its first pixel: they look like fractions of the image, from 0 to 1. Multiply x and w by its width, y and h by its height.")
@@ -322,6 +336,27 @@ def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], into: str) -> Iterat
     count, size = count + len(of_input), size + of_input_size
   if chunk:
     yield chunk
+
+
+def _quote_lines(of_input: List[Dict[str, Any]], item: Any, database: Union[str, Path, None]) -> None:
+  """Says what lines without a `quote` say, when their file is on this machine: for the pages that show them without it, and to tell that it changed"""
+  regions = [region for sent in of_input if (region := sent.get('region')) and region.get('type') == 'lines' and 'quote' not in region]
+  if not regions:
+    return
+  from .text_lines import quote_of, read_lines
+  try:
+    file = _file(item, database)
+    if '://' in file['database']:
+      return
+    lines = read_lines(CollectionInput(id=None, database=file['database'], path=file['path']).absolute_path) or []
+    for region in regions:
+      first, last = region.get('first_line'), region.get('last_line')
+      # (the server says what's wrong with the others)
+      if first is not None and last is not None and 1 <= first <= last <= len(lines) and (quote := quote_of(lines, int(first), int(last))).strip():
+        region['quote'] = quote
+  except Exception:
+    # the file is elsewhere, or can't be read
+    return
 
 
 def _corners(region: Mapping[str, Any]) -> List[Tuple[float, float]]:
@@ -362,7 +397,7 @@ def _to_send(annotation: Mapping[str, Any], item: Any, into: str = '') -> Dict[s
     # find()'s: its id is QA-Board's, and in the set it was imported in its file's
     if annotation['set'] == into and not annotation.get('external_id'):
       raise CollectionError(f"The annotation {annotation.get('id')} of {_name_of(item)} was drawn in {into}, not imported: save() would add a copy. Save them in another set, or leave out those without an `external_id`.")
-    annotation = {**{key: value for key, value in annotation.items() if key not in ('set', 'set_id', 'version', 'external_id')}, 'id': annotation.get('external_id') or annotation.get('id')}
+    annotation = {**{key: value for key, value in annotation.items() if key not in ('set', 'set_id', 'version', 'external_id', *WHO_MADE_IT)}, 'id': annotation.get('external_id') or annotation.get('id')}
   if not isinstance(annotation, Mapping) or (unknown := [str(key) for key in annotation if key not in known]):
     what = f"unknown {', '.join(unknown[:5])}" if isinstance(annotation, Mapping) else repr(annotation)[:80]
     raise CollectionError(f"An annotation of {_name_of(item)} can't be saved: {what}. They're like {{\"x\": 10, \"y\": 20, \"w\": 64, \"h\": 48, \"label\": \"car\", \"id\": 17}}; what else you know of them goes in `attributes`.")
@@ -514,7 +549,7 @@ def import_command(set_name, file, images, outlines, allow_missing, project, vis
     click.secho(f"...and {len(saved.refused) - 20:,} more", fg='yellow', err=True)
   for kept in saved.kept_annotations[:10]:
     which = f", annotation {kept['id']}" if kept.get('id') else ''
-    click.secho(f"{kept['input']}{which}: left as people changed it", dim=True, err=True)
+    click.secho(f"{kept['input']}{which}: kept as it was", dim=True, err=True)
   if saved.kept > 10 and saved.kept_annotations:
     click.secho(f"...and {saved.kept - 10:,} more", dim=True, err=True)
   click.secho(str(saved), fg='green' if not saved.refused else 'yellow', err=True)

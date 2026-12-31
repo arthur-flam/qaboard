@@ -1132,6 +1132,17 @@ export type Input = {
   annotations?: number;
   /** On the same pages: the labels of its annotations about the whole input, in the sets shown (10 at most). */
   whole_labels?: Array<string>;
+  /**
+   * On the same pages, only on inputs where people disagree: the sets in which they don't say the same of the whole
+   * input, and who says what.
+   */
+  disagreements?: Array<{
+    set_id?: number;
+    said?: Array<{
+      by?: UserRef | null;
+      labels?: Array<string>;
+    }>;
+  }>;
   /** In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input. */
   region?: Region;
 };
@@ -1163,6 +1174,7 @@ export type AnnotationSet = {
   mine?: boolean;
   description?: string;
   color?: AnnotationColor;
+  labels?: AnnotationSetLabels;
   /** Which of the web app's colors it has when `color` is null. */
   color_index?: number;
   created_by?: UserRef;
@@ -1341,6 +1353,12 @@ export type RunAnnotation = {
   version?: number;
   region?: RegionOrWhole;
 };
+
+/**
+ * The labels the set is made for, in order: people who annotate in it are offered them first, with the keys 1 to 9.
+ * Trimmed, without duplicates. Its annotations can have others. Empty: none said.
+ */
+export type AnnotationSetLabels = Array<string>;
 
 /** Its labels, in any order: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without labels. */
 export type AnnotationLabels = Array<string>;
@@ -1550,7 +1568,10 @@ export type CollectionSummary = {
     name?: string;
     count?: number;
   }>;
-  /** As in `GET /inputs`. */
+  /**
+   * As in `GET /inputs`. Numbers have the `min`, the `max` and the bins of the whole version, whatever the filters:
+   * only the counts change.
+   */
   metadata?: Array<MetadataFacet>;
   annotations?: {
     /** How many have annotations, in the sets you see. */

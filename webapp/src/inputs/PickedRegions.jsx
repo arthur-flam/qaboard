@@ -17,8 +17,9 @@ const images_of = picked => {
 
 // `editor`: the viewer's (useAnnotationEditor), to change the regions: without it, on a page, only collections
 // `said`: how they were chosen
+// `copy_to`: copies them, where people choose the set
 // `wide`: all in one row
-export const PickedRegions = ({ project, ticks, editor, set_name, style, said = 'ticked', wide = !editor }) => {
+export const PickedRegions = ({ project, ticks, editor, set_name, style, said = 'ticked', copy_to, wide = !editor }) => {
   const [dialog, setDialog] = useState(null);
   const { picked, clear } = ticks;
   if (picked.length === 0) return null;
@@ -38,6 +39,7 @@ export const PickedRegions = ({ project, ticks, editor, set_name, style, said = 
     <Button size="small" icon="folder-new" text="Save as collection" disabled={ids.length === 0} onClick={() => setDialog('save')}/>
     <Button size="small" icon="add-to-folder" text="Add to collection…" disabled={ids.length === 0} onClick={() => setDialog('add')}/>
     {to_copy.length > 0 && <Button size="small" icon="duplicate" text={`Copy to ${editor.draw_group.name}`} title={to_copy.length < picked.length ? `${to_copy.length} of them: the others are in it` : undefined} onClick={() => run(() => editor.copyMany(to_copy))}/>}
+    {copy_to}
     {mine.length > 0 && <>
       <Button size="small" icon="tag" text="Labels…" onClick={() => setDialog('labels')}/>
       <Button size="small" icon="trash" intent={Intent.DANGER} variant="outlined" text={mine.length < picked.length ? `Delete ${mine.length}` : 'Delete'} title={mine.length < picked.length ? `You can't change the other ${picked.length - mine.length}` : undefined} onClick={() => run(() => editor.removeMany(mine))}/>

@@ -21,8 +21,10 @@ import { RegionLabel } from "./RegionLabel";
 import { try_now, useUnsavedStore } from "./keepTrying";
 import { MissedTag } from "../components/MissedTags";
 import { usePreloadedInputs } from "./preload";
+import { digit_of, is_over, kept_words, useWaitingKeys } from "./waitingKeys";
 import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
+import { pretty_label } from "../utils/batchName";
 import { alt_key, ctrl_key } from "../utils/keyNames";
 
 
@@ -153,6 +155,11 @@ const Shell = styled.div`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* most answers come before one could read it */
+  .qa-viewer-kept {
+    animation: qa-viewer-kept 0s 250ms both;
+  }
+  @keyframes qa-viewer-kept { from { visibility: hidden; } }
   .qa-viewer-unsaved {
     color: ${Colors.ORANGE5};
   }
@@ -254,6 +261,11 @@ const Shell = styled.div`
       max-width: none;
       border-left: 0;
     }
+    /* the panel is under it: as high while the text loads as after */
+    .qa-viewer-image[data-media='text'] {
+      height: 60vh;
+      min-height: 320px;
+    }
   }
   /* the picture has the whole width, the arrows are under it */
   @media (max-width: 600px) {
@@ -265,6 +277,8 @@ const Shell = styled.div`
     .qa-viewer-image {
       order: -1;
       flex: 0 0 100%;
+    }
+    .qa-viewer-image:not([data-media='text']) {
       height: auto;
     }
   }
@@ -294,7 +308,7 @@ export const runs_count = input => typeof input?.runs_count === 'number' ? input
 
 
 // Which batches ran on it (their names are those of the batch files), the latest first: more telling than a list of runs
-const Batches = ({ project, input, onNavigate }) => {
+const Batches = ({ project, input }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
   const batches = data?.batches ?? [];
   if (batches.length === 0) return null;
@@ -302,10 +316,10 @@ const Batches = ({ project, input, onNavigate }) => {
     <h2>Batches that ran it</h2>
     <ul className="qa-viewer-runs" aria-label="Batches that ran it">
       {batches.map(batch => <li key={`${batch.project}:${batch.batch}`}>
-        <Link to={run_location(batch.project || project, batch, data)} onClick={onNavigate} title="Its latest run on this input">
+        <Link to={run_location(batch.project || project, batch, data)} title="Its latest run on this input">
           <span className="qa-viewer-run-line">
             <Icon icon="layers" size={12}/>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{batch.batch || 'default'}</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pretty_label({ label: batch.batch || 'default' })}</span>
           </span>
           <span className="qa-viewer-run-meta" title={full_date(batch.last_run_at)}>
             {[batch.project !== project ? batch.project : null, plural_number(batch.runs, 'run'), `last ${relative(batch.last_run_at)}`, batch.branch].filter(Boolean).join(' · ')}
@@ -317,7 +331,7 @@ const Batches = ({ project, input, onNavigate }) => {
 };
 
 // The collections that have it
-const InCollections = ({ project, input, onNavigate }) => {
+const InCollections = ({ project, input }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
   const collections = data?.collections ?? [];
   if (collections.length === 0) return null;
@@ -325,7 +339,7 @@ const InCollections = ({ project, input, onNavigate }) => {
     <h2>In collections</h2>
     <ul className="qa-viewer-runs" aria-label="Collections that have it">
       {collections.map(collection => <li key={collection.id}>
-        <Link to={collection_path(project, collection)} onClick={onNavigate}>
+        <Link to={collection_path(project, collection)}>
           <span className="qa-viewer-run-line">
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pretty_name(collection.name)}</span>
             {!collection.in_latest && <Tag minimal title={`Its latest version (${collection.latest_version}) no longer has it`}>older versions</Tag>}
@@ -340,7 +354,7 @@ const InCollections = ({ project, input, onNavigate }) => {
 
 // What it was made from: the run's input and the run, with the file and the region (exported files saved as a
 // collection, docs/design/export-to-collection.md). Runs of projects the user doesn't read are only counted.
-const MadeFrom = ({ project, input, onNavigate }) => {
+const MadeFrom = ({ project, input }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
   const edges = data?.made_from ?? [];
   if (edges.length === 0) return null;
@@ -359,10 +373,10 @@ const MadeFrom = ({ project, input, onNavigate }) => {
               </Link>
             : null}
           {run && !run.deleted
-            ? <Link to={run_location(run.project || project, run, edge.input)} onClick={onNavigate} title="The run that made it, on its commit page">
+            ? <Link to={run_location(run.project || project, run, edge.input)} title="The run that made it, on its commit page">
                 <span className="qa-viewer-run-line">
                   <code>{String(run.commit ?? '').slice(0, 8)}</code>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.batch || 'default'}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pretty_label({ label: run.batch || 'default' })}</span>
                 </span>
                 <span className="qa-viewer-run-meta">{[run.project !== project ? run.project : null, producer.file && `its ${producer.file}`, producer.region?.name && `region ${producer.region.name}`, relative(edge.created_at)].filter(Boolean).join(' · ')}</span>
               </Link>
@@ -377,7 +391,7 @@ const MadeFrom = ({ project, input, onNavigate }) => {
 };
 
 // The inputs made from it (exported files of its runs), the latest first
-const UsedToMake = ({ project, input, onNavigate }) => {
+const UsedToMake = ({ project, input }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
   const used = data?.used_to_make;
   if (!used?.count) return null;
@@ -391,13 +405,13 @@ const UsedToMake = ({ project, input, onNavigate }) => {
       </li>)}
     </ul>
     {used.count > used.inputs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 0', fontSize: 12 }}>
-      The {used.inputs.length} latest of {plural_number(used.count, 'input')}. <Link to={`/${path_segment(project)}/inputs?origin=runs`} onClick={onNavigate}>All inputs made from runs</Link>
+      The {used.inputs.length} latest of {plural_number(used.count, 'input')}. <Link to={`/${path_segment(project)}/inputs?origin=runs`}>All inputs made from runs</Link>
     </p>}
   </section>;
 };
 
 // The latest runs on it: the server lists `runs_limit` at most, and the list says when there are more
-const Runs = ({ project, input, onNavigate }) => {
+const Runs = ({ project, input }) => {
   const { data, isPending, error } = useQuery(inputQuery(project, ref(input)));
   if (isPending) return <p className={Classes.SKELETON}>Loading the runs that used it</p>;
   if (error) return <p style={{ color: Colors.RED5 }}>Could not load its runs: {errorMessage(error)}</p>;
@@ -408,10 +422,10 @@ const Runs = ({ project, input, onNavigate }) => {
   {total > runs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 4px', fontSize: 12 }}>The {runs.length} latest of {total.toLocaleString('en')} runs.</p>}
   <ul className="qa-viewer-runs" aria-label="Recent runs on it">
     {runs.map(run => <li key={run.id}>
-      <Link to={run_location(run.project || project, run, data)} onClick={onNavigate}>
+      <Link to={run_location(run.project || project, run, data)}>
         <span className="qa-viewer-run-line">
           <code>{String(run.commit ?? '').slice(0, 8)}</code>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.batch || 'default'}</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pretty_label({ label: run.batch || 'default' })}</span>
           {run.is_failed && <Tag minimal intent="danger">failed</Tag>}
           <MissedTag output={run}/>
           {run.deleted && <Tag minimal>deleted</Tag>}
@@ -455,9 +469,12 @@ const FileButton = ({ project, input }) => {
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 
 // What was just done, with Undo, and whether it's saved. Always there: nothing moves when it says something
-const Said = ({ editor }) => {
+const Said = ({ editor, kept }) => {
   const { said, saving } = editor;
   const { waiting, why } = useUnsavedStore();
+  if (kept.length > 0) return <div className="qa-viewer-said qa-viewer-kept">
+    <span role="status">Loading. You typed <b>{kept_words(kept)}</b>, done once it’s there</span>
+  </div>;
   if (waiting > 0) return <div className="qa-viewer-said">
     <span role="status" className="qa-viewer-unsaved"><Icon icon="warning-sign" size={12}/> {plural_number(waiting, 'change')} not saved yet: {why.replace(/\.$/, '')}. Trying again…</span>
     <Button size="small" variant="minimal" icon="refresh" text="Now" title="Try to save again now" onClick={try_now}/>
@@ -485,25 +502,32 @@ const LabelsKeys = ({ keys, children }) => keys.length > 0 && <span><Key>1</Key>
 // The keys that matter now: what's selected, else drawing, else browsing. The others are in the viewers' help
 const Keys = ({ editor, is_image, has_frames, browsing }) => {
   const { media, marking, drawing, can_draw: draws, selected, selected_editable, active_label, label_keys, labeling, about, noun } = editor;
+  const labels_word = label_keys.keys.length > 1 ? 'labels' : 'label';
+  // next to the one it has
+  const adds = labels => labels?.length > 0 && label_keys.keys.length > 1 && <span><Key>Shift</Key>+<Key>1</Key>–<Key>{label_keys.keys.length}</Key> add one</span>;
   if (labeling && selected !== null) return <div className="qa-viewer-keys">
     <span><Key>Enter</Key> save</span>
     <span><Key>Tab</Key> complete, then why it’s there</span>
     {['audio', 'video'].includes(media) && <span><Key>Shift</Key>+<Key>Space</Key> play it</span>}
-    {label_keys.keys.length > 0 && <span><Key>1</Key>{label_keys.keys.length > 1 && <>–<Key>{label_keys.keys.length}</Key></>} labels</span>}
+    <LabelsKeys keys={label_keys.keys}>{labels_word}</LabelsKeys>
     <span><Key>Page Down</Key> save, next input</span>
     <span><Key>Esc</Key> skip</span>
   </div>;
   const plays = ['audio', 'video'].includes(media);
+  const for_file = editor.keys_for === 'file';
   const file_keys = about.can_write && <>
-    <LabelsKeys keys={about.active || media === 'text' ? label_keys.keys : []}><Key>T</Key> label the {noun}</LabelsKeys>
-    {!((about.active || media === 'text') && label_keys.keys.length > 0) && <span><Key>T</Key> label the {noun}</span>}
+    {editor.whole_selected && <><LabelsKeys keys={label_keys.keys}>label the one selected</LabelsKeys>{adds(editor.annotation?.labels)}</>}
+    <LabelsKeys keys={for_file ? label_keys.keys : []}><Key>T</Key> label the {noun}</LabelsKeys>
+    {!(for_file && label_keys.keys.length > 0) && <span><Key>T</Key> label the {noun}</span>}
+    {for_file && adds(about.labels.filter(label => label !== NOTHING_TO_MARK))}
     <span><Key>N</Key> nothing to mark</span>
   </>;
   return <div className="qa-viewer-keys">
     {browsing && <span><Key>←</Key> <Key>→</Key> previous / next {browsing}</span>}
     {selected_editable && !editor.annotation?.type?.startsWith('whole') ? <>
       <span><Key>Enter</Key> label</span>
-      <LabelsKeys keys={label_keys.keys}>labels</LabelsKeys>
+      <LabelsKeys keys={label_keys.keys}>{labels_word}</LabelsKeys>
+      {adds(editor.annotation?.labels)}
       {media === 'text'
         ? <span><Key>{alt_key}</Key>+<Key>↑</Key> <Key>↓</Key> move, with <Key>Shift</Key> its last line</span>
         : browsing ? <span>click it to move it</span>
@@ -518,7 +542,8 @@ const Keys = ({ editor, is_image, has_frames, browsing }) => {
         ? <><span><Key>Space</Key> play</span><span><Key>Page Down</Key> next input</span></>
         : !browsing && <span><Key>←</Key> <Key>→</Key> previous / next</span>}
       {about.turned_on ? file_keys : <>
-        {draws && media === 'text' && <span><Key>Shift</Key>+<Key>↓</Key> select lines, <Key>R</Key> annotate them</span>}
+        {/* rating files: there's no room for all */}
+        {draws && media === 'text' && about.labels.length === 0 && !editor.whole_selected && <span><Key>Shift</Key>+<Key>↓</Key> select lines, <Key>R</Key> annotate them</span>}
         {draws && media !== 'audio' && media !== 'text' && <span><Key>R</Key> {drawing ? 'stop drawing' : 'draw'}</span>}
         {draws && media === 'image' && <span><Key>B</Key> <Key>L</Key> <Key>X</Key> box, outline, point</span>}
         {draws && drawing && <LabelsKeys keys={label_keys.keys}>{active_label ? 'another label' : 'choose the label first'}</LabelsKeys>}
@@ -537,7 +562,7 @@ const Keys = ({ editor, is_image, has_frames, browsing }) => {
 // `annotation`: people go through annotations rather than inputs, this one is selected and in view (its id). `noun`: what they go through.
 export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context, onFindSimilar, annotation, noun = 'input' }) => {
   const input = item_at(index);
-  const { data } = useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input });
+  const { data, isPending: is_asked } = useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input });
   const is_empty = data?.is_folder && data.files?.length === 0;
   // Any input can be annotated as a whole. Its regions too, when its file shows: not a folder's (which file would they be on?)
   const kind = file_kind(input?.path) ?? 'image';
@@ -553,12 +578,29 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const has_previous = index > 0;
   const has_next = index < count - 1;
   const shell = useRef(null);
-  usePreloadedInputs({ project, around: [has_next && item_at(index + 1), has_previous && item_at(index - 1)] });
-  const previous = () => has_previous && onIndexChange(index - 1);
+  usePreloadedInputs({ project, around: [has_next && item_at(index + 1), has_previous && item_at(index - 1)], further: index + 2 < count && item_at(index + 2) });
+  // where people left from: the page shows the other input a bit later, and the keys pressed meanwhile are for that one
+  const [left, setLeft] = useState(null);
+  const is_leaving = left?.from === index;
+  // (it may not be loaded: once it is)
+  const goes_to = is_leaving && !!item_at(left.to);
+  useEffect(() => {
+    if (!goes_to) return undefined;
+    if (!left.was_loaded) onIndexChange(left.to);
+    // the page stays there: the keys are for this one
+    const timer = setTimeout(() => setLeft(null), 1000);
+    return () => clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-deps -- once for each
+  }, [left, goes_to]);
+  const go = to => {
+    setLeft({ from: index, to, was_loaded: !!item_at(to) });
+    onIndexChange(to);
+  };
+  const previous = () => has_previous && go(index - 1);
   const next = () => {
     if (!has_next) return;
     if (!item_at(index + 1)) loadMore?.();
-    onIndexChange(index + 1);
+    go(index + 1);
   };
   useEffect(() => {
     // the next inputs before users get there
@@ -573,6 +615,22 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     focused.current = annotation;
     annotations.focusOn(annotation);
   });
+  const moves = { PageDown: next, PageUp: previous, ...(plays ? {} : { j: next, k: previous, ArrowRight: next, ArrowLeft: previous }) };
+  const kept = useWaitingKeys({
+    shell, moves, media: annotations.media,
+    enabled: !!annotations.user?.is_logged,
+    waits: kind => is_leaving || (kind !== 'go' && (!input || is_asked || annotations.is_settling || (kind === 'digit' && annotations.is_waiting && !annotations.about.active))),
+    play: key => {
+      const { about } = annotations;
+      if (key.kind === 'go') moves[key.key]?.();
+      else if (!about.can_write) return;
+      else if (key.kind === 'digit') annotations.pickLabel(annotations.label_keys.keys[key.digit - 1], { add: key.add });
+      else if (key.kind === 'nothing') annotations.markNothing();
+      else if (key.kind === 'tool') annotations.takeTool({ B: 'box', L: 'outline', X: 'point' }[key.key]);
+      else if (key.done) about.enter(key.text);
+      else about.openField(key.text);
+    },
+  });
   // Selected for them, its arrows go to the next one: they move it once people click in the image
   const [touched, setTouched] = useState(null);
   const browsing = !!annotation && !plays && touched !== annotation && annotations.selected === annotation && !annotations.labeling;
@@ -582,8 +640,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || is_typing(event.target)) return;
       const go = { ArrowLeft: previous, ArrowRight: next }[event.key];
       if (!go || event.target.closest?.('input, [role="slider"], [role="menu"], [role="listbox"]')) return;
-      const dialog = event.target.closest?.('[role="dialog"], [role="alertdialog"]');
-      if (dialog && dialog !== shell.current) return;
+      if (is_over(event, shell.current)) return;
       event.preventDefault();
       event.stopPropagation();
       go();
@@ -595,14 +652,14 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   useEffect(() => {
     const { about } = annotations;
     const onKeyDown = event => {
-      if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || !about.can_write) return;
-      if (is_typing(event.target) || event.target.closest?.('[role="menu"], [role="listbox"]')) return;
-      const dialog = event.target.closest?.('[role="dialog"], [role="alertdialog"]');
-      if (dialog && dialog !== shell.current) return;
-      const key = event.key.toLowerCase();
-      if (key === 't') about.openField();
-      else if (key === 'n') about.toggleNothing();
-      else if (about.active && /^[1-9]$/.test(key)) annotations.pickLabel(annotations.label_keys.keys[Number(key) - 1]);
+      if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey || !about.can_write) return;
+      if (is_typing(event.target) || is_over(event, shell.current)) return;
+      const key = event.key.toLowerCase(), pressed = digit_of(event);
+      // (a text's lines first: its viewer says whether some are picked)
+      if (pressed && (about.active || pressed.add || (annotations.whole_selected && annotations.media !== 'text'))) annotations.pickLabel(annotations.label_keys.keys[pressed.digit - 1], pressed);
+      else if (event.shiftKey) return;
+      else if (key === 't') about.openField();
+      else if (key === 'n') annotations.markNothing();
       else if (about.turned_on && key === 'escape') about.setOn(false);
       else return;
       event.preventDefault();
@@ -615,8 +672,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     const onKeyDown = event => {
       if (event.defaultPrevented) return;
       // in a dialog over the viewer: its own
-      const dialog = event.target.closest?.('[role="dialog"], [role="alertdialog"]');
-      if (dialog && dialog !== shell.current) return;
+      if (is_over(event, shell.current)) return;
       const plain = !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
       const go = plain && ({ PageDown: next, PageUp: previous, ...(plays ? {} : { j: next, k: previous }) })[event.key];
       // the page keys also work from a label being typed: it's saved, like when people click elsewhere
@@ -630,6 +686,9 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         if (event.repeat) return;
         return annotations.copyFrom(index > 0 ? item_at(index - 1) : null);
       }
+      // a text that isn't there yet: rated by its name
+      const pressed = annotations.media === 'text' && annotations.about.can_write && !event.repeat && digit_of(event);
+      if (pressed && annotations.pickLabel(annotations.label_keys.keys[pressed.digit - 1], pressed)) return event.preventDefault();
       if (plain && (event.key === 'Delete' || event.key === 'Backspace') && annotations.selected === null && annotations.removeTicked()) return event.preventDefault();
       // the arrows move the selected annotation (the viewers) when it can be edited: a read-only one doesn't move,
       // and the arrows still go to the previous and next inputs. On sounds and videos they go through time
@@ -642,6 +701,13 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  // ...nor do the viewers hear those of what's over them, once it did
+  useEffect(() => {
+    const listener = event => { if (is_over(event, shell.current) && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation(); };
+    document.body.addEventListener('keydown', listener);
+    return () => document.body.removeEventListener('keydown', listener);
+  }, []);
 
   const editing = { ...annotations.viewer, renderSelectedRegion: () => <RegionLabel editor={annotations}/> };
   const name = input ? input_name(input) : '';
@@ -705,13 +771,13 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         <div className="qa-viewer-main">
           <div className="qa-viewer-stage" onPointerDown={event => { if (annotation && !event.target.closest('.qa-viewer-arrow')) setTouched(annotation); }}>
             <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label={`Previous ${noun}`} disabled={!has_previous} onClick={previous}/>
-            <div className="qa-viewer-image">
+            <div className="qa-viewer-image" data-media={annotations.media}>
               {input ? <InputPicture key={input.id} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={annotations.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
             </div>
             <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>
           </div>
           <footer className={`qa-viewer-footer ${Classes.TEXT_MUTED}`}>
-            <Said editor={annotations}/>
+            <Said editor={annotations} kept={kept}/>
             <Keys editor={annotations} is_image={is_image && !!input && !is_empty} has_frames={data?.is_folder && data.files?.length > 1} browsing={browsing && noun}/>
           </footer>
         </div>
@@ -750,14 +816,14 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
               </Fragment>)}
             </dl>
           </section>}
-          <MadeFrom project={project} input={input} onNavigate={onClose}/>
-          <UsedToMake project={project} input={input} onNavigate={onClose}/>
+          <MadeFrom project={project} input={input}/>
+          <UsedToMake project={project} input={input}/>
           <Sidecars project={project} input={input}/>
-          <InCollections project={project} input={input} onNavigate={onClose}/>
-          <Batches project={project} input={input} onNavigate={onClose}/>
+          <InCollections project={project} input={input}/>
+          <Batches project={project} input={input}/>
           <section>
             <h2>Recent runs</h2>
-            <Runs project={project} input={input} onNavigate={onClose}/>
+            <Runs project={project} input={input}/>
           </section>
         </aside>}
       </div>

@@ -44,6 +44,8 @@ class AddedInputs:
   inputs: List[CollectionInput] = field(default_factory=list)
   added: int = 0
   known: int = 0
+  # new ones that the server looked for and didn't find: added too. It can't tell for files it doesn't see
+  not_found: List[str] = field(default_factory=list)
 
   def __len__(self) -> int:
     return len(self.inputs)
@@ -168,7 +170,14 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   `metadata`: for every input, merged into theirs, like runs' input metadata (qaboard.yaml inputs.metadata).
   `project`: by default the project of the current directory's qaboard.yaml. `server`/`token`: by default those `qa` uses.
   Inputs the project already has stay as they are (their metadata is merged). Raises CollectionError when it can't.
+  Files the server looks for and doesn't find are added too: they're in the answer's `not_found`, with a warning.
   """
+  return _add(inputs, database=database, project=project, metadata=metadata, server=server, token=token)
+
+
+def _add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = None, project: Optional[str] = None, metadata: Optional[Dict[str, Any]] = None,
+         server: Optional[str] = None, token: Optional[str] = None, only_known: bool = False) -> AddedInputs:
+  """add(). `only_known`: adds nothing, those the project doesn't have come without an id"""
   project = project or current_project()
   if not project:
     raise CollectionError("To add inputs, give the project: qaboard.inputs.add(paths, project=\"group/repo\"), "
@@ -187,7 +196,7 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   server = (server or default_server()[0]).rstrip('/')
   for chunk in _chunks(items):
     try:
-      answer = _request(server, 'inputs', None, token, method='POST', json={"project": project, "inputs": chunk})
+      answer = _request(server, 'inputs', None, token, method='POST', json={"project": project, "inputs": chunk, **({"only_known": True} if only_known else {})})
     except ResultsError as e:
       if e.status is None:
         from .credentials import describe_network_error
@@ -198,6 +207,10 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
     result.inputs.extend(CollectionInput(id=i.get('id'), database=str(i['database']), path=str(i['path'])) for i in answer.get('inputs') or [])
     result.added += int(answer.get('added') or 0)
     result.known += int(answer.get('known') or 0)
+    result.not_found.extend(str(item.absolute_path) for item, i in zip(result.inputs[-len(answer.get('inputs') or []):], answer.get('inputs') or []) if i.get('not_found'))
+  if result.not_found:
+    more = f" and {len(result.not_found) - 5:,} more" if len(result.not_found) > 5 else ''
+    click.secho(f"qaboard: not found on the server: {', '.join(result.not_found[:5])}{more}. Added to {project}'s inputs anyway: check the paths", fg='yellow', err=True)
   return result
 
 

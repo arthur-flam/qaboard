@@ -5,20 +5,20 @@
 import { screen, waitFor } from '@testing-library/react';
 
 import { renderWithProviders } from '../../test-utils';
-import { SoundPreview, TextPreview } from '../FilePreview';
-import { first_lines, sound_view } from '../fileStarts';
+import { SoundPreview, TextPreview, lines_layout, shared_start } from '../FilePreview';
+import { first_lines, height_of, sound_view } from '../fileStarts';
 
 const bytes = text => new TextEncoder().encode(text);
 const input = { id: 1, public_id: 'abcdabcdabcdabcd', path: 'a.log', url: '/s/data/a.log' };
 
 // 16 bits, mono: silence then a loud second half
-const wav = (samples = 8000) => {
+const wav = (level = 20000, samples = 8000) => {
   const view = new DataView(new ArrayBuffer(44 + 2 * samples));
   const write = (at, text) => [...text].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
   write(0, 'RIFF'); view.setUint32(4, 36 + 2 * samples, true); write(8, 'WAVEfmt ');
   view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, 8000, true); view.setUint32(28, 16000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
   write(36, 'data'); view.setUint32(40, 2 * samples, true);
-  for (let i = samples / 2; i < samples; i++) view.setInt16(44 + 2 * i, i % 2 ? 20000 : -20000, true);
+  for (let i = samples / 2; i < samples; i++) view.setInt16(44 + 2 * i, i % 2 ? level : -level, true);
   return view.buffer;
 };
 const serve = answer => {
@@ -33,8 +33,23 @@ test('the first lines of a text', () => {
   expect(first_lines(bytes('\n \n'))).toBe(null);
   expect(first_lines(new Uint8Array([97, 0, 98]))).toBe(null);
   // a character cut by the range
-  expect(first_lines(bytes('é').slice(0, 1))).toBe(null);
-  expect(first_lines(new Uint8Array([97, ...bytes('é').slice(0, 1)]))).toEqual(['a']);
+  expect(first_lines(bytes(`${'x'.repeat(2047)}é`).slice(0, 2048))).toEqual(['x'.repeat(2047)]);
+  // not in UTF-8: windows-1252, then UTF-16
+  expect(first_lines(new Uint8Array([99, 97, 102, 0xE9]))).toEqual(['café']);
+  expect(first_lines(new Uint8Array([0xFF, 0xFE, 104, 0, 105, 0]))).toEqual(['hi']);
+});
+
+test('lines are shown whole when there is room, else without what they all start with, else cut', () => {
+  const log = n => Array.from({ length: n }, (_, i) => `2027-01-04T10:00:4${i}Z ERROR sensor timeout`);
+  expect(lines_layout(['short', 'x'.repeat(100)], 220)).toEqual({ start: '', rows: null });
+  expect(lines_layout(log(6), 220)).toEqual({ start: '2027-01-04T10:00:', rows: null });
+  // room for them all: nothing dropped
+  expect(lines_layout(log(6), 340)).toEqual({ start: '', rows: null });
+  expect(lines_layout(Array.from({ length: 3 }, (_, i) => `${i}${'x'.repeat(400)}`), 220)).toEqual({ start: '', rows: 3 });
+  // words and numbers aren't cut, short starts stay
+  expect(shared_start(['measured 100', 'measured 120'])).toBe('measured ');
+  expect(shared_start(['a: 1', 'a: 2'])).toBe('');
+  expect(shared_start(['the only line of it'])).toBe('');
 });
 
 test('a text asks for its start only, also when the server sends it all', async () => {
@@ -61,7 +76,17 @@ test('the waveform of a sound, read once for its tiles', async () => {
   expect(screen.queryByText('none')).not.toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(1);
   const heights = [...screen.getByText('Audio · .wav').parentElement.querySelectorAll('rect')].map(bar => Number(bar.getAttribute('height')));
-  expect([heights[0], heights.at(-1)]).toEqual([2, 100]);
+  expect(heights[0]).toBe(1);
+  expect(heights.at(-1)).toBeCloseTo(100 * height_of(20000 / 32768), 3);
+  expect(screen.queryByText('silent')).not.toBeInTheDocument();
+});
+
+test('the scale is the same for all sounds: a quiet one looks quiet, silence is flat and said', async () => {
+  // full scale, -21 dBFS, -40, then under -60
+  expect([height_of(1), height_of(0.09), height_of(0.01), height_of(0.0001)].map(height => Math.round(100 * height))).toEqual([100, 16, 3, 1]);
+  serve(() => { const body = wav(10); return new Response(body, { status: 200, headers: { 'Content-Length': String(body.byteLength) } }); });
+  renderWithProviders(<SoundPreview project="p" input={{ ...input, path: 'silent.wav' }} label="Audio">none</SoundPreview>);
+  expect(await screen.findByText('silent')).toBeInTheDocument();
 });
 
 test('a big sound is not read', async () => {

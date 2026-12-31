@@ -25,7 +25,7 @@ project looked from sees its inputs' annotations, whichever project they were ma
 another project or personal. Anyone signed in makes sets. Who created a set edits it, and says whether everyone who sees
 it edits its annotations; the set's name, color and archiving stay theirs. Server admins do all of it too. Every change is audited, and kept in the annotation's history.
 """
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
 from flask import request, jsonify
 from sqlalchemy.exc import IntegrityError
@@ -38,7 +38,7 @@ from ..inputs.collections import CollectionError, clean_project, clean_text, fla
 from ..inputs.annotation_imports import clean_import, plan_import, AUTO
 from ..inputs.annotations import (
   AnnotationError, clean_strings, clean_asked_inputs, choose_sets, name_and_date, names_of_file, MAX_SETS_ASKED, MAX_LABELS_ASKED, MAX_ANNOTATIONS_FOUND,
-  normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_said, require_said, clean_method,
+  normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_said, clean_labels, require_said, clean_method,
   clean_version, clean_label_query, clean_visibility, clean_editors, refuse_renamed, clean_path, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_annotation,
   serialize_change, stale_error, snapshot, scope_of as scope_of_sets, MAX_ANNOTATIONS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
 )
@@ -52,7 +52,7 @@ from .inputs import error_response, current_user_info, readable_scope, input_see
 
 # more annotated inputs than that in a project: the viewers ask for each input's annotations
 MAX_ANNOTATED_INPUTS = 10_000
-# annotations an import says it left as people changed them
+# annotations an import says it left as they were
 MAX_KEPT_LISTED = 100
 
 
@@ -233,10 +233,11 @@ def is_taken(taken: Optional[dict], name: str, viewer: Viewer) -> bool:
   return taken is not None and not (taken['name'] != name and can_share(taken, viewer.user_id, viewer.is_admin))
 
 
-def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = '', visibility: str = 'everyone', editors: str = 'creator', color: Optional[str] = None) -> int:
+def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = '', visibility: str = 'everyone', editors: str = 'creator', color: Optional[str] = None,
+                 labels: Sequence[str] = ()) -> int:
   """Raises IntegrityError when someone just took the name"""
-  set_id = annotation_catalog.create_set(name, description, visibility, project_id if visibility == 'project' else None, editors, viewer.user_id, color=color, scope=scope_of_sets(project_id))
-  audit('annotation_set.create', 'annotation_set', set_id, name, project_id=project_id, meta={"visibility": visibility, "editors": editors})
+  set_id = annotation_catalog.create_set(name, description, visibility, project_id if visibility == 'project' else None, editors, viewer.user_id, color=color, scope=scope_of_sets(project_id), labels=labels)
+  audit('annotation_set.create', 'annotation_set', set_id, name, project_id=project_id, meta={"visibility": visibility, "editors": editors, **({"labels": list(labels)} if labels else {})})
   db_session.commit()
   return set_id
 
@@ -246,9 +247,10 @@ def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = 
 @login_required
 def create_annotation_set():
   """
-  {project, name, description?, color?, visibility?, editors?} => the Set, 201. 409 if the name is taken, whoever sees the set that has
+  {project, name, description?, color?, labels?, visibility?, editors?} => the Set, 201. 409 if the name is taken, whoever sees the set that has
   it (also in other capitals), with this `set` when the caller sees it. A name that a set had before it was renamed is taken too, but for who made that set.
   `visibility`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
+  `labels`: those it's made for, in order: offered first to who annotates in it. Its annotations can have others.
   `editors`: who writes annotations in it, its `creator` (default) or `everyone` who sees it. Made by anyone signed in who reads the project.
   """
   viewer = Viewer()
@@ -261,7 +263,7 @@ def create_annotation_set():
     project_id = clean_project(body.get('project'))
     name = normalize_set_name(body.get('name'))
     description = clean_text(body.get('description'), MAX_DESCRIPTION, 'description')
-    color = clean_color(body.get('color'))
+    color, labels = clean_color(body.get('color')), clean_labels(body.get('labels'), 'Sets')
     visibility, editors = who_asks(body)
   except CollectionError as e:
     return error_response(e)
@@ -274,7 +276,7 @@ def create_annotation_set():
   if (alike := annotation_catalog.set_with_case(name, scope_of_sets(project_id))) is not None:
     return name_taken_response(name, alike, viewer, project_id)
   try:
-    set_id = save_new_set(viewer, project_id, name, description, visibility, editors, color)
+    set_id = save_new_set(viewer, project_id, name, description, visibility, editors, color, labels)
   except IntegrityError:
     db_session.rollback()
     return name_taken_response(name, annotation_catalog.set_named(name, scope_of_sets(project_id)), viewer, project_id)
@@ -328,7 +330,7 @@ def shown_scope(annotation_set, project_id: str, viewer: Viewer):
 @resolves(AnnotationSet, 'set_id')
 def edit_annotation_set(set_id):
   """
-  {name?, description?, color?, archived?, visibility?, editors?, project?} => the Set. By its creator, or a server admin.
+  {name?, description?, color?, labels?, archived?, visibility?, editors?, project?} => the Set. By its creator, or a server admin.
   `name`: the one it had still leads to it. `visibility`: who sees it (`project`: the one looked from and those under it).
   `editors`: who writes annotations in it, its `creator` or `everyone` who sees it. The set itself stays its creator's.
   """
@@ -359,6 +361,8 @@ def edit_annotation_set(set_id):
       fields['description'] = clean_text(body['description'], MAX_DESCRIPTION, 'description')
     if 'color' in body:
       fields['color'] = clean_color(body['color'])
+    if 'labels' in body:
+      fields['labels'] = clean_labels(body['labels'], 'Sets')
     if 'archived' in body:
       fields['archived'] = clean_flag(body['archived'], 'archived')
     refuse_renamed(body)
@@ -616,7 +620,8 @@ def import_annotations():
   `input`: an id (POST /inputs registers files, and answers their ids). Each comes with all its annotations: those that earlier imports made
   and that aren't there anymore are deleted. `id`: what the file or tool calls the annotation, unique for its input. It can give new ones at each export:
   an annotation that says the same is the same (annotation_imports.pair).
-  What people drew, changed or deleted stays as it is: `kept`, how many, and `kept_annotations`, the first 100: [{input, id, annotation: its public id}]. `refused`: [{input, id, index, error}], those that aren't valid; the others are saved.
+  What people drew, changed or deleted stays as it is, and so does what one that's refused may be: `kept`, how many, and `kept_annotations`, the first 100: [{input, id, annotation: its public id}].
+  `refused`: [{input, id, index, error}], those that aren't valid; the others are saved. When one has no `id`, nothing is deleted on its input.
   """
   viewer = Viewer()
   if not viewer.user_id:
@@ -641,8 +646,8 @@ def import_annotations():
       raise AnnotationError("An input is there twice: send all its annotations together", reason='invalid_inputs')
     # before the locks: reading a video's size again ends the transaction (size_for)
     fit_inputs(by_id)
-    if not any(of_input.annotations for of_input in asked) and any(of_input.refused for of_input in asked) and annotation_catalog.set_named(normalize_set_name(body.get('set')), scope_of_sets(project_id)) is None:
-      # not an empty set for a file that's all wrong
+    if not any(of_input.annotations for of_input in asked) and annotation_catalog.set_named(normalize_set_name(body.get('set')), scope_of_sets(project_id)) is None:
+      # not an empty set for a file that's empty or all wrong
       return jsonify({"set": None, "created": False, "added": 0, "updated": 0, "deleted": 0, "unchanged": 0, "kept": 0, "kept_annotations": [], "refused": all_refused(asked)})
     annotation_set, created, error = set_to_import_in(body, viewer, project_id)
   except CollectionError as e:

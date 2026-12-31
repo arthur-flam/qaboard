@@ -143,7 +143,7 @@ export const Gallery = ({ project, items, count, loadMore, set_of, is_deleted, g
           const set = set_of(annotation);
           return <Tile
             key={annotation.id} project={project} annotation={annotation} set={set} color={set ? set_color(set) : undefined} group={group} picture={picture} width={tile} whole={whole}
-            selected={selection.selected.has(annotation.id)} deleted={is_deleted(annotation)} onToggle={() => { setFocused(index); onSelectionChange(toggle_selection(selection, index, item_at)); }}
+            selected={selection.selected.has(annotation.id)} deleted={is_deleted(annotation)} onToggle={event => { setFocused(index); onSelectionChange(click_selection(selection, index, item_at, { shift: event.nativeEvent.shiftKey, toggle: true })); }}
             data-index={index} aria-colindex={column + 1} tabIndex={index === focus_index ? 0 : -1}
             onClick={event => onClick(event, index)} onFocus={() => setFocused(index)}
             onPointerEnter={() => { leave.current = onHover?.(annotation.input); }} onPointerLeave={() => { leave.current?.(); leave.current = null; }}

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
-import { differenceToRegion, formatDifference, presetRegions, registerRegionProvider, regionProviders } from '../regionProviders';
+import { differenceToRegion, formatDifference, presetRegions, registerRegionProvider, regionProviders, free_color, set_color } from '../regionProviders';
 
 
 describe('presetRegions', () => {
@@ -98,4 +98,13 @@ describe('annotations', () => {
     expect(provider.key({ output_new, path: 'out.png' })).toEqual(['/db/a.bmp']);
     expect(provider.available({ output_new: { ...output_new, deleted: true } })).toBe(false);
   });
+});
+
+test("a new set gets a color that the others don't have, while there are some", () => {
+  const sets = [];
+  for (let id = 1; free_color(sets); id++) sets.push({ id, color: free_color(sets) });
+  expect(sets.length).toBeGreaterThanOrEqual(10);
+  expect(new Set(sets.map(set_color)).size).toBe(sets.length);
+  // the automatic color of a set counts
+  expect(free_color([{ id: 1, color_index: 0 }])).not.toBe(set_color({ id: 1, color_index: 0 }));
 });

@@ -95,7 +95,7 @@ describe('annotations on a video', () => {
     key('.');
     key('.');
     key('o');
-    expect(onRegionCreate).toHaveBeenLastCalledWith({ start: 0.04, end: 0.16, by: 'keys' });
+    expect(onRegionCreate).toHaveBeenLastCalledWith({ start: 0.04, end: 0.16, by: 'keys', playing: false });
   });
 
   it('moves a box with the arrows, the frames with , and .', async () => {

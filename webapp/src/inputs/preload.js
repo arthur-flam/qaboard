@@ -1,12 +1,14 @@
 // What the viewer of inputs (InputViewer.jsx) will need, loaded before people ask for it, and only what's cheap:
 // - its code, once the page with the grid has nothing else to do, or when the pointer is on a tile
 // - what the server says of the input under the pointer
-// - in the viewer, the next and previous inputs: what the server says of them, and a picture. It's the file when it's small, else
+// - in the viewer, the next and previous inputs: their annotations at once, as people rate files faster than a server far away answers; then
+//   what the server says of them, and a picture. It's the file when it's small, else
 //   the server's preview (~100 KB), which shows until the image's own pixels are there
 // Nothing on slow connections, nor when people ask browsers to save data.
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { inputAnnotationsQuery } from "./annotations";
 import { file_kind, inputQuery, is_browser_image, thumbnail_url } from "./api";
 import { input_pictures } from "./pictures";
 import { useSiteConfig } from "../hooks/server";
@@ -78,10 +80,20 @@ export const preloadInput = async ({ queryClient, project, input, image_servers,
 // How long people stay on an input before we load those around it: not while they go through many
 const settled_ms = 300;
 
-// `around`: the inputs next to the one shown, the likeliest next first
-export const usePreloadedInputs = ({ project, around }) => {
+// `around`: the inputs next to the one shown, the likeliest next first. `further`: the one after
+export const usePreloadedInputs = ({ project, around, further }) => {
   const queryClient = useQueryClient();
   const { image_servers } = useSiteConfig();
+  const soon = [...around, further].filter(Boolean);
+  const soon_ids = soon.map(input => input.id).join(' ');
+  useEffect(() => {
+    if (!can_preload()) return;
+    for (const input of soon) {
+      queryClient.prefetchQuery(inputAnnotationsQuery(input.id, project));
+      queryClient.prefetchQuery(inputQuery(project, ref(input)));
+    }
+    // oxlint-disable-next-line react/exhaustive-deps -- when the inputs change, not their objects
+  }, [queryClient, project, soon_ids]);
   const ids = around.filter(Boolean).map(input => input.id).join(' ');
   useEffect(() => {
     if (!ids || !can_preload()) return undefined;

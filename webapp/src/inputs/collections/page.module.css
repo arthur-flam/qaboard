@@ -195,6 +195,14 @@
 .value:hover {
   box-shadow: inset 0 0 0 1px var(--qa-border);
 }
+/* nothing left with it: it stays where it was, for when the filters change */
+.value:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.value:hover:disabled {
+  box-shadow: none;
+}
 .value[aria-pressed="true"] {
   background: var(--qa-intent-primary);
   color: #ffffff;
@@ -318,8 +326,26 @@
   color: #f6f7f9;
   box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.4), 0 8px 24px rgba(17, 20, 24, 0.35);
 }
+.edit_bar :global(.bp6-button) {
+  white-space: nowrap;
+}
+.edit_notes {
+  flex: 1 1 100px;
+  min-width: 100px;
+}
 
 /* -- Who runs on it */
+p.not_run {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.not_run > :first-child {
+  flex: none;
+  margin-top: 3px;
+  color: var(--qa-text-warning);
+}
 .batches {
   display: flex;
   flex-direction: column;
@@ -536,6 +562,10 @@ a.batch:hover {
 }
 
 @media (max-width: 1100px) {
+  /* the page's last column is under it: the feedback button would be over its corner */
+  .edit_bar {
+    padding-right: calc(12px + var(--qa-feedback-room, 0px) / 2);
+  }
   .columns {
     flex-direction: column;
   }

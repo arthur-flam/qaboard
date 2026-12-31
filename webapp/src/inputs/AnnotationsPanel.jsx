@@ -23,11 +23,13 @@ import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
 import {
   annotationHistoryQuery, describe_change, made_words, person, is_saved_id, annotation_label, OWN_GROUP, place_words, sharing_words, group_owner, whose_set,
-  has_box, has_lines, has_time, is_point, is_polygon, is_whole, size_words, SEEN_BY,
+  has_box, has_lines, has_time, is_point, is_polygon, is_whole, size_words, SEEN_BY, clean_labels,
 } from "./annotations";
 import { AboutInput } from "./AboutInput";
+import { Described } from "./Described";
+import { without_marks } from "./annotationsPage/Tile";
 import { DescriptionField, LabelsField, leave_field, LinesFields, PointFields, RectFields, TimeFields } from "./annotationFields";
-import { has_changed, moved_to, quote_of } from "./textLines";
+import { has_changed, in_file, in_part, moved_to, quote_of } from "./textLines";
 import { max_keys } from "./labelKeys";
 
 
@@ -225,10 +227,26 @@ const Panel = styled.section`
   }
   .qa-details-title {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 6px;
-    min-width: 0;
     font-weight: 600;
+  }
+  .qa-details-title > div {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    min-width: 0;
+    min-height: 24px;
+    overflow-wrap: anywhere;
+  }
+  .qa-details-title .${Classes.TAG} {
+    flex: none;
+    max-width: 100%;
+  }
+  .qa-details-title > .${Classes.BUTTON} {
+    flex: none;
   }
   .qa-rect-fields {
     display: grid;
@@ -350,15 +368,17 @@ const ReadOnlyNote = ({ editor, group, annotation }) => <div style={{ fontSize: 
 // The lines aren't those that were marked: what they were, and where they are now
 const ChangedSince = ({ text, annotation, onChange }) => {
   if (!text) return null;
-  const { lines, truncated } = text;
-  if (annotation.first_line > lines.length) return <p className="qa-muted" style={{ margin: 0 }}>{truncated ? 'Further down than what shows: “Show more”, over the text.' : 'The file changed since: it has fewer lines now.'}</p>;
-  if (annotation.last_line > lines.length && truncated) return null;
-  if (!has_changed(lines, annotation)) return null;
-  const now = moved_to(lines, annotation);
+  const { lines, truncated, offset = 0, total } = text;
+  if (annotation.first_line > (total ?? Infinity)) return <p className="qa-muted" style={{ margin: 0 }}>The file changed since: it has fewer lines now.</p>;
+  // of a big file, a part shows: not these lines, or not all of them
+  const here = in_part(annotation, offset);
+  if (here.first_line < 1 || here.first_line > lines.length || (here.last_line > lines.length && truncated)) return null;
+  if (!has_changed(lines, here)) return null;
+  const moved = moved_to(lines, here), now = moved && in_file(moved, offset);
   return <Callout intent={Intent.WARNING} icon="warning-sign" compact>
     The file changed since. It was about:
     <pre className="qa-quote">{annotation.quote}</pre>
-    {now && onChange && <Button size="small" icon="arrow-right" text={`Move it to ${size_words({ ...annotation, ...now })}`} title="Where these lines are now" onClick={() => onChange({ ...now, quote: quote_of(lines, now.first_line, now.last_line) })}/>}
+    {now && onChange && <Button size="small" icon="arrow-right" text={`Move it to ${size_words({ ...annotation, ...now })}`} title="Where these lines are now" onClick={() => onChange({ ...now, quote: quote_of(lines, moved.first_line, moved.last_line) })}/>}
     {now && !onChange && `They're now ${size_words({ ...annotation, ...now })}.`}
   </Callout>;
 };
@@ -369,11 +389,12 @@ const AnnotationDetails = ({ editor, annotation }) => {
   const update = changes => editor.update(annotation.id, changes);
   return <div className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
-      <span className="qa-swatch" style={{ '--group-color': annotation.color ?? group?.shown_color }}/>
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={group ? `In the set ${group.name}` : undefined}>{group?.name ?? 'Annotation'}</span>
-      {annotation.saving && <Tag minimal>saving…</Tag>}
-      {!can_edit && <Tag minimal icon="lock">read-only</Tag>}
-      <span style={{ flex: 1 }}/>
+      <div>
+        <span className="qa-swatch" style={{ '--group-color': annotation.color ?? group?.shown_color }}/>
+        <span title={group ? `In the set ${group.name}` : undefined}>{group?.name ?? 'Annotation'}</span>
+        {annotation.saving && <Tag minimal>saving…</Tag>}
+        {!can_edit && <Tag minimal icon="lock">read-only</Tag>}
+      </div>
       <Button size="small" variant="minimal" icon="cross" aria-label="Unselect (Esc)" title="Unselect (Esc)" onClick={() => editor.setSelected(null)}/>
     </div>
     {!can_edit && <ReadOnlyNote editor={editor} group={group} annotation={annotation}/>}
@@ -383,7 +404,7 @@ const AnnotationDetails = ({ editor, annotation }) => {
     <LabelsField annotation={annotation} group={group} project={editor.project} onChange={labels => editor.label(annotation.id, { labels })} disabled={!can_edit}/>
     {can_edit
       ? <DescriptionField description={annotation.description} onChange={description => update({ description })}/>
-      : !!annotation.description && <p className="qa-description">{annotation.description}</p>}
+      : !!annotation.description && <p className="qa-description"><Described text={annotation.description}/></p>}
     {has_time(annotation) && <TimeFields editor={editor} annotation={annotation} onChange={update} disabled={!can_edit}/>}
     {is_polygon(annotation) ? <div className="qa-muted">An outline with {annotation.points.length} corners, {annotation.w}×{annotation.h} at ({annotation.x}, {annotation.y})</div>
       : has_box(annotation) && <RectFields annotation={annotation} onChange={update} disabled={!can_edit}/>}
@@ -407,10 +428,11 @@ const ExternalDetails = ({ editor, selected }) => {
   const { source, region, group } = selected;
   return <div className="qa-details" role="region" aria-label="Selected annotation">
     <div className="qa-details-title">
-      <span className="qa-swatch" style={{ '--group-color': region.color }}/>
-      <span>{region.label ?? 'Annotation'}</span>
-      <Tag minimal icon="lock" title={`From ${source.label}: read-only here`}>{source.label}</Tag>
-      <span style={{ flex: 1 }}/>
+      <div>
+        <span className="qa-swatch" style={{ '--group-color': region.color }}/>
+        <span>{region.label ?? 'Annotation'}</span>
+        <Tag minimal icon="lock" title={`From ${source.label}: read-only here`}>{source.label}</Tag>
+      </div>
       <Button size="small" variant="minimal" icon="cross" aria-label="Unselect (Esc)" title="Unselect (Esc)" onClick={() => editor.setSelected(null)}/>
     </div>
     <dl>
@@ -454,7 +476,7 @@ const AnnotationItem = ({ editor, id, label, detail, place, description, color, 
     <span className="qa-item-label">
       {color && <span className="qa-swatch" style={{ '--group-color': color, display: 'inline-block', marginRight: 6 }}/>}
       {label || <span className="qa-muted">No label</span>}
-      {description && <span className="qa-item-description">{description}</span>}
+      {description && <span className="qa-item-description">{without_marks(description)}</span>}
     </span>
     <span className="qa-muted" title={place}>{detail}</span>
   </button>
@@ -481,6 +503,12 @@ const Shows = ({ shown, onChange, name, title, children }) => <label className="
   <span className="qa-group-name"><span className="qa-swatch"/>{name}{children}</span>
 </label>;
 
+// Someone else's archived set only says what isn't used anymore: not listed, but for the annotation people opened, or selected
+const sets_shown = editor => {
+  const opened = editor.annotations.filter(a => a.id === editor.spot_id || a.id === editor.selected).map(a => a.group);
+  return editor.groups.filter(group => group.mine || !group.archived || editor.visible(group) || opened.includes(group.id));
+};
+
 const QaboardGroups = ({ editor }) => {
   const { ticks } = editor;
   const pick_of = a => ({ input: editor.input, annotation: a, frame: editor.frame, set_name: editor.group_of(a.group)?.name });
@@ -491,9 +519,10 @@ const QaboardGroups = ({ editor }) => {
     can: id => can(find(id)),
     toggle: id => ticks.has(id) ? ticks.remove([id]) : ticks.add([pick_of(find(id))]),
   } : null;
-  if (editor.groups.length === 0) return null;
+  const listed = sets_shown(editor);
+  if (listed.length === 0) return null;
   // one's empty sets are in "Save in"
-  const mine = editor.groups.filter(group => group.mine && (group.shown_count > 0 || group.id === editor.draw_group?.id)), others = editor.groups.filter(group => !group.mine);
+  const mine = listed.filter(group => group.mine && (group.shown_count > 0 || group.id === editor.draw_group?.id)), others = listed.filter(group => !group.mine);
   const others_shown = others.some(editor.visible);
   const list = (groups, label) => <ul className="qa-facet-list" style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label={label}>
     {groups.map(group => {
@@ -573,34 +602,70 @@ const Sharing = ({ editor, group }) => {
   </span>;
 };
 
+const LABEL_KEYS_INPUT = 'qa-label-keys-input';
+
+// People's own keys in the set, or its labels, for everyone: these are for who has its settings
+const LabelKeysForm = ({ editor }) => {
+  const { keys, declared } = editor.label_keys, group = editor.keys_group;
+  const [text, setText] = useState('');
+  // what they changed, until it's closed: the server answers later
+  const [changed, setChanged] = useState(null);
+  const saves = useRef(Promise.resolve());
+  const shared = !!(changed ?? declared);
+  const labels = shared ? changed ?? declared : keys;
+  const declare = next => {
+    setChanged(next);
+    // one after the other: each sends them all
+    saves.current = saves.current.then(() => editor.declareLabels(next)).catch(error => {
+      setChanged(null);
+      toaster.show({ message: `Could not save the labels of ${group.name}: ${errorMessage(error)}`, intent: Intent.DANGER });
+    });
+  };
+  const save = next => shared ? declare(clean_labels(next)) : editor.label_keys.setKeys(next);
+  if (shared && !group.can_share) return <div style={{ padding: 12, width: 280 }}>
+    <p style={{ margin: 0 }}>The labels of <b>{group.name}</b>, the same keys for everyone. {group_owner(group)} chooses them.</p>
+    {labels.length > max_keys && <p className="qa-muted" style={{ margin: '8px 0 0' }}>Also, without a key: {labels.slice(max_keys).join(', ')}</p>}
+  </div>;
+  const is_full = !shared && labels.length >= max_keys;
+  return <div style={{ padding: 12, width: 300 }}>
+    <FormGroup
+      label={shared ? `Labels of ${group.name}` : 'Labels on the keys 1 to 9'} labelFor={LABEL_KEYS_INPUT} style={{ margin: 0 }}
+      helperText={shared ? 'For everyone who annotates in this set, in their order: the first 9 are on the keys. Without any, people have their own.' : 'In their order. Only yours, for this set: labels you use go on the free keys.'}
+    >
+      <TagInput
+        values={labels.map((label, i) => <span key={label}>{i < max_keys && `${i + 1} `}{label}</span>)} fill addOnBlur separator={/[,\n\r]/} inputValue={text} onInputChange={event => setText(event.target.value)}
+        onAdd={values => { save([...labels, ...values]); setText(''); }} onRemove={(_, i) => save(labels.filter((__, k) => k !== i))}
+        placeholder={is_full ? '' : 'Add labels'} inputProps={{ id: LABEL_KEYS_INPUT, disabled: is_full }} tagProps={{ minimal: true }}
+      />
+    </FormGroup>
+    {!shared && group?.can_share && is_saved_id(group.id) && labels.length > 0 && <Button
+      size="small" variant="minimal" icon="people" text="Same keys for everyone" style={{ marginTop: 8 }}
+      title={`Make them the labels of ${group.name}: 1 is ${labels[0]} for all who annotate in it`} onClick={() => declare(labels)}
+    />}
+  </div>;
+};
+
 // The labels on the keys 1-9: a click does what the key does (editor.pickLabel)
 const LabelKeys = ({ editor }) => {
-  const { keys, setKeys } = editor.label_keys;
+  const { keys, declared } = editor.label_keys;
   const { annotation, active_label, about } = editor;
-  const for_selected = editor.selected_editable && !active_label && !about.active;
-  const for_file = about.active || (editor.media === 'text' && !for_selected);
-  const [text, setText] = useState('');
+  const for_selected = editor.keys_for === 'selected', for_file = editor.keys_for === 'file';
   return <div className="qa-label-keys" role="group" aria-label="Labels on the keys 1 to 9">
     {keys.length > 0 && <span className="qa-muted" style={{ fontSize: 12 }}>{for_file ? `Label the ${editor.noun}` : for_selected ? 'Label the one selected' : 'Label the next ones'}</span>}
     {keys.map((label, i) => {
-      const on = for_file ? about.labels.includes(label) : for_selected ? annotation?.labels[0] === label : active_label === label;
+      const on = for_file ? about.labels.includes(label) : for_selected ? !!annotation?.labels.includes(label) : active_label === label;
       return <Button
         key={label} size="small" variant={on ? 'solid' : 'minimal'} active={on} aria-pressed={on} aria-keyshortcuts={String(i + 1)} ellipsizeText
         text={<><kbd style={editor.color_by === 'label' ? { borderBottom: `2px solid ${editor.label_color(label)}` } : undefined}>{i + 1}</kbd>{label}</>}
-        title={for_file ? `${on ? 'Remove' : 'Label'} the ${editor.noun} ${label} (${i + 1})` : for_selected ? `Label the selected region ${label} (${i + 1})` : on ? `Stop labeling the next regions ${label} (${i + 1})` : `Draw regions labeled ${label} (${i + 1})`}
-        onClick={() => editor.pickLabel(label, { toggle: true })}
+        title={for_file ? `${on ? 'Not' : 'Label'} the ${editor.noun} ${label} (${i + 1})${!on && about.labels.length > 0 ? '. With Shift: next to its labels' : ''}` : for_selected ? `Label the one selected ${label} (${i + 1}). With Shift: next to its labels` : on ? `Stop labeling the next regions ${label} (${i + 1})` : `Draw regions labeled ${label} (${i + 1})`}
+        onClick={event => editor.pickLabel(label, { toggle: true, add: event.shiftKey })}
       />;
     })}
-    <PopoverNext placement="bottom-end" popoverClassName={Classes.DARK} content={<div style={{ padding: 12, width: 280 }}>
-      <FormGroup label="Labels on the keys 1 to 9" labelFor="qa-label-keys-input" helperText="In their order. Only yours, for this set: labels you use go on the free keys." style={{ margin: 0 }}>
-        <TagInput
-          values={keys.map((label, i) => <span key={label}>{i + 1} {label}</span>)} fill addOnBlur separator={/[,\n\r]/} inputValue={text} onInputChange={event => setText(event.target.value)}
-          onAdd={values => { setKeys([...keys, ...values]); setText(''); }} onRemove={(_, i) => setKeys(keys.filter((__, k) => k !== i))}
-          placeholder={keys.length < max_keys ? 'Add labels' : ''} inputProps={{ id: 'qa-label-keys-input', disabled: keys.length >= max_keys }} tagProps={{ minimal: true }}
-        />
-      </FormGroup>
-    </div>}>
-      <Button size="small" variant="minimal" icon={keys.length ? 'edit' : 'tag'} text={keys.length ? undefined : 'Put labels on the keys 1–9…'} aria-label="Choose the labels on the keys 1 to 9" title="Choose the labels on the keys 1 to 9"/>
+    <PopoverNext placement="bottom-end" popoverClassName={Classes.DARK} onOpened={() => document.getElementById(LABEL_KEYS_INPUT)?.focus()} content={<LabelKeysForm key={editor.keys_group?.id} editor={editor}/>}>
+      <Button
+        size="small" variant="minimal" icon={declared && !editor.keys_group?.can_share ? 'people' : keys.length ? 'edit' : 'tag'} text={keys.length ? undefined : 'Put labels on the keys 1–9…'}
+        aria-label="Choose the labels on the keys 1 to 9" title={declared ? `The labels of ${editor.keys_group.name}: the same keys for everyone` : 'Choose the labels on the keys 1 to 9'}
+      />
     </PopoverNext>
   </div>;
 };
@@ -611,7 +676,7 @@ const how_to_draw = { image: 'drag on the image', audio: 'drag on the waveform',
 const SaveIn = ({ editor }) => {
   const id = useId();
   // (not another set while theirs load)
-  if (editor.isPending || editor.group_info.isPending) return null;
+  if (editor.isPending || editor.group_info.isPending || editor.is_settling) return null;
   if (!editor.user?.is_logged) return <p className="qa-muted" style={{ margin: 0 }}>Sign in to annotate.</p>;
   if (!editor.draw_group) return null;
   const options = [
@@ -669,7 +734,8 @@ const FrameNote = ({ editor }) => {
 
 // What to do on this kind of file, while nothing is marked on it
 const Empty = ({ editor }) => <p className="qa-muted" style={{ margin: 0 }}>
-  {!editor.can_draw ? 'Nothing marked yet.'
+  {editor.media === 'text' && editor.text?.lines.length === 0 ? 'The file is empty: it has no lines to mark. You can still label it.'
+    : !editor.can_draw ? 'Nothing marked yet.'
     : editor.media === 'text' ? <>Select lines (drag over them, or <Key>Shift</Key>+<Key>↓</Key>) and press <Key>R</Key>.</>
     : <>Press <Key>R</Key> and {how_to_draw[editor.media]}.{editor.media !== 'image' && <> While it plays, <Key>I</Key> and <Key>O</Key> mark the start and the end.</>}</>}
 </p>;
@@ -686,7 +752,7 @@ export const AnnotationsPanel = ({ editor }) => {
   const regions = total - editor.annotations.filter(a => is_whole(a) && (editor.visible(editor.group_of(a.group)) || !editor.group_of(a.group)?.archived)).length;
   const has_regions = media !== 'other';
   // where there are none to list, the sets are only there to show those hidden
-  const lists_sets = has_regions || regions > 0 || editor.groups.some(group => !editor.visible(group));
+  const lists_sets = has_regions || regions > 0 || sets_shown(editor).some(group => !editor.visible(group));
   const details = annotation && <AnnotationDetails key={editor.selected_key} editor={editor} annotation={annotation}/>;
   return <Panel aria-labelledby="qa-annotations-title">
     <h2 ref={title} id="qa-annotations-title" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>

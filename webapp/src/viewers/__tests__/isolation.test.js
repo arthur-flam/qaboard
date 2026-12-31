@@ -101,6 +101,8 @@ const viewers = {
     prefixes: ['qa-csv'],
     adapter: '../csv-viewer.jsx',
     lazy: { file: '../OutputViewer.jsx', specifier: './csv-viewer' },
+    // reading a table and choosing its curves, without drawing: over the lines people annotate (inputs/csvCurves.js), loaded with them
+    shared: ['csv/parse', 'csv/curves'],
   },
   binary: {
     sources: import.meta.glob(['../binary/*.{js,jsx}', '!../binary/playground.jsx'], { query: '?raw', import: 'default', eager: true }),

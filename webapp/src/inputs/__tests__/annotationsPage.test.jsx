@@ -2,10 +2,11 @@
  * The Annotations page (annotationsPage/): what there is, the filters in the address, the regions side by side, those selected, the one opened.
  * Run with: cd webapp && npm test -- annotationsPage
  */
-import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { RouteMatch, history } from '../../routing/router';
+import { toaster } from '../../toaster';
 import { route_paths } from '../../routing/route_paths';
 import { code, renderWithProviders } from '../../test-utils';
 import AnnotationSetsPage from '../AnnotationSetsPage';
@@ -48,11 +49,11 @@ const renderPage = (search = '', overrides = {}, user = alice) => {
     '/api/v1/annotations/summary': summary, '/api/v1/annotations?': { annotations: three, sets: [truth], total: 3 }, '/api/v1/annotation-sets': { sets: [truth], can_create: true }, ...overrides,
   };
   const calls = [];
-  vi.stubGlobal('fetch', vi.fn(async (url) => {
+  vi.stubGlobal('fetch', vi.fn(async (url, options) => {
     calls.push(url);
     const key = Object.keys(served).sort((a, b) => b.length - a.length).find(k => url.startsWith(k));
     const answer = key ? served[key] : {};
-    const [status, data] = typeof answer === 'function' ? answer(url) : [200, answer];
+    const [status, data] = typeof answer === 'function' ? answer(url, options) : [200, answer];
     return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
   }));
   history.replace(`/p/annotations${search}`);
@@ -67,7 +68,7 @@ const tile = name => screen.findByRole('gridcell', { name: named(name) });
 const named = name => new RegExp(`Select ${name}$`);
 
 beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()));
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.mocked(toaster.show).mockClear(); });
 
 test('what there is, and where its numbers lead', async () => {
   renderPage();
@@ -104,6 +105,7 @@ test('descriptions show without Markdown marks', () => {
 test('each region says its label, why, and where it is', async () => {
   renderPage();
   expect(await tile('car, box on 1.jpg')).toHaveTextContent('labels/road-users');
+  expect(within(await tile('car, box on 1.jpg')).getByTitle('car in labels/road-users, by Alice A')).toBeInTheDocument();
   expect(await tile('no label, point on 1.jpg')).toHaveTextContent('What is this?');
   const lines = await tile('overheating, lines on a.log');
   expect(lines).toHaveTextContent('too hot');
@@ -127,7 +129,7 @@ test('one set filtered says what it is for, and how to use it', async () => {
   renderPage(`?set=${truth.public_id}`);
   const set = await screen.findByRole('region', { name: 'The set labels/road-users' });
   expect(set).toHaveTextContent('Every car and cyclist');
-  expect(within(set).getByRole('link', { name: 'Draw in it' })).toHaveAttribute('href', '/p/inputs');
+  expect(within(set).getByRole('link', { name: 'Annotate in it' })).toHaveAttribute('href', '/p/inputs');
   expect(within(set).queryByText(code(/annotations\.find/))).not.toBeInTheDocument();
   fireEvent.click(within(set).getByRole('button', { name: 'Use it' }));
   expect(within(set).getByText(code(/annotations\.find\(\n {4}"labels\/road-users"/))).toBeInTheDocument();
@@ -151,6 +153,230 @@ test('the keyboard goes through the tiles, and selects them', async () => {
   expect(screen.queryByRole('group', { name: 'Selected regions' })).not.toBeInTheDocument();
 });
 
+describe('copied to a set', () => {
+  const mine = { ...truth, id: 5, public_id: 'mineminemineminem', name: 'alice/keep', description: '' };
+  const shared = { ...truth, id: 6, public_id: 'sharedsharedshar', name: 'labels/shared', mine: false, created_by: bob, editors: 'everyone' };
+  const theirs = { ...truth, id: 7, public_id: 'theirstheirsthei', name: 'bob/only', mine: false, can_edit: false, created_by: bob };
+  const whole = annotation(4, { labels: ['good'], label: 'good', region: null, input: note });
+  // from bob's set, that alice doesn't edit
+  const from_theirs = [three[0], three[2], whole].map(a => ({ ...a, set_id: 7, can_edit: false, created_by: bob }));
+  // `refuses(body)`: the copies that the server refuses
+  const serve = ({ refuses = () => false, sets = [theirs, shared, mine] } = {}) => {
+    const made = [], deleted = [];
+    renderPage('', {
+      '/api/v1/annotations?': { annotations: from_theirs, sets: [theirs], total: 3 },
+      '/api/v1/annotation-sets': (url, options) => {
+        if (options?.method !== 'POST') return [200, { sets, can_create: true, own_set_name: 'alice/annotations' }];
+        sets = [...sets, { ...mine, id: 9, public_id: 'newnewnewnewnewn', name: JSON.parse(options.body).name }];
+        return [201, sets.at(-1)];
+      },
+      '/api/v1/inputs/': (url, options) => {
+        if (options?.method !== 'POST') return [200, { annotations: [], sets: [] }];
+        const body = JSON.parse(options.body);
+        if (refuses(body)) return [413, { error: 'Too many annotations' }];
+        made.push({ url: url.split('?')[0], ...body });
+        const set_id = Number(body.set) || 8;
+        return [201, { ...annotation(100 + made.length), ...body, set_id, set_public_id: `set${set_id}`, created_by: alice }];
+      },
+      '/api/v1/annotations/': (url, options) => {
+        if (options?.method === 'DELETE') deleted.push(url);
+        return [200, { ...annotation(101), deleted_at: '2026-01-28T10:00:00Z' }];
+      },
+      '/api/v1/annotations/summary': summary,
+    });
+    return { made, deleted };
+  };
+  const select = async (...names) => {
+    for (const name of names) fireEvent.click(within(await tile(name)).getByRole('checkbox'));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Selected regions' })).getByRole('button', { name: 'Copy to…' }));
+    return within(await screen.findByRole('menu', { name: 'Copy to' }));
+  };
+  const all = ['car, box on 1.jpg', 'overheating, lines on a.log', 'good, whole input on a.log, by Bob B'];
+  // the message, with its link, and `undo`
+  const toast = async text => {
+    const { message, action } = await waitFor(() => {
+      const last = vi.mocked(toaster.show).mock.calls.at(-1)[0];
+      expect(render(<p>{last.message}</p>).container).toHaveTextContent(text);
+      return last;
+    });
+    return { link: within(render(<p>{message}</p>).container).queryByRole('link'), undo: action?.onClick };
+  };
+
+  test('every kind, in a set they edit: the message leads to it, and undoes it', async () => {
+    const { made, deleted } = serve();
+    const menu = await select(...all);
+    // as in the viewer: their own set, made with the first copy, then theirs. Not those they can't edit
+    expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['alice/annotationsnew', 'alice/keep', 'labels/sharedby Bob B', 'New set…']);
+    fireEvent.click(menu.getByRole('menuitem', { name: /alice\/keep/ }));
+    const said = await toast('Copied 3 annotations to alice/keep');
+    expect(made.map(body => [body.url, body.region && (body.region.type ?? 'bbox'), body.labels])).toEqual([
+      ['/api/v1/inputs/10/annotations', 'bbox', ['car']], ['/api/v1/inputs/11/annotations', 'lines', ['overheating']], ['/api/v1/inputs/11/annotations', null, ['good']],
+    ]);
+    expect(made[0].attributes.copied_from).toEqual({ id: three[0].public_id, set: 'bob/only', by: 'Bob B' });
+    await act(async () => { await said.undo(); });
+    expect(deleted).toHaveLength(3);
+    expect(said.link).toHaveAttribute('href', `/p/annotations?set=${mine.public_id}`);
+    fireEvent.click(said.link);
+    await waitFor(() => expect(params().get('set')).toBe(mine.public_id));
+  });
+
+  test('those that could not be are said', async () => {
+    serve({ refuses: body => body.region?.type === 'lines' });
+    const menu = await select(...all);
+    fireEvent.click(menu.getByRole('menuitem', { name: /labels\/shared/ }));
+    const said = await toast('Copied 2 annotations to labels/shared. Not the other 1: Too many annotations');
+    expect(said.link).toHaveTextContent('labels/shared');
+  });
+
+  test('without a set of their own: the server makes it', async () => {
+    const { made } = serve({ sets: [theirs] });
+    const menu = await select('car, box on 1.jpg');
+    fireEvent.click(menu.getByRole('menuitem', { name: /alice\/annotations/ }));
+    const said = await toast('Copied 1 region to alice/annotations');
+    expect(said.link).toHaveAttribute('href', '/p/annotations?set=set8');
+    expect(made[0].set).toBeUndefined();
+  });
+
+  test('to a new set', async () => {
+    const { made } = serve();
+    const menu = await select('car, box on 1.jpg');
+    fireEvent.click(menu.getByRole('menuitem', { name: 'New set…' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New set of annotations' }));
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'alice/good-ones' } });
+    fireEvent.click(dialog.getByRole('button', { name: /Create/ }));
+    await toast('Copied 1 region to alice/good-ones');
+    expect(String(made[0].set)).toBe('9');
+  });
+});
+
+test('people who disagree on a file: whose opinion each is, side by side', async () => {
+  const says = (id, who, labels) => annotation(id, { region: null, labels, input: note, created_by: who, group_count: 2 });
+  const calls = renderPage('', {
+    '/api/v1/annotations/summary': { ...summary, disagreements: { count: 2, inputs: 1 } },
+    '/api/v1/annotations?': url => [200, url.includes('disagree=1') ? { annotations: [says(5, bob, ['good']), says(6, truth.created_by, ['bad'])], sets: [truth], total: 2 } : { annotations: three, sets: [truth], total: 3 }],
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'People disagree 2' }));
+  expect(await tile('good, whole input on a.log, by Bob B')).toHaveTextContent('Bob B');
+  expect(await tile('bad, whole input on a.log, by Alice A')).toHaveTextContent('Alice A');
+  expect(params().get('disagree')).toBe('1');
+  expect(calls.some(url => url.startsWith('/api/v1/annotations?') && url.includes('disagree=1') && url.includes('group_by=input'))).toBe(true);
+  expect(within(screen.getByRole('combobox', { name: 'Group' })).queryByRole('option', { name: 'Not grouped' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  await waitFor(() => expect(params().get('disagree')).toBe(null));
+});
+
+test('texts are not cut out of anything: no whole image to show', async () => {
+  renderPage('', { '/api/v1/annotations/summary': { ...summary, types: [{ type: 'lines', count: 1 }] }, '/api/v1/annotations?': { annotations: [three[2]], sets: [truth], total: 3 } });
+  await tile('overheating, lines on a.log');
+  expect(screen.queryByRole('switch', { name: 'Whole image' })).not.toBeInTheDocument();
+});
+
+test('nobody disagrees: nothing to filter by', async () => {
+  renderPage('', { '/api/v1/annotations/summary': { ...summary, disagreements: { count: 0, inputs: 0 } } });
+  await screen.findByRole('region', { name: 'People' });
+  expect(screen.queryByRole('button', { name: /People disagree/ })).not.toBeInTheDocument();
+});
+
+describe('what is left to annotate', () => {
+  const next = { ...note, id: 12, public_id: 'nextnextnextnext', path: 'logs/b.log' };
+  const texts = { ...summary, project_inputs: 13, annotated: 6, all_inputs: 41, kinds: ['text'] };
+  test('in a set of texts, texts: or everything', async () => {
+    const calls = renderPage(`?set=${truth.public_id}`, {
+      '/api/v1/annotations/summary': url => [200, url.includes('coverage=all') ? { ...texts, project_inputs: 41, kinds: [] } : texts], '/api/v1/inputs?': { inputs: [next], total: 7 },
+    });
+    expect(await screen.findByRole('link', { name: '6 of 13 texts annotated' })).toHaveAttribute('href', `/p/inputs?annotation_set=${truth.public_id}&kind=text`);
+    fireEvent.click(screen.getByRole('button', { name: 'Count all 41 inputs' }));
+    expect(await screen.findByRole('link', { name: '6 of 41 inputs annotated' })).toBeInTheDocument();
+    expect(params().get('coverage')).toBe('all');
+    fireEvent.click(screen.getByRole('button', { name: 'Only its kinds of files' }));
+    await screen.findByRole('link', { name: '6 of 13 texts annotated' });
+    fireEvent.click(screen.getByRole('button', { name: 'Annotate the next one' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/p/inputs'));
+    expect(params().get('kind')).toBe('text');
+    expect(params().get('input')).toBe('logs/b.log');
+    const asked = new URLSearchParams(calls.find(url => url.startsWith('/api/v1/inputs?')).split('?')[1]);
+    expect([asked.get('kind'), asked.get('without_annotations'), asked.get('annotation_set')]).toEqual(['text', '1', truth.public_id]);
+  });
+  test('in a collection, its inputs, on its page', async () => {
+    renderPage(`?set=${truth.public_id}&collection=nightnightnightn`, {
+      '/api/v1/annotations/summary': { ...summary, project_inputs: 10, annotated: 9, all_inputs: 10, kinds: [] }, '/api/v1/collections/nightnightnightn/inputs': { inputs: [next], total: 1 },
+    });
+    const there = `/p/collections/nightnightnightn?annotation_set=${truth.public_id}`;
+    expect(await screen.findByRole('link', { name: '9 of 10 inputs of the collection annotated' })).toHaveAttribute('href', there);
+    expect(screen.getByRole('link', { name: '1 without any' })).toHaveAttribute('href', `${there}&without_annotations=1`);
+    fireEvent.click(screen.getByRole('button', { name: 'Annotate the next one' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/p/collections/nightnightnightn'));
+    expect(params().get('input')).toBe('logs/b.log');
+  });
+  test('annotated inputs that are not counted are said', async () => {
+    renderPage('', { '/api/v1/annotations/summary': { ...summary, annotated: 1, unlisted: { count: 1, missing: 1 } } });
+    expect(await screen.findByText('and 1 whose file is missing')).toBeInTheDocument();
+  });
+});
+
+test('the labels that a set declares are there before anyone gave them, and are its keys', async () => {
+  const declared = { ...truth, labels: ['car', 'bus', 'truck'] };
+  renderPage(`?set=${truth.public_id}`, { '/api/v1/annotations/summary': { ...summary, sets: [declared] } });
+  const labels = await screen.findByRole('region', { name: 'Labels' });
+  expect(within(labels).getAllByRole('button', { name: /\d$/ }).map(button => button.textContent)).toEqual(['car 1', 'overheating 1', 'bus 0', 'truck 0', 'No label 1']);
+});
+
+test('what people corrected stays with its counts, until they refresh the list', async () => {
+  let corrected = false;
+  const one = { ...summary, total: 1, inputs: 1 };
+  renderPage('?label=car', {
+    '/api/v1/annotations/summary': () => [200, corrected ? { ...one, total: 0, inputs: 0, people: [], types: [] } : one],
+    '/api/v1/annotations?': () => [200, corrected ? { annotations: [], sets: [], total: 0 } : { annotations: [three[0]], sets: [truth], total: 1 }],
+    '/api/v1/annotations/': () => { corrected = true; return [200, { ...three[0], labels: ['bus'], version: 2 }]; },
+  });
+  fireEvent.click(within(await tile('car, box on 1.jpg')).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Labels…' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Labels of 1 region' }));
+  fireEvent.click(dialog.getByRole('radio', { name: 'Add or remove some' }));
+  fireEvent.change(dialog.getByLabelText('Add to all of them'), { target: { value: 'bus' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Change the labels' }));
+  const refresh = await screen.findByRole('button', { name: "1 here doesn't match anymore: refresh the list" });
+  expect(screen.getByText('1 annotation')).toBeInTheDocument();
+  expect(screen.queryByText(/No annotation matches/)).not.toBeInTheDocument();
+  fireEvent.click(refresh);
+  expect(await screen.findByRole('heading', { name: 'No annotation matches' })).toBeInTheDocument();
+});
+
+test('Shift and a click on a checkbox select up to it', async () => {
+  renderPage();
+  fireEvent.click(within(await tile('car, box on 1.jpg')).getByRole('checkbox'));
+  fireEvent.click(within(await tile('overheating, lines on a.log')).getByRole('checkbox'), { shiftKey: true });
+  await waitFor(() => expect(screen.getAllByRole('gridcell', { selected: true })).toHaveLength(3));
+});
+
+test('lines that were marked without quoting them are read in the file, else said', async () => {
+  const lines = (id, first_line) => annotation(id, { labels: ['odd'], label: 'odd', region: { type: 'lines', first_line, last_line: first_line + 1 }, input: { ...note, url: '/s/data/a.log' } });
+  renderPage('', { '/api/v1/annotations?': { annotations: [lines(7, 2), lines(8, 3000)], sets: [truth], total: 2 } });
+  const answers = fetch.getMockImplementation();
+  let read = 0;
+  fetch.mockImplementation(async (url, options) => {
+    if (!String(url).startsWith('/s/data/')) return answers(url, options);
+    read++;
+    return new Response('one\ntwo\nthree\nfour\n', { status: 206 });
+  });
+  expect(await screen.findByText('three')).toBeInTheDocument();
+  expect(screen.queryByText('four')).not.toBeInTheDocument();
+  expect(screen.getAllByText('lines 3000–3001')).toHaveLength(2);
+  expect(read).toBe(1);
+});
+
+test('labels added to the ones selected have', async () => {
+  const sent = [];
+  renderPage('', { '/api/v1/annotations/': (url, options) => { sent.push(JSON.parse(options.body)); return [200, { ...three[0], version: 2 }]; }, '/api/v1/annotations/summary': summary });
+  fireEvent.click(within(await tile('car, box on 1.jpg')).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Labels…' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Labels of 1 region' }));
+  fireEvent.click(dialog.getByRole('radio', { name: 'Add or remove some' }));
+  fireEvent.change(dialog.getByLabelText('Add to all of them'), { target: { value: 'night' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Change the labels' }));
+  await waitFor(() => expect(sent[0]).toMatchObject({ labels: ['car', 'night'] }));
+});
+
 test('one opens over the page, then the next, and closing leaves the filters', async () => {
   renderPage('?label=car&sort=oldest');
   fireEvent.click(await tile('car, box on 1.jpg'));
@@ -158,8 +384,12 @@ test('one opens over the page, then the next, and closing leaves the filters', a
   expect(params().get('annotation')).toBe(three[0].public_id);
   fireEvent.click(screen.getByRole('button', { name: 'Next annotation' }));
   await waitFor(() => expect(params().get('annotation')).toBe(three[1].public_id));
+  // back to the page's step: it leaves none
+  const go = vi.spyOn(window.history, 'go');
   fireEvent.click(screen.getByRole('button', { name: 'Close the viewer' }));
   await waitFor(() => expect(window.location.search).toBe('?label=car&sort=oldest'));
+  expect(go.mock.calls).toEqual([[-1]]);
+  go.mockRestore();
 });
 
 test('a link opens an annotation that the first page does not have, or says it is gone', async () => {

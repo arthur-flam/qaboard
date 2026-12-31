@@ -4,6 +4,8 @@ projects whose runs used the same file, through the API and the database. The ru
 """
 import pytest
 
+from .test_ingest import STORAGE
+
 REGION = {"x": 1, "y": 2, "w": 3, "h": 4, "image_width": 100, "image_height": 80}
 
 
@@ -233,6 +235,57 @@ def test_import(world):
   from backend.models import AuditEvent
   events = [e.meta for e in AuditEvent.query.filter_by(action='annotation_set.import').order_by(AuditEvent.id)]
   assert [(e['added'], e['updated'], e['deleted'], e['kept']) for e in events] == [(4, 0, 0, 0), (1, 1, 1, 2), (0, 0, 2, 1)]
+
+
+def test_an_import_with_a_mistake_loses_nothing(world):
+  alice, x, project = world['alice'], world['x.png'], {"project": "optics/denoise"}
+  def send(*annotations):
+    answer = alice.post('/api/v1/annotations/import', json={**project, "set": "review/x", "inputs": [{"input": x, "annotations": list(annotations)}]}).get_json()
+    return [answer[k] for k in ('added', 'updated', 'deleted', 'unchanged', 'kept')], len(answer['refused'])
+  shown = lambda: [a['labels'] for a in alice.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise').get_json()['annotations']]
+  assert send({"region": None, "labels": ["good"]}) == ([1, 0, 0, 0, 0], 0)
+  # its region forgotten
+  assert send({"labels": ["good"]}) == ([0, 0, 0, 0, 1], 1) and shown() == [['good']]
+  assert send() == ([0, 0, 1, 0, 0], 0) and shown() == []
+
+
+def test_the_labels_a_set_declares(world):
+  alice, bob, x, project = world['alice'], world['bob'], world['x.png'], {"project": "optics/denoise"}
+  made = alice.post('/api/v1/annotation-sets', json={**project, "name": "review/answers", "labels": [" good ", "bad", "good", ""]}).get_json()
+  assert made['labels'] == ['good', 'bad']
+  url = f"/api/v1/annotation-sets/{made['id']}"
+  assert alice.patch(url, json={**project, "labels": ["bad", "so-so", "good"]}).get_json()['labels'] == ['bad', 'so-so', 'good']
+  # what isn't said stays, and annotations can have others
+  assert alice.patch(url, json={**project, "description": "d"}).get_json()['labels'] == ['bad', 'so-so', 'good']
+  assert alice.post(f'/api/v1/inputs/{x}/annotations', json={**project, "set": made['id'], "region": None, "labels": ["great"]}).status_code == 201
+  for listed in (alice.get('/api/v1/annotation-sets?project=optics/denoise'), alice.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise'),
+                 alice.post('/api/v1/annotations/find', json={**project, "sets": ["review/answers"], "whole_inputs": True})):
+    assert [s['labels'] for s in listed.get_json()['sets'] if s['name'] == 'review/answers'] == [['bad', 'so-so', 'good']]
+  assert bob.patch(url, json={"project": "mobile/night", "labels": []}).status_code == 403
+  for wrong in ("good", [1], [str(i) for i in range(51)]):
+    assert alice.patch(url, json={**project, "labels": wrong}).get_json()['reason'] == 'invalid_labels'
+  from backend.models import AuditEvent
+  event = AuditEvent.query.filter_by(action='annotation_set.update').order_by(AuditEvent.id).first()
+  assert event.changes == {'labels': {'from': ['good', 'bad'], 'to': ['bad', 'so-so', 'good']}}
+
+
+def test_files_that_arent_there(world):
+  """Adding them says it, and one can ask which are known without adding any"""
+  alice, root, folder = world['alice'], world['root'], STORAGE / 'notes'
+  folder.mkdir(parents=True, exist_ok=True)
+  (folder / 'a.txt').write_text('a')
+  add = lambda *paths, client=root, **more: client.post('/api/v1/inputs', json={"project": "optics/denoise", "inputs": [{"database": str(folder), "path": path} for path in paths], **more}).get_json()
+  answer = add('a.txt', 'typo.txt', only_known=True)
+  assert [i['id'] for i in answer['inputs']] == [None, None] and (answer['added'], answer['known']) == (0, 0)
+  answer = add('a.txt', 'typo.txt')
+  assert answer['added'] == 2 and ([i.get('not_found', False) for i in answer['inputs']] == [False, True]), answer
+  # it can't tell in the folders it doesn't read
+  other = root.post('/api/v1/inputs', json={"project": "optics/denoise", "inputs": [{"database": "/not/here", "path": "a.txt"}]}).get_json()
+  assert other['added'] == 1 and 'not_found' not in other['inputs'][0]
+  # who only reads the project can ask, not add
+  assert 'inputs' not in add('b.txt', client=alice)
+  known = add('b.txt', 'a.txt', only_known=True, client=alice)
+  assert [i['id'] for i in known['inputs']] == [None, answer['inputs'][0]['id']] and known['known'] == 1
 
 
 def test_an_import_after_the_tool_numbered_its_boxes_again(world):

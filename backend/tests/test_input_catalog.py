@@ -108,7 +108,7 @@ def db(request, monkeypatch):
       -- as the migration a9c1e3f5b7d8 leaves them (docs/rfcs/input-annotations.md)
       CREATE TEMPORARY TABLE annotation_sets (
         id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, scope text NOT NULL DEFAULT '', name text NOT NULL,
-        visibility text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, editors text NOT NULL DEFAULT 'creator', description text NOT NULL DEFAULT '', color text,
+        visibility text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, editors text NOT NULL DEFAULT 'creator', description text NOT NULL DEFAULT '', color text, labels text[] NOT NULL DEFAULT '{}',
         created_by integer REFERENCES users (id) ON DELETE SET NULL,
         created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
         CONSTRAINT ck_annotation_sets_visibility CHECK (visibility IN ('project', 'everyone', 'personal') AND (visibility = 'personal') = (NOT shared)
@@ -365,6 +365,17 @@ def test_filters_of_a_version_leave_their_own_fact(contents, inputs):
   assert (regions['inputs'], regions['members'], regions['regions']) == (1, 1, 1) and [row['label'] for row in regions['region_labels']] == ['flare', 'moon']
 
 
+def test_filters_keep_the_bins_of_a_version(contents):
+  def bins(**kwargs):
+    iso = next(facet for facet in contents.summary(**kwargs)['metadata'] if facet['key'] == 'iso')
+    return (iso['min'], iso['max'], iso['integers'], [b['start'] for b in iso['histogram']]), [b['count'] for b in iso['histogram'] if b['count']]
+  whole, counts = bins()
+  assert whole[:3] == (100, 800, True) and counts == [1, 1]
+  # the input at 100 is left: its bar is where it was, by a filter of another key or of its own
+  assert bins(missing='hide') == (whole, [1])
+  assert bins(metadata={'iso': {'min': 100, 'max': 200}, 'scene': ['night']}) == (whole, [1, 1])
+
+
 def test_the_members_that_filters_keep(contents, inputs):
   def ids(**kwargs):
     found = contents.members(**kwargs)
@@ -510,6 +521,10 @@ def test_add_inputs_before_any_run(db, inputs):
   new = one(db.cursor, "SELECT * FROM input_projects WHERE test_input_id = %s AND project_id = 'a'", added[0]['id'])
   assert (new['runs'], new['first_run_at'], new['last_run_at']) == (1, later, later)
   assert catalog.add_inputs('a', []) == []
+  # which are there, without adding any: another project's isn't
+  asked = [{"database": "/data", "path": path} for path in ('new/3.raw', 'new/1.raw')]
+  assert [(row['id'], row['path']) for row in catalog.known_inputs(['a'], 'a', asked)] == [(None, 'new/3.raw'), (added[0]['id'], 'new/1.raw')]
+  assert [row['id'] for row in catalog.known_inputs(['b'], 'b', asked)] == [None, None] and catalog.known_inputs(['a'], 'a', []) == []
   # merged: the keys sent replace those of before, from any project (docs/todo/inputs.md)
   catalog.add_inputs('ab', [{"database": "/data", "path": "new/1.raw", "metadata": {"sensor": "other", "lux": 3}}], now=NOW)
   assert one(db.cursor, "SELECT data FROM test_inputs WHERE id = %s", added[0]['id'])['data'] == {"metadata": {"sensor": "other", "scene": "night", "lux": 3}}

@@ -2,6 +2,11 @@
 .page {
   gap: 14px;
 }
+.copy_to {
+  max-width: 420px;
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+}
 .swatch {
   display: inline-block;
   flex: none;

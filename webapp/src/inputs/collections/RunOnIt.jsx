@@ -31,7 +31,7 @@ export const RunOnIt = ({ project, collection, version, types, whole, tab, onTab
   const name = which === 'pinned' ? collection_ref(collection, version) : collection_ref(collection);
   const batch = batch_name(collection.name);
   const regions = types?.length > 0;
-  return <Dialog isOpen onClose={onClose} icon="play" title={`Run on ${collection_ref(collection)}`} style={{ width: 680, maxWidth: 'calc(100vw - 32px)' }}>
+  return <Dialog isOpen onClose={onClose} icon="play" title={`Run on ${collection_ref(collection)}`} style={{ width: 760, maxWidth: 'calc(100vw - 32px)' }}>
     <DialogBody>
       <div className={styles.run}>
         <Tabs id="run-on-it" selectedTabId={tab} onChange={onTab}>
@@ -59,9 +59,8 @@ export const RunOnIt = ({ project, collection, version, types, whole, tab, onTab
             </>}
           </>}
           {tab === 'python' && <>
-            <p>From a script or a notebook, signed in with <code>qa auth login</code>:</p>
-            <Code code={python_snippet(name, { types: (types ?? []).map(({ type }) => type), whole })} language="python" what="the Python code" label="Python"/>
-            <p className={Classes.TEXT_MUTED}>Outside of {project}, say whose it is: <code>collections.get("{name}", project="{collection.project ?? project}")</code>.</p>
+            <p>{regions ? 'A run for each input or region' : 'A run for each input'}, from a script or a notebook, signed in with <code>qa auth login</code>. They show in QA-Board while they run:</p>
+            <Code code={python_snippet(name, { types: (types ?? []).map(({ type }) => type), whole, project, experiment: batch })} language="python" what="the Python code" label="Python"/>
           </>}
           {tab === 'shell' && <>
             <p>Its inputs, one per line{regions ? ', with their regions' : ''}:</p>

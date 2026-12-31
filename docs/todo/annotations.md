@@ -61,7 +61,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Who edits a shared set**: only its creator, or everyone who sees it. A team in between (members of a project, a group)? [M, behaviour]
 - **Giving a set to someone**, e.g. when its creator leaves: only server admins can change it then. [S, behaviour]
 - **Merging sets, moving annotations to another set**: now, select them on the Annotations page, **Copy to…**, then delete the originals. Renaming a label in a whole set is the same: filter by it, select all, **Labels…**. [M, behaviour]
-- **A set's list of labels**: anyone types what they want, and `truk` next to `truck`. [M, behaviour]
+- **Only a set's labels**: a set can say its labels, in order, that people are offered first, but others stay possible: `truk` next to `truck`. Refuse them, for the sets that ask? [S, behaviour]
 - **Which set is the project's ground truth**: Layers shows all sets as equals. [M, behaviour]
 - **Set names are like paths, but nobody owns a prefix**, and they're first come, first served on the whole server: anyone can take `labels/cars`, or make `alice/annotations` before alice does (hers is then `alice/annotations-2`). [S, behaviour]
 - **Someone who can open an input but not a project** can learn the names of its sets, their authors, and the project's when a run used a set restricted to it (`data.annotations`). Accepted for
@@ -90,7 +90,6 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **A box that moves with what it's on**, in a video: another region is needed each time. Positions at a few times, and lines between them (CVAT's tracks)? It's the start of a labeling tool. [L, behaviour]
 
 ## To check
-- **In full screen, messages may not show**: they're in the page, not in the element that is full screen (`webapp/src/toaster.js`). A change to someone else's set would then not be announced. Inferred from the code, not tried.
 - **Annotations given to runs on LSF, Kubernetes and Windows** (`as_option` in `qaboard/run_annotations.py`: a file, or compressed): tried with the local runner only.
 - **"Made from"**, for files exported as a collection, on a server that knows people's Unix accounts: none of the testers could try it.
 - **A real touch screen, Firefox, Safari, a screen reader**: only tried in Chromium, and with a phone emulated.
@@ -115,3 +114,4 @@ inputs and collections in general are in [inputs.md](inputs.md).
   `image.info['qaboard_size']`.
 - **Annotations of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
 - **Undo and redo are for the input shown**, and forgotten when the viewer closes. Ticked regions are forgotten when the page is reloaded.
+- **Of a UTF-16 text over 5 MB, only the start shows**, and only its lines can be marked.

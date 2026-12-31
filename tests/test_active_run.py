@@ -439,6 +439,23 @@ print(json.dumps(str(run.output_dir)))
     run_json = json.loads((Path(runs[0][0]) / 'run.json').read_text())
     self.assertEqual(run_json['extra_parameters'], parameters[0])
 
+  def test_the_collection_it_comes_from(self):
+    """So that the collection's page lists what ran on it, like for `qa batch` (bug: runs from code didn't say it)"""
+    server = self.server()
+    code = """
+import qaboard
+from qaboard.input_collections import from_api
+answer = {'collection': {'id': 7, 'name': 'night/hard'}, 'version': 2, 'inputs': [{'id': 1, 'database': '/data', 'path': 'a.jpg'}]}
+for item in [*from_api(answer, ref='night/hard@2', project='g/p'), 'b.jpg']:
+  with qaboard.start_run(item, capture_output=False): pass
+"""
+    result = self.python(code=code, server=server, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    item, plain = [body for body in server.outputs() if not body['is_pending']]
+    said = ('collection', 'collection_version', 'collection_id')
+    self.assertEqual([item['data'].get(key) for key in said], ['night/hard@2', 2, 7])
+    self.assertEqual([plain['data'].get(key) for key in said], [None, None, None])
+
   def test_a_region_in_time(self):
     """Some time of a sound or a video: from a collection, or given"""
     server = self.server()

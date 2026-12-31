@@ -189,7 +189,7 @@ describe("a collection's page", () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     fireEvent.click((await screen.findAllByRole('gridcell', { name: /street\.png/ }))[1]);
     const bar = screen.getByRole('region', { name: 'Editing' });
-    expect(bar).toHaveTextContent('1 region of 1 input selected');
+    expect(bar).toHaveTextContent('1 selected');
     fireEvent.click(within(bar).getByRole('button', { name: 'Remove 1' }));
     fireEvent.click(within(bar).getByRole('button', { name: 'Save version 3' }));
     await waitFor(() => expect(posted(calls)).toHaveLength(1));
@@ -197,12 +197,12 @@ describe("a collection's page", () => {
     expect(posted(calls)[0].inputs.map(i => i.region.x)).toEqual([0, 40]);
   });
 
-  test('the code to copy crops the regions; not without any', async () => {
+  test('the code to copy reads the regions', async () => {
     stub();
     render(<CollectionPage/>, '/p/collections/7?tab=yaml');
     expect(await screen.findByLabelText('qa/main.py')).toHaveTextContent('if context.annotation:');
     fireEvent.click(screen.getByRole('tab', { name: 'In Python' }));
-    await waitFor(() => expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('image.crop((x, y, x + w, y + h))'));
+    await waitFor(() => expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('run.log_metrics({"pixels": w * h})'));
   });
 });
 
@@ -256,10 +256,10 @@ describe('from the Inputs page, filtered by a set or a label', () => {
     const of_regions = await within(dialog).findByRole('radio', { name: 'Their 3 regions labeled car in truth/objects: a run each, about the region' });
     expect(of_regions).toBeChecked();
     expect(calls.find(c => c.url.includes('fields=regions')).url).toMatch(/annotation_set=3&label=car/);
-    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^3 regions of 2 inputs, labeled car in truth\/objects\. From Inputs: /);
+    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^3 regions of 2 inputs, labeled car in truth\/objects\. .+ — \d/);
     // the other choice, and its notes
     fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 inputs, whole' }));
-    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^From Inputs: /);
+    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^(?!3 regions).+ — \d/);
     fireEvent.click(of_regions);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save collection' }));
     await waitFor(() => expect(created(calls)?.inputs).toEqual(regions.slice(0, 3)));

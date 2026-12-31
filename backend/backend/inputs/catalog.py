@@ -470,6 +470,7 @@ class InputFilters:
   any of `annotation_sets`). `without_annotations`: only the inputs without any like that (in the set, with the label).
   `dates`: {recorded or modified: [first day, last day]} (input_dates.clean_days), those whose date is unknown are left
   out. `tz`: the time zone of the days of the files' and runs' dates, also in the facets.
+  `kinds`: what their file is, one of them (collection_contents.KIND_NAMES).
   """
   def __init__(self, tokens: Iterable[str] = (), folder: str = '', database: Optional[str] = None, live: bool = True,
                metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta',
@@ -477,7 +478,7 @@ class InputFilters:
                readable: Optional[List[str]] = None, unreachable: Optional[List[str]] = None, own: Optional[List[str]] = None,
                dates: Optional[Dict[str, List[Optional[str]]]] = None, tz: str = 'UTC', origin: Optional[str] = None,
                annotation_sets: Sequence[int] = (), annotation_set: Optional[int] = None, label: Optional[str] = None, has_annotations: bool = False,
-               without_annotations: bool = False):
+               without_annotations: bool = False, kinds: Sequence[str] = ()):
     from .collections import match_sql
     from .lineage import ORIGINS
     if origin is not None and origin not in ORIGINS:
@@ -517,6 +518,7 @@ class InputFilters:
     self.label = label or None
     self.has_annotations = bool(has_annotations)
     self.without_annotations = bool(without_annotations)
+    self.kinds = sorted(set(kinds))
 
   def key(self, annotations: bool = True) -> str:
     """
@@ -530,6 +532,7 @@ class InputFilters:
                        "metadata": self.metadata, "prefix": self.prefix, "only": self.only, "exclude": self.exclude,
                        "missing": self.missing, "reach": self.reach, "readable": self.readable,
                        "unreachable": self.unreachable, "own": self.own, "origin": self.origin, "dates": self.dates, "tz": self.tz,
+                       **({"kinds": self.kinds} if self.kinds else {}),
                        **({"annotation_sets": self.annotation_sets, "annotation_set": self.annotation_set, "label": self.label,
                            "has_annotations": self.has_annotations, "without_annotations": self.without_annotations} if with_annotations else {})},
                       sort_keys=True)
@@ -681,10 +684,13 @@ class InputFilters:
 
   def in_files(self, alias: str = 'ti', missing: bool = True, reach: bool = True, origin: bool = True) -> List[str]:
     """
-    Whether the server found their file missing (`missing`), whether it sees their folder (`reach`), and where they
-    come from (`origin`: every list of clauses has it, as they all have in_files)
+    Whether the server found their file missing (`missing`), whether it sees their folder (`reach`), where they
+    come from (`origin`), and its kind (every list of clauses has these two, as they all have in_files)
     """
     clauses = []
+    if self.kinds:
+      from .collection_contents import is_kind_sql
+      clauses.append(f"({' OR '.join(is_kind_sql(f'{alias}.path', kind) for kind in self.kinds)})")
     if origin and self.origin == 'runs':
       from .lineage import from_runs_sql
       clauses.append(from_runs_sql(alias))
@@ -1085,12 +1091,12 @@ CURRENT_STORE = object()
 
 
 def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True,
-              version: Optional[tuple] = None, memory: bool = True, store: Any = CURRENT_STORE) -> dict:
+              version: Optional[tuple] = None, memory: bool = True, store: Any = CURRENT_STORE, extent: str = '') -> dict:
   """
   The facets in one query: the matches of the search and live filters are read once (the live filter costs one lookup
   per input in scope), then counted for the total, the folders, the metadata and each filtered key. The metadata
   facets are counted in memory (backend/inputs/metadata_store.py) when the scope's store can be (`version`: facets_version,
-  if known), else in SQL (metadata_values_sql).
+  if known), else in SQL (metadata_values_sql, with `extent`: only there).
   """
   original_filters, given_store, store = filters, store, None
   if memory and with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS:
@@ -1146,10 +1152,10 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     passes = "m.passes" if filters.meta_keys else "0"
     columns.append(f"(SELECT string_agg(m.id || ' ' || {passes}, ' ') FROM m {where(base)}) AS metadata_matches")
   elif with_metadata:
-    columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters)}) r) AS metadata")
+    columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters, extent=extent)}) r) AS metadata")
     # each filtered key's facet, counted without its own filter, on the same matches
     for i, key in enumerate(filters.meta_keys):
-      sql, key_params = key_facet_sql(filters, key, f"k{i}")
+      sql, key_params = key_facet_sql(filters, key, f"k{i}", extent=extent)
       columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {sql}) r) AS key_facet_{i}")
       extra.update(key_params)
   no_jit()
@@ -1264,7 +1270,7 @@ def annotation_facets_of(scope: str, params: dict, filters: InputFilters) -> dic
   }
 
 
-def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = '', key_param: str = 'facet_key') -> str:
+def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = '', key_param: str = 'facet_key', extent: str = '') -> str:
   """
   The CTEs (to follow a WITH) and the SELECT of one row per key of the data.metadata of `m`, the most common keys:
   (key, count, distinct, type, min, max, low, high, bins, values: [{value, count}] the most common, histogram: [{bin, count}]).
@@ -1273,6 +1279,8 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = 
   histogram of `bins` bins from `low` to `high` (the empty ones missing): from the distinct values, in the same pass.
   Positive numbers spanning decades (METADATA_LOG_RATIO) also have `log_histogram`, bins evenly spaced in log(value). With `key`, only the key :facet_key (`filters` are then the other keys' filters); with `search`, a
   condition on `d.value`, only its values that pass it. `key_param`: the name of the key's parameter, for several keys in one query.
+  `extent`: a SELECT of (key_id, min, max, integers), those that numbers' bins are made from instead of the matches': bins that stay
+  the same whatever the filters.
   """
   clauses = filters.in_folder('m') + filters.in_database('m') + filters.in_metadata('m') + filters.in_files('m')
   bins = METADATA_HISTOGRAM_BINS
@@ -1287,6 +1295,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = 
   # The keys are their ids until the last SELECT.
   one_key = f" AND im.key_id = (SELECT id FROM metadata_keys WHERE key = :{key_param})" if key else ""
   search_sql = f"WHERE {search}" if search else ""
+  extent_columns = ', '.join(f"coalesce(e.{column}, x.{column}) AS {column}" if extent else f"x.{column}" for column in ('min', 'max', 'integers'))
   return f"""
     c AS (
       SELECT im.value_id, count(*)::int AS count,
@@ -1299,7 +1308,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = 
       FROM c JOIN metadata_values d ON d.id = c.value_id {search_sql}
     ),
     k AS (
-      SELECT x.*, mk.key FROM (
+      SELECT x.key_id, x.count, x.distinct, x.type, x.numbers_as_text, mk.key, {extent_columns} FROM (
         SELECT key_id, sum(count)::int AS count, count(*)::int AS distinct,
                CASE WHEN bool_and(number) THEN 'number' WHEN bool_and(boolean) THEN 'boolean'
                     WHEN bool_and(string) THEN 'string' ELSE 'mixed' END AS type,
@@ -1307,7 +1316,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = 
                bool_and(CASE WHEN number THEN num = trunc(num) END) AS integers,
                bool_or(number AND text) AS numbers_as_text
         FROM v GROUP BY key_id
-      ) x JOIN metadata_keys mk ON mk.id = x.key_id
+      ) x JOIN metadata_keys mk ON mk.id = x.key_id{f" LEFT JOIN ({extent}) e ON e.key_id = x.key_id" if extent else ""}
       ORDER BY x.count DESC, mk.key LIMIT {MAX_METADATA_KEYS}
     ),
     b AS (
@@ -1391,7 +1400,7 @@ def facet_of(row: dict) -> dict:
   return facet
 
 
-def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[str] = None) -> tuple:
+def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[str] = None, extent: str = '') -> tuple:
   """
   (CTEs and SELECT to follow a WITH, their parameters) of the facet of `key`, counted on the matches `m` that the other
   keys' filters keep (users add values, or move their range); with `search`, of its values that have its words
@@ -1406,7 +1415,7 @@ def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[s
     from .collections import text_sql, text_terms
     search_sql, search_params = text_sql("d.value", text_terms(search), "facet_text")
     params.update(search_params)
-  return metadata_values_sql(others, key=True, search=search_sql, key_param=f"facet_key_{name}"), params
+  return metadata_values_sql(others, key=True, search=search_sql, key_param=f"facet_key_{name}", extent=extent), params
 
 
 def key_facet(matches: str, params: dict, filters: InputFilters, key: str, search: Optional[str] = None) -> Optional[dict]:
@@ -1604,6 +1613,25 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
     JOIN test_inputs ti ON ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path ORDER BY t.position
   """, params)
   return [{**row, "new": row['id'] in new} for row in rows]
+
+
+def known_inputs(projects: Sequence[str], project_id: str, inputs: Sequence[dict]) -> List[dict]:
+  """
+  [{id, public_id, database, path}] of `inputs` [{database, path}], in their order, as add_inputs would answer: with id None for those that
+  `projects` don't have. Adds nothing.
+  """
+  from . import scopes as input_scopes
+  if not inputs:
+    return []
+  scope_for = {relative: input_scopes.scope_of(project_id, next(i['database'] for i in inputs if input_scopes.is_relative(i['database']) == relative))
+               for relative in {input_scopes.is_relative(i['database']) for i in inputs}}
+  return rows_of("""
+    SELECT ti.id, ti.public_id, t.database, t.path FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(scope, database, path, position)
+    LEFT JOIN test_inputs ti ON ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path
+      AND EXISTS (SELECT 1 FROM input_projects ip WHERE ip.test_input_id = ti.id AND ip.project_id = ANY(:projects))
+    ORDER BY t.position
+  """, {"projects": list(projects), "databases": [i['database'] for i in inputs], "paths": [i['path'] for i in inputs],
+        "scopes": [scope_for[input_scopes.is_relative(i['database'])] for i in inputs]})
 
 
 def input_by_id(input_id: int) -> Optional[dict]:

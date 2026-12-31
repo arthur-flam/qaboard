@@ -150,7 +150,81 @@ def test_inputs_without_annotations(annotated):
   assert annotated['alice'].get('/api/v1/inputs?project=optics/denoise&without_annotations=1&has_annotations=1').status_code == 400
 
 
-@pytest.mark.parametrize('query', ['type=circle', 'sort=random', 'group_by=person', 'week=soon', 'week=9999-12-31', 'limit=a', 'q=%00', 'labels_sort=no'])
+def test_what_is_left_is_of_the_kinds_of_the_set(annotated):
+  """A set of texts: photos aren't left to annotate in it. The numbers say what they leave out"""
+  from backend.database import db_session
+  from backend.models import TestInput
+  from sqlalchemy import text
+  alice, project = annotated['alice'], {"project": "optics/denoise"}
+  texts = [TestInput(database='/data', path=path) for path in ('a.txt', 'B.LOG', 'scene')]
+  db_session.add_all(texts)
+  db_session.flush()
+  ids = [i.id for i in texts]
+  for input_id in ids:
+    db_session.execute(text("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES ('optics/denoise', :i, 0, now(), now())"), {"i": input_id})
+  db_session.commit()
+  replies = alice.post('/api/v1/annotation-sets', json={**project, "name": "replies"}).get_json()['public_id']
+  coverage = lambda query: [browse(alice, query, path='/summary')[key] for key in ('project_inputs', 'annotated', 'all_inputs', 'kinds')]
+  # nothing says yet what it's about
+  assert coverage(f'set={replies}') == [5, 0, 5, []]
+  assert alice.post(f'/api/v1/inputs/{ids[0]}/annotations', json={**project, "set": replies, "region": None, "labels": ["good"]}).status_code == 201
+  assert coverage(f'set={replies}') == [2, 1, 5, ['text']]
+  assert coverage(f'set={replies}&coverage=all') == [5, 1, 5, []]
+  assert coverage('') == [5, 3, 5, []]
+  paths = lambda query: [i['path'] for i in alice.get(f'/api/v1/inputs?project=optics/denoise&{query}').get_json()['inputs']]
+  assert paths(f'annotation_set={replies}&without_annotations=1&kind=text') == ['B.LOG']
+  assert sorted(paths('kind=image,folder')) == ['scene', 'x.png', 'y.png']
+  assert alice.get('/api/v1/inputs?project=optics/denoise&kind=sculpture').status_code == 400
+  # a collection has what people chose, of any kind
+  night = alice.post('/api/v1/collections', json={**project, "name": "night", "inputs": [annotated['y.png'], ids[0], ids[1]], "shared": False}).get_json()['public_id']
+  assert coverage(f'set={replies}&collection={night}') == [3, 1, 3, []]
+  assert coverage(f'set={replies}&collection={night}&folder=/data/none') == [0, 0, 0, []]
+  # annotated, and not listed: its file is gone
+  assert browse(alice, path='/summary')['unlisted'] == {"count": 0, "missing": 0}
+  db_session.execute(text("UPDATE test_inputs SET file_missing_since = now() WHERE id = :i"), {"i": annotated['x.png']})
+  db_session.commit()
+  gone = browse(alice, path='/summary')
+  assert (gone['inputs'], gone['annotated'], gone['unlisted']) == (3, 2, {"count": 1, "missing": 1})
+  # other filters: the numbers aren't about the same things
+  assert browse(alice, 'label=car', path='/summary')['unlisted'] == {"count": 0, "missing": 0}
+
+
+def test_people_disagree(annotated):
+  alice, root, x, y, project = annotated['alice'], annotated['root'], annotated['x.png'], annotated['y.png'], {"project": "optics/denoise"}
+  sets = [alice.post('/api/v1/annotation-sets', json={**project, "name": name, "editors": "everyone"}).get_json()['id'] for name in ('ratings', 'others')]
+  def say(client, input_id, labels, annotation_set=sets[0], **body):
+    answer = client.post(f'/api/v1/inputs/{input_id}/annotations', json={**project, "set": annotation_set, "region": None, "labels": labels, **body})
+    assert answer.status_code == 201, answer.get_json()
+    return answer.get_json()
+  disagree = lambda query='': [a['labels'] for a in browse(alice, f'disagree=1&{query}')['annotations']]
+  # one person changes their mind, two people in two sets, a note, a region: nobody disagrees
+  say(alice, x, ["good"])
+  say(alice, x, ["night"])
+  say(root, x, ["bad"], sets[1])
+  say(root, x, [], description="Which one?")
+  say(root, x, ["bad"], region=BOX)
+  # the same, said in another order
+  say(alice, y, ["dark", "noisy"])
+  same = say(root, y, ["noisy", "dark"])
+  summary = lambda query='': browse(alice, query, path='/summary')
+  assert disagree() == [] and summary()['disagreements'] == {"count": 0, "inputs": 0}
+  tiles = lambda: {i['path']: i.get('disagreements') for i in alice.get('/api/v1/inputs?project=optics/denoise').get_json()['inputs']}
+  assert tiles() == {"x.png": None, "y.png": None}
+
+  say(root, x, ["nothing to mark"])
+  assert disagree('group_by=input&sort=oldest') == [["good"], ["night"], ["nothing to mark"]]
+  assert summary()['disagreements'] == {"count": 3, "inputs": 1} and summary('label=good')['disagreements'] == {"count": 1, "inputs": 1}
+  assert [row['label'] for row in summary('disagree=1')['labels']] == ['good', 'night', 'nothing to mark']
+  assert disagree('by=root') == [["nothing to mark"]] and disagree(f'set={sets[1]}') == [] and disagree('q=night') == [["night"]]
+  [said] = tiles()['x.png']
+  assert said['set_id'] == sets[0] and [(o['by']['user_name'], o['labels']) for o in said['said']] == [('alice', ['good', 'night']), ('root', ['nothing to mark'])]
+  # they come to agree
+  assert tiles()['y.png'] is None
+  assert root.patch(f"/api/v1/annotations/{same['id']}", json={**project, "version": same['version'], "labels": ["dark"]}).status_code == 200
+  assert summary()['disagreements'] == {"count": 5, "inputs": 2}
+
+
+@pytest.mark.parametrize('query', ['type=circle', 'sort=random', 'group_by=person', 'week=soon', 'week=9999-12-31', 'limit=a', 'q=%00', 'labels_sort=no', 'coverage=some'])
 def test_filters_that_mean_nothing(annotated, query):
   codes = [annotated['alice'].get(f'/api/v1/annotations{path}?project=optics/denoise&{query}').status_code for path in ('', '/summary')]
   assert 400 in codes and set(codes) <= {200, 400}

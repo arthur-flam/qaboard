@@ -10,10 +10,9 @@ import { CodeBlock } from "../components/CodeBlock";
 import { useSelected, updateSelected } from "../routing/selection";
 import { useUser } from "../hooks/server";
 import { useUrlText } from "../hooks/useUrlText";
-import { match_query } from "../utils/runFilters";
 import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { usePrefsStore } from "../stores/prefs";
-import { collection_path, collection_ref, collection_search_text, inputs_path, python_snippet, yaml_snippet } from "./api";
+import { collection_path, collection_ref, inputs_path, python_snippet, yaml_snippet } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
 import { Page, who_can_create } from "./InputsPage";
@@ -21,7 +20,7 @@ import { ViewError, NonIdealState } from "../components/states";
 import { Callout } from "../components/headings";
 import { Covers, Table } from "./collections/List";
 import { RenameDialog } from "./collections/RenameDialog";
-import { sections_of, sorts } from "./collections/order";
+import { search_collections, sections_of, sorts } from "./collections/order";
 import { plural_number } from "../utils/plural";
 import styles from "./collections/index.module.css";
 
@@ -50,7 +49,7 @@ export const EmptyCollections = ({ project, inherited = [], archived_count = 0, 
     <li>
       <h2>3. Run on it</h2>
       <CodeBlock language="yaml" code={yaml_snippet('night/hard-cases@1', 'night/hard-cases')}/>
-      <CodeBlock language="python" code={python_snippet('night/hard-cases@1')}/>
+      <CodeBlock language="python" code={python_snippet('night/hard-cases@1', { project })}/>
     </li>
   </ol>
   {inherited.length > 0 && <Callout icon="folder-shared" intent={Intent.PRIMARY}>
@@ -92,6 +91,9 @@ const CollectionsPage = () => {
   const [explain_new, setExplainNew] = useState(false);
   const [renamed, setRenamed] = useState(null);
   const { list, isPending, error, refetch, can_create, archived_count } = useCollections(project, { archived, covers: 4 });
+  // archived ones are left out: when some match too, people hear of it
+  const looks_in_archived = search.trim().length > 0 && !archived && archived_count !== 0;
+  const with_archived = useCollections(looks_in_archived ? project : undefined, { archived: true });
   const actions = useCollectionActions(project);
   if (error) return <Page><ViewError level={1} error={error} refetch={refetch} what="the collections"/></Page>;
   if (isPending) return <Page aria-busy="true">
@@ -102,12 +104,15 @@ const CollectionsPage = () => {
   const inherited = list.filter(c => is_inherited(c, project));
   if (list.length === inherited.length && !archived) return <Page><EmptyCollections project={project} inherited={inherited} archived_count={archived_count ?? 0} onShowArchived={() => set({ archived: '1' })}/></Page>;
   // what people typed filters at once, its address follows
-  const matcher = match_query(search);
   const is_searching = search.trim().length > 0;
-  const matching = list.filter(c => matcher(collection_search_text(c)));
+  const matching = is_searching ? search_collections(list, search, sort) : list;
+  const archived_matches = looks_in_archived ? search_collections(with_archived.list.filter(c => c.archived), search).length : 0;
+  const show_archived = archived_matches > 0 && <span className={Classes.TEXT_MUTED} role="status">
+    {archived_matches} archived {archived_matches === 1 ? 'matches' : 'match'}: <button type="button" className={styles.word} onClick={() => set({ archived: '1' })}>show {archived_matches === 1 ? 'it' : 'them'}</button>
+  </span>;
   const props = {
-    project, actions, is_logged: !!user?.is_logged, onRename: setRenamed, expand: is_searching,
-    sections: sections_of(matching, project, sort),
+    project, actions, is_logged: !!user?.is_logged, onRename: setRenamed, expand: is_searching, search: is_searching ? search : '',
+    sections: is_searching ? [{ key: 'all', title: null, collections: matching }] : sections_of(matching, project, sort),
   };
   return <Page>
     <header className={styles.head}>
@@ -124,9 +129,10 @@ const CollectionsPage = () => {
       <InputGroup type="search" leftIcon="search" placeholder={`Search ${plural_number(list.length, 'collection')}`} aria-label="Search collections" value={search} onChange={onSearch} className={styles.search}/>
       <label className={styles.sort}>
         <span className={Classes.TEXT_MUTED}>Sort</span>
-        <HTMLSelect value={sort} onChange={event => set({ sort: event.target.value })} options={Object.entries(sorts).map(([value, label]) => ({ value, label }))}/>
+        <HTMLSelect value={sort} onChange={event => set({ sort: event.target.value })} options={Object.entries(sorts).map(([value, label]) => ({ value, label: value === '' && is_searching ? 'Best match' : label }))}/>
       </label>
       {is_searching && <span className={Classes.TEXT_MUTED} role="status">{plural_number(matching.length, 'match', 'matches')}</span>}
+      {matching.length > 0 && show_archived}
       <span style={{ flex: 1 }}/>
       {(archived || archived_count === null || archived_count > 0) && <Switch role="switch" aria-checked={archived} checked={archived} onChange={() => set({ archived: archived ? '' : '1' })} label={archived_count ? `Show the ${archived_count} archived` : 'Show archived'} style={{ margin: 0 }}/>}
       <SegmentedControl
@@ -135,7 +141,7 @@ const CollectionsPage = () => {
       />
     </div>
     {matching.length === 0
-      ? <NonIdealState icon="search" title="No collection matches" description={is_searching ? <>Nothing matches “{search}”{!archived && archived_count > 0 ? `, among those not archived` : ''}.</> : undefined} action={is_searching ? <Button text="Clear the search" onClick={() => onSearch('')}/> : undefined}/>
+      ? <NonIdealState icon="search" title="No collection matches" description={is_searching ? <>Nothing matches “{search}”{looks_in_archived ? ', among those not archived' : ''}. {show_archived}</> : undefined} action={is_searching ? <Button text="Clear the search" onClick={() => onSearch('')}/> : undefined}/>
       : view === 'list' ? <Table {...props} sort={sort} onSort={value => set({ sort: value })}/> : <Covers {...props}/>}
     {renamed && <RenameDialog project={project} collection={renamed} onClose={() => setRenamed(null)}/>}
   </Page>;

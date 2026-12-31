@@ -33,6 +33,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.text[data-clamp] code {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--rows);
+}
 .number {
   flex: none;
   width: 34px;

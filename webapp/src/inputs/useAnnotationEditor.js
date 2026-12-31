@@ -5,7 +5,7 @@
 // Region ids: QA-Board annotations keep theirs (a number, or "new-N" while being saved), external ones are "ext:<source>:<id>".
 import { useEffect, useRef, useState } from "react";
 import { create as createStore } from "zustand";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
 import { useSiteConfig, useUser } from "../hooks/server";
@@ -24,11 +24,11 @@ import { plural_number } from "../utils/plural";
 import { ctrl_key } from "../utils/keyNames";
 import { useLabelKeys } from "./labelKeys";
 import { useAboutInput } from "./useAboutInput";
-import { thumbnail_url } from "./api";
+import { file_kind, thumbnail_url } from "./api";
 import {
-  annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, own_group, to_input_pixels, same_aspect,
-  group_owner, OWN_GROUP, inputAnnotationsQuery,
-  annotation_label, clean_labels, has_lines, has_place, has_time, is_point, is_polygon, is_saved_id, is_whole, REGION_FIELDS, same_region, type_of,
+  annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, is_own_group, own_group, to_input_pixels, same_aspect,
+  group_owner, OWN_GROUP, inputAnnotationsQuery, lastSetsQuery,
+  annotation_label, clean_labels, has_lines, has_place, has_time, is_point, is_polygon, is_saved_id, is_whole, NOTHING_TO_MARK, REGION_FIELDS, same_region, type_of,
 } from "./annotations";
 
 // The frame annotations are drawn and edited in: the input's own pixels, as shown (EXIF applied).
@@ -132,15 +132,23 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
 
   const group_info = useAnnotationGroups(project);
   const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
-  const draw_before = here => [drawn_into?.[project], drawn_into?.[''], ...here.filter(group => group.mine).map(group => group.id)];
+  // Where they wrote last, if they did. Else theirs with annotations here, or on this kind of file: not one for sounds on a text
+  const chose = !!(drawn_into?.[project] ?? drawn_into?.['']);
+  const last_sets = useQuery({ ...lastSetsQuery(me?.id, project, file_kind), enabled: !!me && !!project && !!input && !chose });
+  const kind = file_kind(input?.path);
+  const draw_before = (here, all = here) => [
+    drawn_into?.[project], drawn_into?.[''],
+    ...here.filter(group => group.mine).map(group => group.id),
+    ...(last_sets.data ?? []).filter(last => last.kind === kind && all.some(group => group.mine && group.id === last.set_id)).map(last => last.set_id),
+  ];
   const store = useInputAnnotations(project, input?.id, {
     user: me,
     own_set_name: group_info.own_set_name,
     set_of: a => group_of(a.group),
-    next_set: groups => default_draw_group(groups, draw_before(groups)) ?? own_group(group_info.own_set_name, me),
+    next_set: groups => default_draw_group(groups, draw_before(groups), group_info.own_set_name) ?? own_group(group_info.own_set_name, me),
     onSaved: (temporary, saved, made) => {
       if (!made) return;
-      label_keys.move(made);
+      draw_keys.move(made);
       // unless they picked another one meanwhile
       if (usePrefsStore.getState().annotationDrawInto?.[project] === drawn_into?.[project]) pickGroup(made.id);
     },
@@ -156,8 +164,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   // QA-Board's groups: the input's (with their counts), and the others users can draw into
   const own = own_group(group_info.own_set_name, me);
   const known_groups = [...store.groups, ...group_info.groups.filter(g => !store.groups.some(s => s.id === g.id))];
-  // the group the first box will make, while users have none
-  const new_group = group_info.isPending || known_groups.some(g => g.mine && !g.archived) ? null : own;
+  // theirs by default, that the first box makes
+  const new_group = group_info.isPending || known_groups.some(g => is_own_group(g, own?.name)) ? null : own;
   const all_groups = new_group ? [...known_groups, new_group] : known_groups;
   const colors = Object.fromEntries(all_groups.map(group => [group.id, set_color(group)]));
   // the one that isn't made yet, once there's a box in it
@@ -180,20 +188,31 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   // Drawing into: the group picked (remembered for the project), else one of the user's, else the one their first box makes
   const drawable = drawable_groups(all_groups);
   const can_create_groups = !!group_info.can_create && !!user?.is_logged;
-  // (one of theirs with regions here, before the first of their sets, that may be for sounds)
-  const draw_group = default_draw_group(all_groups, draw_before(store.groups)) ?? new_group;
+  const draw_group = default_draw_group(all_groups, draw_before(store.groups, all_groups), own?.name) ?? new_group;
   const known = store.image_size ?? input_size(input);
   // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
   // sounds have no frame; a video's is the one it plays in, which the viewer knows
   const frame = annotation_frame({ known, shown: image_size, preview: media === 'image' ? preview : null, rendered: media === 'image' && rendered });
   const can_write = !!draw_group || can_create_groups;
+  // what's there, and where they write, isn't known yet: what people type waits (InputViewer.jsx)
+  const is_settling = !!input && !!user?.is_logged && (store.isPending || group_info.isPending || last_sets.isLoading);
   // (not before we know what's there: the regions copied would be there twice)
-  const can_draw = !!input && can_write && !store.isPending && media !== 'other' && (media !== 'image' || !!frame.size);
-  const label_keys = useLabelKeys(project, draw_group);
+  const can_draw = !!input && can_write && !is_settling && !store.isPending && media !== 'other' && (media !== 'image' || !!frame.size) && !(media === 'text' && playing?.lines?.length === 0);
+  const draw_keys = useLabelKeys(project, draw_group);
   const about = useAboutInput({
-    store, user: me, group: draw_group, label_keys, only: media === 'other', can_write: !!input && !!user?.is_logged && can_write && !store.isPending && !group_info.isPending,
+    store, user: me, group: draw_group, label_keys: draw_keys, only: media === 'other', can_write: !!input && !!user?.is_logged && can_write && !is_settling,
     is_shown: a => shown_groups.has(a.group), onUse: group => remember_used(group),
   });
+  // The keys are for what's selected: its set's, not those of the one they write in. Something said of the file too, when it isn't what they say
+  // of it there
+  const its = is_external_id(selected) ? null : store.annotations.find(a => a.id === selected);
+  const whole_selected = !!its && is_whole(its) && its !== about.mine && !about.turned_on && its.can_edit !== false && !!group_of(its.group)?.can_edit;
+  const its_group = its && (whole_selected || !about.active) ? group_of(its.group) : null;
+  const keys_group = its_group?.can_edit ? its_group : draw_group;
+  const its_keys = useLabelKeys(project, keys_group);
+  const label_keys = keys_group === draw_group ? draw_keys : its_keys;
+  // Those of the set, for everyone: for who has its settings
+  const declareLabels = labels => group_info.update(keys_group, { labels: clean_labels(labels) });
   // Whose each region is, or what it is. Labels on the keys each have a color; the others', from their name, may be the same as another's
   const color_by = usePrefsStore(state => state.annotationColorBy);
   const setColorBy = usePrefsStore(state => state.setAnnotationColorBy);
@@ -205,7 +224,14 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     rememberTool(value);
     if (drawing) store.say(`Drawing: ${HOW[value]}`);
   };
-  const label_color = label => label ? LABEL_COLORS[label_keys.keys.indexOf(label)] ?? labelColor(label) : null;
+  // Its key, before the image is there: like the image viewer's, the same again stops
+  // (none: R, the last one)
+  const takeTool = (value = tool) => {
+    if (drawing && value === tool) return setDrawing(false);
+    setTool(value);
+    if (!drawing) setDrawing(true);
+  };
+  const label_color = label => label ? LABEL_COLORS[draw_keys.keys.indexOf(label)] ?? labelColor(label) : null;
   // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
   // it said it doesn't know it, as both are asked for together. Asked again once the image shows.
   const { refetch, isPending } = store;
@@ -369,9 +395,9 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     const { image_width, image_height, ...box } = placed_there;
     return { ...box, ...(image_width && image_height ? { image_width, image_height } : {}), ...(has_time(rect) ? { start: rect.start, end: rect.end } : {}) };
   };
-  // `label`: whether its label field opens. Not when people mark while they listen (`by: 'keys'`): they'd type in it. `label_key`: made with the
-  // key of a label, that it has
-  const create = (rect, { label = rect.by !== 'keys', label_key } = {}) => {
+  // `label`: whether its label field opens. Not when people mark while it plays: they'd type in it. `label_key`: made with the key of a label,
+  // that it has
+  const create = (rect, { label = !rect.playing, label_key } = {}) => {
     if (!draw_group) return null;
     if (media === 'image' && !frame.size) {
       toaster.show({ message: frame.problem ?? "The image isn't loaded yet.", intent: Intent.WARNING, timeout: 6000 });
@@ -383,9 +409,9 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       return null;
     }
     remember_used(draw_group);
-    const its_label = active_label ?? label_keys.keys[label_key - 1];
-    if (label_key && its_label) label_keys.used([its_label]);
-    const { id } = store.create({ group: draw_group.id, method: 'manual', ...fields, labels: its_label ? [its_label] : [] });
+    const its_label = active_label ?? draw_keys.keys[label_key - 1];
+    if (label_key && its_label) draw_keys.used([its_label]);
+    const { id } = store.create({ group: draw_group.id, method: 'manual', ...fields, labels: its_label ? [its_label] : [] }, { hint: label || its_label ? '' : '. Enter to label it' });
     about.setOn(false);
     setSelected(id);
     setDrawnLabeled(active_label ? id : null);
@@ -421,12 +447,15 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const label = (id, fields, { finishes = false } = {}) => {
     const a = find(id);
     if (!a || !editable(id)) return;
-    const labels = clean_labels(fields.labels ?? a.labels);
+    let labels = clean_labels(fields.labels ?? a.labels);
+    // of a file: its labels, or nothing. What they just said wins
+    if (is_whole(a) && labels.length > 1 && labels.includes(NOTHING_TO_MARK))
+      labels = a.labels.includes(NOTHING_TO_MARK) ? labels.filter(l => l !== NOTHING_TO_MARK) : [NOTHING_TO_MARK];
     const changes = {
       ...(labels.join() !== a.labels.join() ? { labels } : {}),
       ...(fields.description !== undefined && fields.description !== a.description ? { description: fields.description } : {}),
     };
-    if (changes.labels?.length) label_keys.used(labels);
+    if (changes.labels?.length) draw_keys.used_in(group_of(a.group), labels);
     if (Object.keys(changes).length) store.update(id, changes, { finishes });
   };
   // Its main label: in the place of the one it has. The others stay
@@ -435,29 +464,31 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const ticked_here = ticks.picked.filter(pick => String(pick.input.id) === String(input?.id) && can_change(pick));
   // The keys 1-9, and a click on a label in the panel: of the regions ticked, of the one selected, else of the next ones. Twice the same is
   // the same: people press again when they aren't sure. `toggle`: a click on the label of the next ones stops it
-  const pickLabel = (main, { toggle = false } = {}) => {
+  // `add`: next to the labels it has, or not anymore, rather than in their place
+  const pickLabel = (main, { toggle = false, add = false } = {}) => {
     if (!main) return false;
-    if (about.active) {
-      about.toggle(main);
+    const of_file = () => {
+      if (add) about.toggle(main);
+      else about.replace(main);
       return true;
-    }
+    };
+    if (about.active && !whole_selected) return of_file();
     if (ticked_here.length > 0) {
+      if (add) return false;
       setLabeling(null);
-      label_keys.used([main]);
+      for (const id of new Set(ticked_here.map(pick => pick.annotation.group))) draw_keys.used_in(group_of(id), [main]);
       relabelMany(ticked_here, labels => with_main_label(labels, main));
       return true;
     }
     if (selected !== null && editable(selected) && selected !== drawn_labeled) {
       setLabeling(null);
-      label(selected, { labels: with_main_label(find(selected).labels, main) });
+      const { labels } = find(selected);
+      label(selected, { labels: !add ? with_main_label(labels, main) : labels.includes(main) ? labels.filter(l => l !== main) : [...labels, main] });
       return true;
     }
     // no lines are picked: of the file
-    if (media === 'text' && about.can_write) {
-      about.toggle(main);
-      return true;
-    }
-    if (!can_draw) return false;
+    if (media === 'text' && about.can_write) return of_file();
+    if (!can_draw || add) return false;
     const next = toggle && active_label === main ? null : main;
     setActiveLabel(next);
     // the one just drawn has the label before: maybe it's that one they want to change
@@ -466,11 +497,16 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       action: last && editable(last.id) && last.labels[0] !== next ? { text: 'The last one too', title: `Change the last region you drew, ${annotation_label(last) || 'without a label'}, to ${next}`, onClick: () => label(last.id, { labels: with_main_label(last.labels, next) }) } : null,
     });
     if (next) {
-      label_keys.used([next]);
+      draw_keys.used([next]);
       setDrawingState(true);
     }
     return true;
   };
+
+  // What the keys 1-9 are for: 'file', the one 'selected', the 'next' ones
+  const keys_for = whole_selected ? 'selected' : about.active ? 'file' : selected !== null && selected !== drawn_labeled && editable(selected) ? 'selected' : media === 'text' ? 'file' : 'next';
+  // N: of the file, or of what's selected
+  const markNothing = () => whole_selected ? label(selected, { labels: [NOTHING_TO_MARK] }) : about.toggleNothing();
 
   // -- Copies: to another place, another input, or from the input before
   const plain_copy = a => ({
@@ -592,6 +628,10 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     annotations: store.annotations,
     about,
     noun: is_folder ? 'folder' : 'file',
+    is_settling,
+    // the digits aren't what they'll be: their labels, and whether there's an image to draw on
+    is_waiting: is_settling || draw_keys.isPending || its_keys.isPending || (media === 'image' && can_write && !frame.size && !frame.problem),
+    takeTool,
     // of a text, once it's shown: {lines, truncated}
     text: media === 'text' ? playing : null,
     // how many: not those of archived sets, unless they show
@@ -618,6 +658,13 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     focusOn: id => { select(id); setFocus({ id }); },
     // labels
     label_keys,
+    // of the set they write in: for what they say of the file
+    file_keys: draw_keys,
+    keys_group,
+    keys_for,
+    whole_selected,
+    markNothing,
+    declareLabels,
     active_label,
     pickLabel,
     label,
@@ -667,6 +714,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     captures_escape: marking || about.turned_on || (drawing && can_draw) || selected !== null || dialog !== null,
     // the one people came for, while it stands out
     spotlit,
+    // the one people opened, whatever they selected since
+    spot_id,
     // the viewers' props
     viewer: {
       editableRegions: regions,

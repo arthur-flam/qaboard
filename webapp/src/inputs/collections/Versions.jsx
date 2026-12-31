@@ -11,7 +11,7 @@ import { full_date, relative } from "../dates";
 import { useCollectionActions } from "../hooks";
 import styles from "./page.module.css";
 
-const RestoreAlert = ({ project, collection, version, onClose, onRestored }) => {
+export const RestoreAlert = ({ project, collection, version, onClose, onRestored }) => {
   const { save, refresh } = useCollectionActions(project);
   const latest = collection.latest_version;
   const [notes, setNotes] = useState('');
@@ -33,7 +33,7 @@ const RestoreAlert = ({ project, collection, version, onClose, onRestored }) => 
   return <Alert isOpen icon="history" intent={Intent.PRIMARY} cancelButtonText="Cancel" confirmButtonText={`Save as @${latest + 1}`} loading={saving} onCancel={onClose} onConfirm={restore} canEscapeKeyCancel canOutsideClickCancel>
     <p><strong>Make @{version} the latest again?</strong></p>
     <p>That saves <strong>@{latest + 1}</strong> with the inputs of @{version}. @{latest} stays in the list, and batches on the latest version run on @{latest + 1} from now on.</p>
-    <TextArea fill rows={2} aria-label="Why" placeholder="Why (optional)" value={notes} onChange={event => setNotes(event.target.value)}/>
+    <TextArea autoFocus fill rows={2} aria-label="Why" placeholder="Why (optional)" value={notes} onChange={event => setNotes(event.target.value)}/>
   </Alert>;
 };
 

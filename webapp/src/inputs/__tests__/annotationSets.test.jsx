@@ -12,6 +12,7 @@ import { code, renderWithProviders } from '../../test-utils';
 import { usePrefsStore } from '../../stores/prefs';
 import { toaster } from '../../toaster';
 import { inputs_like } from '../api';
+import { set_color } from '../../viewers/images/regionProviders';
 import AnnotationSetsPage from '../AnnotationSetsPage';
 
 
@@ -156,13 +157,19 @@ test('a set just made is the one drawn into; so is an empty one, from the list',
   fireEvent.click(button);
   const dialog = await screen.findByRole('dialog');
   fireEvent.change(within(dialog).getByRole('textbox', { name: /^Name/ }), { target: { value: 'noise/flat' } });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /^Labels, in order/ }), { target: { value: 'good\n bad \n\ngood' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
   await waitFor(() => expect(last_toast()?.action?.text).toBe('Pick an input'));
+  const sent = JSON.parse(fetch.mock.calls.find(([, options]) => options?.method === 'POST')[1].body);
+  expect(sent.labels).toEqual(['good', 'bad']);
+  // not the color of another set
+  expect(sent.color).toMatch(/^#/);
+  expect(sent.color).not.toBe(set_color(truth));
   expect(usePrefsStore.getState().annotationDrawInto.p).toBe('nnnnnnnnnnnnnnnn');
   // the keyboard goes on from where it was
   await waitFor(() => expect(button).toHaveFocus());
   usePrefsStore.setState({ annotationDrawInto: {} });
-  const link = await screen.findByRole('link', { name: 'Draw in it' });
+  const link = await screen.findByRole('link', { name: 'Annotate in it' });
   expect(link).toHaveAttribute('href', '/p/inputs');
   fireEvent.click(link);
   expect(usePrefsStore.getState().annotationDrawInto.p).toBe('nnnnnnnnnnnnnnnn');

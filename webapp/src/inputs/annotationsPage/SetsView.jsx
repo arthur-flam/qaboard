@@ -77,7 +77,7 @@ const Row = ({ project, group, opened, onOpen, archiving, onShare, onEdit, onArc
         {count > 0
           ? <><Link to={annotations_path(project, { set: ref(group) })} title={`See the annotations of ${group.name}`}>{count.toLocaleString('en')}</Link> on <Link to={inputs_path(project, { annotation_set: ref(group) })} title={`The inputs annotated in ${group.name}`}>{plural_number(inputs, 'input')}</Link></>
           : <span className={Classes.TEXT_MUTED}>{elsewhere > 0 ? 'None here' : 'None yet'}</span>}
-        {count === 0 && group.can_edit && !group.archived && <> <Link to={inputs_path(project)} onClick={() => draw_into(project, group)} title={`Open an input and press R: your next regions go in ${group.name}`}>Draw in it</Link></>}
+        {count === 0 && group.can_edit && !group.archived && <> <Link to={inputs_path(project)} onClick={() => draw_into(project, group)} title={`Pick an input: what you mark next goes in ${group.name}`}>Annotate in it</Link></>}
         {elsewhere > 0 && <span className={`${styles.line} ${Classes.TEXT_MUTED}`} title={`On inputs that ${project} doesn't have`}>{elsewhere.toLocaleString('en')} in other projects</span>}
       </td>
       <td>

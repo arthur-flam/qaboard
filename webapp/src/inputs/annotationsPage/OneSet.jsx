@@ -30,7 +30,7 @@ export const OneSet = ({ project, group, actions }) => {
       </div>
       <div className={styles.one_set_actions}>
         {!group.archived && <Button size="small" icon="code" endIcon={using ? 'chevron-up' : 'chevron-down'} text="Use it" aria-expanded={using} aria-controls={id} onClick={() => setUsing(!using)} title="In a batch, in a script"/>}
-        {group.can_edit && !group.archived && <LinkButton to={inputs_path(project)} role="link" size="small" icon="draw" text="Draw in it" title={`Open an input and press R: your next regions go in ${group.name}`} onClick={() => draw_into(project, group)}/>}
+        {group.can_edit && !group.archived && <LinkButton to={inputs_path(project)} role="link" size="small" icon="draw" text="Annotate in it" title={`Pick an input: what you mark next goes in ${group.name}`} onClick={() => draw_into(project, group)}/>}
         {group.can_share && <>
           <Button size="small" variant="minimal" icon="edit" aria-label={`Edit ${group.name}`} title="Rename, describe, color" onClick={() => actions.edit(group)}/>
           <Button

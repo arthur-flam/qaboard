@@ -18,7 +18,7 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 | The inputs of a folder | The **Folder** tree |
 | What was recorded, or modified, last week | **Date**: see [where dates come from](#dates) |
 | Night scenes, high ISO, one sensor | **Metadata**, sent by runs or when you [add inputs](#add-inputs) |
-| What people marked, e.g. regions labeled *flare* | **Annotations**: the sets and their labels. **See them** shows [each region](/docs/user-guide/annotations#gallery) |
+| What people marked, e.g. regions labeled *flare* | **Annotations**: the sets and their labels. **See them** shows [each region](/docs/user-guide/annotations#gallery). A tile that says *bad ≠ good* is one that people [rated differently](/docs/user-guide/annotations#files) |
 | What nobody annotated yet | **Without annotations** |
 | Files that runs made | **N from runs**, above the grid: see [made from runs](#made-from) |
 | What an image shows, e.g. *a pedestrian at night* | [Smart search](#smart-search), if your server has it |
@@ -47,7 +47,7 @@ deleted, until you turn off **Hide inputs whose runs were deleted**.
 The search box looks in the paths: when none has your text but an [annotation's](/docs/user-guide/annotations) label does, it offers the inputs with that label.
 
 ### Open an input {/* #open-an-input */}
-Double-click an input to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and
+Click an input's name, or double-click its picture, to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and
 its recent runs. The page's address says its path, like `?input=night/street.png`: you can write such links by hand. **Files with it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your
 site configured ([sidecar files](/docs/backend-admin/thumbnails#sidecars)).
 
@@ -78,7 +78,12 @@ A collection holds at most 50,000 inputs. To sample inputs, or balance several g
 
 ### Versions {/* #versions */}
 Collections never change behind your back: each change saves a new **version**, and older versions stay as they were. To change a
-collection, open it and click **Edit**. Under **Versions**, each says who saved it, when, and what it changed.
+collection, open it and click **Edit**:
+1. Select the inputs to take out, and click **Remove**. **Keep them** brings them back.
+2. To add some too, click **Add inputs** and pick them on the Inputs page. A single new version removes the first and adds the others.
+3. Say what changed, and why, then save. If someone saved a version meanwhile, QA-Board asks before it applies your changes on top of theirs.
+
+Under **Versions**, each says who saved it, when, and what it changed.
 
 - **To see what changed**, click **+1 −2**, or **Compare** for any two versions: the inputs added, removed and moved, and the regions whose label changed.
 - **To go back**, choose **Make @2 the latest again…** in a version's **⋯** menu. It saves a new version with the inputs of that one: nothing is lost.
@@ -102,10 +107,13 @@ to archive.
 Its page counts its inputs by kind of file, folder, metadata and label. Click a number to see those inputs: 40 at night and 2 by day may not be the test you want. Next to it:
 - **Annotations** says how many inputs are annotated. **Annotate** opens those that aren't, one after the other.
 - **To check** lists the files that are missing, and the inputs that never ran.
-- **Batches that ran on it** links to the results, each with the version it used. Batches from before QA-Board recorded it aren't there.
+- **Batches that ran on it** links to the results, each with the version it used. Runs that your scripts start [from its items](#from-python) count too.
+  Batches from before QA-Board recorded it aren't there.
+
+To work on a few of its inputs, select them: you can **Annotate** them, copy their paths, or make another collection of them with **Save as collection**.
 
 ## Use a collection {/* #use-a-collection */}
-To hand a test set over, send the link to its page. **Run on it** gives what to copy, **In a batch**, **In Python** and **In the shell**, with the version you see or always the latest,
+To hand a test set over, choose **Copy the link** in its page's **⋯** menu: the link keeps the version and the filters you see. Share a personal collection first, or only you can open it. **Run on it** gives what to copy, **In a batch**, **In Python** and **In the shell**, with the version you see or always the latest,
 and the lines that [cut its regions](/docs/annotations-in-batches#cut) when it has some.
 
 In a batch, list it under `collections`, next to the batch's `inputs`:
@@ -123,22 +131,29 @@ More in [running on many inputs](/docs/batches-running-on-multiple-inputs#collec
 
 To rename a collection, choose **Rename or describe…** in its **⋯** menu. Change its name in the batch files and scripts that use it too: they stop finding it. Links to its page and past results still work.
 
-From Python:
+#### From Python {/* #from-python */}
+This starts a run for each input, from any folder. **Run on it** > **In Python** fills in your project and collection:
 
 ```python
-import qaboard
+import qaboard as qb
 
-collection = qaboard.collections.get("night/hard-cases@2")
-print(collection.version, len(collection))
+project = "group/repo"
+collection = qb.collections.get("night/hard-cases@2", project=project)
 for item in collection:
-    print(item.absolute_path, item.metadata)
+    with qb.start_run(item, project=project, experiment="hard-cases") as run:
+        path = item.absolute_path
+        run.log_metrics({"bytes": path.stat().st_size})  # what your code measures
 ```
+
+The runs say which collection and version they ran on, so its page lists them. In your project's folder, you can leave out `project`.
+To read the inputs without making runs, loop over the collection without `start_run`.
 
 Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `absolute_path`: where the machine
 that runs the script finds the file (on Windows, the share's path). For a [region](/docs/user-guide/annotations#run-on-regions), `item.region` says which. Scripts
 also find inputs and save collections: see [data from scripts](/docs/data-lifecycle#curate).
 
-From the shell: `qa collections show night/hard-cases@2` prints the inputs, one per line, and each region with its labels, size and position.
+#### From the shell {/* #from-the-shell */}
+`qa collections show night/hard-cases@2` prints the inputs, one per line, and each region with its labels, size and position.
 Outside of the project's folder, start with its name: `kitefin/detector:night/hard-cases@2`.
 
 ## Add inputs before any run {/* #add-inputs */}
@@ -181,7 +196,7 @@ Inputs open in the viewer of their kind:
 | A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
 | Audio: `.wav`, `.flac`, `.mp3`... | Its waveform | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
 | Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
-| Text: `.json`, `.yaml`, `.csv`, `.txt`... | Its first lines | The text, highlighted, to [mark lines](/docs/user-guide/annotations#lines). Of files over 5 MB, the start: **Show more** reads on |
+| Text: `.json`, `.yaml`, `.csv`, `.txt`... | Its first lines | The text, highlighted, to [mark lines](/docs/user-guide/annotations#lines). Files over 5 MB open 5 MB at a time: **Go to the end** or **Next lines** show the rest |
 
 You can [label any of them](/docs/user-guide/annotations#files), also those no viewer opens.
 

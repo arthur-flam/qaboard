@@ -71,6 +71,8 @@ export const usePrefsStore = create()(persist(
     // { prose, code: boolean }: whether the text viewers wrap long lines, per kind of file. Those people didn't choose: prose
     // wraps, code doesn't (viewers/text.jsx)
     textWrap: {},
+    // over the lines of a CSV people annotate, its columns as curves (inputs/TableCurves.jsx). null: when it has signals
+    textCurves: null,
     // the audio viewers draw waveforms in dB (viewers/audio/)
     audioWaveformDb: false,
     // over the runs' sounds and videos, what people marked on their input and the run didn't use (viewers/timedAnnotations.js)
@@ -200,6 +202,7 @@ export const usePrefsStore = create()(persist(
     setAudioWaveformDb: on => set({ audioWaveformDb: !!on }),
     setTimedAnnotations: on => set({ timedAnnotations: !!on }),
     setTextWrap: (kind, on) => set(state => ({ textWrap: { ...state.textWrap, [kind]: !!on } })),
+    setTextCurves: on => set({ textCurves: !!on }),
     setCardsFullWidth: (project, on) => set(state => {
       const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};
       return { cardsFullWidth: on ? { ...others, [project ?? '']: true } : others };

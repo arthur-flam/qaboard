@@ -26,6 +26,8 @@ AT = '2027-09-01T10:00:00Z'
 
 def annotation(id, path, database, label='car', set_id=1, version=1, **region):
   return {'id': id, 'public_id': f'{id:016d}', 'set_id': set_id, 'input_id': path, 'labels': [label], 'description': '', 'color': None, 'attributes': None, 'version': version,
+          # runs don't get them
+          'created_by': {'id': 1, 'user_name': 'alice'}, 'created_at': AT, 'method': 'manual',
           'region': {**BOX, 'image_width': 100, 'image_height': 90, **region}, 'database': database}
 
 

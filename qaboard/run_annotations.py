@@ -140,7 +140,15 @@ def annotation_of(region: Any, said: Mapping | None = None) -> dict[str, Any] | 
   size = {key: region[key] for key in ('image_width', 'image_height', 'quote') if key in region}
   if said is None or said.get('id') is None:
     return {'labels': [], 'region': about}
-  return {'labels': [], **said, 'region': {**about, **size}}
+  return {'labels': [], **without_who_made_it(said), 'region': {**about, **size}}
+
+
+# what find() says of them that runs don't get: the same region with the same labels, whoever made it
+WHO_MADE_IT = ('created_by', 'created_at', 'method')
+
+
+def without_who_made_it(said: Mapping) -> dict[str, Any]:
+  return {key: value for key, value in said.items() if key not in WHO_MADE_IT}
 
 
 def split(annotations: Iterable[Mapping] | None) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
@@ -391,7 +399,7 @@ def annotations_on(contexts: Sequence['RunContext'], asked: Asked, qatools_confi
                      project=_collection_project(qatools_config), _for_a_batch=answers):
       annotation: dict[str, Any] | None
       if item.region is None:
-        annotation = {'labels': [], **(item.annotation or {}), 'region': None}
+        annotation = {'labels': [], **without_who_made_it(item.annotation or {}), 'region': None}
       else:
         annotation = annotation_of(item.region, item.annotation) if knows_region(item.region) else None
       if annotation is None:

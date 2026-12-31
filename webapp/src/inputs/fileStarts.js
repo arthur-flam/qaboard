@@ -2,6 +2,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { ref } from "../publicIds";
+import { decode_text } from "../utils/decodeText";
 import { inputQuery } from "./api";
 import { lines_of, plain_text } from "./textLines";
 
@@ -16,30 +17,30 @@ const url_of = async (client, project, input) => {
   return file_url && !is_folder ? file_url : null;
 };
 
-const start_of = async (url, signal) => {
-  const response = await fetch(url, { headers: { Range: `bytes=0-${text_bytes - 1}` }, signal });
+const start_of = async (url, signal, most = text_bytes) => {
+  const response = await fetch(url, { headers: { Range: `bytes=0-${most - 1}` }, signal });
   // an empty file has no range
   if (response.status === 416) return new Uint8Array();
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  if (response.status === 206 || !response.body) return new Uint8Array(await response.arrayBuffer()).slice(0, text_bytes);
+  if (response.status === 206 || !response.body) return new Uint8Array(await response.arrayBuffer()).slice(0, most);
   // a server that sends all of it: only its start is read
-  const reader = response.body.getReader(), start = new Uint8Array(text_bytes);
+  const reader = response.body.getReader(), start = new Uint8Array(most);
   let length = 0;
-  while (length < text_bytes) {
+  while (length < most) {
     const { done, value } = await reader.read();
     if (done) break;
-    start.set(value.subarray(0, text_bytes - length), length);
-    length += Math.min(value.length, text_bytes - length);
+    start.set(value.subarray(0, most - length), length);
+    length += Math.min(value.length, most - length);
   }
   reader.cancel().catch(() => {});
   return start.slice(0, length);
 };
 
 // The first lines, or null when there's nothing to read: empty, or not text whatever its name says
-export const first_lines = bytes => {
-  if (bytes.includes(0)) return null;
-  // (a character can be cut at the end)
-  const lines = lines_of(plain_text(new TextDecoder().decode(bytes)).replace(/\uFFFD+$/, ''));
+export const first_lines = (bytes, most = text_bytes) => {
+  const { text } = decode_text(bytes, { is_partial: bytes.length >= most });
+  if (text.includes('\0')) return null;
+  const lines = lines_of(plain_text(text));
   while (lines.length > 0 && !lines.at(-1).trim()) lines.pop();
   return lines.length > 0 ? lines : null;
 };
@@ -51,6 +52,22 @@ export const textStartQuery = (project, input) => queryOptions({
     const url = await url_of(client, project, input);
     return url && first_lines(await start_of(url, signal));
   },
+  ...kept,
+});
+
+// The lines of a file that a region marks without quoting them, when they're near its start: read once for all its regions. Else null
+const marked_bytes = 256 * 1024;
+export const markedLinesQuery = (project, input, { first_line, last_line }) => queryOptions({
+  queryKey: ['text-lines', project, ref(input)],
+  queryFn: async ({ client, signal }) => {
+    const url = await url_of(client, project, input);
+    if (!url) return null;
+    const bytes = await start_of(url, signal, marked_bytes);
+    const lines = first_lines(bytes, marked_bytes);
+    // the last one is cut
+    return bytes.length >= marked_bytes ? lines?.slice(0, -1) ?? null : lines;
+  },
+  select: lines => lines?.length >= first_line ? lines.slice(first_line - 1, last_line) : null,
   ...kept,
 });
 
@@ -104,6 +121,11 @@ export const sound_view = (duration, region) => {
   const around = Math.max(0.4 * (region.end - region.start), Math.min(0.5, duration * 0.1));
   return { from: Math.max(0, region.start - around), to: Math.min(duration, Math.max(region.end + around, region.start + 0.01)) };
 };
+// Nobody hears it: under -60 dBFS
+const silence = 0.001;
+export const is_silent = levels => levels.every(level => level < silence);
+// How high a level is drawn, 0 to 1: the same for all sounds, so that a quiet one looks quiet. Nearly linear, a bit more for low levels to be readable
+export const height_of = level => level < silence ? 0.01 : Math.min(1, Math.max(0.03, level ** 0.75));
 // `count` bars for this part of it: the loudest of each
 export const bars_of = ({ duration, levels }, { from, to }, count) => {
   const per_second = levels.length / duration;

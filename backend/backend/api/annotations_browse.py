@@ -3,8 +3,8 @@ What the Annotations page shows (webapp/src/inputs/annotationsPage/): the annota
 The SQL is in backend/inputs/annotation_browse.py, the contract in docs/design/data-pages.md.
 
 GET /api/v1/annotations?project=&<filters>&sort=recent|oldest|largest|smallest|label|input&group_by=label|set|input&limit=60&offset=0
-GET /api/v1/annotations/summary?project=&<filters>&labels_q=&labels_sort=rare
-<filters>: set=<ids or names>&label=&label=&type=&type=&by=<ids or user names>&week=<a day of it>&q=&folder=&collection=<id>&annotation=<id>
+GET /api/v1/annotations/summary?project=&<filters>&labels_q=&labels_sort=rare&coverage=all
+<filters>: set=<ids or names>&label=&label=&type=&type=&by=<ids or user names>&week=<a day of it>&q=&folder=&collection=<id>&disagree=1&annotation=<id>
 
 Who sees what: as POST /annotations/find (backend/api/input_annotations.py). Archived sets only when `set` names them.
 """
@@ -19,7 +19,7 @@ from ..access.policy import prefixes
 from ..inputs import annotation_browse as browse, annotation_catalog, catalog, files as input_files
 from ..inputs.annotation_browse import AnnotationFilters, NOBODY, SORTS, GROUPS, clean_choice, clean_types, clean_week
 from ..inputs.annotations import AnnotationError, MAX_LABELS_ASKED, MAX_SETS_ASKED, clean_ref, sees, serialize_annotation
-from ..inputs.collections import CollectionError, clean_page, clean_project, is_visible_from, is_visible_to, iso, normalize_folder, search_tokens, serialize_input, user_of
+from ..inputs.collections import CollectionError, clean_page, clean_project, flag, is_visible_from, is_visible_to, iso, normalize_folder, search_tokens, serialize_input, user_of
 from ..models import Annotation, AnnotationSet, Collection, User
 from ..public_ids import MISSING, id_of, ids_of
 from ..server_timing import timed
@@ -94,6 +94,7 @@ def filters_asked(project_id: str, scope: List[str], viewer: Viewer) -> Tuple[An
     set_ids=list(sets), chosen=chosen, labels=labels, types=clean_types(request.args.getlist('type')), by=people_asked(), week=clean_week(request.args.get('week')),
     tokens=search_tokens(request.args.get('q')), folder=normalize_folder(request.args.get('folder')), collection_version=collection_version(project_id, viewer),
     annotation=(id_of(Annotation, clean_ref(annotation, 'annotation')) or MISSING) if annotation else None,
+    disagree=flag(request.args.get('disagree'), False),
   ), sets
 
 
@@ -168,22 +169,29 @@ def summarize_annotations():
       return refused
     label_query = (request.args.get('labels_q') or '').strip()[:100]
     rare_first = clean_choice(request.args.get('labels_sort'), 'labels_sort', ('used', 'rare')) == 'rare'
+    every_kind = clean_choice(request.args.get('coverage'), 'coverage', ('all',)) == 'all'
   except CollectionError as e:
     return error_response(e)
   with timed('summary'):
     found = browse.summary(filters, scope, prefixes(project_id), viewer.user_id, label_query=label_query, rare_first=rare_first)
-  # as the Inputs page lists them: the inputs not annotated are a link to it
-  inputs = catalog.InputFilters(
+  # as the Inputs page lists them, or the collection's: the inputs not annotated are a link to it
+  version = filters.collection_version
+  inputs = catalog.InputFilters(folder=filters.folder, missing='show', live=False) if version is not None else catalog.InputFilters(
     folder=filters.folder, reach='hide' if storage.shared_paths() else 'show', readable=input_files.readable_folders(), unreachable=input_files.unreachable_folders(), own=own_folders(),
   )
+  only_sets = not filters.conditions().keys() - {'set'} and not filters.tokens and filters.annotation is None
   with timed('coverage'):
-    covered = browse.coverage(scope, inputs, filters.chosen if filters.chosen is not None else filters.set_ids)
+    # a set of texts doesn't want photos: only the kinds of files it has. What's in a collection, people chose
+    covered = browse.coverage(scope, inputs, filters.chosen if filters.chosen is not None else filters.set_ids, version, by_kind=filters.chosen is not None and version is None and not every_kind)
+    # annotations are also on inputs that those pages don't list: people see why the numbers differ
+    unlisted = max(0, found['inputs'] - covered['annotated']) if only_sets else 0
+    missing = min(unlisted, browse.missing_files(filters, scope, prefixes(project_id), viewer.user_id)) if unlisted else 0
   # those filtered by also when nothing in them matches: people see what they chose
   by_set = {**{set_id: {"count": 0, "inputs": 0} for set_id in filters.chosen or []},
             **{s['id']: {"count": s['count'], "inputs": s['inputs']} for s in sorted(found['sets'], key=lambda s: -s['count'])}}
   users = browse.users_by_ids([person['user_id'] for person in found['people'] if person['user_id'] is not None])
   return jsonify({
-    **found, **covered, "last_at": iso(found['last_at']),
+    **found, **covered, "unlisted": {"count": unlisted, "missing": missing}, "last_at": iso(found['last_at']),
     "sets": [{**viewer.set(sets[set_id], project_id), **counts} for set_id, counts in by_set.items()],
     "people": [{"user": user_of(users[p['user_id']]) if p['user_id'] in users else None, "count": p['count']} for p in found['people']],
   })

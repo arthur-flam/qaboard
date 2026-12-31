@@ -1,13 +1,12 @@
 // Lines of a text file: what's marked on them, without the editor that shows them (TextInput.jsx).
 // Lines are numbered from 1, both ends included, like editors and `region: {type: 'lines', first_line, last_line, quote}`.
 
-// The start of a file, cut at the end of a line: nobody can read a big one, browsers can't show it. {text, truncated}
-export const first_bytes = 5 * 1024 ** 2;
-
 // oxlint-disable-next-line no-control-regex -- they're what it's about
 const ansi = /[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[a-zA-Z\d]*)*)?\u0007)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-ntqry=><~]))/g;
 // The colors of terminals aren't text
 export const plain_text = text => text.replace(ansi, '');
+// The end of the last line isn't another line, empty: "a\nb\n" has two
+export const without_last_end = text => text.replace(/(\r\n|\r|\n)$/, '');
 export const lines_of = text => text.split(/\r\n|\r|\n/);
 
 export const max_quote = 1000;
@@ -77,3 +76,6 @@ export const moved_by = ({ first_line, last_line }, step, count) => {
 export const end_by = ({ first_line, last_line }, step, count) => ({ first_line, last_line: clamp(last_line + step, first_line, Math.max(count, first_line)) });
 // Between two lines, whichever comes first
 export const between = (a, b, count) => ({ first_line: clamp(Math.min(a, b), 1, count), last_line: clamp(Math.max(a, b), 1, count) });
+// Where lines are in the part of the file that shows, `offset` lines after its start, and back
+export const in_part = (range, offset) => offset ? { ...range, first_line: range.first_line - offset, last_line: range.last_line - offset } : range;
+export const in_file = (range, offset) => in_part(range, -offset);

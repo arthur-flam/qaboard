@@ -33,7 +33,7 @@ follows a case from the first region to a test. Only looking at results? Read [S
 ## Annotate an input {/* #draw */}
 <Anchor id="edit" />
 
-On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, double-click an input to open it. From a run,
+On the [Inputs page](/docs/user-guide/inputs-and-collections), under **Data**, click an input's name to open it. From a run,
 **Annotate this input**, in the **⋯** menu of its card, brings you there. You need to be signed in, and to see the project: no other role.
 
 | Input | What you can mark |
@@ -74,20 +74,23 @@ Some things are about the whole input: *blurry*, *usable*, *bad*, or why a recor
 for any input.
 
 1. Press <kbd>T</kbd> and type a label, then <kbd>Enter</kbd>.
-2. The keys <kbd>1</kbd> to <kbd>9</kbd> now label the file, and take a label off when it has it. They keep doing it on the next inputs: to rate 200 files,
-   press a digit, then <kbd>Page Down</kbd>. <kbd>Esc</kbd> gives the keys back to the regions.
+2. The keys <kbd>1</kbd> to <kbd>9</kbd> now label the file. Another digit replaces the label, the same one takes it off, and <kbd>Shift</kbd> with a digit adds one. They keep doing it on the
+   next inputs: to rate 200 files, press a digit, then <kbd>Page Down</kbd>. Go as fast as you want: what you type while a file loads is for that file. <kbd>Esc</kbd> gives the keys back to the regions.
 3. To say more, click **Describe**.
 
 **You looked, and there's nothing?** Press <kbd>N</kbd>, **Nothing to mark**: others then know that the input was checked, not skipped. It's a label like the others,
-*nothing to mark*, that you filter by.
+*nothing to mark*, that you filter by. Another label on the file replaces it.
 
-When several people rate the same file, each keeps their own labels, and the panel says who said what.
+When several people rate the same file, each keeps their own labels, and the panel says who said what. To see where they differ, click **People disagree**, under **People**, on the [Annotations page](#gallery).
 
 ### Mark lines of a log or a text {/* #lines */}
-1. Select the lines: drag over them, or click one and press <kbd>Shift</kbd>+<kbd>↓</kbd>. <kbd>Ctrl</kbd>+<kbd>F</kbd> finds a word first.
+1. Select the lines: drag over them, or click one and press <kbd>Shift</kbd>+<kbd>↓</kbd>. <kbd>Ctrl</kbd>+<kbd>F</kbd> finds a word first. In a file over 5 MB, it looks in the part you see,
+   then **Search the rest** in all of it.
 2. Press <kbd>R</kbd>, and type the label. Or press <kbd>1</kbd> to <kbd>9</kbd> for a label that has a key.
 
 With no lines selected, <kbd>1</kbd> to <kbd>9</kbd> label the whole file. Drag the edges of the lines you marked to change where they start and end, or type it in the panel.
+
+**In a CSV or TSV file**, **Curves** draws the columns of numbers over the lines: drag over the curves to select the lines of a peak, then press <kbd>R</kbd>.
 
 QA-Board remembers what the lines said. When the file changed since, the panel says so, and offers to move the annotation to where they are now.
 
@@ -106,6 +109,8 @@ Times are in seconds from the start of the file, e.g. `0:12.4–0:15`. Type them
 ### Annotate many, fast {/* #fast */}
 - **Labels are on the keys <kbd>1</kbd> to <kbd>9</kbd>**, as the panel shows. Draw, press <kbd>2</kbd>, draw again. Or press <kbd>2</kbd> before you draw: all
   the next regions have this label, until you press another number. The pencil next to the labels changes which are on the keys.
+- **To give everyone the same keys**, when you own the set, click that pencil, then **Same keys for everyone**. Or fill in **Labels, in order** when you make or edit the set. The first 9 are on the keys, and
+  people can still type others.
 - **To annotate what isn't yet**, click **Annotate the next one** on the [Annotations page](#gallery), or **Annotate** on a
   [collection's](/docs/user-guide/inputs-and-collections#use-a-collection).
 - **To see what's missing**, choose **Color by**: **Label**, in the panel. Each label has its color.
@@ -120,7 +125,7 @@ On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>. The line under the input shows
 |---|---|
 | **Everywhere** | |
 | <kbd>R</kbd> | Start, stop drawing. In a text, annotate the lines selected |
-| <kbd>1</kbd> … <kbd>9</kbd> | Label the regions ticked, else the one selected, else the next ones. After <kbd>T</kbd>, label the file |
+| <kbd>1</kbd> … <kbd>9</kbd> | Label the regions ticked, else the one selected, else the next ones. After <kbd>T</kbd>, label the file. With <kbd>Shift</kbd>, add a label instead of replacing it |
 | <kbd>T</kbd> | Label the whole file, and the next ones |
 | <kbd>N</kbd> | Say there's nothing to mark, or take it back |
 | <kbd>Page Down</kbd>, <kbd>Page Up</kbd> | Next, previous input. On images and texts, <kbd>j</kbd> and <kbd>k</kbd> too |
@@ -166,21 +171,25 @@ it, the lines of a text. Click one to open it where it is: <kbd>←</kbd> and <k
 | Only outlines, only whole files | **What's marked** |
 | A reason, or what a log says | The search box: labels, descriptions, quoted lines and paths |
 | Boxes too small to be useful | **Sort** by **Smallest** |
-| What nobody looked at | **without any**, next to how many inputs are annotated. Filtered by a set, it's about that set |
+| What people rated differently | **People disagree**, under **People** |
+| What nobody looked at | **without any**, next to how many inputs are annotated |
 
 The page's address keeps your filters: copy it to show someone the same annotations.
 
-**To act on several**, tick them, or go through them with the arrows and <kbd>Space</kbd>, with <kbd>Shift</kbd> for a range. The bar at the bottom offers:
-- **Labels…** and **Delete**, for those you can edit.
+**How many are annotated** follows the filters. For a set, only the kinds of files it already has count: *8 of 23 texts annotated*. **Count all 41 inputs** counts the others too. For a collection or a folder, it's
+about its inputs. **Annotate the next one** opens one of those left.
+
+**To act on several**, tick them, with <kbd>Shift</kbd> for a range, or go through them with the arrows and <kbd>Space</kbd>. The bar at the bottom offers:
+- **Labels…** and **Delete**, for those you can edit. What you corrected stays there until you click **refresh the list**, even when it doesn't match your filters anymore.
 - **Copy to…**, to keep some of what others marked in a set of yours. The originals don't change, and each copy says where it's from.
 - **Save as collection**, to [run tests on them](#crops).
 
 **To manage the sets**, click **Manage**, next to **Sets**. The table lists yours, then those of others: how many annotations each has, when it changed, and who sees and edits it. For yours, you
-change that there, and rename, describe or archive them. To draw in one, or see how a batch or a script uses it, click it in the list on the left: **Draw in it**, **Use it**.
+change that there, and rename, describe or archive them. To draw in one, or see how a batch or a script uses it, click it in the list on the left: **Annotate in it**, **Use it**.
 
 ## Share it, or keep it to your project {/* #sets */}
-Every annotation is in a **set**. In the panel, **Save in** says which one yours go in: the last you used, or, the first time, one named after
-you, `alice/annotations`. **New set…** makes one for what you're marking.
+Every annotation is in a **set**. In the panel, **Save in** says which one yours go in: the one you chose or used last. At first, it's one of yours that fits the file, or one named after
+you, `alice/annotations`, never someone else's. **New set…** makes one for what you're marking.
 
 Everyone who can open the input sees your set, and only you edit it. The button next to **Save in** says so: click it to change that.
 

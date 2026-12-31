@@ -1,0 +1,242 @@
+/**
+ * A collection's page: what isn't saved when people leave, its links, what its panels count while it's filtered, what ran on it, and selecting
+ * from it. The rest of the page: ../../__tests__/inputs.test.jsx and collectionRegions.test.jsx.
+ * Run with: cd webapp && npm test -- collectionPage
+ */
+import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
+
+import { RouteMatch, history } from '../../../routing/router';
+import { route_paths } from '../../../routing/route_paths';
+import { renderWithProviders } from '../../../test-utils';
+import { copyLink } from '../../../utils/clipboard';
+import { AddToCollectionDialog } from '../../CollectionDialogs';
+import CollectionPage from '../../CollectionPage';
+import CollectionsPage from '../../CollectionsPage';
+import { draftOf } from '../draft';
+import { summary } from './answers';
+
+vi.mock('../../../utils/clipboard', async original => ({ ...await original(), copyLink: vi.fn() }));
+vi.mock('../../InputImage', () => ({ default: () => null }));
+
+const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
+const input = id => ({ id, database: '/data', path: `night/${id}.png`, name: `${id}.png`, folder: 'night', full_path: `/data/night/${id}.png`, runs: 1 });
+const inputs = [1, 2, 3].map(input);
+const collection = (fields = {}) => ({ id: 7, project: 'p', name: 'night/hard', description: '', latest_version: 2, size: 3, shared: true, mine: true, can_edit: true, favorite: false, pinned_for: [], archived: false, updated_at: '2026-11-02T10:00:00Z', ...fields });
+const versions = [{ version: 2, size: 3, added: 1, removed: 0 }, { version: 1, size: 2 }];
+const scenes = counts => [{ key: 'scene', type: 'text', count: 3, distinct: Object.keys(counts).length, values: Object.entries(counts).map(([value, count]) => ({ value, count })) }];
+
+const stub = (answers = {}) => {
+  const calls = [];
+  vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+    const method = init.method ?? 'GET';
+    calls.push({ method, url, body: init.body ? JSON.parse(init.body) : undefined });
+    const all = {
+      'GET /api/v1/collections/7/summary': url => summary({ metadata: scenes(url.includes('scene') ? { night: 2 } : { indoor: 1, night: 2 }) }),
+      'GET /api/v1/collections/7/batches': { batches: [], more: false },
+      'GET /api/v1/collections/7/changed-regions': { total: 0, counts: {}, regions: [] },
+      'GET /api/v1/collections/7/inputs': url => url.includes('scene') ? { inputs: inputs.slice(0, 2), total: 2 } : { inputs, total: 3 },
+      'GET /api/v1/collections/7': { ...collection(), version: versions[0], versions },
+      'GET /api/v1/collections': { collections: [collection()], can_create: true, can_share: true },
+      'POST /api/v1/collections/7/versions': { ...collection({ latest_version: 3 }), version: { version: 3, size: 3 } },
+      ...answers,
+    };
+    const key = Object.keys(all).sort((a, b) => b.length - a.length).find(k => `${method} ${url}`.startsWith(k));
+    const answer = key ? all[key] : {};
+    return new Response(JSON.stringify(typeof answer === 'function' ? answer(url) : answer), { status: 200 });
+  }));
+  return calls;
+};
+const render = (ui = <CollectionPage/>, url = '/p/collections/7', route = 'collection') => {
+  history.replace(url);
+  return renderWithProviders(<HistoryRouter history={history}>
+    <RouteMatch match={{ path: route_paths[route], url: url.split('?')[0], params: { project_id: 'p', collection_id: '7' } }}>{ui}</RouteMatch>
+  </HistoryRouter>, { user: alice });
+};
+const personal = { 'GET /api/v1/collections/7': { ...collection({ shared: false }), version: versions[0], versions } };
+const editing = () => screen.getByRole('region', { name: 'Editing' });
+const remove_second = async () => {
+  fireEvent.click(await screen.findByRole('gridcell', { name: '2.png' }));
+  fireEvent.click(within(await screen.findByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Remove…' }));
+  if (within(editing()).queryByRole('button', { name: 'Remove 1' })) fireEvent.click(within(editing()).getByRole('button', { name: 'Remove 1' }));
+  await waitFor(() => expect(editing()).toHaveTextContent('1 to remove'));
+};
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.mocked(copyLink).mockClear();
+});
+
+describe('what was removed and not saved', () => {
+  test('leaving asks first; filtering the page does not (bug: it was lost without a word)', async () => {
+    stub();
+    render();
+    await remove_second();
+    act(() => history.push('/p/collections/7?q=night'));
+    expect(history.location.search).toBe('?q=night');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    act(() => history.push('/p/inputs'));
+    const asked = await screen.findByRole('alertdialog');
+    expect(asked).toHaveTextContent("You removed 1 input from night / hard, and didn't save the new version.");
+    expect(history.location.pathname).toBe('/p/collections/7');
+    fireEvent.click(within(asked).getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(editing()).toHaveTextContent('1 to remove');
+    act(() => history.push('/p/trends'));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave without saving' }));
+    await waitFor(() => expect(history.location.pathname).toBe('/p/trends'));
+  });
+
+  test('Add inputs takes it along: one new version removes and adds', async () => {
+    const calls = stub();
+    const { unmount } = render();
+    await remove_second();
+    fireEvent.click(within(editing()).getByRole('button', { name: 'Add inputs' }));
+    expect(`${history.location.pathname}${history.location.search}`).toBe('/p/inputs?add_to=7');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    unmount();
+    const onClose = vi.fn();
+    render(<AddToCollectionDialog project="p" ids={[9]} inputs={[input(9)]} isOpen onClose={onClose} initial={7}/>, '/p/inputs?add_to=7', 'inputs');
+    expect(await screen.findByText(/without/)).toHaveTextContent('without the 1 input you removed');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save version 3' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const saved = calls.filter(c => c.method === 'POST');
+    expect(saved).toHaveLength(1);
+    expect(saved[0].body).toMatchObject({ inputs: [1, 3, 9], base_version: 2 });
+    expect(saved[0].body.notes).toMatch(/removed 1 input/i);
+    expect(draftOf(collection())).toBeFalsy();
+  });
+});
+
+describe('the link to it', () => {
+  const copy = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Copy the link/ }));
+    return vi.mocked(copyLink).mock.lastCall;
+  };
+  test('has the filters on screen, and says so', async () => {
+    stub();
+    render(<CollectionPage/>, `/p/collections/7?meta=${encodeURIComponent('{"scene":["night"]}')}`);
+    const [{ url }, { message, action }] = await copy();
+    expect(JSON.parse(new URL(url).searchParams.get('meta'))).toEqual({ scene: ['night'] });
+    expect(message).toBe('Copied the link to the collection, with its filter: scene night');
+    expect(action).toBeUndefined();
+  });
+
+  test('a personal one: others cannot open it, one click shares it', async () => {
+    const calls = stub({ ...personal, 'PATCH /api/v1/collections/7': collection() });
+    render();
+    const [, { message, action }] = await copy();
+    expect(message).toBe("Copied the link to the collection. Only you can open it: it's personal.");
+    expect(action.text).toBe('Share with the project');
+    await act(async () => action.onClick());
+    expect(calls.find(c => c.method === 'PATCH').body).toEqual({ shared: true });
+  });
+});
+
+test('filtering keeps the panels and their order, and dims what has none (bug: they moved under the pointer)', async () => {
+  stub();
+  render();
+  const values = () => within(screen.getByRole('region', { name: 'scene' })).getAllByRole('button').map(b => b.textContent);
+  await screen.findByRole('region', { name: 'scene' });
+  expect(values()).toEqual(['indoor1', 'night2']);
+  fireEvent.click(within(screen.getByRole('region', { name: 'scene' })).getByRole('button', { name: /night/ }));
+  await waitFor(() => expect(values()).toEqual(['indoor0', 'night2']));
+  expect(within(screen.getByRole('region', { name: 'scene' })).getByRole('button', { name: /indoor/ })).toBeDisabled();
+  expect(await screen.findByText('2 of 3')).toBeInTheDocument();
+});
+
+test('says when the version shown never ran, and which did last', async () => {
+  const batch = { id: 4, label: '@alice| hard', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [1], user: 'alice', at: new Date(Date.now() - 50 * 60e3).toISOString() };
+  stub({ 'GET /api/v1/collections/7/batches': { batches: [batch], more: false } });
+  render();
+  expect(await screen.findByText('@2 has not run yet.')).toBeInTheDocument();
+  expect(screen.getByText('@2 has not run yet.').parentElement).toHaveTextContent('Last: @1, 50 minutes ago.');
+  // the experiment's name, not where it's stored
+  expect(screen.getByRole('link', { name: /^hard/ })).toBeInTheDocument();
+  expect(screen.queryByText(/@alice\|/)).toBeNull();
+});
+
+test('inputs can be selected without Edit; Edit stays where it was', async () => {
+  stub();
+  render();
+  fireEvent.click(await screen.findByRole('gridcell', { name: '2.png' }));
+  const bar = await screen.findByRole('region', { name: 'Selection' });
+  expect(bar).toHaveTextContent('1 input selected');
+  for (const name of ['Copy path', 'Annotate', 'Remove…', 'Add to collection…', 'Save as collection']) expect(within(bar).getByRole('button', { name })).toBeEnabled();
+  fireEvent.click(within(bar).getByRole('button', { name: 'Clear' }));
+  // a second click on it used to be on "Run on it"
+  const edit = screen.getByRole('button', { name: 'Edit' });
+  fireEvent.click(edit);
+  expect(edit).toBeInTheDocument();
+  expect(edit).toBeDisabled();
+});
+
+describe('its name and description', () => {
+  test("Say what it's for: types in the description, not the name", async () => {
+    stub();
+    render();
+    fireEvent.click(await screen.findByRole('button', { name: /Say what it's for/ }));
+    expect(within(await screen.findByRole('dialog')).getByLabelText(/Description/)).toHaveFocus();
+  });
+
+  test('Enter in a changed name goes to the button, next to what it breaks', async () => {
+    const calls = stub();
+    render();
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename or describe…' }));
+    const name = within(await screen.findByRole('dialog')).getByLabelText('Name');
+    fireEvent.change(name, { target: { value: 'night/harder' } });
+    // not prevented, it would send the form
+    expect(fireEvent.keyDown(name, { key: 'Enter' })).toBe(false);
+    expect(screen.getByRole('button', { name: 'Rename' })).toHaveFocus();
+    expect(screen.getByText(/stop finding it/)).toBeInTheDocument();
+    expect(calls.some(c => c.method === 'PATCH')).toBe(false);
+  });
+});
+
+test('What changed: makes the older version the latest again, asking why', async () => {
+  stub({ 'GET /api/v1/collections/7/compare': { from: 1, to: 2, counts: { added: 1, removed: 0, moved: 0, changed: 0 }, added: [{ input: inputs[2] }], removed: [], changed: [], moved: [] } });
+  render();
+  fireEvent.click(await screen.findByRole('button', { name: '+1: what @2 changed' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Make @1 the latest again…' }));
+  await waitFor(() => expect(screen.getByLabelText(/Why/)).toHaveFocus());
+});
+
+test('Add to a collection: the arrows choose from the search', async () => {
+  stub({ 'GET /api/v1/collections': { can_create: true, collections: [
+    collection({ id: 1, name: 'a/old', updated_at: '2026-01-01T00:00:00Z' }), collection({ id: 2, name: 'b/recent' }), collection({ id: 3, name: 'c/chosen', updated_at: '2025-01-01T00:00:00Z' }),
+  ] } });
+  render(<AddToCollectionDialog project="p" ids={[9]} inputs={[input(9)]} isOpen onClose={() => {}} initial={3}/>, '/p/inputs', 'inputs');
+  const names = () => screen.getAllByRole('option').map(option => option.textContent);
+  const search = await screen.findByPlaceholderText('Search 3 collections');
+  // the one chosen, then the last changed
+  await waitFor(() => expect(names().map(name => /[abc]\/\w+?(?=@)/.exec(name)?.[0] ?? name)).toEqual(['c/chosen', 'b/recent', 'a/old']));
+  const chosen = () => screen.getAllByRole('option').findIndex(option => option.getAttribute('aria-selected') === 'true');
+  expect(chosen()).toBe(0);
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(chosen()).toBe(1);
+});
+
+describe('searching collections', () => {
+  const found = async (search, archived = []) => {
+    stub({ 'GET /api/v1/collections': url => ({ can_create: true, collections: [
+      collection({ id: 1, name: 'demo/a', description: `${'Some words before it. '.repeat(12)}Not for the release of May.` }), collection({ id: 2, name: 'release/smoke' }), collection({ id: 3, name: 'release/all' }),
+      ...(url.includes('archived=1') ? archived : []),
+    ] }) });
+    render(<CollectionsPage/>, `/p/collections?q=${search}`, 'collections');
+  };
+  test('names first, in one list, then what only the description says', async () => {
+    await found('release');
+      const links = () => screen.getAllByRole('link').map(a => a.getAttribute('href')).filter(href => /collections\/\d+$/.test(href));
+    await waitFor(() => expect([...new Set(links())]).toEqual(['/p/collections/3', '/p/collections/2', '/p/collections/1']));
+    // no folder's heading between them, and why the last one is there
+    expect(screen.queryByRole('heading', { name: 'release' })).toBeNull();
+    expect([...document.querySelectorAll('mark')].map(mark => mark.textContent)).toEqual(['release', 'release', 'release']);
+  });
+
+  test('an archived one: says so', async () => {
+    await found('ancient', [collection({ id: 9, name: 'old/ancient', archived: true })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'show it' }));
+    await waitFor(() => expect(history.location.search).toContain('archived'));
+  });
+});

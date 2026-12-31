@@ -15,6 +15,7 @@ import { useUser, useSiteConfig, useSharedPaths } from "../hooks/server";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, item_key } from "./gridSelection";
 import { interval_words, is_box, is_interval, labels_text, region_label, region_words as place_words } from "../utils/runArea";
 import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
+import { input_link } from "./address";
 import { NOTHING_TO_MARK } from "./annotations";
 import { folder_words, folder_details } from "./folders";
 import { SoundPreview, TextPreview } from "./FilePreview";
@@ -225,6 +226,20 @@ const Grid = styled.div`
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* only as wide as it is: a click next to it selects the tile */
+  a.qa-input-name {
+    align-self: flex-start;
+    max-width: 100%;
+    color: inherit;
+  }
+  .qa-input-tile:hover a.qa-input-name {
+    text-decoration: underline;
+    text-decoration-color: ${Colors.GRAY3};
+    text-underline-offset: 3px;
+  }
+  a.qa-input-name:hover {
+    color: var(--qa-link, ${Colors.BLUE3});
   }
   .qa-input-meta {
     font-size: 12px;
@@ -485,20 +500,30 @@ export const missing_badge = input => input.file_missing_since
   : null;
 
 // The labels of the whole input. "Nothing to mark" is a badge
-const WholeLabels = ({ labels, id }) => {
+const WholeLabels = ({ labels, disagreements, id }) => {
+  // people of one set don't say the same: not one person's labels
+  if (disagreements?.length > 0) {
+    const words = [...new Set(disagreements[0].said.map(one => one.labels.join(', ')))].join(' ≠ ');
+    const who = disagreements.flatMap(({ said }) => said.map(({ by, labels }) => `${by?.full_name || by?.user_name || 'Someone who left'}: ${labels.join(', ')}`)).join('\n');
+    return <span className="qa-input-labels" id={id} title={`People disagree\n${who}`}>{words}<span className="qa-sr-only">, people disagree</span></span>;
+  }
   const said = (labels ?? []).filter(label => label !== NOTHING_TO_MARK);
   if (said.length === 0) return null;
   return <span className="qa-input-labels" id={id} title={said.join(', ')}>{said.join(', ')}</span>;
 };
 
 // "/data/captures/night/street/1.raw" => "night/street": the end of its folder says where an input is
-const location_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
+export const folder_end = folder => {
+  const folders = folder.split('/').filter(part => part && part !== '.');
+  return folders.length > 2 || folder.startsWith('/') ? folders.slice(-2).join('/') || folder : folder;
+};
+const location_label = input => folder_end(full_path(input).split('/').slice(0, -1).join('/'));
 // `folder: false`: without where it is (the page says it another way)
 export const default_input_meta = (input, { folder = true } = {}) => [
   // relative paths: people don't guess they're in the project's repository
   in_repository(input) ? 'in the repository' : null,
   // inputs added before any run: `qa inputs add`
-  input.runs === 0 ? 'no runs yet' : input.runs !== undefined && input.runs !== null ? `${input.runs} run${input.runs === 1 ? '' : 's'}` : null,
+  input.runs === 0 ? 'no runs' : input.runs !== undefined && input.runs !== null ? `${input.runs} run${input.runs === 1 ? '' : 's'}` : null,
   folder ? location_label(input) : null,
 ].filter(Boolean).join(' · ');
 
@@ -507,10 +532,11 @@ export const default_input_meta = (input, { folder = true } = {}) => [
 // `project`: the one the inputs are seen from, for their thumbnails.
 // `picture`: what draws a tile's input, TileThumbnail's props.
 // `onHover(input)`: the pointer comes on a tile, it returns what to call when it leaves (preload.js).
+// `viewed`: the index of the one open over the page: its tile is in view, for when people come back.
 // `onCheckFiles`: offered when thumbnails say files are missing (ThumbnailNotice).
 export const InputGrid = ({
   count, item_at, loadMore, selection = empty_selection, onSelectionChange, onOpen, removed, badge, meta = default_input_meta,
-  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles, onHover, picture: Picture = TileThumbnail,
+  label = 'Inputs', selectable = true, project, busy = false, viewed = null, onCheckFiles, onHover, picture: Picture = TileThumbnail,
 }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
@@ -580,6 +606,17 @@ export const InputGrid = ({
     pending_focus.current = index;
     virtualizer.scrollToIndex(Math.floor(index / columns), { align: 'auto' });
   };
+
+  // people went on to other ones in the viewer: they come back to the last, whose tile takes the focus (InputViewer.jsx)
+  const first_viewed = useRef(null);
+  useEffect(() => {
+    if (viewed === null) { first_viewed.current = null; return; }
+    first_viewed.current ??= viewed;
+    if (viewed === first_viewed.current) return;
+    setFocused(viewed);
+    virtualizer.scrollToIndex(Math.floor(viewed / columns), { align: 'auto' });
+    // oxlint-disable-next-line react/exhaustive-deps -- when they go to another one
+  }, [viewed]);
 
   const leave = useRef(null);
   const onLeave = () => { leave.current?.(); leave.current = null; };
@@ -694,9 +731,9 @@ export const InputGrid = ({
                   checked={is_selected}
                   aria-label={`Select ${name}`}
                   tabIndex={-1}
-                  onChange={() => {
+                  onChange={event => {
                     setFocused(index);
-                    change(toggle_selection(selection, index, item_at));
+                    change(click_selection(selection, index, item_at, { shift: event.nativeEvent.shiftKey, toggle: true }));
                   }}
                 />
               </span>}
@@ -707,11 +744,24 @@ export const InputGrid = ({
               onClick={event => { event.stopPropagation(); setFocused(index); onOpen(index); }}
               onDoubleClick={event => event.stopPropagation()}
             />}
-            {!input.region && !is_removed && <WholeLabels labels={input.whole_labels} id={`${tile_id}-labels`}/>}
+            {!input.region && !is_removed && <WholeLabels labels={input.whole_labels} disagreements={input.disagreements} id={`${tile_id}-labels`}/>}
             {tile_badge && <span className="qa-input-badge" id={`${tile_id}-badge`}>{tile_badge}</span>}
             </div>
             <div className="qa-input-caption">
-              <span className="qa-input-name">{file_name}</span>
+              {/* its page: in a new tab with ctrl. Not in the tab order, like the button: Enter opens the tile */}
+              {onOpen && project
+                ? <a
+                    className="qa-input-name" href={input_link(project, input)} tabIndex={-1} title={`Open ${name}`}
+                    onClick={event => {
+                      event.stopPropagation();
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      setFocused(index);
+                      onOpen(index);
+                    }}
+                    onDoubleClick={event => event.stopPropagation()}
+                  >{file_name}</a>
+                : <span className="qa-input-name">{file_name}</span>}
               <span id={`${tile_id}-meta`} className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
             </div>
           </div>;

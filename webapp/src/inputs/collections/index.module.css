@@ -118,6 +118,28 @@ a.link:hover {
   inset: 0;
   content: '';
 }
+/* what was searched for shows whole, on as many lines as it takes */
+.card.searched .link,
+tr.searched .link {
+  max-width: none;
+  white-space: normal;
+}
+.word {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--qa-link);
+  font: inherit;
+  cursor: pointer;
+}
+.word:hover {
+  text-decoration: underline;
+}
+.found {
+  border-radius: 2px;
+  background: rgba(236, 154, 60, 0.35);
+  color: inherit;
+}
 .in_folder {
   color: var(--qa-text-muted);
   font-weight: 400;
@@ -153,7 +175,7 @@ a.link:hover {
   max-width: calc(100% - 76px);
 }
 /* over any picture: their own background */
-.tags > span {
+.tags > :global(.bp6-tag.bp6-minimal) {
   min-width: 0;
   background: rgba(28, 33, 39, 0.82);
   color: #f6f7f9;

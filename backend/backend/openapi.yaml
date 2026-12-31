@@ -2173,6 +2173,7 @@ paths:
         - {name: live, in: query, description: "`1` (default): hides the inputs whose runs were all deleted (inputs added without runs stay). `0`: all.", schema: {type: string, enum: ["0", "1"], default: "1"}}
         - {name: missing, in: query, description: "The inputs whose file the server found missing (`file_missing_since`): `hide` them (default), `show` them, or `only` them.", schema: {type: string, enum: [hide, show, only], default: hide}}
         - {name: unreachable, in: query, description: "The inputs not on the server: in no folder it reads (storage, data folders), or in a folder it found unmounted. Those in the caller's home folder (`QABOARD_HOME_FOLDERS`) never are. `show` them (default: scripts may run where the files are), `hide` them (the web app), or `only` them.", schema: {type: string, enum: [show, hide, only], default: show}}
+        - {name: kind, in: query, description: "Only these kinds of files, from their names, comma-separated: `image`, `video`, `audio`, `text`, `folder` (no extension) or `other`.", schema: {type: string}, example: "text,audio"}
         - {name: origin, in: query, description: "`runs`: only the inputs made from runs (runs' files exported as a collection: a lineage edge to a run).", schema: {type: string, enum: [runs]}}
         - {name: recorded, in: query, description: "Only the inputs recorded on these days, both included: `2025-03-01..2025-03-31`, `2025-03-01..` (since), `..2025-03-31` (until) or `2025-03-01`. The recording date (`recorded_at`) comes from the metadata, or what the camera wrote in the image (EXIF). For inputs without one: when their file was created (`file_created_at`), else their first run in the project (`first_run_at`), in the time zone `tz`.", schema: {type: string}, example: "2025-03-01..2025-03-31"}
         - {name: modified, in: query, description: "Like `recorded`, for when the file was last modified (`file_modified_at`), in the time zone `tz`; inputs without the date are left out.", schema: {type: string}}
@@ -2272,6 +2273,7 @@ paths:
               required: [project, inputs]
               properties:
                 project: {type: string, example: group/repo}
+                only_known: {type: boolean, default: false, description: "Add and change nothing: only answer which inputs the project has. The others have a null `id`. Anyone who reads the project can."}
                 inputs:
                   type: array
                   maxItems: 10000
@@ -2295,10 +2297,11 @@ paths:
                     items:
                       type: object
                       properties:
-                        id: {type: integer}
+                        id: {type: [integer, string, "null"], description: "Null with `only_known`, when the project doesn't have it."}
                         database: {type: string}
                         path: {type: string}
                         new: {type: boolean, description: The project didn't have it.}
+                        not_found: {type: boolean, description: "Only there when it's true: the server looked for the file of this new input and it isn't there, e.g. its path is mistyped. It's added anyway. The server can't tell for files it doesn't see, or that you can't read."}
                   added: {type: integer}
                   known: {type: integer, description: How many the project already had.}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -2735,6 +2738,7 @@ paths:
                 name: {type: string, maxLength: 200}
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
+                labels: {$ref: "#/components/schemas/AnnotationSetLabels"}
                 visibility: {$ref: "#/components/schemas/AnnotationSetVisibility"}
                 editors: {$ref: "#/components/schemas/AnnotationSetEditors"}
       responses:
@@ -2797,6 +2801,7 @@ paths:
                 name: {type: string, maxLength: 200}
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
+                labels: {$ref: "#/components/schemas/AnnotationSetLabels"}
                 visibility: {$ref: "#/components/schemas/AnnotationSetVisibility"}
                 editors: {$ref: "#/components/schemas/AnnotationSetEditors"}
                 archived: {type: boolean}
@@ -2847,7 +2852,7 @@ paths:
       description: >-
         From a file, a model or a script, and again each time they change. For each input you list, send all its annotations: new ones are added, those that
         changed are updated, those that an earlier import made and that aren't there anymore are deleted. Those that say the same are the same, even when your tool
-        gave them other ids. What people drew, changed or deleted stays as it is. Inputs you don't list stay as they are. In Python: `qaboard.annotations.save()`, which also registers the files.
+        gave them other ids. What people drew, changed or deleted stays as it is. An annotation that is refused deletes nothing: when it has no `id`, or a new one, all that its input had stays. Inputs you don't list stay as they are. In Python: `qaboard.annotations.save()`, which also registers the files.
       requestBody:
         required: true
         content:
@@ -2892,13 +2897,13 @@ paths:
               schema:
                 type: object
                 properties:
-                  set: {description: "Null when there's no set of this name, and every annotation is refused: none is made.", oneOf: [{type: "null"}, {$ref: "#/components/schemas/AnnotationSet"}]}
+                  set: {description: "Null when there's no set of this name, and no annotation to save (none, or all refused): none is made.", oneOf: [{type: "null"}, {$ref: "#/components/schemas/AnnotationSet"}]}
                   created: {type: boolean, description: The set was made.}
                   added: {type: integer}
                   updated: {type: integer}
                   deleted: {type: integer}
                   unchanged: {type: integer}
-                  kept: {type: integer, description: "Changed or deleted by people since they were imported: left as they are."}
+                  kept: {type: integer, description: "Left as they were: people changed or deleted them since they were imported, or one that is refused may be them."}
                   kept_annotations:
                     type: array
                     description: The first 100 of them.
@@ -2947,6 +2952,7 @@ paths:
         - {name: q, in: query, description: "Words in the labels, the description, the quote or the input's full path, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "Only those on the inputs under this folder, as in `GET /inputs`.", schema: {type: string}}
         - {name: collection, in: query, description: "Only those on the inputs of the latest version of this collection.", schema: {type: string}}
+        - {name: disagree, in: query, description: "`1`: only what people say of a whole input when others say something else of it, in the same set: `good` and `bad`, or a label and `nothing to mark`.", schema: {type: string, enum: ["0", "1"], default: "0"}}
         - {name: annotation, in: query, description: "Only this one: its id.", schema: {type: string}}
         - {name: sort, in: query, description: "`recent`: the latest made first (default; a change doesn't move them). `oldest`: the first made. `largest`, `smallest`: boxes and outlines by their area, then times by how long they are, then lines. `label`: by their first label. `input`: by the input's full path.", schema: {type: string, enum: [recent, oldest, largest, smallest, label, input], default: recent}}
         - {name: group_by, in: query, description: "Those with the same first label (the most used labels first), set or input follow each other, then `sort`. Each has `group_count`.", schema: {type: string, enum: [label, set, input]}}
@@ -2994,9 +3000,11 @@ paths:
         - {name: q, in: query, description: "Words in the labels, the description, the quote or the input's full path, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "Only those on the inputs under this folder, as in `GET /inputs`.", schema: {type: string}}
         - {name: collection, in: query, description: "Only those on the inputs of the latest version of this collection.", schema: {type: string}}
+        - {name: disagree, in: query, description: "`1`: only what people say of a whole input when others say something else of it, in the same set: `good` and `bad`, or a label and `nothing to mark`.", schema: {type: string, enum: ["0", "1"], default: "0"}}
         - {name: annotation, in: query, description: "Only this one: its id.", schema: {type: string}}
         - {name: labels_q, in: query, description: "Only list the labels that contain this text.", schema: {type: string, maxLength: 100}}
         - {name: labels_sort, in: query, description: "`used`: the most used labels first. `rare`: the least.", schema: {type: string, enum: [used, rare], default: used}}
+        - {name: coverage, in: query, description: "`all`: `project_inputs` has the inputs of any kind. By default, with `set`, only the kinds of files that these sets have annotations on.", schema: {type: string, enum: [all]}}
       responses:
         "200":
           description: The counts.
@@ -3007,8 +3015,18 @@ paths:
                 properties:
                   total: {type: integer, description: The annotations that match.}
                   inputs: {type: integer, description: The inputs they are on.}
-                  project_inputs: {type: integer, description: "The project's inputs (under `folder`), as the Inputs page lists them."}
-                  annotated: {type: integer, description: "How many of `project_inputs` have annotations in the sets filtered by, whatever the other filters. The others: `GET /inputs?without_annotations=1`."}
+                  project_inputs: {type: integer, description: "The project's inputs (under `folder`), as the Inputs page lists them, of the `kinds` below. With `collection`: that collection's inputs."}
+                  annotated: {type: integer, description: "How many of `project_inputs` have annotations in the sets filtered by, whatever the other filters. The others: `GET /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`."}
+                  all_inputs: {type: integer, description: "`project_inputs`, of any kind."}
+                  kinds: {type: array, description: "The kinds of files that `project_inputs` is limited to: those that the sets filtered by have annotations on. Empty: not limited.", items: {type: string, enum: [image, video, audio, text, folder, other]}}
+                  unlisted:
+                    type: object
+                    description: "Why `inputs` can be more than `annotated`, when sets, a folder or a collection are the only filters: annotated inputs that aren't in `project_inputs`."
+                    properties: {count: {type: integer}, missing: {type: integer, description: "Those whose file the server found missing."}}
+                  disagreements:
+                    type: object
+                    description: "What `disagree=1` keeps of those that match."
+                    properties: {count: {type: integer, description: The annotations.}, inputs: {type: integer, description: The inputs they are on.}}
                   sets: {type: array, description: "The sets of the annotations that match, with their `count` and `inputs`. Those filtered by are there even with none.", items: {$ref: "#/components/schemas/AnnotationSet"}}
                   labels:
                     type: array
@@ -11112,6 +11130,16 @@ components:
         image_height: {type: [integer, "null"]}
         annotations: {type: integer, description: "On the Inputs page and collections' pages: how many annotations (boxes) it has in the sets shown."}
         whole_labels: {type: array, items: {type: string}, description: "On the same pages: the labels of its annotations about the whole input, in the sets shown (10 at most)."}
+        disagreements:
+          type: array
+          description: "On the same pages, only on inputs where people disagree: the sets in which they don't say the same of the whole input, and who says what."
+          items:
+            type: object
+            properties:
+              set_id: {type: integer}
+              said:
+                type: array
+                items: {type: object, properties: {by: {oneOf: [{$ref: "#/components/schemas/UserRef"}, {type: "null"}]}, labels: {type: array, items: {type: string}}}}
         region:
           description: "In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input."
           allOf: [{$ref: "#/components/schemas/Region"}]
@@ -11145,6 +11173,7 @@ components:
         mine: {type: boolean, description: You created it.}
         description: {type: string}
         color: {$ref: "#/components/schemas/AnnotationColor"}
+        labels: {$ref: "#/components/schemas/AnnotationSetLabels"}
         color_index: {type: integer, minimum: 0, maximum: 9, description: "Which of the web app's colors it has when `color` is null."}
         created_by: {$ref: "#/components/schemas/UserRef"}
         created_at: {type: string, format: date-time}
@@ -11282,6 +11311,12 @@ components:
         attributes: {type: object, additionalProperties: true, description: "What a tool or a script said besides. When it's long, only its `digest`: the run got it all."}
         version: {type: integer, description: "The annotation's version."}
         region: {$ref: "#/components/schemas/RegionOrWhole"}
+
+    AnnotationSetLabels:
+      type: array
+      maxItems: 50
+      items: {type: string, maxLength: 100}
+      description: "The labels the set is made for, in order: people who annotate in it are offered them first, with the keys 1 to 9. Trimmed, without duplicates. Its annotations can have others. Empty: none said."
 
     AnnotationLabels:
       type: array
@@ -11468,7 +11503,7 @@ components:
           type: array
           description: The folders under `location`.
           items: {type: object, properties: {folder: {type: string}, name: {type: string}, count: {type: integer}}}
-        metadata: {type: array, description: "As in `GET /inputs`.", items: {$ref: "#/components/schemas/MetadataFacet"}}
+        metadata: {type: array, description: "As in `GET /inputs`. Numbers have the `min`, the `max` and the bins of the whole version, whatever the filters: only the counts change.", items: {$ref: "#/components/schemas/MetadataFacet"}}
         annotations:
           type: object
           properties:

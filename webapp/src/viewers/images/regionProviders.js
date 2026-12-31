@@ -320,6 +320,11 @@ const SET_COLORS = ['#fbb360', '#ee66ee', '#72ca9b', '#f5498b', '#d1f26d', '#c0b
 // ...of a name, e.g. a group of boxes
 export const automatic_color = name => SET_COLORS[colorIndex(name, SET_COLORS.length)];
 export const set_color = set => is_color(set?.color) ? set.color : Number.isInteger(set?.color_index) ? SET_COLORS[set.color_index % SET_COLORS.length] : automatic_color(set?.id);
+// For a new set: the first automatic color that none of these sets has, else undefined
+export const free_color = sets => {
+  const taken = new Set(sets.map(set => set_color(set).toLowerCase()));
+  return SET_COLORS.find(color => !taken.has(color));
+};
 
 // { groups, annotations } (from the server) as { groups, regions } (for the viewer). Groups get a color, their count,
 // and the user's first (mine), then the largest

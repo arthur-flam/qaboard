@@ -121,8 +121,9 @@ def test_rename_restrict_archive_and_names(db, sets):
       make_set(*again)
     db.cursor.execute("ROLLBACK TO SAVEPOINT s")
   later = NOW + datetime.timedelta(hours=1)
-  annotations.update_set(sets.night, {'name': 'night/street', 'description': 'Lights', 'archived': True}, later)
+  annotations.update_set(sets.night, {'name': 'night/street', 'description': 'Lights', 'archived': True, 'labels': ['lamp', 'car']}, later)
   row = annotations.set_by_id(sets.night)
+  assert row['labels'] == ['lamp', 'car'] and annotations.set_by_id(sets.cars)['labels'] == []
   assert (row['name'], row['description'], row['archived_at'], row['updated_at']) == ('night/street', 'Lights', later, later)
   assert names(annotations.sets_of(['a'], ['a'])) == ['isp/cars']
   assert names(annotations.sets_of(['a'], ['a'], archived=True)) == ['isp/cars', 'night/street']

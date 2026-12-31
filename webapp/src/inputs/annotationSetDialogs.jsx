@@ -12,6 +12,7 @@ import {
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
 import { plural_number } from "../utils/plural";
+import { free_color } from "../viewers/images/regionProviders";
 import { LABEL_COLORS } from "../viewers/media/media";
 import { annotationGroupQuery, from_set, group_name_problem, group_owner, is_narrower, normalize_group_name, other_annotators, person, SEEN_BY } from "./annotations";
 
@@ -156,6 +157,8 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
   const [name, setName] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
   const [color, setColor] = useState(group?.color ?? null);
+  // one per line: easy to reorder, and to paste
+  const [labels, setLabels] = useState((group?.labels ?? []).join('\n'));
   const [visibility, setVisibility] = useState(group?.visibility ?? 'everyone');
   const [editors, setEditors] = useState(group?.editors ?? 'creator');
   const [archived, setArchived] = useState(!!group?.archived);
@@ -169,6 +172,9 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
   const { data: with_annotators } = useQuery({ ...annotationGroupQuery(group?.id, project), enabled: narrows });
   const full_name = normalize_group_name(name);
   const problem = group_name_problem(full_name);
+  const declared = [...new Set(labels.split('\n').map(label => label.trim()).filter(Boolean))];
+  // told apart from the project's other sets
+  const automatic = editing ? group.shown_color : free_color(group_info.groups ?? []);
 
   const save = async event => {
     event.preventDefault();
@@ -183,12 +189,13 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
         if (full_name !== group.name) fields.name = full_name;
         if (description !== (group.description ?? '')) fields.description = description;
         if (color !== (group.color ?? null)) fields.color = color;
+        if (declared.join('\n') !== (group.labels ?? []).join('\n')) fields.labels = declared;
         if (visibility !== group.visibility) fields.visibility = visibility;
         if (editors !== group.editors && visibility !== 'personal') fields.editors = editors;
         if (archived !== !!group.archived) fields.archived = archived;
         if (Object.keys(fields).length) await group_info.update(group, fields);
       } else {
-        const created = await group_info.create({ name: full_name, description, color: color ?? undefined, visibility, editors: visibility === 'personal' ? 'creator' : editors });
+        const created = await group_info.create({ name: full_name, description, color: color ?? automatic, labels: declared, visibility, editors: visibility === 'personal' ? 'creator' : editors });
         onCreated?.(created);
       }
       onClose();
@@ -240,7 +247,10 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
         <FormGroup label="Description" labelFor={`${id}-description`} labelInfo="(optional)" helperText="What its regions mark, how to label them.">
           <TextArea id={`${id}-description`} fill rows={3} value={description} onChange={event => setDescription(event.target.value)} maxLength={20000}/>
         </FormGroup>
-        <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={editing ? group.shown_color : undefined} what="for regions without their own" onChange={setColor}/></ColorStyles>
+        <FormGroup label="Labels, in order" labelFor={`${id}-labels`} labelInfo="(optional)" helperText="One per line. The first 9 are on the keys 1 to 9, for everyone who annotates in the set. Other labels stay possible.">
+          <TextArea id={`${id}-labels`} fill autoResize rows={3} value={labels} onChange={event => { setLabels(event.target.value); setError(null); }} placeholder={'good\nbad\nneeds work'}/>
+        </FormGroup>
+        <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={automatic} what="for regions without their own" onChange={setColor}/></ColorStyles>
         <RadioGroup label="Who sees it" selectedValue={visibility} onChange={event => setVisibility(event.currentTarget.value)}>
           {SEEN_BY.filter(seen => seen.visibility !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.visibility} value={seen.visibility} label={seen.label(group?.project ?? project)}/>)}
         </RadioGroup>

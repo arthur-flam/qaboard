@@ -1,0 +1,147 @@
+/* always dark, like the text under it */
+.curves {
+  flex: none;
+  max-height: 45%;
+  padding: 6px 14px 4px 56px;
+  overflow: hidden auto;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  color: #abb3bf;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.area {
+  position: relative;
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.plot {
+  position: relative;
+  padding-bottom: 6px;
+}
+
+.plot svg {
+  display: block;
+  width: 100%;
+  height: 48px;
+  /* under the mark of the annotations */
+  margin-top: 4px;
+  overflow: visible;
+}
+
+.plot path {
+  fill: none;
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  height: 16px;
+  overflow: hidden;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.names > span::before {
+  display: inline-block;
+  width: 8px;
+  height: 2px;
+  margin-right: 5px;
+  background: var(--curve-color);
+  content: '';
+  vertical-align: middle;
+}
+
+.names b {
+  margin-left: 5px;
+  color: #f6f7f9;
+  font-weight: 500;
+}
+
+.names i {
+  font-style: normal;
+  opacity: 0.8;
+}
+
+.min,
+.max {
+  position: absolute;
+  right: calc(100% + 6px);
+  max-width: 48px;
+  overflow: hidden;
+  line-height: 12px;
+  opacity: 0.85;
+  text-overflow: ellipsis;
+}
+
+.max {
+  top: 18px;
+}
+
+.min {
+  bottom: 4px;
+}
+
+.region,
+.picked,
+.at {
+  position: absolute;
+  top: 16px;
+  bottom: 0;
+  min-width: 2px;
+  pointer-events: none;
+}
+
+.region {
+  border-top: 3px solid var(--lines-color);
+  background: color-mix(in srgb, var(--lines-color) 18%, transparent);
+}
+
+.region.hovered {
+  background: color-mix(in srgb, var(--lines-color) 30%, transparent);
+}
+
+.region.selected {
+  background: color-mix(in srgb, var(--lines-color) 34%, transparent);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 55%);
+}
+
+.picked {
+  background: rgb(76 144 240 / 28%);
+  box-shadow: 0 0 0 1px #4c90f0;
+}
+
+.at {
+  width: 1px;
+  min-width: 1px;
+  background: rgb(255 255 255 / 45%);
+}
+
+/* the part of the lines the text shows */
+.track {
+  position: relative;
+  height: 3px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 8%);
+}
+
+.view {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 55%);
+}
+
+.foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 2px;
+}

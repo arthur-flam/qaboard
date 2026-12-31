@@ -1,6 +1,6 @@
 // The Annotations page's address, and what it asks the server (backend/backend/api/annotations_browse.py):
-//   /<project>/annotations?set=<ids or names>&label=<label>&label=..&unlabeled=1&type=bbox&by=<user ids or names>&week=<monday>&q=&folder=&collection=<id>
-//     &sort=&group=label|set|input&tiles=s|l&whole=1&annotation=<the one opened>&view=sets
+//   /<project>/annotations?set=<ids or names>&label=<label>&label=..&unlabeled=1&type=bbox&by=<user ids or names>&week=<monday>&q=&folder=&collection=<id>&disagree=1
+//     &coverage=all&sort=&group=label|set|input&tiles=s|l&whole=1&annotation=<the one opened>&view=sets
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { http } from "../../api/http";
@@ -29,10 +29,10 @@ const ids = value => list(value).flatMap(text => text.split(',')).filter(Boolean
 const one_of = (value, choices, otherwise) => Object.hasOwn(choices, value ?? '') ? value ?? '' : otherwise;
 
 export const defaults = {
-  set: '', label: '', unlabeled: '', type: '', by: '', week: '', q: '', folder: '', collection: '', sort: 'recent', group: '', tiles: 'm', whole: '', annotation: '',
+  set: '', label: '', unlabeled: '', type: '', by: '', week: '', q: '', folder: '', collection: '', disagree: '', coverage: '', sort: 'recent', group: '', tiles: 'm', whole: '', annotation: '',
 };
 // What clears the filters: how people look at the regions stays
-export const no_filters = { set: '', label: '', unlabeled: '', type: '', by: '', week: '', q: '', folder: '', collection: '' };
+export const no_filters = { set: '', label: '', unlabeled: '', type: '', by: '', week: '', q: '', folder: '', collection: '', disagree: '' };
 
 export const filters_from_query = query => ({
   sets: ids(query.set),
@@ -44,12 +44,16 @@ export const filters_from_query = query => ({
   q: String(query.q ?? ''),
   folder: String(query.folder ?? ''),
   collection: String(query.collection ?? ''),
+  disagree: query.disagree === '1',
 });
 export const view_from_query = query => ({
   sort: one_of(query.sort, sorts, 'recent'),
-  group: one_of(query.group, groupings, ''),
+  // people's opinions of a file, side by side
+  group: one_of(query.group, groupings, '') || (query.disagree === '1' ? 'input' : ''),
   tiles: one_of(query.tiles, { s: 1, m: 1, l: 1 }, 'm'),
   whole: query.whole === '1',
+  // what's left to annotate is of any kind of file, not only of those the set has
+  every_kind: query.coverage === 'all',
 });
 
 // The changes of the address that add a choice to a filter, or take it back
@@ -58,7 +62,7 @@ export const toggled = (filters, name, value) => {
   const chosen = filters[key].includes(value) ? filters[key].filter(other => other !== value) : [...filters[key], value];
   return { [name]: chosen.length === 0 ? '' : name === 'set' || name === 'by' ? chosen.join(',') : chosen };
 };
-export const count_filters = f => f.sets.length + f.labels.length + f.unlabeled + f.types.length + f.by.length + [f.week, f.q.trim(), f.folder, f.collection].filter(Boolean).length;
+export const count_filters = f => f.sets.length + f.labels.length + f.unlabeled + f.types.length + f.by.length + f.disagree + [f.week, f.q.trim(), f.folder, f.collection].filter(Boolean).length;
 
 // A link to the page, filtered: {set, label, type, by, q...}
 export const annotations_path = (project, query = {}) => {
@@ -77,6 +81,7 @@ const params_of = (project, f) => ({
   q: f.q.trim() || undefined,
   folder: f.folder || undefined,
   collection: f.collection || undefined,
+  disagree: f.disagree ? 1 : undefined,
 });
 // label=a&label=b: http's own way to write lists is label[]=a
 const search_of = params => {
@@ -114,10 +119,10 @@ export const annotationQuery = (project, id) => queryOptions({
   enabled: !!project && !!id,
 });
 
-export const summaryQuery = (project, filters, { labels_q = '', rare = false } = {}) => queryOptions({
-  queryKey: [key, project, 'summary', params_of(project, filters), labels_q, rare],
+export const summaryQuery = (project, filters, { labels_q = '', rare = false, every_kind = false } = {}) => queryOptions({
+  queryKey: [key, project, 'summary', params_of(project, filters), labels_q, rare, every_kind],
   queryFn: async ({ signal }) => {
-    const data = await get('/api/v1/annotations/summary', { ...params_of(project, filters), labels_q: labels_q || undefined, labels_sort: rare ? 'rare' : undefined }, signal);
+    const data = await get('/api/v1/annotations/summary', { ...params_of(project, filters), labels_q: labels_q || undefined, labels_sort: rare ? 'rare' : undefined, coverage: every_kind ? 'all' : undefined }, signal);
     return { ...data, sets: (data?.sets ?? []).map(from_set) };
   },
   enabled: !!project,

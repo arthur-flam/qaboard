@@ -6,7 +6,7 @@
 //   back; and done again with Ctrl+Shift+Z. It's another change for the server: the history has both
 // - what was done is said quietly, in the viewer (`said`: a line with Undo): hundreds of regions make hundreds of messages. Toasts
 //   are for errors, conflicts, and what people change in someone else's set or on several images
-import { useMemo, useRef, useState } from "react";
+import { createElement, Fragment, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
 import { Intent } from "@blueprintjs/core";
@@ -16,7 +16,7 @@ import { toaster } from "../toaster";
 import { track } from "../telemetry/analytics";
 import { plural_number } from "../utils/plural";
 import {
-  annotationGroupQuery, annotationGroupsQuery, answer_asked, inputAnnotationsQuery, createAnnotationGroup, updateAnnotationGroup, stale_annotation, person, annotation_label, change_done,
+  annotationGroupQuery, annotationGroupsQuery, answer_asked, inputAnnotationsQuery, createAnnotationGroup, updateAnnotationGroup, stale_annotation, person, annotation_label, change_done, disagreements_of,
   is_narrower, is_whole, other_annotators, whose_set, REGION_FIELDS,
 } from "./annotations";
 import { add_group, annotations_with, pending_annotations, same } from "./pendingAnnotations";
@@ -157,18 +157,20 @@ export const useUndos = () => {
 
 // `onSaved(temporary_id, saved, made)`: an annotation drawn was saved, with its id. `made`: the set the server made for it, if any.
 // `user`: who draws, shown until it's saved. `own_set_name`: the set it makes.
+// `onMany`: several were changed at once, or put back.
 // `set_of(annotation)`: its set, to say whose it is. `next_set(sets)`: among those, the one to draw into when a region was refused.
-export const useInputAnnotations = (project, input_id, { user, own_set_name, onSaved, set_of, next_set } = {}) => {
+export const useInputAnnotations = (project, input_id, { user, own_set_name, onSaved, onMany, set_of, next_set } = {}) => {
   const queryClient = useQueryClient();
   const undos = useUndos();
   const undo_action = entry => ({ text: 'Undo', icon: 'undo', onClick: () => undos.undo(entry) });
   // The last thing done, in words: {input_id, message, undo()?, action?: {text, title, onClick}, what else they may have meant}. For the image shown only
   const [said, setSaid] = useState(null);
-  const said_undo = (message, entry, icon = 'edit') => {
+  // `shown`: the message with a link
+  const said_undo = (message, entry, icon = 'edit', shown = message) => {
     entry.words = message;
     // not what was done before it
     setSaid(null);
-    return toaster.show({ message, intent: Intent.NONE, icon, timeout: 10000, action: undo_action(entry) }, undo_toast);
+    return toaster.show({ message: shown, intent: Intent.NONE, icon, timeout: 10000, action: undo_action(entry) }, undo_toast);
   };
   // `saved`: whether it's about a change, that the server has
   const say = (message, entry, { saved = !!entry, action = null } = {}) => {
@@ -205,9 +207,9 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       if (!pages?.pages) continue;
       const only = queryKey[2]?.annotation_set;
       const counted = now.filter(a => only ? only === a.set_public_id || only === String(a.group) : !archived.has(a.group));
-      const count = counted.length, whole_labels = [...new Set(counted.filter(is_whole).flatMap(a => a.labels))];
+      const count = counted.length, whole_labels = [...new Set(counted.filter(is_whole).flatMap(a => a.labels))], disagreements = disagreements_of(counted);
       queryClient.setQueryData(queryKey, {
-        ...pages, pages: pages.pages.map(page => page?.inputs ? { ...page, inputs: page.inputs.map(i => String(i.id) === String(input_id) ? { ...i, annotations: count, whole_labels } : i) } : page),
+        ...pages, pages: pages.pages.map(page => page?.inputs ? { ...page, inputs: page.inputs.map(i => String(i.id) === String(input_id) ? { ...i, annotations: count, whole_labels, disagreements } : i) } : page),
       });
     }
     queryClient.invalidateQueries({ queryKey: ['annotation-sets'] });
@@ -248,8 +250,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   };
 
   // A region drawn, or copied: `fields`, like pendingAnnotations.js' make. {id, saving}: `saving` resolves the saved annotation.
-  // `quiet`: one of several, that are said together
-  const create = (fields, { quiet = false } = {}) => {
+  // `quiet`: one of several, that are said together. `hint`: said after it's added
+  const create = (fields, { quiet = false, hint = '' } = {}) => {
     const { id, saving } = pending.make(input_id, fields, { user, own_set_name });
     let was = null;
     const drawn = undos.remember({
@@ -262,7 +264,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       drawings.current.set(saved.id, drawn);
       onSaved?.(id, saved, made);
       // who sees their set: the panel always says it, next to "Save in"
-      if (!quiet) say_done(`${is_whole(fields) ? whole_done('+', fields) : `Added ${annotation_label(fields) || 'a region'}`}${made ? ` to your own set, ${made.name}` : ''}`, drawn);
+      if (!quiet) say_done(`${is_whole(fields) ? whole_done('+', fields) : `Added ${annotation_label(fields) || 'a region'}`}${made ? ` to your own set, ${made.name}` : ''}${hint}`, drawn);
       track('annotation_create', { method: fields.method ?? 'manual', labels: fields.labels?.length ?? 0 }, { project_id: project });
       recount();
       return saved;
@@ -362,6 +364,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     return gone;
   };
 
+  // (a whole input is no region)
+  const noun_of = picks => picks.some(({ annotation }) => is_whole(annotation)) ? 'annotation' : 'region';
   // -- Several at once, on any image: those ticked (picked.js), [{input, annotation}]. One message, that undoes them all.
 
   // `task(pick)` for each: all show at once. What each answered, but the failures
@@ -371,6 +375,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     queryClient.invalidateQueries({ queryKey: ['input-annotations'] });
     recount();
     refresh_inputs(queryClient, { counts: true });
+    onMany?.();
     return {
       done: picks.filter((_, i) => answers[i].value),
       failed: failures.length,
@@ -385,13 +390,14 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   const again = async (picks, task, message) => {
     const { failed, why } = await for_each(picks, task);
     toaster.show(failed
-      ? { message: `Could not do it for ${plural_number(failed, 'region')}: ${why}`, intent: Intent.WARNING, icon: 'undo', timeout: 8000 }
+      ? { message: `Could not do it for ${plural_number(failed, noun_of(picks))}: ${why}`, intent: Intent.WARNING, icon: 'undo', timeout: 8000 }
       : { message, intent: Intent.NONE, icon: message === 'Undone' ? 'undo' : 'redo', timeout: 2000 }, undo_toast);
     return picks;
   };
   // `verb`: "Deleted". `act`, `back`: do it and undo it, for a pick. They can come before the server's answers: what's done to each
   // annotation stays in order (pendingAnnotations.js). What couldn't be done isn't undone
-  const together = async (picks, act, back, { verb, icon }) => {
+  // `to()`: where they went, {name, link}
+  const together = async (picks, act, back, { verb, icon, to }) => {
     let left = picks;
     const entry = undos.remember({
       inputs: [...new Set(picks.map(({ input }) => input.id))],
@@ -402,10 +408,13 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     if (done.length === 0) undos.forget(entry);
     const not_all = `the other ${failed}: ${why}`;
     // people don't see these
-    const elsewhere = done.filter(({ input }) => String(input.id) !== String(input_id)).length;
+    const elsewhere = input_id === undefined ? 0 : done.filter(({ input }) => String(input.id) !== String(input_id)).length;
     const where = elsewhere === 0 ? '' : done.length === 1 ? ', on another input' : elsewhere === done.length ? ', on other inputs' : `, ${elsewhere} of them on other inputs`;
-    if (done.length > 0 && undos.is_done(entry)) said_undo(`${verb} ${plural_number(done.length, 'region')}${where}${failed ? `. Not ${not_all}` : ''}`, entry, icon);
-    else if (failed) warn(`Could not do it for ${done.length > 0 ? not_all : `${plural_number(failed, 'region')}: ${why}`}`);
+    if (done.length > 0 && undos.is_done(entry)) {
+      const words = `${verb} ${plural_number(done.length, noun_of(done))}`, end = `${where}${failed ? `. Not ${not_all}` : ''}`, target = to?.();
+      said_undo(target ? `${words} to ${target.name}${end}` : `${words}${end}`, entry, icon, target ? createElement(Fragment, null, `${words} to `, target.link, end) : undefined);
+    }
+    else if (failed) warn(`Could not do it for ${done.length > 0 ? not_all : `${plural_number(failed, noun_of(picks))}: ${why}`}`);
     return done;
   };
   const erase_one = ({ input, annotation }) => {
@@ -427,10 +436,13 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     if (left.length === 0) return [];
     return together(left, erase_one, restore_one, { verb: 'Deleted', icon: 'trash' });
   };
-  // Copies in the set `group`, that say what they are copies of. `copy_of(pick)`: the fields to create
-  const copyMany = (picks, group, copy_of) => {
+  // Copies in the set `group`, that say what they are copies of. `copy_of(pick)`: the fields to create.
+  // `link(set)`: to say where they are, for who doesn't see it
+  const copyMany = (picks, group, copy_of, { link } = {}) => {
     // pick => its copy, once made
     const copies = new Map();
+    // the server makes people's own set with their first annotation
+    let target = group;
     return together(picks, pick => {
       const { input } = pick;
       if (copies.has(pick)) return pending.bring_back(input.id, copies.get(pick));
@@ -438,9 +450,10 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       copies.set(pick, pending.find(input.id, id));
       return saving.then(({ saved, made }) => {
         onSaved?.(id, saved, made);
+        target = made ?? (group.id === saved.group ? group : { ...target, id: saved.group, public_id: saved.set_public_id });
         return saved;
       });
-    }, pick => pending.erase(pick.input.id, copies.get(pick).id), { verb: 'Copied', icon: 'duplicate' });
+    }, pick => pending.erase(pick.input.id, copies.get(pick).id), { verb: 'Copied', icon: 'duplicate', to: link && (() => ({ name: target.name, link: link(target) })) });
   };
 
   // Drawn together, e.g. pasted: one thing to undo, and to say (`words`). Their ids

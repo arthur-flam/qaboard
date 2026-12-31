@@ -421,7 +421,7 @@ def test_list_sets(apis, dummy_app):
   first, second, third = data['sets']
   assert first == {
     'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa', 'project': 'a', 'name': 'isp/cars', 'visibility': 'project', 'editors': 'creator', 'mine': False,
-    'description': '', 'color': None, 'color_index': 7, 'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
+    'description': '', 'color': None, 'labels': [], 'color_index': 7, 'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
     'created_at': '2026-11-26T10:30:00Z', 'updated_at': '2026-11-26T10:30:00Z', 'archived': False, 'archived_at': None,
     'can_edit': False, 'can_share': False, 'inherited': True,
   }
@@ -447,7 +447,7 @@ def test_create_sets(apis, dummy_app):
   apis.annotations.set_by_id.return_value = everyones(created_by_id=2)
   response = create_set(dummy_app, apis, {'project': 'a/b', 'name': ' review / flare ', 'description': 'Flares'})
   assert response.status_code == 201, response.get_json()
-  assert apis.annotations.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, 'creator', 2) and apis.annotations.create_set.call_args[1] == {'color': None, 'scope': ''}
+  assert apis.annotations.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, 'creator', 2) and apis.annotations.create_set.call_args[1] == {'color': None, 'scope': '', 'labels': []}
   assert apis.annotations.set_named.call_args[0] == ('review/flare', '')
   answer = response.get_json()
   assert (answer['visibility'], answer['project'], answer['mine'], answer['can_edit']) == ('everyone', None, True, True)
@@ -460,7 +460,7 @@ def test_create_sets(apis, dummy_app):
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'visibility': 'personal', 'editors': 'everyone'}).status_code == 201
   assert apis.annotations.create_set.call_args[0] == ('x', '', 'personal', None, 'creator', 2)
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'color': '#E5484D'}).status_code == 201
-  assert apis.annotations.create_set.call_args[1] == {'color': '#e5484d', 'scope': ''}
+  assert apis.annotations.create_set.call_args[1] == {'color': '#e5484d', 'scope': '', 'labels': []}
   for wrong in ({'color': 'blurple'}, {'visibility': 'base'}, {'visibility': True}, {'editors': 'yes'}, {'kind': 'personal'}, {'others_can_edit': True}):
     assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', **wrong}).status_code == 400
   assert create_set(dummy_app, apis, {'project': 'other', 'name': 'x'}).status_code == 403
@@ -1077,6 +1077,36 @@ def test_imports_that_are_refused():
   assert error.value.status == 413
 
 
+def test_a_refused_annotation_deletes_nothing():
+  """A mistake in the file, e.g. its `region` forgotten, isn't a reason to lose what was there"""
+  good = {'region': None, 'labels': ['good']}
+  rows = [imported_row(planned([good]).add[0]['external_id'], region=None, labels=['good']), imported_row('auto:x', id=41, version=2, deleted_at=DATE)]
+  plan = planned([{'labels': ['good']}], rows)
+  assert [a['id'] for a in plan.kept] == [40] and not (plan.delete or plan.add or plan.update)
+  # the others are saved: one without an id that moved is there twice until the mistake is fixed
+  plan = planned([said(x=50), {'labels': ['good']}], rows)
+  assert len(plan.add) == 1 and [a['id'] for a in plan.kept] == [40] and not plan.delete
+  # out of the image, once its size is known: it had been given an id
+  first = planned([said()]).add[0]
+  assert not planned([said(x=500)], [imported_row(first['external_id'])], refused=[planned([said(x=500)]).add[0]['external_id']]).delete
+  # an id that we don't know: maybe the tool gives new ones, or gave none before
+  for of_input in ([said(id=8, x=-1)], [said('bus', id=2, x=30), said(id=1, x=-1)]):
+    plan = planned(of_input, [imported_row('1'), imported_row('3', id=41, labels=['bus'], region={**REGION, 'x': 30})])
+    assert 40 in [a['id'] for a in plan.kept] and not plan.delete, of_input
+  # one we know: it's that one, the others follow the file
+  plan = planned([said(id=1, x=-1)], [imported_row('1'), imported_row('2', id=41, region={**REGION, 'x': 60})])
+  assert [a['id'] for a in plan.kept] == [40] and [a['id'] for a in plan.delete] == [41]
+
+
+def test_lines_get_what_they_say():
+  lines = {'type': 'lines', 'first_line': 2, 'last_line': 3}
+  quoted = lambda quote: [{'id': 1, 'region': {**lines, **({'quote': quote} if quote else {})}}]
+  assert len(planned(quoted('a'), [imported_row('1', region=lines, labels=[])]).update) == 1
+  # they have it: another one, or none, isn't a change
+  for quote in ('b', None):
+    assert planned(quoted(quote), [imported_row('1', region={**lines, 'quote': 'a'}, labels=[])]).unchanged == 1
+
+
 def do_import(dummy_app, apis, **body):
   body = {'project': 'a', 'set': 'isp/cars', 'inputs': [{'input': 5, 'annotations': [said(id=1)]}], **body}
   return call(dummy_app, apis.api.import_annotations, url='/api/v1/annotations/import', method='POST', json=body)
@@ -1122,7 +1152,7 @@ def test_imports_make_their_set(importing, dummy_app):
   apis.annotations.create_set.return_value = 9
   apis.annotations.set_by_id.return_value = personal(id=9, created_by_id=2)
   answer = do_import(dummy_app, apis, set=' labels / cars ', visibility='personal', color='Tomato', description='d', editors='everyone').get_json()
-  assert answer['created'] and apis.annotations.create_set.call_args == (('labels/cars', 'd', 'personal', None, 'creator', 2), {'color': 'tomato', 'scope': ''})
+  assert answer['created'] and apis.annotations.create_set.call_args == (('labels/cars', 'd', 'personal', None, 'creator', 2), {'color': 'tomato', 'scope': '', 'labels': ()})
   assert actions(apis) == ['annotation_set.create', 'annotation_set.import']
 
 
@@ -1130,6 +1160,9 @@ def test_a_file_thats_all_wrong_makes_no_set(importing, dummy_app):
   importing.annotations.set_named.return_value = None
   answer = do_import(dummy_app, importing, inputs=[{'input': 5, 'annotations': [said(id=1, label='\ud800')]}]).get_json()
   assert (answer['set'], answer['created'], answer['refused'][0]['error']) == (None, False, 'Labels are strings, of valid characters')
+  # nor one that's empty
+  answer = do_import(dummy_app, importing, inputs=[{'input': 5, 'annotations': []}]).get_json()
+  assert (answer['set'], answer['created'], answer['refused']) == (None, False, [])
   importing.annotations.create_set.assert_not_called()
 
 

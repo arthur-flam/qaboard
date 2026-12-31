@@ -46,7 +46,7 @@ from ..public_ids import resolves
 from ..models import Collection
 
 
-def not_found(message="This collection doesn't exist.", reason='collection_not_found'):
+def not_found(message="This collection doesn't exist, or it's someone's personal one.", reason='collection_not_found'):
   return jsonify({"error": message, "reason": reason}), 404
 
 
@@ -433,7 +433,7 @@ def resolved(ref_text, project_id, with_metadata=False):
   # personal collections resolve for their creator only, e.g. in their own `qa batch`
   row = catalog.find_collection(looked_in, ref.name, user_id=user_id)
   if row is None:
-    return None, not_found(f"No collection named {ref.name} in {', '.join(looked_in)}.")
+    return None, not_found(f"No collection named {ref.name} in {', '.join(looked_in)}. Maybe it's someone's personal one: they can share it with the project.")
   number = ref.version or row['latest_version']
   version = catalog.version_of(row['id'], number)
   if version is None:

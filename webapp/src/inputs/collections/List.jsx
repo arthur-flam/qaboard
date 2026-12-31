@@ -8,6 +8,7 @@ import { copyWithToast } from "../../utils/clipboard";
 import { collection_path, collection_ref, creator_name, is_pinned, members_words, name_parts, pin_label, pretty_name } from "../api";
 import { full_date, relative } from "../dates";
 import { Cover } from "./Cover";
+import { Marked, excerpt, found_in } from "./Marked";
 import { changed_at, folder_of } from "./order";
 import styles from "./index.module.css";
 
@@ -16,11 +17,11 @@ const updater_name = c => c.updated_by?.full_name || c.updated_by?.user_name || 
 const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
 
 // "night / hard-cases": the folder is quiet, and left out under its own title
-const Name = ({ project, collection: c, folder }) => {
+const Name = ({ project, collection: c, folder, search }) => {
   const parts = name_parts(c.name);
   const before = parts.slice(folder && folder_of(c) === folder ? 1 : 0, -1);
   return <Link to={collection_path(project, c)} className={styles.link} title={c.description ? `${c.name}\n${c.description}` : c.name}>
-    {before.length > 0 && <><span className={styles.in_folder}>{before.join(' / ')} /</span>{' '}</>}{parts.at(-1)}
+    {before.length > 0 && <><span className={styles.in_folder}><Marked text={before.join(' / ')} search={search}/> /</span>{' '}</>}<Marked text={parts.at(-1)} search={search}/>
   </Link>;
 };
 
@@ -54,13 +55,19 @@ const Actions = ({ collection: c, actions, onRename, is_logged }) => <>
   />}
 </>;
 
-const Card = ({ project, collection: c, section, ...props }) => {
+// Its first line, or while people search, where they'd see what was found: in it, or in who made it
+const Description = ({ collection: c, search, className }) => {
+  const text = (search && c.description?.split('\n').find(line => found_in(line, search).length > 0)) || c.description?.split('\n')[0];
+  return text ? <span className={className}><Marked text={search ? excerpt(text, search) : text} search={search}/></span> : null;
+};
+
+const Card = ({ project, collection: c, section, search, ...props }) => {
   const who = updater_name(c);
-  return <li className={styles.card}>
+  return <li className={`${styles.card} ${search ? styles.searched : ''}`}>
     <span className={styles.cover}><Cover project={project} collection={c}/></span>
     <span className={styles.about}>
-      <Name project={project} collection={c} folder={section.folder}/>
-      {!!c.description && <span>{c.description.split('\n')[0]}</span>}
+      <Name project={project} collection={c} folder={section.folder} search={search}/>
+      <Description collection={c} search={search}/>
       <span className={styles.facts}>{members_words(c)} <span className={Classes.TEXT_MUTED} title="The latest version">· @{c.latest_version}</span></span>
       <span className={Classes.TEXT_MUTED} title={full_date(changed_at(c))}>{relative(changed_at(c))}{who && ` by ${who}`}</span>
       <span className={Classes.TEXT_MUTED} title={c.last_run ? full_date(c.last_run.at) : undefined}>{c.last_run ? `last run ${relative(c.last_run.at)}` : c.last_run === null ? 'no batch ran on it' : ' '}</span>
@@ -106,7 +113,7 @@ const TickAll = ({ of, ticked, onTick, label }) => {
   return of.length > 0 && <Checkbox aria-label={label} checked={count === of.length} indeterminate={count > 0 && count < of.length} onChange={event => onTick(of, event.target.checked)}/>;
 };
 
-export const Table = ({ sections, expand, sort, onSort, project, actions, is_logged, onRename }) => {
+export const Table = ({ sections, expand, sort, onSort, project, actions, is_logged, onRename, search }) => {
   const folds = useFolds(expand);
   const [ticked, setTicked] = useState(new Set());
   const all = sections.flatMap(section => section.collections);
@@ -136,12 +143,12 @@ export const Table = ({ sections, expand, sort, onSort, project, actions, is_log
             <th className={styles.pick} scope="rowgroup"><TickAll of={editable(section.collections)} ticked={ticked} onTick={tick} label={`Select those of ${section.title}`}/></th>
             <th colSpan={7} scope="rowgroup"><span className={styles.section_title}><SectionTitle section={section} open={folds.is_open(section)} onToggle={() => folds.toggle(section.key)}/></span></th>
           </tr>}
-          {folds.is_open(section) && section.collections.map(c => <tr key={c.id}>
+          {folds.is_open(section) && section.collections.map(c => <tr key={c.id} className={search ? styles.searched : undefined}>
             <td className={styles.pick}>{editable([c]).length > 0 && <Checkbox aria-label={`Select ${pretty_name(c.name)}`} checked={ticked.has(c.id)} onChange={event => tick([c], event.target.checked)}/>}</td>
             <td className={styles.name}><div>
-              <Name project={project} collection={c} folder={section.folder}/>
+              <Name project={project} collection={c} folder={section.folder} search={search}/>
               <Tags collection={c} project={project} own_section={section.key}/>
-              {!!c.description && <span className={styles.description}>{c.description}</span>}
+              <Description collection={c} search={search} className={styles.description}/>
             </div></td>
             <td><Cover project={project} collection={c} small/></td>
             <td>{members_words(c)}</td>

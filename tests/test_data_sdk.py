@@ -108,10 +108,12 @@ class FakeServer:
     answer, added = [], 0
     for asked in body['inputs']:
       known = next((i for i in self.inputs if (i['database'], i['path']) == (asked['database'], asked['path'])), None)
-      if known is None:
+      if known is None and body.get('only_known'):
+        known = {"id": None, "database": asked['database'], "path": asked['path']}
+      elif known is None:
         known, added = {"id": 100 + len(self.inputs), "database": asked['database'], "path": asked['path'], "data": {}}, added + 1
         self.inputs.append(known)
-      answer.append({k: known[k] for k in ('id', 'database', 'path')})
+      answer.append({**{k: known[k] for k in ('id', 'database', 'path')}, **({"not_found": True} if 'typo' in known['path'] and known['id'] else {})})
     return response(200, {"inputs": answer, "added": added, "known": len(answer) - added})
 
   def import_annotations(self, body):
@@ -180,25 +182,51 @@ class TestSaveAnnotations(DataTestCase):
 
   def test_save_again_when_they_change(self):
     boxes = {"/mnt/data/night/b.raw": [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "car"}, {"start": 1, "end": 2.5, "labels": ["horn", "loud"], "attributes": {"db": 80}}],
-             ("/mnt/data", "new.raw"): []}
+             ("/mnt/data", "new.raw"): [{"region": None, "label": "blurry"}], ("/mnt/data", "empty.raw"): []}
     saved = self.save(boxes, color='tomato', visibility='project')
-    self.assertEqual((saved.created, saved.added, bool(saved)), (True, 2, True))
-    self.assertEqual(str(saved), "labels/cars (new set): 2 added")
+    self.assertEqual((saved.created, saved.added, bool(saved)), (True, 3, True))
+    self.assertEqual(str(saved), "labels/cars (new set): 3 added")
     request = self.sent()[0]
     self.assertEqual({k: request[k] for k in ('project', 'set', 'method', 'color', 'visibility')}, {'project': PROJECT, 'set': 'labels/cars', 'method': 'import', 'color': 'tomato', 'visibility': 'project'})
-    # the file QA-Board didn't know was added
+    # the file QA-Board didn't know was added, not the one without annotations
     new = self.server.inputs[-1]
     self.assertEqual((new['database'], new['path']), ('/mnt/data', 'new.raw'))
-    self.assertIn({"input": new['id'], "annotations": []}, request['inputs'])
+    self.assertIn({"input": new['id'], "annotations": [{"region": None, "labels": ["blurry"]}]}, request['inputs'])
+    self.assertEqual(len(request['inputs']), 2)
     self.assertIn([{"id": 1, "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}, "labels": ["car"]},
                    {"region": {"type": "interval", "start": 1, "end": 2.5}, "labels": ["horn", "loud"], "attributes": {"db": 80}}], [i['annotations'] for i in request['inputs']])
     again = self.save(boxes)
-    self.assertEqual((again.unchanged, bool(again)), (2, False))
+    self.assertEqual((again.unchanged, bool(again)), (3, False))
     boxes["/mnt/data/night/b.raw"] = [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "bus"}, {"id": 5, "x": -1, "y": 2, "w": 3, "h": 4}]
     changed = self.save(boxes)
-    self.assertEqual((changed.updated, changed.deleted, len(changed.refused)), (1, 1, 1))
+    self.assertEqual((changed.updated, changed.deleted, changed.unchanged, len(changed.refused)), (1, 1, 1, 1))
     self.assertEqual((changed.refused[0]['input'], changed.refused[0]['id']), ("/mnt/data/night/b.raw", '5'))
-    self.assertEqual(str(changed), "labels/cars: 1 updated, 1 deleted, 1 refused")
+    self.assertEqual(str(changed), "labels/cars: 1 updated, 1 deleted, 1 unchanged, 1 refused")
+    # an empty list deletes those of a file that QA-Board knows
+    self.assertEqual(self.save({"/mnt/data/night/b.raw": []}).deleted, 1)
+
+  def test_nothing_to_save(self):
+    before = list(self.server.inputs)
+    saved = self.save({"/mnt/data/typo.raw": []})
+    self.assertEqual((str(saved), self.sent(), self.server.inputs, saved.not_found), ("labels/cars: nothing to save", [], before, []))
+
+  def test_files_the_server_does_not_find(self):
+    with mock.patch('click.secho') as echo:
+      saved = self.save({"/mnt/data/typo.raw": [{"region": None, "label": "a"}], "/mnt/data/night/b.raw": [{"region": None, "label": "a"}]})
+    # saved all the same: they can be elsewhere
+    self.assertEqual((saved.added, saved.not_found), (2, ["/mnt/data/typo.raw"]))
+    self.assertIn("not found on the server: /mnt/data/typo.raw. Added to", echo.call_args.args[0])
+
+  def test_what_lines_say(self):
+    lines = {"first_line": 2, "last_line": 3}
+    with tempfile.TemporaryDirectory() as folder:
+      log, image = Path(folder).resolve() / 'run.log', Path(folder).resolve() / 'a.bin'
+      log.write_bytes(b"start\r\n\x1b[31mERROR\x1b[0m: caf\xe9\r\n  retry\r\n")
+      image.write_bytes(b"a\nb\0\nc\nd")
+      self.save({str(log): [lines, {**lines, "quote": "mine"}, {"first_line": 3, "last_line": 4}, {"x": 1, "y": 2}], str(image): [lines], f"{folder}/gone.log": [lines], ("s3://bucket", "a.log"): [lines]})
+    quotes = [[(a['region'] or {}).get('quote') for a in i['annotations']] for i in self.sent()[0]['inputs']]
+    # nor lines past its end, those of files that aren't text, or aren't here
+    self.assertEqual(quotes, [["ERROR: caf\u00e9\n  retry", "mine", None, None], [None], [None], [None]])
 
   def test_outlines_points_lines_and_whole_inputs(self):
     triangle = [[0, 0], [5, 0], [5, 5]]
@@ -280,7 +308,7 @@ class TestSaveAnnotations(DataTestCase):
   def test_what_find_gives_again(self):
     """Its annotations, in another set or in the one they were imported in"""
     from qaboard.input_collections import CollectionError
-    found = {"id": "uri77krxte74puod", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "labels": ["car"], "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
+    found = {"id": "uri77krxte74puod", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "created_by": "alice", "created_at": "2026-11-26T10:30:00Z", "method": "manual", "labels": ["car"], "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
     self.save({"/mnt/data/a.raw": [found]}, name='copy')
     self.save({"/mnt/data/a.raw": [{**found, "external_id": "17"}]})
     self.assertEqual([[a['id'] for i in request['inputs'] for a in i['annotations']] for request in self.sent()], [["uri77krxte74puod"], ["17"]])
@@ -323,7 +351,7 @@ class TestSaveAnnotations(DataTestCase):
       self.assertEqual(result.exit_code, 0, result.output)
       self.assertTrue(result.output.endswith("labels/cars (new set): 2 added\n"), result.output)
       # next to the file by default
-      self.assertEqual(f"{self.server.inputs[-2]['database']}/{self.server.inputs[-2]['path']}".replace('//', '/'), f"{file.parent.as_posix()}/a.png")
+      self.assertEqual(f"{self.server.inputs[-1]['database']}/{self.server.inputs[-1]['path']}".replace('//', '/'), f"{file.parent.as_posix()}/a.png")
       file.write_text(json.dumps({**COCO, "annotations": [{**COCO['annotations'][0], "bbox": [-20, 2, 30, 40]}]}))
       result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT, *more])
       self.assertEqual(result.exit_code, 1)

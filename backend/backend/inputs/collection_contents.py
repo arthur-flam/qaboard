@@ -92,6 +92,12 @@ VERSION_SCOPE = """
   SELECT m.test_input_id, NULL::timestamp AS first_run_at, NULL::timestamp AS last_run_at, 0 AS runs, 0 AS fewest_runs, false AS hidden
   FROM (SELECT DISTINCT test_input_id FROM collection_members WHERE version_id = :version_id) m
 """
+# The numbers of the whole version: their histograms keep their bins when filters change
+VERSION_EXTENT = """
+  SELECT im.key_id, min(d.number) AS min, max(d.number) AS max, bool_and(d.number = trunc(d.number)) AS integers
+  FROM (SELECT DISTINCT im.key_id, im.value_id FROM collection_members cm JOIN input_metadata im ON im.test_input_id = cm.test_input_id WHERE cm.version_id = :version_id) im
+  JOIN metadata_values d ON d.id = im.value_id WHERE d.number IS NOT NULL GROUP BY 1
+"""
 
 MAX_LABELS_LISTED = 200
 
@@ -111,10 +117,11 @@ def has_regions(version_id: int) -> bool:
 def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) -> dict:
   """
   What's in a version, among what the filters keep: each fact is counted without its own filter, so the others' values stay
-  there to switch to. Counts are of inputs, but `members` and `regions`. `projects`: where its inputs' runs are counted.
+  there to switch to, and numbers' histograms have the bins of the whole version. Counts are of inputs, but `members` and `regions`.
+  `projects`: where its inputs' runs are counted.
   """
   params = params_of(version_id, projects, filters)
-  facets = catalog.facets_of(VERSION_SCOPE, params, filters, memory=False)
+  facets = catalog.facets_of(VERSION_SCOPE, params, filters, memory=False, extent=VERSION_EXTENT if filters.is_active() else '')
   all_annotations = {"annotation_set": None, "label": None, "has_annotations": False}
   if hasattr(filters, 'without_annotations'):
     all_annotations['without_annotations'] = False

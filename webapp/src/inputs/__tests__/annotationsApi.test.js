@@ -9,7 +9,7 @@ import {
   annotationGroupsQuery, inputAnnotationsQuery, annotationHistoryQuery, groupLabelsQuery, createAnnotation, updateAnnotation, region_of, place_words, size_words, change_done,
   deleteAnnotation, restoreAnnotation, createAnnotationGroup, stale_annotation, group_name_problem, normalize_group_name,
   default_draw_group, drawable_groups, listed_groups, sharing_words, is_narrower, other_annotators, OWN_GROUP, annotation_region, to_input_pixels, clean_labels, said_fields, annotation_changes, from_annotation,
-  describe_change, same_aspect, method_label, input_size, is_saved_id, temporary_id, is_group_visible,
+  describe_change, same_aspect, method_label, input_size, is_saved_id, temporary_id, is_group_visible, disagreements_of,
 } from '../annotations';
 import { annotation_frame } from '../useAnnotationEditor';
 import { relabel } from '../picked';
@@ -175,6 +175,17 @@ describe('the API', () => {
 
 
 describe('helpers', () => {
+  test('the sets in which people do not say the same of an input, as the server says it', () => {
+    const says = (group, id, labels, fields) => ({ id: Math.random(), group, labels, created_by: { id }, ...fields });
+    // two sets, a note without a label, a region, one person: nothing to compare
+    expect(disagreements_of([says(1, 1, ['good']), says(1, 1, ['night']), says(2, 2, ['bad']), says(1, 2, []), says(1, 2, ['bad'], { x: 1, y: 1, w: 2, h: 2 })])).toEqual([]);
+    // in another order
+    expect(disagreements_of([says(1, 1, ['a', 'b']), says(1, 2, ['b', 'a'])])).toEqual([]);
+    expect(disagreements_of([says(1, 1, ['good']), says(1, 2, ['nothing to mark'])])).toEqual([
+      { set_id: 1, said: [{ by: { id: 1 }, labels: ['good'] }, { by: { id: 2 }, labels: ['nothing to mark'] }] },
+    ]);
+  });
+
   test('set names: like paths, like collections\'', () => {
     expect(normalize_group_name(' review /  flare  boxes/ ')).toBe('review/flare boxes');
     expect(group_name_problem('review/flare')).toBe(null);
@@ -183,13 +194,17 @@ describe('helpers', () => {
     expect(group_name_problem(' / ')).toBe('Give the set a name.');
   });
 
-  test('the set to draw into: the one picked last, else one of theirs, never someone else\'s', () => {
+  test('the set to draw into: the one picked last, else theirs by default, never one for something else', () => {
     const groups = [group(1, { can_edit: false }), group(2, { name: 'a' }), group(3, { name: 'z', mine: true }), group(4, { mine: true, archived: true })];
     // theirs first
     expect(drawable_groups(groups).map(g => g.id)).toEqual([3, 2]);
     expect(default_draw_group(groups, 2).id).toBe(2);
-    expect(default_draw_group(groups, 1).id).toBe(3);
-    expect(default_draw_group(groups, null).id).toBe(3);
+    expect(default_draw_group(groups, 1)).toBe(null);
+    expect(default_draw_group(groups, [null, 1, 3]).id).toBe(3);
+    expect(default_draw_group(groups, null, 'a')).toBe(null);
+    expect(default_draw_group(groups, null, 'z').id).toBe(3);
+    // its name was taken
+    expect(default_draw_group([group(5, { name: 'z-2', mine: true }), group(6, { name: 'z-old', mine: true })], null, 'z').id).toBe(5);
     expect(default_draw_group([group(2)], null)).toBe(null);
   });
 

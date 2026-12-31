@@ -208,16 +208,16 @@ export const PointFields = ({ annotation, onChange, disabled }) => {
   </div>;
 };
 
-// The lines of a text, both included. `text`: the file, once it's shown: {lines, truncated}
+// The lines of a text, both included. `text`: what shows of the file: {lines, truncated: there's more after, offset: how many are before, total: when it's known}
 export const LinesFields = ({ annotation, text, onChange, disabled }) => {
   const [problem, setProblem] = useState(null);
-  const count = text?.lines.length ?? Infinity;
+  const { lines = [], offset = 0 } = text ?? {};
+  const count = !text ? Infinity : text.total ?? (text.truncated ? Infinity : offset + lines.length);
   const commit = key => value => {
     const next = { first_line: annotation.first_line, last_line: annotation.last_line, [key]: value };
-    const last = text?.truncated ? Infinity : count;
-    const why = next.first_line > next.last_line ? 'The last line is after the first one' : next.last_line > last ? `The file has ${plural_number(count, 'line')}` : null;
+    const why = next.first_line > next.last_line ? 'The last line is after the first one' : next.last_line > count ? `The file has ${plural_number(count, 'line')}` : null;
     setProblem(why);
-    if (!why && value !== annotation[key]) onChange({ ...between(next.first_line, next.last_line, Infinity), quote: next.last_line <= count ? quote_of(text?.lines ?? [], next.first_line, next.last_line) || null : null });
+    if (!why && value !== annotation[key]) onChange({ ...between(next.first_line, next.last_line, Infinity), quote: next.first_line > offset && next.last_line <= offset + lines.length ? quote_of(lines, next.first_line - offset, next.last_line - offset) || null : null });
   };
   return <div>
     <div className="qa-rect-fields qa-time-fields" role="group" aria-label="Which lines">

@@ -1,6 +1,7 @@
 // What differs between any two versions of a collection: ?compare=2..4. What people ask is "what changed since the version we released with?"
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, Dialog, DialogBody, HTMLSelect, Intent } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../../api/http";
 import { Link } from "../../routing/router";
@@ -11,6 +12,7 @@ import { input_link } from "../address";
 import { relative } from "../dates";
 import { region_name } from "../InputGrid";
 import { MemberPicture } from "./MemberPicture";
+import { RestoreAlert } from "./Versions";
 import { useFocusBack } from "./useFocusBack";
 import styles from "./page.module.css";
 
@@ -35,10 +37,14 @@ const said_of = (key, { input, was }) => {
   return key === 'changed' && before && before !== now ? `${before} → ${now}` : now;
 };
 
-export const CompareDialog = ({ project, collection, versions, compared: [from, to], onChange, onClose }) => {
+// `onShown`: once an older version was made the latest again
+export const CompareDialog = ({ project, collection, versions, compared: [from, to], can_write, onChange, onClose, onShown }) => {
   useFocusBack();
   const { data, error, isPending, isPlaceholderData } = useQuery({ ...compareVersionsQuery(ref(collection), from, to, project), placeholderData: previous => previous });
   const choices = versions.map(v => ({ value: v.version, label: `@${v.version}${v.version === collection.latest_version ? ', the latest' : ''} · ${relative(v.created_at)}` }));
+  const [restored, setRestored] = useState(null);
+  // the one people compare the latest with
+  const older = [from, to].find(v => v !== collection.latest_version);
   const total = data ? Object.values(data.counts).reduce((sum, n) => sum + n, 0) : 0;
   return <Dialog isOpen onClose={onClose} icon="comparison" title={`What changed from @${from} to @${to}`} style={{ width: 860, maxWidth: 'calc(100vw - 32px)' }}>
     <DialogBody>
@@ -67,5 +73,9 @@ export const CompareDialog = ({ project, collection, versions, compared: [from, 
             <p className={`${Classes.TEXT_MUTED} ${styles.kept}`}>{members_words(versions.find(v => v.version === from))} in @{from}, {members_words(versions.find(v => v.version === to))} in @{to}.</p>
           </div>}
     </DialogBody>
+    {can_write && older !== undefined && <DialogFooter actions={<Button text="Close" onClick={onClose}/>}>
+      <Button icon="history" text={`Make @${older} the latest again…`} onClick={() => setRestored(older)}/>
+    </DialogFooter>}
+    {restored !== null && <RestoreAlert project={project} collection={collection} version={restored} onClose={() => setRestored(null)} onRestored={onShown}/>}
   </Dialog>;
 };

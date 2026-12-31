@@ -17,6 +17,8 @@ import {
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { MemberPicture } from "./collections/MemberPicture";
+import { draftOf, removed_words, setDraft, useDraft } from "./collections/draft";
+import { changed_at } from "./collections/order";
 import { useImagesOrRegions } from "./ImagesOrRegions";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
@@ -82,15 +84,16 @@ const Prefix = styled.span`
 const ids_of = (ids, inputs) => ids ?? (inputs ?? []).map(i => i.id);
 
 // "Added 2 regions of 1 image, replaced 1 region by its annotation as it is now". `plan`: plan_adding's
-const added_notes = ({ added, replaces }) => {
-  const words = [added.length > 0 && `added ${members_words(added)}`, replaces.length > 0 && `replaced ${plural_number(replaces.length, 'region')} by ${replaces.length === 1 ? 'its annotation as it is' : 'their annotations as they are'} now`].filter(Boolean).join(', ');
+// `draft`: what's removed with it (collections/draft.js)
+const added_notes = ({ added, replaces }, draft) => {
+  const words = [added.length > 0 && `added ${members_words(added)}`, replaces.length > 0 && `replaced ${plural_number(replaces.length, 'region')} by ${replaces.length === 1 ? 'its annotation as it is' : 'their annotations as they are'} now`, draft && `removed ${removed_words(draft)}`].filter(Boolean).join(', ');
   return `${words[0].toUpperCase()}${words.slice(1)}`;
 };
 // The notes of a version that adds inputs: those users wrote, else how many were added, then where they came from
 const notes_for_adding = (notes, initial_notes) => {
   const text = notes.trim();
   if (!text) return undefined;
-  return text === initial_notes.trim() ? plan => `${added_notes(plan)}. ${text}` : text;
+  return text === initial_notes.trim() ? (plan, draft) => `${added_notes(plan, draft)}. ${text}` : text;
 };
 
 // Opens a collection from a toast. A link: middle and Ctrl/⌘ clicks open a tab, and when the app can't navigate (the
@@ -244,20 +247,24 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs: given_in
 // its annotation changed is replaced: a second one would test the old place too. Answers the saved collection.
 // `notes`: text, or a function of what's added (plan_adding; prefilled notes say it)
 // A 409 (someone saved meanwhile) is retried once on top of the new latest version: adding doesn't depend on what's there.
+// What people removed on its page, and didn't save, is in the same version.
 export const addInputs = async ({ actions, project, collection, ids, notes }) => {
+  const pending = draftOf(collection);
+  const draft = pending?.removed.size ? pending : null;
   const attempt = async base_version => {
-    const members = await fetchMemberIds(collection.id, base_version, { project });
+    const members = next_members(await fetchMemberIds(collection.id, draft?.from ?? base_version, { project }), { removed: draft ? [...draft.removed.keys()] : [] });
     const changed = ids.some(id => id?.region?.annotation?.id) ? (await http.get(`/api/v1/collections/${ref(collection)}/changed-regions`, { params: { version: base_version, project } })).data : null;
     const plan = plan_adding(members, ids, changed);
     const inputs = next_members(members, { added: plan.added });
-    if (plan.added.length === 0 && plan.replaces.length === 0) {
+    if (plan.added.length === 0 && plan.replaces.length === 0 && !draft) {
       toaster.show({ message: `All these are already in ${pretty_name(collection.name)}`, intent: Intent.PRIMARY, icon: 'info-sign', timeout: 4000 });
       return collection;
     }
-    const text = typeof notes === 'function' ? notes(plan) : notes;
-    const saved = await actions.save(collection, { inputs, base_version, notes: text || added_notes(plan), update_regions: plan.replaces.length > 0 ? plan.replaces : undefined });
+    const text = typeof notes === 'function' ? notes(plan, draft) : notes;
+    const saved = await actions.save(collection, { inputs, base_version, notes: [draft?.notes.trim(), text || added_notes(plan, draft)].filter(Boolean).join('\n'), update_regions: plan.replaces.length > 0 ? plan.replaces : undefined });
+    if (draft) setDraft(collection, null);
     toaster.show({
-      message: <>{added_notes(plan)}, in <strong>{pretty_name(collection.name)}</strong>: version {saved?.latest_version ?? base_version + 1}</>,
+      message: <>{added_notes(plan, draft)}, in <strong>{pretty_name(collection.name)}</strong>: version {saved?.latest_version ?? base_version + 1}</>,
       intent: Intent.SUCCESS, icon: 'folder-close', timeout: 8000,
       action: open_action(project, collection),
     });
@@ -292,8 +299,21 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
   // collections of ancestor projects can be written only by their own developers: the server says
   // those the user can save versions of: shared ones for developers, their own personal ones
   const candidates = list.filter(c => !c.archived && c.can_edit !== false && matcher(collection_search_text(c)))
-    .sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name));
+    // the one people came from, then those that changed last: a list that grew over a year has the others too
+    .sort((a, b) => Number(b.id === initial) - Number(a.id === initial) || String(changed_at(b) ?? '').localeCompare(String(changed_at(a) ?? '')) || a.name.localeCompare(b.name));
   const picked = list.find(c => c.id === picked_id);
+  // from the search: the arrows choose, Enter chooses the first match, then adds
+  const onSearchKey = event => {
+    const at = candidates.findIndex(c => c.id === picked_id);
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (candidates.length === 0 || (!step && !(event.key === 'Enter' && at < 0))) return;
+    event.preventDefault();
+    const next = candidates[at < 0 ? 0 : Math.min(candidates.length - 1, Math.max(0, at + (step ?? 0)))];
+    setPicked(next.id);
+    requestAnimationFrame(() => document.getElementById(`${id}-${next.id}`)?.scrollIntoView?.({ block: 'nearest' }));
+  };
+  const picked_draft = useDraft(picked);
+  const draft = picked_draft?.removed.size ? picked_draft : null;
   const members = useQuery({
     queryKey: ['collection-member-ids', picked?.id, picked?.latest_version],
     queryFn: () => fetchMemberIds(picked.id, picked.latest_version, { project }),
@@ -304,8 +324,8 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
   const with_regions = ids.some(member => member?.region?.annotation?.id);
   const changed = useQuery({ ...changedRegionsQuery(picked?.id, picked?.latest_version, project), enabled: !!picked && with_regions });
   const checking = members.isPending || (with_regions && changed.isPending);
-  const plan = members.data && !checking ? plan_adding(members.data, ids, changed.data) : null;
-  const nothing_new = !!plan && plan.added.length === 0 && plan.replaces.length === 0;
+  const plan = members.data && !checking ? plan_adding(next_members(members.data, { removed: draft ? [...draft.removed.keys()] : [] }), ids, changed.data) : null;
+  const nothing_new = !!plan && !draft && plan.added.length === 0 && plan.replaces.length === 0;
 
   const add = async event => {
     event.preventDefault();
@@ -336,6 +356,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
             value={search}
             onChange={e => setSearch(e.target.value)}
             autoFocus
+            onKeyDown={onSearchKey}
             aria-controls={`${id}-list`}
           />
         </FormGroup>
@@ -346,6 +367,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
           {candidates.length > 0 && <Menu id={`${id}-list`} role="listbox" aria-label="Collections">
             {candidates.map(c => <MenuItem
               key={c.id}
+              id={`${id}-${c.id}`}
               roleStructure="listoption"
               selected={c.id === picked_id}
               icon={c.favorite ? <Icon icon="heart" color="#cd4246"/> : 'folder-close'}
@@ -357,7 +379,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
           </Menu>}
         </div>
         {!!picked && <FormGroup label="Notes for the new version" labelFor={`${id}-notes`} labelInfo="(optional)">
-          <TextArea id={`${id}-notes`} fill rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={plan && !nothing_new ? added_notes(plan) : `Added ${members_words(ids)}`} maxLength={20000}/>
+          <TextArea id={`${id}-notes`} fill rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder={plan && !nothing_new ? added_notes(plan, draft) : `Added ${members_words(ids)}`} maxLength={20000}/>
         </FormGroup>}
         {!!picked && <p aria-live="polite" style={{ marginBottom: 4 }}>
           {checking ? <span className={Classes.TEXT_MUTED}>Checking which are already in it…</span>
@@ -368,8 +390,8 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
                 {plan.replaces.length > 0 && <>{plan.added.length > 0 && <>, </>}<strong>{plan.replaces.length.toLocaleString('en')} replaced</strong>: {plan.replaces.length === 1 ? 'it is in it as it was before its annotation changed' : 'they are in it as they were before their annotations changed'}</>}.
               </>}
         </p>}
-        {!!picked && <p className={Classes.TEXT_MUTED}>
-          Saves <strong>{pretty_name(picked.name)}@{picked.latest_version + 1}</strong>: its {members.data ? members_words(members.data) : ''}, then the new ones. @{picked.latest_version} doesn't change.
+        {!!picked && <p className={Classes.TEXT_MUTED} role="status">
+          Saves <strong>{pretty_name(picked.name)}@{picked.latest_version + 1}</strong>: its {members.data ? members_words(members.data) : ''}{draft && <>, without <strong>the {removed_words(draft)} you removed</strong></>}, then the new ones. @{picked.latest_version} doesn't change.
         </p>}
         {!!error && <Callout intent={Intent.DANGER} icon="error">{errorMessage(error)}</Callout>}
       </DialogBody>

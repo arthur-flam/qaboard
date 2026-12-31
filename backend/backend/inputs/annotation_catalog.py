@@ -33,7 +33,7 @@ def looking_from(projects: Sequence[str], user_id: Optional[int]) -> dict:
 
 
 SET_COLUMNS = """
-  aset.id, aset.public_id, aset.project_id, aset.scope, aset.name, aset.visibility, aset.shared, aset.editors, aset.description, aset.color, aset.created_at, aset.updated_at,
+  aset.id, aset.public_id, aset.project_id, aset.scope, aset.name, aset.visibility, aset.shared, aset.editors, aset.description, aset.color, aset.labels, aset.created_at, aset.updated_at,
   aset.archived_at, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name,
   u.full_name AS created_by_full_name
 """
@@ -232,25 +232,25 @@ def give_name(set_id: int, scope: str, name: str, now: datetime.datetime):
 
 
 def create_set(name: str, description: str, visibility: str, project_id: Optional[str], editors: str, user_id: Optional[int],
-               now: Optional[datetime.datetime] = None, color: Optional[str] = None, scope: str = '') -> int:
+               now: Optional[datetime.datetime] = None, color: Optional[str] = None, scope: str = '', labels: Sequence[str] = ()) -> int:
   """`project_id`: for the visibility `project` only, what the set is restricted to"""
   now = now or utcnow()
   row = catalog.inserted("""
-    INSERT INTO annotation_sets (public_id, project_id, scope, name, visibility, shared, editors, description, color, created_by, created_at, updated_at)
-    VALUES (:public_id, :project, :scope, :name, :visibility, :shared, :editors, :description, :color, CAST(:user_id AS integer), :now, :now) RETURNING id
+    INSERT INTO annotation_sets (public_id, project_id, scope, name, visibility, shared, editors, description, color, labels, created_by, created_at, updated_at)
+    VALUES (:public_id, :project, :scope, :name, :visibility, :shared, :editors, :description, :color, CAST(:labels AS text[]), CAST(:user_id AS integer), :now, :now) RETURNING id
   """, {"public_id": new_public_id(), "project": project_id if visibility == 'project' else None, "scope": scope, "name": name, "visibility": visibility,
-        "shared": visibility != 'personal', "editors": editors, "description": description, "color": color, "user_id": user_id, "now": now})
+        "shared": visibility != 'personal', "editors": editors, "description": description, "color": color, "labels": list(labels), "user_id": user_id, "now": now})
   give_name(row['id'], scope, name, now)
   return row['id']
 
 
 def update_set(set_id: int, fields: dict, now: Optional[datetime.datetime] = None, scope: str = ''):
-  """`fields`: name (in `scope`), description, color (None: automatic), editors, archived (True/False), visibility with project_id (None unless it's `project`)"""
+  """`fields`: name (in `scope`), description, color (None: automatic), labels, editors, archived (True/False), visibility with project_id (None unless it's `project`)"""
   sets: List[str] = []
   params: Dict[str, Any] = {"id": set_id, "now": now or utcnow()}
   if 'visibility' in fields:
     fields = {**fields, 'shared': fields['visibility'] != 'personal'}
-  for column in ('name', 'description', 'color', 'editors', 'visibility', 'project_id', 'shared'):
+  for column in ('name', 'description', 'color', 'labels', 'editors', 'visibility', 'project_id', 'shared'):
     if column in fields:
       sets.append(f"{column} = :{column}")
       params[column] = fields[column]

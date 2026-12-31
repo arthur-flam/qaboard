@@ -3,11 +3,12 @@
  * with the same path; inputs that aren't in the list.
  * Run with: cd webapp && npm test -- address
  */
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { RouteMatch, history } from '../../routing/router';
 import { route_paths } from '../../routing/route_paths';
+import { updateSelected } from '../../routing/selection';
 import { renderWithProviders } from '../../test-utils';
 import { input_address, input_link, parse_address } from '../address';
 import { setPathMappings } from '../../utils/paths';
@@ -114,7 +115,65 @@ describe('opening', () => {
     await waitFor(() => expect(search()).toBe('?input=night/a.png'));
     expect(by_path()).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'Close the viewer' }));
-    expect(search()).toBe('');
+    await waitFor(() => expect(search()).toBe(''));
+  });
+
+  // bug: opening replaced the address, Back left the page
+  test('Back closes the viewer, whichever input people went to; the name opens it, next to it selects', async () => {
+    open('/p/inputs?q=night', { rows: [street, { ...street, id: 2, public_id: undefined, path: 'night/b.png', name: 'b.png' }] });
+    const name = await screen.findByRole('link', { name: 'a.png' });
+    expect(name).toHaveAttribute('href', expect.stringContaining('/p/inputs?input=night/a.png'));
+    fireEvent.click(name.parentElement);
+    expect(screen.getByRole('gridcell', { name: 'a.png' })).toHaveAttribute('aria-selected', 'true');
+    expect(search()).toBe('?q=night');
+    fireEvent.click(name);
+    await screen.findByRole('dialog', { name: /^a\.png/ });
+    fireEvent.click(await screen.findByRole('button', { name: /^Next/ }));
+    await screen.findByRole('dialog', { name: /^b\.png/ });
+    history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(search()).toBe('?q=night');
+  });
+
+  // bug: closing left a step, the next Back did nothing visible
+  test.each([['the Inputs page', '/p/inputs?q=night', undefined], ['a collection', '/p/collections/7?q=night', { id: 7, name: 'hard', project: 'p', latest_version: 1, version: { version: 1 }, versions: [{ version: 1 }], count: 2 }]])(
+    'from %s, closing goes back, wherever people went in it: the next Back leaves the page', async (_, url, collection) => {
+      const go = vi.spyOn(window.history, 'go');
+      const rows = [street, { ...street, id: 2, public_id: undefined, path: 'night/b.png', name: 'b.png' }];
+      open(url, { rows, collection });
+      fireEvent.click(await screen.findByRole('link', { name: 'a.png' }));
+      await screen.findByRole('dialog', { name: /^a\.png/ });
+      fireEvent.click(await screen.findByRole('button', { name: /^Next/ }));
+      await screen.findByRole('dialog', { name: /^b\.png/ });
+      // the address was made shorter meanwhile: it's still the same step
+      await waitFor(() => expect(search()).toBe('?q=night&input=night/b.png'));
+      // twice before the browser went back: once
+      const close = screen.getByRole('button', { name: 'Close the viewer' });
+      fireEvent.click(close);
+      fireEvent.click(close);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect([search(), go.mock.calls]).toEqual(['?q=night', [[-1]]]);
+      // the tile they were on has the focus
+      await waitFor(() => expect(screen.getByRole('gridcell', { name: 'b.png' })).toHaveFocus());
+      go.mockRestore();
+    });
+
+  test('a filter changed under the viewer, or a link opened it: closing keeps the page as it is', async () => {
+    const go = vi.spyOn(window.history, 'go');
+    open('/p/inputs');
+    fireEvent.click(await screen.findByRole('link', { name: 'a.png' }));
+    await screen.findByRole('dialog', { name: /^a\.png/ });
+    await waitFor(() => expect(search()).toBe('?input=night/a.png'));
+    act(() => updateSelected({ q: 'night' }, { replace: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close the viewer' }));
+    expect(search()).toBe('?q=night');
+    cleanup();
+    open('/p/inputs?q=night&input=night/a.png');
+    await screen.findByRole('dialog', { name: /^a\.png/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'Close the viewer' }));
+    expect(search()).toBe('?q=night');
+    expect(go).not.toHaveBeenCalled();
+    go.mockRestore();
   });
 
   test('older links with an id, public or not: they open, and show the path', async () => {

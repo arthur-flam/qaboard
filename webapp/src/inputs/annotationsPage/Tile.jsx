@@ -7,7 +7,14 @@ import { kinds } from "./browse";
 import { RegionPicture } from "./RegionPicture";
 import styles from "./page.module.css";
 
-export const tile_name = annotation => `${annotation.labels.join(', ') || 'no label'}, ${kinds[type_of(annotation)].name.toLowerCase()} on ${input_name(annotation.input)}`;
+const maker = annotation => annotation.created_by && (annotation.created_by.full_name || annotation.created_by.user_name);
+export const tile_name = annotation => `${annotation.labels.join(', ') || 'no label'}, ${kinds[type_of(annotation)].name.toLowerCase()} on ${input_name(annotation.input)}${type_of(annotation) === 'whole' && maker(annotation) ? `, by ${maker(annotation)}` : ''}`;
+
+// What it is, when people point at its picture
+const about = (annotation, set) => [
+  annotation.labels.join(', ') || 'no label',
+  [set && `in ${set.name}`, maker(annotation) && `by ${maker(annotation)}`].filter(Boolean).join(', '),
+].filter(Boolean).join('\n');
 
 // Descriptions are plain text, where people write Markdown out of habit: without its marks, one line has more of what they say
 export const without_marks = text => text
@@ -28,7 +35,7 @@ export const Tile = ({ project, annotation, set, color, group, picture, width, w
     className={`${styles.tile}${deleted ? ` ${styles.deleted}` : ''}`}
     {...props}
   >
-    <div className={styles.picture} style={{ height: picture }}>
+    <div className={styles.picture} style={{ height: picture }} title={about(annotation, set)}>
       <RegionPicture project={project} input={input} region={annotation} color={annotation.color ?? color} pixels={width * (globalThis.devicePixelRatio || 1)} whole={whole} label={tile_name(annotation)}/>
       {deleted && <Tag className={styles.deleted_tag}>deleted</Tag>}
     </div>
@@ -37,7 +44,9 @@ export const Tile = ({ project, annotation, set, color, group, picture, width, w
         {annotation.labels.length > 0 ? annotation.labels.join(', ') : <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>no label</span>}
       </span>
       <span className={`${styles.line} ${annotation.description ? '' : Classes.TEXT_MUTED}`} title={annotation.description || undefined}>
-        {annotation.description ? without_marks(annotation.description) : <><Icon icon={kinds[type].icon} size={12} className={styles.kind} title={kinds[type].name}/>{type === 'whole' ? 'whole input' : size_words(annotation)}</>}
+        {/* two people can say two things of a file: whose opinion it is */}
+        {type === 'whole' && !!maker(annotation) && <><Icon icon="person" size={12} className={styles.kind}/>{maker(annotation)}{annotation.description ? ': ' : ''}</>}
+        {annotation.description ? without_marks(annotation.description) : !(type === 'whole' && maker(annotation)) && <><Icon icon={kinds[type].icon} size={12} className={styles.kind} title={kinds[type].name}/>{type === 'whole' ? 'whole input' : size_words(annotation)}</>}
       </span>
       <span className={`${styles.line} ${styles.where} ${Classes.TEXT_MUTED}`}>{where}</span>
     </div>
