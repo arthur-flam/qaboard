@@ -1,5 +1,6 @@
 // Files without a picture, in tiles (InputGrid.jsx, annotationsPage/): the first lines of a text, the waveform of a sound. `children`: what shows
 // meanwhile, and when there's nothing to show.
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { time_text } from "../utils/runArea";
@@ -39,8 +40,28 @@ export const TextLines = ({ lines, first = 1, width = 220 }) => {
   </span>;
 };
 
-export const TextPreview = ({ project, input, children }) => {
-  const { data: lines } = useQuery(textStartQuery(project, input));
+// Its children once it's near the screen: they read files
+export const NearScreen = ({ children }) => {
+  const [element, setElement] = useState(null);
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (!element) return undefined;
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) setNear(true); }, { rootMargin: '200px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return near ? children : <span ref={setElement}/>;
+};
+
+// `onUnread`: told when the file can't be read
+const useUnread = (unread, onUnread) => useEffect(() => {
+  if (unread) onUnread?.();
+  // oxlint-disable-next-line react/exhaustive-deps -- when it changes
+}, [unread]);
+
+export const TextPreview = ({ project, input, onUnread, children }) => {
+  const { data: lines, isError } = useQuery(textStartQuery(project, input));
+  useUnread(isError, onUnread);
   return lines ? <TextLines lines={lines}/> : children;
 };
 
@@ -68,8 +89,9 @@ export const Waveform = ({ sound, region, color, at = null }) => {
 };
 
 // `label`: what it is, "Audio · .wav"
-export const SoundPreview = ({ project, input, label, children }) => {
-  const { data: sound } = useQuery(soundQuery(project, input));
+export const SoundPreview = ({ project, input, label, onUnread, children }) => {
+  const { data: sound, isError } = useQuery(soundQuery(project, input));
+  useUnread(isError || sound === null, onUnread);
   if (!sound?.levels) return children;
   return <span className={styles.sound}>
     <Waveform sound={sound}/>

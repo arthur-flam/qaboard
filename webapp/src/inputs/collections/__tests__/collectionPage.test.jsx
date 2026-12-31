@@ -156,6 +156,17 @@ test('says when the version shown never ran, and which did last', async () => {
   expect(screen.queryByText(/@alice\|/)).toBeNull();
 });
 
+test('batches of the project behind many of other projects: a page without any is not "none yet"', async () => {
+  const batch = { id: 'abcdefghijklmnop', label: 'nightly', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [2], at: '2026-11-02T10:00:00Z' };
+  const calls = stub({ 'GET /api/v1/collections/7/batches': url => url.includes('before=ponmlkjihgfedcba') ? { batches: [batch], more: false, next: null } : { batches: [], more: true, next: 'ponmlkjihgfedcba' } });
+  render();
+  expect(await screen.findByText(/^None lately from p/)).toBeInTheDocument();
+  expect(screen.queryByText(/None yet/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Earlier batches' }));
+  expect(await screen.findByRole('link', { name: /^nightly/ })).toBeInTheDocument();
+  expect(calls.filter(({ url }) => url.includes('/batches'))).toHaveLength(2);
+});
+
 test('inputs can be selected without Edit; Edit stays where it was', async () => {
   stub();
   render();

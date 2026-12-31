@@ -9,7 +9,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { RouteMatch, history } from '../../routing/router';
 import { route_paths } from '../../routing/route_paths';
-import { renderWithProviders, code } from '../../test-utils';
+import { makeQueryClient, renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
@@ -1694,6 +1694,56 @@ describe('thumbnails', () => {
     const second = renderWithProviders(<Thumbnail project="p" input={input(2, { path: 'slices/indoor' })}/>);
     fireEvent.error(second.container.querySelector('img'));
     expect(await screen.findByText('Folder')).toHaveAttribute('title', expect.stringContaining('its files'));
+    fetch.mockRestore();
+  });
+
+  // bug: a text shown by seven collections was asked for seven times, at each visit
+  test('why there is none is asked once per input, and again once the list is refreshed', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(answer(404, { reason: 'no_thumbnail' }));
+    const queryClient = makeQueryClient();
+    const list = { queryKey: ['inputs', 'p', {}], queryFn: async () => ({}), staleTime: 0 };
+    await queryClient.fetchQuery(list);
+    const show = () => renderWithProviders(<><Thumbnail project="p" input={input(1)}/><Thumbnail project="p" input={input(1)} onProblem={onProblem}/></>, { queryClient });
+    const onProblem = vi.fn();
+    const first = show();
+    for (const image of first.container.querySelectorAll('img')) fireEvent.error(image);
+    expect(await screen.findAllByText('No preview for .raw')).toHaveLength(2);
+    expect(fetch.mock.calls.filter(([url]) => /thumbnail/.test(url))).toHaveLength(1);
+    first.unmount();
+    const second = show();
+    expect(second.container.querySelector('img')).toBeNull();
+    expect(onProblem).toHaveBeenCalledTimes(2);
+    expect(onProblem).toHaveBeenLastCalledWith(input(1), expect.objectContaining({ reason: 'no_thumbnail' }));
+    second.unmount();
+    // what we write in the list isn't a refresh
+    queryClient.setQueryData(list.queryKey, { a: 1 });
+    const third = show();
+    expect(third.container.querySelector('img')).toBeNull();
+    third.unmount();
+    await queryClient.fetchQuery(list);
+    expect(show().container.querySelectorAll('img')).toHaveLength(2);
+    fetch.mockRestore();
+  });
+
+  test('not asked for when the server said there is surely none, unless the file cannot be read', async () => {
+    let readable = true;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => url.startsWith('/s/')
+      ? new Response(readable ? 'first line' : '', { status: readable ? 200 : 404 })
+      : new Response(JSON.stringify({ reason: 'missing_file' }), { status: 404 }));
+    const text = id => input(id, { path: `${id}.log`, url: `/s/data/${id}.log`, thumbnail_url: null });
+    const first = renderWithProviders(<Thumbnail project="p" input={text(1)}/>);
+    expect(await screen.findByText('first line')).toBeInTheDocument();
+    expect(first.container.querySelector('img')).toBeNull();
+    expect(fetch.mock.calls.filter(([url]) => /thumbnail/.test(url))).toEqual([]);
+    first.unmount();
+    const in_repository = renderWithProviders(<Thumbnail project="p" input={input(3, { database: 'tests/data', thumbnail_url: null })}/>);
+    expect(screen.getByText('Not a file path')).toHaveAttribute('title', expect.stringContaining('repository'));
+    in_repository.unmount();
+    readable = false;
+    const second = renderWithProviders(<Thumbnail project="p" input={text(2)}/>);
+    await waitFor(() => expect(second.container.querySelector('img')).not.toBeNull());
+    fireEvent.error(second.container.querySelector('img'));
+    expect(await screen.findByText('File not found')).toBeInTheDocument();
     fetch.mockRestore();
   });
 

@@ -398,7 +398,7 @@ def test_the_kinds_of_files():
   assert all(e.startswith('.') and e == e.lower() for extensions in collection_contents.KINDS.values() for e in extensions)
 
 
-def test_the_batches_that_ran_on_a_collection(db, inputs, people):
+def test_the_batches_that_ran_on_a_collection(db, inputs, people, monkeypatch):
   c = db.cursor
   c.execute("""
     ALTER TABLE batches ADD COLUMN created_date timestamp, ADD COLUMN latest_output_datetime timestamp, ADD COLUMN user_name text;
@@ -420,14 +420,28 @@ def test_the_batches_that_ran_on_a_collection(db, inputs, people):
   c.execute("UPDATE outputs SET batch_id = %s, is_pending = true, data = (SELECT replace(data::text, '2}', '3}')::json FROM outputs WHERE id = %s) WHERE id = %s", (second, output, one_more))
   c.execute("UPDATE outputs SET batch_id = %s WHERE id = %s", (second, add_run(c, 'a', inputs.rain2)))
   _, hidden = run('a/b', 'nightly', 1, row['public_id'], 3)
-  found = collection_contents.batches_on(row, ['a'])
+  found, following = collection_contents.batches_on(row, ['a'])
+  assert following is None
   assert [(b['id'], b['runs'], b['failed'], b['pending'], b['versions']) for b in found] == [(second, 2, 1, 1, ['2', '3']), (first, 1, 0, 0, ['1'])]
   # with those of its subproject, a page at a time
-  assert [b['id'] for b in collection_contents.batches_on(row, ['a', 'a/b'], limit=2)] == [hidden, second]
-  assert [b['id'] for b in collection_contents.batches_on(row, ['a', 'a/b'], limit=2, before=second)] == [first]
-  assert collection_contents.batches_on(unused, ['a', 'a/b']) == []
+  def page(projects, asked=row, **options):
+    found, following = collection_contents.batches_on(asked, projects, **options)
+    return [b['id'] for b in found], following
+  assert page(['a', 'a/b'], limit=2) == ([hidden, second], second)
+  assert page(['a', 'a/b'], limit=2, before=second) == ([first], None)
+  assert page(['a', 'a/b'], unused) == ([], None)
   assert {id: last['batch_id'] for id, last in collection_contents.last_runs([row, unused], ['a', 'a/b']).items()} == {collection: hidden}
   assert collection_contents.last_runs([], ['a']) == {}
+  # another project ran on it since (bug: it then had never run in this one, and its page listed nothing)
+  assert {id: last['batch_id'] for id, last in collection_contents.last_runs([row], ['a']).items()} == {collection: second}
+  others = [run('elsewhere', 'nightly', 0, row['public_id'], 3)[1] for _ in range(5)]
+  assert {id: last['batch_id'] for id, last in collection_contents.last_runs([row], ['a']).items()} == {collection: second}
+  assert page(['a'], limit=1) == ([second], second) and page(['a'], limit=1, before=second) == ([first], None)
+  # we don't look at them all for a page: the next ones go on from there
+  monkeypatch.setattr(collection_contents, 'MAX_BATCHES_LOOKED_AT', 3)
+  assert page(['a']) == ([], others[2])
+  assert page(['a'], before=others[2]) == ([], hidden)
+  assert page(['a'], before=hidden) == ([second, first], None)
 
 
 def test_how_many_regions_collections_have(db, inputs, people, monkeypatch):
@@ -521,10 +535,10 @@ def test_add_inputs_before_any_run(db, inputs):
   new = one(db.cursor, "SELECT * FROM input_projects WHERE test_input_id = %s AND project_id = 'a'", added[0]['id'])
   assert (new['runs'], new['first_run_at'], new['last_run_at']) == (1, later, later)
   assert catalog.add_inputs('a', []) == []
-  # which are there, without adding any: another project's isn't
+  # which are there, without adding any
   asked = [{"database": "/data", "path": path} for path in ('new/3.raw', 'new/1.raw')]
-  assert [(row['id'], row['path']) for row in catalog.known_inputs(['a'], 'a', asked)] == [(None, 'new/3.raw'), (added[0]['id'], 'new/1.raw')]
-  assert [row['id'] for row in catalog.known_inputs(['b'], 'b', asked)] == [None, None] and catalog.known_inputs(['a'], 'a', []) == []
+  assert [(row['id'], row['path']) for row in catalog.known_inputs('a', asked)] == [(None, 'new/3.raw'), (added[0]['id'], 'new/1.raw')]
+  assert catalog.known_inputs('a', []) == []
   # merged: the keys sent replace those of before, from any project (docs/todo/inputs.md)
   catalog.add_inputs('ab', [{"database": "/data", "path": "new/1.raw", "metadata": {"sensor": "other", "lux": 3}}], now=NOW)
   assert one(db.cursor, "SELECT data FROM test_inputs WHERE id = %s", added[0]['id'])['data'] == {"metadata": {"sensor": "other", "scene": "night", "lux": 3}}

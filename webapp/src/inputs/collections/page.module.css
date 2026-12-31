@@ -130,17 +130,16 @@
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 184px), 1fr));
-  gap: 1px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--qa-surface);
-  box-shadow: 0 0 0 1px var(--qa-border);
+  /* the grid of inputs' below: their columns line up */
+  gap: 12px;
 }
+/* a card each, as wide whatever their number: one around them all had an empty end when they don't fill their last row */
 .fact {
   min-width: 0;
   padding: 10px 12px 12px;
-  /* the lines between them, that don't show around the last one */
-  box-shadow: 0 0 0 1px var(--qa-border-subtle);
+  border-radius: 4px;
+  background: var(--qa-surface);
+  box-shadow: 0 0 0 1px var(--qa-border);
 }
 .facts_loading {
   min-height: 160px;

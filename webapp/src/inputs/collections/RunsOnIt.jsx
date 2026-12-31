@@ -62,6 +62,8 @@ export const RunsOnIt = ({ project, collection, version, onRun }) => {
     <h2 className={styles.aside_title}>Batches that ran on it</h2>
     {error ? <QueryError error={error} refetch={refetch} what="the batches" compact/>
       : isPending ? <p className={Classes.SKELETON}>Looking for the batches that ran on it</p>
+      // many batches of other projects ran on it since: we ask before we look further
+      : batches.length === 0 && hasNextPage ? <p className={Classes.TEXT_MUTED}>None lately from {project}: other projects ran on it since.</p>
       : batches.length === 0 ? <p className={Classes.TEXT_MUTED}>None yet. <button type="button" className={styles.word} onClick={onRun}>How to run on it</button></p>
       : <>
           <NotRunYet version={version} batches={batches} more={hasNextPage} onRun={onRun}/>

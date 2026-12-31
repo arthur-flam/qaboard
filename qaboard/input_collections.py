@@ -240,7 +240,7 @@ def _input_from(i: Dict[str, Any]) -> CollectionInput:
     region = {key: value for key, value in region.items() if key != 'annotation'}
     if isinstance(said, dict) and said.get('id') is not None:
       annotation = {"labels": [], **said, "region": region}
-  return CollectionInput(id=_int_or_none(i.get('id')), database=str(i.get('database') or '.'), path=str(i['path']),
+  return CollectionInput(id=_id_or_none(i.get('id')), database=str(i.get('database') or '.'), path=str(i['path']),
                          data=dict(data) if isinstance(data, dict) else {}, region=region, annotation=annotation,
                          metadata=dict(metadata) if isinstance(metadata, dict) else {})
 
@@ -355,6 +355,11 @@ def _str_or_none(value: Any) -> Optional[str]:
   return value if isinstance(value, str) and value else None
 
 
+def _id_or_none(value: Any) -> Optional[Union[int, str]]:
+  """An integer id, or the public id that servers which hide integer ids send in its place (docs/design/public-ids.md)"""
+  return value if is_id(value) else _int_or_none(value)
+
+
 def _int_or_none(value: Any) -> Optional[int]:
   try:
     return int(value)
@@ -383,7 +388,7 @@ def from_api(data: Dict[str, Any], ref: str, project: Optional[str] = None) -> C
     if not isinstance(i, dict) or 'path' not in i:
       continue
     inputs.append(_input_from(i))
-  id = _int_or_none(collection.get('id'))
+  id = _id_or_none(collection.get('id'))
   if id is not None:
     source = {'collection': ref, 'collection_version': version_number, 'collection_id': id}
     inputs = [replace(i, from_collection=source) for i in inputs]

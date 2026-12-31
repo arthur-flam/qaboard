@@ -761,6 +761,8 @@ def test_filters_of_collection_inputs(apis, dummy_app, monkeypatch):
     # those with a missing file are in the collection: shown, unless asked
     call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}')
     assert asked.pop().missing == 'show'
+    for wrong in ('q=%00', 'folder=/a%00b', 'region_label=%00', 'meta={"a":"\\u0000"}', 'meta={"a\\u0000":1}', 'meta={"a":{"text":"\\ud800"}}'):
+      assert call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}?{wrong}').status_code == 400, wrong
     for wrong in ('kind=x', 'missing=x', 'meta=x', 'version=9', 'annotation_set=nope'):
       assert call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}?{wrong}').status_code in (400, 404), wrong
 
@@ -774,19 +776,21 @@ def test_covers_of_the_list(apis, dummy_app, monkeypatch):
   assert first['covers'][0]['input']['name'] == 'x.png' and first['covers'][0]['region'] == {'x': 1} and 'data' not in first['covers'][0]['input']
   assert first['last_run'] == {'at': '2026-11-20T10:30:00Z'} and (second['covers'], second['last_run']) == ([], None)
   assert 'covers' not in call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a').get_json()['collections'][0]
-  for wrong in ('99', '-1', 'x'):
+  for wrong in ('99', '-1', 'x', '1' * 5000, '٣'):
     assert call(dummy_app, apis.collections.list_collections, url=f'/api/v1/collections?project=a&covers={wrong}').status_code == 400
 
 
 def test_batches_on_a_collection(apis, dummy_app, monkeypatch):
-  batch = {'id': 7, 'label': 'nightly', 'project_id': 'a', 'hexsha': 'abc', 'branch': 'main', 'message': 'One\n\ntwo', 'user_name': None, 'committer_name': 'Bob',
+  batch = {'id': 7, 'public_id': 'abcdefghijklmnop', 'label': 'nightly', 'project_id': 'a', 'hexsha': 'abc', 'branch': 'main', 'message': 'One\n\ntwo', 'user_name': None, 'committer_name': 'Bob',
            'latest_output_datetime': None, 'created_date': DATE, 'runs': 3, 'pending': 0, 'failed': 1, 'deleted': 0, 'versions': ['10', '9', 'x']}
   asked = []
-  monkeypatch.setattr(apis.collections.collection_contents, 'batches_on', lambda *args: asked.append(args) or [batch, batch])
+  monkeypatch.setattr(apis.collections.collection_contents, 'batches_on', lambda *args: asked.append(args) or ([batch], 7))
+  monkeypatch.setattr(apis.collections, 'row_ref', lambda row: 'abcdefghijklmnop')
   data = call(dummy_app, apis.collections.collection_batches, 3, url='/api/v1/collections/3/batches?project=a&limit=1&before=8').get_json()
-  assert asked[0][1:] == (['a', 'a/b'], 2, 8) and data['more'] is True and len(data['batches']) == 1
+  assert asked[0][1:] == (['a', 'a/b'], 1, 8) and (data['more'], data['next'], data['batches'][0]['public_id']) == (True, 'abcdefghijklmnop', 'abcdefghijklmnop')
   assert {key: data['batches'][0][key] for key in ('message', 'user', 'at', 'versions')} == {'message': 'One', 'user': 'Bob', 'at': '2026-11-20T10:30:00Z', 'versions': [9, 10]}
-  assert call(dummy_app, apis.collections.collection_batches, 3, url='/api/v1/collections/3/batches?before=x').status_code == 400
+  for wrong in ('x', '1' * 5000, '٣'):
+    assert call(dummy_app, apis.collections.collection_batches, 3, url=f'/api/v1/collections/3/batches?before={wrong}').status_code == 400
 
 
 def test_compare_versions(apis, dummy_app, monkeypatch):
@@ -808,7 +812,8 @@ def test_make_an_old_version_the_latest_again(apis, dummy_app):
   region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'annotation': {'id': 'gone', 'labels': ['car']}}
   apis.sql.add_version.return_value = 3
   apis.sql.version_of.side_effect = lambda collection_id, version: version_row(version) if version <= 3 else None
-  apis.sql.member_refs.side_effect = lambda version_id: {11: [{'id': 5, 'region': None}, {'id': 9, 'region': region}]}[version_id]
+  members = {11: [{'id': 5, 'region': None}, {'id': 9, 'region': region}], 12: [{'id': 5, 'region': None}]}
+  apis.sql.member_refs.side_effect = lambda version_id: members[version_id]
   # its input isn't the project's anymore, nor its annotation there: it had them
   apis.sql.inputs_outside.return_value = [9]
   def save(**body):
@@ -820,6 +825,11 @@ def test_make_an_old_version_the_latest_again(apis, dummy_app):
   assert (save(restore=2).get_json()['reason'], save(restore=7).status_code) == ('nothing_changed', 404)
   assert save(restore=1, inputs=[5]).status_code == 400 and save(restore='x').status_code == 400
   assert save(restore=1, base_version=1).status_code == 409
+  # the latest has the same, in another order; not if something else was said of a region
+  members[12] = [*reversed(members[11])]
+  assert (save(restore=1).status_code, save(restore=1).get_json()['reason']) == (400, 'nothing_changed')
+  members[12] = [members[11][0], {'id': 9, 'region': {**region, 'annotation': {'id': 'gone', 'labels': ['truck']}}}]
+  assert save(restore=1).status_code == 201
 
 
 def test_save_a_version(apis, dummy_app):

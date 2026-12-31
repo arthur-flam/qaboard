@@ -301,6 +301,12 @@ describe('lines of a text', () => {
     fetch.mockImplementation((url, init) => url.startsWith('/s/') ? Promise.resolve(new Response('', { status: 416 })) : answers(url, init));
     renderWithProviders(<Viewer inputs={[log]}/>, { user: alice, siteConfig: {} });
     expect(await screen.findByText('An empty file')).toBeInTheDocument();
+    // known to be empty: not asked for, browsers log the error
+    cleanup();
+    serve([{ ...log, size: 0 }]);
+    renderWithProviders(<Viewer inputs={[log]}/>, { user: alice, siteConfig: {} });
+    expect(await screen.findByText('An empty file')).toBeInTheDocument();
+    expect(fetch.mock.calls.filter(([url]) => url.startsWith('/s/'))).toEqual([]);
   });
 });
 

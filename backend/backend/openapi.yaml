@@ -2273,7 +2273,7 @@ paths:
               required: [project, inputs]
               properties:
                 project: {type: string, example: group/repo}
-                only_known: {type: boolean, default: false, description: "Add and change nothing: only answer which inputs the project has. The others have a null `id`. Anyone who reads the project can."}
+                only_known: {type: boolean, default: false, description: "Add and change nothing: only answer which inputs the project sees, from its runs or in a collection. The others have a null `id`. Anyone who reads the project can."}
                 inputs:
                   type: array
                   maxItems: 10000
@@ -2297,7 +2297,7 @@ paths:
                     items:
                       type: object
                       properties:
-                        id: {type: [integer, string, "null"], description: "Null with `only_known`, when the project doesn't have it."}
+                        id: {type: [integer, string, "null"], description: "Null with `only_known`, when the project does not see it."}
                         database: {type: string}
                         path: {type: string}
                         new: {type: boolean, description: The project didn't have it.}
@@ -3463,7 +3463,7 @@ paths:
         - $ref: "#/components/parameters/collectionId"
         - $ref: "#/components/parameters/collectionProject"
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
-        - {name: before, in: query, description: "A batch's `id`: only those from before it, for the next page.", schema: {type: integer}}
+        - {name: before, in: query, description: "The `next` of the page before: only the batches from before this one, by its integer or public id.", schema: {type: [integer, string]}}
       responses:
         "200":
           description: The batches.
@@ -3473,7 +3473,8 @@ paths:
                 type: object
                 properties:
                   batches: {type: array, items: {$ref: "#/components/schemas/CollectionBatch"}}
-                  more: {type: boolean, description: There are older ones.}
+                  more: {type: boolean, description: "There may be older ones: ask for the next page, even if this one is empty (many batches of other projects ran on the collection)."}
+                  next: {type: [integer, string, "null"], description: "The `before` of the next page, null when there are no more."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -11119,7 +11120,7 @@ components:
         runs: {type: integer, description: "How many runs of the project (and its subprojects) used it, deleted ones included."}
         first_run_at: {type: [string, "null"], format: date-time}
         last_run_at: {type: [string, "null"], format: date-time}
-        thumbnail_url: {type: string, description: "`/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`."}
+        thumbnail_url: {type: [string, "null"], description: "`/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`. `null`: there's surely none (a text, a sound, an input in the repository)."}
         recorded_at: {type: [string, "null"], description: "When it was recorded, from its metadata or the image's EXIF: the time the clock showed there, without a time zone, e.g. `2025-03-12T14:03:00`. `null`: unknown, or not read yet (a background job reads the dates)."}
         file_created_at: {type: [string, "null"], format: date-time, description: "When its file was created, or modified if that's earlier (a copy starts a new creation date). Stands for `recorded_at` when it's `null`."}
         file_modified_at: {type: [string, "null"], format: date-time, description: "When its file was last modified. `null`: the server doesn't read the file, or hasn't yet."}
@@ -11474,7 +11475,7 @@ components:
         folder: {type: string}
         full_path: {type: string}
         file_missing_since: {type: [string, "null"], format: date-time}
-        thumbnail_url: {type: string}
+        thumbnail_url: {type: [string, "null"]}
         url: {type: [string, "null"]}
         image_width: {type: [integer, "null"]}
         image_height: {type: [integer, "null"]}
@@ -11521,7 +11522,8 @@ components:
     CollectionBatch:
       type: object
       properties:
-        id: {type: integer}
+        id: {type: [integer, string]}
+        public_id: {type: [string, "null"]}
         label: {type: [string, "null"]}
         project: {type: string}
         commit: {type: string}

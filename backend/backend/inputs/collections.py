@@ -456,6 +456,27 @@ def ref_of(name: str, collection_project: str, project_id: Optional[str] = None,
 
 # Searches and pages
 
+UNREADABLE = re.compile('[\x00\ud800-\udfff]')
+
+
+def is_unreadable(value) -> bool:
+  """Whether a text, or one in what JSON gave, can't be sent to PostgreSQL: a NUL character, or half of a surrogate pair"""
+  left = [value]
+  while left:
+    item = left.pop()
+    if isinstance(item, str) and UNREADABLE.search(item):
+      return True
+    left.extend([*item, *item.values()] if isinstance(item, dict) else item if isinstance(item, list) else [])
+  return False
+
+
+def refuse_unreadable(args):
+  """The query string's filters (request.args): 400 rather than an error of the database"""
+  for name, value in args.items(multi=True):
+    if is_unreadable(value):
+      raise CollectionError(f"`{name}` has a character that no path nor metadata has")
+
+
 def search_tokens(q) -> List[str]:
   """Words a path must all contain, case-insensitively"""
   if not isinstance(q, str):
@@ -551,6 +572,8 @@ def clean_metadata_filters(meta) -> dict:
       raise CollectionError('`meta` is JSON, e.g. {"weather": ["rain", "snow"]}')
   if not isinstance(meta, dict):
     raise CollectionError('`meta` is a JSON object, e.g. {"weather": ["rain", "snow"]}')
+  if is_unreadable(meta):
+    raise CollectionError("`meta` has a character that no metadata has")
   if len(meta) > MAX_METADATA_FILTERS:
     raise CollectionError(f"At most {MAX_METADATA_FILTERS} metadata filters")
   cleaned = {}
@@ -605,6 +628,8 @@ def clean_match(value, name: str) -> Optional[dict]:
       raise CollectionError(f'`{name}` is JSON, like a batch\'s: {{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}}')
   if not isinstance(value, dict):
     raise CollectionError(f'`{name}` is a JSON object, like a batch\'s: {{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}}')
+  if is_unreadable(value):
+    raise CollectionError(f"`{name}` has a character that no path nor metadata has")
   return value or None
 
 
@@ -803,8 +828,9 @@ def thumbnail_url(input_id, project_id: str, size: Optional[int] = None) -> str:
 def serialize_input(row, project_id: str) -> dict:
   """
   `row`: a mapping with id, database, path, data, and maybe runs, first_run_at, last_run_at, position.
-  `project_id`: the project the input is seen from, that its thumbnail_url asks for.
+  `project_id`: the project the input is seen from, that its thumbnail_url asks for (None: there's surely no thumbnail).
   """
+  from .previews import surely_no_picture
   path = str(row['path'] or '')
   folder, slash, name = path.rpartition('/')
   absolute = input_file(row['database'], path)
@@ -831,7 +857,7 @@ def serialize_input(row, project_id: str) -> dict:
     'file_modified_at': iso(row.get('file_modified_at')),
     # who owns its file, None when the server can't tell or hasn't looked yet
     'file_owner': row.get('file_owner') or None,
-    'thumbnail_url': thumbnail_url(row.get('public_id') or row['id'], project_id),
+    'thumbnail_url': None if surely_no_picture(project_id, row['id'], row['database'], absolute) else thumbnail_url(row.get('public_id') or row['id'], project_id),
     # the file, under /s/ like runs' output_dir_url: the image viewer and file browser read it from there
     'url': quote(f"/s{absolute}") if absolute else None,
     # the size of its image as shown (EXIF applied), when the server knows it: annotations and regions are in its pixels

@@ -288,6 +288,31 @@ def test_files_that_arent_there(world):
   assert [i['id'] for i in known['inputs']] == [None, answer['inputs'][0]['id']] and known['known'] == 1
 
 
+def test_inputs_known_from_a_shared_collection(world):
+  """A project that never ran on an input sees it in its parent's collection: an import there empties it too"""
+  from backend.database import db_session
+  from backend.models import RoleGrant, User
+  from sqlalchemy import text
+  from .conftest import make_projects
+  make_projects('mobile', 'mobile/day')
+  db_session.execute(text("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES ('mobile/day', :i, 1, now(), now())"), {"i": world['y.png']})
+  db_session.commit()
+  bob, root, y, project = world['bob'], world['root'], world['y.png'], {"project": "mobile/night"}
+  asked = {**project, "only_known": True, "inputs": [{"database": "/data", "path": path} for path in ('y.png', 'x.png', 'no.png')]}
+  known = lambda: [(i['id'], i['public_id'], i['new']) for i in bob.post('/api/v1/inputs', json=asked).get_json()['inputs']]
+  # the server has it, another project's: we don't say so
+  assert known() == [(None, None, True), (world['x.png'], 'x' * 16, False), (None, None, True)]
+  db_session.add(RoleGrant(subject_type='user', subject_id=User.query.filter_by(user_name='bob').one().id, resource_type='project', resource_id='mobile', role='viewer'))
+  db_session.commit()
+  collection = {"project": "mobile", "name": "night", "inputs": [y]}
+  made = root.post('/api/v1/collections', json={**collection, "shared": False}).get_json()
+  assert known()[0] == (None, None, True), "someone's own collection"
+  assert root.patch(f"/api/v1/collections/{made['id']}", json={"shared": True}).status_code == 200
+  assert known()[0] == (y, 'y' * 16, False)
+  save = lambda annotations: bob.post('/api/v1/annotations/import', json={**project, "set": "labels/night", "inputs": [{"input": known()[0][0], "annotations": annotations}]}).get_json()
+  assert save([{"region": None, "labels": ["dark"]}])['added'] == 1 and save([])['deleted'] == 1
+
+
 def test_an_import_after_the_tool_numbered_its_boxes_again(world):
   """Through the database: the correction, the public ids and what isn't in the file stay with their boxes"""
   alice, x, project = world['alice'], world['x.png'], {"project": "optics/denoise"}

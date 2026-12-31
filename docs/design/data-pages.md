@@ -78,9 +78,9 @@ Not a materialized view: on 50,000 annotations of 20,000 inputs, a page takes 0.
 | `GET /collections?...&covers=4` | each with `covers`, up to that many of its members, spread over the version: `[{input: Input, region}]`, and `last_run: {at}` or null. One query for all the collections |
 | `GET /collections/<id>/summary?version=&...` | `{version, inputs, members, regions, region_inputs, kinds: [{kind: image, video, audio, text, folder or other, count}], location, here, folders: [{folder, name, count}], metadata: [as in GET /inputs], annotations: {annotated, of, labels: [{label, count}]}, region_types: [{type, count}], region_labels: [{label, count}], missing_files, never_run}` |
 | `GET /collections/<id>/inputs?version=&...` | its members, with the same filters |
-| `GET /collections/<id>/batches?limit=&before=` | `{batches: [{id, label, project, commit, branch, message, user, at, runs, pending, failed, deleted, versions}], more}`: those that ran on it, the latest first |
+| `GET /collections/<id>/batches?limit=&before=` | `{batches: [{id, public_id, label, project, commit, branch, message, user, at, runs, pending, failed, deleted, versions}], more, next}`: those that ran on it, the latest first. `next` is the next page's `before`. A page looks at 1,000 batches at most, other projects' too: it can be empty and have `more` |
 | `GET /collections/<id>/compare?from=&to=` | `{from, to, counts, added, removed, moved, changed}`, any two versions. `moved`: the same annotation elsewhere in its input, `was` is where. `changed`: other labels or description |
-| `POST /collections/<id>/versions {restore: 2, base_version, notes}` | saves the inputs of @2 as a new version. `400 nothing_changed` when they are the latest's |
+| `POST /collections/<id>/versions {restore: 2, base_version, notes}` | saves the inputs of @2 as a new version. `400 nothing_changed` when they are the latest's, whatever their order |
 
 **Filters** of the summary and the inputs: `q`, `folder`, `meta`, `kind`, `missing=only`, `never_run=1`, `region_label`, and for the annotations of the inputs `annotation_set`, `label`, `has_annotations=1` or `without_annotations=1`.
 Each list of the summary ignores its own filter. `region_types` ignores them all: it's for the code that reads the regions.

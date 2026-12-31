@@ -44,10 +44,12 @@ const reader_of = url => async (from, to, signal) => {
   // without it, the server doesn't read parts of files: it's all there
   return total ? { bytes, size: Number(total) } : { bytes: bytes.subarray(from, to), size: bytes.length };
 };
-const partQuery = (url, place) => ({
-  queryKey: ['input-text', url, place.byte, place.line],
+// size: the file's when it was opened. 0: nothing is asked for, a part of an empty file is an error (416)
+const partQuery = (url, place, size) => ({
+  queryKey: ['input-text', url, place.byte, place.line, ...(size === 0 ? ['empty'] : [])],
   queryFn: async ({ signal }) => {
-    const { text, ...part } = await read_window(reader_of(url), place, { signal });
+    const read = size === 0 ? async () => ({ bytes: new Uint8Array(), size: 0 }) : reader_of(url);
+    const { text, ...part } = await read_window(read, place, { signal });
     return { ...part, text: without_last_end(text) };
   },
   staleTime: 60 * 1000,
@@ -97,7 +99,7 @@ const nudge_delay = 600;
 export const TextInput = ({ url, name, size, editing }) => {
   // the part that shows
   const [place, setPlace] = useState(file_start);
-  const { data, error, isPending, isPlaceholderData } = useQuery(partQuery(url, place));
+  const { data, error, isPending, isPlaceholderData } = useQuery(partQuery(url, place, size));
   // the line people go to, once it shows: {line, column, length}
   const [target, setTarget] = useState(null);
   // how many lines the file has, once they're counted

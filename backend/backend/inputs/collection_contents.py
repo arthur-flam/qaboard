@@ -5,7 +5,7 @@ The collections themselves are in catalog.py, with the Inputs page's filters and
 are a scope like a project's.
 """
 import json
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from qaboard.input_folders import PICTURES, RAW, VIDEO_FILES
 from . import annotation_catalog, catalog
@@ -274,21 +274,40 @@ def ids_of(row: dict) -> List[str]:
   return [str(row['id']), *([row['public_id']] if row.get('public_id') else [])]
 
 
+# The last batches that ran on what `asked(id, ref, before, wanted)` names, from the newest: a step is a probe of the index, for the next batch, whatever its
+# number of runs. Those of other projects are looked at too (`here`: false), so it goes on until it found the ones wanted, or looked at :looked_at.
+# Needs :projects and :looked_at
+LAST_BATCHES = f"""
+  ran(id, ref, wanted, batch_id, here, found, looked) AS (
+    SELECT asked.id, asked.ref, asked.wanted, asked.before, FALSE, 0, 0 FROM asked
+    UNION ALL
+    SELECT ran.id, ran.ref, ran.wanted, next.batch_id, next.here, ran.found + next.here::int, ran.looked + 1
+    FROM ran CROSS JOIN LATERAL (
+      SELECT o.batch_id, COALESCE(c.project_id = ANY(:projects), FALSE) AS here
+      FROM (SELECT outputs.batch_id FROM outputs WHERE {RAN_ON} = ran.ref AND outputs.batch_id < ran.batch_id ORDER BY outputs.batch_id DESC LIMIT 1) o
+      LEFT JOIN batches b ON b.id = o.batch_id LEFT JOIN ci_commits c ON c.id = b.ci_commit_id
+    ) next
+    WHERE ran.found < ran.wanted AND ran.looked < :looked_at
+  )"""
+# past every batch's id
+NEWEST = 2**31 - 1
+# how many batches, with those of the projects people don't look from, are looked at for a page of them, and for the last one of each collection
+MAX_BATCHES_LOOKED_AT = 1000
+MAX_LOOKED_AT_FOR_LAST = 10_000
+
+
 def last_runs(rows: Sequence[dict], projects: Sequence[str]) -> Dict[int, dict]:
-  """{collection: {at, batch_id}}: the last batch of `projects` that ran on it. Two probes in the index per collection"""
+  """{collection: {at, batch_id}}: the last batch of `projects` that ran on it. Two probes in the index per collection, more when other projects ran on it since"""
   refs = [(row['id'], ref) for row in rows for ref in ids_of(row)]
   if not refs:
     return {}
   last: Dict[int, dict] = {}
   for row in rows_of(f"""
-    SELECT asked.id, b.id AS batch_id, b.latest_output_datetime, b.created_date
-    FROM unnest(CAST(:ids AS integer[]), CAST(:refs AS text[])) AS asked(id, ref)
-    CROSS JOIN LATERAL (
-      SELECT outputs.batch_id FROM outputs WHERE {RAN_ON} = asked.ref ORDER BY outputs.batch_id DESC LIMIT 1
-    ) o
-    JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
-    WHERE c.project_id = ANY(:projects)
-  """, {"ids": [r[0] for r in refs], "refs": [r[1] for r in refs], "projects": list(projects)}):
+    WITH RECURSIVE asked AS (
+      SELECT id, ref, CAST(:newest AS integer) AS before, 1 AS wanted FROM unnest(CAST(:ids AS integer[]), CAST(:refs AS text[])) AS named(id, ref)
+    ), {LAST_BATCHES}
+    SELECT ran.id, b.id AS batch_id, b.latest_output_datetime, b.created_date FROM ran JOIN batches b ON b.id = ran.batch_id WHERE ran.here
+  """, {"ids": [r[0] for r in refs], "refs": [r[1] for r in refs], "projects": list(projects), "newest": NEWEST, "looked_at": MAX_LOOKED_AT_FOR_LAST}):
     at = row['latest_output_datetime'] or row['created_date']
     known = last.get(row['id'])
     if at is not None and (known is None or at > known['at']):
@@ -300,35 +319,37 @@ def last_runs(rows: Sequence[dict], projects: Sequence[str]) -> Dict[int, dict]:
 MAX_BATCH_RUNS = 2000
 
 
-def batches_on(row: dict, projects: Sequence[str], limit: int = 10, before: Optional[int] = None) -> List[dict]:
+def batches_on(row: dict, projects: Sequence[str], limit: int = 10, before: Optional[int] = None) -> Tuple[List[dict], Optional[int]]:
   """
-  The last batches of `projects` that ran on the collection, the newest first: with their commit, and of their runs on it (a batch can
-  have others): how many, by status, and on which versions. `before`: a batch's id, those from before it.
+  (the last batches of `projects` that ran on the collection, the newest first, the `before` of the next ones or None). They come with their
+  commit, and of their runs on it (a batch can have others): how many, by status, and on which versions. `before`: a batch's id, those from before
+  it. There can be next ones and few here, or none: we stop looking when many batches of other projects ran on it.
   """
-  # each step of the recursion is a probe: the next batch, whatever its number of runs
+  refs, looked_at = ids_of(row), MAX_BATCHES_LOOKED_AT
+  ran = rows_of(f"""
+    WITH RECURSIVE asked AS (SELECT 0 AS id, ref, CAST(:before AS integer) AS before, CAST(:wanted AS integer) AS wanted FROM unnest(CAST(:refs AS text[])) AS named(ref)),
+    {LAST_BATCHES}
+    SELECT batch_id, here, looked = :looked_at AND found < wanted AS stopped FROM ran WHERE here OR looked = :looked_at
+  """, {"refs": refs, "projects": list(projects), "before": NEWEST if before is None else before, "wanted": limit + 1, "looked_at": looked_at})
+  # an id of the collection may have been looked for further than the other: what's before where one stopped is for the next page
+  stopped = max((r['batch_id'] for r in ran if r['stopped']), default=None)
+  found = sorted({r['batch_id'] for r in ran if r['here'] and (stopped is None or r['batch_id'] >= stopped)}, reverse=True)
+  ids = found[:limit]
+  following = ids[-1] if len(found) > limit else stopped
+  if not ids:
+    return [], following
   return rows_of(f"""
-    WITH RECURSIVE asked AS (SELECT unnest(CAST(:refs AS text[])) AS ref),
-    ran(ref, batch_id) AS (
-      SELECT asked.ref, (SELECT max(outputs.batch_id) FROM outputs WHERE {RAN_ON} = asked.ref AND (CAST(:before AS integer) IS NULL OR outputs.batch_id < :before)) FROM asked
-      UNION ALL
-      SELECT ran.ref, (SELECT max(outputs.batch_id) FROM outputs WHERE {RAN_ON} = ran.ref AND outputs.batch_id < ran.batch_id) FROM ran WHERE ran.batch_id IS NOT NULL
-    ),
-    last AS (
-      SELECT DISTINCT b.id, b.label, b.created_date, b.latest_output_datetime, b.user_name, c.project_id, c.hexsha, c.branch, c.message, c.authored_datetime, c.committer_name
-      FROM (SELECT ran.batch_id FROM ran WHERE ran.batch_id IS NOT NULL LIMIT :looked_at) ran
-      JOIN batches b ON b.id = ran.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
-      WHERE c.project_id = ANY(:projects) ORDER BY b.id DESC LIMIT :limit
-    )
-    SELECT last.*, r.* FROM last CROSS JOIN LATERAL (
+    SELECT b.id, b.public_id, b.label, b.created_date, b.latest_output_datetime, b.user_name, c.project_id, c.hexsha, c.branch, c.message, c.committer_name, r.*
+    FROM batches b JOIN ci_commits c ON c.id = b.ci_commit_id CROSS JOIN LATERAL (
       SELECT count(*) AS runs, count(*) FILTER (WHERE o.is_pending) AS pending, count(*) FILTER (WHERE o.is_failed AND o.is_pending IS NOT TRUE) AS failed,
              count(*) FILTER (WHERE o.deleted) AS deleted, array_agg(DISTINCT o.version) FILTER (WHERE o.version IS NOT NULL) AS versions
       FROM (
         SELECT outputs.is_pending, outputs.is_failed, outputs.deleted, outputs.data ->> 'collection_version' AS version FROM outputs
-        WHERE outputs.batch_id = last.id AND {RAN_ON} = ANY(CAST(:refs AS text[])) LIMIT {MAX_BATCH_RUNS}
+        WHERE outputs.batch_id = b.id AND {RAN_ON} = ANY(CAST(:refs AS text[])) LIMIT {MAX_BATCH_RUNS}
       ) o
     ) r
-    ORDER BY last.id DESC
-  """, {"refs": ids_of(row), "projects": list(projects), "limit": limit, "looked_at": 20 * limit, "before": before})
+    WHERE b.id = ANY(CAST(:ids AS integer[])) ORDER BY b.id DESC
+  """, {"refs": refs, "ids": ids}), following
 
 
 # What two versions don't have in common

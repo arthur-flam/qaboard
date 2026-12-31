@@ -4,9 +4,10 @@
  */
 import { screen, waitFor } from '@testing-library/react';
 
-import { renderWithProviders } from '../../test-utils';
+import { makeQueryClient, renderWithProviders } from '../../test-utils';
+import { inputQuery } from '../api';
 import { SoundPreview, TextPreview, lines_layout, shared_start } from '../FilePreview';
-import { first_lines, height_of, sound_view } from '../fileStarts';
+import { first_lines, height_of, sound_view, textStartQuery } from '../fileStarts';
 
 const bytes = text => new TextEncoder().encode(text);
 const input = { id: 1, public_id: 'abcdabcdabcdabcd', path: 'a.log', url: '/s/data/a.log' };
@@ -66,6 +67,22 @@ test('a text that cannot be read shows what it is', async () => {
   renderWithProviders(<TextPreview project="p" input={input}>Text</TextPreview>);
   await waitFor(() => expect(fetch).toHaveBeenCalled());
   expect(screen.getByText('Text')).toBeInTheDocument();
+});
+
+test('an empty text says what it is, and is not asked for once its size is known', async () => {
+  const fetch = serve(() => new Response('', { status: 416 }));
+  const onUnread = vi.fn();
+  const first = renderWithProviders(<TextPreview project="p" input={input} onUnread={onUnread}>Text</TextPreview>);
+  await waitFor(() => expect(first.queryClient.getQueryData(textStartQuery('p', input).queryKey)).toBe(null));
+  expect(screen.getByText('Text')).toBeInTheDocument();
+  expect(onUnread).not.toHaveBeenCalled();
+  first.unmount();
+  fetch.mockClear();
+  const queryClient = makeQueryClient();
+  queryClient.setQueryData(inputQuery('p', input.public_id).queryKey, { ...input, size: 0 });
+  renderWithProviders(<TextPreview project="p" input={input}>Text</TextPreview>, { queryClient });
+  await waitFor(() => expect(queryClient.getQueryData(textStartQuery('p', input).queryKey)).toBe(null));
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test('the waveform of a sound, read once for its tiles', async () => {

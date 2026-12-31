@@ -178,6 +178,8 @@ SAVED_ANNOTATIONS = 5000
 SAVED_INPUTS = 2000
 SAVED_SIZE = 5_000_000
 MAX_SAVED = 10_000
+# characters of JSON of an input's annotations, that are in one request: nginx takes at most 10 MB (services/nginx/conf.d/qaboard.conf), with the rest of it
+MAX_SAVED_SIZE = 10_000_000
 
 BOX, TIMES, LINES = ('x', 'y', 'w', 'h'), ('start', 'end'), ('first_line', 'last_line')
 # what says a region next to its label, without a `region`
@@ -233,6 +235,8 @@ def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple
   - `x`, `y`, `w`, `h` in the input's pixels, or `start`, `end` in seconds of a sound or a video, or both. Or `points`, [[x, y], ...], for an outline;
     `x`, `y` alone for a point; `first_line`, `last_line` of a text, from 1, both included, and maybe their `quote`: read in the file when it's on this machine. Or `region`, like find()'s items:
     `"region": None` for an annotation about the whole input, `{"region": None, "label": "blurry"}`, that needs a label or a description.
+    A table can have several kinds of regions, each with its columns: a kind whose values are all missing (None, NaN) isn't there. One that has only some, `start` without `end`, is refused.
+    So is `x`, `y` with an empty `w` and `h`, a box without its size or a point: for points, leave out `w` and `h`, or give a `region` with its type, {"type": "point", "x": 10, "y": 20}.
   - `label`, or `labels`, in any order. And maybe `description`, `color`, `attributes` ({name: any JSON value}).
   - `id`: what your file calls it, unique for its input. Tools can give others at each export: annotations that say the same are the same. Without it,
     one that moves is another one: the old one is deleted.
@@ -329,6 +333,9 @@ def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], into: str, database:
     if len(of_input) > MAX_SAVED:
       raise CollectionError(f"{_name_of(item)} has {len(of_input):,} annotations: an input has at most {MAX_SAVED:,} per set.")
     of_input_size = len(json.dumps(of_input, default=str))
+    if of_input_size > MAX_SAVED_SIZE:
+      raise CollectionError(f"The annotations of {_name_of(item)} are too big to save: {of_input_size / 1e6:,.1f} MB, and the server takes at most {MAX_SAVED_SIZE / 1e6:,.0f} MB for an input, all sent together. "
+                            "Give outlines with fewer points, shorter descriptions and attributes, or save them in several sets.")
     if chunk and (len(chunk) >= SAVED_INPUTS or count + len(of_input) > SAVED_ANNOTATIONS or size + of_input_size > SAVED_SIZE):
       yield chunk
       chunk, count, size = [], 0, 0
@@ -403,17 +410,23 @@ def _to_send(annotation: Mapping[str, Any], item: Any, into: str = '') -> Dict[s
     raise CollectionError(f"An annotation of {_name_of(item)} can't be saved: {what}. They're like {{\"x\": 10, \"y\": 20, \"w\": 64, \"h\": 48, \"label\": \"car\", \"id\": 17}}; what else you know of them goes in `attributes`.")
   if 'label' in annotation and 'labels' in annotation:
     raise CollectionError(f"An annotation of {_name_of(item)} has both `label` and `labels`: give one of them.")
+  if isinstance(missing := annotation.get('region'), float) and math.isnan(missing):
+    # a row of a table without its region: it doesn't say that it's about the whole input
+    annotation = {key: value for key, value in annotation.items() if key != 'region'}
   annotation = _plain(annotation)
   region = {key: value for key, value in (annotation.get('region') or {}).items() if key != 'annotation'}
+  # tables have the columns of every kind of region: those without a value aren't there. But x and y next to an empty w and h are maybe a box that misses its size, not a point: the server refuses it
+  sizes = {key: None for key in ('w', 'h') if key in (region if any(place in region for place in PLACE) else annotation)}
   region.update({key: annotation[key] for key in PLACE if annotation.get(key) is not None})
+  region = {key: value for key, value in region.items() if value is not None}
   if wrong := [key for key in (*BOX, *TIMES, *LINES) if region.get(key) is not None and not _is_number(region[key])]:
     raise CollectionError(f"An annotation of {_name_of(item)} can't be saved: {wrong[0]} is {region[wrong[0]]!r}, not a number.")
   points = region.get('points')
   if points is not None and not (isinstance(points, list) and all(isinstance(point, list) and len(point) == 2 and all(map(_is_number, point)) for point in points)):
     raise CollectionError(f"An annotation of {_name_of(item)} can't be saved: `points` is a list of points, [[x, y], ...], not {repr(points)[:80]}.")
-  if region:
+  if region or annotation.get('region') is not None:
     from .iterators import type_of
-    region['type'] = region.get('type') or type_of(region)
+    region['type'] = region.get('type') or type_of({**sizes, **region})
   labels = [annotation['label']] if annotation.get('label') is not None else annotation.get('labels')
   sent = {'id': _id_to_send(annotation.get('id')), 'region': region or None, 'labels': [labels] if isinstance(labels, str) else list(labels or []),
           **{key: annotation[key] for key in ('description', 'color', 'attributes') if annotation.get(key)}}

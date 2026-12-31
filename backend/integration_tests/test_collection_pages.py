@@ -69,19 +69,48 @@ def test_go_back_to_a_version(world, collection):  # noqa: F811
   assert get(alice, f'/{id}/compare?from=1&to=4')['counts'] == {'added': 0, 'removed': 0, 'moved': 0, 'changed': 0}
 
 
-def test_batches_that_ran_on_it(world, collection):  # noqa: F811
+def test_batches_that_ran_on_it(world, collection, monkeypatch):  # noqa: F811
   from backend.database import db_session
   from backend.models import Batch, CiCommit, Output, Project, TestInput
   alice, id, x = world['alice'], collection['public_id'], world['x.png']
-  assert get(alice, f'/{id}/batches') == {'batches': [], 'more': False}
+  assert get(alice, f'/{id}/batches') == {'batches': [], 'more': False, 'next': None}
   def run(project_id, collection_id, version):
-    commit = CiCommit('ab' * 20, project=db_session.get(Project, project_id), branch='main', message='Less noise\n\nmore', authored_datetime=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
+    commit = CiCommit(f'{version:02x}' * 20, project=db_session.get(Project, project_id), branch='main', message='Less noise\n\nmore', authored_datetime=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
     batch = Batch(ci_commit=commit, label='nightly', data={}, latest_output_datetime=datetime.datetime(2026, 1, version))
     db_session.add_all([batch, Output(batch=batch, test_input=db_session.get(TestInput, x), platform='linux', configurations=[], extra_parameters={}, is_pending=False, data={"collection": "night/hard", "collection_id": collection_id, "collection_version": version})])
     db_session.commit()
   run('optics/denoise', id, 2)
   # elsewhere, by someone who named it: not told
   run('mobile/night', collection['id'], 3)
+  # nor does it hide the last run here (bug: "never run")
+  assert get(alice, '?project=optics/denoise&covers=4')['collections'][0]['last_run'] == {'at': '2026-01-02T00:00:00Z'}
   found = get(alice, f'/{id}/batches')
   assert [(b['project'], b['label'], b['message'], b['runs'], b['versions'], b['at']) for b in found['batches']] == [('optics/denoise', 'nightly', 'Less noise', 1, [2], '2026-01-02T00:00:00Z')]
   assert not differences('CollectionBatch', found['batches'][0])
+  # a page at a time, by either id
+  run('optics/denoise', id, 1)
+  page = get(alice, f'/{id}/batches?limit=1')
+  last = page['batches'][0]
+  assert (page['more'], page['next'], last['versions']) == (True, last['public_id'], [1])
+  for before in (last['id'], last['public_id']):
+    assert [b['versions'] for b in get(alice, f'/{id}/batches?limit=1&before={before}')['batches']] == [[2]]
+  # with api.hide_integer_ids: by its public id only
+  monkeypatch.setattr('backend.integer_ids.hidden', lambda: True)
+  hidden = get(alice, f'/{id}/batches?limit=1')
+  assert hidden['batches'][0]['id'] == hidden['next'] == last['public_id']
+
+
+def test_going_back_changes_something(world, collection):  # noqa: F811
+  alice, url = world['alice'], f"/api/v1/collections/{collection['public_id']}/versions"
+  assert alice.post(url, json={"base_version": 3, "restore": 1}).status_code == 201
+  again = alice.post(url, json={"base_version": 4, "restore": 1})
+  assert (again.status_code, again.get_json()['reason']) == (400, 'nothing_changed')
+
+
+@pytest.mark.parametrize('query', ['q=%00', 'folder=/data%00', 'meta={"a":"\\u0000"}', 'meta={"a":["\\ud800"]}', 'region_label=%00', 'label=%00&q=%00'])
+def test_characters_the_database_refuses(world, collection, query):  # noqa: F811
+  """Bug: the database's error, a 500"""
+  for page in ('summary', 'inputs'):
+    get(world['alice'], f"/{collection['public_id']}/{page}?{query}", 400)
+  if 'region_label' not in query:
+    assert world['alice'].get(f'/api/v1/inputs?project=optics/denoise&{query}').status_code == 400

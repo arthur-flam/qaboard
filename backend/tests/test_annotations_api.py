@@ -1098,10 +1098,25 @@ def test_a_refused_annotation_deletes_nothing():
   assert [a['id'] for a in plan.kept] == [40] and [a['id'] for a in plan.delete] == [41]
 
 
+def test_a_box_without_its_size_or_a_point():
+  from backend.inputs.annotations import AnnotationError, clean_region
+  def error(**region):
+    with pytest.raises(AnnotationError) as refused:
+      clean_region(region)
+    return str(refused.value)
+  assert 'For a point, leave out `w` and `h`' in error(type='bbox', x=1, y=2)
+  assert 'For a point' not in error(type='bbox', x=1, y=2, w=3) + error(type='bbox') + error(type='interval', start=1, end=2, x=1, y=2)
+
+
 def test_lines_get_what_they_say():
   lines = {'type': 'lines', 'first_line': 2, 'last_line': 3}
   quoted = lambda quote: [{'id': 1, 'region': {**lines, **({'quote': quote} if quote else {})}}]
   assert len(planned(quoted('a'), [imported_row('1', region=lines, labels=[])]).update) == 1
+  # another label, and the source doesn't say what they say: they still say it, at the same place
+  for region, deleted, kept in ((lines, {}, 'a'), (lines, {'deleted_at': DATE}, 'a'), ({**lines, 'last_line': 4}, {}, None), ({**lines, 'quote': 'b'}, {}, 'b')):
+    plan = planned([{'id': 1, 'labels': ['bug'], 'region': region}], [imported_row('1', region={**lines, 'quote': 'a'}, **deleted)])
+    (_, values), = plan.restore if deleted else plan.update
+    assert (values['labels'], values['region'].get('quote')) == (['bug'], kept), region
   # they have it: another one, or none, isn't a change
   for quote in ('b', None):
     assert planned(quoted(quote), [imported_row('1', region={**lines, 'quote': 'a'}, labels=[])]).unchanged == 1

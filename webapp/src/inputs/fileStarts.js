@@ -10,8 +10,12 @@ const text_bytes = 2048;
 // decoded in memory, by tiles nobody asked to play
 const max_sound_bytes = 10 * 1024 ** 2;
 
-// Where the input's file is, or null. (`/inputs/<id>/file` only has images.) Lists say it, but not always
+// Known to be empty, from when the input was opened: asking for a part of it is an error (416), that browsers log
+const is_empty = (client, project, input) => client.getQueryData(inputQuery(project, ref(input)).queryKey)?.size === 0;
+
+// Where the input's file is, or null: nothing to read. (`/inputs/<id>/file` only has images.) Lists say it, but not always
 const url_of = async (client, project, input) => {
+  if (is_empty(client, project, input)) return null;
   if (input.url) return input.url;
   const { file_url, is_folder } = await client.ensureQueryData(inputQuery(project, ref(input))) ?? {};
   return file_url && !is_folder ? file_url : null;

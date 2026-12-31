@@ -1099,8 +1099,11 @@ export type Input = {
   runs?: number;
   first_run_at?: string | null;
   last_run_at?: string | null;
-  /** `/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`. */
-  thumbnail_url?: string;
+  /**
+   * `/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`. `null`: there's surely none (a
+   * text, a sound, an input in the repository).
+   */
+  thumbnail_url?: string | null;
   /**
    * When it was recorded, from its metadata or the image's EXIF: the time the clock showed there, without a time
    * zone, e.g. `2025-03-12T14:03:00`. `null`: unknown, or not read yet (a background job reads the dates).
@@ -1532,7 +1535,7 @@ export type CoverInput = {
   folder?: string;
   full_path?: string;
   file_missing_since?: string | null;
-  thumbnail_url?: string;
+  thumbnail_url?: string | null;
   url?: string | null;
   image_width?: number | null;
   image_height?: number | null;
@@ -1595,7 +1598,8 @@ export type CollectionSummary = {
 };
 
 export type CollectionBatch = {
-  id?: number;
+  id?: number | string;
+  public_id?: string | null;
   label?: string | null;
   project?: string;
   commit?: string;

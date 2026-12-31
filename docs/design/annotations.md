@@ -248,7 +248,7 @@ Labels made elsewhere follow their file: `qaboard.annotations.save()`, `from_coc
 - **`external_id`** is the source's id. Without one, it's made of what the annotation says, so importing twice changes nothing, and one that moves is another one. A column rather than a key in
   `attributes`, that people can write: the unique index is what makes two imports at once safe, with a lock on the set.
 - **Annotations that aren't valid are refused one by one**, the others are saved: one box out of its image shouldn't block 20,000.
-- 10,000 annotations and 5,000 inputs per request: `save()` cuts what it's given. One audit event per request, not per annotation: each has its history.
+- 10,000 annotations and 5,000 inputs per request: `save()` cuts what it's given, between inputs. An input's annotations go in one request, as those missing from it are deleted: `save()` refuses over 10 MB of JSON, what nginx takes. One audit event per request, not per annotation: each has its history.
 - **By the set's name**, made if there's none (not when all the annotations are refused): a script needs no first step. Only who can edit the set imports into it.
 
 ## Crops in collections

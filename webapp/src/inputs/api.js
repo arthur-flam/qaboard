@@ -762,12 +762,12 @@ export const collectionSummaryQuery = (id, version, { project, ...filters } = {}
   placeholderData: (previous, query) => query?.queryKey[1] === String(id) ? previous : undefined,
 });
 
-// The batches that ran on it, the newest first, whatever the version: {batches: [CollectionBatch], more}
+// The batches that ran on it, the newest first, whatever the version: {batches: [CollectionBatch], more, next}. A page can be empty, with more after it
 export const collectionBatchesQuery = (id, project) => infiniteQueryOptions({
   queryKey: ['collection-batches', String(id), project ?? null],
   queryFn: async ({ pageParam, signal }) => (await http.get(`/api/v1/collections/${id}/batches`, { params: { project: project || undefined, limit: 6, before: pageParam }, signal })).data,
   initialPageParam: undefined,
-  getNextPageParam: last => last?.more ? last.batches?.at(-1)?.id : undefined,
+  getNextPageParam: last => last?.more ? last.next ?? last.batches?.at(-1)?.id : undefined,
   enabled: is_ref(id),
   staleTime: 60 * 1000,
 });

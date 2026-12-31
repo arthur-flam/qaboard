@@ -144,6 +144,9 @@ def inside(region: dict, width: Optional[int], height: Optional[int]):
     raise AnnotationError(f"The {name} goes out of the image ({width}x{height}): {sums} are at most its width and height", reason='invalid_region')
 
 
+POINT_HINT = ". For a point, leave out `w` and `h`, or give its type: {type: 'point', x, y}"
+
+
 def clean_region(value, current: Optional[dict] = None) -> dict:
   """
   {type: 'bbox', x, y, w, h} (w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
@@ -182,7 +185,8 @@ def clean_region(value, current: Optional[dict] = None) -> dict:
     if value.get(key) is not None:
       region[key] = clean_pixels(value[key], key, error=AnnotationError)
     elif current is None:
-      raise AnnotationError(f"`region.{key}` is required: {', '.join(coordinates)} in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
+      raise AnnotationError(f"`region.{key}` is required: {', '.join(coordinates)} in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}"
+                            f"{POINT_HINT if kind == 'bbox' and all(value.get(k) is not None for k in 'xy') and not any(value.get(k) is not None for k in 'wh') else ''}", reason='invalid_region')
     else:
       region[key] = current[key]
   if current is None:

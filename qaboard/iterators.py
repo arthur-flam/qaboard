@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterator, Sequence
 import click
 
 from . import bucket_inputs
-from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_spec
+from .conventions import NUMERIC_TEXT, is_id, pretty_hash, get_settings, location_from_spec
 from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext, INPUT_REGION
@@ -492,7 +492,7 @@ def _line(value) -> int:
 
 
 def type_of(region) -> str:
-  """What a region written without a `type` is, from what it has: a script's {x, y, w, h}, {start, end}, {points}, {first_line, last_line}, or {x, y} alone, a point"""
+  """What a region written without a `type` is, from what it has: a script's {x, y, w, h}, {start, end}, {points}, {first_line, last_line}, or {x, y} alone, a point. Not with a `w` or an `h` that has no value: it's a box that misses it"""
   has = lambda *keys: any(region.get(key) is not None for key in keys)  # noqa: E731
   if has('start', 'end'):
     return 'interval'
@@ -500,7 +500,7 @@ def type_of(region) -> str:
     return 'polygon'
   if has('first_line', 'last_line'):
     return 'lines'
-  return 'point' if has('x') and has('y') and not has('w', 'h') else 'bbox'
+  return 'point' if has('x') and has('y') and 'w' not in region and 'h' not in region else 'bbox'
 
 
 def region_of(region) -> dict | None:
@@ -1141,7 +1141,7 @@ def iter_runs(runs: list[dict[str, Any]], default_type: str, default_platform: s
       # redone runs of a collection's inputs keep saying which version they used
       collection=run.get('collection') if isinstance(run.get('collection'), str) else None,
       collection_version=_int_or_none(run.get('collection_version')),
-      collection_id=_int_or_none(run.get('collection_id')),
+      collection_id=run.get('collection_id') if is_id(run.get('collection_id')) else None,
       annotation=annotation_in(run),
     )
 

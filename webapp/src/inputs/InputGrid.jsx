@@ -6,6 +6,7 @@
 // Thumbnails the server can't make say why on their tile, and above the grid when it's the server's setup (a folder
 // it doesn't read, files it doesn't find...): ThumbnailNotice, with what to do.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
@@ -18,7 +19,8 @@ import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "
 import { input_link } from "./address";
 import { NOTHING_TO_MARK } from "./annotations";
 import { folder_words, folder_details } from "./folders";
-import { SoundPreview, TextPreview } from "./FilePreview";
+import { NearScreen, SoundPreview, TextPreview } from "./FilePreview";
+import { forget_on_refresh, known_reason, reason_of } from "./noThumbnail";
 import FolderPicture, { useFolder } from "./FolderPicture";
 import { Callout } from "../components/headings";
 
@@ -310,7 +312,30 @@ export const notice_shows = (reason, { admin = false, shared_paths = true } = {}
   && !not_read_here({ reason }, { shared_paths }) && (admin || reasons_for_everyone.includes(reason));
 const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 
+const shown_kinds = {
+  audio: ['music', 'Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
+  video: ['video', 'Video', 'Open it to play it.'],
+  text: ['document', 'Text', 'Open it to read it.'],
+};
+// A file the viewer opens though there's no picture of it: how it starts, else what it is. Not a problem
+const FileTile = ({ project, input, placeholder: said_instead, onUnread }) => {
+  const kind = file_kind(input.path), format = extension(input.path);
+  const [icon, label, hint] = shown_kinds[kind];
+  const said = format ? `${label} · .${format}` : label;
+  const placeholder = said_instead ?? <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={hint} data-reason="no_thumbnail" data-kind={kind}>
+    <Icon icon={icon} size={20}/>
+    {said}
+  </span>;
+  if (kind === 'text') return <TextPreview project={project} input={input} onUnread={onUnread}>{placeholder}</TextPreview>;
+  if (kind === 'audio') return <SoundPreview project={project} input={input} label={said} onUnread={onUnread}>{placeholder}</SoundPreview>;
+  return placeholder;
+};
+
+// What the server answers about them: not asked
+const in_the_repository = { reason: 'not_a_file', error: 'This input is in the project’s repository (its database is relative): the server doesn’t read it.' };
+
 // A thumbnail, or a placeholder that says why there is none (the server's reason).
+// Not asked for when the server said there's surely none (`thumbnail_url: null`), unless the file can't be read: its answer says why.
 // When the server is busy (503), it tries again a few times, a bit later each time.
 // `project`: the one the input is seen from (the server checks it sees the input).
 // `onProblem(input, problem)`: told why, {reason, detail, error, status}, when there is no preview.
@@ -318,26 +343,32 @@ const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 // `about_folder`: for folder inputs, says what the folder is and goes through its frames (false where it's too small).
 export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem, about_folder = true, badge_id, placeholder: said_instead }) => {
   const shared_paths = useSharedPaths();
-  const [failed, setFailed] = useState(null);
+  const queryClient = useQueryClient();
+  const url = thumbnail_url(project, input, size);
+  const [failed, setFailed] = useState(() => known_reason(url) ?? (input?.thumbnail_url === null && in_repository(input) ? in_the_repository : null));
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
-  const url = thumbnail_url(project, input, size);
+  const [unread, setUnread] = useState(false);
   const folder = useFolder(attempt_url(url, attempt), about_folder && loaded && !file_kind(input?.path));
   const onError = async () => {
-    const { retry, ...problem } = await thumbnail_retry(url, attempt);
-    if (retry) {
-      setTimeout(() => setAttempt(a => a + 1), retry_delay_ms(attempt));
-    } else {
-      setFailed(problem);
-      onProblem?.(input, problem);
-    }
+    forget_on_refresh(queryClient);
+    const { retry, ...problem } = await reason_of(url, () => thumbnail_retry(url, attempt));
+    if (retry) setTimeout(() => setAttempt(a => a + 1), retry_delay_ms(attempt));
+    else setFailed(problem);
   };
+  useEffect(() => {
+    if (failed) onProblem?.(input, failed);
+    // oxlint-disable-next-line react/exhaustive-deps -- when it's known
+  }, [failed]);
+  const kind = file_kind(input?.path);
+  if (!failed && !unread && input?.thumbnail_url === null && (kind === 'text' || kind === 'audio')) return <NearScreen>
+    <FileTile project={project} input={input} placeholder={said_instead} onUnread={() => setUnread(true)}/>
+  </NearScreen>;
   if (failed) {
     const [text, why] = no_preview_words(failed, { shared_paths });
     const { reason } = failed;
     const not_read = not_read_here(failed, { shared_paths });
     const format = reason === 'no_thumbnail' && extension(input?.path);
-    // files the viewer opens though there's no picture of them: what they are, not a problem
     if (reason === 'no_thumbnail' && failed.is_folder) {
       // frames without a decoder, files, nothing: what the folder is, all the same
       const { folder } = failed;
@@ -350,24 +381,7 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem, abo
         {(folder && folder_words(folder)) ?? 'Folder'}{frames ? ` · ${frames}` : ''}
       </span>;
     }
-    const kind = reason === 'no_thumbnail' && file_kind(input?.path);
-    const kinds = {
-      audio: ['music', 'Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
-      video: ['video', 'Video', 'Open it to play it.'],
-      text: ['document', 'Text', 'Open it to read it.'],
-    };
-    if (kinds[kind]) {
-      const [icon, label, hint] = kinds[kind];
-      const said = format ? `${label} · .${format}` : label;
-      const placeholder = said_instead ?? <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={hint} data-reason={reason} data-kind={kind}>
-        <Icon icon={icon} size={20}/>
-        {said}
-      </span>;
-      // we're near the screen: the server was asked for the picture only then
-      if (kind === 'text') return <TextPreview project={project} input={input}>{placeholder}</TextPreview>;
-      if (kind === 'audio') return <SoundPreview project={project} input={input} label={said}>{placeholder}</SoundPreview>;
-      return placeholder;
-    }
+    if (reason === 'no_thumbnail' && shown_kinds[kind]) return <FileTile project={project} input={input} placeholder={said_instead}/>;
     if (said_instead) return said_instead;
     return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={reason}>
       <Icon icon={not_read ? 'media' : reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>

@@ -580,10 +580,17 @@ def live_counts(set_id: int, input_ids: Sequence[int]) -> Dict[int, int]:
   return annotation_counts(input_ids, [set_id])
 
 
+# rows per request: they have each description and attributes up to three times, and PostgreSQL's JSON has at most 256 MB
+MAX_CHANGED = 1000
+
+
 def add_imported(set_id: int, new: List[dict], method: str, user_id: Optional[int], now: Optional[datetime.datetime] = None):
-  """`new`: Plan.add. In one request, with their history"""
-  if not new:
-    return
+  """`new`: Plan.add. With their history"""
+  for start in range(0, len(new), MAX_CHANGED):
+    add_some_imported(set_id, new[start:start + MAX_CHANGED], method, user_id, now or utcnow())
+
+
+def add_some_imported(set_id: int, new: List[dict], method: str, user_id: Optional[int], now: datetime.datetime):
   rows = [{"public_id": new_public_id(), **{key: item[key] for key in ('input_id', 'external_id', *EDITABLE)},
            "after": {**{key: item.get(key) for key in SNAPSHOT}, 'method': method}} for item in new]
   catalog.execute("""
@@ -599,11 +606,7 @@ def add_imported(set_id: int, new: List[dict], method: str, user_id: Optional[in
     )
     INSERT INTO annotation_changes (annotation_id, version, action, changed_by, changed_at, before, after)
     SELECT made.id, 1, 'create', CAST(:user_id AS integer), :now, NULL, new.after FROM made JOIN new ON new.public_id = made.public_id
-  """, {"rows": jsonb(rows), "set_id": set_id, "method": method, "user_id": user_id, "now": now or utcnow()})
-
-
-# rows per request: they have each description and attributes three times, and PostgreSQL's JSON has at most 256 MB
-MAX_CHANGED = 1000
+  """, {"rows": jsonb(rows), "set_id": set_id, "method": method, "user_id": user_id, "now": now})
 
 
 def change_imported(action: str, changes: List[Tuple[dict, dict]], method: str, user_id: Optional[int], now: Optional[datetime.datetime] = None):

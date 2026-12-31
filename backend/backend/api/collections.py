@@ -23,6 +23,7 @@ seen from its project and its subprojects. Writing needs collections.write on th
 Personal collections (`shared` false) are seen and edited by their creator only: anyone who reads the project makes
 them. Sharing one with the project (its creator only) needs collections.write; pins are for shared ones.
 """
+import re
 from typing import Optional
 
 from flask import request, jsonify, Response, g, has_request_context
@@ -35,15 +36,15 @@ from ..inputs.collections import (
   CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref, lookup_projects,
   is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
   is_shared, is_owner, is_visible_to, name_taken_message, region_key, annotation_id, goes_out, MAX_DESCRIPTION, MAX_NOTES,
-  clean_metadata_filters, normalize_folder, serialize_cover, iso,
+  clean_metadata_filters, normalize_folder, refuse_unreadable, serialize_cover, iso,
 )
 from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes
 from .auth import login_required, require_project_access, hidden_refusal
 from .inputs import error_response, current_user_info, readable_scope, size_for, with_annotation_counts, with_annotation_filters, clean_missing
-from ..public_ids import resolves
-from ..models import Collection
+from ..public_ids import id_of, ref_of as row_ref, resolves
+from ..models import Batch, Collection
 
 
 def not_found(message="This collection doesn't exist, or it's someone's personal one.", reason='collection_not_found'):
@@ -265,10 +266,15 @@ def kept_regions(version_id: Optional[int]) -> dict:
   return {(row['test_input_id'], region_key(row['region'])): row['region'] for row in catalog.member_regions(version_id)}
 
 
+def by_place(members) -> dict:
+  """{(input id, region_key): region} of the members of a version"""
+  return {(input_id, region_key(region)): region for input_id, region in members}
+
+
 def clean_covers(value) -> int:
   if not value:
     return 0
-  if not value.isdecimal() or int(value) > collection_contents.MAX_COVERS:
+  if not re.fullmatch(r'[0-9]{1,4}', value) or int(value) > collection_contents.MAX_COVERS:
     raise CollectionError(f"`covers` is a number of inputs to show for each collection, up to {collection_contents.MAX_COVERS}")
   return int(value)
 
@@ -561,11 +567,12 @@ def filters_of(project_id: str):
   of file, `never_run`, `region_label`: a label of the member's own region.
   """
   try:
+    refuse_unreadable(request.args)
     kind = request.args.get('kind') or None
     if kind is not None and kind not in collection_contents.KIND_NAMES:
       raise CollectionError(f"`kind` is one of: {', '.join(collection_contents.KIND_NAMES)}")
     region_label = request.args.get('region_label') or None
-    if region_label is not None and (len(region_label) > 200 or '\x00' in region_label):
+    if region_label is not None and len(region_label) > 200:
       raise CollectionError("`region_label` is a label of a region")
     filters = collection_contents.MemberFilters(
       kind=kind, never_run=flag(request.args.get('never_run'), False), region_label=region_label,
@@ -600,29 +607,29 @@ def collection_summary(collection_id):
 @resolves(Collection, 'collection_id')
 def collection_batches(collection_id):
   """
-  {batches}: those that ran on it, the newest first, from the project it's seen from and its subprojects, with their commit, and of their
-  runs on it: how many, how they went, and the versions they ran. ?limit=10&before=<the last one's id>: the next ones.
+  {batches, more, next}: those that ran on it, the newest first, from the project it's seen from and its subprojects, with their commit, and of
+  their runs on it: how many, how they went, and the versions they ran. ?limit=10&before=<next>: the next ones, when there are `more`.
   """
   row, project_id, error = get_collection(collection_id)
   if error:
     return error
   try:
     limit, _ = clean_page(request.args.get('limit') or '10', None)
-    before = request.args.get('before') or None
-    if before is not None and (not before.isdecimal() or int(before) > 2**31 - 1):
+    before = id_of(Batch, request.args['before']) if request.args.get('before') else None
+    if before is None and request.args.get('before'):
       raise CollectionError("`before` is a batch's id")
   except CollectionError as e:
     return error_response(e)
   limit = min(limit, 100)
-  rows = collection_contents.batches_on(row, readable_scope(project_id), limit + 1, int(before) if before else None)
+  rows, following = collection_contents.batches_on(row, readable_scope(project_id), limit, before)
   return jsonify({"batches": [{
-    "id": b['id'], "label": b['label'], "project": b['project_id'], "commit": b['hexsha'], "branch": b['branch'],
+    "id": b['id'], "public_id": b['public_id'], "label": b['label'], "project": b['project_id'], "commit": b['hexsha'], "branch": b['branch'],
     # its first line
     "message": (b['message'] or '').strip().split('\n')[0][:200], "user": b['user_name'] or b['committer_name'],
     "at": iso(b['latest_output_datetime'] or b['created_date']),
     "runs": int(b['runs']), "pending": int(b['pending']), "failed": int(b['failed']), "deleted": int(b['deleted']),
     "versions": sorted(int(v) for v in b['versions'] or [] if v.isdecimal()),
-  } for b in rows[:limit]], "more": len(rows) > limit})
+  } for b in rows], "more": following is not None, "next": None if following is None else row_ref(db_session.get(Batch, following))})
 
 
 @app.route("/api/v1/collections/<ref:collection_id>/compare", methods=['GET'])
@@ -765,6 +772,9 @@ def save_version(collection_id):
       if old is None:
         return not_found(f"{row['name']} has no version {restored}: its latest is {row['latest_version']}.", 'version_not_found')
       members = [(m['id'], m.get('region')) for m in catalog.member_refs(old['id'])]
+      # whatever their order, and with what was said of their regions
+      if latest and by_place(members) == by_place((m['id'], m.get('region')) for m in catalog.member_refs(latest['id'])):
+        raise CollectionError(f"Version {restored} has the inputs of version {row['latest_version']}, the latest: there is nothing to restore.", reason='nothing_changed')
       notes = notes or f"Back to @{restored}"
       # it had them: neither its inputs nor its regions are checked again
       allowed, kept = {input_id for input_id, _ in members}, {(input_id, region_key(region)): region for input_id, region in members if region is not None}

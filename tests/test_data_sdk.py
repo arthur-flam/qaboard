@@ -333,6 +333,41 @@ class TestSaveAnnotations(DataTestCase):
       with self.subTest(why), self.assertRaisesRegex(CollectionError, why):
         self.save(wrong)
 
+  def test_a_region_that_misses_a_value(self):
+    """An empty column isn't there. What's given in part is a mistake that the server refuses, not another kind of region"""
+    nan = float('nan')
+    from qaboard.annotations import _to_send
+    region = lambda annotation: _to_send({"label": "car", **annotation}, 'a.png').get('region', 'no region')
+    box = {"x": 1, "y": 2, "w": 3, "h": 4}
+    for given, sent in (({"x": 1, "y": 2, "w": nan, "h": nan}, {"type": "bbox", "x": 1, "y": 2}), ({"x": 1, "y": 2, "w": None}, {"type": "bbox", "x": 1, "y": 2}),
+                        ({"region": {"x": 1, "y": 2, "w": 3, "h": nan}}, {"type": "bbox", "x": 1, "y": 2, "w": 3}), ({"region": {"x": 1, "y": 2, "w": nan, "h": nan}}, {"type": "bbox", "x": 1, "y": 2}),
+                        ({"x": 1, "y": 2, "w": nan, "h": nan, "start": nan, "end": nan, "points": None}, {"type": "bbox", "x": 1, "y": 2}),
+                        ({**box, "start": 1, "end": nan}, {"type": "interval", **box, "start": 1}), ({**box, "first_line": nan, "last_line": 3}, {"type": "lines", **box, "last_line": 3}),
+                        # nothing is there: not said to be about the whole input
+                        ({"x": nan, "y": nan, "w": nan, "h": nan}, "no region"), ({"start": nan, "end": nan}, "no region"), ({"region": nan}, "no region"), ({}, "no region"),
+                        ({"region": {"start": nan, "end": nan}}, {"type": "bbox"}), ({"region": {}}, {"type": "bbox"}),
+                        # nothing is missing
+                        ({**box, "start": nan, "end": nan}, {"type": "bbox", **box}), ({"region": {**box, "start": nan, "end": nan}}, {"type": "bbox", **box}), ({**box, "points": None}, {"type": "bbox", **box}),
+                        ({"x": 1, "y": 2}, {"type": "point", "x": 1, "y": 2}), ({"x": 1, "y": 2, "start": nan, "end": nan}, {"type": "point", "x": 1, "y": 2}), ({"region": None}, None), ({"region": None, "x": nan, "y": nan}, None),
+                        ({"region": {"type": "point", "x": 1, "y": 2}, "w": nan, "h": nan}, {"type": "point", "x": 1, "y": 2})):
+      with self.subTest(given):
+        self.assertEqual(region(given), sent)
+
+  def test_a_table_of_every_kind(self):
+    """As DataFrame.to_dict('records') gives it: every row has every column"""
+    outline = [[0, 0], [5, 0], [5, 5]]
+    rows = [{"x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0}, {"start": 1.5, "end": 2.5}, {"start": 1.0, "end": 2.0, "x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0}, {"first_line": 3.0, "last_line": 4.0, "quote": "ERROR"}, {"points": outline}]
+    columns = {key: float('nan') for row in rows for key in row}
+    self.save({"/mnt/data/a.raw": [{"id": i, "label": "a", **columns, **row} for i, row in enumerate(rows)]})
+    self.assertEqual([a['region'] for a in self.sent()[0]['inputs'][0]['annotations']],
+                     [{"type": kind, **row} for kind, row in zip(('bbox', 'interval', 'interval', 'lines', 'polygon'), rows, strict=True)])
+
+  def test_too_big_for_a_request(self):
+    import qaboard.annotations
+    with mock.patch.object(qaboard.annotations, 'MAX_SAVED_SIZE', 1000), self.assertRaisesRegex(qaboard.annotations.CollectionError, "annotations of /mnt/data/a.raw are too big to save"):
+      self.save({"/mnt/data/a.raw": [{"points": [[i, i * i] for i in range(200)]}]})
+    self.assertEqual(self.sent(), [])
+
   def test_command(self):
     from click.testing import CliRunner
     from qaboard.annotations import annotations

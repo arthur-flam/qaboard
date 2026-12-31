@@ -1615,10 +1615,10 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
   return [{**row, "new": row['id'] in new} for row in rows]
 
 
-def known_inputs(projects: Sequence[str], project_id: str, inputs: Sequence[dict]) -> List[dict]:
+def known_inputs(project_id: str, inputs: Sequence[dict]) -> List[dict]:
   """
   [{id, public_id, database, path}] of `inputs` [{database, path}], in their order, as add_inputs would answer: with id None for those that
-  `projects` don't have. Adds nothing.
+  the server doesn't have. Adds nothing. Whether the project sees them: annotation_catalog.inputs_seen
   """
   from . import scopes as input_scopes
   if not inputs:
@@ -1628,9 +1628,8 @@ def known_inputs(projects: Sequence[str], project_id: str, inputs: Sequence[dict
   return rows_of("""
     SELECT ti.id, ti.public_id, t.database, t.path FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(scope, database, path, position)
     LEFT JOIN test_inputs ti ON ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path
-      AND EXISTS (SELECT 1 FROM input_projects ip WHERE ip.test_input_id = ti.id AND ip.project_id = ANY(:projects))
     ORDER BY t.position
-  """, {"projects": list(projects), "databases": [i['database'] for i in inputs], "paths": [i['path'] for i in inputs],
+  """, {"databases": [i['database'] for i in inputs], "paths": [i['path'] for i in inputs],
         "scopes": [scope_for[input_scopes.is_relative(i['database'])] for i in inputs]})
 
 

@@ -196,6 +196,14 @@ def has_new_quote(annotation: dict, values: dict) -> bool:
   return bool((values['region'] or {}).get('quote')) and not (annotation['region'] or {}).get('quote')
 
 
+def with_its_quote(annotation: dict, values: dict) -> dict:
+  """`values`, with what we know that the lines say when the source doesn't tell: they're the same lines"""
+  before, region = annotation['region'] or {}, values['region'] or {}
+  if not before.get('quote') or region.get('quote') or as_text(where(before)) != as_text(where(region)):
+    return values
+  return {**values, 'region': {**region, 'quote': before['quote']}}
+
+
 def as_imported(annotation: dict) -> dict:
   return (annotation.get('as_imported') if is_edited(annotation) else None) or annotation
 
@@ -301,11 +309,11 @@ def plan_import(asked: Dict[int, Asked], imported: List[dict]) -> Plan:
         if not deleted:
           plan.delete.append(annotation)
       elif deleted:
-        plan.restore.append((annotation, values))
+        plan.restore.append((annotation, with_its_quote(annotation, values)))
       elif same and not has_new_quote(annotation, values):
         plan.unchanged += 1
       else:
-        plan.update.append((annotation, values))
+        plan.update.append((annotation, with_its_quote(annotation, values)))
     plan.add.extend({'input_id': input_id, 'external_id': external_id, **values}
                     for external_id, values in of_input.annotations.items() if external_id not in known)
   return plan

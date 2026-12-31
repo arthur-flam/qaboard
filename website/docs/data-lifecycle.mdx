@@ -223,6 +223,9 @@ print(saved, saved.refused)
   Fractions of the image's size, as in YOLO files, are refused: multiply them by its width and height.
 - **`id`** is what your tool calls the annotation. It can change at each export: annotations that say the same are the same. Without it, a box that moves counts as another one.
 - **From pandas**, give each file's rows: `{path: rows.drop(columns="path") for path, rows in df.groupby("path")}`, with the columns named as above.
+  - One table can have boxes, times, lines and outlines, each with its columns: leave empty those that a row doesn't use. A row with only some of a region's values, e.g. `start` without `end`, is refused.
+  - For points, leave out the columns `w` and `h`, or give `"region": {"type": "point", "x": 10, "y": 20}`: with an empty `w` and `h`, it could be a box that misses its size, and it's refused.
+  - An empty `region` is refused too. Only `None` means the whole input.
 - **From a script or a model**, say it: `method="script"`, or `method="model:yolo-11"`.
 - To change a COCO file on the way, or for images that aren't in one folder, use `qaboard.annotations.from_coco("labels.json", images=...)`, that gives `save()` what it needs.
 
@@ -231,6 +234,9 @@ left it: `saved.kept_annotations` lists what they changed, to correct your file 
 
 Annotations that aren't valid, e.g. a box outside its image, are in `saved.refused`, and the others are saved. They never delete anything: when QA-Board can't tell which one is refused, as it has no `id` it knows, all those
 that the input had stay, and `saved.kept_annotations` lists them too.
+
+**An input has at most** 10,000 annotations per set, and 10 MB of them as JSON in one `save()`. Over that, `save()` stops with an error that names the input. The inputs it already sent are saved. Give outlines with fewer points,
+shorter descriptions and attributes, or use several sets.
 
 **A mistyped path** is added to the project's inputs anyway. `saved.not_found` lists the new files that the server looked for and didn't find, with a warning. It can't tell for folders that it doesn't read.
 

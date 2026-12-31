@@ -115,6 +115,16 @@ class TestGet(FakeServerTestCase):
       again = resolver_from_file(str(path))('night/hard-cases')
     self.assertEqual([(i.data, i.region) for i in again], [(first.data, first.region), ({}, None)])
 
+  def test_servers_that_hide_integer_ids(self):
+    """They send public ids as `id` (bug: we lost them: runs didn't say their collection, and it couldn't be saved)"""
+    from qaboard.input_collections import from_api, members_of
+    answer = {**resolved(), "collection": {"id": "abcdefghijklmnop", "public_id": "abcdefghijklmnop", "name": "night/hard"}}
+    answer['inputs'][0]['id'] = 'ponmlkjihgfedcba'
+    collection = from_api(answer, ref='night/hard', project='group/repo')
+    first = collection.inputs[0]
+    self.assertEqual((collection.id, first.id, members_of([first])), ('abcdefghijklmnop', 'ponmlkjihgfedcba', ['ponmlkjihgfedcba']))
+    self.assertEqual(first.from_collection['collection_id'], 'abcdefghijklmnop')
+
   def test_sidecars(self):
     from qaboard.input_collections import CollectionInput, sidecars, sidecar_rules
     with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'QABOARD_INPUT_SIDECARS': ''}):

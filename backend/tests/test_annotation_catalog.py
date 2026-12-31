@@ -591,6 +591,19 @@ def test_import_in_bulk(db, inputs, sets, people):
   assert imported()[inputs.street, '1']['imported_version'] == 3
 
 
+def test_imports_are_added_by_chunks(db, inputs, sets, people, monkeypatch):
+  """PostgreSQL's JSON has at most 256 MB"""
+  sizes, one_request = [], annotations.add_some_imported
+  monkeypatch.setattr(annotations, 'MAX_CHANGED', 2)
+  monkeypatch.setattr(annotations, 'add_some_imported', lambda set_id, new, *args: sizes.append(len(new)) or one_request(set_id, new, *args))
+  annotations.add_imported(sets.cars, [{'input_id': inputs.street, 'external_id': str(i), 'region': None, 'labels': [str(i)], 'description': '', 'color': None, 'attributes': None} for i in range(5)], 'import', 1, NOW)
+  made = annotations.imported_annotations(sets.cars, [inputs.street])
+  assert sizes == [2, 2, 1] and [a['labels'] for a in made] == [[str(i)] for i in range(5)]
+  assert all([c['action'] for c in annotations.history(a['id'])] == ['create'] for a in made)
+  annotations.add_imported(sets.cars, [], 'import', 1, NOW)
+  assert len(sizes) == 3
+
+
 def test_counts_of_sets(db, inputs, sets, people):
   later = NOW + datetime.timedelta(hours=1)
   for input_id in (inputs.street, inputs.street, inputs.rain1):

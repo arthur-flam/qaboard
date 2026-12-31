@@ -43,7 +43,7 @@ from ..inputs import catalog, annotation_browse, annotation_catalog
 from ..inputs.collection_contents import KIND_NAMES
 from ..inputs.collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
-  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, goes_out, user_of, MAX_INPUTS, MAX_RUNS,
+  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, refuse_unreadable, goes_out, user_of, MAX_INPUTS, MAX_RUNS,
 )
 from ..access import can
 from ..access.policy import prefixes
@@ -102,6 +102,7 @@ def filters_from_args() -> catalog.InputFilters:
   (days: input_dates.clean_days; `tz`: whose days, but for recording dates the metadata or EXIF give), and scripts' only, exclude. `unreachable`: the inputs out of the server's reach (InputFilters' `reach`): shown by default, for
   scripts that run where the files are; the web app hides them.
   """
+  refuse_unreadable(request.args)
   database = request.args.get('database') or None
   if database is not None and len(database) > 2000:
     raise CollectionError("`database` is too long")
@@ -421,7 +422,7 @@ def add_inputs():
   `database`, like runs send them. Metadata is merged into the input's (data.metadata, where runs write theirs).
   At most 10,000 inputs per request. Needs collections.write, like saving a collection.
   `not_found`: true for a new one whose file isn't there, when the server is able to look (backend/inputs/files.py). It's added anyway: its file can be elsewhere.
-  `only_known`: true adds and changes nothing, those the project doesn't have come with a null id. For anyone who reads it.
+  `only_known`: true adds and changes nothing, those the project doesn't see come with a null id. For anyone who reads it.
   """
   body = request.get_json(silent=True)
   try:
@@ -437,7 +438,10 @@ def add_inputs():
   if not catalog.project_exists(project_id):
     return jsonify({"error": f"The project {project_id} doesn't exist yet: it does once it has runs.", "reason": "project_not_found"}), 404
   if only_known:
-    known = catalog.known_inputs(readable_scope(project_id), project_id, inputs)
+    known = catalog.known_inputs(project_id, inputs)
+    # those that importing annotations accepts: also in a collection that the project sees
+    seen = set(annotation_catalog.inputs_seen([row['id'] for row in known if row['id'] is not None], readable_scope(project_id), prefixes(project_id), current_user_info()[1]))
+    known = [row if row['id'] in seen else {**row, "id": None, "public_id": None} for row in known]
     return jsonify({"inputs": [{**row, "new": row['id'] is None} for row in known], "added": 0, "known": sum(row['id'] is not None for row in known)})
   added = catalog.add_inputs(project_id, inputs)
   # added again: their files are back (a file still missing is found missing again by its thumbnail or "Check files")
