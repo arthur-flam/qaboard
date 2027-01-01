@@ -7,7 +7,7 @@ import { Button, Classes, Icon } from "@blueprintjs/core";
 import { set_color } from "../../viewers/images/regionProviders";
 import { full_path } from "../api";
 import { click_selection, empty_selection, toggle_selection } from "../gridSelection";
-import { gallery_layout, gallery_rows, header_height, move_in_rows, no_label, row_of } from "./layout";
+import { caption_height, gallery_layout, gallery_rows, header_height, move_in_rows, no_label, row_of } from "./layout";
 import { Tile } from "./Tile";
 import styles from "./page.module.css";
 
@@ -120,7 +120,7 @@ export const Gallery = ({ project, items, count, loadMore, set_of, one_set, is_d
 
   const skeleton = key => <div key={key} role="gridcell" aria-busy="true" aria-label="Loading" className={styles.tile}>
     <div className={`${styles.picture} ${Classes.SKELETON}`} style={{ height: picture }}/>
-    <div className={styles.caption}><span className={Classes.SKELETON}>loading</span></div>
+    <div className={styles.caption} style={{ height: caption_height }}><span className={Classes.SKELETON}>loading</span></div>
   </div>;
   // its tiles have the focus, one at a time
   // oxlint-disable-next-line jsx-a11y/interactive-supports-focus

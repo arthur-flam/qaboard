@@ -14,7 +14,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from . import catalog
 from .annotation_catalog import ANNOTATION_COLUMNS, ANNOTATION_FROM, seen_sql
 from .annotations import AnnotationError
-from .collection_contents import VERSION_SCOPE, kind_sql
+from .collection_contents import VERSION_SCOPE
+from .file_kinds import kind_sql
 from ..hybrid_cache import get_many, set_many
 from ..search import escape_like
 
@@ -343,7 +344,7 @@ def kept_when_slow(count: Callable[[], dict], scope: Sequence[str], *asked) -> d
 
 def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequence[int], version: Optional[int] = None, by_kind: bool = False) -> dict:
   """
-  {project_inputs, annotated, all_inputs, kinds}: how many inputs the Inputs page lists with these filters, or a version of a collection has, and how many of
+  {to_annotate, annotated, all_inputs, kinds}: how many inputs the Inputs page lists with these filters, or a version of a collection has, and how many of
   them have annotations in the sets. The others are those that it lists with `without_annotations`: the same filters, for the same count.
   `by_kind`: only the kinds of files that some of those annotated have, `kinds` ([]: that's all of them). `all_inputs`: of any kind
   """
@@ -360,7 +361,7 @@ def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequen
   kinds = row.get('kinds') or []
   shown = [kind for kind in kinds if kind['annotated']] or kinds
   return {
-    "project_inputs": sum(kind['inputs'] for kind in shown), "annotated": sum(kind['annotated'] for kind in shown), "all_inputs": sum(kind['inputs'] for kind in kinds),
+    "to_annotate": sum(kind['inputs'] for kind in shown), "annotated": sum(kind['annotated'] for kind in shown), "all_inputs": sum(kind['inputs'] for kind in kinds),
     "kinds": sorted(kind['kind'] for kind in shown) if len(shown) < len(kinds) else [],
   }
 
@@ -395,8 +396,3 @@ def users_by_ids(user_ids: Sequence[int]) -> Dict[int, dict]:
     SELECT u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name
     FROM users u WHERE u.id = ANY(CAST(:ids AS integer[]))
   """, {"ids": list(user_ids)})}
-
-
-def version_id(collection_id: int, version: int) -> int:
-  row = catalog.one_of("SELECT id FROM collection_versions WHERE collection_id = :id AND version = :version", {"id": collection_id, "version": version})
-  return row['id'] if row else 0

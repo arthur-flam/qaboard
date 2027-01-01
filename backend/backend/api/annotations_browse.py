@@ -4,7 +4,7 @@ The SQL is in backend/inputs/annotation_browse.py, the contract in docs/design/d
 
 GET /api/v1/annotations?project=&<filters>&sort=recent|oldest|largest|smallest|label|input&group_by=label|set|input&limit=60&offset=0&total=0
 GET /api/v1/annotations/summary?project=&<filters>&labels_q=&labels_sort=rare&coverage=all
-<filters>: set=<ids or names>&label=&label=&type=&type=&by=<ids or user names>&week=<a day of it>&q=&folder=&collection=<id>&disagree=1&annotation=<id>
+<filters>: set=<names or ids>&label=&label=&type=&type=&by=<user names or ids>&week=<a day of it>&q=&folder=&collection=<id>&disagree=1&annotation=<id>
 
 Who sees what: as POST /annotations/find (backend/api/input_annotations.py). Archived sets only when `set` names them.
 """
@@ -18,13 +18,13 @@ from .. import storage
 from ..access.policy import prefixes
 from ..inputs import annotation_browse as browse, annotation_catalog, catalog, files as input_files
 from ..inputs.annotation_browse import AnnotationFilters, NOBODY, SORTS, GROUPS, clean_choice, clean_types, clean_week
-from ..inputs.annotations import AnnotationError, MAX_LABELS_ASKED, MAX_SETS_ASKED, clean_ref, sees, serialize_annotation
-from ..inputs.collections import CollectionError, clean_page, clean_project, flag, is_visible_from, is_visible_to, iso, normalize_folder, search_tokens, serialize_input, user_of
-from ..models import Annotation, AnnotationSet, Collection, User
+from ..inputs.annotations import AnnotationError, MAX_LABELS_ASKED, MAX_SETS_ASKED, clean_ref, serialize_annotation
+from ..inputs.collections import CollectionError, clean_page, clean_project, flag, is_visible_from, is_visible_to, iso, normalize_folder, refuse_unreadable, search_tokens, serialize_input, user_of
+from ..models import Annotation, Collection, User
 from ..public_ids import MISSING, id_of, ids_of
 from ..server_timing import timed
 from .auth import require_project_access
-from .input_annotations import Viewer, is_known, scope_of_sets
+from .input_annotations import Viewer, set_asked
 from .inputs import error_response, own_folders, probe_image_size, readable_scope, record_image_size
 
 DEFAULT_PAGE = 60
@@ -35,10 +35,10 @@ MAX_PROBING = 0.5
 
 
 def asked_list(name: str, most: int) -> List[str]:
-  """?name=a,b: ids, or names, that people write in links by hand. An id is one first"""
+  """?name=a,b: names, that people write in links by hand, or ids"""
   asked = list(dict.fromkeys(ref.strip() for ref in request.args.get(name, '').split(',') if ref.strip()))
   if len(asked) > most:
-    raise AnnotationError(f"`{name}` has at most {most} ids", status=413, reason='too_many')
+    raise AnnotationError(f"`{name}` has at most {most} names", status=413, reason='too_many')
   return asked
 
 
@@ -49,28 +49,24 @@ def chosen_sets(project_id: str, scope: List[str], viewer: Viewer) -> Tuple[Dict
   if not refs:
     return sets, None
   chosen = []
-  for ref, set_id in ids_of(AnnotationSet, refs).items():
-    if set_id is None and (named := annotation_catalog.set_named(ref, scope_of_sets(project_id))) is not None:
-      set_id = named['id']
-    if set_id not in sets:
-      annotation_set = annotation_catalog.set_by_id(set_id) if set_id else None
-      if annotation_set is None or not sees(annotation_set, project_id, viewer.user_id) or not is_known(annotation_set, project_id, viewer):
-        raise AnnotationError(f"No set {ref} in {project_id}: it was deleted, or you don't see it.", reason='annotation_set_not_found', status=404)
-      sets[annotation_set['id']] = annotation_set
-    if set_id not in chosen:
-      chosen.append(set_id)
-  return sets, chosen
+  for ref in refs:
+    if (annotation_set := set_asked(ref, project_id, viewer, sets)) is None:
+      raise AnnotationError(f"No set {ref} in {project_id}: it was deleted, or you don't see it.", reason='annotation_set_not_found', status=404)
+    sets.setdefault(annotation_set['id'], annotation_set)
+    chosen.append(annotation_set['id'])
+  return sets, list(dict.fromkeys(chosen))
 
 
 def people_asked() -> Optional[List[Optional[int]]]:
   asked = asked_list('by', MAX_PEOPLE_ASKED)
   if not asked:
     return None
-  found = ids_of(User, [ref for ref in asked if ref != NOBODY])
-  if names := [ref for ref, user_id in found.items() if user_id is None]:
-    found.update(User.query.with_entities(User.user_name, User.id).filter(User.user_name.in_(names)).all())
+  refs = [ref for ref in asked if ref != NOBODY]
+  # like sets, names come first: some are numbers
+  named = dict(User.query.with_entities(User.user_name, User.id).filter(User.user_name.in_(refs)).all())
+  with_id = ids_of(User, [ref for ref in refs if ref not in named])
   # someone we don't know made none
-  return [*(MISSING if user_id is None else user_id for user_id in found.values()), *([None] if NOBODY in asked else [])]
+  return [*named.values(), *(MISSING if user_id is None else user_id for user_id in with_id.values()), *([None] if NOBODY in asked else [])]
 
 
 def collection_version(project_id: str, viewer: Viewer) -> Optional[int]:
@@ -81,7 +77,8 @@ def collection_version(project_id: str, viewer: Viewer) -> Optional[int]:
   row = catalog.collection_by_id(collection_id) if collection_id else None
   if row is None or not is_visible_to(row, viewer.user_id) or not is_visible_from(row['project_id'], project_id):
     raise CollectionError(f"No collection {ref} in {project_id}: it was deleted, or you don't see it.", status=404, reason='collection_not_found')
-  return browse.version_id(row['id'], row['latest_version'])
+  version = catalog.version_of(row['id'], row['latest_version'])
+  return version['id'] if version else MISSING
 
 
 def filters_asked(project_id: str, scope: List[str], viewer: Viewer) -> Tuple[AnnotationFilters, Dict[int, dict]]:
@@ -101,8 +98,7 @@ def filters_asked(project_id: str, scope: List[str], viewer: Viewer) -> Tuple[An
 def annotations_asked():
   """(project, scope, viewer, filters, {id: set}, None) or (..., an error response)"""
   project_id = clean_project(request.args.get('project'))
-  if any('\x00' in value for values in request.args.listvalues() for value in values):
-    raise AnnotationError("The filters have a NUL character")
+  refuse_unreadable(request.args)
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return project_id, [], None, None, {}, forbidden
   viewer, scope = Viewer(), readable_scope(project_id)

@@ -1,0 +1,12 @@
+{
+  "_comment": [
+    "The kind of file an input is, from its name, for those the web app opens itself: file_kind in webapp/src/inputs/api.js, and the server's filters",
+    "and counts, KINDS in backend/backend/inputs/file_kinds.py. Tested by webapp/src/__tests__/sameAnswers.test.js and backend/tests/test_same_answers.py"
+  ],
+  "kinds": {
+    "image": ["a.png", "photo.JPG", "b.jpeg", "c.webp", "d.gif", "e.bmp", "f.avif"],
+    "video": ["a.mp4", "b.m4v", "CLIP.MOV", "c.webm", "d.mkv", "e.ogv"],
+    "audio": ["a.wav", "b.mp3", "c.flac", "d.ogg", "e.oga", "f.opus", "g.m4a", "h.AAC"],
+    "text": ["a.txt", "B.LOG", "c.json", "d.jsonl", "e.ndjson", "f.yaml", "g.yml", "h.csv", "i.tsv", "README.md", "j.xml", "k.ini", "l.toml", "m.cfg", "n.conf", "o.srt", "p.vtt", "q.htm", "r.html", "s.py", "t.c", "u.cc", "v.cpp", "w.h", "x.hpp", "y.js", "z.ts", "a.sh", "b.patch", "c.diff"]
+  }
+}

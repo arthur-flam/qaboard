@@ -2,7 +2,7 @@
 import { Alert, Intent } from "@blueprintjs/core";
 
 import { Link } from "../../routing/router";
-import { stringify_query } from "../../routing/selection";
+import { with_query } from "../../routing/selection";
 import { useLeaveGuard } from "../../routing/useLeaveGuard";
 import { Callout } from "../../components/headings";
 import { collection_path, pretty_name } from "../api";
@@ -26,7 +26,7 @@ export const AddingTo = ({ project, collection }) => {
   const name = collection && pretty_name(collection.name);
   return <Callout intent={Intent.PRIMARY} icon="add-to-folder" title={name ? `Adding inputs to ${name}` : 'Adding inputs to a collection'}>
     Select inputs, then <strong>Add to {name ?? 'the collection'}</strong>: it saves a new version{draft?.removed.size > 0 && <>, also without <strong>the {removed_words(draft)} you removed</strong></>}{draft?.from && `, from @${draft.from}'s inputs`}.{' '}
-    {back && <Link to={`${back}${stringify_query({ version: draft_version(draft) }).replace(/^(?=.)/, '?')}`}>Back to the collection</Link>}
+    {back && <Link to={with_query(back, { version: draft_version(draft) })}>Back to the collection</Link>}
     {collection && <LeaveAlert guard={guard} collection={collection} draft={draft}/>}
   </Callout>;
 };

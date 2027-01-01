@@ -42,6 +42,10 @@ def test_inputs():
   same(re.search(r"^FOLDER_HEADER = '([\w-]+)'", (BACKEND / 'api' / 'inputs.py').read_text(), re.M)[1], 'folder_header')
   assert f"{NAMES['folder_header']['value']}: {{description" in (BACKEND / 'openapi.yaml').read_text()
 
+  from backend.inputs.file_kinds import KIND_NAMES
+  same(KIND_NAMES, 'file_kinds')
+  same(re.search(r"^    InputKind: \{type: string, enum: \[([^\]]+)\]", (BACKEND / 'openapi.yaml').read_text(), re.M)[1].split(', '), 'file_kinds')
+
 
 def test_regions():
   from backend.inputs import collections, annotations

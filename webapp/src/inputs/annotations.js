@@ -11,16 +11,16 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
+import { resetAfterEachTest } from "../testState";
 import { is_color } from "../viewers/media/media";
-import { box_text, interval_words } from "../utils/runArea";
-import { boundsOf, closedOutline } from "../image-viewer/shapes";
+import { box_text, interval_words, lines_words, REGION_TYPES } from "../utils/runArea";
+import { closedOutline } from "../image-viewer/shapes";
 import { max_name_length } from "./api";
 
 
 // -- The server's annotations and the app's
 
 // Regions are typed: this app shows those, and skips the types it doesn't know (a newer server's)
-const REGION_TYPES = ['bbox', 'polygon', 'point', 'interval', 'lines'];
 export const is_region = annotation => !!annotation?.region && REGION_TYPES.includes(annotation.region.type ?? 'bbox');
 // ...and those about the whole input, whose region is null
 export const WHOLE = 'whole';
@@ -52,8 +52,6 @@ export const REGION_FIELDS = [...BOX, 'points', ...TIME, 'first_line', 'last_lin
 export const same_value = (a, b) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 // The bounds of an outline are the server's: they follow from its points
 export const same_region = (a, b) => is_polygon(a) || is_polygon(b) ? same_value(a?.points, b?.points) : REGION_FIELDS.every(key => (a?.[key] ?? null) === (b?.[key] ?? null));
-// {x, y, w, h} around the points of an outline, as the server computes it. `size`: its image's, {width, height}
-export const bounds_of = boundsOf;
 
 // The server's annotation => the app's annotation. Its set and input are named by `set_id` and `input_id` (with their public
 // ids next to them; servers that hide integer ids send the public ones there, as the sets' `id`).
@@ -144,6 +142,7 @@ export const inputAnnotationsKey = (input_id, project) => ['input-annotations', 
 let asks = 0;
 export const asked_now = () => ++asks;
 const asked = new Map();
+resetAfterEachTest(() => asked.clear());
 export const answer_asked = (input_id, project) => asked.get(inputAnnotationsKey(input_id, project).join('/')) ?? 0;
 export const fetchInputAnnotations = async (input_id, project, signal) => {
   const data = (await http.get(`/api/v1/inputs/${input_id}/annotations`, { params: { project }, signal })).data;
@@ -469,7 +468,6 @@ const region_change = (before, after) => {
   return { resized, moved: resized || ['x', 'y', 'start', 'first_line'].some(key => (before[key] ?? null) !== (after[key] ?? null)) };
 };
 
-export const lines_words = a => a.first_line === a.last_line ? `line ${a.first_line}` : `lines ${a.first_line}–${a.last_line}`;
 // "0:12.4–0:15", "800×600 at (20, 10)", or both. "800×600 at (20, 10), 7 points", "(20.5, 10)", "lines 3–7", "the whole input"
 export const place_words = a => {
   if (has_lines(a)) return lines_words(a);

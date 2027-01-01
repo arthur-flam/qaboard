@@ -47,7 +47,7 @@ def test_what_the_pages_get(world, collection):  # noqa: F811
   assert (found['inputs'], found['members'], found['regions'], found['kinds']) == (2, 2, 1, [{'kind': 'image', 'count': 2}])
   assert found['region_labels'] == [{'label': 'flare', 'count': 1}] and found['annotations']['annotated'] == 1
   # the filters are the same in both
-  for query in ('kind=image', 'kind=text', 'never_run=1', 'without_annotations=1', 'has_annotations=1', 'label=flare', 'region_label=flare', 'missing=only', 'q=x.png', 'q=x&kind=image&never_run=1', 'folder=/nowhere'):
+  for query in ('kind=image', 'kind=text', 'kind=image,text', 'never_run=1', 'without_annotations=1', 'has_annotations=1', 'label=flare', 'region_label=flare', 'missing=only', 'q=x.png', 'q=x&kind=image&never_run=1', 'folder=/nowhere'):
     summary, inputs = (get(alice, f'/{id}/{path}?version=1&{query}') for path in ('summary', 'inputs'))
     assert summary['members'] == inputs['total'] == len(inputs['inputs']), query
     assert not differences('CollectionSummary', summary), query
@@ -73,7 +73,7 @@ def test_batches_that_ran_on_it(world, collection, monkeypatch):  # noqa: F811
   from backend.database import db_session
   from backend.models import Batch, CiCommit, Output, Project, TestInput
   alice, id, x = world['alice'], collection['public_id'], world['x.png']
-  assert get(alice, f'/{id}/batches') == {'batches': [], 'more': False, 'next': None}
+  assert get(alice, f'/{id}/batches') == {'batches': [], 'next': None}
   def run(project_id, collection_id, version):
     commit = CiCommit(f'{version:02x}' * 20, project=db_session.get(Project, project_id), branch='main', message='Less noise\n\nmore', authored_datetime=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
     batch = Batch(ci_commit=commit, label='nightly', data={}, latest_output_datetime=datetime.datetime(2026, 1, version))
@@ -91,7 +91,7 @@ def test_batches_that_ran_on_it(world, collection, monkeypatch):  # noqa: F811
   run('optics/denoise', id, 1)
   page = get(alice, f'/{id}/batches?limit=1')
   last = page['batches'][0]
-  assert (page['more'], page['next'], last['versions']) == (True, last['public_id'], [1])
+  assert (page['next'], last['versions']) == (last['public_id'], [1])
   for before in (last['id'], last['public_id']):
     assert [b['versions'] for b in get(alice, f'/{id}/batches?limit=1&before={before}')['batches']] == [[2]]
   # with api.hide_integer_ids: by its public id only

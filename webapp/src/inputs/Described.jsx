@@ -1,6 +1,6 @@
 // What people wrote to describe something, read: descriptions are plain text, where people write Markdown out of habit. Bold, italics, code, titles, lists
 // and links show as such, the rest as it is. No HTML is made from it: these are React elements, and links only go to web pages.
-// On one line, use without_marks (annotationsPage/Tile.jsx).
+// On one line, use without_marks (utils/withoutMarks.js).
 import { Fragment } from "react";
 
 const url = String.raw`https?:\/\/[^\s<>"]+`;

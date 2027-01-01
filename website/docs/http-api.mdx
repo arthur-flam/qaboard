@@ -451,6 +451,7 @@ From Python, `qaboard.annotations.find()` [reads the regions](/docs/data-lifecyc
 | Request | What it does |
 |---|---|
 | `GET /inputs/by-path?project=<project>&path=<path>` | `inputs`: those with this path, with their `id`. Several databases can have it |
+| `POST /inputs/find` | The ids of up to 10,000 files you name: `project` and `inputs` (`[{database, path}]`). It answers them in their order, with a null `id` for those the project doesn't have. It changes nothing, and takes a token with the `read` scope |
 | `GET /annotation-sets?project=<project>` | Lists the sets. With `counts=1`, how many annotations each has, and on how many inputs |
 | `POST /annotation-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `labels` (up to 50, offered in this order to who annotates in it: the others stay allowed), `visibility` (who sees it: `everyone`, `project` or `personal`) and `editors` (who edits its annotations: `creator`, or `everyone` who sees it). `409` when the name is taken: names are unique on the server |
 | `GET /inputs/<id>/annotations?project=<project>` | An input's annotations, their sets, and the input's size |

@@ -2,13 +2,17 @@
 // show how they look and their names. Only their names when they're alone in a cover, or for a part of them.
 import { Classes, Icon } from "@blueprintjs/core";
 
-import { file_kind, input_name, member_key } from "../api";
+import { file_kind, file_kinds, input_name, member_key } from "../api";
+import { region_icons } from "../icons";
 import { region_name } from "../InputGrid";
 import { MemberPicture } from "./MemberPicture";
 import styles from "./index.module.css";
 
-const icons = { audio: 'music', text: 'document' };
-const icon_of = input => input.region?.type === 'lines' ? 'align-left' : icons[file_kind(input.path)];
+// of those without a picture
+const icon_of = input => {
+  const kind = file_kind(input.path);
+  return input.region?.type === 'lines' ? region_icons.lines : ['audio', 'text'].includes(kind) ? file_kinds[kind].icon : undefined;
+};
 const named = input => input.region ? `${input_name(input)} · ${region_name(input.region)}` : input_name(input);
 
 const Named = ({ input }) => <span className={styles.named}><Icon icon={icon_of(input)} size={12} className={Classes.TEXT_MUTED}/><span>{named(input)}</span></span>;

@@ -15,9 +15,10 @@ import { Link } from "../routing/router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks/server";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, item_key } from "./gridSelection";
 import { interval_words, is_box, is_interval, labels_text, region_label, region_words as place_words } from "../utils/runArea";
-import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
+import { input_name, thumbnail_url, full_path, in_repository, file_kind, file_kinds } from "./api";
 import { input_link } from "./address";
-import { NOTHING_TO_MARK } from "./annotations";
+import { NOTHING_TO_MARK, person } from "./annotations";
+import { region_icons } from "./icons";
 import { folder_words, folder_details } from "./folders";
 import { NearScreen, SoundPreview, TextPreview } from "./FilePreview";
 import { forget_on_refresh, known_reason, reason_of } from "./noThumbnail";
@@ -313,17 +314,17 @@ export const notice_shows = (reason, { admin = false, shared_paths = true } = {}
 const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 
 const shown_kinds = {
-  audio: ['music', 'Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
-  video: ['video', 'Video', 'Open it to play it.'],
-  text: ['document', 'Text', 'Open it to read it.'],
+  audio: ['Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
+  video: ['Video', 'Open it to play it.'],
+  text: ['Text', 'Open it to read it.'],
 };
 // A file the viewer opens though there's no picture of it: how it starts, else what it is. Not a problem
 const FileTile = ({ project, input, placeholder: said_instead, onUnread }) => {
   const kind = file_kind(input.path), format = extension(input.path);
-  const [icon, label, hint] = shown_kinds[kind];
+  const [label, hint] = shown_kinds[kind];
   const said = format ? `${label} · .${format}` : label;
   const placeholder = said_instead ?? <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={hint} data-reason="no_thumbnail" data-kind={kind}>
-    <Icon icon={icon} size={20}/>
+    <Icon icon={file_kinds[kind].icon} size={20}/>
     {said}
   </span>;
   if (kind === 'text') return <TextPreview project={project} input={input} onUnread={onUnread}>{placeholder}</TextPreview>;
@@ -503,9 +504,8 @@ export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
 // On the tiles of collections' members about a region of their input: the labels its annotation had when the collection was saved,
 // else its time, its size or its place
 export const region_name = region => labels_text(region.annotation) || (is_interval(region) ? interval_words(region) : is_box(region) ? `${region.w}×${region.h}` : place_words(region));
-const region_icons = { interval: 'time', polygon: 'polygon-filter', point: 'locate', lines: 'align-left' };
 export const crop_badge = input => input?.region
-  ? <Tag icon={region_icons[input.region.type] ?? 'widget'} className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{region_name(input.region)}</Tag>
+  ? <Tag icon={region_icons[input.region.type ?? 'bbox'] ?? region_icons.bbox} className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{region_name(input.region)}</Tag>
   : null;
 
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
@@ -518,7 +518,7 @@ const WholeLabels = ({ labels, disagreements, id }) => {
   // people of one set don't say the same: not one person's labels
   if (disagreements?.length > 0) {
     const words = [...new Set(disagreements[0].said.map(one => one.labels.join(', ')))].join(' ≠ ');
-    const who = disagreements.flatMap(({ said }) => said.map(({ by, labels }) => `${by?.full_name || by?.user_name || 'Someone who left'}: ${labels.join(', ')}`)).join('\n');
+    const who = disagreements.flatMap(({ said }) => said.map(({ by, labels }) => `${person(by) ?? 'Someone who left'}: ${labels.join(', ')}`)).join('\n');
     return <span className="qa-input-labels" id={id} title={`People disagree\n${who}`}>{words}<span className="qa-sr-only">, people disagree</span></span>;
   }
   const said = (labels ?? []).filter(label => label !== NOTHING_TO_MARK);

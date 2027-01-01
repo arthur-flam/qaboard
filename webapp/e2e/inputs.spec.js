@@ -49,7 +49,7 @@ const api = {
     metadata: [{ key: 'weather', type: 'text', count: 3, distinct: 2, values: [{ value: 'rain', count: 2 }, { value: 'snow', count: 1 }] }],
     annotations: { annotated: 1, of: 3, labels: [{ label: 'car', count: 1 }] }, region_types: [], region_labels: [], missing_files: 0, never_run: 0,
   },
-  '/api/v1/collections/7/batches': { more: false, batches: [{
+  '/api/v1/collections/7/batches': { next: null, batches: [{
     id: 1, label: 'nightly', project, commit: 'abc123', branch: 'master', message: 'Hello world', user: 'alice', at: '2026-09-02T10:00:00Z', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [1],
   }] },
 };

@@ -22,6 +22,7 @@ from ..hybrid_cache import hybrid_cache, redis_client, redis_available, redis_fa
 from ..server_timing import timed, recorded
 from . import dates as input_dates
 from .collections import MAX_RUNS
+from .file_kinds import is_kind_sql
 from ..public_ids import new_public_id
 # numeric_sql: a value as a number, text that reads as one too; METADATA_TYPES: input_metadata.type
 from .metadata_sync import numeric_sql, METADATA_TYPES, MAX_VALUE_LENGTH
@@ -470,7 +471,7 @@ class InputFilters:
   any of `annotation_sets`). `without_annotations`: only the inputs without any like that (in the set, with the label).
   `dates`: {recorded or modified: [first day, last day]} (input_dates.clean_days), those whose date is unknown are left
   out. `tz`: the time zone of the days of the files' and runs' dates, also in the facets.
-  `kinds`: what their file is, one of them (collection_contents.KIND_NAMES).
+  `kinds`: what their file is, one of them (file_kinds.KIND_NAMES).
   """
   def __init__(self, tokens: Iterable[str] = (), folder: str = '', database: Optional[str] = None, live: bool = True,
                metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta',
@@ -689,7 +690,6 @@ class InputFilters:
     """
     clauses = []
     if self.kinds:
-      from .collection_contents import is_kind_sql
       clauses.append(f"({' OR '.join(is_kind_sql(f'{alias}.path', kind) for kind in self.kinds)})")
     if origin and self.origin == 'runs':
       from .lineage import from_runs_sql

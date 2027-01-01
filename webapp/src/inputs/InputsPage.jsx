@@ -30,7 +30,7 @@ import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
-  inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, shared_folder, in_folder, collections_index_path,
+  inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, no_inputs_filters, inputs_sorts, folder_from, foldersQuery, folder_children, shared_folder, in_folder, collections_index_path,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
   database_label, input_name, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
@@ -40,11 +40,10 @@ import { annotationGroupsQuery, NOTHING_TO_MARK } from "./annotations";
 import { Metadata } from "./Metadata";
 import { Dates } from "./Dates";
 import { date_kinds, describe_days } from "./dates";
-import { default_input_meta, folder_end, missing_badge } from "./InputGrid";
+import { InputGrid, default_input_meta, folder_end, missing_badge } from "./InputGrid";
 import { useCheckFiles, CheckFilesStatus } from "./CheckFiles";
 import { NextPageError } from "./NextPageError";
 import { usePagedInputs } from "./usePaged";
-import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
 import { AddingTo } from "./collections/Unsaved";
 import { InputViewer } from "./InputViewer";
@@ -534,7 +533,7 @@ const AnnotationFacets = ({ project, filters, setFilters, sets, labels, set_name
   const active = !!(filters.annotation_set || filters.label || filters.has_annotations || filters.without_annotations);
   if (!active && sets.length === 0 && labels.length === 0) return null;
   // sets by their public id (their integer id in older links)
-  const key = s => String(s.public_id ?? s.id);
+  const key = s => String(ref(s));
   const is_filtered = s => filters.annotation_set === key(s) || filters.annotation_set === String(s.id);
   const set_listed = sets.some(is_filtered);
   const label_listed = labels.some(l => l.label === filters.label);
@@ -611,7 +610,7 @@ const InputsPage = () => {
   // no "Check files", which looks for them on the server's disk
   const shared_paths = useSharedPaths();
   const filters = inputs_filters_from_query(query, { shared_paths });
-  const defaults = { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_annotations: '', without_annotations: '', kind: '' };
+  const defaults = { ...inputs_defaults_of({ shared_paths }), live: '1', ...no_inputs_filters, ...no_input };
   const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, { replace, defaults });
   const setMissing = missing => setFilters({ missing });
   const setUnreachable = unreachable => setFilters({ unreachable });
@@ -692,7 +691,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, origin: filters.origin, annotation_set: filters.annotation_set, annotation_set_name, label: filters.label, has_annotations: filters.has_annotations, without_annotations: filters.without_annotations, kind: filters.kind, ask: filters.ask, similar: filters.similar } };
+  const matching_now = { key, filters: { ...filters, annotation_set_name } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -770,12 +769,12 @@ const InputsPage = () => {
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.annotation_set || filters.label || filters.has_annotations || filters.without_annotations || filters.kind || smart);
+  const filtered = Object.keys(no_inputs_filters).some(name => name === 'meta' ? meta_filters.length > 0 : filters[name]) || filters.missing === 'only' || filters.unreachable === 'only';
   // those of the column at the left
   const side_filters = [asking && filters.q, filters.folder, filters.recorded, filters.modified, filters.annotation_set, filters.label, filters.has_annotations, filters.without_annotations].filter(Boolean).length + meta_filters.length;
   const [filters_open, setFiltersOpen] = useState(false);
   const clearFilters = () => setFilters({
-    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', annotation_set: '', label: '', has_annotations: '', without_annotations: '', kind: '', ask: '', similar: '',
+    ...no_inputs_filters,
     missing: filters.missing === 'only' ? 'hide' : filters.missing,
     unreachable: filters.unreachable === 'only' ? 'hide' : filters.unreachable,
   });

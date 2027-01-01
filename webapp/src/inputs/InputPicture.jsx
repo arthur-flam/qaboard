@@ -20,8 +20,6 @@ const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => 
 const VideoViewer = lazy(() => import("../viewers/videos/VideoUrlViewer"));
 const TextInput = lazy(() => import("./TextInput").then(module => ({ default: module.TextInput })));
 
-export const format_bytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-
 // Whether an image loads: 'loading', 'ok' or 'error'
 const useImageStatus = url => {
   const [status, setStatus] = useState({ url: null, status: 'loading' });

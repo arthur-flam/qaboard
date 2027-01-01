@@ -19,6 +19,7 @@ import { color_styles, ColorField, GroupDialog, NarrowAlert, SharingMenu, useKep
 import { full_date, relative } from "./dates";
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
+import { without_marks } from "../utils/withoutMarks";
 import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
 import {
@@ -27,7 +28,6 @@ import {
 } from "./annotations";
 import { AboutInput } from "./AboutInput";
 import { Described } from "./Described";
-import { without_marks } from "./annotationsPage/Tile";
 import { DescriptionField, LabelsField, leave_field, LinesFields, PointFields, RectFields, TimeFields } from "./annotationFields";
 import { has_changed, in_file, in_part, moved_to, quote_of } from "./textLines";
 import { max_keys } from "./labelKeys";
@@ -519,13 +519,12 @@ const sets_shown = editor => {
 
 const QaboardGroups = ({ editor }) => {
   const { ticks } = editor;
-  const pick_of = a => ({ input: editor.input, annotation: a, frame: editor.frame, set_name: editor.group_of(a.group)?.name });
-  const can = a => !!a && is_saved_id(a.id) && (!has_box(a) || !!(a.image_width || editor.frame));
+  const can = editor.can_tick;
   const find = id => editor.annotations.find(a => a.id === id);
   const picking = editor.user?.is_logged ? {
     has: ticks.has,
     can: id => can(find(id)),
-    toggle: id => ticks.has(id) ? ticks.remove([id]) : ticks.add([pick_of(find(id))]),
+    toggle: editor.toggleTick,
   } : null;
   const listed = sets_shown(editor);
   if (listed.length === 0) return null;
@@ -549,7 +548,7 @@ const QaboardGroups = ({ editor }) => {
           {picking && items.filter(can).length > 1 && <li><Checkbox
             className="qa-pick qa-pick-all" label={`All ${items.length}`} aria-label={`Tick all of ${group.name}`}
             checked={items.filter(can).every(a => ticks.has(a.id))} indeterminate={items.some(a => ticks.has(a.id)) && !items.filter(can).every(a => ticks.has(a.id))}
-            onChange={() => items.filter(can).every(a => ticks.has(a.id)) ? ticks.remove(items.map(a => a.id)) : ticks.add(items.filter(a => can(a) && !ticks.has(a.id)).map(pick_of))}
+            onChange={() => items.filter(can).every(a => ticks.has(a.id)) ? ticks.remove(items.map(a => a.id)) : editor.tick(items)}
           /></li>}
           {items.slice(0, MAX_LISTED).map(a => <AnnotationItem key={a.id} editor={editor} id={a.id} label={annotation_label(a)} detail={size_words(a)} place={place_words(a)} description={a.description} color={a.color} picking={picking}/>)}
           {items.length > MAX_LISTED && <li className="qa-muted" style={{ fontSize: 12, padding: '2px 6px' }}>and {items.length - MAX_LISTED} more: click them in the viewer</li>}

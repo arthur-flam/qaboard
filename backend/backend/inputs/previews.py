@@ -19,6 +19,8 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+from .file_kinds import KINDS
+
 logger = logging.getLogger(__name__)
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -72,7 +74,6 @@ def surely_no_picture(project_id: str, input_id: int, database, absolute: Option
   """
   from qaboard.images import site_readers
   from .. import bucket_inputs, thumbnails
-  from .collection_contents import KINDS
   # in a bucket: the thumbnail's answer says more (not connected...), and people's browsers don't read the file themselves
   if bucket_inputs.is_url(database):
     return False

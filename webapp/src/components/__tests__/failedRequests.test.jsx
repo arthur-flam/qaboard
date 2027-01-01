@@ -20,7 +20,7 @@ afterEach(clear);
 test.each([
   ['a proxy failed', bad_gateway, /^Could not save: .*502/],
   ['the connection dropped', () => Promise.reject(new TypeError('Failed to fetch')), /^Could not save: Failed to fetch/],
-])('%s, once: a toast says so when QA-Board is up, once (bug: nothing did)', async (_, api, words) => {
+])('%s, once: a toast says so when QA-Board is up, once', async (_, api, words) => {
   let answer;
   server({ health: () => new Promise(resolve => { answer = () => healthy().then(resolve); }), api });
   await act(() => Promise.all([save(), save()]));
@@ -36,6 +36,7 @@ test.each([
 });
 
 test("QA-Board is down: the banner says it, no toast, then or once it's back", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   let up = false;
   server({ health: () => up ? healthy() : bad_gateway(), api: bad_gateway });
   await act(save);
@@ -44,6 +45,6 @@ test("QA-Board is down: the banner says it, no toast, then or once it's back", a
   up = true;
   await act(checkNow);
   expect(useServerStatus.getState().outage).toBeNull();
-  await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(screen.queryByText(/Could not save/)).toBeNull();
 });

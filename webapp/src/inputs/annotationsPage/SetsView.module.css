@@ -51,9 +51,6 @@
   padding: 0 4px;
   font-size: 12px;
 }
-.seen {
-  margin-right: 6px;
-}
 .actions {
   text-align: right;
   white-space: nowrap;
@@ -99,13 +96,4 @@
   gap: 4px;
   margin-bottom: 6px;
   font-size: 12px;
-}
-/* for screen readers */
-.hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }

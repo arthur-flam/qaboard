@@ -7,7 +7,7 @@
 //   rating 200 files is a digit and an arrow each. Where there are no regions to draw (a folder, a format no viewer opens), the keys always are.
 import { useState } from "react";
 
-import { suggest } from "./labelKeys";
+import { suggest, with_main_label, without_nothing } from "./labelKeys";
 import { clean_labels, is_whole, NOTHING_TO_MARK, WHOLE } from "./annotations";
 
 const closed = { field: 0, text: '' };
@@ -40,20 +40,20 @@ export const useAboutInput = ({ store, user, group, is_shown, can_write, only, l
   const add = added => {
     const said = clean_labels(added);
     if (said.length === 0) return;
-    const usual = said.filter(label => label !== NOTHING_TO_MARK);
+    const usual = without_nothing(said);
     if (usual.length === 0) return change(() => said);
     label_keys.used(usual);
-    change(before => [...before.filter(label => label !== NOTHING_TO_MARK), ...usual]);
+    change(before => [...without_nothing(before), ...usual]);
   };
   const toggle = label => {
     if (now()?.labels.includes(label)) change(before => before.filter(l => l !== label));
     else add([label]);
   };
-  // its main label, in the place of the one it has. The others stay
+  // its main label
   const replace = label => {
     if (label === NOTHING_TO_MARK || now()?.labels.includes(label)) return toggle(label);
     label_keys.used([label]);
-    change(before => [label, ...before.slice(1).filter(l => l !== NOTHING_TO_MARK)]);
+    change(before => without_nothing(with_main_label(before, label)));
   };
   return {
     all,

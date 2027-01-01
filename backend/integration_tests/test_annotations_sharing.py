@@ -274,9 +274,9 @@ def test_files_that_arent_there(world):
   alice, root, folder = world['alice'], world['root'], STORAGE / 'notes'
   folder.mkdir(parents=True, exist_ok=True)
   (folder / 'a.txt').write_text('a')
-  add = lambda *paths, client=root, **more: client.post('/api/v1/inputs', json={"project": "optics/denoise", "inputs": [{"database": str(folder), "path": path} for path in paths], **more}).get_json()
-  answer = add('a.txt', 'typo.txt', only_known=True)
-  assert [i['id'] for i in answer['inputs']] == [None, None] and (answer['added'], answer['known']) == (0, 0)
+  add = lambda *paths, client=root: client.post('/api/v1/inputs', json={"project": "optics/denoise", "inputs": [{"database": str(folder), "path": path} for path in paths]}).get_json()
+  find = lambda *paths: alice.post('/api/v1/inputs/find', json={"project": "optics/denoise", "inputs": [{"database": str(folder), "path": path} for path in paths]}).get_json()
+  assert find('a.txt', 'typo.txt') == {"inputs": [{"id": None, "public_id": None, "database": str(folder), "path": path} for path in ('a.txt', 'typo.txt')], "known": 0}
   answer = add('a.txt', 'typo.txt')
   assert answer['added'] == 2 and ([i.get('not_found', False) for i in answer['inputs']] == [False, True]), answer
   # it can't tell in the folders it doesn't read
@@ -284,7 +284,7 @@ def test_files_that_arent_there(world):
   assert other['added'] == 1 and 'not_found' not in other['inputs'][0]
   # who only reads the project can ask, not add
   assert 'inputs' not in add('b.txt', client=alice)
-  known = add('b.txt', 'a.txt', only_known=True, client=alice)
+  known = find('b.txt', 'a.txt')
   assert [i['id'] for i in known['inputs']] == [None, answer['inputs'][0]['id']] and known['known'] == 1
 
 
@@ -298,19 +298,34 @@ def test_inputs_known_from_a_shared_collection(world):
   db_session.execute(text("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES ('mobile/day', :i, 1, now(), now())"), {"i": world['y.png']})
   db_session.commit()
   bob, root, y, project = world['bob'], world['root'], world['y.png'], {"project": "mobile/night"}
-  asked = {**project, "only_known": True, "inputs": [{"database": "/data", "path": path} for path in ('y.png', 'x.png', 'no.png')]}
-  known = lambda: [(i['id'], i['public_id'], i['new']) for i in bob.post('/api/v1/inputs', json=asked).get_json()['inputs']]
+  asked = {**project, "inputs": [{"database": "/data", "path": path} for path in ('y.png', 'x.png', 'no.png')]}
+  known = lambda: [(i['id'], i['public_id']) for i in bob.post('/api/v1/inputs/find', json=asked).get_json()['inputs']]
   # the server has it, another project's: we don't say so
-  assert known() == [(None, None, True), (world['x.png'], 'x' * 16, False), (None, None, True)]
+  assert known() == [(None, None), (world['x.png'], 'x' * 16), (None, None)]
   db_session.add(RoleGrant(subject_type='user', subject_id=User.query.filter_by(user_name='bob').one().id, resource_type='project', resource_id='mobile', role='viewer'))
   db_session.commit()
   collection = {"project": "mobile", "name": "night", "inputs": [y]}
   made = root.post('/api/v1/collections', json={**collection, "shared": False}).get_json()
-  assert known()[0] == (None, None, True), "someone's own collection"
+  assert known()[0] == (None, None), "someone's own collection"
   assert root.patch(f"/api/v1/collections/{made['id']}", json={"shared": True}).status_code == 200
-  assert known()[0] == (y, 'y' * 16, False)
+  assert known()[0] == (y, 'y' * 16)
   save = lambda annotations: bob.post('/api/v1/annotations/import', json={**project, "set": "labels/night", "inputs": [{"input": known()[0][0], "annotations": annotations}]}).get_json()
   assert save([{"region": None, "labels": ["dark"]}])['added'] == 1 and save([])['deleted'] == 1
+
+
+def test_a_token_that_reads_finds_inputs(world, make_client):
+  import datetime
+  from backend import tokens
+  from backend.database import db_session
+  from backend.models import User
+  _, secret = tokens.mint(User.query.filter_by(user_name='alice').one(), name="Reads", scopes=['read'], expires_at=tokens.utcnow() + datetime.timedelta(days=1))
+  db_session.commit()
+  client, headers = make_client(), {"Authorization": f"Bearer {secret}"}
+  body = {"project": "optics/denoise", "inputs": [{"database": "/data", "path": path} for path in ('no.png', 'x.png')]}
+  found = client.post('/api/v1/inputs/find', headers=headers, json=body)
+  assert (found.status_code, [i['id'] for i in found.get_json()['inputs']], found.get_json()['known']) == (200, [None, world['x.png']], 1)
+  assert client.post('/api/v1/inputs', headers=headers, json=body).status_code == 403
+  assert client.post('/api/v1/inputs/find', headers=headers, json={"project": "optics/denoise", "inputs": "x.png"}).status_code == 400
 
 
 def test_an_import_after_the_tool_numbered_its_boxes_again(world):

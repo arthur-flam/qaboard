@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.inputs import catalog
-from backend.inputs import collection_contents
+from backend.inputs import collection_contents, file_kinds
 from backend.inputs import metadata_store
 from backend.inputs.catalog import InputFilters
 from backend.inputs.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
@@ -351,11 +351,11 @@ def test_what_is_in_a_version(contents):
 
 
 def test_filters_of_a_version_leave_their_own_fact(contents, inputs):
-  found = contents.summary(kind='image', metadata={'scene': ['night']})
+  found = contents.summary(kinds=['image'], metadata={'scene': ['night']})
   assert (found['inputs'], found['members']) == (2, 3)
   # the other kinds of the inputs at night, the other scenes of the images
   assert found['kinds'] == [{'kind': 'image', 'count': 2}]
-  assert contents.summary(kind='image')['kinds'] == contents.summary()['kinds']
+  assert contents.summary(kinds=['image'])['kinds'] == contents.summary()['kinds']
   assert (found['never_run'], found['missing_files'], found['annotations']['annotated']) == (0, 1, 1)
   assert contents.summary(never_run=True)['never_run'] == 2 == contents.summary(never_run=True)['inputs']
   labeled = contents.summary(label='horn')
@@ -381,21 +381,21 @@ def test_the_members_that_filters_keep(contents, inputs):
     found = contents.members(**kwargs)
     return [(row['id'], row['position']) for row in found['inputs']], found['total']
   assert ids() == ([(inputs.street, 0), (inputs.street, 1), (contents.sound, 2), (contents.scene, 3), (inputs.rain1, 4)], 5)
-  assert ids(kind='image') == ([(inputs.street, 0), (inputs.street, 1), (inputs.rain1, 4)], 3)
-  assert ids(kind='image', limit=1, offset=1) == ([(inputs.street, 1)], 3) and ids(kind='image', offset=9) == ([], 3)
+  assert ids(kinds=['image']) == ([(inputs.street, 0), (inputs.street, 1), (inputs.rain1, 4)], 3)
+  assert ids(kinds=['image'], limit=1, offset=1) == ([(inputs.street, 1)], 3) and ids(kinds=['image'], offset=9) == ([], 3)
   # a label of a region: that one, not the others of its input
   assert ids(region_label='flare') == ([(inputs.street, 1)], 1)
-  assert ids(kind='folder') == ([(contents.scene, 3)], 1) and ids(kind='other') == ([], 0)
+  assert ids(kinds=['folder']) == ([(contents.scene, 3)], 1) and ids(kinds=['other']) == ([], 0)
+  assert ids(kinds=['audio', 'folder']) == ([(contents.sound, 2), (contents.scene, 3)], 2)
   assert ids(never_run=True) == ([(contents.sound, 2), (contents.scene, 3)], 2)
   assert ids(missing='only') == ([(inputs.rain1, 4)], 1) and ids(missing='hide')[1] == 4
   assert ids(folder='/data/night', tokens=['horn']) == ([(contents.sound, 2)], 1) and ids(label='horn')[1] == 1
-  assert [(row['runs'], row['file_missing_since'] is not None) for row in contents.members(kind='image')['inputs']] == [(2, False), (2, False), (1, True)]
+  assert [(row['runs'], row['file_missing_since'] is not None) for row in contents.members(kinds=['image'])['inputs']] == [(2, False), (2, False), (1, True)]
 
 
-def test_the_kinds_of_files():
-  # the web app's file_kind says the same of those it opens (webapp/src/inputs/__tests__/inputs.test.jsx)
-  assert sum(map(len, collection_contents.KINDS.values())) == len({e for extensions in collection_contents.KINDS.values() for e in extensions})
-  assert all(e.startswith('.') and e == e.lower() for extensions in collection_contents.KINDS.values() for e in extensions)
+def test_a_kind_has_its_own_extensions():
+  extensions = [e for of_kind in file_kinds.KINDS.values() for e in of_kind]
+  assert len(extensions) == len(set(extensions)) and all(e.startswith('.') and e == e.lower() for e in extensions)
 
 
 def test_the_batches_that_ran_on_a_collection(db, inputs, people, monkeypatch):
@@ -430,12 +430,12 @@ def test_the_batches_that_ran_on_a_collection(db, inputs, people, monkeypatch):
   assert page(['a', 'a/b'], limit=2) == ([hidden, second], second)
   assert page(['a', 'a/b'], limit=2, before=second) == ([first], None)
   assert page(['a', 'a/b'], unused) == ([], None)
-  assert {id: last['batch_id'] for id, last in collection_contents.last_runs([row, unused], ['a', 'a/b']).items()} == {collection: hidden}
+  assert collection_contents.last_runs([row, unused], ['a', 'a/b']) == {collection: NOW - datetime.timedelta(days=1)}
   assert collection_contents.last_runs([], ['a']) == {}
   # another project ran on it since (bug: it then had never run in this one, and its page listed nothing)
-  assert {id: last['batch_id'] for id, last in collection_contents.last_runs([row], ['a']).items()} == {collection: second}
+  assert collection_contents.last_runs([row], ['a']) == {collection: NOW - datetime.timedelta(days=5)}
   others = [run('elsewhere', 'nightly', 0, row['public_id'], 3)[1] for _ in range(5)]
-  assert {id: last['batch_id'] for id, last in collection_contents.last_runs([row], ['a']).items()} == {collection: second}
+  assert collection_contents.last_runs([row], ['a']) == {collection: NOW - datetime.timedelta(days=5)}
   assert page(['a'], limit=1) == ([second], second) and page(['a'], limit=1, before=second) == ([first], None)
   # we don't look at them all for a page: the next ones go on from there
   monkeypatch.setattr(collection_contents, 'MAX_BATCHES_LOOKED_AT', 3)

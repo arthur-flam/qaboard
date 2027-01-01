@@ -2273,7 +2273,6 @@ paths:
               required: [project, inputs]
               properties:
                 project: {type: string, example: group/repo}
-                only_known: {type: boolean, default: false, description: "Add and change nothing: only answer which inputs the project sees, from its runs or in a collection. The others have a null `id`. Anyone who reads the project can."}
                 inputs:
                   type: array
                   maxItems: 10000
@@ -2297,7 +2296,7 @@ paths:
                     items:
                       type: object
                       properties:
-                        id: {type: [integer, string, "null"], description: "Null with `only_known`, when the project does not see it."}
+                        id: {type: [integer, string]}
                         database: {type: string}
                         path: {type: string}
                         new: {type: boolean, description: The project didn't have it.}
@@ -2309,6 +2308,56 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {description: "More than 10,000 inputs, or metadata that is too big."}
+
+  /inputs/find:
+    post:
+      tags: [Inputs]
+      operationId: findInputs
+      summary: Find which inputs a project has
+      description: >-
+        Gives the ids of the files that the project sees, from its runs, added before any or in a collection. It changes nothing: it's a POST
+        because `inputs` can be long, and needs the `read` scope only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, inputs]
+              properties:
+                project: {type: string, example: group/repo}
+                inputs:
+                  type: array
+                  maxItems: 10000
+                  items:
+                    type: object
+                    required: [database, path]
+                    properties:
+                      database: {type: string, example: /mnt/data}
+                      path: {type: string, example: night/street/0001.raw}
+      responses:
+        "200":
+          description: The inputs, in their order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inputs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: [integer, "null"], description: Null when the project doesn't see it.}
+                        public_id: {type: [string, "null"]}
+                        database: {type: string}
+                        path: {type: string}
+                  known: {type: integer, description: How many the project sees.}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413": {description: "More than 10,000 inputs."}
 
   /inputs/{input_id}/thumbnail:
     get:
@@ -2944,10 +2993,10 @@ paths:
         takes sets by name, and gives them all.
       parameters:
         - $ref: "#/components/parameters/project"
-        - {name: set, in: query, description: "Only those of these sets: ids (integer or public) or names, comma-separated. By default the sets that the project lists, but the archived: those only when they're named here. `404` (`annotation_set_not_found`) for one that you don't see.", schema: {type: string}}
+        - {name: set, in: query, description: "Only those of these sets: names or ids (integer or public), comma-separated. A name comes first when it looks like an id. By default the sets that the project lists, but the archived: those only when they're named here. `404` (`annotation_set_not_found`) for one that you don't see.", schema: {type: string}}
         - {name: label, in: query, description: "Only those with one of these labels: repeat it. Empty (`label=`): those without any label.", schema: {type: array, maxItems: 200, items: {type: string}}, explode: true}
         - {name: type, in: query, description: "Only the regions of these types: repeat it. `whole`: about the whole input.", schema: {type: array, items: {type: string, enum: [bbox, polygon, point, interval, lines, whole]}}, explode: true}
-        - {name: by, in: query, description: "Only those that these users made: ids or user names, comma-separated. `none`: made by people whose account was deleted.", schema: {type: string}}
+        - {name: by, in: query, description: "Only those that these users made: user names or ids, comma-separated. `none`: made by people whose account was deleted.", schema: {type: string}}
         - {name: week, in: query, description: "Only those made in the week (UTC, from Monday) of this day.", schema: {type: string, format: date}, example: "2027-01-04"}
         - {name: q, in: query, description: "Words in the labels, the description, the quote or the input's full path, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "Only those on the inputs under this folder, as in `GET /inputs`.", schema: {type: string}}
@@ -2993,10 +3042,10 @@ paths:
         with `label=car`, `labels` still counts the others.
       parameters:
         - $ref: "#/components/parameters/project"
-        - {name: set, in: query, description: "Only those of these sets: ids (integer or public) or names, comma-separated. By default the sets that the project lists, but the archived: those only when they're named here. `404` (`annotation_set_not_found`) for one that you don't see.", schema: {type: string}}
+        - {name: set, in: query, description: "Only those of these sets: names or ids (integer or public), comma-separated. A name comes first when it looks like an id. By default the sets that the project lists, but the archived: those only when they're named here. `404` (`annotation_set_not_found`) for one that you don't see.", schema: {type: string}}
         - {name: label, in: query, description: "Only those with one of these labels: repeat it. Empty (`label=`): those without any label.", schema: {type: array, maxItems: 200, items: {type: string}}, explode: true}
         - {name: type, in: query, description: "Only the regions of these types: repeat it. `whole`: about the whole input.", schema: {type: array, items: {type: string, enum: [bbox, polygon, point, interval, lines, whole]}}, explode: true}
-        - {name: by, in: query, description: "Only those that these users made: ids or user names, comma-separated. `none`: made by people whose account was deleted.", schema: {type: string}}
+        - {name: by, in: query, description: "Only those that these users made: user names or ids, comma-separated. `none`: made by people whose account was deleted.", schema: {type: string}}
         - {name: week, in: query, description: "Only those made in the week (UTC, from Monday) of this day.", schema: {type: string, format: date}, example: "2027-01-04"}
         - {name: q, in: query, description: "Words in the labels, the description, the quote or the input's full path, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "Only those on the inputs under this folder, as in `GET /inputs`.", schema: {type: string}}
@@ -3005,7 +3054,7 @@ paths:
         - {name: annotation, in: query, description: "Only this one: its id.", schema: {type: string}}
         - {name: labels_q, in: query, description: "Only list the labels that contain this text.", schema: {type: string, maxLength: 100}}
         - {name: labels_sort, in: query, description: "`used`: the most used labels first. `rare`: the least.", schema: {type: string, enum: [used, rare], default: used}}
-        - {name: coverage, in: query, description: "`all`: `project_inputs` has the inputs of any kind. By default, with `set`, only the kinds of files that these sets have annotations on.", schema: {type: string, enum: [all]}}
+        - {name: coverage, in: query, description: "`all`: `to_annotate` has the inputs of any kind. By default, with `set`, only the kinds of files that these sets have annotations on.", schema: {type: string, enum: [all]}}
       responses:
         "200":
           description: The counts.
@@ -3016,13 +3065,13 @@ paths:
                 properties:
                   total: {type: integer, description: The annotations that match.}
                   inputs: {type: integer, description: The inputs they are on.}
-                  project_inputs: {type: integer, description: "The project's inputs (under `folder`), as the Inputs page lists them, of the `kinds` below. With `collection`: that collection's inputs."}
-                  annotated: {type: integer, description: "How many of `project_inputs` have annotations in the sets filtered by, whatever the other filters. The others: `GET /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`."}
-                  all_inputs: {type: integer, description: "`project_inputs`, of any kind."}
-                  kinds: {type: array, description: "The kinds of files that `project_inputs` is limited to: those that the sets filtered by have annotations on. Empty: not limited.", items: {type: string, enum: [image, video, audio, text, folder, other]}}
+                  to_annotate: {type: integer, description: "What there is to annotate: the project's inputs (under `folder`), as the Inputs page lists them, of the `kinds` below. With `collection`: that collection's inputs."}
+                  annotated: {type: integer, description: "How many of `to_annotate` have annotations in the sets filtered by, whatever the other filters. The others: `GET /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`."}
+                  all_inputs: {type: integer, description: "`to_annotate`, of any kind."}
+                  kinds: {type: array, description: "The kinds of files that `to_annotate` is limited to: those that the sets filtered by have annotations on. Empty: not limited.", items: {type: string, enum: [image, video, audio, text, folder, other]}}
                   unlisted:
                     type: object
-                    description: "Why `inputs` can be more than `annotated`, when sets, a folder or a collection are the only filters: annotated inputs that aren't in `project_inputs`."
+                    description: "Why `inputs` can be more than `annotated`, when sets, a folder or a collection are the only filters: annotated inputs that aren't in `to_annotate`."
                     properties: {count: {type: integer}, missing: {type: integer, description: "Those whose file the server found missing."}}
                   disagreements:
                     type: object
@@ -3435,7 +3484,7 @@ paths:
         - {name: q, in: query, description: "Words the input's path contains.", schema: {type: string}}
         - {name: folder, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: meta, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
-        - {name: kind, in: query, description: "Only this kind of file, from its name. `folder`: without an extension.", schema: {$ref: "#/components/schemas/InputKind"}}
+        - {name: kind, in: query, description: "As in `GET /inputs`.", schema: {type: string}, example: "text,audio"}
         - {name: missing, in: query, description: "The inputs whose file the server found missing: `show` them with the others (default: they are in the collection), `hide` them, or `only` them.", schema: {type: string, enum: [show, hide, only], default: show}}
         - {name: never_run, in: query, description: "`1`: only the inputs without any run in the project.", schema: {type: string, enum: ["0", "1"], default: "0"}}
         - {name: region_label, in: query, description: "Only the regions with this label, as the collection keeps it.", schema: {type: string, maxLength: 200}}
@@ -3474,8 +3523,7 @@ paths:
                 type: object
                 properties:
                   batches: {type: array, items: {$ref: "#/components/schemas/CollectionBatch"}}
-                  more: {type: boolean, description: "There may be older ones: ask for the next page, even if this one is empty (many batches of other projects ran on the collection)."}
-                  next: {type: [integer, string, "null"], description: "The `before` of the next page, null when there are no more."}
+                  next: {type: [integer, string, "null"], description: "The `before` of the next page, null when there are no more. A page can be empty and have one: many batches of other projects ran on the collection."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -3530,7 +3578,7 @@ paths:
         - {name: q, in: query, description: "Words the input's path contains.", schema: {type: string}}
         - {name: folder, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: meta, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
-        - {name: kind, in: query, description: "Only this kind of file, from its name. `folder`: without an extension.", schema: {$ref: "#/components/schemas/InputKind"}}
+        - {name: kind, in: query, description: "As in `GET /inputs`.", schema: {type: string}, example: "text,audio"}
         - {name: missing, in: query, description: "The inputs whose file the server found missing: `show` them with the others (default: they are in the collection), `hide` them, or `only` them.", schema: {type: string, enum: [show, hide, only], default: show}}
         - {name: never_run, in: query, description: "`1`: only the inputs without any run in the project.", schema: {type: string, enum: ["0", "1"], default: "0"}}
         - {name: region_label, in: query, description: "Only the regions with this label, as the collection keeps it.", schema: {type: string, maxLength: 200}}

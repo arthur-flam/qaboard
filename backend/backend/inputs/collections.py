@@ -13,7 +13,8 @@ from typing import Optional, Tuple, List, NamedTuple, Iterable, Dict
 from urllib.parse import quote, urlencode
 
 import yaml
-from qaboard.matching import MAX_TIME
+from qaboard.matching import MAX_POINTS, MAX_TIME
+from qaboard.text_lines import MAX_QUOTE
 
 from ..access.policy import prefixes, is_valid_project_id
 from .metadata_sync import numeric_sql
@@ -105,9 +106,8 @@ REGION_KEYS = {
   'lines': ('type', *REGION_LINES, 'quote', 'annotation'),
 }
 MAX_COORDINATE = 1_000_000
-MIN_POINTS, MAX_POINTS = 3, 1000
+MIN_POINTS = 3
 MAX_LINE = 1_000_000_000
-MAX_QUOTE = 1000
 
 
 def clean_times(value: dict, current: Optional[dict] = None, where: str = '', error=CollectionError) -> dict:

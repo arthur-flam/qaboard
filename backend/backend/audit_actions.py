@@ -278,6 +278,7 @@ NOT_AUDITED = {
   'tuning_params.py:get_params': "read-only: what the project's params() says about a batch's parameters, like get_group lists its tests",
   'tuning.py:list_batches': "read-only: lists the batches people can run on a commit (POST for the list of batch files)",
   'input_annotations.py:find_annotations': "read-only: annotations, a POST for the list of inputs",
+  'inputs.py:find_inputs': "read-only: which inputs a project has, a POST for the list",
   'image.py:get_rois': "read-only: an image diff",
   'video.py:get_video_diff': "read-only: a video diff",
   'storage.py:storage_preview': "read-only: what a deletion would delete",

@@ -11,6 +11,7 @@ GET /api/v1/inputs?...&fields=id         only the ids of every input that matche
 GET /api/v1/inputs?...&fields=regions    the regions annotated on them, in the set and with the label filtered by, as members of a collection
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
+POST /api/v1/inputs/find {project, inputs: [{database, path}]}   which of them the project has: a POST that only reads
 GET /api/v1/inputs/by-path?project=&path=&database=   the inputs with this path, or full path: several databases can have it
 GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, its sidecar files, its lineage
                                          (what it was made from, what was made from it), and where the viewers read it
@@ -40,18 +41,18 @@ from qaboard.api import dir_to_url
 from backend.flask_app import app
 from backend.database import db_session, end_transaction
 from ..inputs import catalog, annotation_browse, annotation_catalog
-from ..inputs.collection_contents import KIND_NAMES
 from ..inputs.collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
   input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, refuse_unreadable, goes_out, user_of, MAX_INPUTS, MAX_RUNS,
 )
+from ..inputs.file_kinds import clean_kinds
 from ..access import can
 from ..access.policy import prefixes
 from .. import locations, projects, storage
 from ..audit import audit
 from .. import bucket_inputs, buckets
 from ..inputs import dates as input_dates, files as input_files, folders as input_folders, lineage as input_lineage, previews as input_previews
-from .auth import get_current_user, require_project_access, login_required, ingest_access
+from .auth import get_current_user, require_project_access, login_required, reads_only, ingest_access
 from .files import readable_file, check_read_access
 from ..server_timing import timed
 from ..public_ids import resolves, ref_of, id_of, MISSING
@@ -113,10 +114,7 @@ def filters_from_args() -> catalog.InputFilters:
   origin = request.args.get('origin') or None
   if origin is not None and origin not in input_lineage.ORIGINS:
     raise CollectionError(f"`origin` is one of: {', '.join(input_lineage.ORIGINS)}")
-  # what their file is: `kind=text,audio`
-  kinds = [kind for kind in (request.args.get('kind') or '').split(',') if kind]
-  if any(kind not in KIND_NAMES for kind in kinds):
-    raise CollectionError(f"`kind` is one or more of: {', '.join(KIND_NAMES)}")
+  kinds = clean_kinds(request.args.get('kind'))
   with timed('folders'):
     readable, unreachable = input_files.readable_folders(), input_files.unreachable_folders()
   return catalog.InputFilters(
@@ -422,7 +420,6 @@ def add_inputs():
   `database`, like runs send them. Metadata is merged into the input's (data.metadata, where runs write theirs).
   At most 10,000 inputs per request. Needs collections.write, like saving a collection.
   `not_found`: true for a new one whose file isn't there, when the server is able to look (backend/inputs/files.py). It's added anyway: its file can be elsewhere.
-  `only_known`: true adds and changes nothing, those the project doesn't see come with a null id. For anyone who reads it.
   """
   body = request.get_json(silent=True)
   try:
@@ -432,17 +429,10 @@ def add_inputs():
     inputs = clean_new_inputs(body.get('inputs'))
   except CollectionError as e:
     return error_response(e)
-  only_known = body.get('only_known') is True
-  if forbidden := require_project_access(None, project_id, 'project.read' if only_known else 'collections.write'):
+  if forbidden := require_project_access(None, project_id, 'collections.write'):
     return forbidden
   if not catalog.project_exists(project_id):
     return jsonify({"error": f"The project {project_id} doesn't exist yet: it does once it has runs.", "reason": "project_not_found"}), 404
-  if only_known:
-    known = catalog.known_inputs(project_id, inputs)
-    # those that importing annotations accepts: also in a collection that the project sees
-    seen = set(annotation_catalog.inputs_seen([row['id'] for row in known if row['id'] is not None], readable_scope(project_id), prefixes(project_id), current_user_info()[1]))
-    known = [row if row['id'] in seen else {**row, "id": None, "public_id": None} for row in known]
-    return jsonify({"inputs": [{**row, "new": row['id'] is None} for row in known], "added": 0, "known": sum(row['id'] is not None for row in known)})
   added = catalog.add_inputs(project_id, inputs)
   # added again: their files are back (a file still missing is found missing again by its thumbnail or "Check files")
   back = input_files.unmark(row['id'] for row in added)
@@ -465,6 +455,30 @@ def add_inputs():
                 **({"not_found": True} if row['id'] in gone else {})} for row in added],
     "added": len(new), "known": len(added) - len(new),
   })
+
+
+@app.route("/api/v1/inputs/find", methods=['POST'])
+@app.route("/api/v1/inputs/find/", methods=['POST'])
+@reads_only
+def find_inputs():
+  """
+  {project, inputs: [{database, path}]} => {inputs: [{id, public_id, database, path}], known}: which of them the project has, in their order, with
+  null ids for those it doesn't see. `known`: how many it has. It only reads: a POST because `inputs` can be long.
+  """
+  body = request.get_json(silent=True)
+  try:
+    if not isinstance(body, dict):
+      raise CollectionError("Expected a JSON object: {project, inputs: [{database, path}]}")
+    project_id = clean_project(body.get('project'))
+    inputs = clean_new_inputs(body.get('inputs'))
+  except CollectionError as e:
+    return error_response(e)
+  if forbidden := require_project_access(None, project_id, 'project.read'):
+    return forbidden
+  rows = catalog.known_inputs(project_id, inputs)
+  # those that importing annotations accepts: also in a collection that the project sees
+  seen = set(annotation_catalog.inputs_seen([row['id'] for row in rows if row['id'] is not None], readable_scope(project_id), prefixes(project_id), current_user_info()[1]))
+  return jsonify({"inputs": [row if row['id'] in seen else {**row, "id": None, "public_id": None} for row in rows], "known": sum(row['id'] in seen for row in rows)})
 
 
 # how long adding inputs may look for their files. Those left aren't said

@@ -204,9 +204,6 @@ export const screenToFrame = ({ x, y }, frame, transform) => ({
   y: (y - transform.origin.y) / (transform.scale * frame.sy),
 });
 
-// A drag of (dx, dy) CSS pixels, in pixels of a region's frame
-export const screenDelta = (dx, dy, frame, transform) => ({ dx: dx / (transform.scale * frame.sx), dy: dy / (transform.scale * frame.sy) });
-
 // The regions at a point of the image shown (in its pixels), the smallest first: their indexes. regions: [{ x, y, w, h, imageWidth?, passive?, ... }]
 // By their shape: next to an outline isn't on it, though it's in its bounds. Points first: they're what people aim at.
 // least: those smaller than that (in pixels of the image shown) count as that large, else tiny ones can't be clicked. An outline's line too
@@ -236,7 +233,6 @@ export const regionsAt = (regions, point, size, least = 0) => {
 };
 // A point's marker is larger than what's the least to click
 const POINT_TARGET = 1.5;
-export const regionAt = (regions, point, size, least) => regionsAt(regions, point, size, least)[0] ?? null;
 
 // Which of the regions stacked at a point (their ids, the smallest first) a click selects: the smallest, then, when people click there
 // again (same_place) or when it's the one selected, the next one

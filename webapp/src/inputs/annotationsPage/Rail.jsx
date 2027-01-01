@@ -7,7 +7,7 @@ import { useUrlText } from "../../hooks/useUrlText";
 import { Link } from "../../routing/router";
 import { plural_number } from "../../utils/plural";
 import { set_color } from "../../viewers/images/regionProviders";
-import { group_owner, sharing_summary } from "../annotations";
+import { group_owner, person, sharing_summary } from "../annotations";
 import { kinds, manage_sets_path, names_set, ref_of, summaryQuery } from "./browse";
 import styles from "./page.module.css";
 
@@ -102,13 +102,13 @@ const Types = ({ summary, filters, toggle }) => {
 };
 
 const People = ({ summary, filters, toggle, setDisagree }) => {
-  const people = summary.people.map(({ user, count }) => ({ ref: user ? ref_of(user) : 'none', name: user ? user.full_name || user.user_name : 'People who left', id: user?.id, user_name: user?.user_name, count }));
+  const people = summary.people.map(({ user, count }) => ({ ref: user ? ref_of(user) : 'none', name: user ? person(user) : 'People who left', id: user?.id, user_name: user?.user_name, count }));
   const most = most_of(people);
   const { count: disagreeing = 0, inputs: disagreed = 0 } = summary.disagreements ?? {};
   if (people.length < 2 && filters.by.length === 0 && !disagreeing && !filters.disagree) return null;
-  const chosen = person => filters.by.find(value => value === person.ref || value === String(person.id) || value === person.user_name);
+  const chosen = one => filters.by.find(value => value === one.ref || value === String(one.id) || value === one.user_name);
   return <Facet title="People"><ul>
-    {people.map(person => <Choice key={person.ref} name={person.name} icon="person" count={person.count} share={person.count / most} pressed={!!chosen(person)} onClick={() => toggle('by', chosen(person) ?? person.ref)}/>)}
+    {people.map(one => <Choice key={one.ref} name={one.name} icon="person" count={one.count} share={one.count / most} pressed={!!chosen(one)} onClick={() => toggle('by', chosen(one) ?? one.ref)}/>)}
     {(disagreeing > 0 || filters.disagree) && <Choice
       name="People disagree" icon="not-equal-to" count={disagreeing} share={disagreeing / most} pressed={filters.disagree} onClick={setDisagree}
       title={`What people of one set said of ${plural_number(disagreed, 'input')}, and don't agree on: good and bad, or a label and “nothing to mark”`}

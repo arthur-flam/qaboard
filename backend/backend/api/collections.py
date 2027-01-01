@@ -38,6 +38,7 @@ from ..inputs.collections import (
   is_shared, is_owner, is_visible_to, name_taken_message, region_key, annotation_id, goes_out, MAX_DESCRIPTION, MAX_NOTES,
   clean_metadata_filters, normalize_folder, refuse_unreadable, serialize_cover, iso,
 )
+from ..inputs.file_kinds import clean_kinds
 from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes
@@ -304,8 +305,8 @@ def list_collections():
   def shown(row) -> dict:
     if not covers_asked:
       return {}
-    last = last_runs.get(row['id'])
-    return {"covers": [serialize_cover(cover, project_id) for cover in covers.get(row['id'], [])], "last_run": {"at": iso(last['at'])} if last else None}
+    last_at = last_runs.get(row['id'])
+    return {"covers": [serialize_cover(cover, project_id) for cover in covers.get(row['id'], [])], "last_run": {"at": iso(last_at)} if last_at else None}
   my_groups = [{"id": g['id'], "public_id": g.get('public_id'), "name": g['name']} for g in catalog.groups_of(user_id)]
   group_ids: list = [g['id'] for g in my_groups]
   projects = {row['project_id'] for row in rows} | {project_id}
@@ -563,19 +564,16 @@ def edit_collection(collection_id):
 def filters_of(project_id: str):
   """
   (the filters of the query string, the annotation sets shown, None), or (None, None, an error response). The Inputs page's: q, folder,
-  meta, missing (here `show` by default: they're in the collection), annotation_set, label, has_annotations, without_annotations; and `kind`
-  of file, `never_run`, `region_label`: a label of the member's own region.
+  meta, missing (here `show` by default: they're in the collection), annotation_set, label, has_annotations, without_annotations, kind;
+  and `never_run`, `region_label`: a label of the member's own region.
   """
   try:
     refuse_unreadable(request.args)
-    kind = request.args.get('kind') or None
-    if kind is not None and kind not in collection_contents.KIND_NAMES:
-      raise CollectionError(f"`kind` is one of: {', '.join(collection_contents.KIND_NAMES)}")
     region_label = request.args.get('region_label') or None
     if region_label is not None and len(region_label) > 200:
       raise CollectionError("`region_label` is a label of a region")
     filters = collection_contents.MemberFilters(
-      kind=kind, never_run=flag(request.args.get('never_run'), False), region_label=region_label,
+      kinds=clean_kinds(request.args.get('kind')), never_run=flag(request.args.get('never_run'), False), region_label=region_label,
       tokens=search_tokens(request.args.get('q')), folder=normalize_folder(request.args.get('folder')), live=False,
       metadata=clean_metadata_filters(request.args.get('meta')), missing=clean_missing(request.args.get('missing') or 'show'),
     )
@@ -607,8 +605,9 @@ def collection_summary(collection_id):
 @resolves(Collection, 'collection_id')
 def collection_batches(collection_id):
   """
-  {batches, more, next}: those that ran on it, the newest first, from the project it's seen from and its subprojects, with their commit, and of
-  their runs on it: how many, how they went, and the versions they ran. ?limit=10&before=<next>: the next ones, when there are `more`.
+  {batches, next}: those that ran on it, the newest first, from the project it's seen from and its subprojects, with their commit, and of
+  their runs on it: how many, how they went, and the versions they ran. ?limit=10&before=<next>: the next ones, null when there are none. A page can be
+  empty and have a `next`: many batches of other projects ran on it.
   """
   row, project_id, error = get_collection(collection_id)
   if error:
@@ -629,7 +628,7 @@ def collection_batches(collection_id):
     "at": iso(b['latest_output_datetime'] or b['created_date']),
     "runs": int(b['runs']), "pending": int(b['pending']), "failed": int(b['failed']), "deleted": int(b['deleted']),
     "versions": sorted(int(v) for v in b['versions'] or [] if v.isdecimal()),
-  } for b in rows], "more": following is not None, "next": None if following is None else row_ref(db_session.get(Batch, following))})
+  } for b in rows], "next": None if following is None else row_ref(db_session.get(Batch, following))})
 
 
 @app.route("/api/v1/collections/<ref:collection_id>/compare", methods=['GET'])
@@ -777,7 +776,7 @@ def save_version(collection_id):
         raise CollectionError(f"Version {restored} has the inputs of version {row['latest_version']}, the latest: there is nothing to restore.", reason='nothing_changed')
       notes = notes or f"Back to @{restored}"
       # it had them: neither its inputs nor its regions are checked again
-      allowed, kept = {input_id for input_id, _ in members}, {(input_id, region_key(region)): region for input_id, region in members if region is not None}
+      allowed, kept = {input_id for input_id, _ in members}, kept_regions(old['id'])
     if members is None:
       members = [(m['id'], m.get('region')) for m in catalog.member_refs(latest['id'])] if latest else []
     counts: dict = {}

@@ -473,6 +473,12 @@ table.table td.name {
 }
 
 /* names matter more than who changed it, or what it's for */
+@media (max-width: 640px) {
+  /* as wide as the screen: the feedback button is over its right end */
+  .selection {
+    padding-right: calc(12px + var(--qa-feedback-room, 0px) / 2);
+  }
+}
 @media (max-width: 1100px) {
   .table .who,
   .table .description {

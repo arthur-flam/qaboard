@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 
 import {
   centeredRect, clampRect, copyRect, describeRect, dragRect, dragTo, edgePan, flippedHandle, moveRect, nextInStack, nudgeRect, rectFromDrag,
-  rectToScreen, regionAt, regionsAt, regionFrame, resizeRect, roomToPan, sameRect, sayRegion, screenDelta, screenToFrame, snapRect, startDrag,
+  rectToScreen, regionsAt, regionFrame, resizeRect, roomToPan, sameRect, sayRegion, screenToFrame, snapRect, startDrag,
 } from '../regionEditing';
 
 const bounds = { width: 100, height: 50 };
@@ -123,9 +123,8 @@ describe('frames: regions of an image of another size', () => {
     expect(frame).toEqual({ width: 2000, height: 1000, sx: 0.5, sy: 0.5 });
     const transform = { origin: { x: 10, y: 20 }, scale: 0.5 };
     expect(rectToScreen(region, frame, transform)).toEqual({ left: 60, top: 45, width: 100, height: 50 });
-    // and back: a point on screen, a drag on screen, in the region's own pixels
+    // and back: a point on screen, in the region's own pixels
     expect(screenToFrame({ x: 60, y: 45 }, frame, transform)).toEqual({ x: 200, y: 100 });
-    expect(screenDelta(10, -5, frame, transform)).toEqual({ dx: 40, dy: -20 });
     // without imageWidth, the region is in the pixels of the image shown
     expect(regionFrame({ x: 0, y: 0, w: 1, h: 1 }, { width: 1000, height: 500 })).toEqual({ width: 1000, height: 500, sx: 1, sy: 1 });
   });
@@ -142,9 +141,9 @@ describe('frames: regions of an image of another size', () => {
       { id: 'small', x: 200, y: 100, w: 100, h: 100, imageWidth: 2000, imageHeight: 1000 },
       { id: 'broken', x: null, y: 0, w: 10, h: 10 },
     ];
-    expect(regionAt(regions, { x: 120, y: 70 }, size)).toBe(1);
-    expect(regionAt(regions, { x: 300, y: 300 }, size)).toBe(0);
-    expect(regionAt(regions, { x: 800, y: 300 }, size)).toBe(null);
+    expect(regionsAt(regions, { x: 120, y: 70 }, size)).toEqual([1, 0]);
+    expect(regionsAt(regions, { x: 300, y: 300 }, size)).toEqual([0]);
+    expect(regionsAt(regions, { x: 800, y: 300 }, size)).toEqual([]);
   });
 });
 

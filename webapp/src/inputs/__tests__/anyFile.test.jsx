@@ -178,6 +178,7 @@ describe('what people say of a whole input', () => {
     ['a suggestion: not what was typed to find it', 'ne', ['Enter'], ['needs-work']],
     ['left for something else: what was typed', 'zzz', [], ['zzz']],
   ])('leaving the field. %s', async (_, typed, keys, expected) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const { calls } = await open([log], {}, ['needs-work', 'nearly-good']);
     await screen.findByText('5 lines');
@@ -194,18 +195,19 @@ describe('what people say of a whole input', () => {
     if (keys.length === 0) act(() => dialog().focus());
     expect(dialog()).toHaveFocus();
     expect(field).toHaveValue('');
-    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(calls.map(call => [call.method, call.body.labels])).toEqual(expected.length ? [['POST', expected]] : []);
   });
 
   test('a description, then Esc: saved once', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const { calls } = await open([log]);
     await screen.findByText('5 lines');
     fireEvent.click(screen.getByRole('button', { name: 'Describe' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), { target: { value: 'Rain on the lens' } });
     press('Escape');
-    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(calls.map(call => [call.method, call.body.description])).toEqual([['POST', 'Rain on the lens']]);
   });
 

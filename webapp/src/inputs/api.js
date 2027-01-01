@@ -7,7 +7,7 @@ import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/
 import { http } from "../api/http";
 import { item_key } from "./gridSelection";
 import { pages_of_changing } from "./pagesOfChanging";
-import { path_segment, stringify_query } from "../routing/selection";
+import { path_segment, with_query } from "../routing/selection";
 import { ref, is_ref } from '../publicIds';
 import { is_audio } from "../viewers/fileTypes";
 import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
@@ -26,6 +26,8 @@ import { is_box } from "../utils/runArea";
 // stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
 // `recorded`, `modified`: when, as ranges of days, 2025-03-01..2025-03-31 (dates.js)
 export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, recorded: '', modified: '', live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', annotation_set: '', label: '', has_annotations: false, without_annotations: false, kind: '' };
+// What clears them, in the address. Not the sort, nor what the page hides (missing, unreachable, live)
+export const no_inputs_filters = { q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', annotation_set: '', label: '', has_annotations: '', without_annotations: '', kind: '', ask: '', similar: '' };
 // where inputs come from: 'runs', those made from runs (exported files saved as a collection), or '' for all
 export const origin_filters = ['', 'runs'];
 // what to do with the inputs whose file the server found missing (Input.file_missing_since): hide them, show them, only them
@@ -538,17 +540,11 @@ export const parse_ref = ref => {
 };
 
 export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${typeof collection === 'object' ? ref(collection) : collection}${version ? `?version=${version}` : ''}`;
-export const collection_path_with = (project, collection, query = {}) => {
-  const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')));
-  return `${collection_path(project, collection)}${search ? `?${search}` : ''}`;
-};
+export const collection_path_with = (project, collection, query) => with_query(collection_path(project, collection), query);
 export const collections_index_path = project => `/${path_segment(project)}/collections`;
 // the sets of annotations (AnnotationSetsPage.jsx)
 export const annotation_sets_path = project => `/${path_segment(project)}/annotations`;
-export const inputs_path = (project, query = {}) => {
-  const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')));
-  return `/${path_segment(project)}/inputs${search ? `?${search}` : ''}`;
-};
+export const inputs_path = (project, query) => with_query(`/${path_segment(project)}/inputs`, query);
 
 // -- Code for the collection's page. `types`: of its regions (its summary's `region_types`), `whole`: it has whole inputs too.
 // Each type of region says where it is with its own keys: code that reads "xywh" of a point fails
@@ -688,7 +684,6 @@ export const collectionQuery = (id, version, project) => queryOptions({
 // What collection pages are cached by: their URL's id, public or integer
 export const collection_keys = collection => [String(collection?.id ?? ''), collection?.public_id].filter(Boolean);
 
-// The inputs of a version, in their order. The server answers {inputs, total}, or a list
 const short_hash = (text = '') => ([...text].reduce((hash, char) => (Math.imul(hash, 33) ^ char.charCodeAt(0)) >>> 0, 5381)).toString(36);
 
 // -- Members of a collection's version: an input, or a region of it (`region`: a crop, {x, y, w, h} in the input's pixels,
@@ -709,6 +704,7 @@ export const member_key = input => input?.region ? `${input.id}@${region_text(in
 export const member_of = input => input?.region ? { input: input.id, region: input.region } : input.id;
 export const key_of_member = member => typeof member === 'object' && member !== null ? `${member.input}@${region_text(member.region)}` : member;
 const keyed = input => input?.region ? { ...input, member_key: member_key(input) } : input;
+// The inputs of a version, in their order. The server answers {inputs, total}, or a list
 const as_members = data => {
   const answer = Array.isArray(data) ? { inputs: data, total: data.length } : { ...data, inputs: data?.inputs ?? [], total: data?.total ?? data?.inputs?.length ?? 0 };
   return { ...answer, inputs: answer.inputs.map(keyed) };
@@ -776,12 +772,12 @@ export const collectionSummaryQuery = (id, version, { project, ...filters } = {}
   placeholderData: (previous, query) => query?.queryKey[1] === String(id) ? previous : undefined,
 });
 
-// The batches that ran on it, the newest first, whatever the version: {batches: [CollectionBatch], more, next}. A page can be empty, with more after it
+// The batches that ran on it, the newest first, whatever the version: {batches: [CollectionBatch], next}. A page can be empty and have a next one
 export const collectionBatchesQuery = (id, project) => infiniteQueryOptions({
   queryKey: ['collection-batches', String(id), project ?? null],
   queryFn: async ({ pageParam, signal }) => (await http.get(`/api/v1/collections/${id}/batches`, { params: { project: project || undefined, limit: 6, before: pageParam }, signal })).data,
   initialPageParam: undefined,
-  getNextPageParam: last => last?.more ? last.next ?? last.batches?.at(-1)?.id : undefined,
+  getNextPageParam: last => last?.next ?? undefined,
   enabled: is_ref(id),
   staleTime: 60 * 1000,
 });
@@ -861,12 +857,13 @@ export const is_pinned_for = (collection, group) => (collection?.pinned_for ?? [
 const by_name = (a, b) => a.name.localeCompare(b.name);
 // pinned for everyone or one of the user's groups (the server says), else for anyone
 export const is_pinned = c => c.pinned ?? (c.pinned_for ?? []).length > 0;
+// Of a parent project: seen from this one, that can use it
+export const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
 // Pinned (for one of the user's groups or everyone), favorites, then the others by group ("night/hard" is in "night").
 // Collections of ancestor projects are listed apart, by project.
 export const organize_collections = (list = [], project) => {
-  const is_inherited = c => c.inherited ?? (!!c.project && c.project !== project);
-  const own = list.filter(c => !is_inherited(c));
-  const inherited = list.filter(is_inherited);
+  const own = list.filter(c => !is_inherited(c, project));
+  const inherited = list.filter(c => is_inherited(c, project));
   const pinned = list.filter(is_pinned).sort(by_name);
   const favorites = list.filter(c => c.favorite && !pinned.includes(c)).sort(by_name);
   const ancestors = [...new Set(inherited.map(c => c.project))].sort((a, b) => b.length - a.length)

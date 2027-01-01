@@ -1,17 +1,18 @@
-// Inputs loaded by pages (useInfiniteQuery), read by index: what InputGrid and the viewer need.
-import { useEffect, useState } from "react";
+// Inputs, or their annotations, loaded by pages (useInfiniteQuery), read by index: what their grids and the viewer need.
+import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
 
-// `total`: how many there are in all, when it's counted apart from the pages (null until known: then, those loaded)
-export const usePagedInputs = (options, { total = null } = {}) => {
+// `rows`: what a page calls them. `total`: how many there are in all, when it's counted apart from the pages (null until known: then, those loaded)
+export const usePaged = (options, { rows, total = null }) => {
   const query = useInfiniteQuery(options);
-  const pages = query.data?.pages ?? [];
-  const items = pages.flatMap(page => page.inputs ?? []);
-  const first = pages[0];
-  // (a page says when it's the last: what's loaded is then what there is, whatever was counted before or after)
+  const pages = query.data?.pages;
+  const items = useMemo(() => (pages ?? []).flatMap(page => page[rows] ?? []), [pages, rows]);
+  const first = pages?.[0];
+  // A page says when it's the last: what's loaded is then what there is, whatever was counted. Until then there is at least one more, also when the
+  // total says no: inputs annotated in a list of those without annotations stay in it, and annotations made since the first page aren't in its total
   const known_total = total ?? first?.total ?? 0;
-  const count = query.hasNextPage ? Math.max(known_total, items.length) : items.length;
+  const count = query.hasNextPage ? Math.max(known_total, items.length + 1) : items.length;
   const item_at = index => items[index];
   // `loadMore(index)`: the grid and the viewer need the inputs up to `index` (without it: the next page). Pages load
   // one after the other until they're there, also when users scroll faster than pages arrive.
@@ -19,11 +20,9 @@ export const usePagedInputs = (options, { total = null } = {}) => {
   const loadMore = index => setWanted(w => Math.max(w, index ?? items.length));
   // (a page that failed would fail again, at once and without end: people say when to retry)
   const { hasNextPage, isFetchingNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
-  // Inputs annotated in a list of those without annotations stay in it, and aren't in a newer total: it can't say that all are loaded, the next page does
-  const is_total_short = known_total > 0 && known_total <= items.length;
   useEffect(() => {
-    if ((wanted >= items.length || is_total_short) && hasNextPage && !isFetchingNextPage && !isFetching && !isFetchNextPageError) fetchNextPage();
-  }, [wanted, items.length, is_total_short, hasNextPage, isFetchingNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+    if (wanted >= items.length && hasNextPage && !isFetchingNextPage && !isFetching && !isFetchNextPageError) fetchNextPage();
+  }, [wanted, items.length, hasNextPage, isFetchingNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
   // other filters, another list: from its start
   const key = JSON.stringify(options.queryKey);
   const [seen_key, setSeenKey] = useState(key);
@@ -36,11 +35,13 @@ export const usePagedInputs = (options, { total = null } = {}) => {
     count,
     item_at,
     loadMore,
+    pages: pages ?? [],
     first,
     isPending: query.isPending,
     // the list of the previous filters, while the next one loads
     isPlaceholderData: query.isPlaceholderData,
     isFetching: query.isFetching,
+    dataUpdatedAt: query.dataUpdatedAt,
     isFetchingNextPage: query.isFetchingNextPage,
     hasNextPage: query.hasNextPage,
     fetchNextPage: query.fetchNextPage,
@@ -50,3 +51,4 @@ export const usePagedInputs = (options, { total = null } = {}) => {
     refetch: query.refetch,
   };
 };
+export const usePagedInputs = (options, { total } = {}) => usePaged(options, { rows: 'inputs', total });

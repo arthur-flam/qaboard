@@ -30,23 +30,24 @@ export class SignedOut extends Error {
   }
 }
 
-// what ends the pauses
-const paused = new Set();
-export const try_now = () => [...paused].forEach(go => go());
+// the pauses: {what ends one => what forgets it, and never tries again}
+const paused = new Map();
+export const try_now = () => [...paused.keys()].forEach(go => go());
 const pause = delay => new Promise(resolve => {
-  const go = () => {
+  const forget = () => {
     clearTimeout(timer);
     paused.delete(go);
     window.removeEventListener('online', go);
+  };
+  const go = () => {
+    forget();
     resolve();
   };
   const timer = setTimeout(go, delay);
-  paused.add(go);
+  paused.set(go, forget);
   window.addEventListener('online', go);
 });
 
-// closing the page would lose them: browsers ask
-const warn = event => event.preventDefault();
 // those that wait: {why} or {held: the NotTheirs}
 const waits = new Set();
 // how many of them the person who signed in since was told about
@@ -54,8 +55,6 @@ let told = 0;
 const say = () => {
   const all = [...waits], held = all.filter(wait => wait.held), others = all.filter(wait => !wait.held);
   useUnsavedStore.setState({ waiting: others.length, why: others.at(-1)?.why ?? '', held: held.length });
-  if (all.length > 0) window.addEventListener('beforeunload', warn);
-  else window.removeEventListener('beforeunload', warn);
   const theirs = held.filter(({ held: { signed_in } }) => signed_in);
   const is_more = theirs.length > told;
   told = theirs.length;
@@ -66,7 +65,11 @@ const say = () => {
     icon: 'person', intent: Intent.WARNING, timeout: 15000,
   }, 'changes-held');
 };
-resetAfterEachTest(() => { paused.clear(); waits.clear(); told = 0; });
+resetAfterEachTest(() => {
+  paused.forEach(forget => forget());
+  waits.clear();
+  told = 0;
+});
 
 // `task(again)`: `again` when a try failed before: the server may have done it, and its answer got lost
 // `ready(signed_out)`: before each try, throws when it can't be sent, e.g. NotTheirs. `signed_out`: the server said so at the last one

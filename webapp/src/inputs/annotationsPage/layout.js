@@ -3,7 +3,7 @@ import { ref_of } from "./browse";
 
 export const no_label = '';
 // What the gallery groups them by
-export const group_key = (annotation, group) => group === 'label' ? annotation.labels[0] ?? no_label
+const group_key = (annotation, group) => group === 'label' ? annotation.labels[0] ?? no_label
   : group === 'set' ? String(annotation.group)
   : group === 'input' ? ref_of(annotation.input)
   : null;

@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, Icon } from "@blueprintjs/core";
 
 import { annotation_label, clean_labels, groupLabelsQuery, group_owner } from "./annotations";
-import { suggest } from "./labelKeys";
+import { suggest, with_main_label } from "./labelKeys";
 import styles from "./RegionLabel.module.css";
 
 // how long a digit waits: then it was a label's key
@@ -72,7 +72,7 @@ const LabelField = ({ editor, annotation }) => {
   // the field has one line: a longer description is only replaced when people change it here
   const save = labels => editor.label(annotation.id, { labels, description: why === (annotation.description ?? '') ? undefined : why.trim() }, { finishes: !!editor.labeling?.drawn });
   const as_typed = touched ? parts : annotation.labels;
-  const take = option => digit ? [option.label, ...annotation.labels.slice(1).filter(l => l !== option.label)] : [...before, option.label];
+  const take = option => digit ? with_main_label(annotation.labels, option.label) : [...before, option.label];
   // Enter in the field: also the last label used, on a region that has none yet. Leaving: only what people typed, or went to
   const labels_now = () => marked !== null ? take(options[marked]) : as_typed;
   const labels_left = () => digit || chosen !== null || (touched && typed.trim()) ? labels_now() : as_typed;

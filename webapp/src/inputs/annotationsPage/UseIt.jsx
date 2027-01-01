@@ -7,6 +7,7 @@ import { CodeBlock } from "../../components/CodeBlock";
 import { shellQuote } from "../../components/logs/reproduce";
 import { copyWithToast } from "../../utils/clipboard";
 import { useProjectData } from "../../hooks/projects";
+import { ref } from "../../publicIds";
 import { batch_name, exampleInputQuery, inputs_like, is_default_database } from "../api";
 import styles from "./page.module.css";
 
@@ -52,7 +53,7 @@ const Snippet = ({ title, code, language }) => <div className={styles.snippet}>
 
 // `labels`: those filtered by. `more`: other filters are on, that batches and find() don't have
 export const UseIt = ({ project, group, labels = [], more = false, ...props }) => {
-  const { data: example } = useQuery(exampleInputQuery(project, group.count > 0 ? group.public_id ?? group.id : undefined, group.count > 0 ? labels[0] : undefined));
+  const { data: example } = useQuery(exampleInputQuery(project, group.count > 0 ? ref(group) : undefined, group.count > 0 ? labels[0] : undefined));
   const { has_config, data } = useProjectData(project);
   const database = example && has_config && !is_default_database(data.qatools_config, example.database) ? example.database : null;
   return <div className={styles.snippets} {...props}>

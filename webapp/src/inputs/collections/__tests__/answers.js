@@ -7,5 +7,5 @@ export const summary = (fields = {}) => ({
 // `/api/v1/collections/7/summary?...` => an answer, undefined for the other URLs. For fakes that answer by the start of the URL
 export const collection_part = url => {
   const part = /\/api\/v1\/collections\/\w+\/(summary|batches)\b/.exec(url)?.[1];
-  return part === 'summary' ? summary() : part === 'batches' ? { batches: [], more: false } : undefined;
+  return part === 'summary' ? summary() : part === 'batches' ? { batches: [], next: null } : undefined;
 };

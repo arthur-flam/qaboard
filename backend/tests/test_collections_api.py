@@ -220,8 +220,10 @@ def add(dummy_app, apis, body):
   return call(dummy_app, apis.inputs.add_inputs, url='/api/v1/inputs', method='POST', json=body)
 
 
-def test_add_inputs_before_any_run(apis, dummy_app):
+def test_add_inputs_before_any_run(apis, dummy_app, monkeypatch):
   apis.sql.add_inputs.return_value = [{'id': 7, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'database': '/d', 'path': 'n/b.raw', 'new': False}]
+  committed = []
+  monkeypatch.setattr(apis.inputs.input_files, 'check', lambda *args, **kwargs: committed.append(apis.db.commit.called) or {})
   body = {'project': 'a', 'inputs': [
     {'database': '/d', 'path': '/n/a.raw', 'metadata': {'sensor': 'imx766'}}, {'database': '/d', 'path': 'n\\b.raw'}, {'database': '/d', 'path': 'n/a.raw'},
   ]}
@@ -236,8 +238,8 @@ def test_add_inputs_before_any_run(apis, dummy_app):
   # paths relative to their database, once each
   assert apis.sql.add_inputs.call_args[0] == ('a', [{'database': '/d', 'path': 'n/a.raw', 'metadata': {'sensor': 'imx766'}}, {'database': '/d', 'path': 'n/b.raw', 'metadata': None}])
   assert ('a', 'collections.write') in apis.permissions.checked
-  # once for each, and before looking for the files of the new ones
-  assert apis.db.commit.call_count == 6
+  # no transaction is open while it looks for their files
+  assert committed and all(committed)
   (action, *_), kwargs = apis.audited[-1]
   # audited when metadata changes, even without new inputs
   assert len(apis.audited) == 3
@@ -753,17 +755,17 @@ def test_filters_of_collection_inputs(apis, dummy_app, monkeypatch):
   asked = []
   monkeypatch.setattr(apis.collections.collection_contents, 'filtered_members', lambda version, projects, filters, limit, offset: asked.append(filters) or {'inputs': [], 'total': 0})
   monkeypatch.setattr(apis.collections.collection_contents, 'summary', lambda version, projects, filters: asked.append(filters) or {'inputs': 0})
-  query = 'project=a&q=x&folder=/n/&kind=image&never_run=1&missing=only&label=car&region_label=moon&meta=%7B%22iso%22%3A%5B%22100%22%5D%7D'
+  query = 'project=a&q=x&folder=/n/&kind=image,text&never_run=1&missing=only&label=car&region_label=moon&meta=%7B%22iso%22%3A%5B%22100%22%5D%7D'
   for name, handler in (('inputs', apis.collections.collection_inputs), ('summary', apis.collections.collection_summary)):
     assert call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}?{query}').get_json()['version'] == 2
     f = asked.pop()
-    assert (f.tokens, f.folder, f.kind, f.never_run, f.missing, f.label, f.region_label, f.metadata, f.live) == (['x'], '/n', 'image', True, 'only', 'car', 'moon', {'iso': ['100']}, False)
+    assert (f.tokens, f.folder, f.kinds, f.never_run, f.missing, f.label, f.region_label, f.metadata, f.live) == (['x'], '/n', ['image', 'text'], True, 'only', 'car', 'moon', {'iso': ['100']}, False)
     # those with a missing file are in the collection: shown, unless asked
     call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}')
     assert asked.pop().missing == 'show'
     for wrong in ('q=%00', 'folder=/a%00b', 'region_label=%00', 'meta={"a":"\\u0000"}', 'meta={"a\\u0000":1}', 'meta={"a":{"text":"\\ud800"}}'):
       assert call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}?{wrong}').status_code == 400, wrong
-    for wrong in ('kind=x', 'missing=x', 'meta=x', 'version=9', 'annotation_set=nope'):
+    for wrong in ('kind=x', 'kind=image,x', 'missing=x', 'meta=x', 'version=9', 'annotation_set=nope'):
       assert call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}?{wrong}').status_code in (400, 404), wrong
 
 
@@ -771,7 +773,7 @@ def test_covers_of_the_list(apis, dummy_app, monkeypatch):
   contents = apis.collections.collection_contents
   apis.sql.collections_of.return_value = [collection_row(), collection_row(id=4, name='empty')]
   monkeypatch.setattr(contents, 'covers_of', lambda ids, count: {3: [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'n/x.png', 'data': {'secret': 1}, 'region': {'x': 1}}]})
-  monkeypatch.setattr(contents, 'last_runs', lambda rows, projects: {3: {'at': DATE, 'batch_id': 1}})
+  monkeypatch.setattr(contents, 'last_runs', lambda rows, projects: {3: DATE})
   first, second = call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a&covers=4').get_json()['collections']
   assert first['covers'][0]['input']['name'] == 'x.png' and first['covers'][0]['region'] == {'x': 1} and 'data' not in first['covers'][0]['input']
   assert first['last_run'] == {'at': '2026-11-20T10:30:00Z'} and (second['covers'], second['last_run']) == ([], None)
@@ -787,7 +789,7 @@ def test_batches_on_a_collection(apis, dummy_app, monkeypatch):
   monkeypatch.setattr(apis.collections.collection_contents, 'batches_on', lambda *args: asked.append(args) or ([batch], 7))
   monkeypatch.setattr(apis.collections, 'row_ref', lambda row: 'abcdefghijklmnop')
   data = call(dummy_app, apis.collections.collection_batches, 3, url='/api/v1/collections/3/batches?project=a&limit=1&before=8').get_json()
-  assert asked[0][1:] == (['a', 'a/b'], 1, 8) and (data['more'], data['next'], data['batches'][0]['public_id']) == (True, 'abcdefghijklmnop', 'abcdefghijklmnop')
+  assert asked[0][1:] == (['a', 'a/b'], 1, 8) and (data['next'], data['batches'][0]['public_id']) == ('abcdefghijklmnop', 'abcdefghijklmnop')
   assert {key: data['batches'][0][key] for key in ('message', 'user', 'at', 'versions')} == {'message': 'One', 'user': 'Bob', 'at': '2026-11-20T10:30:00Z', 'versions': [9, 10]}
   for wrong in ('x', '1' * 5000, '٣'):
     assert call(dummy_app, apis.collections.collection_batches, 3, url=f'/api/v1/collections/3/batches?before={wrong}').status_code == 400
@@ -814,6 +816,7 @@ def test_make_an_old_version_the_latest_again(apis, dummy_app):
   apis.sql.version_of.side_effect = lambda collection_id, version: version_row(version) if version <= 3 else None
   members = {11: [{'id': 5, 'region': None}, {'id': 9, 'region': region}], 12: [{'id': 5, 'region': None}]}
   apis.sql.member_refs.side_effect = lambda version_id: members[version_id]
+  apis.sql.member_regions.side_effect = lambda version_id: [{'test_input_id': m['id'], 'region': m['region']} for m in members[version_id] if m['region']]
   # its input isn't the project's anymore, nor its annotation there: it had them
   apis.sql.inputs_outside.return_value = [9]
   def save(**body):

@@ -2,6 +2,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { ref } from "../publicIds";
+import { resetAfterEachTest } from "../testState";
 import { decode_text } from "../utils/decodeText";
 import { inputQuery } from "./api";
 import { lines_of, plain_text } from "./textLines";
@@ -79,6 +80,7 @@ export const markedLinesQuery = (project, input, { first_line, last_line }) => q
 const at_once = 2;
 let busy = 0;
 const waiting = [];
+resetAfterEachTest(() => { busy = 0; waiting.length = 0; });
 const in_turn = async (task, signal) => {
   if (busy >= at_once) await new Promise(resolve => { waiting.push(resolve); });
   else busy++;
@@ -90,7 +92,7 @@ const in_turn = async (task, signal) => {
     // its place goes to the next one
     const next = waiting.shift();
     if (next) next();
-    else busy--;
+    else busy = Math.max(0, busy - 1);
   }
 };
 

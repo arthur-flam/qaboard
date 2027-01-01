@@ -90,7 +90,7 @@ const stub = answers => {
     const all = {
       'GET /api/v1/collections/7/changed-regions': changed,
       'GET /api/v1/collections/7/summary': summary({ inputs: 1, regions: 3, region_inputs: 1, region_types: [{ type: 'bbox', count: 3 }], region_labels: [{ label: 'car', count: 2 }, { label: 'truk', count: 1 }] }),
-      'GET /api/v1/collections/7/batches': { batches: [], more: false },
+      'GET /api/v1/collections/7/batches': { batches: [], next: null },
       'GET /api/v1/collections/7/compare': { from: 1, to: 2, counts: { added: 1, removed: 0, moved: 1, changed: 0 }, removed: [], changed: [],
         added: [{ input: members[2], region: members[2].region }], moved: [{ input: members[1], region: members[1].region, was: region(25, 'car', 'bbb') }] },
       'GET /api/v1/collections/7/inputs': { inputs: members, total: 3 },

@@ -1519,7 +1519,7 @@ describe('a collection', () => {
   test('batches that ran on it, latest first, each to its results', async () => {
     const batch = { id: 1, label: 'release', project: 'p', commit: 'abcdef', branch: 'main', message: 'Sharper', user: 'bob', at: '2026-11-03T10:00:00Z', runs: 3, pending: 0, failed: 1, deleted: 0, versions: [1] };
     stubApi({
-      'GET /api/v1/collections/7/batches': { batches: [batch], more: false },
+      'GET /api/v1/collections/7/batches': { batches: [batch], next: null },
       'GET /api/v1/collections/7/inputs': { inputs: inputs.slice(0, 3), total: 3 },
       'GET /api/v1/collections/7': collection_answer(),
       'GET /api/v1/collections': { collections: [collection()] },

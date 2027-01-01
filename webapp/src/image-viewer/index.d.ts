@@ -252,7 +252,9 @@ export interface EditableRegion extends Region {
 }
 
 /** What users drew or changed: a box in whole pixels, or with `type` (see Region) an outline or a point, to 1/100 of a pixel. A point has no w nor h */
-export interface RegionShape extends RegionRect {
+export interface RegionShape extends Omit<RegionRect, 'w' | 'h'> {
+  w?: number;
+  h?: number;
   type?: 'polygon' | 'point';
   points?: [number, number][];
 }
@@ -755,9 +757,9 @@ export declare function thumbnailUrl(image: ImageSource, region?: Region | null,
 export declare function regionAsYaml(region: Region, size: { width: number; height: number }): string;
 export declare function scaleRegion(region: Region, size: { width: number; height: number }): Region;
 export declare function clipRegion(region: Region, size: { width: number; height: number }): Region | null;
-/** A rectangle in the middle of an image, `fraction` of its size (default a quarter): e.g. for an "Add region" button */
 /** What people draw with a tool, in the middle of an image: for those without a pointer */
 export declare function centeredShape(tool: RegionTool, size: { width: number; height: number }): RegionShape;
+/** A rectangle in the middle of an image, `fraction` of its size (default a quarter): e.g. for an "Add region" button */
 export declare function centeredRect(size: { width: number; height: number }, fraction?: number): RegionRect;
 /** In whole pixels, at least 1x1, inside an image of that size when it's given */
 export declare function clampRect(rect: RegionRect, size?: { width: number; height: number }): RegionRect;

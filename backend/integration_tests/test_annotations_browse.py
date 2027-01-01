@@ -88,6 +88,21 @@ def test_filters_and_orders(annotated):
   assert {key: page['annotations'][0]['input'][key] for key in ('id', 'name', 'full_path')} == {"id": annotated['y.png'], "name": "y.png", "full_path": "/data/y.png"}
 
 
+def test_names_come_before_ids(annotated):
+  """A set or a user can be called like the id of another"""
+  from backend.database import db_session
+  from backend.models import User
+  alice, cars, alice_id = annotated['alice'], annotated['made']['cars'], annotated['made']['small']['created_by']['id']
+  assert names(annotated, f"set={cars['id']}") == ['point', 'large', 'small'] and names(annotated, f'by={alice_id}&type=point') == ['point']
+  named = alice.post('/api/v1/annotation-sets', json={"project": "optics/denoise", "name": str(cars['id'])}).get_json()
+  assert named['name'] == str(cars['id']) and named['id'] != cars['id']
+  assert names(annotated, f"set={cars['id']}") == [] and names(annotated, f"set={cars['public_id']}") == ['point', 'large', 'small']
+  assert names(annotated, f"set={cars['id']},{cars['public_id']}") == ['point', 'large', 'small']
+  User.query.filter_by(user_name='bob').one().user_name = str(alice_id)
+  db_session.commit()
+  assert names(annotated, f'by={alice_id}') == ['bobs']
+
+
 def test_the_pages_after_the_first_are_not_counted(annotated):
   alice = annotated['alice']
   for query in ('sort=recent', 'sort=oldest', 'sort=label', 'sort=input', 'group_by=label'):
@@ -123,7 +138,7 @@ def test_each_list_ignores_its_own_filter(annotated):
   cars = annotated['made']['cars']
   counts = lambda rows, key: {row[key]: row['count'] for row in rows}
   everything = browse(annotated['alice'], path='/summary')
-  assert [everything[key] for key in ('total', 'inputs', 'project_inputs', 'annotated', 'labels_total', 'unlabeled')] == [5, 2, 2, 2, 4, 1]
+  assert [everything[key] for key in ('total', 'inputs', 'to_annotate', 'annotated', 'labels_total', 'unlabeled')] == [5, 2, 2, 2, 4, 1]
   assert everything['labels'][0] == {"label": "car", "count": 2, "inputs": 2}
   assert (len(everything['weeks']), everything['weeks'][-1][1]) == (26, 5)
   assert everything['last_at'] == annotated['made']['bobs']['created_at']
@@ -145,7 +160,7 @@ def test_each_list_ignores_its_own_filter(annotated):
 def test_who_sees_what(annotated):
   # from bob's project: only what's on its inputs
   assert names(annotated, client='bob', project='mobile/night') == ['bobs', 'small']
-  assert browse(annotated['bob'], project='mobile/night', path='/summary')['project_inputs'] == 1
+  assert browse(annotated['bob'], project='mobile/night', path='/summary')['to_annotate'] == 1
   assert annotated['bob'].get('/api/v1/annotations?project=optics/denoise').status_code in (403, 404)
   cars = annotated['made']['cars']['public_id']
   change = lambda **fields: annotated['alice'].patch(f'/api/v1/annotation-sets/{cars}', json={"project": "optics/denoise", **fields}).status_code == 200
@@ -177,7 +192,7 @@ def test_inputs_without_annotations(annotated):
   assert annotated['alice'].delete(f"/api/v1/annotations/{annotated['made']['small']['id']}?version=1&project=optics/denoise").status_code == 200
   assert paths(f'without_annotations=1&annotation_set={cars}') == ['x.png']
   left = browse(annotated['alice'], f'set={cars}', path='/summary')
-  assert (left['project_inputs'], left['annotated']) == (2, 1)
+  assert (left['to_annotate'], left['annotated']) == (2, 1)
   assert annotated['alice'].get('/api/v1/inputs?project=optics/denoise&without_annotations=1&has_annotations=1').status_code == 400
 
 
@@ -195,7 +210,7 @@ def test_what_is_left_is_of_the_kinds_of_the_set(annotated):
     db_session.execute(text("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES ('optics/denoise', :i, 0, now(), now())"), {"i": input_id})
   db_session.commit()
   replies = alice.post('/api/v1/annotation-sets', json={**project, "name": "replies"}).get_json()['public_id']
-  coverage = lambda query: [browse(alice, query, path='/summary')[key] for key in ('project_inputs', 'annotated', 'all_inputs', 'kinds')]
+  coverage = lambda query: [browse(alice, query, path='/summary')[key] for key in ('to_annotate', 'annotated', 'all_inputs', 'kinds')]
   # nothing says yet what it's about
   assert coverage(f'set={replies}') == [5, 0, 5, []]
   assert alice.post(f'/api/v1/inputs/{ids[0]}/annotations', json={**project, "set": replies, "region": None, "labels": ["good"]}).status_code == 201

@@ -25,7 +25,7 @@ project looked from sees its inputs' annotations, whichever project they were ma
 another project or personal. Anyone signed in makes sets. Who created a set edits it, and says whether everyone who sees
 it edits its annotations; the set's name, color and archiving stay theirs. Server admins do all of it too. Every change is audited, and kept in the annotation's history.
 """
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, Mapping, Optional, Sequence
 
 from flask import request, jsonify
 from sqlalchemy.exc import IntegrityError
@@ -133,6 +133,19 @@ def is_known(annotation_set, project_id: str, viewer: Viewer) -> bool:
   """
   return (viewer.can_edit(annotation_set) or annotation_set['visibility'] != 'everyone'
           or annotation_catalog.is_used_by(annotation_set['id'], readable_scope(project_id)))
+
+
+def set_asked(ref: str, project_id: str, viewer: Viewer, listed: Mapping[int, dict]) -> Optional[dict]:
+  """
+  The set that who looks from the project names, None when they don't see it: the one with this name (also one it had), else with this id.
+  Names come first, some look like an id. `listed`: {id: set} of those the project lists, which it knows
+  """
+  def seen(annotation_set: Optional[dict]) -> bool:
+    return annotation_set is not None and (annotation_set['id'] in listed or (sees(annotation_set, project_id, viewer.user_id) and is_known(annotation_set, project_id, viewer)))
+  if seen(named := annotation_catalog.set_named(clean_path(ref), scope_of_sets(project_id))):
+    return named
+  with_id = annotation_catalog.set_by_id(set_id) if (set_id := id_of(AnnotationSet, ref)) else None
+  return with_id if seen(with_id) else None
 
 
 def get_annotation_set(set_id: int, viewer: Viewer, project_id: Optional[str] = None, of_an_input: bool = False):

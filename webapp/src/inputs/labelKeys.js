@@ -16,7 +16,9 @@ const max_recent = 20;
 const useRecentStore = create()(() => ({}));
 
 const key_of = group => group ? String(ref(group)) : '';
-const without_nothing = labels => labels.filter(label => label !== NOTHING_TO_MARK);
+export const without_nothing = labels => labels.filter(label => label !== NOTHING_TO_MARK);
+// Another main label, in the place of the one it has. The others stay
+export const with_main_label = (labels, main) => [main, ...labels.slice(1).filter(label => label !== main)];
 // those of the set, in their order, or null
 const declared_of = group => {
   const labels = without_nothing(clean_labels(group?.labels ?? []));

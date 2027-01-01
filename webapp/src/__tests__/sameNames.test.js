@@ -6,6 +6,7 @@ import path from 'path';
 import { AGGREGATIONS, summary_aggregation } from '../utils/compare';
 import { AGGREGATIONS as TRENDS_AGGREGATIONS } from '../trends/model';
 import { STATUSES, MAX_DAYS, MAX_DAYS_WITH_CI } from '../runs/state';
+import { file_kinds } from '../inputs/api';
 import { folder_header, folder_words, folder_details } from '../inputs/folders';
 import { input_file_path } from '../utils/paths';
 import { REGION_TYPES, INPUT_REGION, INPUT_ANNOTATIONS, is_region } from '../utils/runArea';
@@ -48,6 +49,10 @@ it('folder inputs: words for each kind', () => {
   expect(differs(folder_header, 'folder_header')).toBe('');
   expect(differs(value('folder_kinds').filter(kind => folder_words({ kind, count: 2 })), 'folder_kinds')).toBe('');
   expect(differs(value('folder_kinds').filter(kind => folder_details({ kind, count: 2 }) !== 'A folder'), 'folder_kinds')).toBe('');
+});
+
+it('kinds of files', () => {
+  expect(differs(Object.keys(file_kinds), 'file_kinds')).toBe('');
 });
 
 it('inputs in buckets', () => {

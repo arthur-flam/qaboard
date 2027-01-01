@@ -285,6 +285,16 @@ describe('the keys 1-9', () => {
     expect(editor.current.removeTicked()).toBe(false);
   });
 
+  test("a box of an image whose size isn't known isn't ticked, from the image nor from the list: nothing could be done with it", async () => {
+    const box = annotation(9, { region: { type: 'bbox', x: 10, y: 20, w: 30, h: 40 } });
+    serve({ 5: [box, annotation(10)] });
+    renderWithProviders(<Harness input={photo(5, { image_width: null, image_height: null })}/>, { user: alice, siteConfig: {} });
+    await waitFor(() => expect(editor.current.annotations).toHaveLength(2));
+    act(() => { viewer().onRegionToggle(9); viewer().onRegionToggle(10); });
+    expect(editor.current.ticks.picked.map(pick => pick.annotation.id)).toEqual([10]);
+    expect(editor.current.annotations.map(editor.current.can_tick)).toEqual([false, true]);
+  });
+
   test('of those ticked, twice before the server answers, then Delete twice: each is done, once', async () => {
     const { annotations, calls } = await open(serve({ 5: [annotation(9), annotation(10)] }, { labels: ['car', 'truck'] }));
     await screen.findByRole('button', { name: /2\s*truck/ });

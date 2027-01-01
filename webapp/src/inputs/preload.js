@@ -13,6 +13,7 @@ import { file_kind, inputQuery, is_browser_image, thumbnail_url } from "./api";
 import { input_pictures } from "./pictures";
 import { useSiteConfig } from "../hooks/server";
 import { ref } from "../publicIds";
+import { resetAfterEachTest } from "../testState";
 
 export const loadInputImage = () => import("./InputImage");
 
@@ -50,6 +51,7 @@ export const usePreloadedViewer = (project, enabled) => {
 
 // The images the browser has
 const preloaded = new Set();
+resetAfterEachTest(() => preloaded.clear());
 export const is_preloaded = url => preloaded.has(url);
 
 // Resolves once the browser has the image: failures don't matter here

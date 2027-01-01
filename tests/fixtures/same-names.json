@@ -56,6 +56,21 @@
       "webapp/src/runs/state.js: MAX_DAYS_WITH_CI"
     ]
   },
+  "file_kinds": {
+    "value": [
+      "image",
+      "video",
+      "audio",
+      "text",
+      "folder",
+      "other"
+    ],
+    "where": [
+      "backend/backend/inputs/file_kinds.py: KIND_NAMES",
+      "backend/backend/openapi.yaml: InputKind, and ?kind= of /inputs",
+      "webapp/src/inputs/api.js: file_kinds"
+    ]
+  },
   "folder_kinds": {
     "value": [
       "sequence",

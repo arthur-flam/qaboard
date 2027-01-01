@@ -80,7 +80,7 @@ const api = {
     { id: 2, set_id: 1, labels: ['error'], description: '', region: { type: 'lines', first_line: 12, last_line: 12, quote: 'too hot' }, version: 1, can_edit: true, input: { id: 2, name: 'a.log', path: 'logs/a.log', database: '/data' } },
   ] },
   '/api/v1/annotations/summary': {
-    total: 2, inputs: 2, project_inputs: 8, annotated: 2, labels: [{ label: 'car', count: 1, inputs: 1 }, { label: 'error', count: 1, inputs: 1 }], labels_total: 2, unlabeled: 0, types: [{ type: 'bbox', count: 1 }, { type: 'lines', count: 1 }],
+    total: 2, inputs: 2, to_annotate: 8, annotated: 2, labels: [{ label: 'car', count: 1, inputs: 1 }, { label: 'error', count: 1, inputs: 1 }], labels_total: 2, unlabeled: 0, types: [{ type: 'bbox', count: 1 }, { type: 'lines', count: 1 }],
     people: [{ user: { id: 1, user_name: 'alice', full_name: 'Alice' }, count: 1 }, { user: { id: 2, user_name: 'bob', full_name: 'Bob' }, count: 1 }], weeks: [['2026-09-07', 0], ['2026-09-14', 2]], last_at: '2026-09-15T10:00:00Z',
     sets: [{ id: 1, name: 'labels/road-users', description: 'Every car', visibility: 'everyone', editors: 'creator', mine: true, can_edit: true, can_share: true, archived: false, created_by: { id: 1, user_name: 'alice', full_name: 'Alice' }, count: 2, inputs: 2 }],
   },

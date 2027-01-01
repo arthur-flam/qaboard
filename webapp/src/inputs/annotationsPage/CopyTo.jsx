@@ -1,6 +1,7 @@
 // Copies the annotations selected in the gallery to a set: people review others', and keep some in a set of theirs
 import { Button, Classes, Menu, MenuDivider, MenuItem, PopoverNext } from "@blueprintjs/core";
 
+import { ref } from "../../publicIds";
 import { history } from "../../routing/router";
 import { usePrefsStore } from "../../stores/prefs";
 import { set_color } from "../../viewers/images/regionProviders";
@@ -20,7 +21,7 @@ const useTargets = (project, { groups, isPending, own_set_name }, user) => {
 
 // The message is out of the app's router
 const SetLink = ({ project, set }) => {
-  const path = annotations_path(project, { set: set.public_id ?? set.id });
+  const path = annotations_path(project, { set: ref(set) });
   return <a href={path} onClick={event => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

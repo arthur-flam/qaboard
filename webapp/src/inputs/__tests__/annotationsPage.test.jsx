@@ -18,7 +18,7 @@ import { annotations_path, annotationsQuery, count_filters, filters_from_query, 
 import { gallery_layout, gallery_rows, move_in_rows } from '../annotationsPage/layout';
 import { picture_for, region_view } from '../annotationsPage/regionView';
 import { by_namespace } from '../annotationsPage/Rail';
-import { without_marks } from '../annotationsPage/Tile';
+import { without_marks } from '../../utils/withoutMarks';
 import { import_command, save_snippet } from '../annotationsPage/UseIt';
 
 // the image viewer needs a canvas, that jsdom doesn't have: it loads after some tests, not others
@@ -42,7 +42,7 @@ const three = [
   annotation(3, { labels: ['overheating'], label: 'overheating', region: { type: 'lines', first_line: 12, last_line: 13, quote: 'too hot\nstop' }, input: note }),
 ];
 const summary = {
-  total: 3, inputs: 2, project_inputs: 8, annotated: 2, sets: [truth], labels: [{ label: 'car', count: 1, inputs: 1 }, { label: 'overheating', count: 1, inputs: 1 }], labels_total: 2, unlabeled: 1,
+  total: 3, inputs: 2, to_annotate: 8, annotated: 2, sets: [truth], labels: [{ label: 'car', count: 1, inputs: 1 }, { label: 'overheating', count: 1, inputs: 1 }], labels_total: 2, unlabeled: 1,
   types: [{ type: 'bbox', count: 1 }, { type: 'point', count: 1 }, { type: 'lines', count: 1 }], people: [{ user: { id: 1, user_name: 'alice', full_name: 'Alice A' }, count: 2 }, { user: bob, count: 1 }],
   weeks: [['2026-01-05', 0], ['2026-01-12', 2], ['2026-01-19', 1], ['2026-01-26', 1]], last_at: '2026-01-27T10:00:00Z',
 };
@@ -302,10 +302,10 @@ test('nobody disagrees: nothing to filter by', async () => {
 
 describe('what is left to annotate', () => {
   const next = { ...note, id: 12, public_id: 'nextnextnextnext', path: 'logs/b.log' };
-  const texts = { ...summary, project_inputs: 13, annotated: 6, all_inputs: 41, kinds: ['text'] };
+  const texts = { ...summary, to_annotate: 13, annotated: 6, all_inputs: 41, kinds: ['text'] };
   test('in a set of texts, texts: or everything', async () => {
     const calls = renderPage(`?set=${truth.public_id}`, {
-      '/api/v1/annotations/summary': url => [200, url.includes('coverage=all') ? { ...texts, project_inputs: 41, kinds: [] } : texts], '/api/v1/inputs?': { inputs: [next], total: 7 },
+      '/api/v1/annotations/summary': url => [200, url.includes('coverage=all') ? { ...texts, to_annotate: 41, kinds: [] } : texts], '/api/v1/inputs?': { inputs: [next], total: 7 },
     });
     expect(await screen.findByRole('link', { name: '6 of 13 texts annotated' })).toHaveAttribute('href', `/p/inputs?annotation_set=${truth.public_id}&kind=text`);
     fireEvent.click(screen.getByRole('button', { name: 'Count all 41 inputs' }));
@@ -322,7 +322,7 @@ describe('what is left to annotate', () => {
   });
   test('in a collection, its inputs, on its page', async () => {
     renderPage(`?set=${truth.public_id}&collection=nightnightnightn`, {
-      '/api/v1/annotations/summary': { ...summary, project_inputs: 10, annotated: 9, all_inputs: 10, kinds: [] }, '/api/v1/collections/nightnightnightn/inputs': { inputs: [next], total: 1 },
+      '/api/v1/annotations/summary': { ...summary, to_annotate: 10, annotated: 9, all_inputs: 10, kinds: [] }, '/api/v1/collections/nightnightnightn/inputs': { inputs: [next], total: 1 },
     });
     const there = `/p/collections/nightnightnightn?annotation_set=${truth.public_id}`;
     expect(await screen.findByRole('link', { name: '9 of 10 inputs of the collection annotated' })).toHaveAttribute('href', there);
@@ -482,7 +482,27 @@ describe('the next pages', () => {
     expect(checked(loaded(), rows)).toEqual(all_once);
   });
 
+  test('more were added since they were counted: the list goes on after that many, as people go', async () => {
+    let rows = list(70);
+    const asked = [];
+    renderPage('', {
+      '/api/v1/annotations/summary': { ...summary, total: 70 },
+      '/api/v1/annotations?': url => {
+        const params = new URLSearchParams(url.split('?')[1]), from = Number(params.get('offset')), limit = Number(params.get('limit'));
+        asked.push([from, limit]);
+        return [200, { annotations: rows.slice(from, from + limit), sets: [truth], total: from ? null : rows.length }];
+      },
+    });
+    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /Select car/ }))[0]).getByRole('checkbox'));
+    rows = list(200);
+    fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
+    // those loaded, and at least another: it loads when people get there, not before
+    await waitFor(() => expect(screen.getByRole('grid', { name: 'Annotations' })).toHaveAttribute('aria-rowcount', '121'));
+    expect(asked).toEqual([[0, 60], [59, 61]]);
+  });
+
   test('one that fails is not asked again until people say so', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     let fails = true;
     const many = list(70);
     const asked = { first: 0, next: 0 };
@@ -497,7 +517,7 @@ describe('the next pages', () => {
     fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /Select car/ }))[0]).getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
     expect(await screen.findByText(/Could not load the next annotations: This set is gone/)).toBeInTheDocument();
-    await act(() => new Promise(resolve => { setTimeout(resolve, 200); }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(asked.next).toBe(1);
     fails = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

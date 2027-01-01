@@ -23,13 +23,13 @@ import { usePicked } from "./picked";
 import { LABEL_COLORS, labelColor } from "../viewers/media/media";
 import { plural_number } from "../utils/plural";
 import { ctrl_key } from "../utils/keyNames";
-import { useLabelKeys } from "./labelKeys";
+import { useLabelKeys, with_main_label, without_nothing } from "./labelKeys";
 import { useAboutInput } from "./useAboutInput";
 import { file_kind, thumbnail_url } from "./api";
 import {
   annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, is_own_group, own_group, to_input_pixels, same_aspect,
   group_owner, OWN_GROUP, inputAnnotationsQuery, lastSetsQuery,
-  annotation_label, clean_labels, has_lines, has_place, has_time, is_point, is_polygon, is_saved_id, is_whole, NOTHING_TO_MARK, REGION_FIELDS, same_region, type_of,
+  annotation_label, clean_labels, has_box, has_lines, has_place, has_time, is_point, is_polygon, is_saved_id, is_whole, NOTHING_TO_MARK, REGION_FIELDS, same_region, type_of,
 } from "./annotations";
 import { note_annotated_from } from "./annotatedFrom";
 import { names_set } from "./annotationsPage/browse";
@@ -40,7 +40,7 @@ import { names_set } from "./annotationsPage/browse";
 //   rather than the file itself (null: not known yet), `rendered`: whether an image server made it from a format only it
 //   reads, like a raw. It may be smaller, e.g. a pixel per color filter pattern, turned or cropped
 // {size, problem}: `size` the input's ({width, height}), null when unknown: then nothing is drawn or moved, and
-// `problem` says why. The preview's pixels are never taken for the input's: that saved rectangles in the wrong frame.
+// `problem` says why. The preview's pixels are never taken for the input's: rectangles would be saved in the wrong frame.
 export const annotation_frame = ({ known, shown, preview, rendered = false }) => {
   if (known) {
     if (preview && shown && !same_aspect(shown, known))
@@ -148,7 +148,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
   // Where they wrote last, if they did. Else theirs with annotations here, or on this kind of file: not one for sounds on a text
   const chose = !!(drawn_into?.[project] ?? drawn_into?.['']);
-  const last_sets = useQuery({ ...lastSetsQuery(me?.id, project, file_kind), enabled: !!me && !!project && !!input && !chose });
+  const last_sets = useQuery({ ...lastSetsQuery(user?.user_public_id ?? me?.id, project, file_kind), enabled: !!me && !!project && !!input && !chose });
   const kind = file_kind(input?.path);
   const draw_before = (here, all = here) => [
     drawn_into?.[project], drawn_into?.[''],
@@ -479,7 +479,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     let labels = clean_labels(fields.labels ?? a.labels);
     // of a file: its labels, or nothing. What they just said wins
     if (is_whole(a) && labels.length > 1 && labels.includes(NOTHING_TO_MARK))
-      labels = a.labels.includes(NOTHING_TO_MARK) ? labels.filter(l => l !== NOTHING_TO_MARK) : [NOTHING_TO_MARK];
+      labels = a.labels.includes(NOTHING_TO_MARK) ? without_nothing(labels) : [NOTHING_TO_MARK];
     const changes = {
       ...(labels.join() !== a.labels.join() ? { labels } : {}),
       ...(fields.description !== undefined && fields.description !== a.description ? { description: fields.description } : {}),
@@ -487,8 +487,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     if (changes.labels?.length) draw_keys.used_in(group_of(a.group), labels);
     if (Object.keys(changes).length) store.update(id, changes, { finishes });
   };
-  // Its main label: in the place of the one it has. The others stay
-  const with_main_label = (labels, main) => [main, ...labels.slice(1).filter(l => l !== main)];
   // Those ticked on the input shown, that they can change: what the keys act on, rather than on what people don't see
   const ticked_here = ticks.picked.filter(pick => String(pick.input.id) === String(input?.id) && can_change(pick));
   // The keys 1-9, and a click on a label in the panel: of the regions ticked, of the one selected, else of the next ones. Twice the same is
@@ -633,6 +631,12 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     return store.remove(id);
   };
 
+  // Ticked with others, to do something with them together: once it's saved, and where it is in the image is known
+  const can_tick = a => !!user?.is_logged && !!a && is_saved_id(a.id) && (!has_box(a) || !!(a.image_width || frame.size));
+  // those that can be, and aren't yet
+  const tick = annotations => ticks.add(annotations.filter(a => can_tick(a) && !ticks.has(a.id)).map(a => ({ input, annotation: a, frame: frame.size, set_name: group_of(a.group)?.name })));
+  const toggleTick = id => ticks.has(id) ? ticks.remove([id]) : tick([find(id)]);
+
   return {
     project,
     input,
@@ -640,7 +644,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     // QA-Board's groups
     // (the one they draw into first: it doesn't move when it gets its first region)
     groups: [...listed.filter(group => group.id === draw_group?.id), ...listed.filter(group => group.id !== draw_group?.id)],
-    all_groups,
     group_of,
     visible,
     setVisible,
@@ -720,15 +723,15 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     drawing,
     setDrawing,
     tool,
-    setTool,
     can_draw,
-    // whether they have a set to draw in: `can_draw` is also false while the image loads
-    can_write,
     create,
     addRectangle,
     update,
     remove,
     ticks,
+    can_tick,
+    tick,
+    toggleTick,
     can_change,
     copyMany,
     relabelMany,
@@ -771,12 +774,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       onRegionDuplicate: can_draw ? duplicate : undefined,
       onRegionCopy: copySelected,
       onRegionPaste: paste,
-      onRegionToggle: user?.is_logged ? id => {
-        const a = find(id);
-        if (!a) return;
-        if (ticks.has(id)) ticks.remove([id]);
-        else if (is_saved_id(id)) ticks.add([{ input, annotation: a, frame: frame.size, set_name: group_of(a.group)?.name }]);
-      } : undefined,
+      onRegionToggle: user?.is_logged ? toggleTick : undefined,
       onRegionEdit: editLabel,
       onRegionLabelKey: digit => pickLabel(label_keys.keys[digit - 1]),
       canUndo: store.can_undo,

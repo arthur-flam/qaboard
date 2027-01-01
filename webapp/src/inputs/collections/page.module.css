@@ -81,14 +81,6 @@
   outline: 2px solid var(--qa-intent-primary);
   outline-offset: 1px;
 }
-.hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 
 .columns {
   display: flex;

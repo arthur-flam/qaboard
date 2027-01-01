@@ -6,6 +6,8 @@
 import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
+import { userQuery } from '../../../api/queries';
+import { usePersonStore } from '../../../hooks/person';
 import { RouteMatch, history } from '../../../routing/router';
 import { route_paths } from '../../../routing/route_paths';
 import { renderWithProviders } from '../../../test-utils';
@@ -27,14 +29,14 @@ const collection = (fields = {}) => ({ id: 7, project: 'p', name: 'night/hard', 
 const versions = [{ version: 2, size: 3, added: 1, removed: 0 }, { version: 1, size: 2 }];
 const scenes = counts => [{ key: 'scene', type: 'text', count: 3, distinct: Object.keys(counts).length, values: Object.entries(counts).map(([value, count]) => ({ value, count })) }];
 
-const stub = (answers = {}) => {
+const stub = (answers = {}, statuses = {}) => {
   const calls = [];
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const method = init.method ?? 'GET';
     calls.push({ method, url, body: init.body ? JSON.parse(init.body) : undefined });
     const all = {
       'GET /api/v1/collections/7/summary': url => summary({ metadata: scenes(url.includes('scene') ? { night: 2 } : { indoor: 1, night: 2 }) }),
-      'GET /api/v1/collections/7/batches': { batches: [], more: false },
+      'GET /api/v1/collections/7/batches': { batches: [], next: null },
       'GET /api/v1/collections/7/changed-regions': { total: 0, counts: {}, regions: [] },
       'GET /api/v1/collections/7/inputs': url => url.includes('scene') ? { inputs: inputs.slice(0, 2), total: 2 } : { inputs, total: 3 },
       'GET /api/v1/collections/7': { ...collection(), version: versions[0], versions },
@@ -44,7 +46,7 @@ const stub = (answers = {}) => {
     };
     const key = Object.keys(all).sort((a, b) => b.length - a.length).find(k => `${method} ${url}`.startsWith(k));
     const answer = key ? all[key] : {};
-    return new Response(JSON.stringify(typeof answer === 'function' ? answer(url) : answer), { status: 200 });
+    return new Response(JSON.stringify(typeof answer === 'function' ? answer(url) : answer), { status: statuses[key] ?? 200 });
   }));
   return calls;
 };
@@ -105,6 +107,46 @@ describe('what was removed and not saved', () => {
     expect(saved[0].body).toMatchObject({ inputs: [1, 3, 9], base_version: 2 });
     expect(saved[0].body.notes).toMatch(/removed 1 input/i);
     expect(draftOf(collection())).toBeFalsy();
+  });
+
+  test('the next person who signs in does not get them, nor saves them', async () => {
+    const calls = stub();
+    const { queryClient } = render();
+    await remove_second();
+    const signs_in = user => act(() => {
+      // what signing out does (components/authentication/Auth.jsx)
+      usePersonStore.setState({ id: '' });
+      queryClient.setQueryData(userQuery.queryKey, user);
+    });
+    signs_in({ is_logged: true, user_id: 2, user_name: 'bob', full_name: 'Bob B' });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Editing' })).toBeNull());
+    expect(draftOf(collection())).toBeNull();
+    act(() => history.push('/p/inputs'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(history.location.pathname).toBe('/p/inputs');
+    expect(calls.filter(c => c.method === 'POST')).toHaveLength(0);
+    // the one who removed it finds it again
+    signs_in(alice);
+    expect(editing()).toHaveTextContent('1 to remove');
+  });
+
+  test('someone saved meanwhile: Reload shows theirs, its numbers too', async () => {
+    let theirs = false;
+    const calls = stub({
+      'POST /api/v1/collections/7/versions': () => { theirs = true; return { error: 'stale_version', base_version: 2, latest_version: 3 }; },
+      'GET /api/v1/collections/7': () => theirs ? { ...collection({ latest_version: 3 }), version: { version: 3, size: 3 }, versions: [{ version: 3, size: 3 }, ...versions] } : { ...collection(), version: versions[0], versions },
+    }, { 'POST /api/v1/collections/7/versions': 409 });
+    render();
+    await remove_second();
+    fireEvent.click(within(editing()).getByRole('button', { name: 'Save version 3' }));
+    const asked = await screen.findByRole('alertdialog');
+    expect(asked).toHaveTextContent('Someone saved @3 while you were editing.');
+    const counted = () => calls.filter(c => c.url.startsWith('/api/v1/collections/7/summary')).length;
+    const before = counted();
+    fireEvent.click(within(asked).getByRole('button', { name: 'Reload' }));
+    expect(await screen.findByRole('button', { name: 'Version 3, the latest: pick another' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Editing' })).toBeNull();
+    await waitFor(() => expect(counted()).toBeGreaterThan(before));
   });
 
   describe('from an older version', () => {
@@ -187,7 +229,7 @@ test('filtering keeps the panels and their order, and dims what has none (bug: t
 
 test('says when the version shown never ran, and which did last', async () => {
   const batch = { id: 4, label: '@alice| hard', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [1], user: 'alice', at: new Date(Date.now() - 50 * 60e3).toISOString() };
-  stub({ 'GET /api/v1/collections/7/batches': { batches: [batch], more: false } });
+  stub({ 'GET /api/v1/collections/7/batches': { batches: [batch], next: null } });
   render();
   expect(await screen.findByText('@2 has not run yet.')).toBeInTheDocument();
   expect(screen.getByText('@2 has not run yet.').parentElement).toHaveTextContent('Last: @1, 50 minutes ago.');
@@ -198,7 +240,7 @@ test('says when the version shown never ran, and which did last', async () => {
 
 test('batches of the project behind many of other projects: a page without any is not "none yet"', async () => {
   const batch = { id: 'abcdefghijklmnop', label: 'nightly', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [2], at: '2026-11-02T10:00:00Z' };
-  const calls = stub({ 'GET /api/v1/collections/7/batches': url => url.includes('before=ponmlkjihgfedcba') ? { batches: [batch], more: false, next: null } : { batches: [], more: true, next: 'ponmlkjihgfedcba' } });
+  const calls = stub({ 'GET /api/v1/collections/7/batches': url => url.includes('before=ponmlkjihgfedcba') ? { batches: [batch], next: null } : { batches: [], next: 'ponmlkjihgfedcba' } });
   render();
   expect(await screen.findByText(/^None lately from p/)).toBeInTheDocument();
   expect(screen.queryByText(/None yet/)).toBeNull();

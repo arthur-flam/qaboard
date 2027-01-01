@@ -5,7 +5,8 @@ import { Button, Checkbox, Classes, Colors, HTMLTable, Icon, Menu, MenuDivider, 
 import { Link } from "../../routing/router";
 import { usePrefsStore } from "../../stores/prefs";
 import { copyWithToast } from "../../utils/clipboard";
-import { collection_path, collection_ref, creator_name, is_pinned, members_words, name_parts, pin_label, pretty_name } from "../api";
+import { person } from "../annotations";
+import { collection_path, collection_ref, creator_name, is_inherited, is_pinned, members_words, name_parts, pin_label, pretty_name } from "../api";
 import { full_date, relative } from "../dates";
 import { Cover } from "./Cover";
 import { Marked, excerpt, found_in } from "./Marked";
@@ -13,8 +14,7 @@ import { changed_at, folder_of } from "./order";
 import styles from "./index.module.css";
 
 // who saved the latest version, else who created it
-const updater_name = c => c.updated_by?.full_name || c.updated_by?.user_name || creator_name(c);
-const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
+const updater_name = c => person(c.updated_by) ?? creator_name(c);
 
 // "night / hard-cases": the folder is quiet, and left out under its own title
 const Name = ({ project, collection: c, folder, search }) => {

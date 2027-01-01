@@ -26,6 +26,7 @@ const List = () => {
 };
 
 test('the next page fails: it is asked again when people say so', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   let fails = true;
   queryFn.mockImplementation(async ({ pageParam }) => {
     if (pageParam > 0 && fails) throw new Error('no such page');
@@ -33,7 +34,7 @@ test('the next page fails: it is asked again when people say so', async () => {
   });
   renderWithProviders(<List/>);
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the next inputs: no such page');
-  await act(() => new Promise(resolve => { setTimeout(resolve, 100); }));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(queryFn).toHaveBeenCalledTimes(2);
   expect(screen.getAllByRole('listitem')).toHaveLength(1);
   expect(screen.queryByText('nothing loaded')).not.toBeInTheDocument();
@@ -41,6 +42,12 @@ test('the next page fails: it is asked again when people say so', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('at the end, a page that is not the last goes on, whatever the total says', async () => {
+  queryFn.mockImplementation(async ({ pageParam }) => ({ inputs: [{ id: pageParam + 1 }], total: 1 }));
+  renderWithProviders(<List/>);
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
 });
 
 describe('people annotate the inputs without annotations', () => {

@@ -4,46 +4,13 @@ that filters it, the inputs those filters keep, the batches that ran on it, and 
 The collections themselves are in catalog.py, with the Inputs page's filters and facets, that this reuses: a version's inputs
 are a scope like a project's.
 """
+import datetime
 import json
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from qaboard.input_folders import PICTURES, RAW, VIDEO_FILES
 from . import annotation_catalog, catalog
 from .catalog import InputFilters, rows_of, one_of, where
-
-# What a file is, from its name: the web app's file_kind (webapp/src/inputs/api.js), with the images only the server shows.
-# No extension: a folder (a scene with its frames), as databases hold very few files without one
-KINDS = {
-  'image': sorted(PICTURES | RAW | {'.svg', '.ico', '.apng', '.npy', '.hex', '.bayer'}),
-  'video': sorted((VIDEO_FILES | {'.m4v'}) - {'.ts'}),
-  'audio': ['.aac', '.aif', '.aiff', '.flac', '.m4a', '.mp3', '.oga', '.ogg', '.opus', '.wav', '.weba'],
-  'text': ['.c', '.cc', '.cfg', '.conf', '.cpp', '.csv', '.diff', '.h', '.hpp', '.htm', '.html', '.ini', '.js', '.json', '.jsonl', '.log', '.md',
-           '.ndjson', '.patch', '.py', '.sh', '.srt', '.toml', '.ts', '.tsv', '.txt', '.vtt', '.xml', '.yaml', '.yml'],
-}
-KIND_NAMES = (*KINDS, 'folder', 'other')
-
-
-def extension_sql(path: str) -> str:
-  return f"lower(substring({path} from '\\.[^./]+$'))"
-
-
-def quoted(extensions: Sequence[str]) -> str:
-  return ', '.join(f"'{e}'" for e in extensions)
-
-
-def kind_sql(path: str) -> str:
-  cases = " ".join(f"WHEN e.extension IN ({quoted(extensions)}) THEN '{kind}'" for kind, extensions in KINDS.items())
-  return f"(SELECT CASE WHEN e.extension IS NULL THEN 'folder' {cases} ELSE 'other' END FROM (SELECT {extension_sql(path)} AS extension OFFSET 0) e)"
-
-
-def is_kind_sql(path: str, kind: str) -> str:
-  extension = extension_sql(path)
-  if kind == 'folder':
-    return f"{extension} IS NULL"
-  if kind == 'other':
-    return f"{extension} NOT IN ({quoted([e for extensions in KINDS.values() for e in extensions])})"
-  return f"{extension} IN ({quoted(KINDS[kind])})"
-
+from .file_kinds import kind_sql
 
 def has_region_label(alias: str) -> str:
   return f"coalesce({alias}.region #> '{{annotation,labels}}', '[]') @> to_jsonb(CAST(:region_label AS text))"
@@ -54,18 +21,18 @@ NEVER_RUN = "NOT EXISTS (SELECT 1 FROM input_projects never WHERE never.test_inp
 
 class MemberFilters(InputFilters):
   """
-  The Inputs page's filters, and a collection's: `kind` of file (KIND_NAMES), `never_run` in the projects, and `region_label`, a label the region
+  The Inputs page's filters, and a collection's: `never_run` in the projects, and `region_label`, a label the region
   itself has (the annotation it came from, as it was when it was saved)
   """
-  def __init__(self, kind: Optional[str] = None, never_run: bool = False, region_label: Optional[str] = None, **filters):
+  def __init__(self, never_run: bool = False, region_label: Optional[str] = None, **filters):
     super().__init__(**filters)
-    self.kind, self.never_run, self.region_label = kind or None, bool(never_run), region_label or None
+    self.never_run, self.region_label = bool(never_run), region_label or None
 
   def params(self) -> dict:
     return {**super().params(), **({"region_label": self.region_label} if self.region_label else {})}
 
   def but(self, **changes) -> 'MemberFilters':
-    own = {name: changes.pop(name, getattr(self, name)) for name in ('kind', 'never_run', 'region_label')}
+    own = {name: changes.pop(name, getattr(self, name)) for name in ('never_run', 'region_label')}
     return MemberFilters(**own, **{**json.loads(self.key()), **changes})
 
   def in_files(self, alias: str = 'ti', missing: bool = True, reach: bool = True, origin: bool = True) -> List[str]:
@@ -74,8 +41,6 @@ class MemberFilters(InputFilters):
 
   def in_version(self, alias: str) -> List[str]:
     clauses = []
-    if self.kind:
-      clauses.append(is_kind_sql(f"{alias}.path", self.kind))
     if self.never_run:
       clauses.append(NEVER_RUN.format(alias=alias))
     if self.region_label:
@@ -83,7 +48,7 @@ class MemberFilters(InputFilters):
     return clauses
 
   def is_active(self) -> bool:
-    return bool(self.tokens or self.folder or self.metadata or self.kind or self.never_run or self.region_label or self.missing != 'show'
+    return bool(self.tokens or self.folder or self.metadata or self.kinds or self.never_run or self.region_label or self.missing != 'show'
                 or self.dates or self.search() or self.has_annotation_filters())
 
 
@@ -122,9 +87,7 @@ def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) ->
   """
   params = params_of(version_id, projects, filters)
   facets = catalog.facets_of(VERSION_SCOPE, params, filters, memory=False, extent=VERSION_EXTENT if filters.is_active() else '')
-  all_annotations = {"annotation_set": None, "label": None, "has_annotations": False}
-  if hasattr(filters, 'without_annotations'):
-    all_annotations['without_annotations'] = False
+  all_annotations = {"annotation_set": None, "label": None, "has_annotations": False, "without_annotations": False}
   def keeps(**changes) -> str:
     """Whether an input `m` passes the filters, but for some of them"""
     return " AND ".join(filters.but(**changes).narrow('m')) or "true"
@@ -145,7 +108,7 @@ def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) ->
     x AS MATERIALIZED (
       SELECT m.id, m.members, m.regions, {kind_sql('m.path')} AS kind, {NEVER_RUN.format(alias='m')} AS never_run,
              EXISTS (SELECT 1 FROM annotations a WHERE a.input_id = m.id AND a.deleted_at IS NULL AND a.set_id = ANY(CAST(:{p}_annotation_sets AS integer[]))) AS annotated,
-             ({keeps()}) AS kept, ({keeps(kind=None)}) AS any_kind, ({keeps(never_run=False)}) AS any_runs, ({keeps(**all_annotations)}) AS any_annotations,
+             ({keeps()}) AS kept, ({keeps(kinds=())}) AS any_kind, ({keeps(never_run=False)}) AS any_runs, ({keeps(**all_annotations)}) AS any_annotations,
              ({keeps(label=None)}) AS any_label
       FROM m
     )
@@ -296,22 +259,21 @@ MAX_BATCHES_LOOKED_AT = 1000
 MAX_LOOKED_AT_FOR_LAST = 10_000
 
 
-def last_runs(rows: Sequence[dict], projects: Sequence[str]) -> Dict[int, dict]:
-  """{collection: {at, batch_id}}: the last batch of `projects` that ran on it. Two probes in the index per collection, more when other projects ran on it since"""
+def last_runs(rows: Sequence[dict], projects: Sequence[str]) -> Dict[int, datetime.datetime]:
+  """{collection: when the last batch of `projects` ran on it}. Two probes in the index per collection, more when other projects ran on it since"""
   refs = [(row['id'], ref) for row in rows for ref in ids_of(row)]
   if not refs:
     return {}
-  last: Dict[int, dict] = {}
+  last: Dict[int, datetime.datetime] = {}
   for row in rows_of(f"""
     WITH RECURSIVE asked AS (
       SELECT id, ref, CAST(:newest AS integer) AS before, 1 AS wanted FROM unnest(CAST(:ids AS integer[]), CAST(:refs AS text[])) AS named(id, ref)
     ), {LAST_BATCHES}
-    SELECT ran.id, b.id AS batch_id, b.latest_output_datetime, b.created_date FROM ran JOIN batches b ON b.id = ran.batch_id WHERE ran.here
+    SELECT ran.id, b.latest_output_datetime, b.created_date FROM ran JOIN batches b ON b.id = ran.batch_id WHERE ran.here
   """, {"ids": [r[0] for r in refs], "refs": [r[1] for r in refs], "projects": list(projects), "newest": NEWEST, "looked_at": MAX_LOOKED_AT_FOR_LAST}):
     at = row['latest_output_datetime'] or row['created_date']
-    known = last.get(row['id'])
-    if at is not None and (known is None or at > known['at']):
-      last[row['id']] = {"at": at, "batch_id": row['batch_id']}
+    if at is not None:
+      last[row['id']] = max(at, last.get(row['id'], at))
   return last
 
 

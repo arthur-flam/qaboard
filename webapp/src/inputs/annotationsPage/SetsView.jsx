@@ -13,13 +13,13 @@ import { updateSelected } from "../../routing/selection";
 import { plural_number } from "../../utils/plural";
 import { match_query } from "../../utils/runFilters";
 import { set_color } from "../../viewers/images/regionProviders";
-import { SharingMenu } from "../annotationSetDialogs";
-import { group_owner, groupLabelsQuery, max_labels_listed, SEEN_BY, sharing_summary, sharing_words } from "../annotations";
+import { group_owner, groupLabelsQuery, max_labels_listed } from "../annotations";
 import { annotation_sets_path, inputs_path } from "../api";
 import { full_date, relative } from "../dates";
 import { Page } from "../InputsPage";
-import { annotations_path } from "./browse";
+import { annotations_path, ref_of } from "./browse";
 import { Empty } from "./Empty";
+import { SetButtons, SetSharing } from "./SetParts";
 import { draw_into, useSetActions } from "./useSetActions";
 import { UseIt } from "./UseIt";
 import styles from "./SetsView.module.css";
@@ -32,7 +32,7 @@ const some_labels = 30;
 const Details = ({ project, group }) => {
   const { data: labels, isPending, error } = useQuery(groupLabelsQuery(group.id, '', project, { limit: max_labels_listed }));
   const [all, setAll] = useState(false);
-  const set = group.public_id ?? group.id;
+  const set = ref_of(group);
   const listed = all ? labels : labels?.slice(0, some_labels);
   return <div className={styles.details}>
     {!!group.description && <p className={styles.description}>{group.description}</p>}
@@ -53,10 +53,9 @@ const Details = ({ project, group }) => {
   </div>;
 };
 
-const Row = ({ project, group, opened, onOpen, archiving, onShare, onEdit, onArchive }) => {
-  const open = opened.includes(ref(group));
+const Row = ({ project, group, opened, onOpen, actions }) => {
+  const open = opened.includes(ref_of(group));
   const { count = 0, inputs = 0, elsewhere = 0 } = group;
-  const seen_icon = SEEN_BY.find(s => s.visibility === group.visibility)?.icon;
   const details_id = `qa-set-${group.id}`;
   return <>
     <tr className={group.archived ? styles.archived : undefined}>
@@ -64,7 +63,7 @@ const Row = ({ project, group, opened, onOpen, archiving, onShare, onEdit, onArc
         <div className={styles.name}>
           <span className={styles.swatch} style={{ background: set_color(group) }}/>
           <span style={{ minWidth: 0 }}>
-            <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={open ? details_id : undefined} title={open ? undefined : 'Its labels, and how to use it'} onClick={() => onOpen(ref(group), !open)}>
+            <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={open ? details_id : undefined} title={open ? undefined : 'Its labels, and how to use it'} onClick={() => onOpen(ref_of(group), !open)}>
               {group.name}<Icon icon={open ? 'chevron-down' : 'chevron-right'} size={12} className={Classes.TEXT_MUTED}/>
             </button>
             {group.archived && <Tag minimal round style={{ marginLeft: 8 }}>archived</Tag>}
@@ -75,35 +74,25 @@ const Row = ({ project, group, opened, onOpen, archiving, onShare, onEdit, onArc
       </td>
       <td>
         {count > 0
-          ? <><Link to={annotations_path(project, { set: ref(group) })} title={`See the annotations of ${group.name}`}>{count.toLocaleString('en')}</Link> on <Link to={inputs_path(project, { annotation_set: ref(group) })} title={`The inputs annotated in ${group.name}`}>{plural_number(inputs, 'input')}</Link></>
+          ? <><Link to={annotations_path(project, { set: ref_of(group) })} title={`See the annotations of ${group.name}`}>{count.toLocaleString('en')}</Link> on <Link to={inputs_path(project, { annotation_set: ref_of(group) })} title={`The inputs annotated in ${group.name}`}>{plural_number(inputs, 'input')}</Link></>
           : <span className={Classes.TEXT_MUTED}>{elsewhere > 0 ? 'None here' : 'None yet'}</span>}
         {count === 0 && group.can_edit && !group.archived && <> <Link to={inputs_path(project)} onClick={() => draw_into(project, group)} title={`Pick an input: what you mark next goes in ${group.name}`}>Annotate in it</Link></>}
         {elsewhere > 0 && <span className={`${styles.line} ${Classes.TEXT_MUTED}`} title={`On inputs that ${project} doesn't have`}>{elsewhere.toLocaleString('en')} in other projects</span>}
       </td>
       <td>
-        {group.can_share
-          ? <SharingMenu group={group} project={project} onShare={onShare} text={<><Icon icon={seen_icon} size={12} className={styles.seen}/>{sharing_summary(group)}</>}/>
-          : <span className={styles.sharing} title={sharing_words(group)}><Icon icon={seen_icon} size={12} className={styles.seen}/>{sharing_summary(group)}</span>}
+        <SetSharing project={project} group={group} actions={actions} className={styles.sharing}/>
       </td>
       <td className={Classes.TEXT_MUTED} title={full_date(group.changed_at ?? group.updated_at)}>{relative(group.changed_at ?? group.updated_at)}</td>
-      <td className={styles.actions}>
-        {group.can_share && <>
-          <Button size="small" variant="minimal" icon="edit" aria-label={`Edit ${group.name}`} title="Rename, describe, color" onClick={() => onEdit(group)}/>
-          <Button size="small" variant="minimal" icon={group.archived ? 'unarchive' : 'archive'} loading={archiving.includes(group.id)} aria-label={`${group.archived ? 'Bring back' : 'Archive'} ${group.name}`}
-            title={group.archived ? 'Bring it back' : "Archive: hidden from the lists and the images, its annotations are kept"} onClick={() => onArchive(group, !group.archived)}/>
-        </>}
-      </td>
+      <td className={styles.actions}><SetButtons group={group} actions={actions}/></td>
     </tr>
     {open && <tr id={details_id}><td colSpan={5} className={styles.opened}><Details project={project} group={group}/></td></tr>}
   </>;
 };
 
-const ref = group => String(group.public_id ?? group.id);
-
 // `searching`: all those found show. Else the sets that only have annotations in other projects are folded
 const Sets = ({ title, groups: all, project, searching, opened, ...props }) => {
   const [more, setMore] = useState(false);
-  const is_elsewhere = group => !group.count && group.elsewhere > 0 && !opened.includes(ref(group));
+  const is_elsewhere = group => !group.count && group.elsewhere > 0 && !opened.includes(ref_of(group));
   const folded = searching ? [] : all.filter(is_elsewhere);
   const groups = more ? all : all.filter(group => !folded.includes(group));
   if (all.length === 0) return null;
@@ -111,7 +100,7 @@ const Sets = ({ title, groups: all, project, searching, opened, ...props }) => {
   <h2>{title} <span className={Classes.TEXT_MUTED}>{all.length}</span></h2>
   {groups.length > 0 && <div className={styles.scroll}>
     <HTMLTable compact className={styles.table}>
-      <thead><tr><th>Set</th><th>Annotations</th><th>Who sees and edits it</th><th>Last change</th><th><span className={styles.hidden}>Actions</span></th></tr></thead>
+      <thead><tr><th>Set</th><th>Annotations</th><th>Who sees and edits it</th><th>Last change</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
       <tbody>{groups.map(group => <Row key={group.id} group={group} project={project} opened={opened} {...props}/>)}</tbody>
     </HTMLTable>
   </div>}
@@ -134,7 +123,7 @@ export const SetsView = ({ project, query }) => {
 
   const matcher = match_query(search);
   const found = groups.filter(g => matcher([g.name, g.description, g.mine ? '' : group_owner(g)].filter(Boolean).join(' ')));
-  const props = { project, searching: !!search.trim(), opened, onOpen, archiving: actions.archiving, onShare: actions.share, onEdit: actions.edit, onArchive: actions.archive };
+  const props = { project, searching: !!search.trim(), opened, onOpen, actions };
   return <Page>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
       <div style={{ marginRight: 'auto', maxWidth: 720 }}>

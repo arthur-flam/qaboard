@@ -24,14 +24,13 @@ const closing = () => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-test('tries again later, or now; says why, and that closing the page would lose something', async () => {
+test('tries again later, or now, and says why', async () => {
   vi.useFakeTimers();
   const answers = [failure(502), failure(500), new TypeError('Failed to fetch')];
   const task = vi.fn(async () => { if (answers.length) throw answers.shift(); return 'saved'; });
   const saved = keep_trying(task);
   await vi.advanceTimersByTimeAsync(0);
   expect(useUnsavedStore.getState()).toEqual({ waiting: 1, why: 'Restarting.', held: 0 });
-  expect(closing()).toBe(true);
   await vi.advanceTimersByTimeAsync(1000);
   expect(task).toHaveBeenCalledTimes(2);
   try_now();
@@ -42,7 +41,6 @@ test('tries again later, or now; says why, and that closing the page would lose 
   // the first try, then the others, that check what the first ones did
   expect(task.mock.calls).toEqual([[false], [true], [true], [true]]);
   expect(useUnsavedStore.getState()).toEqual({ waiting: 0, why: '', held: 0 });
-  expect(closing()).toBe(false);
 });
 
 test("what's refused isn't tried again", async () => {

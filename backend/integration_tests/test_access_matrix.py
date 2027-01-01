@@ -118,6 +118,7 @@ READS = {
   'favorite_group': "the caller's favorites",
   'image_access': "tokens to read the images the caller can read",
   'find_annotations': "annotations of many inputs: a POST for the list of inputs",
+  'find_inputs': "which inputs the project has: a POST for their list",
   'import_milestones': "answers 200, with what it refused in `skipped`",
   'create_annotation_set': "anyone who reads the project makes sets of annotations: annotations are shared like the inputs",
   'import_annotations': "the same, with their annotations",

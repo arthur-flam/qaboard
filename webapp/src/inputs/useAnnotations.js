@@ -17,10 +17,10 @@ import { toaster } from "../toaster";
 import { track } from "../telemetry/analytics";
 import { plural_number } from "../utils/plural";
 import {
-  annotationGroupQuery, annotationGroupsQuery, answer_asked, inputAnnotationsQuery, createAnnotationGroup, updateAnnotationGroup, stale_annotation, person, annotation_label, change_done, disagreements_of,
+  annotationGroupQuery, annotationGroupsQuery, answer_asked, inputAnnotationsQuery, createAnnotationGroup, updateAnnotationGroup, same_value, stale_annotation, person, annotation_label, change_done, disagreements_of,
   is_narrower, is_whole, other_annotators, whose_set, REGION_FIELDS,
 } from "./annotations";
-import { add_group, annotations_with, pending_annotations, same } from "./pendingAnnotations";
+import { add_group, annotations_with, pending_annotations } from "./pendingAnnotations";
 
 
 // What a change was, for messages: "the new position", "the labels"
@@ -287,7 +287,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   const update = async (id, changes, { undoes = false, finishes = false } = {}) => {
     const before = find(id);
     if (!before) return null;
-    const changed = Object.keys(changes).some(key => !same(before[key], changes[key]));
+    const changed = Object.keys(changes).some(key => !same_value(before[key], changes[key]));
     const previous = Object.fromEntries(Object.keys(changes).map(key => [key, before[key]]));
     const drawn = finishes ? drawings.current.get(id) ?? drawings.current.get(before.id) : null;
     const entry = drawn && undos.last(input_id) === drawn ? drawn : changed && !undoes ? undos.remember({ input_id, undo: () => update(id, previous, { undoes: true }), redo: () => update(id, changes, { undoes: true }) }) : null;
@@ -428,7 +428,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   // `labels_of(annotation)`: its new labels
   const relabelMany = async (picks, labels_of) => {
     const changed = picks.map(({ input, annotation }) => ({ input, annotation: now({ input, annotation }) }))
-      .filter(({ annotation }) => annotation && !same(annotation.labels, labels_of(annotation)))
+      .filter(({ annotation }) => annotation && !same_value(annotation.labels, labels_of(annotation)))
       .map(pick => ({ ...pick, labels: labels_of(pick.annotation) }));
     if (changed.length === 0) return [];
     return together(changed, ({ input, annotation, labels }) => pending.change(input.id, annotation.id, { labels }),

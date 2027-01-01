@@ -12,7 +12,7 @@ import { useUser } from "../hooks/server";
 import { useUrlText } from "../hooks/useUrlText";
 import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { usePrefsStore } from "../stores/prefs";
-import { collection_path, collection_ref, inputs_path, python_snippet, yaml_snippet } from "./api";
+import { collection_path, collection_ref, inputs_path, is_inherited, python_snippet, yaml_snippet } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
 import { Page, who_can_create } from "./InputsPage";
@@ -24,7 +24,6 @@ import { search_collections, sections_of, sorts } from "./collections/order";
 import { plural_number } from "../utils/plural";
 import styles from "./collections/index.module.css";
 
-const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
 
 // No collections yet: what they are for, and how to make one
 export const EmptyCollections = ({ project, inherited = [], archived_count = 0, onShowArchived }) => <div className={styles.empty}>

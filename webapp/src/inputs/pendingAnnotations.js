@@ -12,14 +12,14 @@
 import { createStore } from "zustand";
 
 import { userQuery } from "../api/queries";
-import { usePersonStore } from "../hooks/person";
+import { person_id, usePersonStore } from "../hooks/person";
+import { resetAfterEachTest } from "../testState";
 import { keep_trying, NotTheirs, SignedOut, try_now } from "./keepTrying";
 import {
   annotationGroupsQuery, answer_asked, asked_now, createAnnotation, deleteAnnotation, fetchInputAnnotations, from_annotation, inputAnnotationsKey, inputAnnotationsQuery,
-  own_group, OWN_GROUP, REGION_FIELDS, restoreAnnotation, same_region, stale_annotation, temporary_id, type_of, updateAnnotation,
+  own_group, OWN_GROUP, REGION_FIELDS, restoreAnnotation, same_region, same_value, stale_annotation, temporary_id, type_of, updateAnnotation,
 } from "./annotations";
 
-export const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const no_region = Object.fromEntries([...REGION_FIELDS, 'quote'].map(key => [key, null]));
 const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([k]) => k !== String(key)));
 
@@ -28,7 +28,7 @@ export const add_group = (queryClient, project, group) => queryClient.setQueryDa
 
 // Whether `a`, that the server has, is `fields` that `user` just made: `before`, the ids known then
 const is_the_one = (a, { fields, user, before }) => (user?.id === undefined || a.created_by?.id === user.id) && (fields.group === OWN_GROUP || a.group === fields.group)
-  && !before.has(a.id) && same_region(a, fields) && same(a.labels, fields.labels ?? []);
+  && !before.has(a.id) && same_region(a, fields) && same_value(a.labels, fields.labels ?? []);
 
 const nothing = {
   // {temporary id: the server's}
@@ -78,27 +78,35 @@ export const pending_annotations = (queryClient, project, person = '') => {
   return known.get(key);
 };
 
-const id_of = user => user?.is_logged === false ? undefined : user?.id ?? user?.user_id ?? user?.user_name;
 // someone signed in: what waited for them is sent
 const watched = new WeakSet();
 const watch = queryClient => {
   if (watched.has(queryClient)) return;
   watched.add(queryClient);
-  let before = id_of(queryClient.getQueryData(userQuery.queryKey));
+  let before = person_id(queryClient.getQueryData(userQuery.queryKey));
   queryClient.getQueryCache().subscribe(({ type, query }) => {
     if (type !== 'updated' || query.queryKey[0] !== userQuery.queryKey[0]) return;
-    const now = id_of(query.state.data);
+    const now = person_id(query.state.data);
     if (now !== undefined && now !== before) try_now();
     before = now;
   });
 };
+
+// Closing the page would lose what isn't sent, or answered: browsers ask. The stores that have some
+const unsaved = new Set();
+const ask_before_leaving = event => event.preventDefault();
+const asks_before_leaving = () => unsaved.size > 0 ? window.addEventListener('beforeunload', ask_before_leaving) : window.removeEventListener('beforeunload', ask_before_leaving);
+resetAfterEachTest(() => {
+  unsaved.clear();
+  asks_before_leaving();
+});
 
 const make_pending = (queryClient, project, person) => {
   watch(queryClient);
   const signed_in = () => queryClient.getQueryData(userQuery.queryKey);
   // Who makes a change, when it's made. `user`: who says so, if the app doesn't know
   const author = user => {
-    const me = signed_in(), now = id_of(me) ?? id_of(user), id = person || (now === undefined ? '' : String(now));
+    const me = signed_in(), now = person_id(me) ?? person_id(user), id = person || (now === undefined ? '' : String(now));
     return { id, name: String(now) === id ? me?.full_name || me?.user_name || user?.full_name || user?.user_name : undefined };
   };
   // Throws when they aren't who is signed in: the server would take it for that one's. Once it said that nobody is, it's asked: maybe they signed
@@ -106,7 +114,7 @@ const make_pending = (queryClient, project, person) => {
   const is_sent_as = ({ id, name }) => async signed_out => {
     let me = signed_in();
     if (!id || (!me && !signed_out)) return;
-    const is_them = () => !!me?.is_logged && String(id_of(me)) === id;
+    const is_them = () => !!me?.is_logged && String(person_id(me)) === id;
     if (signed_out || !me.is_logged) me = await queryClient.fetchQuery({ ...userQuery, staleTime: 0 });
     if (is_them()) return;
     // nobody: they may be about to sign in again, unless they signed out
@@ -143,13 +151,12 @@ const make_pending = (queryClient, project, person) => {
   };
   const reload = input_id => queryClient.invalidateQueries({ queryKey: inputAnnotationsKey(input_id, project) });
 
-  // closing the page would lose what isn't sent, or answered: browsers ask
   const count = change => {
     set(state => ({ saving: state.saving + change }));
-    if (get().saving > 0) window.addEventListener('beforeunload', ask_before_leaving);
-    else window.removeEventListener('beforeunload', ask_before_leaving);
+    if (get().saving > 0) unsaved.add(store);
+    else unsaved.delete(store);
+    asks_before_leaving();
   };
-  const ask_before_leaving = event => event.preventDefault();
 
   // One after the other, for each annotation
   const queues = new Map();
@@ -261,7 +268,7 @@ const make_pending = (queryClient, project, person) => {
         const saved = await send(() => updateAnnotation(real, base?.version, changes, project), by).catch(error => {
           // it's what we wanted already: our own change, whose answer got lost
           const current = stale_annotation(error);
-          if (current && Object.keys(changes).every(key => same(current[key], changes[key]))) return current;
+          if (current && Object.keys(changes).every(key => same_value(current[key], changes[key]))) return current;
           throw error;
         });
         keep(input_id, saved);

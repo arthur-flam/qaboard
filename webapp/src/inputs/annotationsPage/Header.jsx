@@ -11,6 +11,7 @@ import { plural_number } from "../../utils/plural";
 import { input_address } from "../address";
 import { useSharedPaths, useUser } from "../../hooks/server";
 import { annotated_from, useAnnotatedFrom } from "../annotatedFrom";
+import { person } from "../annotations";
 import { collection_path_with, fetchNextInCollection, fetchNextToAnnotate, foldersQuery, inputs_filters_from_query, inputs_path, kinds_words } from "../api";
 import { annotations_icon } from "../icons";
 import { Activity } from "./Activity";
@@ -20,7 +21,7 @@ import styles from "./page.module.css";
 
 // Where the inputs counted are listed: the Inputs page, or the collection's when it's filtered by one. It filters by one set
 const listed_in = (project, { set, kinds, filters, sort, shared_paths }) => {
-  const query = { annotation_set: set ? String(set.public_id ?? set.id) : undefined, folder: filters.folder || undefined, kind: kinds.join(',') || undefined, sort: filters.collection ? undefined : sort };
+  const query = { annotation_set: set ? ref_of(set) : undefined, folder: filters.folder || undefined, kind: kinds.join(',') || undefined, sort: filters.collection ? undefined : sort };
   return {
     to: more => filters.collection ? collection_path_with(project, filters.collection, { ...query, ...more }) : inputs_path(project, { ...query, ...more }),
     next: () => filters.collection
@@ -49,7 +50,7 @@ const ContinueButton = ({ project, set, from, pages, loading, onClick }) => {
   const { data } = useQuery({ ...foldersQuery(project, pages.filters, pages.filters.folder), staleTime: 0, placeholderData: undefined });
   if (!data?.total) return null;
   return <Button
-    size="small" variant="minimal" intent={Intent.PRIMARY} icon="draw" loading={loading} onClick={onClick} className={styles.continue}
+    size="small" variant="minimal" intent={Intent.PRIMARY} icon="draw" loading={loading} onClick={onClick}
     text={`Continue in ${from.name} (${data.total.toLocaleString('en')} left)`} title={`Where you last annotated in ${set.name}: ${from.words}`}
   />;
 };
@@ -62,16 +63,16 @@ const Coverage = ({ project, summary, set, filters, linked, every_kind, onEveryK
   const user = useUser();
   // the button that looks for the next input
   const [finding, setFinding] = useState(null);
-  const { annotated, project_inputs, all_inputs = project_inputs, kinds = [], unlisted } = summary;
-  if (!project_inputs) return null;
-  const left = project_inputs - annotated;
+  const { annotated, to_annotate, all_inputs = to_annotate, kinds = [], unlisted } = summary;
+  if (!to_annotate) return null;
+  const left = to_annotate - annotated;
   // for a set only: people annotate for one
   const from = annotated_from(annotated_in, user.user_id, project, set);
   const pages = listed_in(project, { set, kinds, filters, sort: from?.query.sort, shared_paths });
   const can_continue = !!from?.name && set.can_edit && !set.archived && !filters.collection && !filters.folder;
   const continued = can_continue ? back_to(project, set, from, shared_paths) : null;
-  const share = 100 * annotated / project_inputs;
-  const noun = kinds.length > 0 ? kinds_words(kinds, project_inputs) : project_inputs === 1 ? 'input' : 'inputs';
+  const share = 100 * annotated / to_annotate;
+  const noun = kinds.length > 0 ? kinds_words(kinds, to_annotate) : to_annotate === 1 ? 'input' : 'inputs';
   const place = filters.collection ? ' of the collection' : filters.folder ? ' of the folder' : '';
   const in_set = set ? ` in ${set.name}` : '';
   const annotate_next = async (button, pages) => {
@@ -87,7 +88,7 @@ const Coverage = ({ project, summary, set, filters, linked, every_kind, onEveryK
       setFinding(null);
     }
   };
-  const words = <><strong>{annotated.toLocaleString('en')}</strong> of {project_inputs.toLocaleString('en')} {noun}{place} annotated</>;
+  const words = <><strong>{annotated.toLocaleString('en')}</strong> of {to_annotate.toLocaleString('en')} {noun}{place} annotated</>;
   const left_words = `${left.toLocaleString('en')} without any`;
   return <div className={styles.coverage}>
     <span className={styles.coverage_words}>
@@ -118,7 +119,7 @@ export const Header = ({ project, summary, filtered, set, filters, actions, onWe
         {summary.total === 0 ? <strong>No annotation{filtered && (set && count_filters(filters) === 1 ? ' in it yet' : ' matches')}</strong> : <>
           <strong>{plural_number(summary.total, 'annotation')}</strong>{filtered && (summary.total === 1 ? ' matches,' : ' match,')} on {plural_number(summary.inputs, 'input')}
         </>}
-        {summary.people.length > 0 && <>, by {summary.people.length === 1 ? summary.people[0].user?.full_name || summary.people[0].user?.user_name || 'someone who left' : `${summary.people.length} people`}</>}
+        {summary.people.length > 0 && <>, by {summary.people.length === 1 ? person(summary.people[0].user) ?? 'someone who left' : `${summary.people.length} people`}</>}
         {!filtered && <span className={Classes.TEXT_MUTED}>: what people and tools marked in {project}, and why.</span>}
       </p>
       <Coverage project={project} summary={summary} set={set} filters={filters} linked={linked} every_kind={every_kind} onEveryKind={onEveryKind}/>

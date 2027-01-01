@@ -1,4 +1,4 @@
-// A text file in the viewer of inputs (InputPicture.jsx): read, and its lines annotated. Its props for the annotations are the image viewer's
+// A text file in the viewer of inputs (InputPicture.jsx): read (useTextWindow.js), and its lines annotated. Its props for the annotations are the image viewer's
 // (docs/design/annotations-editor.md), a region being {first_line, last_line, quote}: what's said of lines is logic (textLines.js), this shows it.
 // - People pick lines like they select text: drag, a click on a number, Shift+arrows. A button next to them, or R, or a label's key, annotates them.
 // - The arrows read the file and never change an annotation: with Alt they move the one selected, with Alt+Shift its last line.
@@ -6,63 +6,27 @@
 //   after the file's start, but what's said, sent and received.
 // - The keys work wherever the focus is. Monaco has its own: this hears them before it, and gives it those that find, copy and scroll.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Button, ButtonGroup, Classes, Intent, Spinner } from "@blueprintjs/core";
+import { Button, Classes, Intent, Spinner } from "@blueprintjs/core";
 
-import { http, errorMessage } from "../api/http";
+import { errorMessage } from "../api/http";
 import { NonIdealState } from "../components/states";
 import { is_typing } from "../components/HelpSheet";
 import MonacoEditor, { preloadMonaco } from "../components/MonacoEditor";
 import { usePrefsStore } from "../stores/prefs";
-import { plural_number } from "../utils/plural";
-import { alt_key, ctrl_key } from "../utils/keyNames";
-import { without_marks } from "./annotationsPage/Tile";
-import { lines_words } from "./annotations";
-import { format_bytes } from "./InputPicture";
+import { alt_key } from "../utils/keyNames";
+import { lines_words } from "../utils/runArea";
 import {
-  at_line, between, columns_of, end_by, has_changed, in_file, in_part, lines_of, moved_by, next_at_line, quote_of, step_region, without_last_end,
+  at_line, between, end_by, has_changed, in_file, in_part, lines_of, moved_by, next_at_line, quote_of, step_region,
 } from "./textLines";
-import { file_start, find_pattern, find_place, find_text, place_before, read_window, shown_bytes } from "./textWindows";
+import { FindFurther, TextHead, useFindFurther } from "./TextHead";
+import { useLineMarks } from "./useLineMarks";
+import { useTextWindow } from "./useTextWindow";
+import { is_over } from "./waitingKeys";
 import { TableCurves, useCurves } from "./TableCurves";
 import styles from "./TextInput.module.css";
 
-const encoding_names = { 'windows-1252': 'Windows-1252', 'utf-16le': 'UTF-16', 'utf-16be': 'UTF-16' };
 const is_table = name => /\.(csv|tsv)$/i.test(name);
 const language_of = name => ({ json: 'json', jsonl: 'json', ndjson: 'json', yaml: 'yaml', yml: 'yaml', py: 'python', js: 'javascript', xml: 'xml', html: 'html', md: 'markdown', sql: 'sql', ini: 'ini', toml: 'ini', cfg: 'ini', sh: 'shell' })[name.split('.').pop().toLowerCase()] ?? 'plaintext';
-
-// Parts of the file: {bytes, size: of the whole file}
-const reader_of = url => async (from, to, signal) => {
-  // always a range: a log that's still written is larger than when its size was read
-  const { data, headers } = await http.get(url, { responseType: 'arraybuffer', headers: { Range: `bytes=${from}-${to - 1}` }, signal }).catch(error => {
-    // an empty file has no such range
-    if (error.response?.status === 416) return { data: new ArrayBuffer(0) };
-    throw error;
-  });
-  const bytes = new Uint8Array(data);
-  // "bytes 0-5242879/80000000"
-  const [, total] = /\/(\d+)$/.exec(headers?.get?.('content-range') ?? '') ?? [];
-  // without it, the server doesn't read parts of files: it's all there
-  return total ? { bytes, size: Number(total) } : { bytes: bytes.subarray(from, to), size: bytes.length };
-};
-// size: the file's when it was opened. 0: nothing is asked for, a part of an empty file is an error (416)
-const partQuery = (url, place, size) => ({
-  queryKey: ['input-text', url, place.byte, place.line, ...(size === 0 ? ['empty'] : [])],
-  queryFn: async ({ signal }) => {
-    const read = size === 0 ? async () => ({ bytes: new Uint8Array(), size: 0 }) : reader_of(url);
-    const { text, ...part } = await read_window(read, place, { signal });
-    return { ...part, text: without_last_end(text) };
-  },
-  staleTime: 60 * 1000,
-  gcTime: 60 * 1000,
-  placeholderData: keepPreviousData,
-});
-// what's around the line people go to
-const around_bytes = shown_bytes / 2;
-// from a part to the next one, some lines stay
-const overlap_bytes = 4096;
-
-// Monaco's hovers are Markdown: what people wrote shows as they wrote it
-const as_written = text => text.replace(/[\\`*_{}[\]()#+\-.!|<>~&]/g, '\\$&').replace(/\n/g, '  \n');
 
 const options = {
   readOnly: true,
@@ -97,25 +61,8 @@ const nudge_delay = 600;
 
 // size: the file's, when it's known. editing: useAnnotationEditor's `viewer`, or nothing where lines aren't annotated
 export const TextInput = ({ url, name, size, editing }) => {
-  // the part that shows
-  const [place, setPlace] = useState(file_start);
-  const { data, error, isPending, isPlaceholderData } = useQuery(partQuery(url, place, size));
-  // the line people go to, once it shows: {line, column, length}
-  const [target, setTarget] = useState(null);
-  // how many lines the file has, once they're counted
-  const [counted, setCounted] = useState(null);
-  // the file is being read, further than what shows: {what: 'lines' | 'search', progress: 0..1}
-  const [busy, setBusy] = useState(null);
-  const [problem, setProblem] = useState(null);
-  // what was searched in all of the file, and isn't in the rest of it
-  const [not_found, setNotFound] = useState(null);
-  const [header, setHeader] = useState(null);
-  if (header === null && data?.place.byte === 0) setHeader(data.text.split(/\r|\n/, 1)[0]);
-  const work = useRef(null);
-  // some lines whose place is known: counting starts from the nearest
-  const places = useRef([file_start]);
+  const { data, error, isPending, header, part } = useTextWindow({ url, size });
   useEffect(() => { preloadMonaco(); }, []);
-  useEffect(() => () => work.current?.abort(), []);
   const is_empty = data?.text === '' && data.size <= 2;
   const onMedia = editing?.onMedia;
   useEffect(() => {
@@ -128,62 +75,12 @@ export const TextInput = ({ url, name, size, editing }) => {
   if (isPending) return <Spinner size={32} aria-label="Loading the text"/>;
   if (is_empty) return <NonIdealState className={Classes.DARK} icon="document" title="An empty file" description={editing?.onMedia ? 'It has no lines to mark. You can still label the file.' : undefined}/>;
 
-  const read = reader_of(url);
-  const count = lines_of(data.text).length, offset = data.place.line - 1;
-  const show = (next_place, next_target) => { setPlace(next_place); setTarget(next_target); };
-  const run = async (what, find) => {
-    work.current?.abort();
-    const controller = new AbortController(), { signal } = controller;
-    work.current = controller;
-    setProblem(null);
-    setBusy({ what, progress: 0 });
-    const onProgress = progress => { if (!signal.aborted) setBusy({ what, progress }); };
-    try {
-      await find({ signal, onProgress, onPlace: at => places.current.push(at) });
-    } catch (failure) {
-      if (!signal.aborted) setProblem(errorMessage(failure));
-    }
-    if (work.current === controller) setBusy(null);
-  };
-  const goToLine = line => run('lines', async ({ signal, ...options }) => {
-    const from = places.current.reduce((best, at) => at.line <= line && at.line > best.line ? at : best, file_start);
-    const { place: found, lines } = await find_place(read, { line, from, signal, ...options });
-    if (lines !== undefined) setCounted(lines);
-    if (lines < line) return setProblem(`The file has ${plural_number(lines, 'line')}`);
-    show(await place_before(read, found, around_bytes, signal) ?? found, { line });
-  });
-  const part = {
-    offset, more: data.more, can_move: data.can_move, target, busy, problem, not_found, is_moving: isPlaceholderData,
-    lines_in_all: data.more ? counted : offset + count,
-    onStop: () => { work.current?.abort(); setBusy(null); },
-    goToLine,
-    goToStart: () => { work.current?.abort(); setBusy(null); show(file_start, { line: 1 }); },
-    goToEnd: () => run('lines', async ({ signal, ...options }) => {
-      const from = places.current.reduce((best, at) => at.line > best.line ? at : best, file_start);
-      const { place: last, end, lines } = await find_place(read, { from, signal, ...options });
-      setCounted(lines);
-      show(await place_before(read, end, shown_bytes, signal) ?? last, { line: lines });
-    }),
-    goToNext: () => data.next
-      ? run('lines', async ({ signal }) => show(await place_before(read, data.next, overlap_bytes, signal) ?? data.next, { line: data.next.line }))
-      : goToLine(offset + count + 1),
-    goToPrevious: () => run('lines', async ({ signal }) => show(await place_before(read, data.place, shown_bytes - overlap_bytes, signal) ?? file_start, { line: offset })),
-    // after what shows, then before
-    search: (pattern, key) => run('search', async options => {
-      const after = data.next ?? (data.more ? (await find_place(read, { line: offset + count + 1, from: data.place, signal: options.signal })).place : null);
-      const match = (after && await find_text(read, pattern, { from: after, ...options }))
-        ?? (data.place.byte > 0 ? await find_text(read, pattern, { until: data.place.byte, ...options }) : null);
-      if (!match) return setNotFound(key);
-      const { place: found } = await find_place(read, { line: match.line, from: match.near, signal: options.signal });
-      show(await place_before(read, found, around_bytes, options.signal) ?? found, match);
-    }),
-  };
-  return <TextLines key={url} name={name} size={data.more || offset > 0 ? data.size : size} text={data.text} encoding={data.encoding} header={header} part={part} editing={editing} link={link}/>;
+  return <TextLines key={url} name={name} size={part.more || part.offset > 0 ? data.size : size} text={data.text} encoding={data.encoding} header={header} part={part} editing={editing} link={link}/>;
 };
 
 const no_regions = [];
 const TextLines = ({ name, size, text, encoding, header, part, link, editing = {} }) => {
-  const { offset, more: truncated, target, busy } = part;
+  const { offset, more: truncated, target } = part;
   // some of the file doesn't show
   const partial = truncated || offset > 0;
   const {
@@ -232,44 +129,12 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
     // oxlint-disable-next-line react/exhaustive-deps -- when the text does
   }, [lines, truncated, offset, part.lines_in_all]);
 
-  // -- Colors: Monaco only takes classes
-  const colors = useMemo(() => [...new Set(here.map(region => region.color).filter(Boolean))], [here]);
-  const color_class = color => `qa-lines-color-${colors.indexOf(color)}`;
-  const rules = colors.map((color, i) => `.qa-lines-color-${i} { --lines-color: ${color}; }`).join('\n');
-
-  const decorations = useRef(null);
-  useEffect(() => {
-    if (!editor) return undefined;
-    decorations.current = editor.createDecorationsCollection();
-    return () => decorations.current?.clear();
-  }, [editor]);
-  useEffect(() => {
-    if (!editor || !decorations.current) return;
-    const columns = columns_of(here);
-    decorations.current.set(here.flatMap(region => {
-      const { id, label, description, color } = region;
-      const first_line = Math.max(1, region.first_line), last_line = Math.min(region.last_line, count);
-      const state = id === selectedRegion ? styles.selected : id === hoveredRegion ? styles.hovered : '';
-      const names = `${color_class(color)} ${state}`.trim();
-      const says = [label || 'No label', changed.has(id) && 'the file changed since'].filter(Boolean).join(' · ');
-      return [
-        { range: { startLineNumber: first_line, startColumn: 1, endLineNumber: last_line, endColumn: 1 }, options: {
-          isWholeLine: true, className: `${styles.lines} ${names}`, linesDecorationsClassName: `${styles.mark} ${styles[`column${columns[id]}`]} ${names}`,
-          overviewRuler: { color, position: 7 }, stickiness: 1,
-          hoverMessage: description ? { value: `**${as_written(label || 'No label')}**, ${lines_words(in_file(region, offset))}\n\n${as_written(without_marks(description))}` } : undefined,
-        } },
-        { range: { startLineNumber: first_line, startColumn: lines[first_line - 1].length + 1, endLineNumber: first_line, endColumn: lines[first_line - 1].length + 1 }, options: {
-          showIfCollapsed: true, after: { content: `\u00a0${says}\u00a0`, inlineClassName: `${styles.label} ${names}`, cursorStops: 3 },
-        } },
-      ];
-    }));
-    // oxlint-disable-next-line react/exhaustive-deps -- the colors' classes come from the regions
-  }, [editor, here, selectedRegion, hoveredRegion, changed, lines, count, offset]);
+  const rules = useLineMarks(editor, { here, lines, offset, changed, selectedRegion, hoveredRegion });
 
   // -- What's over the text, at a line: placed without React, as people scroll
   const over = useRef(null), first_edge = useRef(null), last_edge = useRef(null), view = useRef(null);
   const at = selected && selected.first_line <= count && selected.last_line >= 1 && !picked ? selected : picked;
-  const place = () => {
+  const place_overlays = () => {
     if (!editor) return;
     const scroll = editor.getScrollTop(), height = editor.getLayoutInfo().height;
     const top_of = line => (line > count ? editor.getContentHeight() - options.padding.bottom : editor.getTopForLineNumber(line)) - scroll;
@@ -291,7 +156,7 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
     }
   };
   const latest = useRef({});
-  useLayoutEffect(() => { place(); });
+  useLayoutEffect(() => { place_overlays(); });
 
   // -- Picking lines
   const pick = (from, to) => {
@@ -437,20 +302,7 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
     if (id !== hoveredRegion) onRegionHover?.(id);
   };
 
-  // -- "Find" only knows the lines shown: said, with a way to search the others. (its state as a text: it changes for nothing)
-  const [finding, setFinding] = useState(null);
-  useEffect(() => {
-    const state = editor?.getContribution?.('editor.contrib.findController')?.getState();
-    if (!state) return undefined;
-    const heard = state.onFindReplaceStateChange(() => {
-      const { searchString, isRegex, wholeWord, matchCase, matchesCount } = state;
-      setFinding(state.isRevealed ? JSON.stringify({ searchString, isRegex, wholeWord, matchCase, matchesCount }) : null);
-    });
-    return () => heard.dispose();
-  }, [editor]);
-  const { matchesCount, ...asked } = JSON.parse(partial && finding ? finding : '{}');
-  const pattern = find_pattern(asked);
-  const further = pattern && { pattern, key: JSON.stringify(asked), count: matchesCount };
+  const { is_finding, further } = useFindFurther(editor, partial);
 
   // -- Keys. => whether it was for this
   const onKey = event => {
@@ -502,7 +354,7 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
       return true;
     }
     if (key === 'Escape') {
-      if (finding) editor.trigger('keys', 'closeFindWidget');
+      if (is_finding) editor.trigger('keys', 'closeFindWidget');
       else if (picked) goTo(picked.last_line);
       else if (selectedRegion !== null) onRegionSelect?.(null);
       else return false;
@@ -555,9 +407,7 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
       return;
     }
     if (!in_text) {
-      const dialog = target.closest('[role="dialog"], [role="alertdialog"]');
-      if (dialog && !dialog.contains(root.current)) return;
-      if (is_typing(target) || target.closest('[role="menu"], [role="listbox"], [role="slider"], .bp6-popover')) return;
+      if (is_typing(target) || is_over(event, root.current) || target.closest('[role="slider"]')) return;
       if ((event.key === 'Enter' || event.key === ' ') && target.closest('button, a, summary')) return;
     }
     if (onKey(event)) {
@@ -571,14 +421,14 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
     const around = root.current.closest('[role="dialog"]') ?? root.current;
     if (!around.dispatchEvent(new KeyboardEvent('keydown', event))) event.preventDefault();
   };
-  useLayoutEffect(() => { Object.assign(latest.current, { place, see, onSelection, onMouseDown, onMouseUp, onMouseMove, onKeyDown, flush }); });
+  useLayoutEffect(() => { Object.assign(latest.current, { place_overlays, see, onSelection, onMouseDown, onMouseUp, onMouseMove, onKeyDown, flush }); });
   useEffect(() => {
     if (!editor) return undefined;
     const now = latest.current;
     const heard = [
-      editor.onDidScrollChange(() => now.place()),
-      editor.onDidLayoutChange(() => now.place()),
-      editor.onDidContentSizeChange(() => now.place()),
+      editor.onDidScrollChange(() => now.place_overlays()),
+      editor.onDidLayoutChange(() => now.place_overlays()),
+      editor.onDidContentSizeChange(() => now.place_overlays()),
       editor.onDidChangeCursorSelection(event => now.onSelection(event)),
       editor.onMouseDown(event => now.onMouseDown(event)),
       editor.onMouseUp(event => now.onMouseUp(event)),
@@ -638,34 +488,17 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
   const setTextCurves = usePrefsStore(state => state.setTextCurves);
   const shows_curves = !!curves && (wants_curves ?? curves.by_default);
   // the text is where it was
-  useEffect(() => { latest.current.place(); }, [shows_curves, curves]);
+  useEffect(() => { latest.current.place_overlays(); }, [shows_curves, curves]);
 
-  const number = line => line.toLocaleString('en');
-  const which_lines = offset === 0 ? `the first ${plural_number(count, 'line')}` : `lines ${number(offset + 1)} to ${number(offset + count)}`;
   const before = regions.filter(region => region.last_line < 1).length, after = regions.length - here.length - before;
   return <div className={styles.text} ref={root}>
     <style>{rules}</style>
-    <div className={styles.head}>
-      <span>{partial ? `${which_lines[0].toUpperCase()}${which_lines.slice(1)}${part.lines_in_all ? ` of ${number(part.lines_in_all)}` : ''}` : plural_number(count, 'line')}</span>
-      {encoding !== 'utf-8' && <span title={encoding === 'windows-1252' ? "This file isn't in UTF-8: it's read as Windows-1252, its accents can be wrong" : 'The file says it is in UTF-16'}>{encoding_names[encoding]}</span>}
-      {partial && <>
-        <span>{format_bytes(size)} in all. {link}</span>
-        {busy?.what === 'lines'
-          ? <><span role="status">Counting the lines… {Math.round(busy.progress * 100)}%</span><Button size="small" text="Stop" onClick={part.onStop}/></>
-          : part.can_move && <ButtonGroup>
-              <Button size="small" icon="double-chevron-up" aria-label="Go to the start" title="Go to the start (Home)" disabled={offset === 0} onClick={part.goToStart}/>
-              <Button size="small" icon="chevron-up" aria-label="Previous lines" title="Previous lines" disabled={offset === 0} onClick={part.goToPrevious}/>
-              <Button size="small" icon="chevron-down" aria-label="Next lines" title="Next lines" disabled={!truncated} onClick={part.goToNext}/>
-              <Button size="small" endIcon="double-chevron-down" text="Go to the end" title="Go to the end (End)" disabled={!truncated} onClick={part.goToEnd}/>
-            </ButtonGroup>}
-        {before + after > 0 && <span>{[before > 0 && `${plural_number(before, 'annotation')} further up`, after > 0 && `${before > 0 ? number(after) : plural_number(after, 'annotation')} further down`].filter(Boolean).join(', ')}</span>}
-        {!!part.problem && <span role="status">{part.problem}</span>}
-      </>}
-      <span className={styles.gap}/>
-      {!!curves && <Button size="small" variant="minimal" icon="timeline-line-chart" text="Curves" title="The columns as curves, over the lines" active={shows_curves} aria-pressed={shows_curves} onClick={() => setTextCurves(!shows_curves)}/>}
-      <Button size="small" variant="minimal" icon="search" text="Find" title={`Find in the file (${ctrl_key}+F)`} onClick={() => { editor?.focus(); editor?.getAction('actions.find')?.run(); }}/>
-      <Button size="small" variant="minimal" icon="wrap-lines" text="Wrap" title="Wrap the long lines" active={wraps} aria-pressed={wraps} onClick={() => setTextWrap(wrap_kind, !wraps)}/>
-    </div>
+    <TextHead
+      part={part} count={count} size={size} encoding={encoding} before={before} after={after} link={link}
+      has_curves={!!curves} shows_curves={shows_curves} onCurves={() => setTextCurves(!shows_curves)}
+      onFind={() => { editor?.focus(); editor?.getAction('actions.find')?.run(); }}
+      wraps={wraps} onWrap={() => setTextWrap(wrap_kind, !wraps)}
+    />
     {shows_curves && <TableCurves
       curves={curves} count={count} offset={offset} regions={here} selected={selectedRegion} hovered={hoveredRegion} picked={picked} view={view}
       onPick={(from, to) => { went.current = true; pick(from, to); editor.revealLinesInCenterIfOutsideViewport(Math.min(from, to), Math.max(from, to)); }}
@@ -699,11 +532,7 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
           : renderSelectedRegion?.(in_file(selected, offset))}
       </div>}
       {hint && <div className={styles.hint} role="status">{hint}</div>}
-      {further && part.can_move && <div className={styles.further} role="status">
-        {busy?.what === 'search' ? <>Searching the rest… {Math.round(busy.progress * 100)}% <Button size="small" text="Stop" onClick={part.onStop}/></>
-          : part.not_found === further.key ? (further.count > 0 ? 'Nowhere else in the file' : 'Nowhere in the file')
-          : <>{further.count > 0 ? 'Only searched in' : 'Not in'} {which_lines} <Button size="small" text="Search the rest" onClick={() => part.search(further.pattern, further.key)}/></>}
-      </div>}
+      {further && part.can_move && <FindFurther further={further} part={part} count={count}/>}
     </div>
   </div>;
 };

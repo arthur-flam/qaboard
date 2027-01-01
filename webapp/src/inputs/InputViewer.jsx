@@ -12,7 +12,7 @@ import { inputQuery, input_name, input_file_url, file_kind, full_path, collectio
 import { recorded_of, full_date, relative } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
 import { input_link } from "./address";
-import { InputPicture, format_bytes } from "./InputPicture";
+import { InputPicture } from "./InputPicture";
 import { ref } from '../publicIds';
 import { is_point, is_polygon, NOTHING_TO_MARK, person } from "./annotations";
 import { useAnnotationEditor } from "./useAnnotationEditor";
@@ -25,6 +25,7 @@ import { usePreloadedInputs } from "./preload";
 import { digit_of, is_over, kept_words, useWaitingKeys } from "./waitingKeys";
 import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
+import { format_bytes } from "../utils/bytes";
 import { pretty_label } from "../utils/batchName";
 import { alt_key, ctrl_key } from "../utils/keyNames";
 import { useFullscreen } from "../image-viewer/fullscreen";

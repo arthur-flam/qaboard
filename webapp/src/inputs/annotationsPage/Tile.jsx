@@ -1,27 +1,22 @@
 // A tile of the gallery: the region, then what it says, why, and where it is
 import { Checkbox, Classes, Icon, Tag } from "@blueprintjs/core";
 
-import { size_words, type_of } from "../annotations";
+import { without_marks } from "../../utils/withoutMarks";
+import { person, size_words, type_of } from "../annotations";
 import { full_path, input_name } from "../api";
 import { kinds } from "./browse";
+import { caption_height } from "./layout";
 import { RegionPicture } from "./RegionPicture";
 import styles from "./page.module.css";
 
-const maker = annotation => annotation.created_by && (annotation.created_by.full_name || annotation.created_by.user_name);
-export const tile_name = annotation => `${annotation.labels.join(', ') || 'no label'}, ${kinds[type_of(annotation)].name.toLowerCase()} on ${input_name(annotation.input)}${type_of(annotation) === 'whole' && maker(annotation) ? `, by ${maker(annotation)}` : ''}`;
+const maker = annotation => person(annotation.created_by);
+const tile_name = annotation => `${annotation.labels.join(', ') || 'no label'}, ${kinds[type_of(annotation)].name.toLowerCase()} on ${input_name(annotation.input)}${type_of(annotation) === 'whole' && maker(annotation) ? `, by ${maker(annotation)}` : ''}`;
 
 // What it is, when people point at its picture
 const about = (annotation, set) => [
   annotation.labels.join(', ') || 'no label',
   [set && `in ${set.name}`, maker(annotation) && `by ${maker(annotation)}`].filter(Boolean).join(', '),
 ].filter(Boolean).join('\n');
-
-// Descriptions are plain text, where people write Markdown out of habit: without its marks, one line has more of what they say
-export const without_marks = text => text
-  .replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, '$1')
-  .replace(/^\s*(?:#{1,6}|>|[-*+])\s+/gm, '')
-  .replace(/(\*\*|__|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2')
-  .replace(/(?<![\w*_])([*_])(?=[^\s*_])([^*_\n]+)(?<=\S)\1(?![\w*_])/g, '$2');
 
 // `one_set`: the page has the annotations of one set: its name isn't repeated
 export const Tile = ({ project, annotation, set, one_set, color, group, picture, width, whole, selected, deleted, onToggle, ...props }) => {
@@ -40,7 +35,7 @@ export const Tile = ({ project, annotation, set, one_set, color, group, picture,
       <RegionPicture project={project} input={input} region={annotation} color={annotation.color ?? color} pixels={width * (globalThis.devicePixelRatio || 1)} whole={whole} label={tile_name(annotation)}/>
       {deleted && <Tag className={styles.deleted_tag}>deleted</Tag>}
     </div>
-    <div className={styles.caption}>
+    <div className={styles.caption} style={{ height: caption_height }}>
       <span className={styles.labels} title={annotation.labels.join(', ')}>
         {annotation.labels.length > 0 ? annotation.labels.join(', ') : <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>no label</span>}
       </span>

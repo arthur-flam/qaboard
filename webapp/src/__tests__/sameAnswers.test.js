@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 
 import { reference_branch_of } from '../defaults';
+import { file_kind } from '../inputs/api';
 import { runs_state, runs_url } from '../runs/state';
 
 const read = name => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../tests/fixtures', name), 'utf8'));
@@ -12,6 +13,10 @@ const runs_page = read('runs-page.json');
 
 it.each(branches.cases)('the reference branch: $project, default branch $default_branch', ({ project, default_branch, is }) => {
   expect(reference_branch_of({ data: { qatools_config: { project }, git: { default_branch } } })).toBe(is);
+});
+
+it.each(Object.entries(read('input-kinds.json').kinds))('the kind of file of an input: %s', (kind, names) => {
+  expect(names.filter(name => file_kind(name) !== kind)).toEqual([]);
 });
 
 describe("the Runs page's address", () => {

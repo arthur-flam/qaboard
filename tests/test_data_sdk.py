@@ -63,6 +63,8 @@ class FakeServer:
       return self.import_annotations(json)
     if (method, path) == ('POST', 'inputs'):
       return self.add_inputs(json)
+    if (method, path) == ('POST', 'inputs/find'):
+      return self.find_inputs(json)
     if (method, path) == ('POST', 'annotations/find'):
       return self.find_annotations(**json)
     if (method, path) == ('GET', 'inputs'):
@@ -108,13 +110,16 @@ class FakeServer:
     answer, added = [], 0
     for asked in body['inputs']:
       known = next((i for i in self.inputs if (i['database'], i['path']) == (asked['database'], asked['path'])), None)
-      if known is None and body.get('only_known'):
-        known = {"id": None, "database": asked['database'], "path": asked['path']}
-      elif known is None:
+      if known is None:
         known, added = {"id": 100 + len(self.inputs), "database": asked['database'], "path": asked['path'], "data": {}}, added + 1
         self.inputs.append(known)
-      answer.append({**{k: known[k] for k in ('id', 'database', 'path')}, **({"not_found": True} if 'typo' in known['path'] and known['id'] else {})})
+      answer.append({**{k: known[k] for k in ('id', 'database', 'path')}, **({"not_found": True} if 'typo' in known['path'] else {})})
     return response(200, {"inputs": answer, "added": added, "known": len(answer) - added})
+
+  def find_inputs(self, body):
+    ids = {(i['database'], i['path']): i['id'] for i in self.inputs}
+    answer = [{"id": ids.get((asked['database'], asked['path'])), "database": asked['database'], "path": asked['path']} for asked in body['inputs']]
+    return response(200, {"inputs": answer, "known": sum(i['id'] is not None for i in answer)})
 
   def import_annotations(self, body):
     """Like the server (backend/api/input_annotations.py import_annotations): what each input has is replaced. Refuses those with a negative x"""

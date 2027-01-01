@@ -1,22 +1,24 @@
 // The Annotations page's address, and what it asks the server (backend/backend/api/annotations_browse.py):
-//   /<project>/annotations?set=<ids or names>&label=<label>&label=..&unlabeled=1&type=bbox&by=<user ids or names>&week=<monday>&q=&folder=&collection=<id>&disagree=1
+//   /<project>/annotations?set=<names or ids>&label=<label>&label=..&unlabeled=1&type=bbox&by=<user names or ids>&week=<monday>&q=&folder=&collection=<id>&disagree=1
 //     &coverage=all&sort=&group=label|set|input&tiles=s|l&whole=1&annotation=<the one opened>&view=sets
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { http } from "../../api/http";
-import { path_segment, stringify_query } from "../../routing/selection";
+import { ref } from "../../publicIds";
+import { with_query } from "../../routing/selection";
 import { from_annotation, from_set } from "../annotations";
 import { annotation_sets_path } from "../api";
+import { region_icons } from "../icons";
 import { pages_of_changing } from "../pagesOfChanging";
 
 // how the page calls each type of region (annotations.js type_of), with its icon
 export const kinds = {
-  bbox: { name: 'Box', words: ['box', 'boxes'], icon: 'widget' },
-  polygon: { name: 'Outline', words: ['outline', 'outlines'], icon: 'polygon-filter' },
-  point: { name: 'Point', words: ['point', 'points'], icon: 'locate' },
-  interval: { name: 'Time', words: ['time', 'times'], icon: 'time' },
-  lines: { name: 'Lines', words: ['line range', 'line ranges'], icon: 'align-left' },
-  whole: { name: 'Whole input', words: ['whole input', 'whole inputs'], icon: 'document' },
+  bbox: { name: 'Box', icon: region_icons.bbox },
+  polygon: { name: 'Outline', icon: region_icons.polygon },
+  point: { name: 'Point', icon: region_icons.point },
+  interval: { name: 'Time', icon: region_icons.interval },
+  lines: { name: 'Lines', icon: region_icons.lines },
+  whole: { name: 'Whole input', icon: region_icons.whole },
 };
 
 export const sorts = {
@@ -66,11 +68,8 @@ export const toggled = (filters, name, value) => {
 export const count_filters = f => f.sets.length + f.labels.length + f.unlabeled + f.types.length + f.by.length + f.disagree + [f.week, f.q.trim(), f.folder, f.collection].filter(Boolean).length;
 
 // A link to the page, filtered: {set, label, type, by, q...}
-export const annotations_path = (project, query = {}) => {
-  const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '' && v?.length !== 0)));
-  return `${annotation_sets_path(project)}${search ? `?${search}` : ''}`;
-};
-export const manage_sets_path = (project, query = {}) => `/${path_segment(project)}/annotations?${stringify_query({ view: 'sets', ...query })}`;
+export const annotations_path = (project, query) => with_query(annotation_sets_path(project), query);
+export const manage_sets_path = project => annotations_path(project, { view: 'sets' });
 
 const params_of = (project, f) => ({
   project,
@@ -134,4 +133,4 @@ export const summaryQuery = (project, filters, { labels_q = '', rare = false, ev
 
 // Whether a link names this set, annotation or person: by its public id, its integer one, or its name
 export const names_set = (value, thing) => [thing.public_id, thing.id, thing.name, thing.user_name].some(known => known !== undefined && known !== null && String(known) === value);
-export const ref_of = thing => String(thing?.public_id ?? thing?.id ?? '');
+export const ref_of = thing => String(ref(thing) ?? '');

@@ -311,7 +311,7 @@ def _ids_of(chunk: List[Tuple[Any, List[Dict[str, Any]]]], database: Union[str, 
       if (which := (asked['database'], asked['path'])) in first:
         raise CollectionError(f"{_name_of(item)} is there twice: give all the annotations of an input together.", project=project)
       first[which] = item
-    known = inputs._add(named, database=database, project=project, server=server, token=token, only_known=only_known)
+    known = (inputs._known if only_known else inputs.add)(named, database=database, project=project, server=server, token=token)
     not_found.extend(known.not_found)
     if len(known) != len(named):
       raise CollectionError(f"{len(named) - len(known)} of the inputs are there twice, by other names (e.g. absolute, and in a database): give all the annotations of an input together.", project=project)
