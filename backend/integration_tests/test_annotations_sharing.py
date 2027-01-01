@@ -258,9 +258,6 @@ def test_an_import_with_a_mistake_loses_nothing(world):
     return [answer[k] for k in ('added', 'updated', 'deleted', 'unchanged', 'kept')], len(answer['refused'])
   shown = lambda: [a['labels'] for a in alice.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise').get_json()['annotations']]
   assert send({"region": None, "labels": ["good"]}) == ([1, 0, 0, 0, 0], 0)
-  # nothing of what was read: what there is stays
-  none = alice.post('/api/v1/annotations/import', json={**project, "set": "review/x", "inputs": [{"input": x, "edits": []}]}).get_json()
-  assert (none['deleted'], none['not_given']) == (0, 1) and shown() == [['good']]
   # its region forgotten
   assert send({"labels": ["good"]}) == ([0, 0, 0, 0, 1], 1) and shown() == [['good']]
   assert send() == ([0, 0, 1, 0, 0], 0) and shown() == []

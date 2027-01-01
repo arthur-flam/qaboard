@@ -564,12 +564,12 @@ def test_import_in_bulk(db, inputs, sets, people):
   assert one_of_them['version'] == one_of_them['imported_version'] == 1 and made[inputs.rain1, '1']['labels'] == [] and made[inputs.rain1, '1']['color'] == 'red'
   assert annotations.annotation_by_id(one_of_them['id'])['public_id'] and annotations.live_counts(sets.cars, [inputs.street, inputs.rain1]) == {inputs.street: 3, inputs.rain1: 1}
 
-  annotations.change_imported('update', [(one_of_them, {**one_of_them, 'labels': ['bus'], 'attributes': None})], 'import', 2, NOW)
-  annotations.change_imported('delete', [(made[inputs.street, '2'], {})], 'import', 2, NOW)
+  annotations.change_annotations('update', [(one_of_them, {**one_of_them, 'labels': ['bus'], 'attributes': None})], 2, 'import', NOW)
+  annotations.change_annotations('delete', [(made[inputs.street, '2'], {})], 2, 'import', NOW)
   changed, gone = imported()[inputs.street, '1'], imported()[inputs.street, '2']
   assert (changed['labels'], changed['attributes'], changed['version'], changed['imported_version']) == (['bus'], None, 2, 2)
   assert gone['deleted_at'] == NOW and gone['labels'] == ['car', 'red'] and gone['version'] == gone['imported_version'] == 2
-  annotations.change_imported('restore', [(gone, {**gone, 'labels': ['van']})], 'import', 2, NOW)
+  annotations.change_annotations('restore', [(gone, {**gone, 'labels': ['van']})], 2, 'import', NOW)
   history = annotations.history(gone['id'])
   assert [(c['action'], c['version'], c['before'] and c['before']['labels'], c['after']['labels']) for c in history] == [
     ('restore', 3, ['car', 'red'], ['van']), ('delete', 2, ['car', 'red'], ['car', 'red']), ('create', 1, None, ['car', 'red'])]
@@ -718,8 +718,8 @@ def test_imports_as_they_were(db, inputs, sets):
   item = lambda id, x: {'input_id': inputs.street, 'external_id': id, 'region': {'x': x, 'y': 0, 'w': 5, 'h': 5}, 'labels': ['car'], 'description': '', 'color': None, 'attributes': None}
   annotations.add_imported(sets.cars, [item('1', 1), item('2', 2)], 'import', 1, day(0))
   first, second = sorted(annotations.imported_annotations(sets.cars, [inputs.street]), key=lambda r: r['external_id'])
-  annotations.change_imported('update', [(first, {**item('1', 9)})], 'import', 1, day(1))
-  annotations.change_imported('delete', [(second, {})], 'import', 1, day(1))
+  annotations.change_annotations('update', [(first, {**item('1', 9)})], 1, 'import', day(1))
+  annotations.change_annotations('delete', [(second, {})], 1, 'import', day(1))
   then = lambda n: [r['region']['x'] for r in annotations.find_annotations([sets.cars], ['a'], ['a'], at={sets.cars: day(n)})]
   assert (then(0), then(1)) == ([1, 2], [9])
 

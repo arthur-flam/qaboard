@@ -167,6 +167,7 @@ ACTIONS = {
   'annotation_set.create': Action("Created a set of annotations", 'annotations', project=True),
   'annotation_set.update': Action("Changed a set of annotations", 'annotations', project=True),
   'annotation_set.import': Action("Imported annotations into a set", 'annotations', project=True),
+  'annotation_set.edit': Action("Changed annotations of a set, many at once", 'annotations', project=True),
   'annotation.create': Action("Added an annotation", 'annotations', project=True),
   'annotation.update': Action("Changed an annotation", 'annotations', project=True),
   'annotation.delete': Action("Deleted an annotation", 'annotations', project=True),
