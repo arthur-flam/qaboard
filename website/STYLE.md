@@ -24,6 +24,10 @@ overview pages:
 - **What it is: quality tracking, for people and agents.** Every change's outputs and metrics next to a
   reference's, so the team sees what changed and agrees it's better. The tagline stays: "Tests tell you it runs.
   QA-Board shows you it's better."
+- **Start from what readers have.** The landing page's first paragraph explains the idea before our words for it: your code
+  turns inputs into results, run it again on the same inputs, see each result next to the one from the version you
+  trust. "Run", "reference" and "batch" come after, each with what it means. Integrations ("works with git") say how it fits,
+  not what it's for: don't lead with them.
 - **For anyone who measures quality**, not only algorithm teams: camera and imaging, ML, robotics, embedded,
   performance, test suites and coverage, LLM agents. Name a field in examples; don't narrow the product to one
   ("for algorithm teams", "for algo engineers").
@@ -163,6 +167,11 @@ in the present tense. The landing page only claims Shipped and Experimental item
   the demo world's names, and the app's words.
 - Put the shot right after the paragraph it illustrates. One shot per idea; a clip when the point is a motion (sync,
   hover, live updates), a still otherwise.
+
+### Live viewers
+- **`<Playground id="...">`** lets readers try a viewer in the page (ids: `src/components/Playground/playgrounds.json`). One per
+  viewer, on its page, in the place of its first picture. Put that `<Shot>` or `<Clip>` inside: servers' docs show it instead.
+- Keep a picture when the point is what QA-Board found in a real project: playgrounds run on samples.
 
 ## Links
 - To a doc page: `[text](/docs/page-id)`, with the page's id (its frontmatter `id`, prefixed by its folder:

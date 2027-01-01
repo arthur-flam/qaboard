@@ -689,6 +689,41 @@ def test_runs_from_before_are_counted(alembic):
   assert counted() == {1: 2, 1000: 1, 1001: 2, 2500: 1}
 
 
+# Before outputs.started_at and metrics in jsonb; before outputs.missed (1.2.0); and right before the table
+@pytest.mark.parametrize('version', ['c1e3a5b7d9f2', 'd9f1b3c5e7a4', 'a7c9e1b3d5f8', 'a9c1e3f5b7d2'])
+@pytest.mark.parametrize('failed_before', [False, True])
+def test_upgrades_from_older_versions(alembic, version, failed_before):
+  """
+  Like a deploy: the new version creates the tables it's missing when it's imported, the previous one still saves runs, then
+  the migrations run. The triggers of batch_run_counts read columns that older databases don't have yet.
+  """
+  from backend import run_counts
+  from backend.database import db_session, engine
+  from backend.migration_locks import create_missing_tables
+  from backend.models import Base
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  sql("INSERT INTO ci_commits (hexsha, project_id, authored_datetime, committer_name, data) VALUES ('a', 'p', now(), 'Bob', '{}')")
+  sql("INSERT INTO batches (id, ci_commit_id, label, created_date, data) VALUES (1, (SELECT id FROM ci_commits), 'default', now(), '{}')")
+  def save_run():
+    sql("INSERT INTO outputs (batch_id, created_date, data, configurations, extra_parameters, is_pending, is_running, is_failed, metrics) "
+        "VALUES (1, now(), '{}', '[]', '{}', true, true, false, '{}')")
+    sql("UPDATE outputs SET is_pending = false, is_running = false, metrics = '{\"loss\": 1}' WHERE id = (SELECT max(id) FROM outputs)")
+  alembic('downgrade', version)
+  save_run()
+  create_missing_tables(engine, Base.metadata)
+  if failed_before:
+    # versions that created the triggers on any database: the upgrade failed, and so did saving runs
+    sql(run_counts.sync_sql())
+    alembic('current')
+  save_run()
+  alembic('upgrade', 'head')
+  save_run()
+  db_session.remove()
+  counts = run_counts.read(db_session, [1])[1]
+  assert (counts['runs'], counts['valid'], counts['pending'], counts['running']) == (3, 3, 0, 0)
+  assert sql("SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'outputs_counts_%'") == [(3,)]
+
+
 def test_when_runs_from_before_started(alembic):
   """4b19e7d2a6c5: also the runs from before, and back"""
   known = lambda: sql("SELECT sum(runs), sum(plain), min(first_started)::text, max(last_started)::text FROM batch_run_counts")  # noqa: E731

@@ -11,25 +11,32 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   in a dark gray. Change the color, and reseed. [S]
 - **`commit/events`** is a stand-in, on a made-up mission (`docs-media/standins/make.py`). `examples/robotics-3d` writes events, but only
   its loop closures: a real shot needs missions with a collision, a planner's error or a timeout, and a reseed. [M]
-- **A shot of the transcript viewer** (`commit/transcript`), for `user-guide/other-viewers#transcripts`,
-  `docs/viewers#transcripts` and the agent use case: needs `examples/agent-evals` to write *transcript.json*
-  (`docs/evals-and-reviews-plan.md`, step 1) and a reseed of the snapshot (the Docs media workflow with
-  `reseed`: over an hour for the five stories). Until then the playground shows it: `/transcript-viewer.html`.
+- **`commit/transcript`** is a stand-in, on the demo's own conversations (`docs-media/standins/make.py`), without the run's card.
+  `examples/agent-evals` now writes *transcript.json*, and the capture is written: it waits for a reseed of the snapshot (the Docs
+  media workflow with `reseed`: over an hour for the five stories), and was never run. Then delete the stand-in. [M]
 - **Clips are 1x**: the CDP screencast of headless Chromium sends frames at CSS size (1440x900), not at the device
   scale (2x), so clips are softer than stills, most visibly the landing tiles (crops of 585-720 px). `meta.json`'s
   `scale` is now the frames' (`lib/record.ts`), so crops are right either way. Getting 2x frames (headed Chromium, or a
   device metrics override for the screencast) would need the clip budgets checked again.
 
 ### Docs
-- **Release notes**: November's note was published as a preview with 1.2.0 (November 14) and got bullets since: at the
-  start of December, curate it again (`description`, `highlights`, `date`: "Publishing" in `website/CLAUDE.md`).
+- **Pictures of pages that have none**: the admin's [usage analytics](../../website/docs/backend-admin/usage-analytics.mdx), server actions,
+  notifications, branding and monitoring, and the user guide's local changes. The demo has no data for most of them: a shot that sets
+  its state first, like `admin/audit-log`. [M]
+- **`activity/person`, `storage/quotas`, `project-admin/audit-log`, `admin/audit-log`** are stand-ins, made by their specs on a
+  development server with the demo's database. Run the Docs media workflow on them, then delete the stand-ins. [S]
+- **The HTTP API's reference says little of some endpoints**: `openapi.yaml` has no description for many parameters and answers. [M]
+- **`tsc` fails in `docs-media/shots/`**: `commit.spec.ts` uses the view `artifacts`, that `View` in `lib/demo.ts` doesn't have. No CI job
+  runs it. [S, no change]
 
 ## To decide
 
 ### Docs
+- **Live viewers on servers' own docs**: only the public site has them, servers show pictures. The web app could serve its playgrounds, about
+  a hundred more files in its image. [S, behaviour]
 - **Should the docs of a release be built in strict mode?** `QABOARD_MEDIA_STRICT=1` fails on shots that aren't published yet, but no
   workflow sets it, not even for release tags: a release's docs show placeholders and stand-ins, with a warning. Today it would fail on
-  the one shot that pages show and isn't captured, `commit/events` (see above). [S]
+  the shots that pages show and that aren't captured (see the stand-ins above). [S]
 - **`slides/flame-graphs.jpg`** (blog, June 2020) is the last screenshot from before the overhaul. It shows a
   person's name, an internal branch and project, and class names of internal code, public since 2020: replace it with
   a shot of the demo, or keep it as the post's picture of its time.
@@ -54,6 +61,9 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   is still on for the `<!-- truncate -->` and other HTML comments of the release notes and blog posts: moving them to
   `{/* truncate */}` means changing `release_notes.py` (writes and checks them) and `webapp/releaseNotes.js` (renders
   the notes with markdown-it after removing `<!-- -->`: `{/* */}` would show as text).
+- **`yarn audit` reports packages Docusaurus 3.10 brings**, used only to build the site from our own pages (January 2027):
+  `html-minifier-terser` has no fixed version; `domutils` is fixed in 4.1 and `css-what` in 8.1, new majors that
+  cheerio doesn't accept yet (it breaks with domutils 4: GHSA-42h4-gpjh-8xhf). Look again when Docusaurus or cheerio upgrades them.
 - DocSearch 4.5's Ask AI suggested questions, if we turn Ask AI on in Algolia.
 
 ## Known limits

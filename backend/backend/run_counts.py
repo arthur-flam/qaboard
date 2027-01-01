@@ -23,6 +23,9 @@ thousands, all over the table since runs of many batches come at once.
   any time: each batch's runs and counts are read in the same snapshot.
 
 The same SQL creates them in new databases (models/BatchRunCount.py) and in the migration (a copy: migrations never change).
+The app creates its missing tables when it's imported, before the migrations run: on databases older than the columns the
+triggers read, it leaves them to the migration c7e9a1b3d5f8 (`can_sync`): there, they'd make every change of a run fail, in the
+migrations and in the previous version, which still saves runs.
 """
 from sqlalchemy import text
 
@@ -56,6 +59,9 @@ BOUNDS = {"first_started": "min", "last_started": "max"}
 SUMMED = (*COLUMNS, "plain")
 ALL = (*SUMMED, *BOUNDS)
 
+# The columns of outputs that the functions read
+READ = ("id", "batch_id", "output_type", "is_pending", "is_running", "is_failed", "deleted", "missed", "metrics", "started_at", "queued_at", "created_date")
+
 # pg_advisory_xact_lock key: two fills at once would both add what's missing
 FILL_LOCK = 802_518
 
@@ -80,7 +86,7 @@ def functions_sql() -> str:
   columns = ", ".join(ALL)
   values = ", ".join(f"c.{name}" for name in ALL)
   changed = " OR ".join(f"c.{name} <> 0" for name in SUMMED)
-  read = "id, batch_id, output_type, is_pending, is_running, is_failed, deleted, missed, metrics, started_at, queued_at, created_date"
+  read = ", ".join(READ)
   # Runs that start again: the bounds have to follow, even when nothing we count changes
   now, before = "FILTER (WHERE r.sign = 1)", "FILTER (WHERE r.sign = -1)"
   moved = f"coalesce({FIRST} {now} < {FIRST} {before} OR {LAST} {now} > {LAST} {before}, false)"
@@ -138,6 +144,25 @@ CREATE TRIGGER outputs_counts_deleted AFTER DELETE ON outputs
 
 def sync_sql() -> str:
   return functions_sql() + TRIGGERS_SQL
+
+
+def can_sync(connection) -> bool:
+  """Whether `outputs` has what the triggers read: older databases get it from migrations"""
+  columns = dict(connection.execute(text("""
+    SELECT attname, atttypid::regtype::text FROM pg_attribute WHERE attrelid = to_regclass('outputs') AND attnum > 0 AND NOT attisdropped
+  """)).tuples().all())
+  return set(READ) <= set(columns) and columns["metrics"] == "jsonb"
+
+
+def drop_early_triggers(connection) -> None:
+  """
+  Before the migrations: removes the triggers from databases too old for them. Versions before can_sync() created them there, then
+  the upgrade failed. The migration c7e9a1b3d5f8 creates them again, and counts the runs from before.
+  """
+  early = connection.execute(text("SELECT tgname FROM pg_trigger WHERE tgrelid = to_regclass('outputs') AND tgname LIKE 'outputs\\_counts\\_%'")).scalars().all()
+  if early and not can_sync(connection):
+    for name in early:
+      connection.execute(text(f"DROP TRIGGER IF EXISTS {name} ON outputs"))
 
 
 READ_SQL = text(f"""
