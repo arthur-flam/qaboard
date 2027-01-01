@@ -10,6 +10,7 @@ import { collectionInputsQuery, inputsQuery } from '../api';
 import { InputViewer } from '../InputViewer';
 import { PageNotices } from '../PageNotices';
 import { usePagedInputs } from '../usePaged';
+import './viewerCode';
 
 const queryFn = vi.fn();
 const List = () => {
