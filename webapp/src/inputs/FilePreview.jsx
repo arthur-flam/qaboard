@@ -8,14 +8,17 @@ import { bars_of, height_of, is_silent, soundQuery, sound_view, textStartQuery }
 import styles from "./FilePreview.module.css";
 
 const max_lines = 24;
+// a tile has room for less
+const max_line_length = 1000;
 // What all the lines start with, e.g. the date and hour of a log's: cut before a word or a number that differs. '' when it's short
 export const shared_start = lines => {
   const said = lines.filter(line => line.trim());
   if (said.length < 2) return '';
   let length = 0;
   while (length < said[0].length && said.every(line => line[length] === said[0][length])) length++;
-  const start = said[0].slice(0, length).replace(/[\p{L}\p{N}]*$/u, '');
-  return start.length >= 8 ? start : '';
+  // (not a regex: on a line of one long word, it would start again from each of its letters)
+  while (length > 0 && /[\p{L}\p{N}]/u.test(said[0][length - 1])) length--;
+  return length >= 8 ? said[0].slice(0, length) : '';
 };
 // How to show the lines in a tile of this width (FilePreview.module.css: its fonts, tiles are 4:3): whole when there's room, else without what they
 // all start with, else each cut after as many rows as they can all have. {start: dropped, rows: per line, null: no limit}
@@ -33,7 +36,7 @@ export const lines_layout = (lines, width) => {
 };
 // `first`: the number of the first line. `width`: about the tile's, in pixels
 export const TextLines = ({ lines, first = 1, width = 220 }) => {
-  const shown = lines.slice(0, max_lines);
+  const shown = lines.slice(0, max_lines).map(line => line.slice(0, max_line_length));
   const { start, rows } = lines_layout(shown, width);
   return <span className={styles.text} data-wrap={rows !== 1 || undefined} style={rows > 1 ? { '--rows': rows } : undefined} data-clamp={rows > 1 || undefined}>
     {shown.map((line, i) => <span key={i} className={styles.line}><span className={styles.number} aria-hidden="true">{first + i}</span><code>{start && line.startsWith(start) ? <><span title={start}>…</span>{line.slice(start.length)}</> : line || ' '}</code></span>)}

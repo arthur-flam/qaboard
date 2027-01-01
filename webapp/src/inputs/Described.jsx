@@ -5,7 +5,7 @@ import { Fragment } from "react";
 
 const url = String.raw`https?:\/\/[^\s<>"]+`;
 const marks = new RegExp([
-  String.raw`\[(?<text>[^\]\n]+)\]\((?<to>https?:\/\/[^)\s]+)\)`,
+  String.raw`\[(?<text>[^[\]\n]+)\]\((?<to>https?:\/\/[^()\s]+)\)`,
   String.raw`(?<link>${url}[^\s<>".,;:!?)\]])`,
   String.raw`(?<!\x60)\x60(?<code>[^\x60\n]+)\x60(?!\x60)`,
   String.raw`(?<![\w*])\*\*(?<strong>\S(?:[^*\n]*[^\s*])?)\*\*(?![\w*])`,

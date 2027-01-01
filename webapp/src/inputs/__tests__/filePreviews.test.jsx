@@ -51,6 +51,11 @@ test('lines are shown whole when there is room, else without what they all start
   expect(shared_start(['measured 100', 'measured 120'])).toBe('measured ');
   expect(shared_start(['a: 1', 'a: 2'])).toBe('');
   expect(shared_start(['the only line of it'])).toBe('');
+  // (one long word: it froze the gallery)
+  const start = performance.now();
+  expect(shared_start(['1', '2'].map(end => `it is ${'a'.repeat(100_000)}${end}`))).toBe('');
+  expect(shared_start(['1', '2'].map(end => `${'-'.repeat(100_000)}${end}`))).toHaveLength(100_000);
+  expect(performance.now() - start).toBeLessThan(500);
 });
 
 test('a text asks for its start only, also when the server sends it all', async () => {
@@ -59,7 +64,8 @@ test('a text asks for its start only, also when the server sends it all', async 
   expect(await screen.findByText('first')).toBeInTheDocument();
   expect(fetch.mock.calls[0][0]).toBe('/s/data/a.log');
   expect(fetch.mock.calls[0][1].headers).toEqual({ Range: 'bytes=0-2047' });
-  expect(screen.getByText(/^x+$/).textContent).toHaveLength(2048 - 6);
+  // (longer than a tile shows)
+  expect(screen.getByText(/^x+$/).textContent).toHaveLength(1000);
 });
 
 test('a text that cannot be read shows what it is', async () => {
