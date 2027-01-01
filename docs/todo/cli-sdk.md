@@ -80,8 +80,12 @@ What each section means: [README.md](README.md).
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
-- From the state machines audit (November 2026), not fixed yet: `qa optimize`'s `optimization_status` stays "running"
-  after a SIGKILL. [S, behaviour]
+- Automated tuning: [S each]
+  - `prepare_tuning` (`qa mcp`) only prepares grids and samplers, not a search (the form can't be filled in with one from its address).
+  - Two terminals can run the same search at once: they share its history and delete each other's evaluations. The server refuses it for those it starts.
+  - When an evaluation has many trivial runs, most of its time is `qa batch` and `qa run` starting and talking to the server: 1 s per run. Run the
+    batch inside `qa optimize`'s process, and import joblib only when needed (0.2 s).
+  - `qaboard.tune()` sends no email when it ends.
 
 ### Runs created from code
 - Badges (`{"text", "href"}`) given to `log_metrics()` show once the run ends: the server refuses them in the progress reports and

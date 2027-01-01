@@ -113,8 +113,11 @@ def optimization(batch_api, monkeypatch):
   ci_commit.batches = list(batches.values())
   db_session = MagicMock()
   monkeypatch.setattr(batch_api, "db_session", db_session)
+  # (which iterations' batches go: integration_tests/test_tuning_experiments.py)
+  cleaned = []
+  monkeypatch.setattr(batch_api.tuning_experiments, "clean_up", lambda session, batch, iteration: cleaned.append((batch.label, iteration)))
   return SimpleNamespace(batches=batches, ci_run=ci_run, previous_best=previous_best, new_best=new_best,
-                         iteration_summary=iteration_summary, db_session=db_session)
+                         iteration_summary=iteration_summary, db_session=db_session, cleaned=cleaned)
 
 
 def post_optimization(batch_api, dummy_app, batch_label, **data):
@@ -132,7 +135,7 @@ def test_optimization_replaces_its_previous_best(batch_api, dummy_app, optimizat
   assert not optimization.iteration_summary.deleted_files
   assert optimization.new_best.batch is tune and optimization.new_best.data["optimization_best"] == "tune|iter2"
   assert tune.data["best_iter"] == 2
-  assert [b.label for b in optimization.batches.values() if b.deleted] == ["tune|iter1", "tune|iter2"]
+  assert optimization.cleaned == [("tune", 2)]
 
 
 def test_optimization_never_deletes_other_runs(batch_api, dummy_app, optimization):
@@ -174,6 +177,9 @@ def test_qa_notify_requests_an_email(batch_api, monkeypatch):
   assert requests == [('c1', 'jdoe', {'source': 'cli', 'label': '@jdoe| test', 'selected_group': 'low-light', 'platform': 'linux'})]
   assert 'CI' in batch_api.cli_notification({**data, 'job_type': 'ci'}, command, None, None)['error']
   assert len(requests) == 1
+  # for `qa optimize`, when the search ends
+  batch_api.cli_notification({**data, 'data': {'optimization': True}}, command, None, None)
+  assert requests[-1][2]['kind'] == 'tuning'
 
 
 def test_qa_batch_emails_who_sent_it(batch_api, monkeypatch):

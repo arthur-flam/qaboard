@@ -206,7 +206,7 @@ describe('insights', () => {
     expect(found.find(i => i.kind === 'edge')).toMatchObject({ name: 'x', side: 'high', value: 4 });
     expect(found.at(-1).kind).toBe('automate');
     // the search starts wider on the side where the best was
-    expect(as_search_space(analysis, comparison)).toEqual([{ kind: 'Integer', name: 'x', low: 1, high: 6, log: false }]);
+    expect(as_search_space(analysis, comparison)).toEqual({ x: { type: 'Integer', min: 1, max: 6 } });
   });
 
   it('says when nothing changes the metric, when runs failed, and when one test was used', () => {

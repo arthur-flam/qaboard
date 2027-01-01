@@ -1,4 +1,5 @@
 """The commands of the runs that `qa batch` gives its runner: `qa --label ... run --input ...`"""
+import hashlib
 import os
 import re
 from shlex import quote
@@ -8,6 +9,9 @@ from . import bucket_inputs
 from .config import get_default_database, get_default_configuration, default_batch_label, default_platform, on_windows
 from .conventions import serialize_config
 from .run import RunContext
+
+# Longer parameters are given to runs in a file
+MAX_TUNING = 64_000
 
 
 def shell_value(value) -> str:
@@ -20,6 +24,17 @@ def shell_value(value) -> str:
     return quote(str(value))
   from .compat import escaped_for_cli
   return escaped_for_cli(str(value))
+
+
+def tuning_argument(tuning_str: str, run_context: RunContext) -> str:
+  """Linux limits an argument to 128 KB, and runners give the whole command as one to a shell: longer parameters (tables of thousands of values) go in a file"""
+  if len(tuning_str) <= MAX_TUNING:
+    return f'--tuning {shell_value(tuning_str)}'
+  path = run_context.output_dir.parent / f'tuning-{hashlib.sha256(tuning_str.encode()).hexdigest()[:16]}.json'
+  if not path.exists():
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(tuning_str, encoding='utf-8')
+  return f'--tuning-filepath {shell_value(path.absolute())}'
 
 
 def run_command(obj: dict[str, Any], run_context: RunContext, action: str, tuning_str: str | None, forwarded_args: list[str], gives_output: bool, annotations: str | None = None) -> str:
@@ -42,7 +57,7 @@ def run_command(obj: dict[str, Any], run_context: RunContext, action: str, tunin
     f'--database {shell_value(bucket_inputs.url_of(run_context.database) or run_context.database.as_posix())}' if run_context.database != get_default_database(obj['inputs_settings']) else None,
     # We can't use --config, or "-c A -c B" until we ensure all clients updated a version supporting it
     f'--configuration {shell_value(configuration_str)}' if configuration_str != get_default_configuration(obj['inputs_settings']) else None,
-    f'--tuning {shell_value(tuning_str)}' if tuning_str else None,
+    tuning_argument(tuning_str, run_context) if tuning_str else None,
     f'--annotations {shell_value(annotations)}' if annotations else None,
     action,
     f'--input {shell_value(run_context.rel_input_path)}',

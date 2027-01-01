@@ -223,6 +223,76 @@ def summarize(runs, metrics_config=None) -> dict:
   }
 
 
+def describe_change(objective, baseline=True) -> str:
+  """An evaluation's score in words, like `qa optimize` says it: the change from the baseline, lower is better"""
+  change = -100 * objective
+  return f"{abs(change):.3g}% {'better' if change >= 0 else 'worse'} than {'the current values' if baseline else 'the first evaluation that worked'}"
+
+
+def summarize_tuning(evaluations, best_runs, data, metrics_config=None) -> dict:
+  """
+  Like summarize, for an automated tuning. evaluations: [{iteration, params, objective, is_failed, tuning}], `tuning` being what
+  `qa optimize` says of each (docs/design/auto-tuning.md). best_runs: the runs of the best one, like summarize's. data: the batch's
+  """
+  is_score = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)  # noqa: E731
+  failed = [e for e in evaluations if e.get('is_failed')]
+  scored = [e for e in evaluations if not e.get('is_failed') and is_score(e.get('objective'))]
+  over_limits = lambda e: (e.get('tuning') or {}).get('feasible') is False  # noqa: E731
+  baseline = next((e for e in scored if (e.get('tuning') or {}).get('baseline')), None)
+  # the best within the limits first
+  ranked = sorted(scored, key=lambda e: (over_limits(e), e['objective']))
+  best = next((e for e in scored if e.get('iteration') == data.get('best_iter')), ranked[0] if ranked else None)
+  rows = [{
+    'rank': index + 1,
+    'params': 'the current values' if e is baseline else format_params(e.get('params')),
+    'value': f"{-100 * e['objective']:+.3g}%",
+    'failed': 0, 'missed': "over your limits" if over_limits(e) else None,
+  } for index, e in enumerate(ranked[:MAX_COMBINATIONS])]
+  return {
+    **summarize(best_runs, metrics_config),
+    # evaluations are what's counted, not runs
+    'total': len(evaluations), 'failed': len(failed), 'succeeded': len(evaluations) - len(failed),
+    'missed': 0, 'failed_runs': [], 'more_failed': 0, 'missed_runs': [], 'more_missed': 0, 'combinations': len(evaluations),
+    'ranking': {
+      'metric': f"change from {'the current values' if baseline else 'the first evaluation that worked'}", 'direction': 'higher is better',
+      'rows': rows, 'more': max(0, len(ranked) - MAX_COMBINATIONS),
+    } if rows else None,
+    'tuning': {
+      'status': data.get('optimization_status'), 'error': data.get('optimization_error'),
+      'best': {
+        'is_baseline': best is baseline, 'change': describe_change(best['objective'], baseline is not None),
+        'params': format_params(best.get('params')), 'over_limits': over_limits(best),
+      } if best else None,
+    },
+  }
+
+
+def tuning_texts(summary, label) -> dict:
+  """What the email says first of an automated tuning"""
+  tuning, total = summary['tuning'], plural_number(summary['total'], 'evaluation')
+  best = tuning['best']
+  if tuning['status'] == 'failed' or best is None:
+    error = (tuning['error'] or "No evaluation succeeded").strip().rstrip('.')
+    error = error if len(error) <= 400 else error[:399] + '…'
+    return {
+      'status': 'danger', 'badge': "Failed", 'headline': f"{label}: the tuning failed", 'verdict': f"{error[0].upper()}{error[1:]}. It did {total}",
+      'subject': f"{label}: the tuning failed after {total}",
+    }
+  early = ", stopped early: no better for a while" if tuning['status'] == 'stopped_early' else ''
+  if best['is_baseline']:
+    found = "nothing beat the current values"
+  elif best['over_limits']:
+    found = "no parameters respect your limits"
+  else:
+    found = best['change']
+  return {
+    'status': 'warning' if best['is_baseline'] or best['over_limits'] else 'success',
+    'badge': "No improvement" if best['is_baseline'] else "Over the limits" if best['over_limits'] else "Done",
+    'headline': f"{label}: {found}", 'verdict': f"The tuning did {total}{early}",
+    'subject': f"{label}: {found}",
+  }
+
+
 # the `failure` of a batch no agent took in time (backend/agents.py expire_stale)
 NO_AGENT = 'no_agent'
 
@@ -253,6 +323,7 @@ def email_content(summary, info) -> dict:
   # `qa batch` ran out of disk space (qaboard/disk_full.py): said as soon as it happens, whatever its runs did so far
   failure = info.get('failure')
   badge, advice = None, None
+  tuning = summary.get('tuning')
   if failure and failure.get('reason') == NO_AGENT:
     status = 'danger'
     badge = "Never started"
@@ -269,6 +340,9 @@ def email_content(summary, info) -> dict:
     where = f" in {failure['path']}" if failure.get('path') else ''
     verdict = f"qa batch could not write{where}: {failure.get('error') or 'no space left'}"
     subject = f"{label}: out of disk space"
+  elif tuning:
+    texts = tuning_texts(summary, label)
+    status, badge, headline, verdict, subject = (texts[key] for key in ('status', 'badge', 'headline', 'verdict', 'subject'))
   elif not failed:
     headline = f"{label} is done"
     verdict = f"All {plural_number(total, 'run')} succeeded" if total > 1 else "The run succeeded"
@@ -300,7 +374,7 @@ def email_content(summary, info) -> dict:
 
   links = {
     'results': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label),
-    'failed': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label, filter='fail', selected_views='logs') if failed else None,
+    'failed': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label, filter='fail', selected_views='logs') if failed and not tuning else None,
     'missed': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label, filter='status:missed') if missed else None,
     'tuning': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label, selected_views='tuning') if summary['combinations'] > 1 else None,
     'commit': commit_url(info['qaboard_url'], info['project_id'], info['hexsha']),
@@ -315,7 +389,10 @@ def email_content(summary, info) -> dict:
   if missed_verdict:
     preheader.append(f"· {missed_verdict[0].lower()}{missed_verdict[1:]}")
   best = summary['ranking']['rows'][0] if summary['ranking'] else None
-  if best:
+  if tuning:
+    if tuning['best'] and not tuning['best']['is_baseline']:
+      preheader.append(f"· best: {tuning['best']['params']}")
+  elif best:
     preheader.append(f"· best {summary['ranking']['metric']}: {best['value']} with {best['params']}")
   elif summary['metrics']:
     preheader.append('· ' + ', '.join(f"{m['label']} {m['value']}" for m in summary['metrics'][:3]))
@@ -332,7 +409,7 @@ def email_content(summary, info) -> dict:
     details.append(('Batches', ', '.join(summary['batches']), None))
   if info.get('platform'):
     details.append(('Platform', info['platform'], None))
-  if summary['combinations'] > 1:
+  if summary['combinations'] > 1 and not tuning:
     details.append(('Tuning', f"{plural_number(summary['combinations'], 'combination')} of parameters", links['tuning']))
   details.append(('Started', ' · '.join(x for x in (info.get('started_at'), f"from {source}", f"as {info['user_name']}" if info.get('user_name') else None) if x), None))
 
@@ -343,11 +420,13 @@ def email_content(summary, info) -> dict:
   if info.get('source') == 'webapp':
     reason = f"You get this email because you started this batch from {app_name}."
   else:
-    reason = "You get this email because you started this batch with qa batch. To stop them: export QA_NOTIFY=none."
+    reason = f"You get this email because you started this batch with {'qa optimize' if tuning else 'qa batch'}. To stop them: export QA_NOTIFY=none."
   return {
     'status': status,
     'failure': failure,
     'badge': badge,
+    'counted': 'Evaluations' if tuning else 'Runs',
+    'metrics_of': "the best evaluation's runs" if tuning else 'average of the successful runs',
     'missed_verdict': missed_verdict,
     'missed_text': missed_text(missed) if missed else None,
     'advice': advice,

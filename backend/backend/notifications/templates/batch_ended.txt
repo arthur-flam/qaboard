@@ -11,11 +11,11 @@ Logs of the failed runs: {{ links.failed }}
 {% endif %}
 
 {% if not failure or summary.total %}
-Runs: {{ '{:,}'.format(summary.total) }}   Succeeded: {{ '{:,}'.format(summary.succeeded) }}   Failed: {{ '{:,}'.format(summary.failed) }}   {% if summary.missed %}Miss their targets: {{ '{:,}'.format(summary.missed) }}   {% endif %}Duration: {{ duration }}
+{{ counted }}: {{ '{:,}'.format(summary.total) }}   Succeeded: {{ '{:,}'.format(summary.succeeded) }}   Failed: {{ '{:,}'.format(summary.failed) }}   {% if summary.missed %}Miss their targets: {{ '{:,}'.format(summary.missed) }}   {% endif %}Duration: {{ duration }}
 {% endif %}
 {% if summary.metrics %}
 
-MAIN METRICS (average of the successful runs)
+MAIN METRICS ({{ metrics_of }})
 {% for metric in summary.metrics %}
 - {{ metric.label }}{% if metric.aggregation %} ({{ metric.aggregation }}){% endif %}: {{ metric.value }}{% if metric.meets_target is true %} (meets target {{ metric.target }}){% elif metric.meets_target is false %} (misses target {{ metric.target }}){% endif %}
 

@@ -92,7 +92,7 @@ describe('the model of the values to try', () => {
 
   it('moves the rows of the table to an automated tuning', () => {
     const space = grid_to_space(model_to_parameters(model_from_text('{"threshold": [0.1, 0.2, 0.3], "mode": ["a", "b"], "fixed": [7]}')));
-    expect(space.rows.map(r => [r.name, r.kind])).toEqual([['threshold', 'Real'], ['mode', 'Categorical']]);
+    expect(space.search_space).toMatchObject({ threshold: { type: 'Real' }, mode: { categories: expect.anything() } });
     expect(space.preset_params).toEqual({ fixed: 7 });
   });
 });

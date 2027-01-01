@@ -119,7 +119,7 @@ boundaries are documented for admins in `website/docs/backend-admin/runners.mdx`
   starts later; a commit the agent already has on an allowed branch isn't fetched again, so a branch rewritten on
   the remote is seen at the next fetch; batches on a commit share its working copy (`builds/`, built once): two that write the same files there at once
   aren't kept apart, a build that depends on the first requester's environment is everyone's, and a commit's
-  working copy keeps its runs' files until it is evicted (`--keep-builds`); claims scan every service token (`agent_tokens`); an automated tuning's search (its journal) is sent to the server
+  working copy keeps its runs' files until it is evicted (`--keep-builds`); claims scan every service token (`agent_tokens`); an automated tuning's search (*tuning-history.jsonl*) is sent to the server
   with the agent's reports (`batch_requests.journal`, at most 2 MB: a bigger one stays on its agent, and is lost to
   the others) and its copies in `<workdir>/optimize/` are never removed; two requests of the same tuning at once
   write the same journal; stopping a batch ends its request, and the agent interrupts `qa batch` at its next report

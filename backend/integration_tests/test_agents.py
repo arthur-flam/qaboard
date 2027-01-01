@@ -132,7 +132,7 @@ def test_a_batch_waits_for_an_agent_that_runs_it(team, client, make_client):
 def test_an_agent_runs_automated_tunings(team, client, make_client):
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   claim(client, headers)
-  config = "evaluations: 3\nobjective: {loss: {}}\nsearch_space:\n  - Integer: {name: threshold, low: 1, high: 9}\n"
+  config = "evaluations: 3\nobjective: {loss: min}\nsearch_space:\n  threshold: {type: Integer, min: 1, max: 9}\n"
   started = start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": config})
   assert started.status_code == 200, started.get_json()
   request = claim(client, headers)
@@ -154,11 +154,11 @@ def test_an_agent_runs_automated_tunings(team, client, make_client):
   assert start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": config}).status_code == 200
   second = claim(client, headers)
   assert "journal" not in second
-  assert report(second, status="running", journal="trial 1\n").status_code == 200
-  assert report(second, status="stopped", journal="trial 1\ntrial 2\n").status_code == 200
+  assert report(second, status="running", journal="{\"started\":1}\n").status_code == 200
+  assert report(second, status="stopped", journal="{\"started\":1}\n{\"started\":2}\n").status_code == 200
   other, _ = agent_for(team['alice'], PROJECT, make_client, name='other-site')
   assert start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": config}).status_code == 200
-  assert claim(client, other)["journal"] == "trial 1\ntrial 2\n"
+  assert claim(client, other)["journal"] == "{\"started\":1}\n{\"started\":2}\n"
   # another tuning (its label), and batches that aren't tunings, start from nothing
   assert start(team['bob'], label='elsewhere', tuning_search={"search_type": "optimize", "parameter_search": config}).status_code == 200
   assert "journal" not in claim(client, other)
@@ -294,7 +294,7 @@ def test_what_agents_dont_run(team, client, make_client):
   assert claim(client, headers, server_batches=True)["batches_files"][-1] == {"path": "mine.yaml", "content": "x: {}"}
   claim(client, headers)
   # an automated tuning's configuration is checked before it waits, like `qa optimize` checks it
-  assert "evaluations" in start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": "objective: {loss: {}}"}).get_json()["error"]
+  assert "search_space" in start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": "objective: {loss: min}"}).get_json()["error"]
   assert start(team['bob'], selected_group=None).status_code == 400
   # viewers don't start batches
   assert start(team['carol']).status_code == 403

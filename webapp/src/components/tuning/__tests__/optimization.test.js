@@ -4,7 +4,11 @@
  * Run with: cd webapp && npm test -- optimization
  */
 import batches from '../../../../e2e/fixtures/tuning.json';
-import { iterations, search_space, position, summarize, insights, as_yaml, metric_bests, pareto_iterations } from '../optimization';
+import {
+  iterations, search_space, position, summarize, insights, as_yaml, as_python, metric_bests, pareto_iterations, change_text, current_value, also_worse,
+  widened, widen, narrow, fix, as_number,
+} from '../optimization';
+import { check, from_batch, parse } from '../optimize_config';
 
 const analyze = label => {
   const batch = batches[label];
@@ -32,10 +36,10 @@ describe('search_space', () => {
   it("is the batch's when qa optimize sent it", () => {
     const { space } = analyze('tune-int8');
     expect(space.map(d => d.name)).toEqual(['quant_percentile', 'quant_keep_fp32', 'score_threshold', 'nms_iou']);
-    expect(space[0]).toEqual({ name: 'quant_percentile', type: 'categorical', choices: [99.9, 99.99, 99.999] });
+    expect(space[0]).toMatchObject({ name: 'quant_percentile', type: 'categorical', choices: [99.9, 99.99, 99.999], value: 99.9 });
   });
 
-  it('is inferred for tunings from before Optuna', () => {
+  it('is inferred for tunings from before December 2026', () => {
     const evaluations = [
       { params: { x: 0.2, mode: 'a', fixed: 1 } },
       { params: { x: 0.8, mode: 'b', fixed: 1 } },
@@ -66,9 +70,35 @@ describe('summarize', () => {
     expect(summary.budget).toBe(40);
     expect(summary.completed).toBe(39);
     expect(summary.failed).toEqual([13]);
-    expect(summary.gain).toBeGreaterThan(0);
-    expect(summary.startup).toBe(8);
-    expect(summary.sampler).toBe('tpe');
+    // next to the current values, that the first evaluation runs
+    expect(summary.relative).toBe(true);
+    expect(summary.baseline.iteration).toBe(1);
+    expect(summary.gain).toBe(-best.objective);
+    expect(summary.sampler).toBe('gp');
+  });
+
+  it('never takes an evaluation over the limits for the best, when others are within', () => {
+    const { summary, evaluations } = analyze('tune-tone');
+    expect(summary.over_limits).toBeGreaterThan(0);
+    expect(summary.best.feasible).toBe(true);
+    expect(summary.best.iteration).toBe(batches['tune-tone'].data.best_iter);
+    // none is: the closest to them, however good the others
+    const over = evaluations.map(e => ({ ...e, feasible: false, violations: { latency_ms: e.iteration === 7 ? 0.5 : 4 } }));
+    expect(summarize(batches['tune-tone'].data, over).best.iteration).toBe(7);
+    expect(kinds(insights(summarize(batches['tune-tone'].data, over), []))[0]).toBe('over_limits');
+  });
+
+  it("reads the scores again when the search went on with other limits", () => {
+    const { data, outputs } = batches['tune-tone'];
+    const found = iterations(outputs, { [data.best_iter]: { objective: -0.9, feasible: false, violations: { latency_ms: 3 } } });
+    expect(found.find(e => e.iteration === data.best_iter)).toMatchObject({ objective: -0.9, feasible: false });
+    expect(summarize(data, found).best.iteration).not.toBe(data.best_iter);
+  });
+
+  it("a script's search: only its evaluations, not all its runs", () => {
+    const { summary, evaluations } = analyze('tune-script');
+    expect(evaluations).toHaveLength(12);
+    expect(summary.sdk).toBe(true);
   });
 
   it('in Pareto mode, improves when the front changes', () => {
@@ -79,9 +109,9 @@ describe('summarize', () => {
     expect(summary.last_improvement).toBe(Math.max(...front));
   });
 
-  it("can't tell the status of tunings from before Optuna, unless they used their budget", () => {
+  it("can't tell the status of tunings of before, unless they used their budget", () => {
     expect(summarize({ iterations: 10 }, []).status).toBeNull();
-    const evaluations = Array.from({ length: 10 }, (_, i) => ({ iteration: i + 1, objective: 1, failed: false, params: {}, metrics: {} }));
+    const evaluations = Array.from({ length: 10 }, (_, i) => ({ iteration: i + 1, objective: 1, failed: false, feasible: true, violations: {}, params: {}, metrics: {} }));
     expect(summarize({ iterations: 10 }, evaluations).status).toBe('done');
   });
 });
@@ -95,8 +125,8 @@ describe('insights', () => {
     // one verdict on where the search stands
     expect(kinds(found).filter(k => ['still_improving', 'converged', 'slowing', 'stopped_early'].includes(k))).toHaveLength(1);
     // its best score_threshold is at the bottom of the range
-    const edge = found.find(i => i.kind === 'edge');
-    expect(edge).toMatchObject({ name: 'score_threshold', side: 'low' });
+    const edge = found.find(i => i.kind === 'edge' && i.name === 'score_threshold');
+    expect(edge.side).toBe('low');
     expect(position(edge.dimension, summary.best.params[edge.name])).toBeLessThanOrEqual(0.05);
   });
 
@@ -112,9 +142,9 @@ describe('insights', () => {
   });
 
   const run = (objectives, data = {}) => {
-    const evaluations = objectives.map((objective, i) => ({ iteration: i + 1, objective, failed: false, params: { x: 0.5 }, metrics: {} }));
+    const evaluations = objectives.map((objective, i) => ({ iteration: i + 1, objective, failed: false, feasible: true, violations: {}, params: { x: 0.5 }, metrics: {} }));
     const space = [{ name: 'x', type: 'real', low: 0, high: 1, log: false }];
-    return kinds(insights(summarize({ iterations: objectives.length, optimization_status: 'done', ...data }, evaluations), space));
+    return kinds(insights(summarize({ iterations: objectives.length, optimization_status: 'done', optimization_config: { reference: { loss: 1 } }, ...data }, evaluations), space));
   };
 
   it('says when the search is still improving at the end', () => {
@@ -129,12 +159,31 @@ describe('insights', () => {
     expect(run([5, 1, ...Array(10).fill(2)], { optimization_status: 'stopped_early' })).toContain('stopped_early');
   });
 
+  it("believes the search's model when it says what the next evaluation may win", () => {
+    const flat = [0, -0.1, ...Array(18).fill(0.2)], late = [0, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, -0.1];
+    expect(run(flat, { optimization_model: { expected_gain: 0.04 } })).toContain('still_improving');
+    expect(run(late, { optimization_model: { expected_gain: 0.0001 } })).toContain('converged');
+    // less than 1% of what was won: 40% won, 0.3% to win. Of 10%, it isn't
+    expect(run([0, -0.4, ...Array(18).fill(0.2)], { optimization_model: { expected_gain: 0.003 } })).toContain('converged');
+    expect(run(late, { optimization_model: { expected_gain: 0.003 } })).toContain('slowing');
+  });
+
+  it('says when nothing beat the current values', () => {
+    const { data } = batches['tune-tone'];
+    const evaluations = iterations(batches['tune-tone'].outputs).map(e => ({ ...e, objective: e.baseline ? 0 : 0.1 }));
+    expect(kinds(insights(summarize(data, evaluations), search_space(data, evaluations)))).toContain('nothing_better');
+  });
+
+  it("doesn't suggest to continue the searches of previous versions", () => {
+    expect(run([5, 4, 4.5, 4.2, 3, 3.5, 3.1, 2.9, 2.5, 2], { optimization_config: {} })).toEqual([]);
+  });
+
   it('waits for a few evaluations before judging', () => {
     expect(run([3, 2, 1])).toEqual([]);
   });
 
   it('flags a best value at the edge, for parameters that matter', () => {
-    const evaluations = Array.from({ length: 10 }, (_, i) => ({ iteration: i + 1, objective: i === 4 ? 0 : 1, failed: false, params: { x: i === 4 ? 0.99 : 0.5, y: 0.5 }, metrics: {} }));
+    const evaluations = Array.from({ length: 10 }, (_, i) => ({ iteration: i + 1, objective: i === 4 ? 0 : 1, failed: false, feasible: true, violations: {}, params: { x: i === 4 ? 0.99 : 0.5, y: 0.5 }, metrics: {} }));
     const space = [{ name: 'x', type: 'real', low: 0, high: 1 }, { name: 'y', type: 'real', low: 0, high: 1 }];
     const summary = summarize({ iterations: 10, optimization_status: 'done', importances: { x: 0.9, y: 0.1 } }, evaluations);
     const found = insights(summary, space);
@@ -145,7 +194,79 @@ describe('insights', () => {
   });
 });
 
+describe('the metrics nobody asked about', () => {
+  it('are said when they got much worse, if which way is better is declared', () => {
+    const { summary } = analyze('tune-tone');
+    const sharpness = { sharpness: { smaller_is_better: false } };
+    expect(also_worse(summary, sharpness, ['tone_error', 'noise', 'latency_ms'])).toEqual([
+      { metric: 'sharpness', change: expect.closeTo((summary.baseline.metrics.sharpness - summary.best.metrics.sharpness) / summary.baseline.metrics.sharpness), from: summary.baseline.metrics.sharpness, to: summary.best.metrics.sharpness },
+    ]);
+    expect(also_worse(summary, { sharpness: { smaller_is_better: false, direction_guessed: true } })).toEqual([]);
+    expect(also_worse(summary, { sharpness: {} })).toEqual([]);
+  });
+});
+
+describe('words', () => {
+  it('says scores as shares of the current values', () => {
+    expect([-0.0421, 0.12, 0, -0.000001, -0.0012, null, 12.5].map(change_text)).toEqual(['4.21% better', '12% worse', 'the same', 'the same', '0.12% better', '—', '1,250% worse']);
+  });
+  it('places curves by how far they are from the current one', () => {
+    const curve = { type: 'curve', curve: { value: [1, 2, 4] } };
+    expect(as_number(curve, [1.1, 2.2, 4.4])).toBeCloseTo(10);
+    expect(as_number(curve, [1, 2, 4])).toBe(0);
+    expect(as_number({ type: 'real' }, 3)).toBe(3);
+  });
+});
+
+describe('the next search, in one click', () => {
+  const next = (label, change) => {
+    const { config, decimals } = parse(from_batch(batches[label], { change }));
+    // whatever the button, the form can start it
+    expect(check(config, { decimals })).toEqual([]);
+    return config;
+  };
+  it('widens a range on the side of its best value, and not past 0', () => {
+    const real = { name: 'x', type: 'real', low: 0.2, high: 0.4 };
+    expect(widened(real, 'high')).toEqual([0.2, 0.5]);
+    expect(widened({ ...real, low: 0.05 }, 'low')).toEqual([0, 0.4]);
+    expect(widened({ type: 'integer', low: 1, high: 6 }, 'high')).toEqual([1, 9]);
+    expect(widened({ type: 'real', low: 0.01, high: 1, log: true }, 'high')).toEqual([0.01, 10]);
+    const { space } = analyze('tune-int8');
+    const threshold = space.find(d => d.name === 'score_threshold');
+    expect(next('tune-int8', widen(threshold, 'low')).search_space.score_threshold).toMatchObject({ min: 0.075, max: 0.45, value: 0.35 });
+  });
+  it('narrows the ranges around the best values, and leaves curves and choices', () => {
+    const { space, summary } = analyze('tune-tone');
+    const before = batches['tune-tone'].data.optimization_config.config.search_space;
+    const after = next('tune-tone', narrow(space, summary.best)).search_space;
+    expect(after['color.gamma']).toEqual(before['color.gamma']);
+    const { min, max } = after['denoise.strength'];
+    expect(max - min).toBeLessThanOrEqual(0.5001);
+    const best = summary.best.params['denoise.strength'];
+    expect(best >= min && best <= max).toBe(true);
+  });
+  it('fixes parameters: at their current value, or at the best when nobody knows what it is', () => {
+    const { space, summary } = analyze('tune-int8');
+    const config = next('tune-int8', fix(['nms_iou'], space, summary));
+    expect('nms_iou' in config.search_space).toBe(false);
+    expect(config.preset_params).toBeUndefined();
+    const unknown = space.map(d => ({ ...d, value: undefined }));
+    expect(next('tune-int8', fix(['nms_iou'], unknown, summary)).preset_params).toEqual({ nms_iou: summary.best.params.nms_iou });
+    // one that a pattern took
+    expect(fix(['a.x'], [{ name: 'a.x', value: 1 }], summary)({ search_space: { 'a.*': null } }).search_space).toEqual({ 'a.*': null, 'a.x': false });
+  });
+  it("knows the current values", () => {
+    const { space, summary } = analyze('tune-tone');
+    expect(current_value(space[0], summary)).toBe(0.35);
+    expect(current_value(space[3], summary)).toHaveLength(33);
+  });
+});
+
 describe('copying the best parameters', () => {
+  it('writes Python', () => {
+    expect(as_python({ a: 1, on: true, none: null, lut: [0, 0.5], name: 'x' })).toBe('{\n  "a": 1,\n  "on": True,\n  "none": None,\n  "lut": [0, 0.5],\n  "name": "x",\n}');
+  });
+
   it('writes YAML that reads back as the same values', () => {
     expect(as_yaml({ a: 1, b: 'none', c: 'yes', d: '1e3', 'my block|x': 0.5, e: 99.999 })).toBe([
       '  a: 1',

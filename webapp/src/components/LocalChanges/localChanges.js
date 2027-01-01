@@ -102,7 +102,8 @@ export const group_local_changes = outputs => {
   const by_key = new Map();
   let missing = 0;
   for (const output of outputs) {
-    if (!output) continue;
+    // (an automated tuning's evaluations aren't runs: the runs they sum up say it)
+    if (!output || output.output_type === 'optim_iteration') continue;
     const changes = local_changes_of(output);
     if (!changes) {
       missing += 1;

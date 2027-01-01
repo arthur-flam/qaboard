@@ -1,15 +1,17 @@
 import { useState } from 'react';
+import fixture from '../../../../../tests/fixtures/tuning-config.json';
 import { describe, expect, it } from 'vitest';
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
 
 import { OptimizeSetup } from '../OptimizeSetup';
-import { template } from '../optimize_config';
+import { check, parse, template } from '../optimize_config';
+import { catalog_from } from '../params';
 import { renderWithProviders } from '../../../test-utils';
 
-const Harness = ({ initial }) => {
+const Harness = ({ initial, ...props }) => {
   const [value, setValue] = useState(initial);
   return <>
-    <OptimizeSetup value={value} onChange={setValue}/>
+    <OptimizeSetup value={value} onChange={setValue} {...props}/>
     <button onClick={() => setValue(value.replace(/^evaluations: \d+$/m, 'evaluations: 50'))}>edit the YAML</button>
     <pre data-testid="yaml">{value}</pre>
   </>;
@@ -19,7 +21,8 @@ describe('OptimizeSetup number fields', () => {
   it('keep what users type, and follow the YAML when it changes elsewhere', () => {
     renderWithProviders(<Harness initial={template()}/>);
     const field = screen.getByLabelText('Evaluations');
-    expect(field).toHaveValue('30');
+    // empty: what's recommended
+    expect(field).toHaveValue('');
 
     // a valid number is written to the YAML, the text stays as typed
     fireEvent.change(field, { target: { value: '4.' } });
@@ -32,5 +35,71 @@ describe('OptimizeSetup number fields', () => {
 
     fireEvent.click(screen.getByText('edit the YAML'));
     expect(field).toHaveValue('50');
+  });
+});
+
+describe('OptimizeSetup with what the project describes', () => {
+  const catalog = catalog_from(fixture.answers.one);
+  const metrics = { available_metrics: { loss: { label: 'Loss', smaller_is_better: true }, latency_ms: { label: 'Latency', smaller_is_better: true } }, default_metric: 'loss' };
+  const config = () => parse(screen.getByTestId('yaml').textContent).config;
+  const show = (props = {}) => renderWithProviders(<Harness initial={template(metrics)} metrics={metrics} described={catalog} project_params={{ catalog, answered: true, changes: {} }} tests={12} {...props}/>);
+  const pick = names => {
+    fireEvent.click(screen.getByTestId('choose-parameters'));
+    for (const name of names) fireEvent.click(screen.getByRole('checkbox', { name }));
+    fireEvent.click(screen.getByRole('button', { name: /^Add \d+ parameter/ }));
+  };
+
+  it('picks parameters, with nothing to write: their type, range and current value are known', () => {
+    show();
+    pick(['denoise.strength', 'color.gamma']);
+    expect(config().search_space).toEqual({ 'denoise.strength': null, 'color.gamma': null });
+    expect(check(config(), { metrics, catalog })).toEqual([]);
+    expect(screen.getByTestId('parameter-denoise.strength')).toHaveTextContent('now 0.35');
+    // a table of numbers is a curve, drawn as the search may bend it
+    expect(within(screen.getByTestId('parameter-color.gamma')).getByTestId('curve-preview')).toBeInTheDocument();
+    // one number, a curve of 4 points: as many runs as it takes
+    expect(screen.getByTestId('optimize-runs')).toHaveTextContent(/evaluations × 12 tests/);
+  });
+
+  it("explains what can't be picked, and takes a whole block without it", () => {
+    show();
+    fireEvent.click(screen.getByTestId('choose-parameters'));
+    const found = screen.getByTestId('parameters-found');
+    expect(within(found).getByRole('checkbox', { name: 'denoise.chip' })).toBeDisabled();
+    expect(found).toHaveTextContent("Read-only: the project says it can't be changed");
+    expect(found).toHaveTextContent('It decides which other parameters exist');
+    fireEvent.click(within(within(found).getByRole('region', { name: 'denoise' })).getByRole('checkbox', { name: /^denoise\s*\d/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Add \d+ parameter/ }));
+    expect(Object.keys(config().search_space)).toEqual(['denoise.strength', 'denoise.radius', 'denoise.kernel', 'denoise.bypass']);
+  });
+
+  it('offers to search near the current value when the range is the type rather than what is useful', () => {
+    show();
+    pick(['color.exposure']);
+    fireEvent.click(within(screen.getByTestId('parameter-color.exposure')).getByRole('button', { name: /Search near 220/ }));
+    expect(config().search_space['color.exposure']).toEqual({ around: expect.any(Number) });
+    expect(check(config(), { metrics, catalog })).toEqual([]);
+  });
+
+  it('stops early when the search has nothing more to win, unless the YAML says after how many evaluations', () => {
+    show({ initial: `${template(metrics)}\nearly_stopping: {patience: 12}\n` });
+    fireEvent.click(screen.getByTestId('optimize-advanced'));
+    expect(screen.getByLabelText('Patience')).toHaveValue('12');
+    fireEvent.click(screen.getByRole('button', { name: 'Let the search decide' }));
+    expect(config().early_stopping).toBe(true);
+    expect(screen.queryByLabelText('Patience')).toBeNull();
+    const early = screen.getByRole('checkbox', { name: 'Stop early when it stops improving' });
+    fireEvent.click(early);
+    expect('early_stopping' in config()).toBe(false);
+    fireEvent.click(early);
+    expect(config().early_stopping).toBe(true);
+  });
+
+  it('keeps a metric within a limit', () => {
+    show();
+    fireEvent.change(screen.getByLabelText('Add a limit'), { target: { value: 'latency_ms' } });
+    fireEvent.change(within(screen.getByTestId('limit-latency_ms')).getByRole('textbox'), { target: { value: '20' } });
+    expect(config().constraints).toEqual({ latency_ms: { max: 20 } });
+    expect(screen.getByTestId('limit-latency_ms')).toHaveTextContent(/in every run/);
   });
 });

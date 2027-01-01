@@ -12,7 +12,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from . import outputs as evidence_outputs
-from .answers import (ANSI, MISSED_MEANS, Selection, batch_outputs, change_of, delta_of, direction_of, failed_reason, failure_signature, fenced, fetch_comparison,
+from .answers import (ANSI, MISSED_MEANS, Selection, batch_of, change_of, delta_of, direction_of, failed_reason, failure_signature, fenced, fetch_comparison,
                        find_reference_run, finite, leaf_settings, log_tail, metric_definitions, metric_order, misses_targets, setting_text, settings_texts, test_name, unknown_metrics)
 from .base import (Answer, Api, EvidenceError, EPSILON, MAX_ITEMS, RunRef, code, format_bytes, format_change, format_delta, format_number,
                             is_public_id, one_line, run_ref, reference_ref, verdict)
@@ -396,9 +396,13 @@ def tuning_results(api: Api, selection: Selection, metrics: Optional[Sequence[st
   number is over the inputs that every combination ran (else those that ran the hard ones would look worse), and next to
   the reference's on the same inputs. Then what each parameter does alone.
   """
-  runs = shown_runs(batch_outputs(api, selection.project, selection.commit, selection.label), selection.filter)
+  outputs, batch_data = batch_of(api, selection.project, selection.commit, selection.label)
+  runs = shown_runs(outputs, selection.filter)
   project_data = api.project(selection.project)
   definitions = metric_definitions(project_data)
+  from .automated_tuning import automated_results, is_evaluation
+  if evaluations := [o for o in outputs.values() if is_evaluation(o)]:
+    return automated_results(api, selection, batch_data, evaluations, definitions, list(metrics or []), top)
   if not runs:
     raise EvidenceError(f"No runs in {selection.project} {selection.commit[:8]} (label `{selection.label}`).")
   params = {id(r): params_of(r) for r in runs}

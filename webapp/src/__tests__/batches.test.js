@@ -137,6 +137,13 @@ describe('compute_batches', () => {
     expect(new_batch.sorted_extra_parameters[0]).toBe('iso');
   });
 
+  test("a tuned tone curve: none of its numbers is a parameter to sort by", () => {
+    const lut = Array.from({ length: 4096 }, (_, i) => i / 4095);
+    const outputs = Object.fromEntries([1, 2].map(n => [n, { id: n, test_input_path: 'a', configurations: [], metrics: {}, extra_parameters: { gain: n, pair: [n, 0], lut: lut.map(v => v * n) } }]));
+    const { new_batch } = compute_batches({ new_commit: normalize_commit({ id: 'c', batches: { default: { label: 'default', outputs } } }), ref_commit: undefined, selected: { ...selected, selected_batch_new: 'default' }, metrics: {} });
+    expect(new_batch.sorted_extra_parameters).toEqual(['gain', 'pair.0', 'pair.1']);
+  });
+
   test("a tuning on crops: the crops aren't parameters, nor how runs differ, the parameter tuned is", () => {
     const crop = (id, x, gain) => output(id, 'street.raw', { configurations: ['base'], extra_parameters: { input_region: { type: 'bbox', x, y: 0, w: 8, h: 8 }, gain } });
     const crops = commit('c', [crop(1, 0, 1), crop(2, 0, 2), crop(3, 50, 1), crop(4, 50, 2)]);

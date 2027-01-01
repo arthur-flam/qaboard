@@ -34,14 +34,14 @@ import { track } from "../../telemetry/analytics"
 
 import templates from './templates'
 import OptimizeSetup from './OptimizeSetup'
-import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, from_space, grid_to_space, recommended_evaluations, known_parameters } from './optimize_config'
+import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, planned_evaluations, from_space, grid_to_space, evaluations_for, known_parameters } from './optimize_config'
 import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
 import { refused_values, with_options } from './params'
 import { ParamsStatus, useProjectParams } from './ProjectParams'
 import StartFrom from './StartFrom'
-import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
+import { model_from_text, model_from_values, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
 import { setup_code_editor } from './code'
 import { useCodeResult } from './code_runner'
 import CodeStatus from './CodeStatus'
@@ -280,11 +280,16 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   });
   // meanwhile, the tests we have are those of the batches chosen before
   const counting = recounting || asked_selection.join() !== selection.join();
-  // the parameters the project describes: suggested in the table, values checked
+  const optimize_read = useMemo(() => search_type === 'optimize' ? parse_optimize(parameter_search_auto) : null, [search_type, parameter_search_auto]);
+  // what an automated tuning fixes, like another version of a block, changes which parameters exist too
+  const described_with = useMemo(() => optimize_read ? model_from_values(optimize_read.config?.preset_params).sets : model.sets, [optimize_read, model.sets]);
+  // the parameters the project describes: suggested in the table and to an automated tuning, values checked
   const project_params = useProjectParams({
-    project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on, sets: model.sets,
+    project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on, sets: described_with,
   });
   const { catalog } = project_params;
+  // undefined when we don't know what it describes: no tests chosen yet, still reading, it failed. Then it isn't checked.
+  const described = project_params.answered && (catalog.available ? catalog.params.size > 0 || !catalog.errors.length : !catalog.warnings.length) ? catalog : undefined;
   // (code: what it returned)
   const checked_sets = useMemo(() => model.sets ?? model_from_parameters(model_to_parameters(model)).sets, [model]);
   const refused = useMemo(() => search_type === 'optimize' ? [] : refused_values(catalog, checked_sets), [catalog, checked_sets, search_type]);
@@ -317,24 +322,24 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       ...(batches_files ? { batches_files } : {}),
       user,
       overwrite,
-      // an email when the last run ends (everyone gets them for now, not for automated tuning yet)
-      notify: email_notifications && search_type !== 'optimize' ? 'email' : undefined,
+      // an email when the last run ends or the search ends (everyone gets them for now)
+      notify: email_notifications ? 'email' : undefined,
     };
   }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, catalog, selection, available_tests_files, batches_files, user, overwrite, email_notifications, run_on]);
   const check = useTuningCheck({ project, commit_id: commit?.id, request, is_logged });
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
   // Also the evaluations it will run (null if unknown), for the bar's count.
   const { errors: optimize_errors, evaluations: optimize_evaluations } = useMemo(() => {
-    if (search_type !== 'optimize') return { errors: [], evaluations: null };
-    const { config: optimize_config, errors } = parse_optimize(parameter_search_auto);
+    if (!optimize_read) return { errors: [], evaluations: null };
+    const { config: optimize_config, errors, decimals } = optimize_read;
     if (errors.length) return { errors, evaluations: null };
-    const continuing = continuation(commit, experiment_name, optimize_config);
-    const evaluations = Number.isInteger(optimize_config?.evaluations) ? Math.max(0, optimize_config.evaluations - (continuing?.done ?? 0)) : null;
+    const planned = planned_evaluations(optimize_config, { catalog: described, decimals });
+    const continuing = continuation(commit, experiment_name, optimize_config, planned);
     return {
-      errors: [...check_optimize(optimize_config, metrics, docs_root).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])],
-      evaluations,
+      errors: [...check_optimize(optimize_config, { metrics, docs_root, catalog: described, decimals }).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])],
+      evaluations: planned === null ? null : Math.max(0, planned - (continuing?.done ?? 0)),
     };
-  }, [search_type, parameter_search_auto, metrics, commit, experiment_name, docs_root]);
+  }, [optimize_read, described, metrics, commit, experiment_name, docs_root]);
   // the answer to the last start, until users change something
   const [submit_check, setSubmitCheck] = useState(null);
   const current_check = submit_check?.request === request ? submit_check : check;
@@ -465,7 +470,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     if (search_type === 'optimize' || typeof combinations !== 'number' || combinations < 12) return null;
     const space = grid_to_space(model_to_parameters(model));
     if (!space) return null;
-    const evaluations = recommended_evaluations(space.rows);
+    const evaluations = evaluations_for(space.search_space);
     return evaluations < combinations ? { ...space, evaluations } : null;
   }, [search_type, combinations, model]);
   const searchGridAutomatically = () => updateTuning(project, {
@@ -473,7 +478,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     optimize_mode: 'guided',
     // the metric the form would have started with
     // optional chaining: the React Compiler reads these in render to memoize the function, also when there is no grid
-    parameter_search_auto: from_space(grid_space?.rows, parse_optimize(default_parameter_search_auto).config?.objective ?? {}, grid_space?.preset_params),
+    parameter_search_auto: from_space(grid_space?.search_space, parse_optimize(default_parameter_search_auto).config?.objective ?? {}, grid_space?.preset_params),
   });
 
   // The batch with this label on the commit, if any: starting adds runs to it
@@ -568,6 +573,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     mode={optimize_mode}
     onModeChange={mode => updateTuning(project, { optimize_mode: mode })}
     support_url={support_url}
+    described={described}
+    project_params={project_params}
   />
 
   const available_platforms = config.inputs?.platforms ?? []
@@ -815,10 +822,10 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
           {search_type === "optimize" ? "Start automated tuning" : (!unlisted && !counting && Number.isFinite(total_runs) && total_runs > 0) ? `Start ${total_runs} run${total_runs === 1 ? '' : 's'}` : "Start runs"}
         </Button>
       </div>
-      {(hint || (email_notifications && search_type !== "optimize")) && <div className={`qa-tuning-hint ${Classes.TEXT_MUTED}`}>
+      {(hint || email_notifications) && <div className={`qa-tuning-hint ${Classes.TEXT_MUTED}`}>
         {hint && <span style={hint_intent ? { color: 'var(--qa-text-danger)' } : undefined}>{hint}</span>}
-        {hint && email_notifications && search_type !== "optimize" && ' · '}
-        {email_notifications && search_type !== "optimize" && <span className={Classes.TEXT_MUTED} data-testid="tuning-email-note">QA-Board will email you when the last run ends.</span>}
+        {hint && email_notifications && ' · '}
+        {email_notifications && <span className={Classes.TEXT_MUTED} data-testid="tuning-email-note">QA-Board will email you when {search_type === "optimize" ? "the search" : "the last run"} ends.</span>}
       </div>}
     </div>
     <div className={`qa-tuning-footer ${Classes.TEXT_MUTED}`}>

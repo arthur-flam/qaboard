@@ -6,29 +6,23 @@ import json
 import statistics
 
 
-def optimize_converged(ctx, min_gain=0.04, initial_points=8, label='tune-int8'):
+def optimize_converged(ctx, min_gain=0.02, label='tune-int8'):
     """
-    In a `qa optimize` batch, the best iteration's objective is lower than the first iteration's by `min_gain` or more,
-    and the optimizer found it after its `initial_points` random ones (`solver.n_startup_trials` in qa/tune-int8.yaml):
-    the search did better than chance.
+    In a `qa optimize` batch, the best iteration within the limits beats the baseline, the first one, by `min_gain` or more (0.02: 2%).
 
-    What `qa optimize` stores for each iteration is its `objective` (the value it minimizes, see qa/tune-int8.yaml:
-    -(AP small + mAP) + 0.005 per MB, means over the runs), its `iteration` and the objective's metrics: the Tuning
-    Analysis view plots them.
+    What `qa optimize` stores for each iteration is its `objective` (the change from the baseline, lower is better: the mean of
+    AP small's and mAP's, see qa/tune-int8.yaml), its `iteration` and the metrics: the Tuning Analysis view plots them.
     """
     iterations = sorted((r for r in ctx.runs(label=label) if 'iteration' in r.metrics and 'objective' in r.metrics),
                         key=lambda r: r.metrics['iteration'])
-    if len(iterations) <= initial_points:
-        return False, f'{len(iterations)} iterations in {label}, expected more than {initial_points}'
-    first = iterations[0]
-    best = min(iterations, key=lambda r: r.metrics['objective'])
-    best_random = min(iterations[:initial_points], key=lambda r: r.metrics['objective'])
-    gain = first.metrics['objective'] - best.metrics['objective']
+    within = [r for r in iterations if r.metrics.get('model_mb', 0) <= 5]
+    if len(within) < 2:
+        return False, f'{len(within)} iterations within the limits in {label}'
+    best = min(within, key=lambda r: r.metrics['objective'])
     params = {k: v for k, v in best.extra_parameters.items() if not k.startswith('_')}
-    message = (f"{len(iterations)} iterations: objective {first.metrics['objective']:.4f} at the first, "
-               f"{best_random.metrics['objective']:.4f} at the best of the {initial_points} random ones, "
-               f"{best.metrics['objective']:.4f} at the best (iteration {best.metrics['iteration']:.0f}: {json.dumps(params, sort_keys=True)})")
-    return gain >= min_gain and best.metrics['iteration'] > initial_points, message
+    message = (f"{len(iterations)} iterations: the best is {-100 * best.metrics['objective']:.1f}% better than the baseline "
+               f"(iteration {best.metrics['iteration']:.0f}: {json.dumps(params, sort_keys=True)})")
+    return best.metrics['objective'] <= -min_gain, message
 
 
 def _iou(a, b):

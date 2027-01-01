@@ -178,6 +178,7 @@ class FakeBatch:
   def __init__(self, project_id, label="default"):
     self.id = 1
     self.label = label
+    self.data = {}
     # what deleting it remembers (backend/deleted_batches.py)
     self.ci_commit_id, self.origin, self.user_name, self.user_id, self.latest_output_datetime = 10, None, None, None, None
     self.ci_commit = SimpleNamespace(project_id=project_id, hexsha="abc", batches=[self], get_or_create_batch=MagicMock())

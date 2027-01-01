@@ -63,8 +63,8 @@ def run(context):
 `params` can have a `view`: what the run's card opens on, and how its videos' frames are numbered when they are a clip of a
 recording (`{"view": {"videos": {"first_frame": 1200, "frame_step": 2}}}`): see *qaboard-yaml.md*.
 
-## Parameters people tune in the web app
-Optional. `params(context)` returns the parameters of one configuration (`context.configs`), read with the same code as `run()`:
+## Parameters people tune
+Optional: the web app's tuning form, and automated tunings (`qa optimize`), read each parameter's range and current value from it. `params(context)` returns the parameters of one configuration (`context.configs`), read with the same code as `run()`:
 
 ```python
 def params(context):
@@ -76,7 +76,7 @@ def params(context):
 ```
 
 - `key` (what `run()` reads in `context.params`), `type` (`Integer`, `Real`, `Bool`, `String` or `Categorical`) and `value` are
-  required. Optional: `min`, `max`, `categories`, `shape` (a matrix's), `description`, `unit`, `step`, `default`, `group`, `source`,
+  required. Optional: `min`, `max`, `categories`, `shape` (a table's or a matrix's: automated tunings move it whole, through a few points), `description`, `unit`, `step`, `default`, `group`, `source`,
   `readonly`, `structural` (changing it changes which parameters exist).
 - No `context.output_dir` there. Define it in the entrypoint, or import it by name, not with `*`.
 - Check it with `qa batch <batch> --list-params`, which warns about what looks wrong. Format and limits:

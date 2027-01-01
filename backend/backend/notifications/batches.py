@@ -8,6 +8,8 @@ How we know a batch is over, cheaply even for batches with thousands of runs:
 - When a run ends, we look for a notification waiting for its command (a lookup by a unique key, usually
   there is none). If there is one, we check whether the command has pending runs left, with an index of
   the pending runs only. When none are left, we claim the notification and send it, exactly once.
+- Automated tunings (data.kind: TUNING) have no pending runs between two evaluations: `qa optimize` says when it
+  ends, or we find out (backend/tuning_experiments.py), and on_tuning_ended sends their notification.
 """
 import logging
 import datetime
@@ -26,9 +28,17 @@ from backend.missed import definitions_of
 from backend.project_settings import metrics_settings
 from .mail import email_settings, recipient_for, send_email
 from ..settings import app_name
-from .batch_email import NO_AGENT, render_batch_email, summarize, tuning_params
+from .batch_email import NO_AGENT, render_batch_email, summarize, summarize_tuning, tuning_params
 
 logger = logging.getLogger(__name__)
+
+# the data.kind of the notifications of automated tunings (`qa optimize`)
+TUNING = 'tuning'
+
+
+def of_runs():
+  """The notifications sent when their command's runs end: not those of automated tunings"""
+  return BatchNotification.data['kind'].astext.is_distinct_from(TUNING)
 
 
 def shorten(value, max_length) -> str:
@@ -55,6 +65,11 @@ def request_batch_notification(session, command_id, ci_commit, batch, user_name,
   existing = session.query(BatchNotification).filter(BatchNotification.command_id == command_id).one_or_none()
   if existing:
     return existing, None
+  if (data or {}).get('kind') == TUNING and batch is not None:
+    # a search that continues one that was killed: one email when it ends
+    session.query(BatchNotification).filter(
+      BatchNotification.batch_id == batch.id, BatchNotification.status == 'waiting', BatchNotification.data['kind'].astext == TUNING,
+    ).update({'status': 'cancelled', 'error': "The tuning was started again."}, synchronize_session=False)
   notification = BatchNotification(
     command_id=command_id,
     channel='email',
@@ -75,10 +90,12 @@ def request_batch_notification(session, command_id, ci_commit, batch, user_name,
   return notification, None
 
 
-def cancel_batch_notification(session, command_id, reason):
+def cancel_batch_notification(session, command_id, reason, only_of_runs=False):
+  """`only_of_runs`: not if it's an automated tuning, that goes on when an evaluation's runs fail"""
   session.query(BatchNotification).filter(
     BatchNotification.command_id == command_id,
     BatchNotification.status == 'waiting',
+    *([of_runs()] if only_of_runs else []),
   ).update({'status': 'cancelled', 'error': reason}, synchronize_session=False)
   session.commit()
 
@@ -94,7 +111,7 @@ def on_run_ended(session, root_command_id):
   try:
     notification_id = (session
       .query(BatchNotification.id)
-      .filter(BatchNotification.command_id == root_command_id, BatchNotification.status == 'waiting')
+      .filter(BatchNotification.command_id == root_command_id, BatchNotification.status == 'waiting', of_runs())
       .scalar()
     )
     if notification_id is None:
@@ -113,6 +130,34 @@ def on_run_ended(session, root_command_id):
   except Exception as e:
     # Notifications never get in the way of saving results
     logger.warning("Could not notify about the end of command %s: %s: %s", root_command_id, type(e).__name__, e)
+    session.rollback()
+
+
+def on_tuning_ended(session, batch, never_started=None):
+  """
+  The automated tuning of this batch ended, as its `optimization_status` says: sends the notifications that wait for it. None
+  when it was interrupted: who stops a batch gets no email. `never_started`: why `qa optimize` ended before its search began.
+  """
+  try:
+    waiting = [id for id, in session.query(BatchNotification.id).filter(
+      BatchNotification.batch_id == batch.id, BatchNotification.status == 'waiting', BatchNotification.data['kind'].astext == TUNING)]
+    interrupted = not never_started and (batch.data or {}).get('optimization_status') == 'interrupted'
+    for notification_id in waiting:
+      # only one process claims it, like in on_run_ended
+      claimed = (session
+        .query(BatchNotification)
+        .filter(BatchNotification.id == notification_id, BatchNotification.status == 'waiting')
+        .update({'status': 'cancelled', 'error': "The tuning was stopped."} if interrupted else {'status': 'sending', 'finished_at': clock.utcnow()},
+                synchronize_session=False)
+      )
+      session.commit()
+      if claimed and not interrupted:
+        notification = session.get(BatchNotification, notification_id)
+        if never_started:
+          notification.data = {**(notification.data or {}), 'never_started': never_started}
+        send_batch_notification(session, notification)
+  except Exception as e:
+    logger.warning("Could not notify about the end of the tuning %s: %s: %s", batch, type(e).__name__, e)
     session.rollback()
 
 
@@ -186,7 +231,6 @@ def fail_stale_sending(session, now=None) -> int:
 
 def command_runs(session, notification):
   """The runs of the notification's command, in all the batches of its commit"""
-  definitions = definitions_of(notification.batch, notification.ci_commit)
   rows = (session
     .query(Output, Batch.label)
     .join(Batch, Output.batch_id == Batch.id)
@@ -196,6 +240,23 @@ def command_runs(session, notification):
     .params(command_id=notification.command_id)
     .all()
   )
+  return described(rows, definitions_of(notification.batch, notification.ci_commit))
+
+
+def tuning_summary(session, batch, ci_commit, metrics_config):
+  """What the email says of an automated tuning: its evaluations, and the runs of the best one"""
+  outputs = session.query(Output).filter(Output.batch_id == batch.id, Output.deleted.isnot(True)).all()
+  evaluations = [{
+    'iteration': (o.metrics or {}).get('iteration'), 'objective': (o.metrics or {}).get('objective'),
+    'params': tuning_params(o.extra_parameters), 'is_failed': bool(o.is_failed), 'tuning': (o.data or {}).get('tuning'),
+  } for o in outputs if o.output_type == 'optim_iteration']
+  best = f"{batch.label}|iter{(batch.data or {}).get('best_iter')}"
+  runs = [(o, batch.label) for o in outputs if (o.data or {}).get('optimization_best') == best]
+  return summarize_tuning(evaluations, described(runs, definitions_of(batch, ci_commit)), batch.data or {}, metrics_config)
+
+
+def described(rows, definitions):
+  """[(run, its batch's label)] as summarize reads them"""
   return [{
     # what links to the run (filter=id:...): its public id, else its integer id (backend/public_ids.py)
     'id': output.public_id or output.id,
@@ -243,8 +304,15 @@ def send_batch_notification(session, notification):
     # with the metrics declared in code, like the web app
     metrics_config = with_key_metrics({**(metrics_config if isinstance(metrics_config, dict) else {}), 'available_metrics': definitions_of(batch, ci_commit)},
                                       metrics_settings(session, ci_commit.project_id))
-    runs = command_runs(session, notification)
-    summary = summarize(runs, metrics_config)
+    if data.get('kind') == TUNING and batch is not None:
+      if never_started := data.get('never_started'):
+        # (what the batch says is about a previous search)
+        summary = summarize_tuning([], [], {'optimization_status': 'failed', 'optimization_error': never_started})
+      else:
+        summary = tuning_summary(session, batch, ci_commit, metrics_config)
+    else:
+      summary = summarize(command_runs(session, notification), metrics_config)
+    tuning = summary.get('tuning')
     finished_at = notification.finished_at or clock.utcnow()
     started_at = datetime.datetime.fromisoformat(data['started_at']) if data.get('started_at') else notification.created_date
     message = (ci_commit.message or '').strip().splitlines() if ci_commit.message != '<NA>' else []
@@ -270,7 +338,8 @@ def send_batch_notification(session, notification):
     send_email(notification.recipient, subject, html, text_content, headers={
       'X-QABoard-Project': ci_commit.project_id,
       'X-QABoard-Batch': label,
-      'X-QABoard-Status': (data['failure'].get('reason') or 'disk_full') if data.get('failure') else 'failed' if summary['failed'] else 'succeeded',
+      'X-QABoard-Status': (data['failure'].get('reason') or 'disk_full') if data.get('failure') else
+                         ('failed' if tuning['status'] == 'failed' else 'succeeded') if tuning else 'failed' if summary['failed'] else 'succeeded',
     })
     notification.status = 'sent'
     notification.sent_at = clock.utcnow()

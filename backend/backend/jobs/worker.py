@@ -32,7 +32,7 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import agents, bucket_moves, git_refs, heartbeats, uploads, oauth, limits, maintenance, run_counts, storage_totals, tokens
+from .. import agents, bucket_moves, git_refs, heartbeats, uploads, oauth, limits, maintenance, run_counts, storage_totals, tokens, tuning_experiments
 from .. import config as server_config
 from ..notifications import batches as batch_notifications
 from .report import utcnow
@@ -263,6 +263,12 @@ class Worker:
     if not self.purged_at or (now - self.purged_at).total_seconds() > PURGE_EVERY:
       queue.purge_old_errors(now)
       self.purged_at = now
+      try:
+        if ended := tuning_experiments.end_silent(db_session, now):
+          logger.info("worker %s: %d automated tunings stopped reporting: marked failed", self.id, ended)
+      except Exception as e:
+        db_session.rollback()
+        logger.warning("worker %s: could not end the automated tunings that stopped reporting: %s", self.id, e)
       try:
         deleted = oauth.clean_up(now)
         db_session.commit()

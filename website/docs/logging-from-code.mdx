@@ -87,6 +87,21 @@ and the page colors and groups them by those parameters. Your runs and your team
 one level, whoever ran them. There are no groups or tags to create: a level is a group, and a new name a new one. Levels can't be named like the web app's pages: `commit`, `commits`, `committer`,
 `trends`, `history`, `dashboard`, `milestone` or `runs`, nor end with `access`, `inputs` or `collections`.
 
+### Search the best parameters {/* #tune */}
+Rather than loop over values, let [`qb.tune()`](/docs/auto-optimization#tune) choose them from the results so far:
+```python
+def train(params):
+    with qb.start_run("coco-mini") as run:
+        run.log_metrics({"map": fit(lr=params["lr"], warmup=params["warmup"])})
+
+best = qb.tune(train, experiment="detector/lr-search", objective={"map": "max"}, search_space={
+    "lr": {"min": 1e-5, "max": 1e-1, "log": True, "value": 1e-3},     # value: what you use today
+    "warmup": {"min": 0, "max": 2000, "step": 100, "value": 500},
+})
+print(best.params, best.metrics)
+```
+The runs started inside `train` go to the tuning's experiment, with the values they tried, and the web app shows what was learned.
+
 ## Log values, metrics, parameters and files {/* #logging */}
 
 ### Series: values at each step {/* #series */}
@@ -378,8 +393,8 @@ its files in **Output files**, what it printed in **Logs**. What you miss withou
 - **Visualizations you choose**: which files, in which order, named how, hidden by default, with a slider per
   frame... ([visualizations](/docs/visualizations)). Until then, a card shows at most 4 groups of images, videos,
   plots and HTML pages; the others open from **Output files**, each in the viewer its name picks.
-- **Runs from the web app**: running a batch again, or tuning, needs `qa run`, a *qaboard.yaml* and your build's
-  artifacts ([tuning from the web app](/docs/tuning-from-the-webapp)).
+- **Runs from the web app**: running a batch again, or tuning from a form, needs `qa run`, a *qaboard.yaml* and your build's
+  artifacts ([tuning from the web app](/docs/tuning-from-the-webapp)). From your code, [search the best parameters](#tune).
 - **Project settings**: milestones, the quality gate's rules, integrations, which metrics to show first.
 
 To add them later, create a *qaboard.yaml* at the root of your repository with the same project name
@@ -461,8 +476,7 @@ run.finish()          # or run.fail("the loss diverged")
 - **Alerts, a model registry, segmentation masks.** Link to your registry with
   [`run.log_link()`](#links); save masks as images of their own. What runs use of their machine is measured for you
   ([memory, CPU and GPUs](/docs/system-metrics)).
-- **Sweeps.** Loop over configurations in your script, or use [automated tuning](/docs/auto-optimization) with
-  `qa run`.
+- **Stopping a sweep's bad trials early.** [`qaboard.tune()`](/docs/auto-optimization#tune) searches the best parameters, and runs each trial to its end.
 - **A server from before this feature** shows the run and its files, and its metrics when it ends. The curves
   and the metrics of running runs need a server of November 2026 or later.
 

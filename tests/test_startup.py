@@ -1,6 +1,6 @@
 """
 `qa --help`, `qa --version` and shell completion stay fast: `import qaboard.qa` doesn't import what only some
-commands need (requests, the runners' clients, rich's tracebacks, scikit-learn, optuna, the other commands' modules...):
+commands need (requests, the runners' clients, rich's tracebacks, scipy, the other commands' modules...):
 qaboard/lazy.py, `add_lazy_command` in qaboard/ui.py.
 """
 import os
@@ -16,7 +16,7 @@ SAMPLE_PROJECT = ROOT / 'qaboard' / 'sample_project'
 # what `qa` imports only in the commands that need it
 NOT_IMPORTED = (
   'requests', 'urllib3', 'qaboard.api', 'qaboard.runners', 'rich.traceback', 'rich.console',
-  'scipy', 'optuna', 'numpy', 'joblib', 'psutil', 'sentry_sdk',
+  'scipy', 'numpy', 'joblib', 'psutil', 'sentry_sdk',
   'celery', 'distributed', 'kubernetes',
   # qaboard/installed.py, qaboard/yaml_files.py
   'importlib.metadata', 'yaml',

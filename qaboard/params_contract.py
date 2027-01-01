@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 # The format of the contract. New optional fields don't change it: only what older versions would read wrong does.
 VERSION = 1
-# The optimizer's words (optimize_config.js), plus Bool and String which it can't search
+# The words of automated tuning's search space (tuning/space.py), which can't search a String without `categories`
 TYPES = ('Integer', 'Real', 'Bool', 'String', 'Categorical')
 # Optional fields, and what each must be. Others go to the web app as they are (`unknown_fields`): each hop (the project's
 # qa, an agent's, the server's) has its own version, and one that dropped what it doesn't know would hide what others know

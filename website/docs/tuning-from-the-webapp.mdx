@@ -273,6 +273,7 @@ By default people type parameter names in the form as free text. If your entrypo
 `params(context)` function, the form suggests your parameters as people type, shows each one's type, range and current
 value, and doesn't start a batch with values out of the range (the project's own current values are always accepted). `run()` never gets this
 description, and it doesn't change [which runs start](#parameters-of-some-tests).
+[Automated tunings](/docs/auto-optimization#params) read it too: with the ranges and current values there, people only name what to tune.
 
 When someone picks a batch, QA-Board has `qa batch <batch> --list-params` run for the commit. `qa` groups the
 batch's tests by configuration and calls `params(context)` once per configuration, with the context of its first
@@ -300,9 +301,9 @@ def params(context):
 | `type` | yes | `Integer`, `Real`, `Bool`, `String` or `Categorical` |
 | `value` | yes | The value this configuration sets now, `null` if it sets none |
 | `min`, `max`, `categories` | no | The allowed range, or options |
-| `shape` | no | Rows and columns of a matrix, `[1, 3]` for a list of 3; `type` is its cells' |
+| `shape` | no | Rows and columns of a matrix, `[1, 3]` for a list of 3; `type` is its cells'. [Automated tunings](/docs/auto-optimization#curves) move it whole, through a few points |
 | `description` | no | Shown in the form |
-| `unit`, `step` | no | Shown in the form, e.g. `"ms"` and `0.5`. Values between two steps are accepted |
+| `unit`, `step` | no | Shown in the form, e.g. `"ms"` and `0.5`. Values between two steps are accepted, but automated tunings only try steps |
 | `default` | no | Its value without configuration. The form doesn't show it yet |
 | `group` | no | Where it belongs, e.g. its block: `"denoise"`, or a list for nested groups. The form doesn't show it yet |
 | `source` | no | Where the value comes from: `{"path": ..., "comment": ...}` |
@@ -404,4 +405,4 @@ better:
   and look at the results of the CI runs.
 - **Automated tuning**: let `qa optimize` search the parameters for you, from the web app or the CLI. See
   [Find the best parameters automatically](/docs/user-guide/automated-tuning) to start one and read its results, and
-  [Automated tuning with qa optimize](/docs/auto-optimization) for every setting.
+  [Automated tuning](/docs/auto-optimization) for every setting.

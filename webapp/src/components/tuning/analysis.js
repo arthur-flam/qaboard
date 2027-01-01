@@ -502,18 +502,19 @@ export const insights = (analysis, comparison, second = null, untried = null) =>
 };
 
 // The search space an automated tuning would start from: the ranges and values this batch tried, a bit wider when the
-// best value is at an edge. As rows for optimize_config.js: [{kind, name, low, high, log} or {kind, name, categories}]
-export const as_search_space = (analysis, comparison) => analysis.parameters.map(p => {
-  if (p.type === 'categorical' || p.values.length < 2 || p.low === p.high)
-    return { kind: 'Categorical', name: p.name, categories: p.values };
-  let { low, high } = p;
+// best value is at an edge. {name: fields}, for optimize_config.js
+export const as_search_space = (analysis, comparison) => Object.fromEntries(analysis.parameters.flatMap(p => {
+  // vectors: a curve around the best of those tried
   const best = comparison?.best?.params[p.name];
+  if (p.values.every(v => Array.isArray(v))) return [[p.name, { type: 'Curve', value: best ?? p.values[0] }]];
+  if (p.type === 'categorical' || p.values.length < 2 || p.low === p.high) return [[p.name, { categories: p.values.filter(v => v !== undefined) }]];
+  let { low, high } = p;
   const widen = (from, to) => p.log ? from * (from / to) ** 0.5 : from + (from - to) * 0.5;
   if (best === low && p.values.length >= 3) low = widen(low, high);
   if (best === high && p.values.length >= 3) high = widen(high, low);
-  if (p.type === 'integer') return { kind: 'Integer', name: p.name, low: Math.floor(low), high: Math.ceil(high), log: false };
-  return { kind: 'Real', name: p.name, low: Number(low.toPrecision(6)), high: Number(high.toPrecision(6)), log: p.log };
-});
+  if (p.type === 'integer') return [[p.name, { type: 'Integer', min: Math.floor(low), max: Math.ceil(high) }]];
+  return [[p.name, { type: 'Real', min: Number(low.toPrecision(6)), max: Number(high.toPrecision(6)), ...(p.log ? { log: true } : {}) }]];
+}).filter(([, fields]) => !fields.categories || fields.categories.length > 1));
 
 // A filter of the commit page that shows a parameter set's runs. The filter's words are regular expressions matched on
 // the runs' parameters as JSON without quotes: `threshold:0.3` alone would also match 0.35.

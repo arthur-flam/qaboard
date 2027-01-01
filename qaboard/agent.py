@@ -136,7 +136,7 @@ _git_lock = threading.RLock()
 # (reset by _testing.reset_process_state)
 _shutdown = threading.Event()
 # the biggest search (a tuning's journal) we send to the server, so that another agent can continue it
-JOURNAL_MAX = 2_000_000
+JOURNAL_MAX = 10_000_000
 # how long a project's params() may take, once the commit is built: someone waits for it in the tuning form
 PARAMS_TIMEOUT = 600
 
@@ -287,14 +287,14 @@ def batch_command(request: dict[str, Any], settings: Settings) -> list[str]:
     if not isinstance(config, str) or not config.strip():
       raise Refused("The request has no configuration for the automated tuning.")
     folder.mkdir(parents=True, exist_ok=True)
-    # data for `qa optimize`: the search space, the objective, the budget (qaboard/optimization.py check_config)
+    # data for `qa optimize`: the search space, the objective, the budget (qaboard/tuning/config.py)
     (folder / 'optim-config.yaml').write_text(config, encoding='utf-8')
     # the search so far, as the agent that last ran it left it (us, or another): we continue from it
     journal = request.get('journal')
     if isinstance(journal, str) and journal:
-      (folder / 'optuna-journal.log').write_text(journal, encoding='utf-8')
+      (folder / 'tuning-history.jsonl').write_text(journal, encoding='utf-8')
     return [*command, 'optimize', *(f'--batch={b}' for b in batches), f"--config-file={folder / 'optim-config.yaml'}",
-            f"--checkpoint={folder / 'optuna-journal.log'}"]
+            f"--checkpoint={folder / 'tuning-history.jsonl'}"]
   command += ['batch', *(f'--batch={b}' for b in batches), f'--tuning-search={json.dumps(tuning)}',
               f"--action-on-existing={'run' if request.get('overwrite') is True else 'sync'}"]
   return command
@@ -649,7 +649,7 @@ def journal_of(request: dict[str, Any], settings: Settings) -> Path | None:
   value = request.get('tuning_search')
   if not isinstance(value, dict) or value.get('search_type') != 'optimize':
     return None
-  return optimization_folder(request, settings) / 'optuna-journal.log'
+  return optimization_folder(request, settings) / 'tuning-history.jsonl'
 
 
 def read_journal(path: Path | None) -> str | None:

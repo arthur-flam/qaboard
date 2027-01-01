@@ -496,6 +496,35 @@ class TestRuns(FakeServer):
     self.assertEqual(answer.data['tests_with_other_annotations'], 1)
     self.assertIn("1 test(s) weren't scored against the same annotations with every combination", answer.text)
 
+  def automated(self, **data):
+    evaluation = lambda n, x, psnr, **said: {
+      **fake.output(40 + n, f'tuning/{n}', {'iteration': n, **({'psnr': psnr, 'latency_ms': 10 + 10 * x, 'objective': said.pop('objective')} if psnr else {})}, is_failed=psnr is None),
+      'output_type': 'optim_iteration', 'extra_parameters': {} if n == 1 else {'x': x, 'lut': [x] * 17}, 'data': {'tuning': {'why': 'model', 'baseline': n == 1, 'feasible': True, 'violations': {}, **said}}}
+    outputs = {o['id']: o for o in (
+      evaluation(1, 0.5, 30, objective=0), evaluation(2, 1.0, 33, objective=-0.1), evaluation(3, 0.9, 36, objective=-0.2, feasible=False, violations={'latency_ms': 0.4}),
+      evaluation(4, 0.1, None, failure='1 of 2 runs failed'))}
+    batch = {'optimization': True, 'optimization_status': 'done', 'iterations': 20, 'importances': {'x': 0.9, 'lut': 0.1}, 'optimization_config': {
+      'objective': {'psnr': {'goal': 'max', 'weight': 1, 'over': 'mean'}}, 'constraints': {'latency_ms': {'max': 21, 'over': 'worst'}},
+      'search_space': [{'name': 'x', 'type': 'real', 'low': 0, 'high': 1.0, 'log': False, 'value': 0.5}, {'name': 'lut', 'type': 'curve', 'curve': {}}]}, **data}
+    answer = fake.commit_answer(fake.NEW, outputs, fake.TUNING)
+    answer['batches'][fake.TUNING]['data'] = batch
+    with mock.patch.object(fake, 'commit_answer', return_value=answer):
+      return evidence_runs.tuning_results(self.api, self.selection(label=fake.TUNING))
+
+  def test_an_automated_tuning(self):
+    answer = self.automated()
+    json.dumps(answer.data, allow_nan=False)
+    self.assertEqual([c['iteration'] for c in answer.data['combinations']], [2, 1, 3, 4])   # over the limit, then failed
+    self.assertEqual(answer.data['edges'], ['x'])
+    self.assertIn('`psnr` 30.00 dB → 33.00 dB', answer.text)
+    self.assertIn('Limits: `latency_ms` ≤ 21', answer.text)
+    self.assertIn('[17 values]', answer.text)
+    self.assertIn('1 evaluation(s) failed: 1 of 2 runs failed', answer.text)
+    # a search continued with other weights
+    rescored = self.automated(optimization_scores={'1': {'objective': 0, 'feasible': True, 'violations': {}}, '2': {'objective': 0.3, 'feasible': True, 'violations': {}}})
+    self.assertEqual([c['iteration'] for c in rescored.data['combinations']], [1, 2, 3, 4])
+    self.assertIn('Nothing beat the current values', rescored.text)
+
   def test_nothing_was_tuned(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'nothing was tuned'):
       evidence_runs.tuning_results(self.api, self.selection())

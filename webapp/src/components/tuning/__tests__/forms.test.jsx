@@ -881,12 +881,12 @@ describe('TuningForm', () => {
     expect(screen.getByRole('radio', { name: /Search automatically/ })).toHaveAttribute('aria-checked', 'false');
     // 12 combinations: a search would need about as many evaluations, with values in between... only suggested when fewer
     expect(screen.queryByTestId('tuning-suggest-auto')).toBeNull();
-    await act(async () => usePrefsStore.getState().updateTuning('proj', { parameter_search: '{"threshold": [0.1, 0.2, 0.3, 0.4, 0.5], "size": [3, 5, 7, 9, 11], "mode": ["a"]}' }));
-    expect(screen.getByTestId('tuning-suggest-auto')).toHaveTextContent('25 combinations');
+    await act(async () => usePrefsStore.getState().updateTuning('proj', { parameter_search: '{"threshold": [0.1, 0.2, 0.3, 0.4, 0.5], "size": [3, 5, 7, 9, 11, 13], "mode": ["a"]}' }));
+    expect(screen.getByTestId('tuning-suggest-auto')).toHaveTextContent('30 combinations');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Search these ranges automatically' })));
     const form = usePrefsStore.getState().tuning.proj;
     expect(form.search_type).toBe('optimize');
-    expect(form.parameter_search_auto).toContain('name: threshold');
+    expect(form.parameter_search_auto).toContain('threshold: {');
     expect(form.parameter_search_auto).toContain('loss: min');
     expect(form.parameter_search_auto).toContain('mode: a');
     expect(screen.getByRole('radio', { name: /Search automatically/ })).toHaveAttribute('aria-checked', 'true');
@@ -908,7 +908,7 @@ describe('TuningForm', () => {
     usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', optimize_mode: 'yaml', parameter_search_auto: 'my: edits' });
     const { unmount } = renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
     fireEvent.click(screen.getByText('Start over'));
-    expect(screen.getByTestId('editor-tuning-auto').value).toContain('search_space: []');
+    expect(screen.getByTestId('editor-tuning-auto').value).toContain('search_space: {}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     // also once people left the form
     unmount();
@@ -929,15 +929,17 @@ describe('TuningForm', () => {
     const step = letter => screen.getByTestId(`optimize-step-${letter}`);
     expect(step('a')).toHaveAttribute('data-done', 'false');
     expect(step('b')).toHaveAttribute('data-done', 'true');
-    expect(step('c')).toHaveAttribute('data-done', 'true');
+    // how many evaluations it needs depends on the parameters
+    expect(step('c')).toHaveAttribute('data-done', 'false');
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
     fireEvent.click(screen.getByTestId('add-parameter'));
-    fireEvent.change(screen.getByLabelText('Parameter name'), { target: { value: 'threshold' } });
-    fireEvent.change(screen.getByLabelText('To'), { target: { value: '0.5' } });
-    expect(step('a')).toHaveAttribute('data-done', 'true');
+    fireEvent.change(screen.getByLabelText("The parameter's name"), { target: { value: 'threshold' } });
+    fireEvent.keyDown(screen.getByLabelText("The parameter's name"), { key: 'Enter' });
+    fireEvent.change(within(screen.getByTestId('parameter-threshold')).getByLabelText('threshold to'), { target: { value: '0.5' } });
+    for (const letter of ['a', 'b', 'c']) expect(step(letter)).toHaveAttribute('data-done', 'true');
     // two tests per evaluation, counted in the budget and in the bar, like a grid's runs
-    await waitFor(() => expect(screen.getByTestId('optimize-runs')).toHaveTextContent('That is 60 runs: 30 evaluations × 2 tests.'));
-    expect(screen.getByTestId('tuning-total')).toHaveTextContent('Up to 60 runs = 30 evaluations × 2 tests');
+    await waitFor(() => expect(screen.getByTestId('optimize-runs')).toHaveTextContent('40 runs'));
+    expect(screen.getByTestId('tuning-total')).toHaveTextContent('Up to 40 runs = 20 evaluations × 2 tests');
     const start = screen.getByTestId('tuning-start');
     expect(start).toHaveTextContent('Start automated tuning');
     expect(start).toBeEnabled();
@@ -946,13 +948,12 @@ describe('TuningForm', () => {
     const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/commit/abcdef12/batch?project=proj');
     const body = JSON.parse(init.body);
     expect(body.tuning_search.search_type).toBe('optimize');
-    expect(body.tuning_search.parameter_search).toContain('name: threshold');
-    expect(body.tuning_search.parameter_search).toContain('high: 0.5');
+    expect(body.tuning_search.parameter_search).toContain('threshold: {type: Real, min: 0, max: 0.5}');
   });
 
   it("asks which way is better for metrics nothing declared, and writes it in the YAML", () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
-    usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  psnr: {}\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' });
+    usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  psnr: {}\nsearch_space:\n  x: {type: Real, min: 0, max: 1}\n' });
     renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
     expect(screen.getByText(/Say whether higher or lower values of psnr are better/)).toBeInTheDocument();
     fireEvent.click(within(screen.getByTestId('objective-psnr')).getByText('Higher is better'));
@@ -963,20 +964,20 @@ describe('TuningForm', () => {
   it('offers the metrics the runs returned, and any other', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
     const with_runs = { ...commit, batches: { ci: { label: 'ci', outputs: { 1: { metrics: { psnr: 31.2 } } } } } };
-    usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' });
+    usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\nsearch_space:\n  x: {type: Real, min: 0, max: 1}\n' });
     renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={with_runs} available_tests_files={{}}/>, { siteConfig: {} });
     fireEvent.change(screen.getByLabelText('Add a metric'), { target: { value: 'psnr' } });
-    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toContain('psnr: {}');
+    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toMatch(/^ {2}psnr:/m);
     fireEvent.change(screen.getByLabelText('Add a metric'), { target: { value: '\u0000other' } });
     fireEvent.change(screen.getByLabelText("The metric's key"), { target: { value: 'ssim' } });
     fireEvent.click(screen.getByText('Add'));
-    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toContain('ssim: {}');
+    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toMatch(/^ {2}ssim:/m);
   });
 
   it('continues an automated tuning that has the same label, only with a bigger budget', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
-    const tuned = { ...commit, batches: { 'tune': { label: 'tune', data: { optimization: true, iteration: 20, evaluations_completed: 20, evaluations_failed: 0, optimization_config: { config: { evaluations: 20 } } } } } };
-    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'tune', selected_group: 'nightly', search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: {}\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' });
+    const tuned = { ...commit, batches: { 'tune': { label: 'tune', data: { optimization: true, iteration: 20, evaluations_completed: 20, evaluations_failed: 0, optimization_config: { config: { evaluations: 20, search_space: { x: { type: 'Real', min: 0, max: 1 } } } } } } } };
+    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'tune', selected_group: 'nightly', search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: {}\nsearch_space:\n  x: {type: Real, min: 0, max: 1}\n' });
     renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={tuned} available_tests_files={{}}/>, { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} });
     expect(screen.getByTestId('optimize-continuing')).toHaveTextContent('continues it');
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
@@ -996,9 +997,7 @@ describe('TuningForm', () => {
     const suggestions = screen.getByTestId('optimize-suggestions');
     fireEvent.click(within(suggestions).getByRole('button', { name: 'strength' }));
     const yaml = usePrefsStore.getState().tuning.proj.parameter_search_auto;
-    expect(yaml).toContain('name: strength');
-    expect(yaml).toContain('low: 0.2');
-    expect(yaml).toContain('high: 0.8');
+    expect(yaml).toContain('strength: {type: Real, min: 0.2, max: 0.8}');
     // once added, it's no longer offered
     expect(within(screen.getByTestId('optimize-suggestions')).queryByRole('button', { name: 'strength' })).toBeNull();
     expect(screen.getByTestId('optimize-step-a')).toHaveAttribute('data-done', 'true');
@@ -1006,17 +1005,17 @@ describe('TuningForm', () => {
 
   it('asks for the weights of the metrics only when there are several', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
-    usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' });
+    usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\nsearch_space:\n  x: {type: Real, min: 0, max: 1}\n' });
     renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
     expect(screen.queryByLabelText('Weight of loss')).toBeNull();
-    act(() => usePrefsStore.getState().updateTuning('proj', { parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\n  runtime: min\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' }));
+    act(() => usePrefsStore.getState().updateTuning('proj', { parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\n  runtime: min\nsearch_space:\n  x: {type: Real, min: 0, max: 1}\n' }));
     expect(screen.getByLabelText('Weight of loss')).toBeInTheDocument();
     expect(screen.getByLabelText('Weight of runtime')).toBeInTheDocument();
   });
 
   it("doesn't start an automated tuning without tests", () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ errors: [], warnings: [] }));
-    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'tune', search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' });
+    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'tune', search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\nsearch_space:\n  x: {type: Real, min: 0, max: 1}\n' });
     renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} });
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
     expect(screen.getByTestId('tuning-bar')).toHaveTextContent('Choose the tests to run, in step 1');

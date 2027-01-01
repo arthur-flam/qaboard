@@ -7,6 +7,8 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import batches from '../../../../e2e/fixtures/tuning.json';
 import TuningAnalysis from '../TuningAnalysis';
+import { change_text } from '../optimization';
+import { parse } from '../optimize_config';
 import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
 import { usePrefsStore } from '../../../stores/prefs';
@@ -108,7 +110,7 @@ describe('OptimizationReport', () => {
     const front = batches['tune-int8-tradeoffs'].data.pareto_front;
     expect(within(screen.getByTestId('tile-front')).getByText(String(front.length))).toBeInTheDocument();
     expect(screen.queryByTestId('run-best')).toBeNull();
-    expect(within(screen.getByTestId('pareto')).getAllByRole('button', { name: /Run/ })).toHaveLength(front.length);
+    expect(within(screen.getByTestId('pareto')).getAllByRole('button', { name: /Run/ })).toHaveLength(front.filter(p => p.iteration !== 1).length);
     // no summed objective
     expect(plots.some(p => p.data.some(t => t.name === 'Best so far'))).toBe(false);
   });
@@ -146,6 +148,87 @@ describe('OptimizationReport', () => {
     show('tune-int8-tradeoffs');
     fireEvent.click(screen.getByRole('button', { name: /Explain: Best trade-offs/ }));
     expect(screen.getByTestId('learn-pareto')).toHaveTextContent('nothing else beats on both metrics');
-    expect(within(screen.getByTestId('learn-pareto')).getByRole('link', { name: /Optuna/ })).toHaveAttribute('href', expect.stringContaining('optuna.readthedocs.io'));
+    expect(within(screen.getByTestId('learn-pareto')).getByRole('link')).toHaveAttribute('href', expect.stringContaining('wikipedia.org'));
+  });
+
+  const best_of = label => batches[label].data;
+  const form = () => usePrefsStore.getState().tuning['kitefin/detector'];
+  const next_config = () => parse(form().parameter_search_auto).config;
+
+  it('compares everything with the current values', () => {
+    show('tune-int8');
+    const { best_metrics } = best_of('tune-int8');
+    expect(screen.getByTestId('tile-best')).toHaveTextContent('Compared with the current values');
+    expect(screen.getByTestId('tile-best')).toHaveTextContent(change_text(best_metrics.objective));
+    expect(screen.getByTestId('tile-metric-model_mb')).toHaveTextContent('+100%, now 6.4 MB');
+    const threshold = within(screen.getByTestId('best-parameters')).getByText('score_threshold').closest('tr');
+    expect(threshold).toHaveTextContent('0.35');
+    fireEvent.click(screen.getByText('Show all 40'));
+    const first = within(screen.getByTestId('iterations-table')).getByText('current values').closest('tr');
+    expect(first).toHaveTextContent('—');
+    // its own parameters: what they are now
+    expect(first).toHaveTextContent('0.35');
+  });
+
+  it("draws the curves rather than print their numbers, and says what's over the limits", () => {
+    show('tune-tone');
+    expect(screen.getByTestId('curve-color.gamma').querySelectorAll('path, polyline').length).toBeGreaterThan(10);
+    expect(screen.queryByTestId('effect-color.gamma')).toBeNull();
+    expect(screen.getByTestId('optimization-report').textContent).not.toMatch(/\d+, ?\d+, ?\d+, ?\d+, ?\d+, ?\d+, ?\d+/);
+    expect(screen.getByTestId('optimization-limits')).toHaveTextContent('latency_ms under 20 in every run');
+    expect(screen.getByTestId('tile-metric-latency_ms')).toHaveTextContent('under 20 in every run');
+    fireEvent.click(screen.getByText('Show all 30'));
+    expect(within(screen.getByTestId('iterations-table')).getAllByText('over a limit').length).toBeGreaterThan(0);
+    // a number per curve, to place evaluations
+    const { columns, rows } = parallel.at(-1);
+    expect(columns.find(c => c.key === 'param:color.gamma')).toMatchObject({ type: 'number', suffix: '%' });
+    expect(rows.every(r => typeof r.values['param:color.gamma'] === 'number')).toBe(true);
+  });
+
+  it('warns about the metrics nobody asked about, and limits them in one click', () => {
+    show('tune-tone', { metrics: { sharpness: { label: 'Sharpness', scale: 1, suffix: '', smaller_is_better: false } } });
+    expect(screen.getByTestId('insight-also_worse')).toHaveTextContent(/Sharpness is .*% worse/);
+    fireEvent.click(screen.getByTestId('do-also_worse'));
+    expect(next_config().constraints).toEqual({ latency_ms: { max: 20 }, sharpness: { min: expect.any(Number), over: 'mean' } });
+    expect(form().search_type).toBe('optimize');
+    expect(form().experiment_name).toBe('tune-tone');
+  });
+
+  it('prepares the next search in one click: without what barely matters, with wider ranges', () => {
+    show('tune-int8');
+    const { names } = { names: Object.entries(best_of('tune-int8').importances).filter(([, v]) => v < 0.05).map(([n]) => n) };
+    fireEvent.click(screen.getByTestId('do-unimportant'));
+    for (const name of names) expect(name in next_config().search_space).toBe(false);
+    expect(next_config().evaluations).toBeGreaterThan(40);
+    fireEvent.click(screen.getAllByTestId('do-edge')[0]);
+    expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning');
+  });
+
+  it("a script's search: the script continues it, and its parameters are copied for Python", () => {
+    show('tune-script');
+    expect(screen.queryByTestId('continue-search')).toBeNull();
+    expect(screen.queryByTestId('run-best')).toBeNull();
+    expect(screen.queryAllByTestId(/^do-/)).toEqual([]);
+    expect(screen.getByText('The runs of all the evaluations').closest('a')).toHaveAttribute('href', '/kitefin/detector/runs/tune-script');
+    fireEvent.click(screen.getByTestId('copy-best'));
+    expect(screen.getByText('As a Python dict')).toBeInTheDocument();
+  });
+
+  it('says when the best is as good as nothing: no run, nothing to copy', () => {
+    const batch = batches['tune-tone'];
+    const scores = Object.fromEntries(Object.values(batch.outputs).filter(o => o.output_type === 'optim_iteration').map(o => [o.metrics.iteration, { objective: o.data.tuning.baseline ? 0 : 0.2, feasible: true, violations: {} }]));
+    show('tune-tone', { data: { optimization_scores: scores } });
+    expect(screen.getByTestId('tile-best')).toHaveTextContent('Nothing better');
+    expect(screen.getByTestId('insight-nothing_better')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-best')).toBeNull();
+  });
+
+  it('opens tunings of before, that compare with nothing', () => {
+    const old = { search_space: [{ name: 'score_threshold', type: 'real', low: 0.2, high: 0.45, log: false }], objective: { map: { goal: 'max', weight: 1 } }, config: { search_space: [{ Real: { name: 'score_threshold', low: 0.2, high: 0.45 } }] }, sampler: 'tpe', n_startup_trials: 10 };
+    show('tune-int8', { data: { optimization_config: old, optimization_model: undefined } });
+    expect(screen.getByTestId('optimization-previous')).toBeInTheDocument();
+    expect(screen.getByTestId('tile-best')).toHaveTextContent('Best objective');
+    expect(screen.queryByTestId('continue-search')).toBeNull();
+    expect(screen.queryByTestId('do-still_improving')).toBeNull();
   });
 });

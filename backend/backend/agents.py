@@ -368,8 +368,8 @@ def create_request(ci_commit, batch, data: dict, user, command_id: str):
   return request
 
 
-# the biggest search we keep for a tuning (the agent sends none above it: qaboard/agent.py)
-JOURNAL_MAX = 2_000_000
+# The biggest history we keep for a tuning (the agent sends none above it: qaboard/agent.py). JSON lines, see qaboard/tuning/history.py
+JOURNAL_MAX = 10_000_000
 
 
 def previous_journal(request) -> Optional[str]:
@@ -420,6 +420,21 @@ def end(request, status: str, message: Optional[str] = None, exit_code: Optional
     from . import tokens as tokens_lib
     db_session.commit()
     tokens_lib.revoke_batch_tokens([request.id], reason=f"its request {status}")
+  # a tuning that was stopped says it itself, or Batch.stop does
+  if is_optimization(request) and status != STOPPED:
+    _tuning_ended(request, 'failed')
+
+
+def _tuning_ended(request, status: str):
+  """Its `qa optimize` ended: if it didn't say how, its batch still says that it runs. Commits"""
+  from backend.database import db_session
+  from . import tuning_experiments
+  from .models import Batch
+  batch = db_session.get(Batch, request.batch_id)
+  submission = ((batch.data or {}).get('submissions') or {}).get(request.id) if batch is not None else None
+  if submission:
+    # (an exit code isn't why)
+    tuning_experiments.driver_ended(db_session, batch, submission, error=request.message, status=status)
 
 
 def stop_batch(batch_id: int, by: Optional[str] = None) -> int:
@@ -691,8 +706,11 @@ def report(token, request_id: str, body: dict) -> dict:
   request.reported_at = utcnow()
   if isinstance(body.get('log'), str):
     request.log = body['log'][-LOG_TAIL:]
-  if isinstance(body.get('journal'), str) and is_optimization(request) and len(body['journal']) <= JOURNAL_MAX:
-    request.journal = body['journal']
+  if isinstance(body.get('journal'), str) and is_optimization(request):
+    if len(body['journal']) <= JOURNAL_MAX:
+      request.journal = body['journal']
+    else:
+      logger.warning("The history of the tuning %s is too big to keep (%d characters): it can only continue on the same agent", request.id, len(body['journal']))
   message = str(body['message'])[:2000] if body.get('message') else None
   exit_code = body.get('exit_code') if isinstance(body.get('exit_code'), int) and not isinstance(body.get('exit_code'), bool) else None
   if status == RUNNING:
@@ -700,6 +718,9 @@ def report(token, request_id: str, body: dict) -> dict:
     _update_submission(request, agent_status=RUNNING)
   else:
     end(request, status, message, exit_code)
+    if status == STOPPED and is_optimization(request):
+      # who runs the agent stopped it
+      _tuning_ended(request, 'interrupted')
   db_session.commit()
   return {"status": request.status, "stop": False}
 

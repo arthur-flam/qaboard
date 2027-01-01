@@ -186,9 +186,9 @@ describe('TuningAnalysis', () => {
     form = usePrefsStore.getState().tuning['isp/denoise'];
     expect(form.search_type).toBe('optimize');
     expect(parse(form.parameter_search_auto).config).toEqual({
-      evaluations: 20,
+      // it runs what it needs
       objective: { noise: 'min' },
-      search_space: [{ Real: { name: 'denoise.strength', low: 0.5, high: 4 } }],
+      search_space: { 'denoise.strength': { type: 'Real', min: 0.5, max: 4 } },
     });
     expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning');
   });

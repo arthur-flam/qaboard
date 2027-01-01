@@ -92,6 +92,8 @@ change one side, run `uv run green tests.test_same_names tests.test_same_answers
   | Metrics shown first; what owners choose wins (`with_key_metrics`) | `qaboard/key_metrics.py` | `keyMetrics.js` | `key-metrics.json` |
   | Which way is better, guessed from names, always with `direction_guessed` | `qaboard/metric_directions.py` | `metricDirections.js` | `metric-directions.json` |
   | Changes too small to matter | `qaboard/tolerance.py` | `utils/tolerance.js` | `tolerance.json` |
+  | What an automated tuning's configuration may say, and the messages when it's wrong | `qaboard/tuning/config.py` | `components/tuning/optimize_config.js` | `tuning-config.json` |
+  | Vectors tuned as curves | `qaboard/tuning/curves.py` | `components/tuning/curves.js` | `curves.json` |
   | Comparisons; how runs make one number (the gate's default is the median: `aggregate_of`, `qaboard/gate/checks.py`) | `backend/backend/compare.py`, `aggregation_of` in `qaboard/metrics.py` | `utils/compare.js`, `trends/model.js` | `metrics-compare.json` |
   | Which reference run a run is compared with; also `api/export_to_folder.py`, `qaboard/bit_accuracy.py` | `matching_output` in `backend/backend/compare.py`, `area_rank` in `qaboard/matching.py` | `matching/match.js`, `utils/runArea.js` | `matching.json` |
   | How the annotations a run used changed since its reference's run | `annotations_change` in `qaboard/run_annotations.py` | `utils/annotationsChange.js` | `annotations-change.json` |

@@ -31,6 +31,8 @@ _LAZY = {
   'start_run': ('.active_run', 'start_run'),
   'current_run': ('.active_run', 'current_run'),
   'ActiveRun': ('.active_run', 'ActiveRun'),
+  # the automated tuning of code that uses them
+  'tune': ('.active_tuning', 'tune'),
   # what wrapped code imports
   'qa': ('.qa', 'qa'),
   'Context': ('.run', 'RunContext'),

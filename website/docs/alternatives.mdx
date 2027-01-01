@@ -131,7 +131,7 @@ trains and evaluates models, as of December 2026:
 | Heavy outputs: 100 MP images, videos, point clouds, flame graphs | Media panels and tables | Viewers in sync with the reference: deep zoom, differences, pixel values |
 | Code of each run | Its commit, and the diff of uncommitted changes | Its commit, and [local changes](/docs/local-changes) next to the reference run's; `qa restore` gets the code back |
 | **Running experiments** | | |
-| Sweeps | Grid, random and Bayesian, with Hyperband early termination; agents you start run the trials | From the web app: a grid or a random sample on a batch, or an [automated tuning](/docs/user-guide/automated-tuning) (Optuna) that QA-Board runs for you, then **Tuning analysis**. For code wrapped with `qa run`, not `start_run()` scripts; no early stopping of trials |
+| Sweeps | Grid, random and Bayesian, with Hyperband early termination; agents you start run the trials | From the web app: a grid or a random sample on a batch, or an [automated tuning](/docs/user-guide/automated-tuning) (Bayesian, with limits and whole curves) that QA-Board runs for you, then **Tuning analysis**. In your scripts, [`qaboard.tune()`](/docs/auto-optimization#tune). No early stopping of trials |
 | Runs started from the browser, on your compute | W&B Launch: queues served by agents in your clusters | **Run tests / tuning** and **Redo**: on LSF, Kubernetes, Dask, Celery, or an [agent](/docs/backend-admin/agents) on your machines, from the commit's build |
 | A quality gate in CI | Not built in | `qa gate` (experimental): fails the CI and comments on the pull request |
 | **Data, models and sharing** | | |

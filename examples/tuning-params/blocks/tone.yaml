@@ -1,0 +1,9 @@
+description: Tone mapping
+params:
+  table:
+    type: Integer
+    shape: [17]
+    min: 0
+    max: 255
+    default: [0, 16, 32, 48, 64, 80, 96, 112, 128, 143, 159, 175, 191, 207, 223, 239, 255]
+    description: Output level of each of 17 input levels, from black to white

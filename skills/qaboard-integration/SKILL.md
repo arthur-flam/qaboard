@@ -214,6 +214,12 @@ Once CI saves the artifacts (`qa save-artifacts`), anyone can run a batch on a p
 `qa --label <name> batch --commit <sha> <batch>`, without a checkout of that commit.
 https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#from-the-command-line
 
+To search better parameters rather than try a list: `qa --label <name> optimize --batch <batch> --config-file tune.yaml` with an
+`objective` (`{psnr: max}`), `constraints` (`{latency_ms: {max: 20}}`) and a `search_space` (`params()` gives ranges and current
+values), or `qaboard.tune(fn, experiment=, objective=, search_space=)` for code that uses `start_run()`. Tables and LUTs are
+tuned whole (`type: Curve`). It runs the batch tens of times: ask before you start one.
+https://samsung.github.io/qaboard/docs/auto-optimization
+
 Rules about regressions need the metric's `smaller_is_better`; `max_change` and `per_test_max_change` don't, for
 results that shouldn't move either way. A rule with `batch: perf` checks only the runs of
 `qa batch perf`, one with `input: metals/*` only the runs on those inputs: the gate can't decide until those exist. `qa gate --post-status github --post-comment github`

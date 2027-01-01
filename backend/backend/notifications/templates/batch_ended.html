@@ -106,7 +106,7 @@
     <td bgcolor="#FFFFFF" class="px" style="background-color:#FFFFFF;padding:24px 32px 8px 32px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E5E8EB;">
         <tr>
-          {% for label, value, value_color in [('Runs', '{:,}'.format(summary.total), '#1C2127'), ('Succeeded', '{:,}'.format(summary.succeeded), '#1C6E42' if summary.succeeded else '#1C2127'), ('Failed', '{:,}'.format(summary.failed), '#AC2F33' if summary.failed else '#1C2127'), ('Duration', duration, '#1C2127')] %}
+          {% for label, value, value_color in [(counted, '{:,}'.format(summary.total), '#1C2127'), ('Succeeded', '{:,}'.format(summary.succeeded), '#1C6E42' if summary.succeeded else '#1C2127'), ('Failed', '{:,}'.format(summary.failed), '#AC2F33' if summary.failed else '#1C2127'), ('Duration', duration, '#1C2127')] %}
           <td class="stat" width="25%" valign="top" style="width:25%;padding:12px 16px;{% if not loop.last %}border-right:1px solid #E5E8EB;{% endif %}">
             <p style="margin:0;font-family:{{ font }};font-size:11px;line-height:16px;mso-line-height-rule:exactly;font-weight:600;letter-spacing:0.6px;text-transform:uppercase;color:#5F6B7C;">{{ label }}</p>
             <p style="margin:2px 0 0 0;font-family:{{ font }};font-size:20px;line-height:28px;mso-line-height-rule:exactly;font-weight:600;color:{{ value_color }};">{{ value }}</p>
@@ -124,7 +124,7 @@
   {% if summary.metrics %}
   <tr>
     <td bgcolor="#FFFFFF" class="px" style="background-color:#FFFFFF;padding:20px 32px 4px 32px;">
-      {{ section_title('Main metrics · average of the successful runs') }}
+      {{ section_title('Main metrics · ' ~ metrics_of) }}
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         {% for metric in summary.metrics %}
         <tr>

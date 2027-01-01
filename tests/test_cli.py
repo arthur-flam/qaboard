@@ -1228,74 +1228,143 @@ def postprocess(metrics, context):
       assert result.exit_code == 1
       assert 'tv2  ["base"]  @manifest.outputs.json' in click.unstyle(result.output)
 
-  def test_optimize(self):
-    """qa optimize: searches, tells QA-Board what the web app shows, and resumes where it stopped"""
-    import tempfile
+  def optimize(self, folder, config, outputs, *args, definitions=None, answer=None):
+    """`qa optimize` on a fake server: `outputs(number)` are the runs of an iteration. (result, batch updates, iterations' runs, commands)"""
     from unittest import mock
+    config_file = Path(folder) / 'optimize.yaml'
+    config_file.write_text(yaml.dump(config))
+    commands = []
+    def batch_info(batch, **_):
+      number = int(batch.split('|iter')[1])
+      return {"outputs": {i: {"test_input_database": "/db", "configurations": [], "platform": "linux", "output_dir_url": "/s/run", **o} for i, o in enumerate(outputs(number))}}
+    from types import SimpleNamespace
+    def run(command, **kwargs):
+      commands.append(command)
+      return SimpleNamespace(returncode=0)
+    with mock.patch('qaboard.config.available_metrics', {}), \
+         mock.patch('qaboard.optimize.code_definitions', side_effect=definitions or (lambda: {})) as server, \
+         mock.patch('qaboard.optimize.batch_info', side_effect=batch_info), \
+         mock.patch('qaboard.optimize.subprocess', SimpleNamespace(run=run)), \
+         mock.patch('qaboard.optimize.notify_qa_database', side_effect=answer) as notify:
+      result = self.qa('optimize', '--batches-file', 'image.batches.yaml', '--batch', 'images', '--config-file', str(config_file),
+                       '--checkpoint', str(Path(folder) / 'history.jsonl'), *args)
+    sent = [c.kwargs for c in notify.call_args_list]
+    self.definitions_asked = server.call_count
+    return result, [n['data'] for n in sent if n.get('object_type') == 'batch'], [n for n in sent if n.get('object_type', 'output') == 'output'], commands
+
+  def test_optimize(self):
+    """qa optimize: starts from the baseline, tells QA-Board what the web app shows, and continues where it stopped"""
+    import tempfile
+    config = {
+      "evaluations": 3,
+      "objective": {"psnr": "max"},
+      "search_space": {"x": {"type": "Integer", "min": 0, "max": 10}},
+      "preset_params": {"fixed": 1},
+    }
+    outputs = lambda number: [{"test_input_path": "a.jpg", "metrics": {"psnr": 30 + number, "seconds": 2}}, {"test_input_path": "b.jpg", "metrics": {"psnr": 30 + number, "seconds": 4}}]
     with tempfile.TemporaryDirectory() as tmp:
-      config_file = Path(tmp) / 'optimize.yaml'
-      config_file.write_text(yaml.dump({
-        "evaluations": 3,
-        "objective": {"is_failed": {}},
-        "search_space": [{"Integer": {"name": "x", "low": 0, "high": 10}}],
-        "preset_params": {"fixed": 1},
-      }))
-      def optimize(*args, evaluations=None):
-        if evaluations:
-          config = yaml.safe_load(config_file.read_text())
-          config_file.write_text(yaml.dump({**config, "evaluations": evaluations}))
-        # qaboard.optimize binds the metrics when it's first imported, maybe by another test's project
-        with mock.patch('qaboard.config.available_metrics', {"is_failed": {"smaller_is_better": True}}), \
-             mock.patch('qaboard.optimize.batch_objective_components', side_effect=lambda *a: {"is_failed": -1.0}) as objective, \
-             mock.patch('qaboard.optimize.notify_qa_database') as notify, \
-             mock.patch('qaboard.api.aggregated_metrics', return_value={"is_failed": 0.0}):
-          result = self.qa('--dryrun', 'optimize', '--batches-file', 'image.batches.yaml', '--batch', 'images', '--config-file', str(config_file), *args)
-        return result, objective, [c.kwargs for c in notify.call_args_list]
-
-      checkpoint = Path(tmp) / 'checkpoint.pkl'
-      result, objective, notified = optimize('--checkpoint', str(checkpoint))
+      result, batches, runs, commands = self.optimize(tmp, config, outputs)
       assert result.exit_code == 0, result.output
-      assert objective.call_count == 3
-      # older servers ask for scikit-optimize's pickle: we save the search next to it
-      assert not checkpoint.exists()
-      assert (Path(tmp) / 'checkpoint.optuna.log').exists()
-
-      batch_updates = [n['data'] for n in notified if n.get('object_type') == 'batch']
-      start, *iterations, end = batch_updates
-      assert start['optimization_status'] == 'running'
-      assert start['iterations'] == 3
+      start, *iterations, end = batches
+      assert start['optimization_status'] == 'running' and start['iterations'] == 3
+      # what another search left in the batch goes, unless it's this one
+      assert start['starts_over'] is True
       assert start['optimization_config']['search_space'] == [{'name': 'x', 'type': 'integer', 'low': 0, 'high': 10, 'log': False}]
       assert start['optimization_config']['preset_params'] == {"fixed": 1}
-      assert start['optimization_config']['config']['evaluations'] == 3 and start['optimization_config']['batches'] == ['images']
-      assert start['optimization_config']['sampler'] in ('gp', 'tpe')
+      assert start['optimization_config']['config'] == config and start['optimization_config']['batches'] == ['images']
       assert [i['iteration'] for i in iterations] == [1, 2, 3]
-      assert iterations[0]['is_best_iter'] and iterations[0]['best_params']['fixed'] == 1
+      assert iterations[0]['is_best_iter'] and iterations[0]['best_params'] == {"fixed": 1}
+      assert iterations[0]['optimization_config']['reference'] == {"psnr": 31}
       assert end['optimization_status'] == 'done' and end['evaluations_completed'] == 3
-      runs = [n for n in notified if n.get('object_type', 'output') == 'output']
+      # a run for each evaluation: its score, and what its runs measured, also what isn't in the objective
       assert [r['metrics']['iteration'] for r in runs] == [1, 2, 3]
-      assert runs[0]['metrics']['objective'] == -1.0 and runs[0]['metrics']['is_failed'] == 0.0
+      assert runs[0]['metrics'] == {"iteration": 1, "objective": 0, "psnr": 31, "seconds": 3}
+      assert runs[0]['data']['tuning'] == {"why": "baseline", "baseline": True, "feasible": True, "violations": {}}
+      self.assertAlmostEqual(runs[2]['metrics']['objective'], -2 / 31)
+      tuned = [json.loads(c[c.index('--tuning') + 1]) for c in commands]
+      assert tuned[0] == {"fixed": 1} and all(set(t) == {"fixed", "x"} for t in tuned[1:])
+      assert runs[2]['extra_parameters'] == tuned[2]
+      assert 'better than the current values' in result.output and 'psnr: 31 → 33' in result.output
 
       # the same command with a bigger budget runs only the new evaluations
-      result, objective, notified = optimize('--checkpoint', str(checkpoint), evaluations=5)
+      result, batches, runs, commands = self.optimize(tmp, {**config, "evaluations": 5}, outputs)
       assert result.exit_code == 0, result.output
-      assert objective.call_count == 2
-      assert [n['data']['iteration'] for n in notified if n.get('object_type') == 'batch'][1:-1] == [4, 5]
+      assert len(commands) == 2
+      assert 'starts_over' not in batches[0]
+      assert batches[0]['best_iter'] == 3 and set(batches[0]['optimization_scores']) == {'1', '2', '3'}
+      assert [b['iteration'] for b in batches][1:-1] == [4, 5]
 
-      # an error fails the search, Ctrl-C interrupts it
+      # a metric the past evaluations didn't measure
+      result, batches, _, commands = self.optimize(tmp, {**config, "evaluations": 9, "objective": {"ssim": "max"}}, outputs)
+      assert result.exit_code != 0 and "didn't measure ssim" in result.output and not commands and not batches
+
+      # an error fails the search, Ctrl-C and stopping the batch interrupt it
+      from unittest import mock
       for raised, status in ((RuntimeError('boom'), 'failed'), (KeyboardInterrupt(), 'interrupted')):
-        with mock.patch('qaboard.optimization.run_optimization', side_effect=raised):
-          result, _, notified = optimize('--checkpoint', str(checkpoint))
+        with mock.patch('qaboard.tuning.search.Search.run', side_effect=raised):
+          result, batches, _, _ = self.optimize(tmp, {**config, "evaluations": 9}, outputs)
         assert result.exit_code != 0
-        end = [n['data'] for n in notified if n.get('object_type') == 'batch'][-1]
-        assert end['optimization_status'] == status, end
-        assert ('boom' in end.get('optimization_error', '')) == (status == 'failed')
+        assert batches[-1]['optimization_status'] == status, batches[-1]
+        assert ('boom' in (batches[-1].get('optimization_error') or '')) == (status == 'failed')
 
-      # a pickle from scikit-optimize where the search is saved: we say what to do
-      old = Path(tmp) / 'old.log'
-      old.write_bytes(b'\x80\x04pickle')
-      result, _, _ = optimize('--checkpoint', str(old))
-      assert result.exit_code != 0
-      assert 'older qa optimize' in result.output
+  def test_optimize_stopped_from_qaboard(self):
+    """Where QA-Board can't stop it, e.g. in a terminal, it says so in its answers"""
+    import tempfile
+    config = {"evaluations": 9, "objective": {"psnr": "max"}, "search_space": {"x": {"min": 0.0, "max": 1.0}}}
+    outputs = lambda number: [{"test_input_path": "a.jpg", "metrics": {"psnr": 30}}]
+    answer = lambda **sent: {"stopped": True} if sent.get('data', {}).get('iteration') == 3 else {}
+    with tempfile.TemporaryDirectory() as tmp:
+      result, batches, _, commands = self.optimize(tmp, config, outputs, answer=answer)
+      assert len(commands) == 3, commands
+      assert batches[-1]['optimization_status'] == 'interrupted' and result.exit_code != 0
+      assert 'stopped from QA-Board' in result.output
+      # starting it again continues it
+      result, batches, _, commands = self.optimize(tmp, {**config, "evaluations": 5}, outputs)
+      assert len(commands) == 2 and batches[-1]['optimization_status'] == 'done'
+
+  def test_optimize_keeps_only_the_best_files(self):
+    import tempfile
+    from unittest import mock
+    config = {"evaluations": 4, "objective": {"psnr": "max"}, "search_space": {"x": {"min": 0.0, "max": 1.0}}}
+    psnr = {1: 30, 2: 31, 3: 29, 4: 32}
+    outputs = lambda number: [{"test_input_path": "a.jpg", "metrics": {"psnr": psnr[number]}}]
+    for keep_all, removed in ((False, [1, 3, 2]), (True, [3])):
+      with tempfile.TemporaryDirectory() as tmp, mock.patch('qaboard.optimize.Tuning._remove_files') as remove:
+        self.optimize(tmp, {**config, "keep_all_best_iters": keep_all}, outputs)
+        assert [c.args[0] for c in remove.call_args_list] == removed, remove.call_args_list
+
+  def test_long_parameters_of_runs_go_in_a_file(self):
+    import tempfile
+    from types import SimpleNamespace
+    from qaboard.run_command import tuning_argument
+    with tempfile.TemporaryDirectory() as tmp:
+      context = SimpleNamespace(output_dir=Path(tmp) / 'batch' / 'a')
+      assert tuning_argument('{"x": 1}', context) == '''--tuning '{"x": 1}\''''
+      long = json.dumps({"lut": list(range(20_000))})
+      option, path = tuning_argument(long, context).split(' ')
+      assert option == '--tuning-filepath' and Path(path).read_text() == long
+
+  def test_optimize_ignores_the_runs_of_another_search(self):
+    """Failed iterations are kept: started over, a search finds runs with its labels and other parameters"""
+    import tempfile
+    config = {"evaluations": 2, "objective": {"psnr": "max"}, "search_space": {"x": {"min": 0.0, "max": 1.0}}, "preset_params": {"fixed": 1}}
+    outputs = lambda number: [{"test_input_path": "a.jpg", "metrics": {"psnr": 30}, "extra_parameters": {"fixed": 1}},
+                              {"test_input_path": "b.jpg", "metrics": {"psnr": 99}, "extra_parameters": {"fixed": 2}}]
+    with tempfile.TemporaryDirectory() as tmp:
+      _, batches, _, _ = self.optimize(tmp, config, outputs)
+      assert batches[1]['best_metrics']['psnr'] == 30
+
+  def test_optimize_large_parameters(self):
+    """Linux refuses arguments over 128 KB: large curves go through a file"""
+    import tempfile
+    from types import SimpleNamespace
+    from qaboard.optimize import iteration_args
+    from qaboard.config import default_platform
+    ctx = SimpleNamespace(params={}, obj={'offline': False, 'share': True, 'platform': default_platform, 'configuration': None, 'batches_files': [], 'batches': ['b'], 'forwarded_args': ()})
+    with tempfile.TemporaryDirectory() as tmp:
+      file = Path(tmp) / 'parameters' / '1.json'
+      args = iteration_args(ctx, 'l|iter1', {"lut": list(range(20_000))}, file)
+      assert args[2:4] == ['--tuning-filepath', str(file)] and len(json.loads(file.read_text())['lut']) == 20_000
 
   def test_optimize_iterations_are_arguments_not_shell(self):
     """Labels and batches come from requests when an agent runs `qa optimize`, forwarded arguments from people"""
@@ -1315,69 +1384,66 @@ def postprocess(metrics, context):
 
   def test_optimize_checks_the_config_first(self):
     import tempfile
+    config = {"objective": {"psnr": "max"}, "search_space": {"x": {"min": 0, "max": 1}, "y": {"mim": 3}}, "solver": {"base_estimator": "GP"}}
     with tempfile.TemporaryDirectory() as tmp:
-      config_file = Path(tmp) / 'optimize.yaml'
-      config_file.write_text(yaml.dump({
-        "evaluations": 3,
-        "objective": {"is_failed": {}},
-        "search_space": [{"Real": {"name": "x", "low": 0, "high": 1}}],
-        "solver": {"base_estimator": "GP"},
-      }))
-      result = self.qa('--dryrun', 'optimize', '--batches-file', 'image.batches.yaml', '--batch', 'images', '--config-file', str(config_file))
-      assert result.exit_code != 0
-      assert 'scikit-optimize' in result.output and 'sampler' in result.output
+      result, batches, _, commands = self.optimize(tmp, config, lambda number: [])
+      assert result.exit_code != 0 and not batches and not commands
+      assert 'base_estimator' in result.output and 'Did you mean `min`' in result.output
 
   def test_optimize_without_a_metrics_file(self):
     """Which way is better comes from the objective (`psnr: max`), else from the code that computes the metric"""
     import tempfile
+    config = lambda psnr: {"evaluations": 2, "objective": {"psnr": psnr}, "search_space": {"x": {"min": 0.0, "max": 1.0}}}
+    outputs = lambda number: [{"test_input_path": "a.jpg", "metrics": {"psnr": 20.0 * number}}]
+    def optimize(psnr, definitions):
+      answers = iter(definitions)
+      with tempfile.TemporaryDirectory() as tmp:
+        return self.optimize(tmp, config(psnr), outputs, definitions=lambda: next(answers, {}))
+
+    # said in the objective: QA-Board isn't asked
+    result, batches, runs, _ = optimize("max", [])
+    assert result.exit_code == 0, result.output
+    assert self.definitions_asked == 0
+    assert [r['metrics']['objective'] for r in runs] == [0, -1]
+    assert batches[0]['optimization_config']['objective']['psnr'] == {'goal': 'max', 'weight': 1, 'over': 'mean'}
+
+    # declared by the code when it runs (qaboard.Metric): known after the first evaluation, and the web app is told
+    result, batches, runs, _ = optimize({"weight": 2}, [{}, {"psnr": {"smaller_is_better": False}}])
+    assert result.exit_code == 0, result.output
+    assert 'will read which way is better for psnr' in result.output
+    assert [r['metrics']['objective'] for r in runs] == [0, -1]
+    assert batches[0]['optimization_config']['objective']['psnr']['goal'] is None
+    assert batches[1]['optimization_config']['objective']['psnr']['goal'] == 'max'
+
+    # nothing says: the search stops after the first evaluation, and says what to write
+    result, batches, runs, _ = optimize({}, [{}, {}])
+    assert result.exit_code != 0
+    assert '`psnr: max`' in result.output
+    assert batches[-1]['optimization_status'] == 'failed' and '`psnr: max`' in batches[-1]['optimization_error']
+
+    # the runs returned it without saying: we know before running anything
+    result, batches, runs, _ = optimize({}, [{"psnr": {"smaller_is_better": None}}])
+    assert result.exit_code != 0
+    assert '`psnr: max`' in result.output
+    assert not batches
+
+  def test_optimize_keeps_the_annotations_it_started_with(self):
+    import tempfile
     from unittest import mock
-    outputs = {'outputs': {1: {'metrics': {'psnr': 30.0}, 'output_dir_url': '/s/run', 'test_input_path': 'a.jpg'}}}
-    with tempfile.TemporaryDirectory() as tmp:
-      config_file = Path(tmp) / 'optimize.yaml'
-      searches = iter(range(100))  # each search saved apart
-      def optimize(objective, code_definitions):
-        config_file.write_text(yaml.dump({
-          "evaluations": 2,
-          "objective": objective,
-          "search_space": [{"Real": {"name": "x", "low": 0, "high": 1}}],
-        }))
-        with mock.patch('qaboard.config.available_metrics', {}), \
-             mock.patch('qaboard.optimize.code_definitions', side_effect=code_definitions) as server, \
-             mock.patch('qaboard.optimize.batch_info', return_value=outputs), \
-             mock.patch('qaboard.optimize.notify_qa_database') as notify, \
-             mock.patch('qaboard.api.aggregated_metrics', return_value={"psnr": 30.0}):
-          result = self.qa('--dryrun', 'optimize', '--batches-file', 'image.batches.yaml', '--batch', 'images',
-                           '--config-file', str(config_file), '--checkpoint', str(Path(tmp) / f'{next(searches)}.log'))
-        batches = [c.kwargs['data'] for c in notify.call_args_list if c.kwargs.get('object_type') == 'batch']
-        runs = [c.kwargs for c in notify.call_args_list if c.kwargs.get('object_type', 'output') == 'output']
-        return result, server, batches, runs
-
-      # said in the objective: QA-Board isn't asked
-      result, server, batches, runs = optimize({"psnr": "max"}, [])
-      assert result.exit_code == 0, result.output
-      assert server.call_count == 0
-      assert [r['metrics']['objective'] for r in runs] == [-30.0, -30.0]
-      assert batches[0]['optimization_config']['objective']['psnr'] == {'goal': 'max', 'weight': 1, 'loss': 'identity', 'reduce': 'sum', 'margin': 0.0}
-
-      # declared by the code when it runs (qaboard.Metric): known after the first evaluation, and the web app is told
-      result, server, batches, runs = optimize({"psnr": {"weight": 2}}, [{}, {"psnr": {"smaller_is_better": False}}])
-      assert result.exit_code == 0, result.output
-      assert 'will read which way is better for psnr' in result.output
-      assert [r['metrics']['objective'] for r in runs] == [-60.0, -60.0]
-      assert batches[0]['optimization_config']['objective']['psnr']['goal'] is None
-      assert batches[1]['optimization_config']['objective']['psnr']['goal'] == 'max'
-
-      # nothing says: the search stops after the first evaluation, and says what to write
-      result, server, batches, runs = optimize({"psnr": {}}, [{}, {}])
-      assert result.exit_code != 0
-      assert '`psnr: max`' in result.output
-      assert batches[-1]['optimization_status'] == 'failed' and '`psnr: max`' in batches[-1]['optimization_error']
-
-      # the runs returned it without saying: we know before running anything
-      result, server, batches, runs = optimize({"psnr": {}}, [{"psnr": {"smaller_is_better": None}}])
-      assert result.exit_code != 0
-      assert '`psnr: max`' in result.output
-      assert not batches
+    from qaboard.run_annotations import KEPT_ENV
+    config = {"evaluations": 2, "objective": {"psnr": "max"}, "search_space": {"x": {"min": 0.0, "max": 1.0}}}
+    outputs = lambda number: [{"test_input_path": "a.jpg", "metrics": {"psnr": 1.0}}]
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+      kept = Path(tmp) / 'history.jsonl.annotations'
+      # left by a search whose history someone removed
+      kept.mkdir()
+      assert self.optimize(tmp, config, outputs)[0].exit_code == 0
+      assert (os.environ[KEPT_ENV], kept.exists()) == (str(kept.resolve()), False)
+      kept.mkdir()  # its first iteration saves them
+      self.optimize(tmp, config, outputs)
+      assert kept.exists()
+      self.optimize(tmp, {**config, "resume": False}, outputs)
+      assert not kept.exists()
 
   def test_wait(self):
     """qa wait waits for the run to finish, and fails when the run failed"""

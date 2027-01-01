@@ -945,7 +945,7 @@ class Seeder:
     batch_dir = self.batch_dir(commit, run)
     if run.via == 'optimize':
       # qa optimize resumes from its saved search: the story starts over each time
-      checkpoint = batch_dir / 'optuna-journal.log'
+      checkpoint = batch_dir / 'tuning-history.jsonl'
       extra += ['--config-file', str(self.ws.dir / run.optimize), '--checkpoint', str(checkpoint)]
       if checkpoint.exists():
         checkpoint.unlink()

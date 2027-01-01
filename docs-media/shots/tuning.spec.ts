@@ -149,7 +149,7 @@ shot('tuning/auto-form', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'summary' }),
   alt: 'Run tests / tuning with Search automatically chosen, filled with the int8 model\'s tuning: four parameters with their ranges, '
-    + 'AP on small objects and mAP to improve, the model size to keep small, and 20 evaluations, each part ticked green, '
+    + 'AP on small objects and mAP to improve, a limit on the model size, and 20 evaluations, each part ticked green, '
     + 'and the runs it starts counted next to the Start button.',
   caption: 'Automated tuning: the parameters to tune, the metrics to improve and the budget, each ticked once it has '
     + 'what it needs.',
@@ -304,7 +304,7 @@ clip('tuning/launch-to-analysis', {
 });
 
 // The tune-int8 experiment: `qa optimize`, 20 evaluations of the quant-search batch (int8 at 320 px on outdoor and
-// small-objects), the objective is -(AP small + mAP) + 0.005 per MB (examples/detection-eval/qa/tune-int8.yaml)
+// small-objects), to improve AP small and mAP with a model under 5 MB (examples/detection-eval/qa/tune-int8.yaml)
 // The report of an automated tuning (webapp/src/components/tuning/OptimizationReport.jsx)
 const report = (page: Page) => page.getByTestId('optimization-report');
 // Its headings' levels follow the page's structure (webapp/src/components/headings.jsx): found by their role
@@ -314,11 +314,11 @@ const reportPlot = (page: Page, heading: string) => report(page).locator('sectio
 shot('tuning/analysis', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { batch: 'tune-int8', view: 'optimization' }),
-  alt: 'The Tuning analysis of tune-int8: done, 20 of 20 evaluations, the best objective and its metrics against the '
-    + 'first evaluation, what this tells you, the best parameters with the ranges searched and their impact, and the '
-    + 'convergence of the objective.',
+  alt: 'The Tuning analysis of tune-int8: done, how much better than the current values the best evaluation is, with each '
+    + 'metric, what to do next, the best parameters with the ranges searched and their impact, and the '
+    + 'progress of the search.',
   caption: 'The Tuning analysis of an automated tuning: how it went and what to do next, the best parameters within the '
-    + 'ranges searched, and the convergence.',
+    + 'ranges searched, and the progress of the search.',
   viewport: { width: 1440, height: 1800 },
   actions: async ui => {
     await report(ui.page).waitFor();
@@ -326,10 +326,10 @@ shot('tuning/analysis', {
     await ui.cursor.moveTo({ x: 1420, y: 1750 });
     await ui.settle();
   },
-  // from the status down to the convergence plot
+  // from the status down to the progress plot
   target: page => [
     report(page).getByRole('heading').first(),
-    reportPlot(page, 'Convergence'),
+    reportPlot(page, 'Progress of the search'),
   ],
   padding: 8,
 });

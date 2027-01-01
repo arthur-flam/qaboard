@@ -40,10 +40,16 @@ const widest = (a, b) => ({
   ...(a.type !== b.type || !same(a.shape, b.shape) ? { mixed: true } : {}),
 });
 
+// What all of them allow: where a search looks, since each evaluation gives the same value to all the tests (search_space.js)
+const narrowest = (range, p) => {
+  const pick = (choose, a, b) => a === undefined || a === null ? b : b === undefined || b === null ? a : choose(a, b);
+  return { min: pick(Math.max, range.min, p.min), max: pick(Math.min, range.max, p.max) };
+};
+
 /**
  * The answer, merged by key: {available, total_tests, configurations: [{label, tests, configs, error}], warnings, errors,
  * params: Map(key => {key, type, min, max, categories, shape, default, description, path, readonly, structural,
- *   values: [{value, tests, configs: [label], sources: [source]}], tests, partial: [labels] | null})}.
+ *   narrowest: {min, max}, values: [{value, tests, configs: [label], sources: [source]}], tests, partial: [labels] | null})}.
  * A parameter some configurations don't have is `partial`: the form says so, since the other tests get its values too.
  */
 export const catalog_from = answer => {
@@ -56,7 +62,8 @@ export const catalog_from = answer => {
     for (const p of configuration.params ?? []) {
       if (!p?.key) continue;
       const before = params.get(p.key);
-      const known = before ? Object.assign(before, widest(before, p)) : { ...p, values: [], tests: 0, configurations: [] };
+      const known = before ? Object.assign(before, { ...widest(before, p), narrowest: narrowest(before.narrowest, p) })
+        : { ...p, values: [], tests: 0, configurations: [], narrowest: narrowest({}, p) };
       known.tests += tests;
       known.configurations.push(label);
       const existing = known.values.find(v => same(v.value, p.value));
@@ -97,7 +104,7 @@ const short = value => {
  * A range that has a negative bound reads with "to": "-4–4" would look like one number.
  */
 export const describe_type = p => {
-  const shape = p.shape?.length ? ` ${p.shape.join('×')} matrix` : '';
+  const shape = !p.shape?.length ? '' : p.shape.length === 1 ? ` vector of ${p.shape[0]}` : ` ${p.shape.join('×')} matrix`;
   const between = p.min !== undefined && p.max !== undefined
     ? `${p.min}${p.min < 0 || p.max < 0 ? ' to ' : '–'}${p.max}` : null;
   const range = between !== null ? `, ${between}`

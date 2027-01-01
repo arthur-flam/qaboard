@@ -9,7 +9,7 @@ import logging
 from backend import clock
 from backend import hybrid_cache, run_counts
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict
 
 from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, text, literal_column
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
@@ -172,6 +172,27 @@ class Batch(Base):
     db_session.commit()
 
   def stop(self, session):
+    """Stops its jobs, and the automated tuning that runs in it: its evaluations' runs are in other batches. {"error"?, "warnings"?}"""
+    from backend import tuning_experiments
+    was_running = tuning_experiments.is_running(self)
+    status = self.stop_runs(session)
+    if not was_running or "error" in status:
+      return status
+    # Before its evaluations' runs: a `qa optimize` we can't reach (in a terminal) learns it when it reports them.
+    # Read again: the one we stopped may have said that it was interrupted
+    session.refresh(self, with_for_update=True)
+    tuning_experiments.mark_ended(session, self, 'interrupted', stopped=True)
+    session.commit()
+    problems: Dict[str, list] = {"error": [], "warnings": list(status.get("warnings", []))}
+    for _, iteration in tuning_experiments.iteration_batches(session, self):
+      if any(o.is_pending for o in iteration.outputs):
+        for kind, messages in iteration.stop_runs(session).items():
+          problems[kind] += [m for m in messages if m not in problems[kind]]
+    from backend.notifications.batches import on_tuning_ended
+    on_tuning_ended(session, self)
+    return {kind: messages for kind, messages in problems.items() if messages}
+
+  def stop_runs(self, session):
     # TODO: it's a bit overkill to stop everything, and may even yield errors...
     # TODO: can we after the stop() just mark all outputs as is_pending:False ?
     # Batch.data.commands is written by unauthenticated API calls, and the runners use those options to build shell

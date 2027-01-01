@@ -12,5 +12,9 @@ available_metrics:
     label: Halo
     short_label: Halo
     smaller_is_better: true
+  tone_error:
+    label: Tone error
+    short_label: Tone
+    smaller_is_better: true
 default_metric: noise
-summary_metrics: [noise, sharpness, halo]
+summary_metrics: [noise, sharpness, halo, tone_error]

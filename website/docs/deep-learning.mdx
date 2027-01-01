@@ -75,7 +75,7 @@ colors. Every argument and method is in [log from your code](/docs/log-from-code
 ## Trainings in QA-Board, or in your tracker {/* #trackers */}
 Training trackers like [Weights & Biases](https://wandb.ai/), MLflow or TensorBoard are great at what they're built
 for (as of 2026): comparing hundreds of training curves at once, sweeps with early stopping, reports, hosted with
-nothing to set up. QA-Board's Runs page plots 40 runs at a time and has no sweeps or alerts yet
+nothing to set up. QA-Board's Runs page plots 40 runs at a time, and it has no early stopping or alerts yet
 ([what it doesn't do yet](/docs/log-from-code#limits)). Keep your tracker for that if you have one: with the
 [W&B](/docs/from-wandb) or [MLflow](/docs/from-mlflow) integration, the same code logs to both.
 
@@ -142,4 +142,5 @@ In an MLOps pipeline, the CI:
 <RepoFile path="examples/detection-eval/qaboard.yaml" title="qaboard.yaml" section="gate" />
 
 To search the parameters of a model's inference (a score threshold, the quantization settings), see
-[automated tuning](/docs/auto-optimization).
+[automated tuning](/docs/auto-optimization). To search a training's (learning rate, augmentations), give your function to
+[`qaboard.tune()`](/docs/auto-optimization#tune).

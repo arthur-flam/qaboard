@@ -87,7 +87,8 @@ const cached_attention = (output, output_ref, keys, available_metrics) => {
 
 
 // Parameters that vary between outputs (e.g. when tuning), sorted by their number of values. Not those that describe the input
-// (a crop, a region), like in the Tuning page
+// (a crop, a region), like in the Tuning page. Nor the numbers of a table (a tone curve): nobody sorts by its 1,234th
+const MAX_ENTRIES = 16;
 /** @param {Run[]} outputs */
 const tuning_parameters = outputs => {
   /** @type {Record<string, Set<any>>} */
@@ -96,6 +97,7 @@ const tuning_parameters = outputs => {
   const add_params = (output_params, prefix = '') => {
     Object.entries(output_params ?? {}).forEach(([key, value]) => {
       const key_ = prefix !== '' ? `${prefix}.${key}` : key;
+      if (Array.isArray(value) && value.length > MAX_ENTRIES) return;
       if (typeof value === "object" && value !== null)
         add_params(value, key_);
       else

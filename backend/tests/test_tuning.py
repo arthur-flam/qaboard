@@ -103,8 +103,8 @@ def test_pending_note_reads_the_storage_only_for_recent_kubernetes_submissions(t
 def test_check_tuning_search_links_to_this_servers_docs(monkeypatch):
     import backend.api.tuning as tuning
     monkeypatch.setattr(tuning, "docs_link", lambda path: f"https://qaboard.example.com{path}")
-    errors = tuning.check_tuning_search({"search_type": "optimize", "parameter_search": "objective: {psnr: {}}\nevaluations: 10\nsearch_space: []\nsolver: {n_initial_points: 3}"})
-    assert any("See https://qaboard.example.com/docs/auto-optimization" in e for e in errors)
+    errors = tuning.check_tuning_search({"search_type": "optimize", "parameter_search": "objective: {psnr: max}\nevaluations: 10\nsearch_space:\n- Real: {name: x, low: 0, high: 1}"})
+    assert any("see https://qaboard.example.com/docs/auto-optimization" in e for e in errors)
 
 
 def test_check_tuning_search():
@@ -117,12 +117,10 @@ def test_check_tuning_search():
     assert "Unknown search type" in check_tuning_search({"search_type": "random"})[0]
     optimize = lambda yaml: check_tuning_search({"search_type": "optimize", "parameter_search": yaml})
     assert "not valid YAML" in optimize("a: [")[0]
-    # the same checks and messages as qa optimize: one per section
-    errors = optimize("evaluations: 0\nsearch_space: []\nsolver: {n_initial_points: 3}")
-    assert len(errors) == 3
-    assert "objective" in errors[0] and "search_space" in errors[1] and "n_startup_trials" in errors[2]
-    assert "positive whole number" in optimize("objective: {psnr: {}}\nevaluations: 0\nsearch_space:\n- Real: {name: x, low: 0, high: 1}")[0]
-    assert optimize("objective: {psnr: {}}\nevaluations: 10\nsearch_space:\n- Real: {name: x, low: 0, high: 1}") == []
+    # the same checks and messages as qa optimize
+    errors = " ".join(optimize("evaluations: 0\nsearch_space: {}\nsolver: {n_initial_points: 3}"))
+    assert all(said in errors for said in ("`objective`", "`evaluations`", "`search_space`", "n_startup_trials"))
+    assert optimize("objective: {psnr: max}\nevaluations: 10\nsearch_space:\n  x: {min: 0.0, max: 1.0}") == []
 
 
 def make_commit(tmp_path, config, batches=None):

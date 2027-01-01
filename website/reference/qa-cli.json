@@ -1241,7 +1241,7 @@
   },
   {
    "name": "qa optimize",
-   "help": "Search for the parameters that optimize your metrics.\nEach evaluation runs `qa batch` with the label <label>|iter<N>, the best one's runs end up in <label>.",
+   "help": "Search for the parameters that optimize your metrics.\nThe first evaluation is the batch as it is, and the others are compared with it. Each runs `qa batch` with the label <label>|iter<N>, the\nbest one's runs end up in <label>. Running the same command again continues the search.",
    "arguments": [
     {
      "names": [
@@ -1289,7 +1289,7 @@
       "--config-file"
      ],
      "type": "path",
-     "help": "YAML file with the search space, the objective and the number of evaluations.",
+     "help": "YAML file with what to tune and what to improve: the search space, the objective, the budget.",
      "required": true
     },
     {

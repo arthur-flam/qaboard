@@ -620,7 +620,7 @@ class TestItsWorkFolder(AgentTestCase):
     search = settings.workdir / 'optimize' / 'abc'
     for folder in (old.parent, search):
       folder.mkdir(parents=True, exist_ok=True)
-    for file in (old, recent, search / 'optuna-journal.log'):
+    for file in (old, recent, search / 'tuning-history.jsonl'):
       file.write_text("x")
     long_ago = time.time() - 40 * 86400
     os.utime(old, (long_ago, long_ago))

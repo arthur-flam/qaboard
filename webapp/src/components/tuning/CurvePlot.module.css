@@ -1,0 +1,12 @@
+.figure { margin: 0; min-width: 0; }
+.frame { position: relative; display: flex; gap: 6px; }
+.scale { display: flex; flex-direction: column; justify-content: space-between; font-size: 11px; line-height: 1; text-align: right; font-variant-numeric: tabular-nums; flex: none; width: 52px; overflow: hidden; color: var(--qa-text-muted, inherit); }
+.plot { flex: 1; min-width: 0; display: block; width: 100%; background: var(--qa-surface-alt); border-radius: 3px; overflow: visible; }
+.positions { display: flex; justify-content: space-between; font-size: 11px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.heatmaps { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 14px; }
+.heatmap { margin: 0; }
+.heatmap svg { display: block; border-radius: 3px; background: var(--qa-surface-alt); }
+.heatmap figcaption { font-size: 12px; margin-bottom: 3px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; margin-top: 4px; }
+.key { display: inline-flex; align-items: center; gap: 5px; }
+.key svg { flex: none; }

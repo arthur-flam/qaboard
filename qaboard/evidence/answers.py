@@ -649,12 +649,17 @@ def failure_signature(run: Dict[str, Any], log: Optional[str]) -> Tuple[str, str
 
 def batch_outputs(api: Api, project: str, commit: str, label: str) -> Dict[str, Dict[str, Any]]:
   """The runs of a commit's batch, as the API gives them ("outputs")"""
+  return batch_of(api, project, commit, label)[0]
+
+
+def batch_of(api: Api, project: str, commit: str, label: str) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
+  """The runs of a commit's batch, and what the batch says of itself ("data")"""
   data = api.get(f"commit/{commit}", {'project': project, 'batch': label, 'metrics': '{}'})
   batches = data.get('batches') or {}
   if label not in batches:
     available = ', '.join(sorted(batches)) or 'none'
     raise EvidenceError(f"Commit {commit[:8]} of {project} has no batch {label!r}. Labels with results: {available}")
-  return {str(k): v for k, v in (batches[label].get('outputs') or {}).items()}
+  return {str(k): v for k, v in (batches[label].get('outputs') or {}).items()}, batches[label].get('data') or {}
 
 
 def log_tail(api: Api, output: Dict[str, Any]) -> Optional[str]:

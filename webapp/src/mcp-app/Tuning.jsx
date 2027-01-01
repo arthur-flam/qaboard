@@ -10,7 +10,9 @@ import { DataTable } from "./DataTable";
 import { useMemory, useNav } from "./nav";
 import { Button, Notes, Out } from "./ui";
 
-const name_of = params => Object.entries(params ?? {}).map(([name, value]) => `${name}=${text(value)}`).join(" ");
+// a tuned curve has as many numbers as the code's table
+const value_of = value => Array.isArray(value) && value.length > 6 ? `[${value.length} values]` : text(value);
+const name_of = params => Object.entries(params ?? {}).map(([name, value]) => `${name}=${value_of(value)}`).join(" ");
 
 // What a parameter does: the average of the ranking metric for each value tried
 function Effect({ effect, metric, edge }) {
@@ -88,36 +90,39 @@ export function Tuning({ data, route }) {
   const effects = list(data.effects), edges = strings(data.edges);
   const best = combinations.find(c => c.rank === 1);
   const reference = data.reference;
-  useLooking(1, `the tuning's results: ${plural(Number(data.count) || 0, "combination")} of ${params.map(quoted).join(", ")}, ranked by ${quoted(data.ranked_by)}`);
+  // `qa optimize`, `qaboard.tune()`: each row is an evaluation, over all the tests
+  const automated = !!data.automated, unit = automated ? "evaluation" : "combination";
+  useLooking(1, `the tuning's results: ${plural(Number(data.count) || 0, unit)} of ${params.map(quoted).join(", ")}, ranked by ${quoted(data.ranked_by)}`);
   const columns = useMemo(() => [
-    { key: "rank", name: "Rank", numeric: true, value: c => c.rank, render: c => <>{c.compromise && <span title="No other combination is better on both of the first two metrics">◆ </span>}{text(c.rank ?? "–")}</> },
-    ...params.map(name => ({ key: name, name, value: c => c.params?.[name], render: c => <span className="qa-ellipsis">{text(c.params?.[name])}</span> })),
+    { key: "rank", name: "Rank", numeric: true, value: c => c.rank, render: c => <>{c.compromise && <span title="No other combination is better on both of the first two metrics">◆ </span>}{text(c.rank ?? "–")}{c.baseline && <span className="qa-muted"> current values</span>}{c.within_limits === false && <span className="qa-worse"> over a limit</span>}</> },
+    ...(automated ? [{ key: "iteration", name: "Iteration", numeric: true, value: c => c.iteration }] : []),
+    ...params.map(name => ({ key: name, name, value: c => c.params?.[name], render: c => <span className="qa-ellipsis">{value_of(c.params?.[name])}</span> })),
     ...metrics.map(metric => ({ key: metric.metric, name: text(metric.label || metric.metric), head: <>{text(metric.label || metric.metric)} {direction(metric)}</>, title: directionHint(metric), numeric: true, highFirst: true,
       value: c => c.metrics?.[metric.metric], render: c => number(c.metrics?.[metric.metric], "", metric.scale) })),
-    ...(reference ? [{ key: "vs", name: "vs reference", title: "Tests better, worse, same as the reference's", numeric: true, highFirst: true, value: c => c.vs_reference && c.vs_reference.better - c.vs_reference.worse,
+    ...(reference && !automated ? [{ key: "vs", name: "vs reference", title: "Tests better, worse, same as the reference's", numeric: true, highFirst: true, value: c => c.vs_reference && c.vs_reference.better - c.vs_reference.worse,
       render: c => c.vs_reference ? <><span className="qa-better">{text(c.vs_reference.better)}</span> / <span className="qa-worse">{text(c.vs_reference.worse)}</span> / {text(c.vs_reference.same)}</> : "–" }] : []),
-    { key: "tests", name: "Tests", numeric: true, value: c => c.tests },
+    { key: "tests", name: "Tests", numeric: true, hidden: automated, value: c => c.tests },
     { key: "failed", name: "Failed", numeric: true, highFirst: true, hidden: !combinations.some(c => c.failed), value: c => c.failed, render: c => c.failed ? <span className="qa-worse">{text(c.failed)}</span> : "0" },
-  ], [params, metrics, combinations, reference]);
+  ], [params, metrics, combinations, reference, automated]);
   const plot_columns = useMemo(() => [
     ...params.map(name => ({ key: `param ${name}`, label: name, group: "Parameters" })),
     ...metrics.map(metric => ({ key: `metric ${metric.metric}`, label: text(metric.label || metric.metric), suffix: text(metric.suffix), better: metric.smaller_is_better === true ? "lower" : metric.smaller_is_better === false ? "higher" : undefined, group: "Metrics" })),
   ], [params, metrics]);
   const plot_rows = useMemo(() => combinations.map((c, i) => ({ id: i, label: name_of(c.params), values: {
-    ...Object.fromEntries(params.map(name => [`param ${name}`, c.params?.[name]])), ...Object.fromEntries(metrics.map(m => [`metric ${m.metric}`, finite(c.metrics?.[m.metric]) ? c.metrics[m.metric] * (Number(m.scale) || 1) : undefined])),
+    ...Object.fromEntries(params.map(name => [`param ${name}`, Array.isArray(c.params?.[name]) ? undefined : c.params?.[name]])), ...Object.fromEntries(metrics.map(m => [`metric ${m.metric}`, finite(c.metrics?.[m.metric]) ? c.metrics[m.metric] * (Number(m.scale) || 1) : undefined])),
   } })), [combinations, params, metrics]);
   const marks = useMemo(() => Object.fromEntries(combinations.flatMap((c, i) => c.rank === 1 ? [[i, { label: "Best" }]] : [])), [combinations]);
   // the runs of a combination: the batch's table, filtered
-  const show = c => nav.can("browse") && nav.go({ ...nav.route, tab: "runs", given: undefined, filter: params.map(name => `${name}=${text(c.params?.[name])}`).filter(word => !/\s/.test(word)).join(" ") });
+  const show = c => !automated && nav.can("browse") && nav.go({ ...nav.route, tab: "runs", given: undefined, filter: params.map(name => `${name}=${text(c.params?.[name])}`).filter(word => !/\s/.test(word)).join(" ") });
   return <>
     {best && <div className="qa-card qa-best"><div>
-      <div className="qa-muted qa-small">Best {text(ranked_by.label || ranked_by.metric)} of {plural(Number(data.count) || combinations.length, "combination")}</div>
-      <strong>{Object.entries(best.params ?? {}).map(([name, value]) => <span key={name} className="qa-param">{name} <code>{text(value)}</code></span>)}</strong></div>
+      <div className="qa-muted qa-small">Best {text(ranked_by.label || ranked_by.metric)} of {plural(Number(data.count) || combinations.length, unit)}</div>
+      <strong>{Object.entries(best.params ?? {}).map(([name, value]) => <span key={name} className="qa-param">{name} <code>{value_of(value)}</code></span>)}</strong></div>
       <div className="qa-big">{number(best.metrics?.[ranked_by.metric], ranked_by.suffix, ranked_by.scale)}
         {finite(reference?.metrics?.[ranked_by.metric]) && <div className="qa-muted qa-small">{finite(best.metrics_in_reference?.[ranked_by.metric]) && best.metrics_in_reference[ranked_by.metric] !== best.metrics?.[ranked_by.metric] ? `${number(best.metrics_in_reference[ranked_by.metric], ranked_by.suffix, ranked_by.scale)} on the reference's ${plural(Number(reference.tests) || 0, "test")}, where ` : ""}{text(reference.name)} has {number(reference.metrics[ranked_by.metric], ranked_by.suffix, ranked_by.scale)}</div>}</div>
     </div>}
     <Notes notes={[
-      data.unfinished ? `${plural(Number(data.unfinished), "run")} not finished: the ranking may change.` : null, data.failed ? `${plural(Number(data.failed), "run")} failed: ${Number(data.failed) === 1 ? "it doesn't" : "they don't"} count in the averages.` : null,
+      data.unfinished ? `${plural(Number(data.unfinished), "run")} not finished: the ranking may change.` : null, data.failed ? `${plural(Number(data.failed), automated ? unit : "run")} failed${automated ? "" : `: ${Number(data.failed) === 1 ? "it doesn't" : "they don't"} count in the averages`}.` : null,
       data.tests_left_out ? `Averages are over the ${plural(Number(data.tests) || 0, "test")} that every combination ran (${data.tests_left_out} left out).` : null, data.tests_with_other_annotations ? `${plural(Number(data.tests_with_other_annotations), "test")} not scored against the same annotations with every combination: someone changed them in between, so the ranking can be wrong.` : null,
       data.same_tests === false ? "The combinations didn't run the same tests: compare them with care." : null,
     ].filter(Boolean)}/>
@@ -129,10 +134,10 @@ export function Tuning({ data, route }) {
     {trying && <TryMore route={route} effects={effects}/>}
     {effects.length > 0 && <><h3>What each parameter does <span className="qa-muted qa-small">average {text(ranked_by.label || ranked_by.metric)} for each value, {ranked_by.smaller_is_better ? "lower" : "higher"} is better</span></h3>
       <div className="qa-charts">{effects.slice(0, 12).map(effect => <Effect key={text(effect.name)} effect={effect} metric={ranked_by} edge={edges.includes(effect.name)}/>)}</div></>}
-    {plot_rows.length > 2 && <><h3>Every combination</h3>
+    {plot_rows.length > 2 && <><h3>Every {unit}</h3>
       <ParallelCoordinates columns={plot_columns} rows={plot_rows} colorBy={`metric ${ranked_by.metric}`} marks={marks} dark={dark} height={300} onRowClick={row => show(combinations[row.id])}/></>}
     <h3>Ranking {Number(data.count) > combinations.length && <span className="qa-muted qa-small">the first {combinations.length} of {text(data.count)}</span>}</h3>
-    <DataTable id="combinations" columns={columns} rows={combinations.length ? combinations : NONE} rowKey={c => JSON.stringify(c.params)} unit="combination" onOpen={nav.can("browse") ? show : undefined}/>
+    <DataTable id="combinations" columns={columns} rows={combinations.length ? combinations : NONE} rowKey={c => c.iteration ?? JSON.stringify(c.params)} unit={unit} onOpen={nav.can("browse") && !automated ? show : undefined}/>
   </>;
 }
 

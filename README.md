@@ -79,7 +79,7 @@ outputs, they can also save them in a folder shared with the server (NFS, SMB...
   pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, BenchmarkDotNet, Catch2, `go test`, and the load tests
   k6, vegeta and Locust, each against the reference's.
 - **Find the commit that changed it:** History follows a metric across commits, input by input.
-- **Tune from the browser:** parameter sweeps and automated tuning (`qa optimize`, with Optuna).
+- **Tune from the browser:** parameter sweeps and automated tuning (`qa optimize`, `qaboard.tune()`).
 - **People and agents together:** coding agents read the same results as people (`qaboard.runs(url)`, `qa runs`, the
   [HTTP API](https://samsung.github.io/qaboard/docs/http-api)), and `qa gate` (experimental) fails CI when quality
   regresses, whoever wrote the change.

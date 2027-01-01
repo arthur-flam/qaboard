@@ -1149,7 +1149,7 @@ shots:
   - id: tuning/auto-form
     kind: still
     project: detection-eval
-    shows: 'Run tests / tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, each part ticked green, and the runs it starts counted next to Start.'
+    shows: 'Run tests / tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and a limit on the model size, 20 evaluations, each part ticked green, and the runs it starts counted next to Start.'
     pages: [auto-optimization, user-guide/automated-tuning, user-guide/running-from-the-webapp, tutorials/tuning]
     phase: 2
     status: captured
@@ -1166,7 +1166,7 @@ shots:
   - id: tuning/analysis
     kind: still
     project: detection-eval
-    shows: 'The tune-int8 Tuning analysis: done, 20 of 20 evaluations, the best objective and its metrics against the first evaluation, "What this tells you", the best parameters within the ranges searched with their impact, and the convergence of the objective.'
+    shows: 'The tune-int8 Tuning analysis: done, how much better the best evaluation is than the current values, with each metric, "What to do next", the best parameters within the ranges searched with their impact, and the progress of the search.'
     pages: [auto-optimization, use-cases/detection-eval, user-guide/automated-tuning, user-guide/tuning, tutorials/tuning]
     features: [tuning-analysis]
     needs: int8-percentile (tune-int8)

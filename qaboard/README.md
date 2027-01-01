@@ -14,7 +14,8 @@ Most modules start with a docstring that says how the feature works. The main on
 | `iterators.py` | Finds the inputs of batches, and iterates over tuning parameters |
 | `conventions.py` | Where results are saved, and other names the server must know too |
 | `git.py` | Calls `git` |
-| `optimize.py`, `bit_accuracy.py` | `qa optimize` and `qa check-bit-accuracy` |
+| `optimize.py`, `tuning/`, `active_tuning.py` | Automated tuning: `qa optimize`, the search, and `qaboard.tune()` |
+| `bit_accuracy.py` | `qa check-bit-accuracy` |
 | `runners/` | Where batches run: locally, LSF, Dask, Celery, Kubernetes |
 | `gate/` | `qa gate` |
 | `evidence/`, `mcp_server.py` | `qa mcp`, and the answers it gives agents |

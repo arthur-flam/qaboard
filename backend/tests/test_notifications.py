@@ -346,6 +346,30 @@ def batches_module(monkeypatch):
   return batches, sent
 
 
+def test_tuning_emails():
+  from backend.notifications.batch_email import summarize_tuning
+  info = {'qaboard_url': 'https://qaboard.example.com', 'project_id': 'isp', 'project_name': 'isp', 'hexsha': 'abcdef0123', 'label': 'tune',
+          'source': 'cli', 'duration_s': 7200}
+  evaluations = [
+    {'iteration': 1, 'params': {}, 'objective': 0, 'is_failed': False, 'tuning': {'baseline': True, 'feasible': True}},
+    {'iteration': 2, 'params': {'x': 0.3}, 'objective': -0.042, 'is_failed': False, 'tuning': {'feasible': True}},
+    {'iteration': 3, 'params': {'x': 0.9}, 'objective': -0.3, 'is_failed': False, 'tuning': {'feasible': False}},
+    {'iteration': 4, 'params': {'x': 1}, 'objective': None, 'is_failed': True, 'tuning': {'failure': 'crashed on 1 of 2 tests'}},
+  ]
+  def render(evaluations, **data):
+    return render_batch_email(summarize_tuning(evaluations, [], data), info)
+  subject, html, text = render(evaluations, optimization_status='done', best_iter=2)
+  assert subject == "tune: 4.2% better than the current values · isp"
+  assert "The tuning did 4 evaluations in 2 h" in text and "Evaluations: 4" in text and "1. +4.2%  x=0.3" in text and "+30%  x=0.9 (over your limits)" in text
+  assert "qa optimize" in text and 'x=0.3' in html
+  # nothing better isn't a success to look for
+  subject, _, _ = render(evaluations[:1], optimization_status='stopped_early', best_iter=1)
+  assert subject == "tune: nothing beat the current values · isp"
+  subject, html, text = render([], optimization_status='failed', optimization_error="qa optimize ended without saying how: <killed>.")
+  assert subject == "tune: the tuning failed after 0 evaluations · isp"
+  assert "ended without saying how: <killed>. It did 0 evaluations" in text and '&lt;killed&gt;' in html
+
+
 def session_with(notification_id, pending, claimed=1):
   session = MagicMock()
   session.query.return_value.filter.return_value.scalar.return_value = notification_id
@@ -431,8 +455,6 @@ def test_webapp_requests(monkeypatch, dummy_app):
   with dummy_app.test_request_context('/'):
     tuning.g.user = {'user_name': 'jdoe', 'email': 'jdoe@example.com'}
     assert tuning.notify_when_done({'notify': False}, 'c1', None, None, 'jdoe', False) is None
-    # not for automated tuning yet
-    assert tuning.notify_when_done({'notify': 'email'}, 'c1', None, None, 'jdoe', True) is None
     assert tuning.notify_when_done({'notify': 'email', 'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) == {'error': "can't send emails"}
     # on by default, e.g. for clients that don't know about emails, where the server sends emails
     monkeypatch.setattr(tuning, 'email_enabled', lambda: True)

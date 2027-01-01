@@ -47,6 +47,8 @@ const useDescription = ({ project, selection, commit_id, available_tests_files, 
   const catalog = useMemo(() => answer ? catalog_from(answer) : no_catalog, [answer]);
   return {
     catalog, changes,
+    // the project said what it describes, maybe nothing
+    answered: !!answer,
     loading: ((isFetching && !answer) || !!data?.pending) && (!error || isFetching),
     pending: data?.pending ?? null,
     error: error && !isFetching ? errorMessage(error) : null,

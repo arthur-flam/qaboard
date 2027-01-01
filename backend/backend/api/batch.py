@@ -1,5 +1,4 @@
 import logging
-import re
 from pathlib import Path
 
 from flask import request, jsonify, g
@@ -8,14 +7,14 @@ from sqlalchemy.orm.attributes import flag_modified
 from backend.flask_app import app
 from backend.database import db_session
 from ..models import CiCommit, Batch
-from .. import deleted_batches
+from .. import deleted_batches, tuning_experiments
 from ..storage import check_storage_path, UnsafePathError, shared_folders
 from .. import uploads
 from ..tokens import batch_token_for
 from qaboard.conventions import Reason
 from ..redo import redo_response
 from ..origins import run_origin, run_user, claim_batch, clean_run_context
-from ..notifications.batches import request_batch_notification, notify_failure
+from ..notifications.batches import TUNING, request_batch_notification, notify_failure, on_tuning_ended
 from .export_to_folder import filter_outputs
 from ..access import invalid_project
 from .auth import login_required, require_project_access, ingest_access, hidden_refusal
@@ -39,7 +38,7 @@ def refresh_soon(batch_ids):
 
 
 # Keys of batch.data that only the server writes: clients (POST /api/v1/batch, unauthenticated) can't send them in `data`
-SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'stopped_commands', 'best_iter')
+SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'stopped_commands', 'best_iter', *tuning_experiments.SERVER_KEYS)
 
 
 def find_batch(batch_id):
@@ -147,7 +146,14 @@ def update_batch():
         del batch.data[attr_backward_compat]
         flag_modified(batch, "data")
 
-  batch.data = {**batch.data, **batch_data}
+  is_tuning = bool(batch_data.get('optimization'))
+  if is_tuning:
+    # a search that doesn't continue the previous one of the batch: it's gone, with what it said (never kept in the data)
+    if batch_data.pop('starts_over', False):
+      tuning_experiments.delete_results(db_session, batch)
+    batch.data = tuning_experiments.merge_report(batch.data, batch_data)
+  else:
+    batch.data = {**batch.data, **batch_data}
   # the latest sender, if verified: a batch can have runs from many people
   if submitted_by:
     batch.data["submitted_by"] = submitted_by
@@ -172,8 +178,7 @@ def update_batch():
   # It's a `qa optimize` experiment. Like all ingest, this call is unauthenticated (the CLI rarely has a token),
   # so it may only replace the optimization's own results: the best iteration's runs, moved into this batch by
   # earlier calls, and the iteration batches named "<label>|iter<N>". Never other runs.
-  if batch_data.get('optimization'):
-    optim_prefix = f"{data['batch_label']}|iter"
+  if is_tuning:
     iteration = batch_data['iteration']
     if batch_data.get('is_best_iter'):
       iteration_label = batch_data['iteration_label']
@@ -185,8 +190,7 @@ def update_batch():
         for o in list(batch.outputs):
           if o.output_type != 'optim_iteration' and (o.data or {}).get('optimization_best'):
             logger.debug("Deleting the previous best run %s", o)
-            o.delete(soft=False)
-            db_session.delete(o)
+            tuning_experiments.delete_run(db_session, o)
       db_session.add(batch)
       db_session.commit()
 
@@ -199,14 +203,9 @@ def update_batch():
         db_session.add(o)
       db_session.commit()
 
-    # delete past iterations (we can have "future iters when running in parallel")
-    # results from the best iter are already in the "main" batch
-    for b in ci_commit.batches:
-      match = re.fullmatch(re.escape(optim_prefix) + r"(\d+)", b.label)
-      if match and int(match.group(1)) <= iteration:
-        logger.info("Deleting the tuning iteration %s of %s", match.group(1), b)
-        b.delete(db_session)
-        db_session.delete(b)
+    db_session.add(batch)
+    db_session.commit()
+    tuning_experiments.clean_up(db_session, batch, iteration)
 
   db_session.add(batch)
   db_session.commit()
@@ -214,6 +213,12 @@ def update_batch():
   notification = failure_notification(data, command, ci_commit, batch, submitted_by) or cli_notification(data, command, ci_commit, batch, submitted_by)
   if notification:
     response["notification"] = notification
+  if is_tuning:
+    # someone stopped it from QA-Board: `qa optimize` ends when we say so
+    if batch.data.get('optimization_stopped_at'):
+      response["stopped"] = True
+    if batch_data.get('optimization_status') in tuning_experiments.ENDED:
+      on_tuning_ended(db_session, batch)
   return jsonify(response)
 
 
@@ -322,6 +327,7 @@ def cli_notification(data, command, ci_commit, batch, submitted_by=None):
       "label": data['batch_label'],
       "selected_group": ' '.join(str(b) for b in notify.get('batches') or []) or None,
       "platform": data.get('platform'),
+      **({"kind": TUNING} if isinstance(data.get('data'), dict) and data['data'].get('optimization') else {}),
     })
     if error:
       return {"error": error}
@@ -436,6 +442,10 @@ def rename_batch():
     return jsonify({"error": "`label` is required"}), 400
   if any(b.label == label for b in batch.ci_commit.batches):
     return jsonify({"error": "already exists"}), 409
+  # an automated tuning's evaluations are in batches named after it
+  if (batch.data or {}).get('optimization'):
+    for number, iteration in tuning_experiments.iteration_batches(db_session, batch):
+      iteration.label = f"{label}|iter{number}"
   # committed by rename()
   audit('batch.rename', 'batch', batch.id, label, project_id=batch.ci_commit.project_id, changes={"label": {"from": batch.label, "to": label}},
         meta={"commit": batch.ci_commit.hexsha})
@@ -515,6 +525,10 @@ def delete_batch(batch_id):
     "commit": ci_commit.hexsha, "soft": soft, "only_failed": only_failed, **({"filter": filter} if filter else {}),
   })
   batch_id = batch.id
+  # an automated tuning goes with its evaluations that failed, kept in their own batches. First: their files are in its runs' folders
+  if not soft and not only_failed and (batch.data or {}).get('optimization'):
+    for _, iteration in tuning_experiments.iteration_batches(db_session, batch):
+      iteration.delete(session=db_session)
   # lists still say people ran there (models/DeletedBatch.py)
   deleted = None if soft else deleted_batches.snapshot(db_session, batch)
   files_kept = batch.delete(session=db_session, soft=soft, only_failed=only_failed, filter=filter)

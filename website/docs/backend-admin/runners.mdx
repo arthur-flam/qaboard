@@ -168,7 +168,7 @@ Projects need, in the *qaboard.yaml* of the commits they run:
 - The driver's log reaches the web app while the batch's token is valid: until 10 minutes after its last run ends.
   Anything later, or refused by the server, is only in the pod's logs: the log's first line says how to read them
   (`kubectl logs -n <namespace> job/<driver>`), and a line says when some output is missing.
-- `qa optimize` can't resume an experiment started again: its journal stays in the driver pod.
+- `qa optimize` can't resume an experiment started again: what it saved stays in the driver pod.
 
 </details>
 

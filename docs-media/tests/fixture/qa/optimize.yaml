@@ -1,16 +1,7 @@
 # `qa optimize` search space and objective (story runs `via: optimize`)
 evaluations: 3
-solver:
-  sampler: tpe
-  seed: 7
-  n_startup_trials: 2
+solver: {seed: 7, n_startup_trials: 2}
 objective:
-  noise:
-    weight: 1
-    reduce: sum
-    loss: identity
+  noise: min
 search_space:
-  - Real:
-      name: strength
-      low: 0.5
-      high: 2.0
+  strength: {min: 0.5, max: 2.0}

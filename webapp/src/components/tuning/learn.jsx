@@ -18,8 +18,6 @@ const Content = styled.div`
   .qa-learn-more { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
 `;
 
-const optuna = 'https://optuna.readthedocs.io/en/stable';
-
 // {title, text, links: [[label, url]]}. `docs:` links are pages of QA-Board's docs.
 export const topics = {
   parameter_sets: {
@@ -35,7 +33,7 @@ export const topics = {
     title: 'Average or median?',
     text: <>
       <p>The <strong>average</strong> counts every test, so one test that gets much worse shows. It's what automated tuning
-      optimizes.</p>
+      optimizes, unless you say otherwise.</p>
       <p>The <strong>median</strong> is the middle test: it ignores a few extreme ones. Use it when some tests are outliers
       you don't want to tune for.</p>
     </>,
@@ -52,21 +50,16 @@ export const topics = {
     </>,
     links: [
       ['Effect size, Wikipedia', 'https://en.wikipedia.org/wiki/Effect_size#Eta-squared_(%CE%B7%C2%B2)'],
-      ['How Optuna evaluates importance', `${optuna}/reference/importance.html`],
     ],
   },
   importance: {
     title: 'Impact of a parameter',
     text: <>
-      <p>How much of the objective's variation each parameter explains: they add up to 100%. A parameter with a high
-      impact is worth a careful range; one under 5% can be fixed, so the next search goes faster.</p>
-      <p>It is estimated from the evaluations done so far, and only within the ranges searched: it gets more reliable with
-      more evaluations.</p>
+      <p>How much of the result's changes each parameter explains, alone or together with others: they add up to 100%. A
+      parameter with a high impact is worth a careful range; one under 5% can be left out, so the next search goes faster.</p>
+      <p>It comes from what the search learned so far, only within the ranges searched: it gets more reliable with more evaluations.</p>
     </>,
-    links: [
-      ['How Optuna evaluates importance', `${optuna}/reference/importance.html`],
-      ['fANOVA, the method behind it', 'https://proceedings.mlr.press/v32/hutter14.html'],
-    ],
+    links: [["Sobol' indices, the method behind it", 'https://en.wikipedia.org/wiki/Variance-based_sensitivity_analysis']],
   },
   parallel: {
     title: 'How to read parallel coordinates',
@@ -95,42 +88,41 @@ export const topics = {
     </>,
     links: [
       ['Pareto front, Wikipedia', 'https://en.wikipedia.org/wiki/Pareto_front'],
-      ['Multi-objective optimization with Optuna', `${optuna}/tutorial/20_recipes/002_multi_objective.html`],
     ],
   },
   convergence: {
-    title: 'Has the search converged?',
+    title: 'Is it worth continuing?',
     text: <>
-      <p>The line is the best result so far. Early on it drops in big steps; later the steps get rare and small: the
+      <p>The line is the best result so far. Early on it climbs in big steps; later the steps get rare and small: the
       search has found most of what there is to find in these ranges.</p>
-      <p>Still dropping near the end: give it more evaluations. Flat for the last third: more evaluations won't help much,
-      and changing the ranges or the parameters will.</p>
+      <p>Still climbing near the end: give it more evaluations. Flat for the last third: more evaluations won't help much,
+      and changing the ranges or the parameters will. <strong>What to do next</strong> says what the search's model expects.</p>
     </>,
     links: [['Read the results of an automated tuning', 'docs:user-guide/automated-tuning#results']],
   },
   objective: {
-    title: 'The objective',
+    title: 'The score',
     text: <>
-      <p>One number that says how good a set of parameters is: the metrics you chose, averaged over the batch's tests and
-      added up with their weights. The search always looks for the <strong>lowest</strong> objective, so metrics where
-      higher is better count negatively.</p>
-      <p>With several metrics, the weights say how much of one you'd trade for another. If you can't say, use
-      <strong> Find the best trade-offs</strong> instead: no weights, and you choose at the end.</p>
+      <p>How much a set of parameters improves your metrics, compared with the current values: the first evaluation runs your
+      tests as they are. <em>4% better</em> means that the metrics improved by 4%, on average when there are several.</p>
+      <p>Changes are shares of each metric's current value, so metrics of any unit add up. A metric with a weight of 2 counts
+      twice. If you can't say how much each should count, use <strong>The best trade-offs</strong>: no weights, and you choose at
+      the end.</p>
+      <p><strong>Limits</strong> aren't part of the score: values that break one are never the best, however good they are otherwise.</p>
     </>,
-    links: [['How the objective is computed', 'docs:auto-optimization']],
+    links: [['How the score is computed', 'docs:auto-optimization']],
   },
   search: {
-    title: 'How the search picks parameters',
+    title: 'How the search picks values',
     text: <>
-      <p>It starts with a few random tries. Then it builds a model of which regions look promising from the results so far,
-      and tries there, while still exploring a bit: this is <em>Bayesian optimization</em>. It usually finds better
-      parameters than a grid with far fewer runs, because it doesn't waste runs where results are bad.</p>
+      <p>It starts from your current values, then tries a few others spread over the ranges. From the results, it builds a model
+      of what each parameter does, and tries next what should help the most, or what would teach it the most: this
+      is <em>Bayesian optimization</em>. It usually finds better values than a grid with far fewer runs.</p>
       <p>A grid is still fine for 1 or 2 parameters with a handful of values, or when you want every combination to compare.</p>
     </>,
     links: [
       ['Exploring Bayesian Optimization, an illustrated introduction (Distill)', 'https://distill.pub/2020/bayesian-optimization/'],
-      ["Optuna's search algorithms", `${optuna}/tutorial/10_key_features/003_efficient_optimization_algorithms.html`],
-      ['Why random search beats grids (Bergstra & Bengio)', 'https://www.jmlr.org/papers/v13/bergstra12a.html'],
+      ['Why grids waste runs (Bergstra & Bengio)', 'https://www.jmlr.org/papers/v13/bergstra12a.html'],
     ],
   },
   overfitting: {

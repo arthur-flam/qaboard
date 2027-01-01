@@ -579,7 +579,7 @@ def cancel_notifications(command_ids: List[str], reason: str) -> None:
   for command_id in command_ids:
     try:
       if not db_session.execute(has_pending_runs, {"command_id": command_id}).first():
-        cancel_batch_notification(db_session, command_id, reason)
+        cancel_batch_notification(db_session, command_id, reason, only_of_runs=True)
     except Exception as e:
       db_session.rollback()
       logger.warning("Could not cancel the notification of %s: %s", command_id, e)

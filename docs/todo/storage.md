@@ -117,8 +117,8 @@ with our nginx configuration, 4 uWSGI processes and the image server's Docker im
   pod gets the batch's files in its ConfigMap (768 KiB at most) and sends its log with the token: what it prints
   after the token expired, that the server refused, beyond 4 MiB while the server is slow, or after 60 s at the end
   is only in the pod's logs (the log's first line says how to read them) [S]; `qa optimize` can't resume an experiment
-  started again (its journal stays in the pod). See `docs/design/ingest-upload-sdk.md` §1 and §3 item 13. `qa check-bit-accuracy`
-  compares fetched manifests only, not files (`QA_BITACCURACY_CMP`); `qa optimize` keeps its journal on the machine
+  started again (what it saved stays in the pod). See `docs/design/ingest-upload-sdk.md` §1 and §3 item 13. `qa check-bit-accuracy`
+  compares fetched manifests only, not files (`QA_BITACCURACY_CMP`); `qa optimize` keeps what it saves on the machine
   that runs it. `qaboard.runs(url)` gives uploaded runs' `output_dir` on the server, not a local folder. [L]
 - Storage locations (`backend/backend/locations.py`, Admin → Storage) are folders the admin mounts inside
   `QABOARD_STORAGE_ROOTS`: no credentials, no native object storage access. Runs in a location store its URL:

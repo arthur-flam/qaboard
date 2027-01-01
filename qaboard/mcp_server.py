@@ -413,7 +413,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   @app_tool(name='tuning_results', title='Which values were best', annotations=read_only, description=(
     "Which values of a tuning were best? Ranks the combinations of the parameters that differ between a batch's runs by a metric, over the tests they all "
     "ran, next to the reference on the same tests; says what each parameter does alone, the best compromises between two metrics, and whether the best "
-    "value is at the edge of what was tried. Also for batches that ran several configurations."))
+    "value is at the edge of what was tried. Also for batches that ran several configurations, and for automated tunings (`qa optimize`, `qaboard.tune()`): what they found against the current values, and how they go."))
   @guarded
   def tuning_results(url: Url = None, project: Project = None, commit: Commit = None, label: Label = None, reference: Reference = None, reference_label: ReferenceLabel = None,
                      metrics: Annotated[Optional[List[str]], Field(description="Rank by the first, show the others. Default: the project's main metrics.")] = None,

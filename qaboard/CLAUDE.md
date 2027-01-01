@@ -21,7 +21,7 @@ web app: root `CLAUDE.md`, "Change together".
   `.github/scripts/kubernetes_runner_e2e.py`, and `helm_e2e.py --kubernetes` for batches the server starts.
 
 ## Where things are
-`gate/`: `qa gate`. `evidence/`: the answers of `qa mcp`. `runners/`: where batches run. `integrations/`: the MLflow and W&B
+`gate/`: `qa gate`. `tuning/`: automated tuning, for `qa optimize` and `qaboard.tune()` (`docs/design/auto-tuning.md`). `evidence/`: the answers of `qa mcp`. `runners/`: where batches run. `integrations/`: the MLflow and W&B
 shims. Their `__init__.py` say what each module does. The rest is flat: one module per feature or file format.
 
 ## What a module may import

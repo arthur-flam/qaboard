@@ -1,0 +1,12 @@
+# An automated tuning of the pipeline: params() in qa/main.py says the type, range and current value of each parameter.
+#   qa --label tune optimize --batch night_tests --config-file qa/tune.yaml
+objective:
+  noise: min
+  sharpness: max
+  tone_error: min
+constraints:
+  halo: {max: 0.3}          # in every scene
+search_space:
+  denoise.strength:
+  sharpen.gain: {max: 2}    # the project allows up to 3
+  tone.table: {around: 0.4} # a tone curve of 17 levels, through a few points

@@ -483,10 +483,12 @@ export const summarize_changes = pairs => {
 // "lr=0.1 · base · config.yaml · isp: {...}": how the run is configured, as one line of text.
 // Rendering the configurations as tags is slow and wide when lists have 100s of runs.
 // The tuning parameters come first: when people tune, they tell runs apart, and long lines are cut at their end.
+// (a table of thousands of numbers, like a tuned curve, isn't read on a line)
+const is_long = value => Array.isArray(value) && value.length > 64;
 export const configurationSummary = output => {
   const parts = []
   for (const [key, value] of Object.entries(output.extra_parameters ?? {}))
-    if (!is_hidden(key, value)) parts.push(`${key}=${JSON.stringify(value)}`)
+    if (!is_hidden(key, value)) parts.push(`${key}=${is_long(value) ? `[${value.length} values]` : JSON.stringify(value)}`)
   if (output.platform && output.platform !== 'linux') parts.push(`@${output.platform}`)
   for (const configuration of output.configurations ?? []) {
     if (typeof configuration === 'string') parts.push(configuration)

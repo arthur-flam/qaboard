@@ -340,7 +340,7 @@ checks:
     commit: int8-percentile
     label: tune-int8
     hook: optimize_converged
-    args: {min_gain: 0.04, initial_points: 8}
+    args: {min_gain: 0.02}
   - name: the tuned int8 model finds small objects as well as the fp32 release
     commit: int8-tuned
     vs: kd-1-2

@@ -44,7 +44,7 @@ import { openInAvailableTests } from './availableTests'
 import OptimizeSetup from './OptimizeSetup'
 import { convert_register_pastes } from './registers'
 import { useCodeResult } from './code_runner'
-import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, from_space, grid_to_space, recommended_evaluations } from './optimize_config'
+import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, planned_evaluations, from_space, grid_to_space, evaluations_for } from './optimize_config'
 import Learn from './learn'
 import { Callout } from "../headings";
 import { toRelative } from '../../utils/dates';
@@ -305,10 +305,10 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
   const optimize_errors = useMemo(() => {
     if (search_type !== 'optimize') return [];
-    const { config: optimize_config, errors } = parse_optimize(parameter_search_auto);
+    const { config: optimize_config, errors, decimals } = parse_optimize(parameter_search_auto);
     if (errors.length) return errors;
-    const continuing = continuation(commit, experiment_name, optimize_config);
-    return [...check_optimize(optimize_config, metrics, docs_root).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
+    const continuing = continuation(commit, experiment_name, optimize_config, planned_evaluations(optimize_config, { decimals }));
+    return [...check_optimize(optimize_config, { metrics, docs_root, decimals }).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
   }, [search_type, parameter_search_auto, metrics, commit, experiment_name, docs_root]);
   // the answer to the last start, until users change something
   const [submit_check, setSubmitCheck] = useState(null);
@@ -400,7 +400,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
     try {
       const space = grid_to_space(eval_combinations(parameter_search, code_result).combinations);
       if (!space) return null;
-      const evaluations = recommended_evaluations(space.rows);
+      const evaluations = evaluations_for(space.search_space);
       return evaluations < combinations ? { ...space, evaluations } : null;
     } catch {
       return null;
@@ -410,7 +410,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
     search_type: 'optimize',
     optimize_mode: 'guided',
     // the metric the form would have started with
-    parameter_search_auto: from_space(grid_space.rows, parse_optimize(default_parameter_search_auto).config?.objective ?? {}, grid_space.preset_params),
+    parameter_search_auto: from_space(grid_space.search_space, parse_optimize(default_parameter_search_auto).config?.objective ?? {}, grid_space.preset_params),
   });
 
   const panel_manual = <>

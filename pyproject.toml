@@ -28,10 +28,10 @@ dependencies = [
     "pyyaml",
     "requests",
     "rich>=13",
-    # qa optimize
-    "optuna>=4.5",
-    # qa optimize: Optuna's GP sampler, chosen by `sampler: auto` when PyTorch is installed
+    # automated tuning (tuning/bayesian.py)
+    "numpy",
     "scipy",
+    "threadpoolctl",  # its small matrices are slower with many threads, much slower on a busy machine
     # errors in CI, when the site sets QABOARD_SENTRY_DSN
     "sentry-sdk",
     # qa run's system metrics (system_metrics.py), the dask and celery runners

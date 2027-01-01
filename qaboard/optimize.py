@@ -1,8 +1,15 @@
+"""
+`qa optimize`: searches the parameters that optimize the project's metrics. Each evaluation is a `qa batch` with the label <label>|iter<N>.
+
+This module runs those batches, reads what they measured from QA-Board, and tells QA-Board how the search goes. What to try, scores, when
+to stop: qaboard/tuning/. Design, and what the web app gets: docs/design/auto-tuning.md.
+"""
 import os
 import sys
 import uuid
 import yaml
 import json
+import logging
 import datetime
 import shlex
 import subprocess
@@ -20,30 +27,40 @@ makeNumpyEncoder = lazy_function('.api', 'makeNumpyEncoder')
 batch_info = lazy_function('.api', 'batch_info')
 notify_qa_database = lazy_function('.api', 'notify_qa_database')
 print_url = lazy_function('.api', 'print_url')
-matching_output = lazy_function('.api', 'matching_output')
 from .config import default_platform
 from .conventions import batch_dir
 from .utils import PathType, getenvs
 from . import disk_full
 from .batch_logs import saves_logs, batch_log, run_in_log
-from .run import RunContext
 from .public_ids import new_public_id
 
-seed = int(os.environ.get('QA_SEED', 101))
+logger = logging.getLogger(__name__)
+# A command's argument can't be longer than 128 KB on Linux: larger parameters (curves of thousands of values) go in a file
+MAX_TUNING_ARGUMENT = 32_000
+# Metrics shown with each evaluation, besides those of the objective: what else the parameters change
+MAX_METRICS = 30
 
 
-def iteration_args(ctx, batch_label: str, params: dict) -> list[str]:
+def iteration_args(ctx, batch_label: str, params: dict, tuning_file: Path | None = None) -> list[str]:
   """
   The arguments of an iteration's `qa ... batch`. They are run without a shell: labels and batches' names come from
   requests when an agent runs us, and the arguments people forward stay one argument each.
+  `tuning_file`: where to write parameters that are too long for an argument.
   """
   obj = ctx.obj
+  tuning = json.dumps(params, sort_keys=True, cls=makeNumpyEncoder())
+  if tuning_file is not None and len(tuning) > MAX_TUNING_ARGUMENT:
+    tuning_file.parent.mkdir(parents=True, exist_ok=True)
+    tuning_file.write_text(tuning, encoding='utf-8')
+    tuning_args = ['--tuning-filepath', str(tuning_file)]
+  else:
+    tuning_args = ['--tuning', tuning]
   return [
     '--label', batch_label,
     *(['--offline'] if obj['offline'] or not obj['share'] else []),
     *(['--platform', str(obj['platform'])] if obj['platform'] != default_platform else []),
     *(['--configuration', str(obj['configuration'])] if ctx.params.get('configurations') else []),
-    '--tuning', json.dumps(params, sort_keys=True, cls=makeNumpyEncoder()),
+    *tuning_args,
     'batch',
     *[arg for file in obj['batches_files'] for arg in ('--batches-file', str(file))],
     *[arg for batch in obj['batches'] for arg in ('--batch', str(batch))],
@@ -63,7 +80,7 @@ def _run_on_option(f):
 @click.option('--commit', 'on_commit', help="Have QA-Board run the optimization on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns.")
 @click.option('--batch', '-b', 'batches', required=True, multiple=True, shell_complete=complete_batches, help="Use the inputs+configs+database in those batches")
 @click.option('--batches-file', 'batches_files', multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
-@click.option('--config-file', required=True, type=PathType(), help="YAML file with the search space, the objective and the number of evaluations.")
+@click.option('--config-file', required=True, type=PathType(), help="YAML file with what to tune and what to improve: the search space, the objective, the budget.")
 @click.option('--checkpoint', type=PathType(), help="Where to save the search, to resume it if it's interrupted. Default: in the batch's directory.")
 @click.option('--parallel-param-sampling', type=int, help="How many parameter sets to evaluate at the same time (default: `parallel_sampling` in the config, or 1).")
 @click.argument('forwarded_args', nargs=-1, type=click.UNPROCESSED)
@@ -72,7 +89,8 @@ def _run_on_option(f):
 def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, parallel_param_sampling, forwarded_args):
   """
   Search for the parameters that optimize your metrics.
-  Each evaluation runs `qa batch` with the label <label>|iter<N>, the best one's runs end up in <label>.
+  The first evaluation is the batch as it is, and the others are compared with it. Each runs `qa batch` with the label <label>|iter<N>, the
+  best one's runs end up in <label>. Running the same command again continues the search.
   """
   if on_commit is not None:
     from .on_server import start_on_server
@@ -80,14 +98,12 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
   from .qa import check_storage
   check_storage(ctx)
   from .conventions import with_extra_batches_files
-  batches_files = with_extra_batches_files(batches_files)
-  import random
-  random.seed(seed)
-  import numpy as np
-  np.random.seed(seed)
+  ctx.obj['batches'] = batches
+  ctx.obj['batches_files'] = with_extra_batches_files(batches_files)
+  ctx.obj['forwarded_args'] = forwarded_args
 
   log = batch_log(ctx)
-  command_id = os.environ.get('QA_BATCH_COMMAND_ID', log['command_id'] if log else str(uuid.uuid4())) # unique IDs for triggered runs makes it easier to wait/cancel them 
+  command_id = os.environ.get('QA_BATCH_COMMAND_ID', log['command_id'] if log else str(uuid.uuid4())) # unique IDs for triggered runs makes it easier to wait/cancel them
   # QA-Board knows the batch by it: if we run out of disk space, it emails who started it (disk_full.py)
   disk_full.ready(command_id)
   command_data = {
@@ -100,307 +116,324 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
   job_url = getenvs(('BUILD_URL', 'CI_JOB_URL', 'CIRCLE_BUILD_URL', 'TRAVIS_BUILD_WEB_URL')) # jenkins, gitlabCI, cirlceCI, travisCI
   if job_url:
     command_data['job_url'] = job_url
-  command={command_id: command_data}
   # Each iteration runs `qa batch`: they are part of this command (and never send QA_NOTIFY emails)
-  from .notify import inherit_root_command
+  from .config import is_ci
+  from .notify import inherit_root_command, is_nested, notify_channel
+  if channel := notify_channel(is_ci, is_nested(), 'QA_BATCH_COMMAND_ID' in os.environ):
+    command_data['notify'] = {"channel": channel, "batches": list(batches)}
   inherit_root_command(ctx, os.environ.get('QA_BATCH_ROOT_COMMAND_ID') or command_id)
 
   # read now, not when this module was imported: the storage's folders are the current project's and environment's
   from .config import outputs_commit
-  batch_dir_for = lambda label: batch_dir(outputs_commit, label, save_with_ci=True)
-  optim_dir = batch_dir_for(ctx.obj['batch_label'])
+  optim_dir = batch_dir(outputs_commit, ctx.obj['batch_label'], save_with_ci=True)
   optim_dir.mkdir(parents=True, exist_ok=True)
   os.environ["QA_OPTIM_DIR"] = str(optim_dir)
-
-  ctx.obj['batches'] = batches
-  ctx.obj['batches_files'] = batches_files
-  ctx.obj['forwarded_args'] = forwarded_args
   print_url(ctx)
 
-  from shutil import rmtree
-  from .api import aggregated_metrics
-  from .optimization import describe_search_space, parse_solver, run_optimization, sampler_name, study_summary
-
   try:
-    setup = init_optimization(config_file, checkpoint or optim_dir / 'optuna-journal.log', ctx, parallel_param_sampling)
+    tuning = Tuning(ctx, config_file, optim_dir, checkpoint, parallel_param_sampling, command={command_id: command_data})
   except (ValueError, ImportError) as e:
     raise click.ClickException(str(e))
-  objective, study, distributions, options, optim_config, dim_mapping, directions = setup
-  metric_names = options['objective_metrics']
-  pareto = options['pareto']
+  from .signals import interrupted_by_sigterm
+  # stopping the batch sends SIGTERM: the search says it was interrupted rather than stay "running"
+  with interrupted_by_sigterm():
+    tuning.run()
 
-  # What the web app shows about the search
-  def update_batch(**data):
-    notify_qa_database(object_type='batch', command=command, **ctx.obj, data={"optimization": True, **data})
 
-  def objective_for_webapp():
-    """The objective's settings, with which way is better for each metric: when the code declares it, after a run"""
-    goals = directions.goals()
-    return {m: {**{k: v for k, v in o.items() if v is not None}, "goal": goals[m]} for m, o in options['objective'].items()}
-  optimization_config = {
-    "search_space": describe_search_space(distributions),
-    "objective": objective_for_webapp(),
-    "pareto": pareto,
-    "sampler": sampler_name(study),
-    # the first evaluations try random parameters
-    "n_startup_trials": parse_solver(optim_config.get('solver'))['n_startup_trials'],
-    "parallel_sampling": options['parallel_sampling'],
-    "early_stopping": options['patience'],
-    "preset_params": optim_config.get('preset_params') or {},
-    # to continue the search from the web app: the same config and batches, a bigger budget
-    "config": optim_config,
-    "batches": list(batches),
-  }
-
-  # trials left by an interrupted run keep their numbers: new iterations come after them
-  previous_trials = len(study.trials)
-  progress = {"iteration": max(1, previous_trials), "objective": optimization_config["objective"]}
-  update_batch(
-    # the server cleans up the iterations up to this one
-    iteration=progress["iteration"],
-    iterations=options['evaluations'],
-    optimization_status="running",
-    optimization_started_at=datetime.datetime.now(datetime.UTC).isoformat(),
-    optimization_config=optimization_config,
-    **study_summary(study, metric_names if pareto else None),
-  )
-  if previous_trials:
-    click.secho(f"Resuming: {previous_trials} evaluations were already done", fg='blue', bold=True)
-
-  def on_trial(trial_number, params, losses, loss, is_best):
-    """Reports a finished evaluation to QA-Board, in iteration order (see run_optimization)."""
-    iteration = trial_number + 1
-    progress["iteration"] = iteration
-    failed = losses is None
-    iteration_batch_label = f"{ctx.obj['batch_label']}|iter{iteration}"
-    iteration_batch_dir = batch_dir_for(iteration_batch_label)
+class Tuning:
+  """An automated tuning: its search (tuning/search.py), the batches it runs, and what it tells QA-Board"""
+  def __init__(self, ctx, config_file: Path, optim_dir: Path, checkpoint: Path | None = None, parallel_sampling: int | None = None, command: dict | None = None):
+    """Checks everything before anything runs: raises ValueError"""
+    from .tuning.config import check_config, parse_options, read_yaml
+    from .tuning.history import FILENAME, History
+    from .tuning.report import Progress
+    from .tuning.search import Search
+    from .tuning.space import ConfigError
+    self.ctx, self.optim_dir, self.command, self.stopped = ctx, optim_dir, command or {}, False
     try:
-      aggregated_metrics_ = aggregated_metrics(iteration_batch_label, metrics=tuple(metric_names))
-    except Exception:
-      # a failed evaluation may have no results to aggregate: that must not stop the search
-      aggregated_metrics_ = {}
-    if failed:
-      ui.error(f"Iteration {iteration} failed: its runs are kept, their logs say why.")
-    elif is_best:
-      click.secho(f'New best @iteration{iteration}: {loss}', fg='green')
+      self.config = read_yaml(config_file.read_text(encoding='utf-8'))
+    except yaml.YAMLError as e:
+      raise ValueError(f"{config_file} is not valid YAML: {e}") from None
+    if errors := check_config(self.config):
+      raise ConfigError(*errors)
+    self.options = options = parse_options(self.config)
+    if parallel_sampling:
+      options['parallel_sampling'] = parallel_sampling
+    self.space = self._read_space()
+    if options['evaluations'] is None:
+      from .tuning.bayesian import recommended_evaluations
+      options['evaluations'] = recommended_evaluations(self.space.knobs)
+
+    # wrong metrics would only fail after the first evaluation, maybe hours later
+    self.directions = Directions(options['objective'])
+    check_objective(self.directions)
+    self._print_plan()
+
+    # The search is saved as it goes: running the same tuning again continues it
+    path = Path(checkpoint or optim_dir / FILENAME)
+    self._keep_annotations(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    self.search = Search(self.space, options, History(path), self.evaluate, self.report, log=lambda message: click.secho(message, fg='blue'))
+    # to continue the search from the web app: the same config and batches, a bigger budget
+    self.progress = Progress(self.search, self.directions.goals, about={"config": self.config, "batches": list(ctx.obj['batches'])})
+    self._check_measured()
+    # the runs of the best evaluation so far, in the experiment's batch: a better one replaces them
+    best = self.search.best()
+    self._kept: int | None = best.number if best else None
+
+  def _read_space(self):
+    """The search space, completed by what the project says of its parameters"""
+    from .tuning.space import parse_space
+    described, problem = None, None
+    if describes_params():
+      try:
+        described = self._describe_params()
+      except ValueError as e:
+        problem = str(e)
+    try:
+      space = parse_space(self.config['search_space'], described, self.options['preset_params'])
+    except ValueError as e:
+      if problem:
+        raise ValueError(f"{e}\nThe project's params() could not say more: {problem}") from None
+      raise
+    if problem:
+      ui.warning(f"Could not read the parameters the project describes: {problem}", hint="The search doesn't need them, but it can't know the current values")
+    for error in {c['error'] for c in (described or {}).get('configurations', []) if c.get('error')}:
+      ui.warning(error)
+    return space
+
+  def _describe_params(self) -> dict:
+    """`qa batch --list-params`, apart: the project's code runs in its own process"""
+    from .params_contract import read_description
+    args = iteration_args(self.ctx, self.ctx.obj['raw_batch_label'], self.options['preset_params'], self.optim_dir / 'tuning-params.json')
+    result = subprocess.run([sys.executable, '-m', 'qaboard', *args, '--list-params'], cwd=project_cwd(), capture_output=True, encoding='utf-8', errors='replace')
+    return read_description(result.returncode, result.stdout, result.stderr)
+
+  def _print_plan(self):
+    from .tuning.report import plan_lines
+    for line in plan_lines(self.space, self.options):
+      click.secho(line, fg="blue", dim=line.startswith(' '), err=True)
+    for note in self.space.notes:
+      ui.warning(note)
+
+  def _keep_annotations(self, path: Path):
+    """The annotations the runs got are part of what an evaluation means: the search keeps those it started with"""
+    from shutil import rmtree
+    from .run_annotations import KEPT_ENV
+    annotations = path.with_name(f'{path.name}.annotations')
+    if not self.options['resume'] and path.exists():
+      click.secho(f"Starting over (resume: false): removing {path}", fg='blue', err=True)
+      path.unlink()
+    if not path.exists() and annotations.exists():
+      rmtree(annotations)
+    os.environ[KEPT_ENV] = str(annotations.resolve())
+    if annotations.exists():
+      click.secho("The runs get the annotations the search started with, not the changes made since: with other ones, its evaluations couldn't be compared. "
+                  "`resume: false` starts over with those of now.", fg='blue', err=True)
+
+  def _check_measured(self):
+    """A metric the past evaluations didn't measure can't be compared"""
+    measured = [e.measures for e in self.search.history.evaluations if e.measures and e.measures.succeeded]
+    if not measured:
+      return
+    missing = [m for m in self.search.metrics if not any(m in (values or {}) for measures in measured for values in measures.tests.values())]
+    if missing:
+      raise ValueError(f"The past evaluations of this tuning didn't measure {', '.join(missing)}, so they can't be compared with new ones. "
+                       "Start over with `resume: false`, or use another --label.")
+
+  # ---- an evaluation
+
+  def label(self, number: int, raw=False) -> str:
+    return f"{self.ctx.obj['raw_batch_label' if raw else 'batch_label']}|iter{number}"
+
+  def evaluate(self, number: int, knobs: dict[str, Any] | None, params: dict[str, Any]):
+    """Runs the batch with those parameters, and returns what each of its runs measured. None when it gave nothing."""
+    ctx = self.ctx
+    params = {**self.options['preset_params'], **params}
+    args = iteration_args(ctx, self.label(number, raw=True), params, self.optim_dir / 'parameters' / f'{number}.json')
+    if knobs is None:
+      click.secho("The baseline: the batch without the parameters to tune.", fg='blue', bold=True)
+    click.secho(shlex.join(['qa', *args])[:2000], fg="blue")
+    if not ctx.obj['dryrun']:
+      # the qaboard we are: helps make sure we run the right thing when testing
+      command = [sys.executable, '-m', 'qaboard', *args]
+      # (the iterations don't save their own logs, they would be lost with their batches)
+      returncode = run_in_log(command, cwd=project_cwd()) if batch_log(ctx) else subprocess.run(command, cwd=project_cwd()).returncode
+      if returncode != 0:
+        ui.error(f"Iteration {number}'s batch failed (exit code {returncode}).", hint="Its runs' logs in QA-Board say which failed, and why")
+    try:
+      measures = self.read_measures(number, params)
+    except Exception as e:
+      ui.error(f"Iteration {number}: could not read its results: {e}")
+      return None
+    if measures and measures.succeeded:
+      # code declares its metrics when it runs: the first time, the server may not have known them
+      self.directions.refresh()
+      for metric, options in self.options['objective'].items():
+        if options['goal'] is None:
+          smaller_is_better = self.directions.smaller_is_better(metric)
+          if smaller_is_better is None:
+            raise ObjectiveError(unknown_direction(metric))
+          options['goal'] = 'min' if smaller_is_better else 'max'
+    return measures
+
+  def read_measures(self, number: int, params: dict[str, Any]):
+    from .config import project, commit_id
+    from .tuning.objective import Measures
+    from .tuning.space import is_number
+    metrics = self.search.metrics
+    info = batch_info(reference=commit_id, is_branch=False, batch=self.label(number), project=project, metrics=metrics)
+    expected = json.loads(json.dumps(params, cls=makeNumpyEncoder()))
+    tests: dict[str, dict[str, float] | None] = {}
+    for output in info['outputs'].values():
+      if output.get('output_type') == 'optim_iteration':
+        continue
+      # runs of another evaluation with the same label, left by a search that was started over
+      had = output.get('extra_parameters')
+      if isinstance(had, dict) and any(k in had and had[k] != v for k, v in expected.items()):
+        continue
+      values = output.get('metrics') or {}
+      failed = output.get('is_failed') or output.get('is_pending') or values.get('is_failed')
+      tests[test_name(output)] = None if failed else {m: float(v) for m, v in values.items() if is_number(v) and m not in ('is_failed', 'iteration')}
+      if failed:
+        ui.error(f"A run failed: {output.get('output_dir_url', '')[2:] or output.get('test_input_path')}")
+    if not tests:
+      return None
+    # the metrics most runs have, those of the objective first: the history stays small
+    names = list(dict.fromkeys([*metrics, *(m for values in tests.values() for m in values or {})]))[:len(metrics) + MAX_METRICS]
+    return Measures({test: values if values is None else {m: values[m] for m in names if m in values} for test, values in tests.items()})
+
+  # ---- what QA-Board is told
+
+  def update_batch(self, data: dict[str, Any]) -> dict[str, Any]:
+    answer = notify_qa_database(object_type='batch', command=self.command, **self.ctx.obj, data=data)
+    answer = answer if isinstance(answer, dict) else {}
+    if answer.get('stopped') and not self.stopped:
+      self.stopped = True
+      click.secho("Someone stopped this tuning from QA-Board.", fg='yellow', err=True)
+      self.search.stop('stopped')
+    return answer
+
+  def start_reporting(self):
+    if done := len(self.search.history.evaluations):
+      click.secho(f"Resuming: {done} evaluations were already done", fg='blue', bold=True)
+    from .api import exit_if_results_refused
+    from .notify import print_notification
+    answer = self.update_batch(self.progress.started())
+    print_notification(answer.get('notification'))
+    # in CI, results QA-Board refuses are lost: don't compute them
+    exit_if_results_refused()
+
+  def report(self, report):
+    """Tells QA-Board of a finished evaluation, in the iterations' order (see tuning/search.py)"""
+    from .config import outputs_commit
+    from .tuning.report import describe_violations, evaluation_line
+    evaluation, score = report.evaluation, report.score
+    number, label = evaluation.number, self.label(evaluation.number)
+    iteration_dir = batch_dir(outputs_commit, label, save_with_ci=True)
+    if report.failure:
+      ui.error(f"Iteration {number} failed: {report.failure}.", hint="Its runs are kept, their logs say why")
+    elif line := evaluation_line(self.search, report):
+      click.secho(line, fg='green')
+    if evaluation.baseline and score and not score.feasible:
+      ui.warning(f"The current values are over your limits: {describe_violations(score.violations)}.")
+    sent = True
     try:
       notify_qa_database(**{
-        **ctx.obj,
-        **{
-          "extra_parameters": dim_mapping(params),
-          # TODO: we really should to tuning/platform in make_batch_conf_dir
-          #       1. make change, 2. rename existing folders)
-          "output_directory": iteration_batch_dir,
-          'input_path': '|'.join(batches),
-          # we want to show in the summary tab the best results for the tuning experiment
-          # but in the exploration see the results per iteration....
-          "input_type": 'optim_iteration', # or... single ? don't show them in the UI
-          # a new run per iteration: we choose its public id (qaboard/public_ids.py)
-          "public_id": new_public_id(),
-          "is_pending": False,
-          "is_failed": failed,
-          "metrics": {
-            "iteration": iteration,
-            **({} if failed else {"objective": loss}),
-            **aggregated_metrics_,
-          },
-        },
-      }, command=command)
-      # which way is better for metrics the code declared is known after their first run
-      objective_now = objective_for_webapp()
-      objective_changed = objective_now != progress["objective"]
-      progress["objective"] = objective_now
-      update_batch(
-        iteration=iteration,
-        iteration_label=iteration_batch_label,
-        **({"optimization_config": {**optimization_config, "objective": objective_now}} if objective_changed else {}),
+        **self.ctx.obj,
+        # TODO: we really should to tuning/platform in make_batch_conf_dir
+        #       1. make change, 2. rename existing folders)
+        "output_directory": iteration_dir,
+        'input_path': '|'.join(self.ctx.obj['batches']),
+        # a new run per iteration: we choose its public id (qaboard/public_ids.py)
+        "public_id": new_public_id(),
+        **self.progress.iteration_run(report),
+      }, command=self.command)
+      self.update_batch({
+        **self.progress.evaluated(report),
+        "iteration_label": label,
+        # the server then moves its runs to the experiment's batch
         **({
           "is_best_iter": True,
-          "best_params": dim_mapping(params),
-          "keep_all_best_iters": optim_config.get("keep_all_best_iters"),
-          "best_metrics": {
-            "objective": loss,
-            **aggregated_metrics_,
-          },
-        } if is_best else {}),
-        **study_summary(study, metric_names if pareto else None),
-      )
+          "best_params": self.progress.params_of(evaluation),
+          "keep_all_best_iters": self.options['keep_all_best_iters'],
+          "best_metrics": self.progress.best_metrics(evaluation),
+        } if report.is_best else {}),
+      })
     except Exception as e:
-      ui.warning(f"Could not update QA-Board for iteration {iteration}: {e}")
-    if not is_best and not failed:
-      # We remove the results to make sure we don't waste disk space
-      # It is also be done server-side...
-      # Failed iterations are kept: their logs explain what went wrong.
-      print(f"RM {iteration_batch_dir}")
-      rmtree(iteration_batch_dir, ignore_errors=True)
+      ui.warning(f"Could not update QA-Board for iteration {number}: {e}")
+      sent = False
+    # Results we don't keep are removed, here too: the server can only delete what is in its storage.
+    # Failed iterations are kept: their logs explain what went wrong.
+    if report.is_best:
+      # (QA-Board still shows the previous best's runs if it doesn't know of the new one)
+      if self._kept is not None and sent and not self.options['keep_all_best_iters']:
+        self._remove_files(self._kept)
+      self._kept = number
+    elif score is not None:
+      self._remove_files(number)
 
-  status = "interrupted"
-  error = None
-  try:
-    summary = run_optimization(
-      study,
-      distributions,
-      objective,
-      evaluations=options['evaluations'],
-      parallel_sampling=options['parallel_sampling'],
-      patience=options['patience'],
-      metric_names=metric_names if pareto else None,
-      on_trial=on_trial,
-      log=lambda message: click.secho(message, fg='blue'),
-    )
-    status = "stopped_early" if summary["early_stopped"] else "done"
-    if best_objective(study) is None:
-      status = "failed"
-  except ObjectiveError as e:
-    status, error = "failed", str(e)
-  except Exception as e:
-    # a bug or a broken setup: only KeyboardInterrupt (SIGINT) and the like leave the search "interrupted"
-    status, error = "failed", f"{type(e).__name__}: {e}"
-    raise
-  finally:
+  def _remove_files(self, number: int):
+    from shutil import rmtree
+    from .config import outputs_commit
+    iteration_dir = batch_dir(outputs_commit, self.label(number), save_with_ci=True)
+    logger.info("Removing %s", iteration_dir)
+    rmtree(iteration_dir, ignore_errors=True)
+    (self.optim_dir / 'parameters' / f'{number}.json').unlink(missing_ok=True)
+
+  # ---- the search
+
+  def run(self):
+    from .tuning.search import SearchError
+    self.start_reporting()
+    status, error, ended = "interrupted", None, None
     try:
-      update_batch(
-        iteration=progress["iteration"],
-        optimization_status=status,
-        **({"optimization_error": error} if error else {}),
-        optimization_ended_at=datetime.datetime.now(datetime.UTC).isoformat(),
-        **study_summary(study, metric_names if pareto else None),
-      )
+      ended = self.search.run()
+      status = "interrupted" if ended == "stopped" else "stopped_early" if ended == "stopped_early" else "done" if self.search.scores else "failed"
+    except (ObjectiveError, SearchError) as e:
+      status, error = "failed", str(e)
     except Exception as e:
-      ui.warning(f"Could not update QA-Board: {e}")
-
-  if error:
-    raise click.ClickException(error)
-  if status == "failed":
-    raise ui.QAError("No evaluation succeeded.", hint="The logs of the iterations' runs say why")
-  if summary['early_stopped']:
-    click.secho(f"Stopped early after {summary['finished']} evaluations.", fg='blue', bold=True)
-  click.secho(f"Best objective: {best_objective(study)}", fg='green', bold=True)
-  if pareto:
-    click.secho(f"Pareto front: {len(study.best_trials)} trade-offs", fg='green', bold=True)
-    for t in sorted(study.best_trials, key=lambda t: t.number):
-      losses = ', '.join(f'{name}: {value:.6g}' for name, value in zip(metric_names, t.values))
-      click.secho(f"  iteration {t.number+1}: {losses}  {dim_mapping(t.params)}", fg='green')
-  else:
-    click.secho(f"Best parameters: {dim_mapping(study.best_params)}", fg='green')
-
-
-def best_objective(study):
-  """
-  Best (summed) objective value so far, or None if no evaluation succeeded yet.
-  `study.best_value` raises when every trial failed, and failures are expected here:
-  a single batch that does not compute its metrics should not stop the whole search.
-  """
-  from optuna.trial import TrialState
-  values = [sum(t.values) for t in study.trials if t.state == TrialState.COMPLETE]
-  return min(values) if values else None
-
-
-def init_optimization(optim_config_file, checkpoint, ctx, parallel_param_sampling=None):
-  from shutil import rmtree
-  from .config import project, subproject, commit_id
-  from .run_annotations import KEPT_ENV
-  from .optimization import check_resumable, make_storage, make_study, parse_options, parse_search_space, parse_solver
-
-  with optim_config_file.open('r') as f:
-    optim_config = yaml.load(f, Loader=yaml.SafeLoader)
-  options = parse_options(optim_config)
-  if parallel_param_sampling:
-    options['parallel_sampling'] = parallel_param_sampling
-  distributions = parse_search_space(optim_config.get('search_space'))
-  parse_solver(optim_config.get('solver'))
-  preset_params = optim_config.get('preset_params') or {}
-  # wrong metrics would only fail after the first evaluation, maybe hours later
-  directions = Directions(options['objective'])
-  check_objective(optim_config['objective'], directions)
-
-  click.secho("Search space:", fg="blue", err=True)
-  for name, distribution in distributions.items():
-    click.secho(f"  {name}: {distribution}", fg="blue", dim=True, err=True)
-  if preset_params:
-    click.secho("Preset parameters:", fg="blue", err=True)
-    click.secho(str(preset_params), fg="blue", dim=True, err=True)
-
-  def objective(opt_params, trial_number):
-    """
-    Runs a batch with the suggested parameters, and returns the loss of each metric of the objective.
-    Returns None if they could not be computed: the evaluation counts as failed, and the search goes on.
-    """
-    iteration = trial_number + 1
-    params = {**preset_params, **opt_params}
-    batch_label = f"{ctx.obj['raw_batch_label']}|iter{iteration}"
-    args = iteration_args(ctx, batch_label, params)
-    click.secho(shlex.join(['qa', *args]), fg="blue")
-    # the qaboard we are: helps make sure we run the right thing when testing
-    command = [sys.executable, '-m', 'qaboard', *args]
-    cwd = subproject if str(subproject) != '.' else None
-
-    if not ctx.obj['dryrun']:
-      if batch_log(ctx):
-        # The iterations don't save their own logs, they would be lost with their batches
-        returncode = run_in_log(command, cwd=cwd)
-      else:
-        returncode = subprocess.run(command, cwd=cwd).returncode
-      if returncode != 0:
-        ui.error(f"Iteration {iteration}'s batch failed (exit code {returncode}).", hint="Its runs' logs in QA-Board say which failed, and why")
-
-    # Now that we finished computing all the results, we will download the results and
-    # compute the objective function:
-    shared_batch_label = f"{ctx.obj['batch_label']}|iter{iteration}"
-    try:
-      return batch_objective_components(project, commit_id, shared_batch_label, optim_config['objective'], directions)
-    except ObjectiveError:
+      # a bug or a broken setup: only KeyboardInterrupt (SIGINT, SIGTERM) leaves the search "interrupted"
+      status, error = "failed", f"{type(e).__name__}: {e}"
       raise
-    except Exception as e:
-      ui.error(f"Iteration {iteration}: could not compute the objective: {e}")
-      return None
+    finally:
+      try:
+        self.update_batch(self.progress.ended(status, ended, error))
+      except Exception as e:
+        ui.warning(f"Could not update QA-Board: {e}")
+    if error:
+      raise click.ClickException(error)
+    if status == "interrupted":
+      raise ui.QAError("The tuning was stopped from QA-Board.", hint="Run the same command again to continue it")
+    if status == "failed":
+      raise ui.QAError("No evaluation succeeded.", hint="The logs of the iterations' runs say why")
+    self.print_results()
 
-  # The search is saved as it goes: running the same experiment again resumes it
-  checkpoint = Path(checkpoint)
-  if checkpoint.suffix == '.pkl':
-    # Older QA-Board servers and docs give scikit-optimize's pickle (e.g. checkpoint.pkl): we can't resume
-    # from it, but we save next to it (e.g. checkpoint.optuna.log), and the same command resumes later.
-    checkpoint = checkpoint.with_suffix('.optuna.log')
-  # the annotations the runs got are part of what an evaluation means: the search keeps those it started with
-  annotations = checkpoint.with_name(f'{checkpoint.name}.annotations')
-  if not options['resume'] and checkpoint.exists():
-    click.secho(f"Starting over (resume: false): removing {checkpoint}", fg='blue', err=True)
-    checkpoint.unlink()
-  if not checkpoint.exists() and annotations.exists():
-    rmtree(annotations)
-  os.environ[KEPT_ENV] = str(annotations.resolve())
-  if annotations.exists():
-    click.secho("The runs get the annotations the search started with, not the changes made since: with other ones, its evaluations couldn't be compared. "
-                "`resume: false` starts over with those of now.", fg='blue', err=True)
-  if checkpoint.exists() and checkpoint.stat().st_size > 0:
-    with checkpoint.open('rb') as f:
-      if f.read(1) != b'{':
-        raise ValueError(
-          f"{checkpoint} was saved by an older qa optimize, which QA-Board can't resume from. "
-          "Remove it, or give another --checkpoint, to start over."
-        )
-  checkpoint.parent.mkdir(parents=True, exist_ok=True)
-  n_objectives = len(options['objective_metrics']) if options['pareto'] else 1
-  study = make_study(
-    {**(optim_config.get('solver') or {})},
-    storage=make_storage(checkpoint),
-    n_objectives=n_objectives,
-    parallel_sampling=options['parallel_sampling'],
-  )
-  reason = check_resumable(study, {
-    "objective": options['objective'],
-    "pareto": options['pareto'],
-    "search_space": optim_config['search_space'],
-  })
-  if reason:
-    raise ValueError(reason)
+  def print_results(self):
+    from .tuning.report import result_lines
+    for line in result_lines(self.progress):
+      click.secho(line, fg='green', bold=not line.startswith(' '))
 
-  # `ask` gives us only the parameters being optimized,
-  # this wrapper adds back the parameters set to fixed values
-  def dim_mapping(opt_params):
-    return {**preset_params, **opt_params}
 
-  return objective, study, distributions, options, optim_config, dim_mapping, directions
+def test_name(output: dict[str, Any]) -> str:
+  """What makes two evaluations' runs the same test: the input, its configurations and the platform"""
+  return json.dumps([output.get('test_input_database'), output['test_input_path'], output.get('configurations'), output.get('platform')], sort_keys=True, default=str)
+
+
+def project_cwd() -> Path | None:
+  from .config import subproject
+  return subproject if str(subproject) != '.' else None
+
+
+def describes_params() -> bool:
+  """Whether the project's entrypoint has a params(context): read without running it"""
+  from .config import config
+  from .params_contract import has_params_hook
+  entrypoint = ((config or {}).get('project') or {}).get('entrypoint')
+  try:
+    return bool(entrypoint) and has_params_hook(Path(entrypoint).read_text(encoding='utf-8', errors='replace'))
+  except OSError:
+    return False
 
 
 class ObjectiveError(Exception):
@@ -439,18 +472,11 @@ def unknown_direction(metric: str) -> str:
   )
 
 
-def no_target(metric: str, loss: str) -> str:
-  return (
-    f"`objective.{metric}.loss: {loss}` compares {metric} to a target, and {metric} has none. "
-    f"Give it one with `objective.{metric}.target`, or compare to a reference batch with `objective.target`."
-  )
-
-
 class Directions:
   """
-  Which way is better for each metric of the objective, and its target: what the configuration says, else what the
-  code that computes it declared, else the metrics file (outputs.metrics in qaboard.yaml). Code declares metrics when
-  it runs: until the first evaluation, the server may not know them.
+  Which way is better for each metric of the objective: what the configuration says, else what the code that computes it
+  declared, else the metrics file (outputs.metrics in qaboard.yaml). Code declares metrics when it runs: until the
+  first evaluation, the server may not know them.
   """
   def __init__(self, objective: dict[str, dict[str, Any]], code: dict[str, dict[str, Any]] | None = None):
     self.objective = objective
@@ -479,142 +505,16 @@ class Directions:
     directions = {m: self.smaller_is_better(m) for m in self.objective}
     return {m: None if d is None else ('min' if d else 'max') for m, d in directions.items()}
 
-  def target(self, metric: str) -> float | None:
-    from .config import available_metrics
-    for target in (
-      self.objective[metric]['target'],
-      (self.code.get(metric) or {}).get('target'),
-      (available_metrics.get(metric) or {}).get('target'),
-    ):
-      if target is not None:
-        return target
-    return None
 
-
-def compares_to_reference(config_objective: dict[str, Any]) -> bool:
-  """`objective.target` names a reference batch: losses compare each run to the reference's"""
-  reference = config_objective.get('target') or {}
-  return 'id' in reference or 'branch' in reference or 'tag' in reference
-
-
-def check_objective(config_objective: dict[str, Any], directions: Directions):
+def check_objective(directions: Directions):
   """
-  Raises if a metric of the objective can't be computed, before running anything. Metrics nothing declared yet may be
+  Raises if we can't know which way is better for a metric, before running anything. Metrics nothing declared yet may be
   declared by the code when it runs: they are checked after the first evaluation.
   """
   directions.refresh()
-  for metric, options in directions.objective.items():
+  for metric in directions.objective:
     if directions.smaller_is_better(metric) is None:
       if directions.declared(metric):
         raise ValueError(unknown_direction(metric))
       ui.warning(f"qa optimize will read which way is better for {metric} from your runs, if they declare it.",
                  hint=f"Or say it in the objective: `{metric}: max` (higher is better) or `{metric}: min`")
-    compares_to_target = 'shift' in options['loss'] or 'relative' in options['loss']
-    if compares_to_target and not compares_to_reference(config_objective) and directions.target(metric) is None and directions.declared(metric):
-      raise ValueError(no_target(metric, options['loss']))
-
-
-relu = lambda x: x if x > 0 else 0
-
-def make_loss(options, smaller_is_better: bool):
-  """
-  Return a loss function of the form: loss(metric, metric_target)
-  """
-  loss = options['loss']
-  sign_inversion = (1 if smaller_is_better else -1)
-  if loss.endswith('identity'):
-    loss_inner = lambda x, x_t: x * sign_inversion
-  elif loss.endswith('shift'):
-    loss_inner = lambda x, x_t: (x - x_t) * sign_inversion
-  else:
-    loss_inner = lambda x, x_t: (x - x_t) / x_t * sign_inversion
-
-  if 'relu' in loss:
-    margin = options['margin']
-    loss_relu = lambda x, x_t: relu(loss_inner(x, x_t) + margin)
-    if 'square' in loss:
-      return lambda x, x_t: loss_relu(x, x_t)**2
-    return loss_relu
-  if 'square' in loss:
-    return lambda x, x_t: loss_inner(x, x_t)**2
-  return loss_inner
-
-
-def make_reduce(options):
-  """
-  Return a reduce/aggregation function used to aggregate many losses from different tests into a single number.
-  We normalize by the number of outputs to make it more easily human-understandable, but for `max`: the worst test's loss.
-  """
-  reduce_type = options['reduce']
-  if reduce_type == 'sum':
-    return lambda x: sum(x) / len(x)
-  if reduce_type == 'max':
-    # losses are minimized: the largest is the worst, whichever way is better for the metric
-    return max
-  if reduce_type == 'relu':
-    return lambda x: relu(sum(x)) / len(x)
-  from numpy.linalg import norm
-  return lambda x: norm(x, ord=int(reduce_type[1:])) / len(x)
-
-def batch_objective_components(project, commit_id, batch_label, config_objective, directions: Directions):
-  """
-  The loss of each metric of the objective for a batch, as {metric: weight * reduced loss}.
-  The objective is their sum; with `pareto: true` each is optimized on its own.
-  """
-  metrics = list(directions.objective)
-  # the runs may have declared metrics nothing knew before
-  directions.refresh()
-  smaller_is_better = {metric: directions.smaller_is_better(metric) for metric in metrics}
-  for metric, is_smaller_better in smaller_is_better.items():
-    if is_smaller_better is None:
-      raise ObjectiveError(unknown_direction(metric))
-  this_batch_info = batch_info(
-    reference=commit_id,
-    is_branch=False,
-    batch=batch_label,
-    project=project,
-    metrics=metrics,
-  )
-  # Compare to a reference's results, or to each metric's target
-  use_reference = compares_to_reference(config_objective)
-  if use_reference:
-    reference = config_objective['target']
-    target_batch_info = batch_info(
-      reference.get('id', reference.get('branch', reference.get('tag', ''))),
-      batch=reference.get('batch', 'default'),
-      is_branch='branch' in reference, # for tag we need special care...
-      # the working directory changed...
-      project=project,
-      metrics=metrics,
-    )
-
-  components = {}
-  for metric, options in directions.objective.items():
-    loss_name = options['loss']
-    loss = make_loss(options, bool(smaller_is_better[metric]))
-    compares_to_target = 'shift' in loss_name or 'relative' in loss_name
-    if compares_to_target and not use_reference and directions.target(metric) is None:
-      raise ObjectiveError(no_target(metric, loss_name))
-    losses = []
-    for output in this_batch_info['outputs'].values():
-      if not compares_to_target:
-        metric_target = None
-      elif use_reference:
-        output_target = matching_output(RunContext.from_api_output(output), target_batch_info['outputs'].values())
-        if not output_target:
-          raise ValueError(f"Could not find an output for {output['test_input_path']} in the target batch")
-        metric_target = output_target['metrics'][metric]
-      else:
-        metric_target = directions.target(metric)
-      if output['metrics'].get('is_failed'):
-        ui.error(f"A run failed: {output['output_dir_url'][2:]}")
-      else:
-        try:
-          losses.append(loss(output['metrics'][metric], metric_target) )
-        except Exception:
-          ui.error(f"No {metric} in the metrics of {output['output_dir_url'][2:]}")
-    if not losses:
-      raise ValueError(f"Could not compute the loss of {metric}: no run returned it.")
-    partial_objective = make_reduce(options)(losses)
-    components[metric] = float(options['weight'] * partial_objective)
-  return components

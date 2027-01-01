@@ -74,7 +74,7 @@ model on a slice of your test set:
 | A job template, a queue configuration | The runner's settings, and `runners.kubernetes.job_template` |
 | Logged metrics | What `run()` returns, or what your code logs with [`run.log()`](/docs/log-from-code) |
 | Artifacts | The output files a run writes in `context.output_dir` |
-| A hyperparameter search | [Tuning from the web app](/docs/tuning-from-the-webapp), and `qa optimize` |
+| A hyperparameter search | [Tuning from the web app](/docs/tuning-from-the-webapp), and [automated tuning](/docs/auto-optimization) (`qa optimize`, `qaboard.tune()`) |
 
 ## MLflow Projects on Kubernetes {/* #mlflow-projects */}
 **You have** an *MLproject* file, and you run it as Kubernetes Jobs with
@@ -139,7 +139,7 @@ jobs with `wandb launch -j <job> -q <queue> -c config.json`.
 | The agent's `max_jobs` | `concurrency`, for runs; the agent's `--jobs`, for batches |
 | `resource_args` in a launch config | [Runner settings per batch](/docs/batches-running-on-multiple-inputs#runner-settings-per-batch) |
 | `wandb launch -q <queue>` | `qa batch <batch>`, or **Run tests / tuning** in the web app |
-| Sweeps | Batches with a `matrix`, tuning from the web app, `qa optimize` |
+| Sweeps | Batches with a `matrix`, tuning from the web app, `qa optimize`, `qaboard.tune()` |
 
 **What differs:** you don't need an agent. `qa batch` creates the Jobs with your kubeconfig, so users need
 [permissions in a namespace](/docs/kubernetes-runner#permissions): see [Run batches on Kubernetes](/docs/kubernetes-runner).

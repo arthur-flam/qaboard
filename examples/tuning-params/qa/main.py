@@ -1,5 +1,5 @@
 """
-A toy image pipeline (sensor, denoise, sharpen, color) whose parameters come from configuration files.
+A toy image pipeline (sensor, denoise, sharpen, tone, color) whose parameters come from configuration files.
 
 run(context) computes made-up quality metrics from the parameters. params(context) describes the parameters to
 QA-Board's tuning form, in the contract of qaboard/params_contract.py: names, types, current values, ranges, where each value comes from.
@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-BLOCKS = ['sensor', 'denoise', 'sharpen', 'color']   # in pipeline order
+BLOCKS = ['sensor', 'denoise', 'sharpen', 'tone', 'color']   # in pipeline order
 
 
 def block_spec(block):
@@ -85,6 +85,9 @@ def run(context):
   noise = (0.05 / (0.2 + brightness)) * (1 - 0.6 * min(1, strength)) * (1 + 0.1 * values['sharpen.gain'])
   sharpness = 0.3 + 0.05 * values['sharpen.gain'] - 0.04 * strength * values['denoise.radius'] / 2
   halo = 0.2 + 0.15 * max(0, values['sharpen.gain'] - 0.8)
-  metrics = {"noise": round(noise, 4), "sharpness": round(sharpness, 4), "halo": round(halo, 4)}
+  # how far the tone curve is from what people prefer: open shadows, more in the dark scenes
+  table, preferred = values['tone.table'], [255 * (i / 16) ** (0.6 + 0.2 * brightness) for i in range(17)]
+  tone_error = sum(abs(a - b) for a, b in zip(table, preferred)) / len(table)
+  metrics = {"noise": round(noise, 4), "sharpness": round(sharpness, 4), "halo": round(halo, 4), "tone_error": round(tone_error, 3)}
   (context.output_dir / 'settings.json').write_text(json.dumps(values, indent=2))
   return metrics

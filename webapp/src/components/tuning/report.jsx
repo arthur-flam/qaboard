@@ -7,9 +7,10 @@ import { format } from "../../utils/numbers";
 import { updateSelected } from "../../routing/selection";
 import { usePrefsStore } from "../../stores/prefs";
 import { copyWithToast } from "../../utils/clipboard";
-import { position, as_json, as_yaml } from "./optimization";
+import { position, as_json, as_python, as_yaml } from "./optimization";
 import { prefill_form } from './prefill';
 import { model_from_values } from './model';
+import { array_text, mean_change } from './curve_plot';
 import { distinct_texts, hover_lines } from './labels';
 import { plural } from "../../utils/plural";
 
@@ -22,13 +23,22 @@ export const num = value => Number.isSafeInteger(value) ? String(value) : typeof
 export const value_text = (value, dimension) => {
   if (value === undefined) return '—';
   if (typeof value === 'string') return value;
+  // (a table of 4096 numbers would fill the page)
+  if (Array.isArray(value)) return array_text(value);
   if (dimension?.type === 'categorical' || typeof value !== 'number') return JSON.stringify(value);
   return Number.isInteger(value) ? String(value) : num(value);
+};
+const percent = change => Math.abs(change) < 0.0005 ? 'as now' : `${change > 0 ? '+' : '−'}${num(Number(Math.abs(change * 100).toPrecision(2)))}% on average`;
+// the same, where values are listed next to each other: a curve by how far it is from the current one
+export const short_value = (value, dimension) => {
+  const now = dimension?.type === 'curve' ? dimension.curve?.value ?? dimension.value : null;
+  const change = now && Array.isArray(value) ? mean_change(value, now) : null;
+  return change === null ? value_text(value, dimension) : percent(change);
 };
 // the parameters of an evaluation, in a plot's tooltip
 export const hover_params = (params, space) => {
   const dimensions = Object.fromEntries(space.map(d => [d.name, d]));
-  return Object.entries(params).map(([k, v]) => `${k}: ${hover_lines(dimensions[k] ? value_text(v, dimensions[k]) : JSON.stringify(v))}`).join('<br>');
+  return Object.entries(params).map(([k, v]) => `${k}: ${hover_lines(dimensions[k] ? short_value(v, dimensions[k]) : Array.isArray(v) ? array_text(v) : JSON.stringify(v))}`).join('<br>');
 };
 // Long values (command lines, paths) by what tells them apart, the same in every view: distinct_texts in labels.js
 export { distinct_texts, hover_lines };
@@ -54,6 +64,7 @@ export const category_labels = dimension => {
 };
 // A parameter's value in a table: long ones by what tells them apart, in full in their tooltip
 export const ParamValue = ({ value, dimension }) => {
+  if (Array.isArray(value)) return <span title={value_text(value)}>{short_value(value, dimension)}</span>;
   const text = value_text(value, dimension);
   const label = distinct_label(value, dimension);
   return label === text ? text : <span title={text}>{label}</span>;
@@ -116,6 +127,11 @@ export const Small = styled.div`
   .qa-optim-small h5 { margin: 0; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
 `;
 
+export const Wide = styled(Small)`
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  align-items: start;
+`;
+
 // Wide tables scroll sideways inside it. width: 0 + min-width: 100% takes the container's width without widening the page:
 // the commit page sizes its content to fit, so a plain overflow: auto would still push it wider.
 export const Scroll = styled.div`
@@ -133,8 +149,12 @@ export const ParamTable = styled(HTMLTable)`
 
 
 // Where the best value sits in its range, and every value the search tried
-export const RangeBar = ({ dimension, values, best }) => {
-  const width = 200, height = 26, pad = 6;
+export const RangeBar = ({ dimension, values, best, now }) => {
+  const width = 150, height = 26, pad = 6;
+  if (dimension.type === 'curve') {
+    const points = dimension.curve?.knobs?.length;
+    return <span className={Classes.TEXT_MUTED}>{points ? plural(points, 'point') : 'a curve'}, drawn below</span>;
+  }
   if (dimension.type === 'categorical') {
     const counts = new Map(dimension.choices.map(c => [JSON.stringify(c), 0]));
     values.forEach(v => counts.set(JSON.stringify(v), (counts.get(JSON.stringify(v)) ?? 0) + 1));
@@ -158,6 +178,7 @@ export const RangeBar = ({ dimension, values, best }) => {
   return <svg width={width} height={height + 12} role="img" aria-label={`Range ${num(dimension.low)} to ${num(dimension.high)}${dimension.log ? ', log scale' : ''}, best ${num(best)}`} style={{ overflow: 'visible', display: 'block' }}>
     <line x1={pad} x2={width - pad} y1={height / 2} y2={height / 2} stroke="var(--qa-border)" strokeWidth={4} strokeLinecap="round"/>
     {values.filter(v => typeof v === 'number').map((v, i) => <line key={i} x1={x(v)} x2={x(v)} y1={height / 2 - 5} y2={height / 2 + 5} stroke="var(--qa-text-muted)" strokeOpacity={0.45} strokeWidth={1}/>)}
+    {typeof now === 'number' && <circle cx={x(now)} cy={height / 2} r={5} fill="var(--qa-surface)" stroke="var(--qa-text-muted)" strokeWidth={2}><title>{`Now: ${num(now)}`}</title></circle>}
     {best_x !== null && <circle cx={best_x} cy={height / 2} r={6} fill="var(--qa-intent-primary)" stroke="var(--qa-surface)" strokeWidth={2}/>}
     <text x={pad} y={height + 10} fontSize={10} fill="var(--qa-text-muted)">{num(dimension.low)}</text>
     <text x={width - pad} y={height + 10} fontSize={10} fill="var(--qa-text-muted)" textAnchor="end">{num(dimension.high)}{dimension.log ? ' (log)' : ''}</text>
@@ -166,8 +187,8 @@ export const RangeBar = ({ dimension, values, best }) => {
 
 export const ImportanceBar = ({ value, missing = "Shown after 8 evaluations, with 2 parameters or more" }) => {
   if (typeof value !== 'number') return <Tooltip content={missing} hoverOpenDelay={200}><span className={Classes.TEXT_MUTED}>—</span></Tooltip>;
-  return <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 110 }}>
-    <div style={{ flex: 1, height: 6, borderRadius: 3, background: 'var(--qa-border)', overflow: 'hidden', minWidth: 60 }}>
+  return <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 90 }}>
+    <div style={{ flex: 1, height: 6, borderRadius: 3, background: 'var(--qa-border)', overflow: 'hidden', minWidth: 44 }}>
       <div style={{ width: `${Math.max(2, value * 100)}%`, height: '100%', background: 'var(--qa-intent-primary)', borderRadius: 3 }}/>
     </div>
     <span className="qa-optim-num" style={{ width: 34, textAlign: 'right' }}>{Math.round(value * 100)}%</span>
@@ -185,14 +206,16 @@ export const useTryParameters = (project, label) => {
   };
 };
 
-export const CopyMenu = ({ params, what = 'the best parameters' }) => <PopoverNext
+// sdk: for the script that tuned them, that no form can start
+export const CopyMenu = ({ params, what = 'the best parameters', sdk = false, text = 'Copy', intent }) => <PopoverNext
   placement="bottom-end"
   content={<Menu>
-    <MenuItem icon="code" text="As preset_params, for another tuning" onClick={() => copyWithToast(`preset_params:\n${as_yaml(params)}\n`, { what })}/>
-    <MenuItem icon="code-block" text="As JSON, for qa --tuning" onClick={() => copyWithToast(as_json(params), { what })}/>
+    {sdk && <MenuItem icon="code" text="As a Python dict" onClick={() => copyWithToast(as_python(params), { what })}/>}
+    {!sdk && <MenuItem icon="code" text="As preset_params, for another tuning" onClick={() => copyWithToast(`preset_params:\n${as_yaml(params)}\n`, { what })}/>}
+    <MenuItem icon="code-block" text={sdk ? 'As JSON' : 'As JSON, for qa --tuning'} onClick={() => copyWithToast(as_json(params), { what })}/>
   </Menu>}
 >
-  <Button icon="duplicate" endIcon="caret-down" text="Copy"/>
+  <Button icon="duplicate" endIcon="caret-down" text={text} intent={intent} data-testid="copy-best"/>
 </PopoverNext>;
 
 

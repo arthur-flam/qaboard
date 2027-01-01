@@ -1,0 +1,1260 @@
+{
+ "_": "An automated tuning's configuration, and what `qa optimize`, the server and the web app say is wrong with it: qaboard/tuning/config.py (check_config) and space.py (parse_space) / webapp/src/components/tuning/optimize_config.js and search_space.js. `config` is YAML text: 1.0 isn't 1. `described`: with what the project's params() answers.",
+ "cases": [
+  {
+   "name": "the shortest",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": []
+  },
+  {
+   "name": "numbers as people write them",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lr: {min: 1e-5, max: 1E-1, log: true, value: 1e-3}\n",
+   "errors": []
+  },
+  {
+   "name": "not a mapping",
+   "config": "- a\n- b\n",
+   "errors": [
+    "The configuration must be a YAML mapping, with at least an `objective` and a `search_space`."
+   ]
+  },
+  {
+   "name": "empty",
+   "config": "{}\n",
+   "errors": [
+    "The configuration must say what to optimize in `objective`, from your project's metrics.",
+    "The configuration must list the parameters to tune in `search_space`."
+   ]
+  },
+  {
+   "name": "every setting",
+   "config": "objective:\n  psnr: max\n  latency_ms: {goal: min, weight: 0.5}\n  luma: {goal: target, target: 0.18}\n  sharpness: {goal: max, over: worst}\nconstraints:\n  latency_ms: {max: 20}\n  noise: {max: 0.1, over: mean}\nsearch_space:\n  denoise.strength:\n  denoise.radius: {type: Integer, min: 1, max: 9, step: 2}\n  sharpen.gain: {min: 0.1, max: 10.0, log: true}\n  denoise.kernel: {categories: [box, gaussian]}\n  denoise.bypass: {type: Bool}\n  color.*: {around: 0.3}\n  color.chip: false\n  gamma.table: {type: Curve, points: 4, around: 0.2, monotonic: true}\nevaluations: 40\npreset_params: {debug: false}\nbaseline: true\nparallel_sampling: 2\nearly_stopping: {patience: 15}\npareto: false\nsolver: {sampler: auto, seed: 101, n_startup_trials: 8}\nresume: true\nkeep_all_best_iters: false\n",
+   "errors": []
+  },
+  {
+   "name": "an unknown setting",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nevaluation: 30\n",
+   "errors": [
+    "The configuration has an unknown setting, `evaluation`. Did you mean `evaluations`?"
+   ]
+  },
+  {
+   "name": "an unknown setting that looks like nothing",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nzzz: 1\n",
+   "errors": [
+    "The configuration has an unknown setting, `zzz`. Expected: objective, constraints, search_space, evaluations, preset_params, baseline, parallel_sampling, early_stopping, pareto, solver, resume, keep_all_best_iters."
+   ]
+  },
+  {
+   "name": "no search space",
+   "config": "objective: {psnr: max}\n",
+   "errors": [
+    "The configuration must list the parameters to tune in `search_space`."
+   ]
+  },
+  {
+   "name": "no objective",
+   "config": "search_space: {x: {min: 0.0, max: 1.0}}\n",
+   "errors": [
+    "The configuration must say what to optimize in `objective`, from your project's metrics."
+   ]
+  },
+  {
+   "name": "the previous search space",
+   "config": "objective: {psnr: max}\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n",
+   "errors": [
+    "`search_space` is a mapping now: `name: {min: 0.0, max: 1.0}` or `name: {categories: [a, b]}`, instead of a list of `- Real:`, `- Integer:` and `- Categorical:`.",
+    "The configuration's format changed: see {docs}"
+   ]
+  },
+  {
+   "name": "a search space that is a text",
+   "config": "objective: {psnr: max}\nsearch_space: threshold\n",
+   "errors": [
+    "`search_space` must be a mapping of parameters, like `threshold: {min: 0.0, max: 1.0}`, not `threshold`."
+   ]
+  },
+  {
+   "name": "whole bounds without a type",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  radius: {min: 0, max: 10}\n",
+   "errors": []
+  },
+  {
+   "name": "whole bounds without a type, with a step",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  radius: {min: 0, max: 10, step: 2}\n",
+   "errors": []
+  },
+  {
+   "name": "a bound written with a decimal",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  radius: {min: 0, max: 10.0}\n",
+   "errors": []
+  },
+  {
+   "name": "no range: the project may have it",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  radius: {type: Integer}\n",
+   "errors": []
+  },
+  {
+   "name": "only one bound: the project may have the other",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  radius: {min: 3}\n",
+   "errors": []
+  },
+  {
+   "name": "bounds in the wrong order",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 2.5, max: 1.5}\n",
+   "errors": [
+    "`x`'s `min` (2.5) must be smaller than its `max` (1.5)."
+   ]
+  },
+  {
+   "name": "not a number",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: a, max: 1.0}\n",
+   "errors": [
+    "`x` needs a number for `min`, not `a`."
+   ]
+  },
+  {
+   "name": "decimals for an Integer",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {type: Integer, min: 0.5, max: 3}\n",
+   "errors": [
+    "`x` is an Integer: its bounds must be whole numbers, not 0.5 and 3."
+   ]
+  },
+  {
+   "name": "log from 0",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0, max: 1.0, log: true}\n",
+   "errors": [
+    "`x` uses `log: true`, so its `min` (0) must be above 0."
+   ]
+  },
+  {
+   "name": "log that isn't a boolean",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.1, max: 1.0, log: 10}\n",
+   "errors": [
+    "`x`'s `log` must be `true` or `false`, not `10`."
+   ]
+  },
+  {
+   "name": "a step larger than the range",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0, step: 2}\n",
+   "errors": [
+    "`x`'s `step` (2) is larger than its range."
+   ]
+  },
+  {
+   "name": "a negative step",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0, step: -0.1}\n",
+   "errors": [
+    "`x`'s `step` must be a positive number, not `-0.1`."
+   ]
+  },
+  {
+   "name": "a step of an Integer",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {type: Integer, min: 0, max: 10, step: 0.5}\n",
+   "errors": [
+    "`x` is an Integer: its `step` must be a whole number, not 0.5."
+   ]
+  },
+  {
+   "name": "around a value",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {value: 0.35, around: 0.3}\n",
+   "errors": []
+  },
+  {
+   "name": "around nothing known: the project may say",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {around: 0.3}\n",
+   "errors": []
+  },
+  {
+   "name": "around that isn't a number",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0, value: 0.5, around: a lot}\n",
+   "errors": [
+    "`x`'s `around` must be a positive number, like 0.3 for within 30% of the current value, not `a lot`."
+   ]
+  },
+  {
+   "name": "a value that isn't a number",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0, value: a}\n",
+   "errors": [
+    "`x`'s `value` must be a number, not `a`."
+   ]
+  },
+  {
+   "name": "no category",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {categories: []}\n",
+   "errors": [
+    "`x` needs a list of `categories`."
+   ]
+  },
+  {
+   "name": "one category",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {categories: [a]}\n",
+   "errors": [
+    "`x` has a single category: set it in `preset_params` instead of tuning it."
+   ]
+  },
+  {
+   "name": "a category twice",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {categories: [a, b, a]}\n",
+   "errors": [
+    "`x` lists the same category twice."
+   ]
+  },
+  {
+   "name": "lists as categories",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {categories: [[1, 2], [3, 4]]}\n",
+   "errors": [
+    "`x`'s categories must be numbers, strings or booleans."
+   ]
+  },
+  {
+   "name": "a field of another type",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {categories: [a, b], min: 1}\n",
+   "errors": [
+    "`x` is a Categorical: `min` doesn't apply to it."
+   ]
+  },
+  {
+   "name": "the previous fields",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {low: 0.0, high: 1.0}\n",
+   "errors": [
+    "`x` says `low`: it's written `min` now."
+   ]
+  },
+  {
+   "name": "a typo",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {mni: 0.0, max: 1.0}\n",
+   "errors": [
+    "`x` has an unknown setting, `mni`. Did you mean `min`?"
+   ]
+  },
+  {
+   "name": "an unknown field",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {zzz: 0.0}\n",
+   "errors": [
+    "`x` has an unknown setting, `zzz`. Expected: type, min, max, step, log, value, around, categories, size, shape, points, integer, monotonic, change, fixed_ends, keep_sum."
+   ]
+  },
+  {
+   "name": "an unknown type",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {type: Float, min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`x` has an unknown `type: Float`. Expected one of: Integer, Real, Bool, Categorical, Curve."
+   ]
+  },
+  {
+   "name": "a type in lowercase",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {type: integer, min: 0, max: 3}\n",
+   "errors": [
+    "`x` has an unknown `type: integer`. Did you mean `Integer`?"
+   ]
+  },
+  {
+   "name": "not fields",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: 3\n",
+   "errors": [
+    "`x` must be a mapping, like `{min: 0.0, max: 1.0}`, not `3`."
+   ]
+  },
+  {
+   "name": "a small and a large bound",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.00001, max: 0.000001}\n  y: {min: 2000000.5, max: 1000000}\n",
+   "errors": [
+    "`x`'s `min` (1e-05) must be smaller than its `max` (1e-06).",
+    "`y`'s `min` (2e+06) must be smaller than its `max` (1e+06)."
+   ]
+  },
+  {
+   "name": "several problems",
+   "config": "objective: {psnr: max, ms: lower}\nevaluations: 0\nsearch_space:\n  x: {min: 3.5, max: 1.5}\n  y: {categories: [a]}\n",
+   "errors": [
+    "`objective.ms` says `lower`: expected `max` (higher is better), `min` (lower is better) or `target`.",
+    "`evaluations` must be a positive whole number, not `0`.",
+    "`x`'s `min` (3.5) must be smaller than its `max` (1.5).",
+    "`y` has a single category: set it in `preset_params` instead of tuning it."
+   ]
+  },
+  {
+   "name": "a curve",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lut: {value: [0, 64, 128, 255], around: 0.2}\n",
+   "errors": [
+    "`lut` has only whole numbers: say `integer: true` if your code needs them whole, else `integer: false`."
+   ]
+  },
+  {
+   "name": "a curve from scratch",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lut: {type: Curve, size: 64, min: 0, max: 1, points: 5}\n",
+   "errors": []
+  },
+  {
+   "name": "a curve without its range",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lut: {type: Curve, size: 64}\n",
+   "errors": []
+  },
+  {
+   "name": "a curve the project describes",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lut: {type: Curve, points: 6, monotonic: true}\n",
+   "errors": []
+  },
+  {
+   "name": "a curve with too much around",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lut: {value: [1, 2, 3, 4], around: 2}\n",
+   "errors": [
+    "`lut`'s `around` is at most 1 (from nothing to twice the current values), not 2: use `change: offset` to go further."
+   ]
+  },
+  {
+   "name": "a curve that isn't monotonic",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lut: {value: [1, 3, 2, 4], monotonic: true}\n",
+   "errors": [
+    "`lut` is `monotonic`, and its current value isn't: fix it, or remove `monotonic`."
+   ]
+  },
+  {
+   "name": "log on a curve",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lut: {value: [1, 2, 3, 4], log: true}\n",
+   "errors": [
+    "`lut` uses `log`, which is for curves without a current `value`: `change: gain` already moves small and large values alike."
+   ]
+  },
+  {
+   "name": "a goal nobody knows",
+   "config": "objective:\n  psnr: best\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.psnr` says `best`: expected `max` (higher is better), `min` (lower is better) or `target`."
+   ]
+  },
+  {
+   "name": "an objective that is a number",
+   "config": "objective:\n  psnr: 3\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.psnr` must be `max`, `min`, or a mapping (e.g. `goal: max` and `weight: 2`), not `3`."
+   ]
+  },
+  {
+   "name": "a target without its value",
+   "config": "objective:\n  luma: target\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.luma` aims at a target: say which with `target: <number>`."
+   ]
+  },
+  {
+   "name": "a target and a goal",
+   "config": "objective:\n  ms: {goal: min, target: 20}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.ms` has a `target` and `goal: min`: to get close to the target, `goal: target`. To stay under or over a value, use `constraints`."
+   ]
+  },
+  {
+   "name": "a target that isn't a number",
+   "config": "objective:\n  luma: {target: high}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.luma.target` must be a number, not `high`."
+   ]
+  },
+  {
+   "name": "only a target",
+   "config": "objective:\n  luma: {target: 0.18}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": []
+  },
+  {
+   "name": "a null weight",
+   "config": "objective:\n  psnr: {goal: max, weight: 0}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.psnr.weight` must be a positive number, not `0`."
+   ]
+  },
+  {
+   "name": "an unknown over",
+   "config": "objective:\n  psnr: {goal: max, over: max}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.psnr.over` is `max`, expected mean, median or worst."
+   ]
+  },
+  {
+   "name": "the previous loss",
+   "config": "objective:\n  ms: {goal: min, loss: relu_shift, margin: 3}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.ms` says `loss`, which is gone: a score is the change from the current values, and limits go in `constraints`.",
+    "The configuration's format changed: see {docs}"
+   ]
+  },
+  {
+   "name": "the previous reduce",
+   "config": "objective:\n  ms: {goal: min, reduce: max}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.ms` says `reduce`, which is gone: it's `over: mean`, `median` or `worst`.",
+    "The configuration's format changed: see {docs}"
+   ]
+  },
+  {
+   "name": "an objective's typo",
+   "config": "objective:\n  ms: {goal: min, wieght: 2}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`objective.ms` has an unknown setting, `wieght`. Did you mean `weight`?"
+   ]
+  },
+  {
+   "name": "limits that aren't a mapping",
+   "config": "objective:\n  psnr: max\nconstraints: 20\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`constraints` must be a mapping of metrics to their limits, like `latency_ms: {max: 20}`, not `20`."
+   ]
+  },
+  {
+   "name": "a limit that is a number",
+   "config": "objective:\n  psnr: max\nconstraints: {ms: 20}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`constraints.ms` must be a mapping with `max` or `min`, like `{max: 20}`, not `20`."
+   ]
+  },
+  {
+   "name": "a limit without a bound",
+   "config": "objective:\n  psnr: max\nconstraints: {ms: {over: mean}}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`constraints.ms` needs `max` or `min`."
+   ]
+  },
+  {
+   "name": "a limit that isn't a number",
+   "config": "objective:\n  psnr: max\nconstraints: {ms: {max: fast}}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`constraints.ms.max` must be a number, not `fast`."
+   ]
+  },
+  {
+   "name": "limits in the wrong order",
+   "config": "objective:\n  psnr: max\nconstraints: {ms: {min: 30, max: 20}}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`constraints.ms`'s `min` (30) is above its `max` (20)."
+   ]
+  },
+  {
+   "name": "a limit's unknown field",
+   "config": "objective:\n  psnr: max\nconstraints: {ms: {maximum: 20}}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`constraints.ms` has an unknown setting, `maximum`. Did you mean `max`?"
+   ]
+  },
+  {
+   "name": "a limit's unknown over",
+   "config": "objective:\n  psnr: max\nconstraints: {ms: {max: 20, over: p99}}\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`constraints.ms.over` is `p99`, expected mean, median or worst."
+   ]
+  },
+  {
+   "name": "evaluations that aren't whole",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nevaluations: 2.5\n",
+   "errors": [
+    "`evaluations` must be a positive whole number, not `2.5`."
+   ]
+  },
+  {
+   "name": "no evaluation in parallel",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nparallel_sampling: 0\n",
+   "errors": [
+    "`parallel_sampling` must be a positive whole number, not `0`."
+   ]
+  },
+  {
+   "name": "early stopping when it has converged",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nearly_stopping: true\n",
+   "errors": []
+  },
+  {
+   "name": "patience alone",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nearly_stopping: 10\n",
+   "errors": []
+  },
+  {
+   "name": "patience that is a text",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nearly_stopping: {patience: soon}\n",
+   "errors": [
+    "`early_stopping.patience` must be a positive whole number, not `soon`."
+   ]
+  },
+  {
+   "name": "early stopping's typo",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nearly_stopping: {patiense: 10}\n",
+   "errors": [
+    "`early_stopping` has an unknown setting, `patiense`. Did you mean `patience`?"
+   ]
+  },
+  {
+   "name": "switches",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\npareto: maybe\nresume: 1\nbaseline: 0\nkeep_all_best_iters: [a]\n",
+   "errors": [
+    "`pareto` must be `true` or `false`, not `maybe`.",
+    "`baseline` must be `true` or `false`, not `0`.",
+    "`resume` must be `true` or `false`, not `1`.",
+    "`keep_all_best_iters` must be `true` or `false`, not `['a']`."
+   ]
+  },
+  {
+   "name": "Pareto with one metric",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\npareto: true\n",
+   "errors": [
+    "`pareto: true` needs two or three metrics in the `objective`: with one, there is no trade-off to explore."
+   ]
+  },
+  {
+   "name": "Pareto with four",
+   "config": "objective:\n  a: max\n  b: max\n  c: max\n  d: max\npareto: true\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`pareto: true` supports at most three metrics in the `objective`."
+   ]
+  },
+  {
+   "name": "a solver that is a text",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nsolver: tpe\n",
+   "errors": [
+    "`solver` must be a mapping, e.g. `sampler: random`, not `tpe`."
+   ]
+  },
+  {
+   "name": "an unknown sampler",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nsolver: {sampler: cma}\n",
+   "errors": [
+    "Unknown `solver.sampler: cma`. Expected one of: auto, random."
+   ]
+  },
+  {
+   "name": "the previous solver",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nsolver: {name: scikit-optimize, n_initial_points: 5}\n",
+   "errors": [
+    "`solver` has an unknown setting, `name`. Expected: sampler, seed, n_startup_trials."
+   ]
+  },
+  {
+   "name": "a negative seed",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nsolver: {seed: -1}\n",
+   "errors": [
+    "`solver.seed` must be a whole number, not `-1`."
+   ]
+  },
+  {
+   "name": "no startup trial",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nsolver: {n_startup_trials: 0}\n",
+   "errors": [
+    "`solver.n_startup_trials` must be a positive whole number, not `0`."
+   ]
+  },
+  {
+   "name": "preset_params that are a list",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\npreset_params: [a]\n",
+   "errors": [
+    "`preset_params` must be a mapping of parameters to their values, not `['a']`."
+   ]
+  },
+  {
+   "name": "fixed and tuned",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\npreset_params: {threshold: 0.5}\n",
+   "errors": [
+    "`threshold` is both in `preset_params` and in the `search_space`: keep it in one of them."
+   ]
+  },
+  {
+   "name": "fixed, and left out of a pattern",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n  a.*:\n  a.b: false\npreset_params: {a.b: 0.5}\n",
+   "errors": []
+  }
+ ],
+ "answers": {
+  "one": {
+   "version": 1,
+   "available": true,
+   "configurations": [
+    {
+     "configs": [
+      "base.yaml"
+     ],
+     "tests": 3,
+     "params": [
+      {
+       "key": "denoise.strength",
+       "type": "Real",
+       "value": 0.35,
+       "min": 0,
+       "max": 1
+      },
+      {
+       "key": "denoise.radius",
+       "type": "Integer",
+       "value": 2,
+       "min": 1,
+       "max": 5
+      },
+      {
+       "key": "denoise.kernel",
+       "type": "Categorical",
+       "value": "box",
+       "categories": [
+        "box",
+        "gaussian",
+        "bilateral",
+        "median",
+        "none"
+       ]
+      },
+      {
+       "key": "denoise.bypass",
+       "type": "Bool",
+       "value": false
+      },
+      {
+       "key": "denoise.chip",
+       "type": "String",
+       "value": "v2",
+       "readonly": true
+      },
+      {
+       "key": "denoise.__Version__",
+       "type": "Categorical",
+       "value": "1.0",
+       "categories": [
+        "1.0",
+        "1.1"
+       ],
+       "structural": true
+      },
+      {
+       "key": "sharpen.gain",
+       "type": "Real",
+       "value": 0.8
+      },
+      {
+       "key": "sharpen.offset",
+       "type": "Real",
+       "value": 0
+      },
+      {
+       "key": "color.exposure",
+       "type": "Integer",
+       "value": 220,
+       "min": 0,
+       "max": 65535
+      },
+      {
+       "key": "color.gamma",
+       "type": "Integer",
+       "shape": [
+        33
+       ],
+       "min": 0,
+       "max": 1023,
+       "value": [
+        0,
+        215,
+        294,
+        353,
+        401,
+        444,
+        482,
+        516,
+        548,
+        578,
+        606,
+        633,
+        658,
+        682,
+        705,
+        727,
+        749,
+        770,
+        790,
+        809,
+        828,
+        846,
+        864,
+        882,
+        899,
+        915,
+        932,
+        948,
+        963,
+        979,
+        994,
+        1008,
+        1023
+       ]
+      },
+      {
+       "key": "color.matrix",
+       "type": "Real",
+       "shape": [
+        3,
+        3
+       ],
+       "value": [
+        [
+         1.5,
+         -0.3,
+         -0.2
+        ],
+        [
+         -0.2,
+         1.4,
+         -0.2
+        ],
+        [
+         0,
+         -0.4,
+         1.4
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "two": {
+   "version": 1,
+   "available": true,
+   "configurations": [
+    {
+     "configs": [
+      "base.yaml"
+     ],
+     "tests": 3,
+     "params": [
+      {
+       "key": "denoise.strength",
+       "type": "Real",
+       "value": 0.35,
+       "min": 0,
+       "max": 1
+      },
+      {
+       "key": "denoise.radius",
+       "type": "Integer",
+       "value": 2,
+       "min": 1,
+       "max": 5
+      },
+      {
+       "key": "denoise.kernel",
+       "type": "Categorical",
+       "value": "box",
+       "categories": [
+        "box",
+        "gaussian",
+        "bilateral",
+        "median",
+        "none"
+       ]
+      },
+      {
+       "key": "denoise.bypass",
+       "type": "Bool",
+       "value": false
+      },
+      {
+       "key": "denoise.chip",
+       "type": "String",
+       "value": "v2",
+       "readonly": true
+      },
+      {
+       "key": "denoise.__Version__",
+       "type": "Categorical",
+       "value": "1.0",
+       "categories": [
+        "1.0",
+        "1.1"
+       ],
+       "structural": true
+      },
+      {
+       "key": "sharpen.gain",
+       "type": "Real",
+       "value": 0.8
+      },
+      {
+       "key": "sharpen.offset",
+       "type": "Real",
+       "value": 0
+      },
+      {
+       "key": "color.exposure",
+       "type": "Integer",
+       "value": 220,
+       "min": 0,
+       "max": 65535
+      },
+      {
+       "key": "color.gamma",
+       "type": "Integer",
+       "shape": [
+        33
+       ],
+       "min": 0,
+       "max": 1023,
+       "value": [
+        0,
+        215,
+        294,
+        353,
+        401,
+        444,
+        482,
+        516,
+        548,
+        578,
+        606,
+        633,
+        658,
+        682,
+        705,
+        727,
+        749,
+        770,
+        790,
+        809,
+        828,
+        846,
+        864,
+        882,
+        899,
+        915,
+        932,
+        948,
+        963,
+        979,
+        994,
+        1008,
+        1023
+       ]
+      },
+      {
+       "key": "color.matrix",
+       "type": "Real",
+       "shape": [
+        3,
+        3
+       ],
+       "value": [
+        [
+         1.5,
+         -0.3,
+         -0.2
+        ],
+        [
+         -0.2,
+         1.4,
+         -0.2
+        ],
+        [
+         0,
+         -0.4,
+         1.4
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "configs": [
+      "night.yaml"
+     ],
+     "tests": 1,
+     "params": [
+      {
+       "key": "denoise.strength",
+       "type": "Real",
+       "value": 0.6,
+       "min": 0,
+       "max": 0.9
+      },
+      {
+       "key": "denoise.radius",
+       "type": "Integer",
+       "value": 2,
+       "min": 1,
+       "max": 5
+      },
+      {
+       "key": "denoise.kernel",
+       "type": "Categorical",
+       "value": "box",
+       "categories": [
+        "box",
+        "gaussian",
+        "bilateral",
+        "median",
+        "none"
+       ]
+      },
+      {
+       "key": "denoise.bypass",
+       "type": "Bool",
+       "value": false
+      },
+      {
+       "key": "denoise.chip",
+       "type": "String",
+       "value": "v2",
+       "readonly": true
+      },
+      {
+       "key": "denoise.__Version__",
+       "type": "Categorical",
+       "value": "1.0",
+       "categories": [
+        "1.0",
+        "1.1"
+       ],
+       "structural": true
+      },
+      {
+       "key": "sharpen.offset",
+       "type": "Real",
+       "value": 0
+      },
+      {
+       "key": "color.exposure",
+       "type": "Integer",
+       "value": 220,
+       "min": 0,
+       "max": 65535
+      },
+      {
+       "key": "color.gamma",
+       "type": "Integer",
+       "shape": [
+        33
+       ],
+       "min": 0,
+       "max": 1023,
+       "value": [
+        0,
+        215,
+        294,
+        353,
+        401,
+        444,
+        482,
+        516,
+        548,
+        578,
+        606,
+        633,
+        658,
+        682,
+        705,
+        727,
+        749,
+        770,
+        790,
+        809,
+        828,
+        846,
+        864,
+        882,
+        899,
+        915,
+        932,
+        948,
+        963,
+        979,
+        994,
+        1008,
+        1023
+       ]
+      },
+      {
+       "key": "color.matrix",
+       "type": "Real",
+       "shape": [
+        3,
+        3
+       ],
+       "value": [
+        [
+         1.5,
+         -0.3,
+         -0.2
+        ],
+        [
+         -0.2,
+         1.4,
+         -0.2
+        ],
+        [
+         0,
+         -0.4,
+         1.4
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "none": null
+ },
+ "described": [
+  {
+   "name": "as the project says",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.strength:\n  denoise.radius:\n  denoise.kernel:\n  denoise.bypass:\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 4,
+   "evaluations": 39,
+   "startup": 7
+  },
+  {
+   "name": "a whole block",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.*:\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 4,
+   "evaluations": 39,
+   "startup": 7
+  },
+  {
+   "name": "the numbers of a block",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.*: {around: 0.5}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 2,
+   "evaluations": 25,
+   "startup": 5
+  },
+  {
+   "name": "a block without one",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.*:\n  denoise.kernel: false\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 3,
+   "evaluations": 30,
+   "startup": 6
+  },
+  {
+   "name": "a block with vectors",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.*:\n",
+   "errors": [],
+   "notes": [
+    "`color.*` leaves out its vectors (color.gamma, color.matrix): name them to tune them as curves."
+   ],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "nothing matches",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  zzz.*:\n",
+   "errors": [
+    "`zzz.*` matches no parameter. The project's params() describes none with such a name."
+   ]
+  },
+  {
+   "name": "a pattern without params()",
+   "answer": "none",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.*:\n",
+   "errors": [
+    "`denoise.*` matches no parameter. Patterns need the project to describe its parameters with params(context)."
+   ]
+  },
+  {
+   "name": "everything is left out",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.kernel: false\n",
+   "errors": [
+    "The `search_space` leaves no parameter to tune."
+   ]
+  },
+  {
+   "name": "read-only",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.chip: {categories: [v1, v2]}\n",
+   "errors": [
+    "`denoise.chip` is read-only: the project says it can't be changed."
+   ]
+  },
+  {
+   "name": "no range",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  sharpen.gain:\n",
+   "errors": [],
+   "notes": [
+    "`sharpen.gain` has no range: it's searched from 0.4 to 1.6, from half to twice its current value. Set `min` and `max` to choose."
+   ],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "no range, and 0 now",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  sharpen.offset:\n",
+   "errors": [
+    "`sharpen.offset` needs both `min` and `max`, or `around`: its project's params() gives no range, and it's 0 now."
+   ]
+  },
+  {
+   "name": "around 0",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  sharpen.offset: {around: 0.5}\n",
+   "errors": [
+    "`sharpen.offset` is 0 now: 50% around it is nothing. Give a range with `min` and `max`."
+   ]
+  },
+  {
+   "name": "near the current value",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.exposure: {around: 0.3}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "whole bounds of a number",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  sharpen.gain: {min: 0, max: 3}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "beyond what the project allows",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.radius: {max: 9}\n",
+   "errors": [],
+   "notes": [
+    "`denoise.radius` is searched beyond what the project allows: its max is 5."
+   ],
+   "knobs": 1,
+   "evaluations": 9,
+   "startup": 4
+  },
+  {
+   "name": "the value is outside",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.strength: {min: 0.5}\n",
+   "errors": [],
+   "notes": [
+    "`denoise.strength` is 0.35 now, outside of the range searched (0.5 to 1)."
+   ],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "options of our own",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.radius: {categories: [1, 3, 5]}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 3,
+   "startup": 4
+  },
+  {
+   "name": "a curve",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.gamma: {points: 4, around: 0.2}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 3,
+   "evaluations": 30,
+   "startup": 6
+  },
+  {
+   "name": "a curve as it is",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.gamma:\n  color.matrix:\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 13,
+   "evaluations": 80,
+   "startup": 12
+  },
+  {
+   "name": "a curve with its range",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.gamma: {min: 0, max: 900}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 4,
+   "evaluations": 35,
+   "startup": 7
+  },
+  {
+   "name": "a name it doesn't have",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.strenght: {min: 0.0, max: 1.0}\n",
+   "errors": [],
+   "notes": [
+    "`denoise.strenght` isn't among the parameters the project describes: did you mean `denoise.strength`?"
+   ],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "a name like no other",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  zzz: {min: 0.0, max: 1.0}\n",
+   "errors": [],
+   "notes": [
+    "`zzz` isn't among the parameters the project describes."
+   ],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "nothing said, without params()",
+   "answer": "none",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  threshold:\n",
+   "errors": [
+    "`threshold` needs a range (`min` and `max`) or a list of `categories`: the project doesn't describe its parameters with params(context)."
+   ]
+  },
+  {
+   "name": "the configurations disagree",
+   "answer": "two",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.strength:\n",
+   "errors": [],
+   "notes": [
+    "`denoise.strength` doesn't have the same value in all the tests: each evaluation gives them all the same one."
+   ],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "only some of the tests have it",
+   "answer": "two",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  sharpen.gain: {min: 0.0, max: 3.0}\n",
+   "errors": [],
+   "notes": [
+    "`sharpen.gain` doesn't have the same value in all the tests: each evaluation gives them all the same one."
+   ],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4
+  },
+  {
+   "name": "few combinations",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  denoise.radius:\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 5,
+   "startup": 4
+  }
+ ]
+}

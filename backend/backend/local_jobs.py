@@ -213,10 +213,23 @@ def persist_final_status(batch_id, submission) -> bool:
         WHERE id IN (SELECT id FROM batches WHERE id = :batch_id FOR UPDATE SKIP LOCKED)
           AND data->'submissions'->:submission_id->>'status' = 'submitted'
       """), {"batch_id": batch_id, "submission_id": submission_id, "patch": json.dumps(patch)})
-      return result.rowcount > 0
+      recorded = result.rowcount > 0
+    if recorded:
+      _tuning_ended(batch_id, submission)
+    return recorded
   except Exception as e:
     logger.warning("Could not record the status of the `qa batch` %s of batch %s: %s", submission_id, batch_id, e)
     return False
+
+
+def _tuning_ended(batch_id: int, submission: dict) -> None:
+  """The `qa optimize` the server ran ended: if it was killed, its batch still says that it runs. In a session of its own, like the status"""
+  from sqlalchemy.orm import Session
+  from backend import tuning_experiments
+  from backend.database import engine
+  from backend.models import Batch
+  with Session(engine) as session:
+    tuning_experiments.driver_ended(session, session.get(Batch, batch_id), submission, error=submission.get('error'))
 
 
 def _kill(submission_id: str, submission: dict, grace: float = 3) -> None:

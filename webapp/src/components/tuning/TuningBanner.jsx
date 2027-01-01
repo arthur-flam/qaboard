@@ -7,6 +7,7 @@ import { is_from_code } from "../../comparison/sameInputs";
 import { updateSelected } from "../../routing/selection";
 import { metric_info } from "../../metrics/metricDefinitions";
 import { best_of, tuning_kind } from "./analysis";
+import { change_text, iterations, summarize } from "./optimization";
 import { metric_value, value_text } from "./report";
 import { Callout } from "../headings";
 import { plural } from "../../utils/plural";
@@ -27,6 +28,14 @@ const Best = ({ best, analysis, available_metrics }) => {
     another && ` ${short_label(available_metrics, another)} prefers others.`}</>;
 };
 
+// "4.2% better than the current values", when the search found something
+const Found = ({ batch }) => {
+  const { best, relative, pareto, baseline, sdk } = summarize(batch.data, iterations(batch.outputs, batch.data?.optimization_scores));
+  const better = relative && !pareto && best?.feasible && best.objective < 0;
+  return <>{better && <> The best is <strong>{change_text(best.objective)}</strong> than {baseline ? 'the current values' : 'the first'}.</>}
+    {sdk ? ' The runs below are those of all of them.' : ' The runs below are those of its best parameters.'}</>;
+};
+
 // What the banner says, null when there's nothing to: { kind, best }. metrics: the project's, the most important first
 export const tuning_result = (batch, metrics, available_metrics) => {
   const kind = tuning_kind(batch);
@@ -43,7 +52,7 @@ const TuningBanner = ({ batch, metrics = no_metrics, available_metrics }) => {
   return <Callout compact intent={Intent.PRIMARY} icon="predictive-analysis" data-testid="tuning-banner" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' }}>
     <span style={{ flex: 1, minWidth: 240 }}>
       {kind.kind === 'automated'
-        ? <>This batch is an <strong>automated tuning</strong>: {plural(kind.evaluations, 'evaluation')}. The runs below are those of its best parameters.</>
+        ? <>This batch is an <strong>automated tuning</strong>: {plural(kind.evaluations, 'evaluation')}.<Found batch={batch}/></>
         : <>This batch tried <strong>{plural(kind.sets, 'parameter set')}</strong> of {kind.parameters.slice(0, 3).map((name, i) => <span key={name}>{i > 0 && ', '}<code>{name}</code></span>)}{kind.parameters.length > 3 && ` and ${kind.parameters.length - 3} more`}{kind.tests > 1 && <> on {plural(kind.tests, 'test')}</>}.<Best best={best} analysis={kind.analysis} available_metrics={available_metrics}/></>}
     </span>
     <Button size="small" intent={Intent.PRIMARY} endIcon="arrow-right" text={kind.kind === 'automated' ? 'See what it found' : 'Compare them'} onClick={open_tuning_analysis}/>

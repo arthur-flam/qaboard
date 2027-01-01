@@ -156,7 +156,7 @@ GPU) are sampled by QA-Board itself ([system metrics](/docs/system-metrics)).
 | `run.url`, `run.get_url()` | Supported: the run's address in QA-Board's web app | |
 | `wandb.finish(exit_code=1)`, an exception | Supported: the run is failed | |
 | `wandb.alert()` | Not supported: runs started from code send no alerts | |
-| `wandb.sweep()`, `wandb.agent()` | Not supported (mirrored, each trial's run is a QA-Board run) | [`qa optimize`](/docs/auto-optimization), or a loop over configurations |
+| `wandb.sweep()`, `wandb.agent()` | Not supported (mirrored, each trial's run is a QA-Board run) | [`qaboard.tune()`](/docs/auto-optimization#tune): code that calls `wandb.init()` works in it as it is |
 | `wandb.Api()` | Not supported | [`qaboard.runs(url)`](/docs/apis#runs-in-scripts) |
 | `log_code()`, `init(save_code=True)` | Not supported: the commit identifies the code, and a run whose files differ is marked as such | |
 | `mark_preempting()` | Not supported | Start the run again with `resume=True` ([resume](/docs/log-from-code#attempts)) |

@@ -208,8 +208,8 @@ ones are the quantized model's reference arithmetic (below). Latency isn't.
   demo data comes from, and 5% of AP small on `small-objects`
   (0.367 to 0.350). Per-channel weights bring indoor back to 0.089 (+37%), percentile calibration to 0.111, fp32's
   level. Small objects stay 7% below fp32 at the same commit. `tune-int8` (`qa optimize`, 20 evaluations, the
-  objective also penalizes model size) found percentile 99.999, the first convolution in fp32 (it costs nothing),
-  score 0.2, NMS 0.7, before `qa optimize` moved to Optuna: re-check what it finds now on the next seed. The
+  objective penalized model size then) found percentile 99.999, the first convolution in fp32 (it costs nothing),
+  score 0.2, NMS 0.7, with an earlier version of `qa optimize`: re-check what it finds now on the next seed. The
   `int8-tuned` commit sets those values either way: int8's AP small on `small-objects` is then 0.389, above the fp32
   release kd-1.2's 0.368, and
   the model stays at 4.2 MB (keeping the head in fp32 doubles it for nothing). That's "tuned back": the new int8
@@ -245,9 +245,7 @@ ones are the quantized model's reference arithmetic (below). Latency isn't.
   seed took 12 minutes, before the int8 runs' second pass.
 
 **Checked on CI**: the first seed on a GitHub runner passed the fp32 checks with this machine's numbers, and showed
-the int8 difference above. `optimize_converged` checks the objective `qa optimize` minimizes, -(AP small + mAP) +
-0.005 per MB, means over `outdoor` and `small-objects`: the best iteration must beat the first by 0.04 or more, and
-come after the 8 random points. The objective's values at the first evaluation, at the best of the random ones and at
-the best were measured before `qa optimize` moved to Optuna: re-measure them on the next seed, with the solver of
-`qa/tune-int8.yaml` (TPE, seed 42, 8 startup trials), and check that the gain still clears 0.04. Not validated:
-latency on a quiet machine.
+the int8 difference above. `optimize_converged` checks what `qa optimize` minimizes, the change of AP small and mAP from the
+first evaluation, the commit's own settings, means over `outdoor` and `small-objects`: the best iteration with a model of 5 MB at most must
+be 2% better or more. Not measured since `qa optimize` starts from the commit's settings: check the gain on the next seed. Not
+validated: latency on a quiet machine.

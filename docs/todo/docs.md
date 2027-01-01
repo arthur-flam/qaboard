@@ -71,7 +71,7 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 ### Docs
 - **Detection-eval numbers**: int8 results differ a little between GitHub's runners and other machines, even with the
   reference QDQ arithmetic (e.g. indoor minmax 0.0713 vs 0.0647). Quote only numbers from the published demo data.
-  The story's `int8-tuned` commit uses `quant_keep_fp32: first-conv`, while the CI's `qa optimize` ranks
+  The story's `int8-tuned` commit uses `quant_keep_fp32: first-conv`, while the CI's `qa optimize` ranked
   `quant_keep_fp32: none` best: say "the team picked" rather than "`qa optimize` found" if a page shows the commit.
 
 ### Website

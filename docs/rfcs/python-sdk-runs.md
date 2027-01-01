@@ -140,7 +140,7 @@ Creating runs needs what `qa run --share` needs. The SDK sends the token `qa aut
 5. **Live runs in the web app.** How much polling and partial-file reading do we accept for a run that logs for
    days?
 6. **Sweeps.** `qa optimize` searches parameters by starting `qa run`s; with `start_run`, a sweep is a loop in the
-   user's script. Do we offer a sweep helper, or document the loop?
+   user's script. Do we offer a sweep helper, or document the loop? *Answered in January 2027: `qaboard.tune()`, `docs/design/auto-tuning.md`.*
 
 ## What teams would miss on day one
 To be a good first approximation for a team that uses a hosted experiment tracker today, the features below are
@@ -156,7 +156,7 @@ the ones users mention first. Each is a decision: build, defer, or say no.
 | Live view of a running job | Pending/running states, logs view | The live series viewer |
 | System metrics (GPU memory, utilization) | None | A small sampler in the SDK writing a series; low cost |
 | Reports and notes shared with a team | Milestones with notes, sharable URLs | Fine for reviews; no free-form report editor |
-| Sweeps | `qa optimize` (Optuna) with analysis in the web app | Fine for `qa run`-shaped code; see open question 6 |
+| Sweeps | `qa optimize` with analysis in the web app | Fine for `qa run`-shaped code; see open question 6 |
 | Notebook support | None specific | `start_run` from a notebook, commit placeholder, `<notebook>` provenance |
 | Offline and resume | `--offline`, `qa sync` | Series files make offline natural; resume = reopen the same run |
 | Alerts (a metric crossed a threshold) | Emails when a batch ends; the gate in CI | A rule on `log()` values is a later addition |

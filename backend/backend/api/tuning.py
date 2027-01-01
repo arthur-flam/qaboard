@@ -31,6 +31,7 @@ from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_in
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 from qaboard.run_annotations import asking_annotations_with
+from qaboard.tuning.history import FILENAME as TUNING_HISTORY
 from qaboard.yaml_files import safe_load
 
 from backend.flask_app import app
@@ -45,9 +46,9 @@ from ..submissions import submission_request, history_entry, batch_outputs_dir
 from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
-from .. import tokens, agents, agent_dispatch, uploads, limits
+from .. import tokens, agents, agent_dispatch, uploads, limits, tuning_experiments
 from ..audit import audit, capped, fingerprint, update_meta
-from ..notifications.batches import request_batch_notification, cancel_batch_notification
+from ..notifications.batches import TUNING, request_batch_notification, cancel_batch_notification
 from ..notifications.mail import email_enabled
 from .auth import login_required, reads_only, require_project_access, is_authorized_user, forbidden_project
 
@@ -1208,14 +1209,14 @@ def check_tuning_search(tuning_search) -> list:
     search_type = tuning_search.get('search_type', 'grid')
     parameter_search = tuning_search.get('parameter_search')
     if search_type == 'optimize':
+        from qaboard.tuning.config import check_config, read_yaml
         try:
-            optim_config = yaml.load(parameter_search or '', Loader=yaml.SafeLoader)
+            optim_config = read_yaml(parameter_search or '')
         except Exception as e:
             return [f"The automated tuning configuration is not valid YAML: {e}"]
         if not isinstance(optim_config, dict):
             return ["The automated tuning configuration should be a YAML mapping, with an `objective`, an `evaluations` budget and a `search_space`."]
         # the same checks as `qa optimize`, with the same messages as the web app's (which link to the same docs)
-        from qaboard.optimization import check_config
         return check_config(optim_config, docs=docs_link('/docs/auto-optimization'))
     if search_type not in ('grid', 'sampler'):
         return [f"Unknown search type: {search_type}"]
@@ -1225,6 +1226,20 @@ def check_tuning_search(tuning_search) -> list:
     if not all(isinstance(p, dict) for p in params):
         return ["The tuning parameters should be a mapping of parameters to the values to try, or a list of them."]
     return []
+
+
+def already_tuning(ci_commit, data) -> list:
+    """Errors when the batch's automated tuning still runs: two of them would write the same history, and delete each other's runs"""
+    if (data.get('tuning_search') or {}).get('search_type') != 'optimize':
+        return []
+    label = str(data.get('batch_label') or '').strip()
+    batch = Batch.query.filter(Batch.ci_commit_id == ci_commit.id, Batch.label == label).one_or_none()
+    if not tuning_experiments.is_running(batch):
+        return []
+    tuning_experiments.refresh_drivers(db_session, batch)
+    if not tuning_experiments.is_running(batch):
+        return []
+    return [f"The automated tuning {label} is still running: wait for its end or stop it, then start it again to continue it. Or use another name."]
 
 
 def with_defaults(data, user_name=None):
@@ -1366,9 +1381,12 @@ def check_tuning(hexsha):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Send the request as a JSON object.", "errors": ["Send the request as a JSON object."], "warnings": []}), 400
+    running = already_tuning(ci_commit, with_defaults(data, g.user.get('user_name')))
     if agents.wanted(project_id, data.get('run_on')):
-        return jsonify(check_agent_request(project_id, with_defaults(data, g.user.get('user_name'))))
+        check = check_agent_request(project_id, with_defaults(data, g.user.get('user_name')))
+        return jsonify({**check, "errors": running + check["errors"]})
     check = check_tuning_request(ci_commit, data, user_name=g.user.get('user_name'))
+    check["errors"] = running + check["errors"]
     return jsonify({k: v for k, v in check.items() if k in ("errors", "warnings", "artifacts", "batches", "definitions", "runner_problems")})
 
 
@@ -1397,6 +1415,8 @@ def start_tuning(hexsha):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Send the request as a JSON object.", "errors": ["Send the request as a JSON object."], "warnings": []}), 400
+    if errors := already_tuning(ci_commit, with_defaults(data, user_name=user)):
+        return jsonify({"error": errors[0], "errors": errors, "warnings": []}), 409
     # the project's team runs its batches: an agent of theirs takes the request (backend/agents.py)
     if agents.wanted(project_id, data.get('run_on')):
         return start_with_agent(ci_commit, with_defaults(data, user_name=user), user)
@@ -1472,7 +1492,7 @@ def start_tuning(hexsha):
         optimize_dir = log_dir if driver_without_storage(ci_commit, runner) else batch_dir
         config_path = optimize_dir / 'optim-config.yaml'
         # qa optimize saves the search there as it goes, and resumes from it when the experiment starts again
-        checkpoint_path = optimize_dir / 'optuna-journal.log'
+        checkpoint_path = optimize_dir / TUNING_HISTORY
         config_option = f"--config-file {quote(str(config_path))} --checkpoint {quote(str(checkpoint_path))}"
         with config_path.open("w") as f:
             f.write(data['tuning_search']['parameter_search'])
@@ -1675,9 +1695,6 @@ def notify_when_done(data, command_id, ci_commit, batch, user, do_optimize):
     """
     if data.get('notify', 'email') not in ('email', True):
         return None
-    if do_optimize:
-        # not supported yet: its iterations are separate batches, between them no runs are pending
-        return None
     # on by default where the server sends emails: elsewhere, nobody asked (the web app only asks when it can), no warning
     if 'notify' not in data and not email_enabled():
         return None
@@ -1689,6 +1706,8 @@ def notify_when_done(data, command_id, ci_commit, batch, user, do_optimize):
             "label": data['batch_label'],
             "selected_group": " ".join(selected_batches(data)[0]),
             "platform": data.get('platform'),
+            # its evaluations are separate batches: it ends when `qa optimize` says so, not when no runs are pending
+            **({"kind": TUNING} if do_optimize else {}),
         },
     )
     if error:
