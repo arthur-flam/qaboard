@@ -9,40 +9,54 @@ import styles from "./TextInput.module.css";
 // Monaco's hovers are Markdown: what people wrote shows as they wrote it
 const as_written = text => text.replace(/[\\`*_{}[\]()#+\-.!|<>~&]/g, '\\$&').replace(/\n/g, '  \n');
 
+// A region's lines, tinted, with its mark in the margin. `state`: a class, or ''
+const line_marks = ({ id, color, first_line, last_line }, { count, colors, columns }, state, options) => {
+  const names = `qa-lines-color-${colors.indexOf(color)} ${state}`.trim();
+  return {
+    range: { startLineNumber: Math.max(1, first_line), startColumn: 1, endLineNumber: Math.min(last_line, count), endColumn: 1 },
+    options: { isWholeLine: true, className: `${styles.lines} ${names}`, linesDecorationsClassName: `${styles.mark} ${styles[`column${columns[id]}`]} ${names}`, stickiness: 1, ...options },
+  };
+};
+const label_mark = ({ label, color, first_line }, { lines, colors }, state, is_changed) => {
+  const line = Math.max(1, first_line), column = lines[line - 1].length + 1;
+  const says = [label || 'No label', is_changed && 'the file changed since'].filter(Boolean).join(' · ');
+  return {
+    range: { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column },
+    options: { showIfCollapsed: true, after: { content: `\u00a0${says}\u00a0`, inlineClassName: `${styles.label} qa-lines-color-${colors.indexOf(color)} ${state}`.trim(), cursorStops: 3 } },
+  };
+};
+
 // here: the regions in the lines shown. changed: the ids of those whose text isn't what it was. => the CSS of their colors: Monaco only takes classes
 export const useLineMarks = (editor, { here, lines, offset, changed, selectedRegion, hoveredRegion }) => {
   const count = lines.length;
   const colors = useMemo(() => [...new Set(here.map(region => region.color).filter(Boolean))], [here]);
-  const color_class = color => `qa-lines-color-${colors.indexOf(color)}`;
-  const rules = colors.map((color, i) => `.qa-lines-color-${i} { --lines-color: ${color}; }`).join('\n');
+  const columns = useMemo(() => columns_of(here), [here]);
 
+  // The one pointed at is marked once more, over its marks: with thousands, doing them all again is felt
   const decorations = useRef(null);
   useEffect(() => {
     if (!editor) return undefined;
-    decorations.current = editor.createDecorationsCollection();
-    return () => decorations.current?.clear();
+    const all = editor.createDecorationsCollection(), hovered = editor.createDecorationsCollection();
+    decorations.current = { all, hovered };
+    return () => { all.clear(); hovered.clear(); };
   }, [editor]);
   useEffect(() => {
-    if (!editor || !decorations.current) return;
-    const columns = columns_of(here);
-    decorations.current.set(here.flatMap(region => {
+    decorations.current?.all.set(here.flatMap(region => {
       const { id, label, description, color } = region;
-      const first_line = Math.max(1, region.first_line), last_line = Math.min(region.last_line, count);
-      const state = id === selectedRegion ? styles.selected : id === hoveredRegion ? styles.hovered : '';
-      const names = `${color_class(color)} ${state}`.trim();
-      const says = [label || 'No label', changed.has(id) && 'the file changed since'].filter(Boolean).join(' · ');
+      const state = id === selectedRegion ? styles.selected : '';
       return [
-        { range: { startLineNumber: first_line, startColumn: 1, endLineNumber: last_line, endColumn: 1 }, options: {
-          isWholeLine: true, className: `${styles.lines} ${names}`, linesDecorationsClassName: `${styles.mark} ${styles[`column${columns[id]}`]} ${names}`,
-          overviewRuler: { color, position: 7 }, stickiness: 1,
+        line_marks(region, { count, colors, columns }, state, {
+          overviewRuler: { color, position: 7 },
           hoverMessage: description ? { value: `**${as_written(label || 'No label')}**, ${lines_words(in_file(region, offset))}\n\n${as_written(without_marks(description))}` } : undefined,
-        } },
-        { range: { startLineNumber: first_line, startColumn: lines[first_line - 1].length + 1, endLineNumber: first_line, endColumn: lines[first_line - 1].length + 1 }, options: {
-          showIfCollapsed: true, after: { content: `\u00a0${says}\u00a0`, inlineClassName: `${styles.label} ${names}`, cursorStops: 3 },
-        } },
+        }),
+        label_mark(region, { lines, colors }, state, changed.has(id)),
       ];
     }));
-    // oxlint-disable-next-line react/exhaustive-deps -- the colors' classes come from the regions
-  }, [editor, here, selectedRegion, hoveredRegion, changed, lines, count, offset]);
-  return rules;
+  }, [editor, here, colors, columns, selectedRegion, changed, lines, count, offset]);
+  useEffect(() => {
+    const region = hoveredRegion === selectedRegion ? null : here.find(({ id }) => id === hoveredRegion);
+    decorations.current?.hovered.set(region ? [line_marks(region, { count, colors, columns }, styles.hovered)] : []);
+  }, [editor, here, colors, columns, selectedRegion, hoveredRegion, count]);
+
+  return colors.map((color, i) => `.qa-lines-color-${i} { --lines-color: ${color}; }`).join('\n');
 };

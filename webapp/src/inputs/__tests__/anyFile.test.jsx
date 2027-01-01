@@ -13,6 +13,12 @@ import { InputViewer } from '../InputViewer';
 import { annotations_badge } from '../InputsPage';
 
 const monaco = vi.hoisted(() => ({ editor: null, decorations: [] }));
+// `decorations`: those of all the collections
+const collection = vi.hoisted(() => monaco => {
+  let own = [];
+  const set = list => { monaco.decorations = [...monaco.decorations.filter(one => !own.includes(one)), ...list]; own = list; };
+  return { set, clear: () => set([]) };
+});
 vi.mock('../../components/MonacoEditor', () => ({
   preloadMonaco: () => {},
   default: function Monaco({ value, editorDidMount }) {
@@ -25,7 +31,7 @@ vi.mock('../../components/MonacoEditor', () => ({
         heard({ source, selection: { ...selection, selectionStartLineNumber: selection.startLineNumber, isEmpty: () => selection.startLineNumber === selection.endLineNumber && selection.startColumn === selection.endColumn } });
       };
       monaco.editor = {
-        createDecorationsCollection: () => ({ set: list => { monaco.decorations = list; }, clear: () => {} }),
+        createDecorationsCollection: () => collection(monaco),
         getScrollTop: () => 0, setScrollTop: () => {}, getContentHeight: () => 400, getTopForLineNumber: line => line * 20, getLayoutInfo: () => ({ height: 400, contentLeft: 60 }),
         onDidScrollChange: nothing, onDidLayoutChange: nothing, onDidContentSizeChange: nothing, onMouseDown: nothing, onMouseUp: nothing, onMouseMove: nothing, onMouseLeave: nothing,
         onDidChangeCursorSelection: listener => { heard = listener; return nothing(); },
