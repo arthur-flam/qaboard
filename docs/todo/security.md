@@ -65,6 +65,8 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## Waiting
 
+- **Pillow 13.0.0, the latest, can crash in `ImageMath`** (GHSA-rr9w-vmjp-9cg9: `INT32_MIN` divided by -1), in `uv.lock` and
+  `backend/uv.lock`. No fixed version in January 2027. We don't use `ImageMath`: don't start before the upgrade. [S]
 - **`json_typeof(jsonb)` in the `public` schema** (migration `d3f5b7c9e1a4`), for older versions' queries during a
   rolling deploy or after a rollback. It doesn't shadow the built-in (other argument type), but on PostgreSQL < 15
   every role can create functions in `public`: databases shared with other roles (e.g. a BI tool's) should
