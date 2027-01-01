@@ -301,6 +301,11 @@ class TestHistory(unittest.TestCase):
     self.assertEqual(again.next_number(), 4)
     self.assertEqual(again.spaces, {space: [{"name": "x"}]})
 
+  def test_two_searches_in_one_history_count_once(self):
+    for knobs in ({'x': 0.1}, {'x': 0.9}):
+      History(self.path).end(Evaluation(1, knobs, 'explore', None, ''))
+    self.assertEqual([e.knobs for e in History(self.path).evaluations], [{'x': 0.9}])
+
   def test_the_tests_are_written_once(self):
     history = History(self.path)
     for number in (1, 2, 3):

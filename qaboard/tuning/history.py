@@ -90,8 +90,11 @@ class History:
           name: None if i in crashed else {m: values[i] for m, values in entry['metrics'].items() if values[i] is not None}
           for i, name in enumerate(names)
         })
+      number = int(entry['evaluation'])
+      # two searches wrote the same history, from two terminals: QA-Board has the last one's results too
+      self.evaluations = [e for e in self.evaluations if e.number != number]
       self.evaluations.append(Evaluation(
-        number=int(entry['evaluation']), knobs=entry['knobs'], why=entry.get('why', 'explore'), measures=measures,
+        number=number, knobs=entry['knobs'], why=entry.get('why', 'explore'), measures=measures,
         space=entry.get('space', ''), baseline=bool(entry.get('baseline')),
       ))
 

@@ -3,6 +3,7 @@ Automated tunings (backend/tuning_experiments.py): what `qa optimize` reports, w
 ends when `qa optimize` can't say so: stopped from the web app, killed, silent.
 """
 import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -197,3 +198,31 @@ def test_one_search_at_a_time_in_a_batch(qa, team, client, make_client):
   assert start(team['bob'], label='tune2', tuning_search=SEARCH).status_code == 200
   qa.says(optimization_status='done')
   assert start(team['bob'], tuning_search=SEARCH).status_code == 200
+
+
+def test_no_second_search_before_the_first_reports(team, client, make_client):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob'], tuning_search=SEARCH).status_code == 200
+  assert start(team['bob'], tuning_search=SEARCH).status_code == 409
+  request = claim(client, headers)
+  assert start(team['bob'], tuning_search=SEARCH).status_code == 409
+  # it ended without a word: another can start
+  client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "failed", "message": "No such batch"}, headers=headers)
+  assert start(team['bob'], tuning_search=SEARCH).status_code == 200
+
+
+def test_a_search_on_a_cluster_that_never_reports_blocks_only_for_a_while():
+  from backend import tuning_experiments
+  from backend.clock import iso, utcnow
+  def batch(**submission):
+    return SimpleNamespace(data={'submissions': {'a': {'status': 'submitted', 'runner': 'lsf', 'created_at': iso(utcnow()), 'request': {'tuning_search': SEARCH}, **submission}}})
+  starting = tuning_experiments.is_starting
+  assert starting(batch())
+  assert not starting(batch(), now=utcnow() + datetime.timedelta(minutes=16))
+  assert starting(batch(runner='local'), now=utcnow() + datetime.timedelta(minutes=16))
+  assert not starting(batch(status='stopped'))
+  assert not starting(batch(request={'tuning_search': {'search_type': 'grid'}}))
+  reported = batch()
+  reported.data['optimization_started_at'] = iso(utcnow())
+  assert not starting(reported) and not starting(None)

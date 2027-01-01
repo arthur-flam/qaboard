@@ -36,6 +36,9 @@ SEARCH_KEYS = ('iteration', 'iterations', 'iteration_label', 'is_best_iter', 'be
 
 # Between two evaluations `qa optimize` only thinks for seconds: without any run pending nor news for that long, it's gone
 SILENT_AFTER = datetime.timedelta(hours=1)
+# The statuses of submissions that didn't end, and how long a `qa optimize` on a cluster may take to say it began
+LIVE = ('submitting', 'submitted')
+STARTS_WITHIN = datetime.timedelta(minutes=15)
 # older batches aren't looked at, to keep it cheap
 LOOKED_AT = datetime.timedelta(days=60)
 
@@ -98,6 +101,25 @@ def delete_results(session, batch) -> None:
 
 def is_running(batch) -> bool:
   return bool(batch is not None and (batch.data or {}).get('optimization_status') == RUNNING)
+
+
+def is_starting(batch, now: Optional[datetime.datetime] = None) -> bool:
+  """
+  Whether a `qa optimize` was asked for from QA-Board and didn't report yet: it loads the project, or waits for its turn on a cluster.
+  We know when those the server or an agent runs end before that (refresh_drivers, agents.py), not the others: they have STARTS_WITHIN.
+  """
+  data = (batch.data or {}) if batch is not None else {}
+  # (one that ended or was stopped before it reported, and one that reported, aren't starting)
+  since = max(str(data.get(key) or '') for key in ('optimization_started_at', 'optimization_stopped_at'))
+  for submission in (data.get('submissions') or {}).values():
+    if not isinstance(submission, dict) or submission.get('status') not in LIVE:
+      continue
+    created_at = str(submission.get('created_at') or '')
+    if ((submission.get('request') or {}).get('tuning_search') or {}).get('search_type') != 'optimize' or created_at <= since:
+      continue
+    if submission.get('runner') in ('local', 'agent') or created_at > str(iso((now or clock.utcnow()) - STARTS_WITHIN)):
+      return True
+  return False
 
 
 def merge_report(before: dict, reported: dict, now: Optional[datetime.datetime] = None) -> dict:

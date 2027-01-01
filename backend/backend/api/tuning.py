@@ -1234,10 +1234,12 @@ def already_tuning(ci_commit, data) -> list:
         return []
     label = str(data.get('batch_label') or '').strip()
     batch = Batch.query.filter(Batch.ci_commit_id == ci_commit.id, Batch.label == label).one_or_none()
-    if not tuning_experiments.is_running(batch):
+    def runs():
+        return tuning_experiments.is_running(batch) or tuning_experiments.is_starting(batch)
+    if not runs():
         return []
     tuning_experiments.refresh_drivers(db_session, batch)
-    if not tuning_experiments.is_running(batch):
+    if not runs():
         return []
     return [f"The automated tuning {label} is still running: wait for its end or stop it, then start it again to continue it. Or use another name."]
 

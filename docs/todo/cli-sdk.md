@@ -86,6 +86,8 @@ What each section means: [README.md](README.md).
   - When an evaluation has many trivial runs, most of its time is `qa batch` and `qa run` starting and talking to the server: 1 s per run. Run the
     batch inside `qa optimize`'s process, and import joblib only when needed (0.2 s).
   - `qaboard.tune()` sends no email when it ends.
+  - Two `qa optimize` with the same label started from terminals at the same time share a history and mix their results: from the web app,
+    the second is refused (409). The server could answer the second's first report with `stopped: true`.
 
 ### Runs created from code
 - Badges (`{"text", "href"}`) given to `log_metrics()` show once the run ends: the server refuses them in the progress reports and
