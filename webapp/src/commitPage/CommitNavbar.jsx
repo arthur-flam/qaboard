@@ -22,6 +22,7 @@ import { MultiSelect } from "@blueprintjs/select";
 import { SelectBatchesNav } from "../components/tuning/SelectBatches";
 import { removeReference } from "./AddReference";
 import { CommitId, CopyCommitItems } from "../components/CommitId";
+import { focus_after_menu } from "../components/MenuButton";
 import { SideLabel, milestone_label_hint, reference_hint } from "../components/SideLabel";
 import { CommitMilestoneButton, CommitMilestoneMenuItem } from "../milestones/CommitMilestone"
 import { milestone_name, milestones_of } from "../milestones/api"
@@ -46,7 +47,7 @@ import { target_audit_location } from "../projectAdmin/api"
 import { track } from "../telemetry/analytics"
 import { CopyFolderMenuItems } from "../components/logs/DirectoryActions"
 import { changeWithUndo } from "../routing/selectionUndo"
-import { ResultsPick, add_batch, batches_shown, focus_after_menu, other_row_batch, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
+import { ResultsPick, add_batch, batches_shown, other_row_batch, usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { RowMenuItems } from "./RowMenu"
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";

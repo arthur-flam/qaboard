@@ -273,7 +273,7 @@ const InputsPage = () => {
     {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected.ids} inputs={selected.inputs} notes={selected.provenance} filters={selected.filters} isOpen initial={dialog === 'add-to' ? (added_to?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
 
     <ListViewer
-      project={project} query={query} viewer={viewer} loading={isPending} context={filters.folder || undefined}
+      project={project} query={query} viewer={viewer} loading={isPending} set={filters.annotation_set} context={filters.folder || undefined}
       onFindSimilar={smart_search ? input => setFilters({ similar: String(ref(input)), ask: '', ...no_input }) : undefined}
       // from the page's list, or the selection: not one opened alone
       {...(viewer.index >= 0 ? {

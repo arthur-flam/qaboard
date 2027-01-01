@@ -7,6 +7,7 @@ import { fireEvent, screen } from '@testing-library/react';
 
 import { renderWithProviders } from '../../test-utils';
 import { InputViewer } from '../InputViewer';
+import './viewerCode';
 
 const calls = [];
 vi.mock('../InputImage', () => ({

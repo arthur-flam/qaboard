@@ -35,12 +35,13 @@ import { DateTime } from "luxon";
 import { CommitNavbar } from "./CommitNavbar";
 import { RowMenuItems } from "./RowMenu";
 import { CommitId, CopyCommitItems } from "../components/CommitId";
+import { focus_after_menu } from "../components/MenuButton";
 import { SideLabel, reference_hint } from "../components/SideLabel";
 import { CommitAvatar } from "../components/avatars";
 import { CopyLinkButton } from "../components/CopyLinkButton";
 import { link_with_layers } from "../viewers/images/layerChoices";
 import { removeReference, usePrefetchNeighbors } from "./AddReference";
-import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, focus_after_menu, openAddReference, other_row_batch, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
+import { AddReferencePick, PickerRow, ResultsPick, add_batch, batches_shown, openAddReference, other_row_batch, usePickerFromMenu, usePickerRow } from "./HeaderPickers";
 import { is_typing } from "../components/HelpSheet";
 import { SelectBatchesNav } from "../components/tuning/SelectBatches";
 import {

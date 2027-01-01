@@ -6,9 +6,10 @@ import { useQuery } from "@tanstack/react-query";
 import styled, { css } from "styled-components";
 import {
   Alert, Button, Classes, Colors, Dialog, DialogBody, DialogFooter, FormGroup, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem,
-  PopoverNext, Radio, RadioGroup, Switch, TextArea,
+  Radio, RadioGroup, Switch, TextArea,
 } from "@blueprintjs/core";
 
+import { MenuButton } from "../components/MenuButton";
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
 import { plural_number } from "../utils/plural";
@@ -106,7 +107,10 @@ export const SharingMenu = ({ group, project, dark, text, label, onShare, onSett
     multiline text={text} icon={chosen ? 'tick' : 'blank'} aria-label={`${title}: ${text}`} aria-current={chosen || undefined}
     onClick={() => !chosen && onShare(group, fields)} {...props}
   />;
-  return <PopoverNext placement="bottom-start" popoverClassName={dark ? Classes.DARK : undefined} content={<Menu aria-label={`Who sees and edits ${group.name}`} style={{ maxWidth: 320 }}>
+  return <MenuButton
+    placement="bottom-start" popoverClassName={dark ? Classes.DARK : undefined} size="small" variant="minimal" endIcon="caret-down" text={text}
+    title={label ? `${label} Change it…` : 'Change who sees it and who edits it'} aria-label={label} style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }}
+    menu={<Menu aria-label={`Who sees and edits ${group.name}`} style={{ maxWidth: 320 }}>
       <MenuDivider title="Who sees it"/>
       {SEEN_BY.filter(({ visibility }) => visibility !== 'personal' || group.mine).map(({ visibility, icon, label }) => <Fragment key={visibility}>
         {choice('Who sees it', label(owner), group.visibility === visibility, { visibility }, { labelElement: <Icon icon={icon}/> })}
@@ -119,9 +123,8 @@ export const SharingMenu = ({ group, project, dark, text, label, onShare, onSett
         <MenuItem icon="cog" text="Rename, describe, archive…" onClick={() => onSettings(group)}/>
       </>}
       <li className={Classes.TEXT_MUTED} style={{ padding: '6px 7px 2px', fontSize: 12 }}>{run_copies}</li>
-    </Menu>}>
-      <Button size="small" variant="minimal" endIcon="caret-down" title={label ? `${label} Change it…` : 'Change who sees it and who edits it'} aria-label={label} style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }} text={text}/>
-  </PopoverNext>;
+    </Menu>}
+  />;
 };
 
 // Restricting who sees a set that others annotated in

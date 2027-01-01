@@ -75,7 +75,8 @@ const Coverage = ({ project, summary, set, is_empty_set, filters, actions, linke
   const pages = listed_in(project, { set, kinds, filters, sort: from?.query.sort, shared_paths });
   const can_edit = !!set?.can_edit && !set.archived;
   // what they mark wouldn't be in the set they're looking at: the button says so, and under it who edits the set (OneSet.jsx)
-  const is_others = !!set && !can_edit && !set.archived;
+  const is_others = !!set && !can_edit && !set.archived && !actions.signed_out;
+  const own_name = actions.group_info.own_set_name ?? 'a set of mine';
   const can_continue = !!from?.name && can_edit && !filters.collection && !filters.folder;
   const continued = can_continue ? back_to(project, set, from, shared_paths) : null;
   const share = 100 * annotated / to_annotate;
@@ -88,7 +89,7 @@ const Coverage = ({ project, summary, set, is_empty_set, filters, actions, linke
       const input = await pages.next();
       if (!input) return toaster.show({ message: 'All of them have annotations now.', icon: 'tick', intent: Intent.SUCCESS });
       if (can_edit) draw_into(project, set);
-      else if (set) draw_into_own(project, actions.group_info);
+      else if (set) draw_into_own(project);
       history.push(pages.to({ without_annotations: '1', ...input_address(input), region: '' }));
     } catch (error) {
       toaster.show({ message: `Could not find the next input: ${errorMessage(error)}`, icon: 'error', intent: Intent.DANGER });
@@ -108,8 +109,8 @@ const Coverage = ({ project, summary, set, is_empty_set, filters, actions, linke
     {left > 0 && linked && continued && <ContinueButton project={project} set={set} from={from} pages={continued} loading={finding === 'continue'} onClick={() => annotate_next('continue', continued)}/>}
     {left === 0 && <span className={Classes.TEXT_MUTED}><Icon icon="tick" size={12}/> all of them</span>}
     {left > 0 && linked && !is_empty_set && !set?.archived && <Button
-      size="small" variant="minimal" intent={Intent.PRIMARY} icon="draw" text={is_others ? 'Annotate in a set of mine' : 'Annotate the next one'} loading={finding === 'next'} onClick={() => annotate_next('next', pages)}
-      title={`Opens one of the ${left.toLocaleString('en')} without annotations${in_set}${is_others ? `. What you mark goes in a set of yours, not in ${set.name}: "Save in" says which` : ''}`}
+      size="small" variant="minimal" intent={Intent.PRIMARY} icon="draw" text={is_others ? `Annotate in ${own_name}` : 'Annotate the next one'} loading={finding === 'next'} onClick={() => annotate_next('next', pages)}
+      title={`Opens one of the ${left.toLocaleString('en')} without annotations${in_set}${is_others ? `. What you mark goes in ${own_name}, not in ${set.name}` : ''}`}
     />}
     {left === 0 && can_edit && <LinkButton to={inputs_path(project)} role="link" size="small" variant="minimal" intent={Intent.PRIMARY} icon="draw" text="Annotate in it" title={`Pick an input: what you mark next goes in ${set.name}`} onClick={() => draw_into(project, set)}/>}
     {kinds.length > 0 && <Word title={`Only ${kinds_words(kinds)} are counted, and annotated next, as ${set ? `${set.name} has` : 'these sets have'} no other kind of file yet`} onClick={() => onEveryKind(true)}>Count all {all_inputs.toLocaleString('en')} inputs</Word>}

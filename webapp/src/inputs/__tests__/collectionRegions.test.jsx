@@ -18,6 +18,7 @@ import { AddToCollectionDialog } from '../CollectionDialogs';
 import CollectionPage from '../CollectionPage';
 import InputsPage from '../InputsPage';
 import { summary } from '../collections/__tests__/answers';
+import './viewerCode';
 
 // the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
 vi.mock('../InputImage', () => ({ default: () => null }));

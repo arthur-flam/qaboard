@@ -5,10 +5,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLoadAround } from "../usePaged";
 import { close_viewer, open_viewer } from "../viewerHistory";
 import { annotationQuery, browse_key, defaults, names_set, ref_of } from "./browse";
-import { draw_into } from "./useSetActions";
 
-// `items`: as useLatest has them, `write(changes, options)`: changes the address. `set`: the one the page is about: people who can edit it annotate in it
-export const useGalleryViewer = ({ project, query, list_key, paged, items, set, write }) => {
+// `items`: as useLatest has them, `write(changes, options)`: changes the address.
+export const useGalleryViewer = ({ project, query, list_key, paged, items, write }) => {
   const queryClient = useQueryClient();
   const { count, isFetching, next_error, retryNext } = paged;
   // where people go while it isn't loaded yet
@@ -38,12 +37,6 @@ export const useGalleryViewer = ({ project, query, list_key, paged, items, set, 
   const is_open = !!opened;
   // annotated in the viewer: the counts follow, and the list when people ask for it again
   useEffect(() => is_open ? () => { queryClient.invalidateQueries({ queryKey: [...browse_key(project), 'summary'] }); } : undefined, [is_open, project, queryClient]);
-  // what people mark goes in the set they were looking at, not in the one they used last
-  const drawn_into = set?.can_edit && !set.archived ? set : null;
-  useEffect(() => {
-    if (is_open && drawn_into) draw_into(project, drawn_into);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- when it opens: they can choose another one in it
-  }, [is_open, drawn_into?.id]);
 
   const alone_one = alone.data?.annotations[0];
   const list = index >= 0 ? { count, index, item_at: at => items[at]?.input, onIndexChange: open, linked: items[index] && ref_of(items[index]) }

@@ -15,6 +15,7 @@ import { setPathMappings } from '../../utils/paths';
 import InputsPage from '../InputsPage';
 import CollectionPage from '../CollectionPage';
 import { collection_part } from '../collections/__tests__/answers';
+import './viewerCode';
 
 // the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
 vi.mock('../InputImage', () => ({ default: () => null }));

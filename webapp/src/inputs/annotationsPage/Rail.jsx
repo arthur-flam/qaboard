@@ -10,7 +10,7 @@ import { group_owner, person, sharing_summary } from "../annotations";
 import { Choice, Choices, Facet, Note, most_of } from "../facets";
 import { Word } from "../page";
 import { kinds, manage_sets_path, names_set, ref_of, summaryQuery } from "./browse";
-import { useSetColor } from "./SetColors";
+import { useSetColor } from "../pageSets";
 import styles from "./page.module.css";
 
 // "noise/flat", "noise/texture" => under "noise/", once several sets share it

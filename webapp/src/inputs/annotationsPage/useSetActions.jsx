@@ -11,18 +11,15 @@ import { history } from "../../routing/router";
 import { usePrefsStore } from "../../stores/prefs";
 import { toaster } from "../../toaster";
 import { GroupDialog, NarrowAlert, useKeptDialog } from "../annotationSetDialogs";
-import { drawable_groups, is_own_group } from "../annotations";
+import { OWN_GROUP } from "../annotations";
 import { inputs_path } from "../api";
 import { useAnnotationGroups } from "../useAnnotations";
 import { annotations_path, browse_key } from "./browse";
 
 // Regions people draw next go in it
 export const draw_into = (project, group) => usePrefsStore.getState().setAnnotationDrawInto(project, ref(group));
-// ...in the one named after them. Without it, the viewer proposes one of theirs that fits the file, or makes it: not the one they used last, whatever it's for
-export const draw_into_own = (project, { groups, own_set_name }) => {
-  const own = drawable_groups(groups).find(group => is_own_group(group, own_set_name));
-  usePrefsStore.getState().setAnnotationDrawInto(project, own ? ref(own) : '');
-};
+// ...in the one named after them, that the first one makes if they don't have it: not in one of theirs that they used for something else
+export const draw_into_own = project => usePrefsStore.getState().setAnnotationDrawInto(project, OWN_GROUP);
 
 // `options`: which sets to list, and with what (annotationGroupsQuery). `opens_new`: the page is about a set once it's made: where nothing else shows that it's there
 export const useSetActions = (project, options, { opens_new = false } = {}) => {

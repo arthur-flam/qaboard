@@ -19,6 +19,7 @@ import { synced_keys } from '../../stores/prefsSync';
 import { scrollInPanel } from '../scrollInPanel';
 import { AnnotationsPanel } from '../AnnotationsPanel';
 import InputsPage from '../InputsPage';
+import './viewerCode';
 
 // the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
 vi.mock('../InputImage', () => ({ default: () => null }));
