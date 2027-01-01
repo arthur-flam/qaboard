@@ -3,7 +3,7 @@
 // - QA-Board's sets ("groups" here, like the image viewer's) first: editable when users write in the set, else read-only
 // - then the site's external sources, read-only (useExternalAnnotations.js)
 // Region ids: QA-Board annotations keep theirs, a number, or "new-N" while being saved.
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useReducer, useRef, useState } from "react";
 import { create as createStore } from "zustand";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
@@ -19,6 +19,7 @@ import { shapeOf } from "../image-viewer/shapes";
 import { set_color } from "../viewers/images/regionProviders";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { is_external_id, useExternalAnnotations } from "./useExternalAnnotations";
+import { fit_time, useShownFile } from "./useShownFile";
 import { useOpenedRegion } from "./useOpenedRegion";
 import { usePicked } from "./picked";
 import { LABEL_COLORS, labelColor } from "../viewers/media/media";
@@ -27,36 +28,13 @@ import { ctrl_key } from "../utils/keyNames";
 import { useLabelKeys, with_main_label, without_nothing } from "./labelKeys";
 import { useAboutInput } from "./useAboutInput";
 import { marking, not_marking } from "./marking";
-import { file_kind, thumbnail_url } from "./api";
+import { file_kind } from "./api";
 import {
-  annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, is_own_group, own_group, to_input_pixels, same_aspect,
+  annotation_region, copy_fields, default_draw_group, drawable_groups, is_group_visible, visibility_key, listed_groups, is_own_group, own_group, to_input_pixels, same_aspect,
   group_owner, OWN_GROUP, inputAnnotationsQuery, lastSetsQuery,
   annotation_label, clean_labels, has_box, has_lines, has_place, has_time, is_point, is_polygon, is_saved_id, is_whole, NOTHING_TO_MARK, REGION_FIELDS, same_region, type_of,
 } from "./annotations";
 import { note_annotated_from } from "./annotatedFrom";
-
-// The frame annotations are drawn and edited in: the input's own pixels, as shown (EXIF applied).
-// - `known`: the input's size the server recorded (it decoded it, or read its header), else null
-// - `shown`: the size of the image the viewer shows, `preview`: whether it's the server's preview (1024 px at most)
-//   rather than the file itself (null: not known yet), `rendered`: whether an image server made it from a format only it
-//   reads, like a raw. It may be smaller, e.g. a pixel per color filter pattern, turned or cropped
-// {size, problem}: `size` the input's ({width, height}), null when unknown: then nothing is drawn or moved, and
-// `problem` says why. The preview's pixels are never taken for the input's: rectangles would be saved in the wrong frame.
-export const annotation_frame = ({ known, shown, preview, rendered = false }) => {
-  if (known) {
-    if (preview && shown && !same_aspect(shown, known))
-      return { size: null, problem: `The preview (${shown.width}×${shown.height}) isn't shaped like the input (${known.width}×${known.height}): regions can't be placed on it.` };
-    if (rendered && shown && !same_aspect(shown, known))
-      return { size: null, problem: `The image server shows ${shown.width}×${shown.height}, which isn't shaped like the input (${known.width}×${known.height}): regions can't be placed on it.` };
-    return { size: known, problem: null };
-  }
-  // the file itself, or all we know of it: its size is the input's
-  if (preview === false && shown) return { size: shown, problem: null };
-  if (preview) return { size: null, problem: "The input's size isn't known yet (the server records it when it decodes the file): annotations can't be drawn on its preview." };
-  return { size: null, problem: null };
-};
-
-const unknown_picture = { preview: null, rendered: false, nothing: false };
 
 // What QA-Board's groups are called in the preferences that remember which groups users see (shared with run viewers)
 export const QABOARD_SOURCE = 'qaboard';
@@ -80,13 +58,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const [doing, does] = useReducer(marking, not_marking);
   const { drawing, active_label, just_picked, brought, focus } = doing;
   const [hovered_id, setHovered] = useState(null);
-  // the image the viewer shows: its size, and whether it's the server's preview or an image server's (InputPicture says it)
-  const [image_size, setImageSize] = useState(null);
-  const [{ preview, rendered, nothing }, setPicture] = useState(unknown_picture);
-  // a format that neither browsers nor the server show: nothing to draw on
-  const media = expected === 'image' && nothing ? 'other' : expected;
-  // of a sound or a video, once its viewer knows it: { duration, snap(time), frameAt(time) }
-  const [playing, setPlaying] = useState(null);
   // the image viewer's
   const drawing_ref = useRef(null);
   // 'new-group' while the dialog shows
@@ -99,9 +70,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     setShownInput(input?.id);
     does({ type: 'input' });
     setHovered(null);
-    setImageSize(null);
-    setPicture(unknown_picture);
-    setPlaying(null);
   }
 
   const group_info = useAnnotationGroups(project);
@@ -165,11 +133,9 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const drawable = drawable_groups(all_groups);
   const can_create_groups = !!group_info.can_create && !!user?.is_logged;
   const draw_group = default_draw_group(all_groups, draw_before(store.groups, all_groups), own?.name) ?? new_group;
-  const known = store.image_size ?? input_size(input);
-  // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
-  // sounds have no frame; a video's is the one it plays in, which the viewer knows
-  const frame = annotation_frame({ known, shown: image_size, preview: media === 'image' ? preview : null, rendered: media === 'image' && rendered });
   const can_write = !!draw_group || can_create_groups;
+  const file = useShownFile({ project, input, media: expected, store, can_write });
+  const { media, playing, frame } = file;
   // what's there, and where they write, isn't known yet: what people type waits (InputViewer.jsx)
   const is_settling = !!input && !!user?.is_logged && (store.isPending || group_info.isPending || last_sets.isLoading);
   // (not before we know what's there: the regions copied would be there twice)
@@ -217,24 +183,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     if (!drawing) setDrawing(true);
   };
   const label_color = label => label ? LABEL_COLORS[draw_keys.keys.indexOf(label)] ?? labelColor(label) : null;
-  // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
-  // it said it doesn't know it, as both are asked for together. Asked again once the image shows.
-  const { refetch, isPending } = store;
-  const learns_size = !!input && media === 'image' && (preview === true || rendered) && !!image_size && !isPending && !known && can_write;
-  const preview_url = learns_size ? thumbnail_url(project, input, 1024) : null;
-  useEffect(() => {
-    if (!preview_url) return undefined;
-    let alive = true;
-    (async () => {
-      const { data } = await refetch();
-      if (!alive || data?.image_width) return;
-      // the preview came from the browser's cache, from before the server recorded sizes: the server looks at the file
-      await fetch(preview_url, { cache: 'no-cache' });
-      if (alive) await refetch();
-    })().catch(() => {});  // the panel says that the size isn't known
-    return () => { alive = false; };
-    // oxlint-disable-next-line react/exhaustive-deps -- once per preview shown
-  }, [preview_url]);
   function pickGroup(value) {
     const group = all_groups.find(g => String(g.id) === String(value)) ?? null;
     rememberGroup(project, ref(group) ?? value);
@@ -451,12 +399,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     useClipboard.setState({ items: chosen.map(plain_copy), from: input.id, pasted: 0, person });
     store.say(`Copied ${chosen.length > 1 ? plural_number(chosen.length, 'region') : annotation_label(chosen[0]) || 'the region'}: ${ctrl_key}+V pastes, on other inputs too`);
   };
-  // A time in the file, on its frames
-  const fit_time = ({ start, end }) => {
-    if (!playing) return { start, end };
-    const fit = time => playing.snap(Math.max(0, Math.min(time, playing.duration)));
-    return { start: fit(start), end: fit(end) };
-  };
   // Where a copy goes on this input: at the same place, inside it. On the input it's from, a bit further, to see it
   const placed = (fields, { shift = 0, time } = {}) => {
     const size = frame.size ?? (fields.image_width ? { width: fields.image_width, height: fields.image_height } : null);
@@ -468,7 +410,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     return {
       ...fields,
       ...(has_place(fields) ? { ...placeShape(shapeOf(fields), step, step, size), image_width: size?.width, image_height: size?.height } : {}),
-      ...(has_time(fields) ? fit_time({ start: playing ? Math.max(0, Math.min(start, playing.duration - length)) : start, end: start + length }) : {}),
+      ...(has_time(fields) ? fit_time(playing, { start: playing ? Math.max(0, Math.min(start, playing.duration - length)) : start, end: start + length }) : {}),
     };
   };
   // a box is for a picture, a time for what plays
@@ -577,7 +519,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     setSelected: id => select(id),
     media,
     playing,
-    fit_time,
+    fit_time: times => fit_time(playing, times),
     // pointed at, in the list or the viewer
     hovered,
     setHovered,
@@ -632,13 +574,13 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     copyMany,
     relabelMany,
     removeMany,
-    image_size,
+    image_size: file.image_size,
     // the input's size annotations are in ({width, height}, null when unknown), why it's unknown, and the image shown
     frame: frame.size,
     frame_problem: frame.problem,
-    preview,
-    rendered,
-    setPicture,
+    preview: file.preview,
+    rendered: file.rendered,
+    setPicture: file.setPicture,
     // An outline being drawn is kept, if it can be: before people go to another input, or close the viewer
     finishDrawing: () => drawing_ref.current?.finish(),
     unplaced: store.annotations.filter(a => !placeable(a)).length,
@@ -678,7 +620,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       onUndo: store.undoLast,
       onRedo: store.redoLast,
       focusRegion: opened.focus ?? focus,
-      ...(media === 'image' ? { onImageSize: setImageSize } : { onImageSize: setImageSize, onMedia: setPlaying, onMarkingChange: waits => does({ type: 'start', waits }), pageKeys: true }),
+      ...(media === 'image' ? { onImageSize: file.setImageSize } : { onImageSize: file.setImageSize, onMedia: file.setPlaying, onMarkingChange: waits => does({ type: 'start', waits }), pageKeys: true }),
       ...(media === 'text' ? { onLinesPicked: () => about.setOn(false) } : {}),
     },
   };

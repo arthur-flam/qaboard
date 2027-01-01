@@ -45,7 +45,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **A region can be made twice when a proxy gives up on a request the server is still working on** (504): the editor asks what's there before it sends it again, and it isn't there yet. Or
   when its answer got lost, and someone else moved or relabeled it before we ask: it doesn't look like ours anymore. A
   key made by the browser, unique on the server (a column of `annotations`), would settle both. Seen with a simulated server only. [S, API]
-- **A part of a sound or lines of a text opened from a collection**, changed since they were saved, don't show as they were: only images do (`opened_region` in `webapp/src/inputs/useAnnotationEditor.js`). [S, behaviour]
+- **A part of a sound or lines of a text opened from a collection**, changed since they were saved, don't show as they were: only images do (`webapp/src/inputs/useOpenedRegion.js`). [S, behaviour]
 
 ### Python and `qa`
 - **Renaming a set in *batches.yaml* too** makes other runs than those with its old name (`input_annotations` has the names as written): the reference has to run again. Keeping the old name in YAML doesn't. [S, behaviour]
