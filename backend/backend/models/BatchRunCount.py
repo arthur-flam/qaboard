@@ -10,7 +10,7 @@ from sqlalchemy import BigInteger, DateTime, Integer, Numeric, DDL, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
-from backend.run_counts import sync_sql
+from backend.run_counts import can_sync, sync_sql
 from .Output import Output
 
 
@@ -35,6 +35,10 @@ class BatchRunCount(Base):
   last_started: Mapped[datetime.datetime | None] = mapped_column(DateTime)
 
 
-# create_all creates outputs first: the triggers are on it
+def _can_sync(ddl, target, bind, *args, **kwargs) -> bool:
+  return can_sync(bind)
+
+
+# create_all creates outputs first: the triggers are on it. Not when it was there, without the columns they read
 BatchRunCount.__table__.add_is_dependent_on(Output.__table__)
-event.listen(BatchRunCount.__table__, 'after_create', DDL(sync_sql().replace('%', '%%')))
+event.listen(BatchRunCount.__table__, 'after_create', DDL(sync_sql().replace('%', '%%')).execute_if(callable_=_can_sync))
