@@ -4,6 +4,7 @@
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
 
+import { useGallerySelection } from '../annotationsPage/useGallerySelection';
 import { useMembersSelection } from '../collections/useMembersSelection';
 import { useInputsSelection } from '../inputsPage/useInputsSelection';
 
@@ -35,6 +36,18 @@ it.each(cases)('%s: all those that match, unless they filter by something else m
   expect(selected(result)).toEqual([]);
   await select_all();
   expect(selected(result)).toEqual(['1', '2', '3']);
+});
+
+it('of annotations, once the pages people scrolled over are loaded too', () => {
+  const loadMore = vi.fn();
+  const paged = { count: 3, loadMore, hasNextPage: false, isFetching: true };
+  const { result, rerender } = renderHook(({ items }) => useGallerySelection({ list_key: 'all', paged, items, is_deleted: a => a.id === 2 }), {
+    initialProps: { items: [undefined, { id: 2 }, { id: 3 }] },
+  });
+  act(() => { result.current.selectAll(); });
+  expect([result.current.selecting, selected(result), loadMore.mock.calls]).toEqual([true, [], [[2]]]);
+  rerender({ items: [{ id: 1 }, { id: 2 }, { id: 3 }] });
+  expect([result.current.selecting, selected(result), result.current.is_all]).toEqual([false, ['1', '3'], true]);
 });
 
 it('nothing is selected in another version of a collection', () => {
