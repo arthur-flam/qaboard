@@ -28,8 +28,8 @@ export const annotation_frame = ({ known, shown, preview, rendered = false }) =>
 
 const unknown_picture = { preview: null, rendered: false, nothing: false };
 
-// `media`: what the file should be, by its name. `store`: useInputAnnotations'. `can_write`: whether they have a set to write in
-export const useShownFile = ({ project, input, media: expected, store, can_write }) => {
+// `media`: what the file should be, by its name. `is_folder`: it's a folder. `store`: useInputAnnotations'. `can_write`: whether they have a set to write in
+export const useShownFile = ({ project, input, media: expected, is_folder, store, can_write }) => {
   // the image the viewer shows: its size, and whether it's the server's preview or an image server's (InputPicture says it)
   const [image_size, setImageSize] = useState(null);
   const [{ preview, rendered, nothing }, setPicture] = useState(unknown_picture);
@@ -68,7 +68,27 @@ export const useShownFile = ({ project, input, media: expected, store, can_write
     // oxlint-disable-next-line react/exhaustive-deps -- once per preview shown
   }, [preview_url]);
 
-  return { media, image_size, setImageSize, preview, rendered, setPicture, playing, setPlaying, frame };
+  return {
+    // 'image', 'video', 'audio', 'text', or 'other': no regions
+    media,
+    // what the input is called
+    noun: is_folder ? 'folder' : 'file',
+    // {size, problem}: the input's size, that annotations are in, null when it's unknown, and why
+    frame,
+    // the size of the image shown, and what it is
+    image_size,
+    preview,
+    rendered,
+    playing,
+    // of a text, once it's shown: {lines, truncated, offset, total}
+    text: media === 'text' ? playing : null,
+    // {start, end}: in the file, on its frames
+    fit_time: times => fit_time(playing, times),
+    // what the viewers say of it
+    setPicture,
+    setImageSize,
+    setPlaying,
+  };
 };
 
 // A time in the file, on its frames

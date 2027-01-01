@@ -31,6 +31,7 @@ import { format_bytes } from "../utils/bytes";
 import { pretty_label } from "../utils/batchName";
 import { alt_key, ctrl_key } from "../utils/keyNames";
 import { useFullscreen } from "../image-viewer/fullscreen";
+/** @import { Editor } from "./useAnnotationEditor" */
 
 
 const Shell = styled.div`
@@ -112,20 +113,10 @@ const Shell = styled.div`
     gap: 8px;
     min-height: 0;
   }
-  .qa-viewer-file {
-    width: 100%;
-    max-width: 1200px;
-    max-height: 100%;
-    overflow: auto;
-  }
   /* the label of a region is over what's around */
   .qa-viewer-player {
     width: 100%;
     max-width: 1200px;
-  }
-  .qa-viewer-text {
-    background: ${Colors.DARK_GRAY2};
-    border-radius: 4px;
   }
   .qa-viewer-switcher {
     max-width: 100%;
@@ -533,25 +524,26 @@ const FileButton = ({ project, input }) => {
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 
 // What was just done, with Undo, and whether it's saved. Always there: nothing moves when it says something
-const Said = ({ editor, kept }) => {
-  const { said, saving } = editor;
+/** @param {Pick<Editor, 'said'> & { kept: any[] }} props */
+const Said = ({ said: { last, saving }, kept }) => {
   const waits = useUnsavedStore(state => state.waiting > 0);
   if (kept.length > 0) return <div className="qa-viewer-said qa-viewer-kept">
     <span role="status">Loading. You typed <b>{kept_words(kept)}</b>, done once it’s there</span>
   </div>;
   if (waits) return <div className="qa-viewer-said"><UnsavedChanges/></div>;
   return <div className="qa-viewer-said">
-    <span role="status">{said?.message ?? ''}</span>
-    {said?.action && <Button size="small" variant="minimal" text={said.action.text} title={said.action.title} onClick={said.action.onClick}/>}
-    {said?.undo && <Button size="small" variant="minimal" icon="undo" text="Undo" title={`Undo (${ctrl_key}+Z)`} onClick={said.undo}/>}
-    {(saving || said?.saved) && <span className="qa-viewer-saved">{saving ? 'Saving…' : <><Icon icon="tick" size={12}/> Saved</>}</span>}
+    <span role="status">{last?.message ?? ''}</span>
+    {last?.action && <Button size="small" variant="minimal" text={last.action.text} title={last.action.title} onClick={last.action.onClick}/>}
+    {last?.undo && <Button size="small" variant="minimal" icon="undo" text="Undo" title={`Undo (${ctrl_key}+Z)`} onClick={last.undo}/>}
+    {(saving || last?.saved) && <span className="qa-viewer-saved">{saving ? 'Saving…' : <><Icon icon="tick" size={12}/> Saved</>}</span>}
   </div>;
 };
 
 // Whether people looked at it, at a glance while they go through inputs
-const LookedAt = ({ editor }) => {
-  if (editor.isPending || editor.error) return null;
-  const all = editor.annotations.filter(a => !editor.group_of(a.group)?.archived);
+/** @param {Pick<Editor, 'annotations' | 'sets'>} props */
+const LookedAt = ({ annotations, sets }) => {
+  if (annotations.isPending || annotations.error) return null;
+  const all = annotations.all.filter(a => !sets.group_of(a.group)?.archived);
   if (all.length === 0) return <Tag minimal icon="circle" title="Nobody annotated it yet, in the sets you see">Not annotated</Tag>;
   const nothing = all.filter(a => a.labels.length === 1 && a.labels[0] === NOTHING_TO_MARK);
   if (nothing.length === all.length) return <Tag minimal icon="tick-circle" intent={Intent.SUCCESS} title={`${[...new Set(nothing.map(a => person(a.created_by) ?? 'Someone'))].join(', ')} looked, and found nothing to mark`}>Nothing to mark</Tag>;
@@ -561,12 +553,14 @@ const LookedAt = ({ editor }) => {
 const LabelsKeys = ({ keys, children }) => keys.length > 0 && <span><Key>1</Key>{keys.length > 1 && <>–<Key>{keys.length}</Key></>} {children}</span>;
 
 // The keys that matter now: what's selected, else drawing, else browsing. The others are in the viewers' help
-const Keys = ({ editor, is_image, has_frames, browsing }) => {
-  const { media, marking, drawing, can_draw: draws, selected, selected_editable, active_label, label_keys, labeling, about, noun } = editor;
+/** @param {Pick<Editor, 'file' | 'about' | 'selection' | 'labels' | 'drawing'> & { is_image: boolean, has_frames: boolean, browsing: string | false }} props */
+const Keys = ({ file, about, selection, labels: { label_keys, keys_for, whole_selected, active_label }, drawing: { is_on: drawing, can_draw: draws, starts }, is_image, has_frames, browsing }) => {
+  const { media, noun } = file;
+  const { annotation, labeling } = selection;
   const labels_word = label_keys.keys.length > 1 ? 'labels' : 'label';
   // next to the one it has
   const adds = labels => labels?.length > 0 && label_keys.keys.length > 1 && <span><Key>Shift</Key>+<Key>1</Key>–<Key>{label_keys.keys.length}</Key> add one</span>;
-  if (labeling && selected !== null) return <div className="qa-viewer-keys">
+  if (labeling && selection.id !== null) return <div className="qa-viewer-keys">
     <span><Key>Enter</Key> save</span>
     <span><Key>Tab</Key> complete, then why it’s there</span>
     {['audio', 'video'].includes(media) && <span><Key>Shift</Key>+<Key>Space</Key> play it</span>}
@@ -575,9 +569,9 @@ const Keys = ({ editor, is_image, has_frames, browsing }) => {
     <span><Key>Esc</Key> skip</span>
   </div>;
   const plays = ['audio', 'video'].includes(media);
-  const for_file = editor.keys_for === 'file';
+  const for_file = keys_for === 'file';
   const file_keys = about.can_write && <>
-    {editor.whole_selected && <><LabelsKeys keys={label_keys.keys}>label the one selected</LabelsKeys>{adds(editor.annotation?.labels)}</>}
+    {whole_selected && <><LabelsKeys keys={label_keys.keys}>label the one selected</LabelsKeys>{adds(annotation?.labels)}</>}
     <LabelsKeys keys={for_file ? label_keys.keys : []}><Key>T</Key> label the {noun}</LabelsKeys>
     {!(for_file && label_keys.keys.length > 0) && <span><Key>T</Key> label the {noun}</span>}
     {for_file && adds(about.labels.filter(label => label !== NOTHING_TO_MARK))}
@@ -585,15 +579,15 @@ const Keys = ({ editor, is_image, has_frames, browsing }) => {
   </>;
   return <div className="qa-viewer-keys">
     {browsing && <span><Key>←</Key> <Key>→</Key> previous / next {browsing}</span>}
-    {selected_editable && !editor.annotation?.type?.startsWith('whole') ? <>
+    {selection.can_edit && !annotation?.type?.startsWith('whole') ? <>
       <span><Key>Enter</Key> label</span>
       <LabelsKeys keys={label_keys.keys}>{labels_word}</LabelsKeys>
-      {adds(editor.annotation?.labels)}
+      {adds(annotation?.labels)}
       {media === 'text'
         ? <span><Key>{alt_key}</Key>+<Key>↑</Key> <Key>↓</Key> move, with <Key>Shift</Key> its last line</span>
         : browsing ? <span>click it to move it</span>
-        : is_polygon(editor.annotation) ? <><span><Key>←</Key> <Key>→</Key> move</span><span><Key>{alt_key}</Key>+click remove a corner</span></>
-        : is_point(editor.annotation) ? <span><Key>←</Key> <Key>→</Key> move</span>
+        : is_polygon(annotation) ? <><span><Key>←</Key> <Key>→</Key> move</span><span><Key>{alt_key}</Key>+click remove a corner</span></>
+        : is_point(annotation) ? <span><Key>←</Key> <Key>→</Key> move</span>
         : <span><Key>←</Key> <Key>→</Key> move, with <Key>{alt_key}</Key> {media === 'audio' ? 'its end' : 'resize'}</span>}
       <span><Key>Del</Key> delete</span>
       {media !== 'text' && <span><Key>{ctrl_key}</Key>+<Key>D</Key> duplicate</span>}
@@ -604,7 +598,7 @@ const Keys = ({ editor, is_image, has_frames, browsing }) => {
         : !browsing && <span><Key>←</Key> <Key>→</Key> previous / next</span>}
       {about.turned_on ? file_keys : <>
         {/* rating files: there's no room for all */}
-        {draws && media === 'text' && about.labels.length === 0 && !editor.whole_selected && <span><Key>Shift</Key>+<Key>↓</Key> select lines, <Key>R</Key> annotate them</span>}
+        {draws && media === 'text' && about.labels.length === 0 && !whole_selected && <span><Key>Shift</Key>+<Key>↓</Key> select lines, <Key>R</Key> annotate them</span>}
         {draws && media !== 'audio' && media !== 'text' && <span><Key>R</Key> {drawing ? 'stop drawing' : 'draw'}</span>}
         {draws && media === 'image' && <span><Key>B</Key> <Key>L</Key> <Key>X</Key> box, outline, point</span>}
         {draws && drawing && <LabelsKeys keys={label_keys.keys}>{active_label ? 'another label' : 'choose the label first'}</LabelsKeys>}
@@ -614,13 +608,14 @@ const Keys = ({ editor, is_image, has_frames, browsing }) => {
       </>}
       {has_frames && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
     </>}
-    <span><Key>Esc</Key> {marking ? 'forget the start' : about.turned_on ? `stop labeling ${noun}s` : selected !== null ? 'unselect' : drawing && draws ? 'stop drawing' : 'back to the grid'}</span>
+    <span><Key>Esc</Key> {starts ? 'forget the start' : about.turned_on ? `stop labeling ${noun}s` : selection.id !== null ? 'unselect' : drawing && draws ? 'stop drawing' : 'back to the grid'}</span>
   </div>;
 };
 
 // The input's picture, with the region people point at. Apart: pointing at another one renders only this again
-const Picture = ({ editor, editing, ...props }) => {
-  const hovered = useHovered(editor.hovering);
+/** @param {{ hovering: Editor['selection']['hovering'], editing?: any, [prop: string]: any }} props */
+const Picture = ({ hovering, editing, ...props }) => {
+  const hovered = useHovered(hovering);
   return <InputPicture {...props} editing={editing && { ...editing, hoveredRegion: hovered ?? editing.hoveredRegion }}/>;
 };
 
@@ -637,10 +632,11 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const is_image = !data?.is_folder && kind === 'image';
   const no_file = !!data && kind !== 'image' && !data.file_url;
   // the input's annotations: drawn and edited in the viewers, listed in the panel
-  const annotations = useAnnotationEditor({ project, input, is_folder: !!data?.is_folder, media: data?.is_folder || no_file ? 'other' : kind, came_for: linked });
-  const can_annotate = annotations.media !== 'other';
+  const { user, file, annotations, external, sets, about, selection, edit, labels, drawing, ticks, copies, said, captures_escape, viewer } = useAnnotationEditor({ project, input, is_folder: !!data?.is_folder, media: data?.is_folder || no_file ? 'other' : kind, came_for: linked });
+  const { media } = file, keys = labels.label_keys.keys;
+  const can_annotate = media !== 'other';
   // their arrows and letters are the player's
-  const plays = ['audio', 'video'].includes(annotations.media);
+  const plays = ['audio', 'video'].includes(media);
   // where people don't open the server's folders, it doesn't read their inputs: no file to open
   const shared_paths = useSharedPaths();
   const has_previous = index > 0;
@@ -664,12 +660,12 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     // oxlint-disable-next-line react/exhaustive-deps -- once for each
   }, [left, goes_to]);
   const go = to => {
-    annotations.finishDrawing();
+    drawing.finish();
     setLeft({ from: index, to, was_loaded: !!item_at(to) });
     onIndexChange(to);
   };
   const close = () => {
-    annotations.finishDrawing();
+    drawing.finish();
     onClose();
   };
   const previous = () => has_previous && go(index - 1);
@@ -682,21 +678,23 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     // the next inputs before users get there
     if (has_next && !item_at(Math.min(count - 1, index + 5))) loadMore?.();
   });
-  const link = useAnnotationLink({ linked, onLink, editor: annotations, is_waiting: !input || is_asked });
+  const link = useAnnotationLink({ linked, onLink, is_waiting: !input || is_asked, editor: {
+    input, annotations: annotations.all, isPending: annotations.isPending, error: annotations.error, group_of: sets.group_of, share: sets.share, say: said.say,
+    annotation: selection.annotation, selected: selection.id, brought: selection.brought, focusOn: selection.focusOn,
+  } });
   const moves = { PageDown: next, PageUp: previous, ...(plays ? {} : { j: next, k: previous, ArrowRight: next, ArrowLeft: previous }) };
   const kept = useWaitingKeys({
-    shell, moves, media: annotations.media,
-    enabled: !!annotations.user?.is_logged,
-    waits: kind => is_leaving || (kind !== 'go' && (!input || is_asked || annotations.is_settling || (kind === 'digit' && annotations.is_waiting && !annotations.about.active))),
+    shell, moves, media,
+    enabled: !!user?.is_logged,
+    waits: kind => is_leaving || (kind !== 'go' && (!input || is_asked || annotations.is_settling || (kind === 'digit' && labels.is_waiting && !about.active))),
     play: key => {
-      const { about } = annotations;
       if (key.kind === 'go') moves[key.key]?.();
       else if (!about.can_write) return;
-      else if (key.kind === 'digit') annotations.pickLabel(annotations.label_keys.keys[key.digit - 1], { add: key.add });
-      else if (key.kind === 'nothing') annotations.markNothing();
+      else if (key.kind === 'digit') labels.pickLabel(keys[key.digit - 1], { add: key.add });
+      else if (key.kind === 'nothing') labels.markNothing();
       else if (key.kind === 'tool') {
-        const draws = tool_of_letter(key.key, annotations.media);
-        if (draws) annotations.takeTool(draws.tool);
+        const draws = tool_of_letter(key.key, media);
+        if (draws) drawing.takeTool(draws.tool);
       }
       else if (key.done) about.enter(key.text);
       else about.openField(key.text);
@@ -704,7 +702,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   });
   // Selected for them, its arrows go to the next one: they move it once people click in the image
   const [touched, setTouched] = useState(null);
-  const browsing = annotations.brought && !plays && touched !== annotations.selected && !annotations.labeling;
+  const browsing = selection.brought && !plays && touched !== selection.id && !selection.labeling;
   useEffect(() => {
     if (!browsing) return undefined;
     const onKeyDown = event => {
@@ -721,18 +719,17 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   });
   // What's said of the whole input: before the viewers hear these keys (T, N, and 1-9 when they're for it)
   useEffect(() => {
-    const { about } = annotations;
     const onKeyDown = event => {
       if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey || !about.can_write) return;
       if (is_typing(event.target) || is_over(event, shell.current)) return;
       const key = event.key.toLowerCase(), pressed = digit_of(event);
-      const draws = tool_of_letter(key, annotations.media);
+      const draws = tool_of_letter(key, media);
       // (a text's lines first: its viewer says whether some are picked)
-      if (pressed && (about.active || pressed.add || (annotations.whole_selected && annotations.media !== 'text'))) annotations.pickLabel(annotations.label_keys.keys[pressed.digit - 1], pressed);
+      if (pressed && (about.active || pressed.add || (labels.whole_selected && media !== 'text'))) labels.pickLabel(keys[pressed.digit - 1], pressed);
       else if (event.shiftKey) return;
-      else if (draws && annotations.keepsDrawing(draws.tool)) { /* said again */ }
+      else if (draws && drawing.keepsDrawing(draws.tool)) { /* said again */ }
       else if (key === 't') about.openField();
-      else if (key === 'n') annotations.markNothing();
+      else if (key === 'n') labels.markNothing();
       else if (about.turned_on && key === 'escape') about.setOn(false);
       else return;
       event.preventDefault();
@@ -762,15 +759,15 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v' && can_annotate) {
         event.preventDefault();
         if (event.repeat) return;
-        return annotations.copyFrom(index > 0 ? item_at(index - 1) : null);
+        return copies.copyFrom(index > 0 ? item_at(index - 1) : null);
       }
       // a text that isn't there yet: rated by its name
-      const pressed = annotations.media === 'text' && annotations.about.can_write && !event.repeat && digit_of(event);
-      if (pressed && annotations.pickLabel(annotations.label_keys.keys[pressed.digit - 1], pressed)) return event.preventDefault();
-      if (plain && (event.key === 'Delete' || event.key === 'Backspace') && annotations.selected === null && (event.repeat || annotations.removeTicked())) return event.preventDefault();
+      const pressed = media === 'text' && about.can_write && !event.repeat && digit_of(event);
+      if (pressed && labels.pickLabel(keys[pressed.digit - 1], pressed)) return event.preventDefault();
+      if (plain && (event.key === 'Delete' || event.key === 'Backspace') && selection.id === null && (event.repeat || ticks.removeHere())) return event.preventDefault();
       // the arrows move the selected annotation (the viewers) when it can be edited: a read-only one doesn't move,
       // and the arrows still go to the previous and next inputs. On sounds and videos they go through time
-      if (!plain || plays || (annotations.media === 'image' && annotations.selected_editable)) return;
+      if (!plain || plays || (media === 'image' && selection.can_edit)) return;
       const arrow = { ArrowLeft: previous, ArrowRight: next }[event.key];
       if (!arrow) return;
       event.preventDefault();
@@ -787,7 +784,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     return () => document.body.removeEventListener('keydown', listener);
   }, []);
 
-  const editing = { ...annotations.viewer, renderSelectedRegion: () => <RegionLabel editor={annotations}/> };
+  const editing = { ...viewer, renderSelectedRegion: () => <RegionLabel project={project} file={file} sets={sets} selection={selection} edit={edit} labels={labels} copies={copies}/> };
   const name = input ? input_name(input) : '';
   const place = `${(index + 1).toLocaleString('en')} of ${count.toLocaleString('en')}`;
   // The keys are always for the viewer: what had the focus may go away (a region deleted, a field saved), and leave it to the page
@@ -823,7 +820,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     isOpen
     onClose={close}
     // Esc stops drawing, unselects the annotation, or closes the group's dialog first
-    canEscapeKeyClose={!annotations.captures_escape}
+    canEscapeKeyClose={!captures_escape}
     // it covers the page: what's outside is what opens over it, like a message
     canOutsideClickClose={false}
     hasBackdrop={false}
@@ -841,7 +838,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         <span className={Classes.TEXT_MUTED} style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
           {context ? `${context} · ` : ''}{noun === 'input' ? '' : `${noun[0].toUpperCase()}${noun.slice(1)} `}{place}
         </span>
-        {input && <LookedAt editor={annotations}/>}
+        {input && <LookedAt annotations={annotations} sets={sets}/>}
         <span style={{ flex: 1 }}/>
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
         {input && onFindSimilar && <Button icon="predictive-analysis" text="Find similar" variant="minimal" onClick={() => onFindSimilar(input)} title="The inputs that look like this one, the most similar first (smart search)"/>}
@@ -851,10 +848,10 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       </header>
       <div className="qa-viewer-body" ref={body}>
         <div className="qa-viewer-main" ref={main} data-fullscreen-holder data-full={is_full || undefined} tabIndex={is_full ? -1 : undefined}>
-          <div className="qa-viewer-stage" onPointerDown={event => { if (annotations.brought && !event.target.closest('.qa-viewer-arrow')) setTouched(annotations.selected); }}>
+          <div className="qa-viewer-stage" onPointerDown={event => { if (selection.brought && !event.target.closest('.qa-viewer-arrow')) setTouched(selection.id); }}>
             {!is_full && <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label={`Previous ${noun}`} disabled={!has_previous} onClick={previous}/>}
-            <div className="qa-viewer-image" data-media={annotations.media}>
-              {input ? <Picture key={input.id} editor={annotations} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={annotations.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
+            <div className="qa-viewer-image" data-media={media}>
+              {input ? <Picture key={input.id} hovering={selection.hovering} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={file.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
             </div>
             {!is_full && <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>}
           </div>
@@ -863,16 +860,22 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
             <span>{place}</span>
             <Button size="small" variant="minimal" icon="chevron-right" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>
             <span className="qa-viewer-place" title={input ? full_path(input) : undefined}>{name}</span>
-            <Said editor={annotations} kept={kept}/>
-            {annotations.label_keys.keys.length > 0 && (annotations.can_draw || annotations.about.can_write) && <LabelKeys editor={annotations} fixed/>}
+            <Said said={said} kept={kept}/>
+            {keys.length > 0 && (drawing.can_draw || about.can_write) && <LabelKeys noun={file.noun} about={about} selection={selection} labels={labels} fixed/>}
             <Button size="small" variant="minimal" className="qa-viewer-exit" icon="minimize" aria-label="Exit full screen" title="Exit full screen (Esc)" onClick={() => document.exitFullscreen?.()}/>
           </footer> : <footer className={`qa-viewer-footer ${Classes.TEXT_MUTED}`}>
-            <Said editor={annotations} kept={kept}/>
-            <Keys editor={annotations} is_image={is_image && !!input && !is_empty} has_frames={data?.is_folder && data.files?.length > 1} browsing={browsing && noun}/>
+            <Said said={said} kept={kept}/>
+            <Keys
+              file={file} about={about} selection={selection} labels={labels} drawing={drawing}
+              is_image={is_image && !!input && !is_empty} has_frames={data?.is_folder && data.files?.length > 1} browsing={browsing && noun}
+            />
           </footer>}
         </div>
         {input && <aside className="qa-viewer-aside" aria-label="About this input">
-          <AnnotationsPanel editor={annotations} onCopyLink={link.copy}/>
+          <AnnotationsPanel
+            project={project} input={input} user={user} file={file} annotations={annotations} external={external} sets={sets} about={about}
+            selection={selection} edit={edit} labels={labels} drawing={drawing} ticks={ticks} copies={copies} onCopyLink={link.copy}
+          />
           <section>
             <h2>Details</h2>
             <dl>

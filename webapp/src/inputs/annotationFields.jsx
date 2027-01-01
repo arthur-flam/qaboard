@@ -11,6 +11,7 @@ import { clean_labels } from "./annotations";
 import { useKnownLabels } from "./labelOptions";
 import { between, quote_of } from "./textLines";
 import { time_text } from "../utils/runArea";
+/** @import { Editor } from "./useAnnotationEditor" */
 
 
 // The keys are the viewer's again: on the page's body, its Esc wouldn't be heard
@@ -22,7 +23,10 @@ export const leave_field = field => {
 
 // A value users type, saved on Enter or blur, and when the field goes away. Esc leaves the field: it puts back what was
 // there, or with `keep` saves like the blur.
-// parse(text) => {value} or {error}. commit(value) is called when the text changed.
+// commit(value) is called when the text changed.
+/** @param {string} text
+ * @param {(value: any) => void} commit
+ * @param {{ parse?: (text: string) => { value?: any, error?: string }, what?: string, keep?: boolean }} [options] */
 export const useDraft = (text, commit, { parse = value => ({ value }), what = 'your change', keep = false } = {}) => {
   const [draft, setDraft] = useState(null);
   const [problem, setProblem] = useState(null);
@@ -146,15 +150,17 @@ const TimeField = ({ name, value, onCommit, disabled }) => {
     {field.problem && <span id={`${id}-problem`} className="qa-problem" role="status">{field.problem}</span>}
   </label>;
 };
-export const TimeFields = ({ editor, annotation, onChange, disabled }) => {
+// `file`: the editor's (useShownFile.js)
+/** @param {{ file: Editor['file'], annotation: any, onChange: (changes: object) => void, disabled: boolean }} props */
+export const TimeFields = ({ file, annotation, onChange, disabled }) => {
   const [problem, setProblem] = useState(null);
-  const { playing, media } = editor;
+  const { playing, media } = file;
   // the frames it has, the last one included: what a video's counter says
   const first = media === 'video' ? playing?.frameAt(annotation.start) ?? null : null, last = first === null ? null : Math.max(first, (playing.frameAt(annotation.end) ?? first) - 1);
   const commit = key => value => {
     const next = { start: annotation.start, end: annotation.end, [key]: value };
     // in the file, and on a frame
-    const fit = editor.fit_time(next);
+    const fit = file.fit_time(next);
     const valid = fit.start < fit.end;
     setProblem(playing && value > playing.duration ? `The ${media === 'video' ? 'video' : 'sound'} ends at ${time_text(playing.duration)}` : valid ? null : 'The end is after the start');
     if (valid && fit[key] !== annotation[key]) onChange({ [key]: fit[key] });

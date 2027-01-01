@@ -3,7 +3,7 @@ import { create } from "zustand";
 
 import { placeShape } from "../image-viewer/regionEditing";
 import { shapeOf } from "../image-viewer/shapes";
-import { has_lines, has_place, has_time, is_point, is_polygon, is_whole, REGION_FIELDS, type_of } from "./annotations";
+import { copy_fields, has_lines, has_place, has_time, is_point, is_polygon, is_whole, REGION_FIELDS, type_of } from "./annotations";
 import { fit_time } from "./useShownFile";
 
 // What Ctrl+C copied, for Ctrl+V on this input or another: {items: [the fields to create], from: the input's id, pasted: how many times there,
@@ -15,6 +15,12 @@ export const copied_fields = (a, group) => ({
   group, method: 'manual', type: type_of(a), labels: a.labels, description: a.description, color: a.color,
   ...Object.fromEntries([...REGION_FIELDS, 'image_width', 'image_height'].filter(key => a[key] !== null && a[key] !== undefined).map(key => [key, a[key]])),
 });
+
+// Those of a copy in the set `group`, that says what it's a copy of. `from`: its set. `size`: its image's, when it doesn't say
+export const copied_to = (group, a, { from, size }) => {
+  const fields = copy_fields(a, from, group);
+  return { ...fields, image_width: fields.image_width ?? size?.width, image_height: fields.image_height ?? size?.height };
+};
 
 // Whether it can go on this kind of file: a box is for a picture, a time for what plays. Outlines and points are for images
 export const fits_on = (media, fields) => {
