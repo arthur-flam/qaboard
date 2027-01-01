@@ -12,6 +12,7 @@ from . import annotation_catalog, catalog
 from .catalog import DIFFERENCES, InputFilters, rows_of, one_of, where
 from .file_kinds import kind_sql
 
+
 def has_region_label(alias: str) -> str:
   return f"coalesce({alias}.region #> '{{annotation,labels}}', '[]') @> to_jsonb(CAST(:region_label AS text))"
 
@@ -331,8 +332,6 @@ def batches_on(row: dict, projects: Sequence[str], limit: int = 10, before: Opti
     WHERE b.id = ANY(CAST(:ids AS integer[])) ORDER BY b.id DESC
   """, {"refs": refs, "ids": ids}), following
 
-
-# What two versions don't have in common
 
 MAX_DIFFERENCES = 200
 

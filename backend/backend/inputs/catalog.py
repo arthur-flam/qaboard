@@ -2016,8 +2016,8 @@ def differences(before: Dict[tuple, tuple], after: Dict[tuple, tuple]) -> Dict[s
   return found
 
 
-# what versions changed is counted from the latest one, until this many members were read: ~0.2 s (0.5 s for the two latest
-# versions of the largest collections)
+# what versions changed is counted from the latest one, until this many members were read. The two latest versions of
+# 50,000 inputs take 0.2 s, 1.4 s when each is an outline
 MAX_COMPARED_MEMBERS = 40_000
 
 

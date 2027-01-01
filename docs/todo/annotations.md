@@ -114,9 +114,13 @@ inputs and collections in general are in [inputs.md](inputs.md).
   `image.info['qaboard_size']`.
 - **Annotations of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
 - **Undo and redo are for the input shown**, and forgotten when the viewer closes. Ticked regions are forgotten when the page is reloaded.
-- **The Annotations page on a million annotations** (100,000 inputs, one set, PostgreSQL 16 on a laptop's 4 cores): the first page takes 0.4 s, nearly all to count them, and the next ones 0.1 s. Another order, or groups,
-  reads them all for each page: 1.4 s by input, 2 s by size, 1.8 s by label, 2 s grouped by input; a label or a search 0.6 to 1.1 s. The counts of the filters take 2.5 s, then 0.03 s while nothing changes. Before
-  `ix_annotations_live_set_id_created_at` and `cells_sql`: 3.5 s a page, up to 9 s, and 7 to 10 s for the counts. To do better, keep the counts per set, input and label in a table that each change updates, and
-  page by the last one seen rather than by offset.
+- **The Annotations page on a million annotations** (200,000 inputs, 100 sets, a project that sees 820,000 of them; PostgreSQL 16, 4 cores shared with other work): the first page takes 0.7 s, mostly to count them, and the
+  next ones 0.2 s. Another order, or groups, reads them all for each page: 1.4 s by input or label, 2.3 s by size, 1.7 to 2 s grouped; a label, a search or a collection 0.6 to 1.6 s. The counts of the filters take 8 s
+  (5 s for a set of 150,000), then nothing while nothing changes, 5 minutes at most. A project that sees only 3,000 of them still pays for the others, in the sets it shares: 0.4 s, 0.9 s at most, and 2 s. To do better, keep the counts per set, input and label in a table
+  that each change updates, and page by the last one seen rather than by offset.
+  Tried, and not kept: not grouping what is alike in `cells_sql` (up to 40% faster when labels are all different, 2 to 4 times slower for detections imported by the hundred on each image), and looking for the inputs seen with a hashed `IN`
+  rather than a join in `found_sql` (with a `work_mem` of 16 MB, most pages got slower, those filtered by a label or a type 2 to 3 times).
+- **A collection of 50,000 inputs filtered by an annotation's label**: its summary takes 6 to 8 s, 2 to 3.5 s without that filter.
+- **The collections' versions people see are given to PostgreSQL as an array** (`who_looks`, `inputs/annotation_catalog.py`). Before PostgreSQL 14 it's read from start to end for each member compared: with thousands of collections it could be slow. Not measured.
 - **Changing many annotations at once** (labels, copies, deletes of those selected) is a request each, about 50 ms: 1,000, the most that can be selected, take near a minute, without a progress bar.
 - **Of a UTF-16 text over 5 MB, only the start shows**, and only its lines can be marked.
