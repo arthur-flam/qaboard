@@ -3,7 +3,7 @@
 // - QA-Board's sets ("groups" here, like the image viewer's) first: editable when users write in the set, else read-only
 // - then the site's external sources (backend/annotations.py), read-only, like in run viewers (regionProviders.js)
 // Region ids: QA-Board annotations keep theirs (a number, or "new-N" while being saved), external ones are "ext:<source>:<id>".
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { create as createStore } from "zustand";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
@@ -25,6 +25,7 @@ import { plural_number } from "../utils/plural";
 import { ctrl_key } from "../utils/keyNames";
 import { useLabelKeys, with_main_label, without_nothing } from "./labelKeys";
 import { useAboutInput } from "./useAboutInput";
+import { marking, not_marking } from "./marking";
 import { file_kind, thumbnail_url } from "./api";
 import {
   annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, is_own_group, own_group, to_input_pixels, same_aspect,
@@ -77,10 +78,6 @@ const input_context = input => ({
 // person: who did, the next one to sign in doesn't paste it}
 const useClipboard = createStore()(() => ({ items: [], from: null, pasted: 0, person: '' }));
 
-// a field opened again is another one: it doesn't keep what was typed in the one before
-let opened = 0;
-const next_key = () => ++opened;
-
 // What people draw on images. Videos and sounds have boxes and times
 const IMAGE_TOOLS = ['box', 'outline', 'point'];
 const HOW = { box: 'drag on the image', outline: 'click each corner, or draw around it', point: 'click where it is' };
@@ -96,21 +93,9 @@ const is_shape = region => is_polygon(region) || is_point(region);
 export const useAnnotationEditor = ({ project, input, media: expected = 'image', is_folder = false, came_for = null }) => {
   const user = useUser(), person = usePerson();
   const { annotation_sources } = useSiteConfig();
-  const [selected_id, setSelected] = useState(null);
-  // (ids people selected, labeled... may be the temporary one of a region saved since: `saved_id`)
-  // stays on from input to input
-  const [drawing, setDrawingState] = useState(false);
-  // the label of the next regions, picked with its key: they're drawn with it
-  const [active_label, setActiveLabel] = useState(null);
-  // its key was the last thing: it started the drawing, that R after it doesn't stop
-  const [just_picked, setJustPicked] = useState(false);
-  // the last one drawn with it: the keys then change the next region's label, not its own, until people select it
-  const [drawn_labeled_id, setDrawnLabeled] = useState(null);
-  // the region whose label field is open next to it: {id, key}
-  const [labeling_field, setLabeling] = useState(null);
+  const [doing, does] = useReducer(marking, not_marking);
+  const { drawing, active_label, just_picked, brought, focus } = doing;
   const [hovered_id, setHovered] = useState(null);
-  // {id}: shown large, or played from its start. A new object each time
-  const [focus, setFocus] = useState(null);
   // the image the viewer shows: its size, and whether it's the server's preview or an image server's (InputPicture says it)
   const [image_size, setImageSize] = useState(null);
   const [{ preview, rendered, nothing }, setPicture] = useState(unknown_picture);
@@ -120,28 +105,19 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const [playing, setPlaying] = useState(null);
   // the image viewer's
   const drawing_ref = useRef(null);
-  // a start was marked, and waits for its end: Esc is for it
-  const [marking, setMarking] = useState(false);
   // 'new-group' while the dialog shows
   const [dialog, setDialog] = useState(null);
   // the set drawn into last: here, else in another project. It follows people to their other browsers
   const drawn_into = usePrefsStore(state => state.annotationDrawInto);
   const rememberGroup = usePrefsStore(state => state.setAnnotationDrawInto);
-  // the annotation people were brought to: they didn't select it
-  const [brought, setBrought] = useState(null);
-  // another input: nothing selected. Those who were drawing still are
   const [shown_input, setShownInput] = useState(input?.id);
   if (shown_input !== input?.id) {
     setShownInput(input?.id);
-    setSelected(null);
-    setLabeling(null);
+    does({ type: 'input' });
     setHovered(null);
     setImageSize(null);
     setPicture(unknown_picture);
     setPlaying(null);
-    setMarking(false);
-    setJustPicked(false);
-    setBrought(null);
   }
 
   const group_info = useAnnotationGroups(project);
@@ -169,10 +145,10 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     },
   });
   const saved_id = id => store.ids[id] ?? id;
-  const labeling = labeling_field && { ...labeling_field, id: saved_id(labeling_field.id) };
+  const labeling = doing.labeling && { ...doing.labeling, id: saved_id(doing.labeling.id) };
   const hovered = saved_id(hovered_id);
-  const drawn_labeled = saved_id(drawn_labeled_id);
-  const now_selected = saved_id(selected_id);
+  const drawn_labeled = saved_id(doing.drawn_labeled);
+  const now_selected = saved_id(doing.selected);
   // a box that isn't there anymore (undone, deleted by someone else) isn't selected
   const selected = is_external_id(now_selected) || store.annotations.some(a => a.id === now_selected) ? now_selected : null;
 
@@ -192,11 +168,11 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     const key = visibility_key(group);
     setChoices(QABOARD_SOURCE, { [key]: shown });
     // a hidden group's annotation isn't selected anymore
-    if (!shown && store.annotations.some(a => a.id === selected && a.group === group.id)) setSelected(null);
+    if (!shown && store.annotations.some(a => a.id === selected && a.group === group.id)) does({ type: 'unselect' });
   };
   const setAllVisible = (groups, shown) => {
     setChoices(QABOARD_SOURCE, Object.fromEntries(groups.map(group => [visibility_key(group), shown])));
-    if (!shown && store.annotations.some(a => a.id === selected && groups.some(group => group.id === a.group))) setSelected(null);
+    if (!shown && store.annotations.some(a => a.id === selected && groups.some(group => group.id === a.group))) does({ type: 'unselect' });
   };
   const group_of = id => listed.find(group => group.id === id) ?? all_groups.find(group => group.id === id) ?? null;
   const shown_groups = new Set(listed.filter(visible).map(group => group.id));
@@ -244,7 +220,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   // People press the label's key, then R to draw: they're drawing already, and go on. R again stops. => whether that was it
   const keepsDrawing = (value = tool) => {
     if (!drawing || !just_picked || value !== tool) return false;
-    setJustPicked(false);
+    does({ type: 'drawing_said' });
     store.say(drawing_words(active_label));
     return true;
   };
@@ -303,14 +279,10 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     toaster.show({ message: errorMessage(error), intent: Intent.WARNING, timeout: 10000 });
   });
   const setDrawing = value => {
-    setDrawingState(value);
+    does({ type: 'draw', on: value });
     if (value) about.setOn(false);
     // (the tool people just took: they start with it)
     if (value !== drawing) store.say(value ? drawing_words(null, tool_of(usePrefsStore.getState().annotationTool)) : 'Not drawing anymore');
-    setJustPicked(false);
-    if (value) return;
-    setActiveLabel(null);
-    setDrawnLabeled(null);
   };
 
   // The site's external sources, read-only: the same queries as run viewers, so they share their cache
@@ -397,19 +369,14 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     return null;
   })() : null;
 
-  // Selected by people: its label field is closed, and the keys are for it
-  const select = id => {
-    setSelected(id);
-    setBrought(null);
-    setLabeling(current => current && saved_id(current.id) === id ? current : null);
-    setDrawnLabeled(null);
+  // Selected by people. `type`: with what else
+  const select = (id, type = 'select') => {
+    does({ type, id, keeps_field: labeling?.id === id });
     // a region, or none: the keys are for the regions again
     about.setOn(false);
   };
   const editLabel = id => {
-    if (!editable(id)) return;
-    select(id);
-    setLabeling({ id, key: next_key() });
+    if (editable(id)) select(id, 'edit_label');
   };
 
   // drawn into without being picked: it's the last one too. The set the first box makes: once it's made (onSaved)
@@ -438,15 +405,12 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       store.say('Too small to outline: zoom in');
       return null;
     }
-    setJustPicked(false);
     remember_used(draw_group);
     const its_label = active_label ?? draw_keys.keys[label_key - 1];
     if (label_key && its_label) draw_keys.used([its_label]);
     const { id } = store.create({ group: draw_group.id, method: 'manual', ...fields, labels: its_label ? [its_label] : [] }, { hint: label || its_label ? '' : '. Enter to label it' });
     about.setOn(false);
-    setSelected(id);
-    setDrawnLabeled(active_label ? id : null);
-    setLabeling(label && !its_label ? { id, key: next_key(), drawn: true } : null);
+    does({ type: 'drawn', id, opens: label && !its_label });
     return id;
   };
   // Without a pointer: a region in the middle of the image, to adjust with its fields or the arrows
@@ -504,13 +468,13 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     if (about.active && !whole_selected) return of_file();
     if (ticked_here.length > 0) {
       if (add) return false;
-      setLabeling(null);
+      does({ type: 'stop_labeling' });
       for (const id of new Set(ticked_here.map(pick => pick.annotation.group))) draw_keys.used_in(group_of(id), [main]);
       relabelMany(ticked_here, labels => with_main_label(labels, main));
       return true;
     }
     if (selected !== null && editable(selected) && selected !== drawn_labeled) {
-      setLabeling(null);
+      does({ type: 'stop_labeling' });
       const { labels } = find(selected);
       label(selected, { labels: !add ? with_main_label(labels, main) : labels.includes(main) ? labels.filter(l => l !== main) : [...labels, main] });
       return true;
@@ -519,17 +483,13 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     if (media === 'text' && about.can_write) return of_file();
     if (!can_draw || add) return false;
     const next = toggle && active_label === main ? null : main;
-    setActiveLabel(next);
+    does({ type: 'next_label', label: next });
     // the one just drawn has the label before: maybe it's that one they want to change
     const last = next && drawn_labeled !== null && find(drawn_labeled);
     store.say(next ? drawing_words(next) : 'The next regions have no label', undefined, {
       action: last && editable(last.id) && last.labels[0] !== next ? { text: 'The last one too', title: `Change the last region you drew, ${annotation_label(last) || 'without a label'}, to ${next}`, onClick: () => label(last.id, { labels: with_main_label(last.labels, next) }) } : null,
     });
-    if (next) {
-      draw_keys.used([next]);
-      setDrawingState(true);
-      setJustPicked(true);
-    }
+    if (next) draw_keys.used([next]);
     return true;
   };
 
@@ -616,7 +576,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   };
   const relabelMany = (picks, labels_of) => store.relabelMany(picks, a => labels_of(a.labels));
   const removeMany = async picks => {
-    if (picks.some(pick => pick.annotation.id === selected)) setSelected(null);
+    if (picks.some(pick => pick.annotation.id === selected)) does({ type: 'unselect' });
     ticks.remove((await store.removeMany(picks)).map(pick => pick.annotation.id));
   };
   // What's ticked on the input shown goes together
@@ -628,7 +588,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const remove = id => {
     if (ticks.has(id) && removeTicked()) return null;
     if (!editable(id)) return null;
-    if (selected === id) setSelected(null);
+    if (selected === id) does({ type: 'unselect' });
     return store.remove(id);
   };
 
@@ -681,7 +641,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     selected,
     // the arrows move it, Delete deletes it: only then do they not go to the viewer's other uses
     selected_editable: !is_external_id(selected) && selected !== null && editable(selected),
-    setSelected: select,
+    setSelected: id => select(id),
     media,
     playing,
     fit_time,
@@ -689,7 +649,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     hovered,
     setHovered,
     // shows it large, or plays it from its start
-    focusOn: id => { select(id); setBrought(id); setFocus({ id }); },
+    focusOn: id => select(id, 'show'),
     brought: brought !== null && brought === selected,
     keepsDrawing,
     // labels
@@ -713,7 +673,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     quiet: drawing && drawn_labeled !== null && drawn_labeled === selected,
     removeTicked,
     editLabel,
-    stopLabeling: () => setLabeling(null),
+    stopLabeling: () => does({ type: 'stop_labeling' }),
     copyFrom,
     // what was just done, and whether it's saved
     said: store.said,
@@ -723,6 +683,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     redoLast: store.redoLast,
     drawing,
     setDrawing,
+    // a start was marked, and waits for its end: Esc forgets it
+    marking: doing.starts,
     tool,
     can_draw,
     create,
@@ -750,7 +712,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     dialog,
     setDialog,
     // Esc is for the viewer (stop drawing, unselect) or the dialog, not to close the Inputs viewer
-    captures_escape: marking || about.turned_on || (drawing && can_draw) || selected !== null || dialog !== null,
+    captures_escape: doing.starts || about.turned_on || (drawing && can_draw) || selected !== null || dialog !== null,
     // the one people came for, while it stands out
     spotlit,
     // the one people opened, whatever they selected since
@@ -759,7 +721,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     viewer: {
       editableRegions: regions,
       selectedRegion: selected,
-      onRegionSelect: select,
+      onRegionSelect: id => select(id),
       // the other viewers point at it
       ...(media === 'image' ? { hoveredRegion: hovered, spotlightRegion: spotlit } : { hoveredRegion: hovered ?? spotlit }),
       onRegionHover: setHovered,
@@ -783,7 +745,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       onUndo: store.undoLast,
       onRedo: store.redoLast,
       focusRegion: opened_focus ?? focus,
-      ...(media === 'image' ? { onImageSize: setImageSize } : { onImageSize: setImageSize, onMedia: setPlaying, onMarkingChange: setMarking, pageKeys: true }),
+      ...(media === 'image' ? { onImageSize: setImageSize } : { onImageSize: setImageSize, onMedia: setPlaying, onMarkingChange: waits => does({ type: 'start', waits }), pageKeys: true }),
       ...(media === 'text' ? { onLinesPicked: () => about.setOn(false) } : {}),
     },
   };
