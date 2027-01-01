@@ -48,12 +48,17 @@ deleted, until you turn off **Hide inputs whose runs were deleted**.
 The search box looks in the paths: when none has your text but an [annotation's](/docs/user-guide/annotations) label does, it offers the inputs with that label.
 
 ### Open an input {/* #open-an-input */}
-Click an input's name, or double-click its picture, to open it next to what uses it: the collections that have it, the batches that ran it, and
+Click an input to open it next to what uses it: the collections that have it, the batches that ran it, and
 its recent runs. The page's address says its path, like `?input=night/street.png`: you can write such links by hand. **Files with it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your
 site configured ([sidecar files](/docs/backend-admin/thumbnails#sidecars)).
 
-With the keyboard, press <kbd>↓</kbd> in the search box to go to the first result, then <kbd>Enter</kbd> to open it. To go through a few inputs only, select them and click
+With the keyboard, press <kbd>↓</kbd> in the search box to go to the first result, then <kbd>Enter</kbd> to open it. To go through a few inputs only, [select them](#select) and click
 **Annotate**: the viewer says *Selected · 1 of 3*.
+
+### Select several {/* #select */}
+Tick the box in a tile's corner: it shows when you point at the tile. <kbd>Shift</kbd>-click another box to take all those between. **Select all**, or <kbd>Ctrl</kbd>+<kbd>A</kbd> in the grid,
+takes every input that matches your filters, also those not loaded yet, and <kbd>Esc</kbd> none. A click next to the box still opens the input, and your selection stays. From the keyboard,
+<kbd>Space</kbd> ticks, and <kbd>Shift</kbd> with the arrows takes a range. It's the same on a collection's page and on the [Annotations page](/docs/user-guide/annotations#gallery).
 
 ### Smart search {/* #smart-search */}
 When your administrators [set it up](/docs/backend-admin/smart-search), the main search box finds images by **what they show**:
@@ -66,9 +71,8 @@ use the box above the folders.
 - **New inputs are indexed within minutes.** Those the server has no image of are never ranked.
 
 ## Save a collection {/* #save-a-collection */}
-1. Filter the inputs, then select some, with <kbd>Shift</kbd>-click for a range. To take every input that matches, also those not
-   loaded yet, click **Select all N matching**.
-2. Click **Save as collection**, or **Add to collection…** if it exists. When you filter by [annotations](/docs/user-guide/annotations#find), choose what to
+1. Filter the inputs, then [select some](#select), or all of them.
+2. In the bar at the bottom, click **Collection**, then **Save as collection…**, or **Add to collection…** if it exists. When you filter by [annotations](/docs/user-guide/annotations#find), choose what to
    save: the images, or **Their regions**.
 3. Type a name: `/` makes groups, e.g. `night/hard-cases`. The **Notes** already say how you chose the inputs.
 4. Click **Save**.
@@ -83,7 +87,7 @@ A collection holds at most 50,000 inputs. To sample inputs, or balance several g
 ### Versions {/* #versions */}
 Collections never change behind your back: each change saves a new **version**, and older versions stay as they were. To change a
 collection, open it and click **Edit**:
-1. Select the inputs to take out, and click **Remove**. **Keep them** brings them back.
+1. Tick the inputs to take out, and click **Remove**. **Keep them** brings them back.
 2. To add some too, click **Add inputs** and pick them on the Inputs page. A single new version removes the first and adds the others.
 3. Say what changed, and why, then save. If someone saved a version meanwhile, QA-Board asks before it applies your changes on top of theirs.
 
@@ -110,14 +114,14 @@ to archive.
 ### What's in a collection {/* #whats-in-it */}
 Its page counts its inputs by kind of file, folder, metadata and label. Click a number to see those inputs: 40 at night and 2 by day may not be the test you want. Next to it:
 - **Annotations** says how many inputs are annotated. **Annotate** opens those that aren't, one after the other.
-- **To check** lists the files that are missing, and the inputs that never ran.
+- **5 never run**, under the title, shows the inputs that no run used. Files that are missing have a notice above the grid.
 - **Batches that ran on it** links to the results, each with the version it used. Runs that your scripts start [from its items](#from-python) count too.
   Batches from before QA-Board recorded it aren't there.
 
-To work on a few of its inputs, select them: you can **Annotate** them, copy their paths, or make another collection of them with **Save as collection**.
+To work on a few of its inputs, [select them](#select): you can **Annotate** them, copy their paths, or make another collection of them with **Collection**.
 
 ## Use a collection {/* #use-a-collection */}
-To hand a test set over, choose **Copy the link** in its page's **⋯** menu: the link keeps the version and the filters you see. Share a personal collection first, or only you can open it. **Run on it** gives what to copy, **In a batch**, **In Python** and **In the shell**, with the version you see or always the latest,
+To hand a test set over, choose **Copy the link** in its page's **⋯** menu: the link keeps the version and the filters you see. Share a personal collection first, or only you can open it. **How to run on it** gives what to copy, **In a batch**, **In Python** and **In the shell**, with the version you see or always the latest,
 and the lines that [cut its regions](/docs/annotations-in-batches#cut) when it has some.
 
 In a batch, list it under `collections`, next to the batch's `inputs`:
@@ -136,7 +140,7 @@ More in [running on many inputs](/docs/batches-running-on-multiple-inputs#collec
 To rename a collection, choose **Rename or describe…** in its **⋯** menu. Change its name in the batch files and scripts that use it too: they stop finding it. Links to its page and past results still work.
 
 #### From Python {/* #from-python */}
-This makes a run for each input, from any folder, once you signed in with `qa auth login`. **Run on it** > **In Python** fills in your project and collection:
+This makes a run for each input, from any folder, once you signed in with `qa auth login`. **How to run on it** > **In Python** fills in your project and collection:
 
 ```python
 import qaboard as qb

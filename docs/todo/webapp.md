@@ -113,13 +113,8 @@ What each section means: [README.md](README.md).
 - **Sizes in bytes are written by six functions**, that don't round the same: `utils/bytes.js`, and those of `components/logs/LogViewer.jsx`, `admin/jobs.jsx`, `storage/format.jsx`,
   `export/plan.js` (`human_size`), `viewers/videos/panels.jsx` (the last is for a viewer: it can keep its own). One in `utils/`. [S, behaviour]
 - styled-components is in maintenance mode: prefer CSS modules for new code. The v5 prop-forwarding layer (`StyleSheetManager` in `src/App.jsx`) is gone: new styled components must use transient props (`$isExpanded`, checked by `src/__tests__/styledProps.test.js`).
-- **The Inputs, Collections and Annotations pages repeat each other** (`src/inputs/`, a review of January 2027): [M, no change]
-  - `InputGrid.jsx` and `annotationsPage/Gallery.jsx` have the same virtual grid, about 70 lines (its width, where it starts, the focus, coming back from the viewer): a hook.
-  - `InputsPage.jsx`, `GalleryView.jsx` and `CollectionPage.jsx` do everything in one component: the parts are to take out, as `useCollectionEditing.js` was.
-  - The viewer on the selected inputs only: `walked` in `InputsPage.jsx`, `among` in `CollectionPage.jsx`, each with its own `<InputViewer>`.
-  - CSS: four dark bars for what's selected, three kinds of rows of filters with a count, two styles of buttons that look like links.
-  - Names: `AnnotationSetsPage.jsx` and `annotation_sets_path` are the Annotations page's; links to it (`annotations_path`, `names_set`) are in the page's own
-    `browse.js`, that others import; `SetLink` (`CopyTo.jsx`) is `AppLink` (`batches/BatchesUnavailable.jsx`).
+- **Links to the Annotations page** (`annotations_path`, `names_set`) are in its own `annotationsPage/browse.js`, that other pages import, and `SetLink` (`CopyTo.jsx`) is
+  `AppLink` (`batches/BatchesUnavailable.jsx`). [S, no change]
 
 - **Experiments and their reference**: the page picks an experiment's previous runs when it opens (`comparison/defaultReference.js`). Picking
   another batch of the commit in the header keeps that reference, the other experiment's: it could follow. [S, behaviour]
@@ -368,7 +363,7 @@ What each section means: [README.md](README.md).
 - The commit page's chunk (`CiCommitResults`, 59 kB gzip in late November 2026), if it needs to shrink again: `ViewOptionsPanel` + `SidePanel` (30 kB raw, shown on results views), `LegacyExportPlugin` (9 kB, until it's removed).
 
 ### Accessibility
-- Inputs' tiles stay reported (`label-content-name-mismatch`): their name is the file's, short to hear and to say, and the rest of their text (runs, folder, *file missing*) is their description.
+- The tiles of Inputs and Annotations stay reported (`label-content-name-mismatch`): their name is the file's, or the label and the file's, short to hear and to say, and the rest of their text (runs, folder, *file missing*) is their description.
 - The benchmarks table's scroll area isn't focusable itself (`scrollable-region-focusable`), the treegrid around it is: ↑ ↓ Home End move the selection, Page Up/Down scroll the rows. axe still reports it.
 
 ### Code, tests and dependencies

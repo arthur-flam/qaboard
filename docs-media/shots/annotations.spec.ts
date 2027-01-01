@@ -65,7 +65,7 @@ shot('inputs/annotate', {
   scale: 1.5,   // photos are heavy: at 2, over the budget of a still
   actions: async ui => {
     const { page } = ui;
-    await page.locator('.qa-input-tile', { hasText: 'crossing.jpg' }).dblclick();
+    await page.locator('.qa-input-tile', { hasText: 'crossing.jpg' }).click();
     await panel(page).getByRole('checkbox', { name: 'Show noise/flat-areas' }).waitFor();
     // the camera team's sets off: the labels, and what to review
     for (const set of ['noise/flat-areas', 'noise/texture'])

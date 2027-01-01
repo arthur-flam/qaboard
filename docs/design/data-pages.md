@@ -21,6 +21,10 @@ or videos had no annotations at all. Collections were names in a list, and a col
 - **One next step, always visible**: from annotations, to the next input to annotate, a collection, or a batch. From a collection, to run on it.
 - **Filters are in the address**: any view can be sent.
 - Managing (who sees, renaming, archiving) stays one click away, not in the way.
+- **A click opens, everywhere.** Selecting is rarer: a tile's checkbox does it, also while something is selected or a collection is edited (`useTileGrid.js`).
+- **People draw in the set they look at, or are told.** From a set that only its owner edits, the button is "Annotate in my own set".
+- **Two sets shown together never have the same color**, while there are enough of them: one that clashes has another on this page (`distinct_colors`). A set's own color doesn't change.
+- **Lists load where people are** (`usePaged.js`): who drags the scrollbar to the end of 10,000 annotations asks for the last ones, not all those before.
 
 ## Kinds of annotations
 A region's `type`. New ones come with a new type, never as a key that narrows another (`annotations.md`).
@@ -92,5 +96,6 @@ On 50,000 inputs the summary takes about 1.5 s, so the page doesn't wait for it;
 ## Web app
 - **Annotations** (`/<project>/annotations`): what there is (counts, coverage, activity), filters by set, label, type and person on the left, and the regions themselves, cut out of their input: a gallery. Opening one opens its input with it selected.
   `?view=sets`: the table to manage them. One set filtered: its description, who sees it, and how to use it, above its regions.
+  The parameters of its requests are in one place, `annotationsPage/browse.js`.
 - **Inputs viewer**: every input has the annotations panel, whatever its format, starting with **About this file**.
-- **Collections**: covers. A collection's page says what's in it before listing it, compares any two versions, and brings an old one back.
+- **Collections**: covers. A collection's page says what's in it in one row, before listing it, compares any two versions, and brings an old one back.

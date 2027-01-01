@@ -80,16 +80,19 @@ test.afterEach(async ({}, testInfo) => {
 test('inputs: select, then open one', async ({ page }) => {
   await page.goto(`/${project}/inputs`);
   await expect(page.getByRole('heading', { name: 'Inputs' })).toBeVisible();
-  await page.getByRole('gridcell', { name: 'IMG_1.raw' }).click();
-  await page.getByRole('gridcell', { name: 'IMG_3.raw' }).click({ modifiers: ['Shift'] });
+  const box = name => page.getByRole('gridcell', { name }).getByRole('checkbox');
+  await box('IMG_1.raw').click();
+  await box('IMG_3.raw').click({ modifiers: ['Shift'] });
   await expect(page.getByText('3 inputs selected')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   // the placeholders say why there's no preview
   await expect(page.getByText('No preview for .raw').first()).toBeVisible();
-  await page.getByRole('gridcell', { name: 'IMG_2.raw' }).dblclick();
+  await page.getByRole('gridcell', { name: 'IMG_2.raw' }).click();
   await expect(page.getByRole('dialog', { name: /IMG_2.raw/ })).toBeVisible();
   await expect(page).toHaveURL(/input=night\/IMG_2.raw/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('3 inputs selected')).toBeVisible();
 });
 
 test('inputs: filter by date, in the timeline and the calendar', async ({ page }) => {
@@ -128,7 +131,7 @@ test('a collection', async ({ page }) => {
   await expect(page).toHaveURL(/meta=/);
   await page.getByRole('region', { name: 'weather' }).getByRole('button', { name: /rain/ }).click();
   await expect(page).not.toHaveURL(/meta=/);
-  await page.getByRole('button', { name: 'Run on it', exact: true }).click();
+  await page.getByRole('button', { name: 'How to run on it', exact: true }).first().click();
   await expect(page.getByLabel('qa/batches.yaml')).toContainText(/collections:\s+- night\/hard-cases@1/);
   await expect(page.getByLabel('qa/batches.yaml')).not.toContainText('- collection:');
   await page.getByRole('tab', { name: 'In Python' }).click();
