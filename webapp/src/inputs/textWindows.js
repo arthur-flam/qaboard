@@ -102,13 +102,13 @@ export const find_pattern = ({ searchString, isRegex, wholeWord, matchCase } = {
   }
 };
 
-// The first match from a place, up to the byte `until`: {line, column, length, near: a place before it}, or null
+// The first match from a place, before the byte `until` (where a line starts): {line, column, length, near: a place before it}, or null
 export const find_text = async (read, pattern, { from = file_start, until = Infinity, onProgress, signal, chunk = chunk_bytes } = {}) => {
   let place = from, wanted = chunk;
   while (true) {
-    const { bytes, size } = await read(place.byte, place.byte + wanted, signal);
+    const { bytes, size } = await read(place.byte, Math.min(place.byte + wanted, until), signal);
     signal?.throwIfAborted();
-    const at_end = place.byte + bytes.length >= size;
+    const at_end = place.byte + bytes.length >= Math.min(size, until);
     const { last, count, count_to_last } = line_ends(bytes);
     if (!at_end && last < 0 && wanted < max_line_bytes) { wanted *= 2; continue; }
     const cut = !at_end && last > 0;
@@ -121,6 +121,6 @@ export const find_text = async (read, pattern, { from = file_start, until = Infi
     place = { byte: place.byte + (cut ? last : bytes.length), line: place.line + (cut ? count_to_last : count) };
     wanted = chunk;
     onProgress?.(size ? place.byte / size : 1);
-    if (at_end || place.byte >= until) return null;
+    if (at_end) return null;
   }
 };

@@ -139,7 +139,9 @@ const CollectionPage = () => {
   const preload = usePreloadedViewer(project, paged.count > 0);
   usePageTitle(join_title(opened.input && input_name(opened.input), collection ? pretty_name(collection.name) : 'Collection', project_name(project)));
 
-  const editing = useDraft(collection);
+  const draft = useDraft(collection);
+  // with nothing removed yet, people can go to another version: they edit the one they see
+  const editing = draft && draft.removed.size === 0 ? { ...draft, from: version === collection.latest_version ? null : version } : draft;
   const [selection, setSelection] = useState(empty_selection);
   const [dialog, setDialog] = useState(null);
   // another version: other inputs

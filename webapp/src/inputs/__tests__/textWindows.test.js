@@ -77,6 +77,15 @@ test('what Find looks for, further than what shows', async () => {
   expect(await find_text(reader('a\n\u001b[31mERR\u001b[0mOR b'), pattern)).toMatchObject({ line: 2, column: 1 });
 });
 
+test('Find from the start, up to what shows: a match that shows already is not another one', async () => {
+  const read = reader(log.join('\n'));
+  const { place } = await find_place(read, { line: 650 });
+  for (const chunk of [20, 100, 1e6]) {
+    expect(await find_text(read, /error/i, { until: place.byte, chunk })).toBeNull();
+    expect(await find_text(read, /line 649$/m, { until: place.byte, chunk })).toMatchObject({ line: 649 });
+  }
+});
+
 test('a line longer than what is read at once', async () => {
   const read = reader(`${'x'.repeat(500)}ERROR\nb`);
   expect(await find_text(read, /ERROR/, { chunk: 50 })).toMatchObject({ line: 1, column: 501 });

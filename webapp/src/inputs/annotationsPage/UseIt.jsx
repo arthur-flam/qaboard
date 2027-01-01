@@ -39,6 +39,7 @@ const find_snippet = (project, name, labels) => [
   `    "${name}",`,
   ...(labels.length > 0 ? [`    labels=[${labels.map(label => JSON.stringify(label)).join(', ')}],`] : []),
   `    project="${project}",`,
+  '    whole_inputs=True,  # also the labels of whole files: their region is None',
   ')',
   'for item in found:',
   '    print(item.absolute_path, item.annotation["labels"], item.region)',

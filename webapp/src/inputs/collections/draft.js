@@ -11,6 +11,9 @@ const useDrafts = create(() => ({}));
 export const new_draft = (latest, from = null) => ({ removed: new Map(), notes: '', base_version: latest, from });
 export const setDraft = (collection, draft) => useDrafts.setState({ [ref(collection)]: draft ?? undefined });
 export const draftOf = collection => useDrafts.getState()[ref(collection)] ?? null;
+// The page that edits it: its version, in the address (none: the latest)
+export const draft_version = draft => draft?.from ?? '';
+export const edits_version = (draft, version) => String(version || draft.base_version) === String(draft.from ?? draft.base_version);
 export const useDraft = collection => useDrafts(state => collection ? state[ref(collection)] ?? null : null);
 
 // "2 inputs and 1 region"

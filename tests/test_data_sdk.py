@@ -565,7 +565,9 @@ class TestAnnotations(DataTestCase):
   def test_about_the_whole_input(self):
     import qaboard
     self.server.annotations = [{**self.server.annotations[0], "region": None}]
-    found, = qaboard.annotations.find("dana/missed", project=PROJECT)
+    # scripts that read regions don't meet any, unless they ask
+    self.assertEqual(list(qaboard.annotations.find("dana/missed", project=PROJECT)), [])
+    found, = qaboard.annotations.find("dana/missed", project=PROJECT, whole_inputs=True)
     self.assertEqual((found.region, found.annotation['region'], found.annotation['labels']), (None, None, ['car', 'dark']))
 
   def test_saved_as_a_collection(self):

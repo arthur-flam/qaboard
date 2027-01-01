@@ -14,6 +14,7 @@ import { AddToCollectionDialog } from '../../CollectionDialogs';
 import CollectionPage from '../../CollectionPage';
 import CollectionsPage from '../../CollectionsPage';
 import { draftOf } from '../draft';
+import { AddingTo } from '../Unsaved';
 import { summary } from './answers';
 
 vi.mock('../../../utils/clipboard', async original => ({ ...await original(), copyLink: vi.fn() }));
@@ -104,6 +105,45 @@ describe('what was removed and not saved', () => {
     expect(saved[0].body).toMatchObject({ inputs: [1, 3, 9], base_version: 2 });
     expect(saved[0].body.notes).toMatch(/removed 1 input/i);
     expect(draftOf(collection())).toBeFalsy();
+  });
+
+  describe('from an older version', () => {
+    const older = {
+      'GET /api/v1/collections/7?version=1': { ...collection(), version: versions[1], versions },
+      'GET /api/v1/collections/7/inputs': url => url.includes('version=1') ? { inputs: inputs.slice(0, 2), total: 2 } : { inputs, total: 3 },
+    };
+
+    test('adding inputs says which version it starts from, and comes back to that one (bug: the latest showed, and @1 was saved over it)', async () => {
+      const calls = stub(older);
+      const { unmount } = render(<CollectionPage/>, '/p/collections/7?version=1');
+      await remove_second();
+      fireEvent.click(within(editing()).getByRole('button', { name: 'Add inputs' }));
+      unmount();
+      const adding = render(<AddingTo project="p" collection={collection()}/>, '/p/inputs?add_to=7', 'inputs');
+      expect(screen.getByRole('link', { name: 'Back to the collection' })).toHaveAttribute('href', '/p/collections/7?version=1');
+      // the latest: another version than the one edited
+      act(() => history.push('/p/collections/7'));
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stay' }));
+      adding.unmount();
+      const onClose = vi.fn();
+      render(<AddToCollectionDialog project="p" ids={[9]} inputs={[input(9)]} isOpen onClose={onClose} initial={7}/>, '/p/inputs?add_to=7', 'inputs');
+      await waitFor(() => expect(screen.getByText(/without/)).toHaveTextContent("Saves night / hard@3: @1's 2 inputs, without the 1 input you removed"));
+      fireEvent.click(await screen.findByRole('button', { name: 'Save version 3' }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(calls.find(c => c.method === 'POST').body).toMatchObject({ inputs: [1, 9], base_version: 2 });
+    });
+
+    test('going to the latest before removing anything edits the latest', async () => {
+      const calls = stub(older);
+      render(<CollectionPage/>, '/p/collections/7?version=1');
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      act(() => history.push('/p/collections/7'));
+      await screen.findByRole('gridcell', { name: '3.png' });
+      fireEvent.click(screen.getByRole('gridcell', { name: '2.png' }));
+      fireEvent.click(await within(editing()).findByRole('button', { name: 'Remove 1' }));
+      fireEvent.click(within(editing()).getByRole('button', { name: 'Save version 3' }));
+      await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ inputs: [1, 3], base_version: 2 }));
+    });
   });
 });
 

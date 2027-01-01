@@ -11,7 +11,8 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
       # a region of a sound or a video is some time of it: item.region["start"], item.region["end"], in seconds
 
     # an outline has the box around it too, and its item.region["points"], a point has x and y, lines of a text item.region["first_line"], ["last_line"].
-    # item.region is None when it's about the whole input: someone said that a photo is blurry, or rated an answer
+    # and what's said of whole inputs, whose item.region is None: a photo is blurry, an answer is wrong
+    ratings = qaboard.annotations.find("review/answers", whole_inputs=True)
 
     # the ground truth of some images, from several sets
     truth = qaboard.annotations.find(["labels/*", "dana/missed"], inputs=["/mnt/data/street/0001.png", "/mnt/data/street/0002.png"])
@@ -50,12 +51,12 @@ Names = Union[str, Sequence[str], None]
 
 def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable[Union[InputLike, CollectionInput]]]" = None,
          database: Union[str, Path, None] = None, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None,
-         _for_a_batch: Optional[Dict[str, Any]] = None) -> Iterator[CollectionInput]:
+         whole_inputs: bool = False, _for_a_batch: Optional[Dict[str, Any]] = None) -> Iterator[CollectionInput]:
   """
-  What people said of the project's inputs: items like those of collections, by input, each with its `region`:
+  What people marked on the project's inputs: items like those of collections, by input, each with its `region`:
   {type: 'bbox', x, y, w, h} in the input's pixels, {type: 'polygon', points: [[x, y], ...], x, y, w, h} (an outline, and the box around it),
   {type: 'point', x, y}, {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
-  when it's also a box in the picture), {type: 'lines', first_line, last_line, quote?} of a text, or None when it's about the whole input, and its `annotation`: {id, set, set_id, labels, description, color, attributes, version, region}, like context.annotations in run(),
+  when it's also a box in the picture), {type: 'lines', first_line, last_line, quote?} of a text, and its `annotation`: {id, set, set_id, labels, description, color, attributes, version, region}, like context.annotations in run(),
   and `external_id`, what the file it was imported from calls it. A newer server can have other types of regions: look at `region["type"]`.
   - `sets`: a set's name, its id, a pattern like "noise/*", or a list of them. A renamed set also answers to its names of before.
     With a date, "labels/cars@2027-09-01", its annotations as they were at the end of that day (UTC), or at a time, "labels/cars@2027-09-01T14:05Z": what changed since doesn't count,
@@ -63,6 +64,7 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   - `labels`: only those that have this label, or one of these.
   - `inputs`: only those of these files: paths, absolute or in `database`, (database, path) pairs, or items of qaboard.inputs.find()
     and collections. By default all the inputs of the project.
+  - `whole_inputs`: also what's said of inputs as a whole (a photo is blurry, an answer is wrong). Their `region` is None: without it, scripts that read regions don't meet any.
   - `project`: by default the project of the current directory's qaboard.yaml.
   Each item's `annotation` also says who made it: `created_by` (a username), `created_at`, and `method`, "manual", "import", "script" or "model:<name>". Runs don't get those.
   A generator, with a request per 5,000 annotations (and per 5,000 `inputs`). Raises CollectionNotFound when the project sees no set with one of the names,
@@ -71,7 +73,9 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   project = project or current_project()
   if not project:
     raise CollectionError("Which project's inputs? qaboard.annotations.find(..., project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
-  query: Dict[str, Any] = {"project": project, "limit": PAGE, "whole_inputs": True}  # versions of qa that don't know them don't ask for them
+  query: Dict[str, Any] = {"project": project, "limit": PAGE}
+  if whole_inputs:
+    query["whole_inputs"] = True
   if sets is not None:
     query['sets'] = _names(sets)
   if labels is not None:

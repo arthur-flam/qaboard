@@ -396,7 +396,7 @@ def annotations_on(contexts: Sequence['RunContext'], asked: Asked, qatools_confi
   answers: dict[str, Any] = {}
   try:
     for item in find(list(asked.sets) if asked.sets else None, labels=list(asked.labels) if asked.labels else None, inputs=files,
-                     project=_collection_project(qatools_config), _for_a_batch=answers):
+                     project=_collection_project(qatools_config), whole_inputs=True, _for_a_batch=answers):
       annotation: dict[str, Any] | None
       if item.region is None:
         annotation = {'labels': [], **without_who_made_it(item.annotation or {}), 'region': None}

@@ -44,7 +44,7 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 - An annotation's type doesn't change: null stays null.
 
 ### What runs get
-- `find()` gives all the types. **Requests say `whole_inputs: true` to get those about whole inputs**: `qa` versions that don't know them don't send it, and don't get them, so that someone tagging a
+- `find()` gives all the types of regions, and what's said of whole inputs with `whole_inputs=True`. **Requests say `whole_inputs: true` to get those about whole inputs**: `qa` versions that don't know them don't send it, and don't get them, so that someone tagging a
   photo doesn't stop their batches.
 - **In `run()`, `context.annotations` has regions only**, as before: code that loops over boxes doesn't break when someone rates the photo. Those about the whole input are in
   **`context.input_labels`**: the same objects, `region: None`. Both count in `annotations_used`' digest.

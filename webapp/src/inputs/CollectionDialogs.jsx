@@ -252,8 +252,9 @@ export const addInputs = async ({ actions, project, collection, ids, notes }) =>
   const pending = draftOf(collection);
   const draft = pending?.removed.size ? pending : null;
   const attempt = async base_version => {
-    const members = next_members(await fetchMemberIds(collection.id, draft?.from ?? base_version, { project }), { removed: draft ? [...draft.removed.keys()] : [] });
-    const changed = ids.some(id => id?.region?.annotation?.id) ? (await http.get(`/api/v1/collections/${ref(collection)}/changed-regions`, { params: { version: base_version, project } })).data : null;
+    const from = draft?.from ?? base_version;
+    const members = next_members(await fetchMemberIds(collection.id, from, { project }), { removed: draft ? [...draft.removed.keys()] : [] });
+    const changed = ids.some(id => id?.region?.annotation?.id) ? (await http.get(`/api/v1/collections/${ref(collection)}/changed-regions`, { params: { version: from, project } })).data : null;
     const plan = plan_adding(members, ids, changed);
     const inputs = next_members(members, { added: plan.added });
     if (plan.added.length === 0 && plan.replaces.length === 0 && !draft) {
@@ -314,15 +315,17 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
   };
   const picked_draft = useDraft(picked);
   const draft = picked_draft?.removed.size ? picked_draft : null;
+  // like addInputs
+  const from = draft?.from ?? picked?.latest_version;
   const members = useQuery({
-    queryKey: ['collection-member-ids', picked?.id, picked?.latest_version],
-    queryFn: () => fetchMemberIds(picked.id, picked.latest_version, { project }),
+    queryKey: ['collection-member-ids', picked?.id, from],
+    queryFn: () => fetchMemberIds(picked.id, from, { project }),
     enabled: !!picked,
     staleTime: 60 * 1000,
   });
   // the regions that changed since they were saved: when regions are added
   const with_regions = ids.some(member => member?.region?.annotation?.id);
-  const changed = useQuery({ ...changedRegionsQuery(picked?.id, picked?.latest_version, project), enabled: !!picked && with_regions });
+  const changed = useQuery({ ...changedRegionsQuery(picked?.id, from, project), enabled: !!picked && with_regions });
   const checking = members.isPending || (with_regions && changed.isPending);
   const plan = members.data && !checking ? plan_adding(next_members(members.data, { removed: draft ? [...draft.removed.keys()] : [] }), ids, changed.data) : null;
   const nothing_new = !!plan && !draft && plan.added.length === 0 && plan.replaces.length === 0;
@@ -391,7 +394,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
               </>}
         </p>}
         {!!picked && <p className={Classes.TEXT_MUTED} role="status">
-          Saves <strong>{pretty_name(picked.name)}@{picked.latest_version + 1}</strong>: its {members.data ? members_words(members.data) : ''}{draft && <>, without <strong>the {removed_words(draft)} you removed</strong></>}, then the new ones. @{picked.latest_version} doesn't change.
+          Saves <strong>{pretty_name(picked.name)}@{picked.latest_version + 1}</strong>: {draft?.from ? `@${draft.from}'s` : 'its'} {members.data ? members_words(members.data) : ''}{draft && <>, without <strong>the {removed_words(draft)} you removed</strong></>}, then the new ones. @{picked.latest_version} doesn't change.
         </p>}
         {!!error && <Callout intent={Intent.DANGER} icon="error">{errorMessage(error)}</Callout>}
       </DialogBody>

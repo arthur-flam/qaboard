@@ -271,10 +271,10 @@ for item in cyclists:
   To have QA-Board know what a script's score depends on, give them to the run: `qaboard.start_run(path, annotations=truth)`. When someone corrects one, comparisons
   then say so instead of showing a regression. In a batch, let `qa` do it: with [`annotations`](/docs/annotations-in-batches), `run()` finds them in `context.annotations`.
 
-**Not all regions are boxes**: `item.region["type"]` says what each is, [with which fields](/docs/annotations-in-batches#regions). What's said of a whole input comes too, and its `item.region` is `None`:
+**Not all regions are boxes**: `item.region["type"]` says what each is, [with which fields](/docs/annotations-in-batches#regions). To also get what's said of whole inputs, add `whole_inputs=True`: their `item.region` is `None`:
 
 ```python
-truth = list(qaboard.annotations.find("review/usable"))
+truth = list(qaboard.annotations.find("review/usable", whole_inputs=True))
 unusable = [item for item in truth if item.region is None and "bad" in item.annotation["labels"]]
 ```
 
