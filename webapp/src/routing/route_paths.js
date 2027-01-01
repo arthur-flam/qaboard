@@ -27,8 +27,8 @@ export const route_paths = {
   access: "/:project_id+/access",
   // the inputs runs used, and the collections saved from them (docs/design/inputs-and-collections.md)
   inputs: "/:project_id+/inputs",
-  // collections and the pages below: their public id, or integer id (links from before public ids)
-  collection: "/:project_id+/collections/:collection_id(\\d+|[a-z2-7]{16})",
+  // collections and the pages below: their public id, or integer id (links from before public ids). What isn't one, e.g. a link that was cut, is one that isn't found
+  collection: "/:project_id+/collections/:collection_id",
   collections: "/:project_id+/collections",
   // the sets of annotations of its inputs (docs/design/annotations.md)
   annotations: "/:project_id+/annotations",
