@@ -2,20 +2,20 @@
 Checks the regions of inputs that clients send: of an annotation (annotations.py), or of a member of a collection (collections.py). What each type has is in
 qaboard/regions.py, that the SDK and runs read too. It raises what the caller gives as `error`: CollectionError, or its AnnotationError.
 """
-from typing import TYPE_CHECKING, Optional, Tuple, Type
+from typing import Any, Optional, Tuple, Type
 
 from qaboard.regions import BOX, LINES, MAX_TIME, REGION_TYPES, SIZE, TIMES, TYPES, outline_of, type_of
 from qaboard.text_lines import MAX_QUOTE
 
-if TYPE_CHECKING:
-  from .collections import CollectionError
+# the class of the errors raised, called with (message, reason=): collections.py imports this module, not the reverse
+ErrorClass = Type[Any]
 
 # images are never this big, and it stays far from integer overflows
 MAX_COORDINATE = 1_000_000
 MAX_LINE = 1_000_000_000
 
 
-def clean_times(value: dict, current: Optional[dict], where: str, error: Type['CollectionError']) -> dict:
+def clean_times(value: dict, current: Optional[dict], where: str, error: ErrorClass) -> dict:
   """An interval's {start, end}, in seconds, 0 <= start < end, kept to the microsecond: those sent, else those of `current`"""
   times = {}
   for key in TIMES:
@@ -34,7 +34,7 @@ def clean_times(value: dict, current: Optional[dict], where: str, error: Type['C
   return times
 
 
-def clean_pixels(item, key: str, where: str, error: Type['CollectionError']):
+def clean_pixels(item, key: str, where: str, error: ErrorClass):
   """
   x, y, w or h: a number of pixels, w and h > 0, kept to 1/100th: boxes of datasets (COCO...) and of models aren't on whole pixels.
   Always written the same way: 12, never 12.0
@@ -48,7 +48,7 @@ def clean_pixels(item, key: str, where: str, error: Type['CollectionError']):
   return int(pixels) if pixels == int(pixels) else pixels
 
 
-def clean_outline(points, where: str, error: Type['CollectionError']) -> dict:
+def clean_outline(points, where: str, error: ErrorClass) -> dict:
   """An outline's {points, x, y, w, h}: its points kept like a box's numbers, and the box around them, that we compute whatever was sent (qaboard.regions.outline_of)"""
   try:
     return outline_of(points, lambda value, name: clean_pixels(value, name, where, error))
@@ -58,7 +58,7 @@ def clean_outline(points, where: str, error: Type['CollectionError']) -> dict:
     raise error(str(e), reason='invalid_region')
 
 
-def clean_lines(value: dict, current: Optional[dict], where: str, error: Type['CollectionError']) -> dict:
+def clean_lines(value: dict, current: Optional[dict], where: str, error: ErrorClass) -> dict:
   """
   {first_line, last_line, quote?} of a text, from 1, both included: those sent, else those of `current`. `quote`: the start of these lines when they
   were marked. When only the lines change, it was other lines': it goes
@@ -87,7 +87,7 @@ def clean_lines(value: dict, current: Optional[dict], where: str, error: Type['C
   return {**lines, 'quote': quote} if quote.strip() else lines
 
 
-def clean_size(value: dict, where: str, error: Type['CollectionError']) -> dict:
+def clean_size(value: dict, where: str, error: ErrorClass) -> dict:
   """{image_width, image_height} of the picture it was drawn on: both or none"""
   sizes = {}
   for key in SIZE:
@@ -110,13 +110,13 @@ def goes_out(region: dict, width: float, height: float) -> bool:
   return round(region['x'] + region.get('w', 0) - width, 2) > 0.01 or round(region['y'] + region.get('h', 0) - height, 2) > 0.01
 
 
-def check_inside(region: dict, width: Optional[int], height: Optional[int], where: str, error: Type['CollectionError']):
+def check_inside(region: dict, width: Optional[int], height: Optional[int], where: str, error: ErrorClass):
   if width is not None and height is not None and goes_out(region, width, height):
     name, sums = {'point': ("point", "x and y"), 'polygon': ("outline", "its points")}.get(region.get('type') or 'bbox', ("box", "x + w and y + h"))
     raise error(f"The {name} of `{where}` goes out of the image ({width}x{height}): {sums} are at most its width and height", reason='invalid_region')
 
 
-def clean_region(value, current: Optional[dict] = None, *, where: str = 'region', error: Type['CollectionError']) -> dict:
+def clean_region(value, current: Optional[dict] = None, *, where: str = 'region', error: ErrorClass) -> dict:
   """
   {type: 'bbox', x, y, w, h} (w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
   or with `current` (the region edited) those sent; edits keep the size it was drawn on. Inside the image when its

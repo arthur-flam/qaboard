@@ -508,8 +508,8 @@ for input, given in (('street', [item, other]), ('street/a.jpg', [item.annotatio
     result = self.python(code=code, server=server, QA_STORAGE='upload')
     self.assertEqual(result.returncode, 0, result.stderr)
     *runs, refused, mixed, elsewhere, dataset, told = [json.loads(line) for line in result.stdout.splitlines()]
-    self.assertIn("has 1 of other files than street/a.jpg, e.g. street/b.jpg. Ask for those of the run's: list(qaboard.annotations.find(..., inputs=[", mixed)
-    self.assertIn("has 1 of other files than here.jpg, e.g. street/b.jpg", elsewhere)
+    self.assertRegex(mixed, r"has 1 of other files than /\S+/street/a\.jpg, e\.g\. /data/street/b\.jpg\. Ask for those of the run's: list\(qaboard\.annotations\.find\(\.\.\., inputs=\[")
+    self.assertRegex(elsewhere, r"has 1 of other files than /\S+/here\.jpg, e\.g\. /data/street/b\.jpg")
     self.assertEqual((dataset, told), (2, 2))
     self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, *_ in runs], [[['car'], ['mine']], [], None])
     # the same run whatever they are

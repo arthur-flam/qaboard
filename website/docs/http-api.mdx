@@ -463,7 +463,7 @@ For sets of [annotations](/docs/user-guide/annotations), `qaboard.annotations.fi
 | `PATCH /annotations/<id>`, `DELETE /annotations/<id>` | Changes the fields you send, or deletes it, with the `version` you read: `409` when someone changed it since |
 
 - **Lists** of names, ids, types or kinds are `a,b`, or the parameter repeated: `sets=labels/cars&sets=review/missed`. `label` is only repeated, as labels can have commas, and `GET /inputs` takes one.
-- **Sets and collections** are named by their name, in any capitals, or their id. In what you keep, use a set's `public_id`, though its names of before still lead to it.
+- **Sets and collections** are named by their name or their id, sets in any capitals. In what you keep, use a set's `public_id`, though its names of before still lead to it.
 - **A parameter that doesn't exist** is a `400` (`unknown_parameter`) that says the closest one, for `/annotations`, `/annotations/summary`, `/annotations/find`, `/inputs/find` and the `summary`, `batches` and `compare` of collections. Older endpoints ignore it.
 
 A region has a `type`, that you can leave out when you send it, and the fields that go with it:

@@ -595,7 +595,7 @@ def _annotations_used(annotations: Iterable[Any], database: Path, input_path: Pa
   items = [a for a in given if isinstance(a, CollectionInput)]
   others = [item for item in items if not of_the_run(item)]
   if others and (len(others) < len(items) or run_file.is_file()):
-    raise TypeError(f"start_run(annotations=...) has {len(others):,} of other files than {input_path.as_posix()}, e.g. {others[0].path}. Ask for those of the run's: list(qaboard.annotations.find(..., inputs=[{str(run_file)!r}])). "
+    raise TypeError(f"start_run(annotations=...) has {len(others):,} of other files than {run_file}, e.g. {others[0].absolute_path}. Ask for those of the run's: list(qaboard.annotations.find(..., inputs=[{str(run_file)!r}])). "
                     "If the run does use them all, give their `annotation`s: [item.annotation for item in ...]")
   return [_annotation_used(a) for a in given]
 
