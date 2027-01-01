@@ -80,37 +80,41 @@ def has_regions(version_id: int) -> bool:
   return bool(rows_of("SELECT 1 AS found FROM collection_members WHERE version_id = :version_id AND region IS NOT NULL LIMIT 1", {"version_id": version_id}))
 
 
-def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) -> dict:
+def files_sql(filters: MemberFilters, scope: str, more: str = '') -> str:
+  """The inputs of a `scope` (s) that the search keeps, with what the other filters read of them"""
+  return f"""
+      SELECT ti.id, ti.database, ti.path, {catalog.full_path_sql()} AS full_path, {catalog.metadata_sql() if filters.matches or filters.meta_keys else "CAST(NULL AS jsonb)"} AS meta,
+             ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at{more}
+      FROM {scope} {where(filters.search())}"""
+
+
+# What summary() lists, each counted without its own filter: {whether an input is counted in it: that filter}
+WITHOUT: Dict[str, dict] = {
+  "kept": {},
+  "any_kind": {"kinds": ()},
+  "any_runs": {"never_run": False},
+  "any_label": {"label": None},
+  "any_annotations": {"annotation_set": None, "label": None, "has_annotations": False, "without_annotations": False},
+}
+
+
+def counts_of(params: dict, filters: MemberFilters) -> dict:
   """
-  What's in a version, among what the filters keep: each fact is counted without its own filter, so the others' values stay
-  there to switch to, and numbers' histograms have the bins of the whole version. Counts are of inputs, but `members` and `regions`.
-  `projects`: where its inputs' runs are counted.
+  {kinds: {kind: count}, members: [members, regions, inputs with regions], annotated: [inputs, those annotated], never_run, labels: [{label, count}]}.
+  Each input once, with what it is and which filters it passes, then counts of them
   """
-  params = params_of(version_id, projects, filters)
-  facets = catalog.facets_of(VERSION_SCOPE, params, filters, memory=False, extent=VERSION_EXTENT if filters.is_active() else '')
-  all_annotations = {"annotation_set": None, "label": None, "has_annotations": False, "without_annotations": False}
-  def keeps(**changes) -> str:
-    """Whether an input `m` passes the filters, but for some of them"""
-    return " AND ".join(filters.but(**changes).narrow('m')) or "true"
-  reads_meta = bool(filters.matches or filters.meta_keys)
   p = filters.prefix
-  # each input once, with what it is and which filters it passes, then counts of them. `IN (...) IS TRUE`: hashed, whatever PostgreSQL
-  # expects of these CTEs (a row: it would then read them again for each member)
-  counts = one_of(f"""
+  passes = ", ".join(f"({' AND '.join(filters.but(**without).narrow('m')) or 'true'}) AS {name}" for name, without in WITHOUT.items())
+  return one_of(f"""
     WITH s AS (
       SELECT test_input_id, count(*) AS members, count(region) AS regions, NULL::timestamp AS first_run_at FROM collection_members WHERE version_id = :version_id
       {f"AND {has_region_label('collection_members')}" if filters.region_label else ''} GROUP BY 1
     ),
-    m AS MATERIALIZED (
-      SELECT ti.id, ti.database, ti.path, {catalog.full_path_sql()} AS full_path, {catalog.metadata_sql() if reads_meta else "CAST(NULL AS jsonb)"} AS meta,
-             ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, s.members, s.regions
-      FROM {catalog.SCOPE_INPUTS} {where(filters.search())}
-    ),
+    m AS MATERIALIZED ({files_sql(filters, catalog.SCOPE_INPUTS, ', s.members, s.regions')}),
     x AS MATERIALIZED (
       SELECT m.id, m.members, m.regions, {kind_sql('m.path')} AS kind, {NEVER_RUN.format(alias='m')} AS never_run,
              EXISTS (SELECT 1 FROM annotations a WHERE a.input_id = m.id AND a.deleted_at IS NULL AND a.set_id = ANY(CAST(:{p}_annotation_sets AS integer[]))) AS annotated,
-             ({keeps()}) AS kept, ({keeps(kinds=())}) AS any_kind, ({keeps(never_run=False)}) AS any_runs, ({keeps(**all_annotations)}) AS any_annotations,
-             ({keeps(label=None)}) AS any_label
+             {passes}
       FROM m
     )
     SELECT
@@ -125,27 +129,40 @@ def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) ->
          WHERE x.any_label AND x.annotated GROUP BY 1 ORDER BY count(DISTINCT x.id) DESC, l.label LIMIT {MAX_LABELS_LISTED}
        ) l) AS labels
   """, params) or {}
-  regions_there = has_regions(version_id)
-  # the labels of its regions, without their own filter: the inputs that pass the others
+
+
+def region_labels_of(params: dict, filters: MemberFilters) -> List[dict]:
+  """The labels of the regions, without their own filter: of the inputs that pass the others. `IN (...) IS TRUE`: hashed, whatever PostgreSQL expects of `m`"""
   others = filters.but(region_label=None)
-  region_labels = rows_of(f"""
-    WITH m AS MATERIALIZED (
-      SELECT ti.id, ti.database, ti.path, {catalog.full_path_sql()} AS full_path, {catalog.metadata_sql() if reads_meta else "CAST(NULL AS jsonb)"} AS meta,
-             ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at
-      FROM (SELECT DISTINCT test_input_id, NULL::timestamp AS first_run_at FROM collection_members WHERE version_id = :version_id AND region IS NOT NULL) {catalog.SCOPE_INPUTS}
-      {where(others.search())}
-    )
+  of_regions = f"(SELECT DISTINCT test_input_id, NULL::timestamp AS first_run_at FROM collection_members WHERE version_id = :version_id AND region IS NOT NULL) {catalog.SCOPE_INPUTS}"
+  return rows_of(f"""
+    WITH m AS MATERIALIZED ({files_sql(others, of_regions)})
     SELECT l.label, count(*) AS count
     FROM (
       SELECT cm.region #> '{{annotation,labels}}' AS labels FROM collection_members cm
       WHERE cm.version_id = :version_id AND cm.region IS NOT NULL AND (cm.test_input_id IN (SELECT m.id FROM m {where(others.narrow('m'))})) IS TRUE
     ) r CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(r.labels) = 'array' THEN r.labels ELSE '[]' END) l(label)
     GROUP BY 1 ORDER BY count(*) DESC, l.label LIMIT {MAX_LABELS_LISTED}
-  """, params) if regions_there else []
-  types = rows_of("""
+  """, params)
+
+
+def region_types_of(version_id: int) -> List[dict]:
+  return rows_of("""
     SELECT coalesce(m.region ->> 'type', 'bbox') AS type, count(*) AS count FROM collection_members m WHERE m.version_id = :version_id AND m.region IS NOT NULL
     GROUP BY 1 ORDER BY count(*) DESC, 1
-  """, params) if regions_there else []
+  """, {"version_id": version_id})
+
+
+def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) -> dict:
+  """
+  What's in a version, among what the filters keep: each fact is counted without its own filter, so the others' values stay
+  there to switch to, and numbers' histograms have the bins of the whole version. Counts are of inputs, but `members` and `regions`.
+  `projects`: where its inputs' runs are counted.
+  """
+  params = params_of(version_id, projects, filters)
+  facets = catalog.facets_of(VERSION_SCOPE, params, filters, memory=False, extent=VERSION_EXTENT if filters.is_active() else '')
+  counts = counts_of(params, filters)
+  regions_there = has_regions(version_id)
   among, annotated = counts.get('annotated') or (0, 0)
   members, regions, region_inputs = counts.get('members') or (0, 0, 0)
   kinds = counts.get('kinds') or {}
@@ -164,8 +181,8 @@ def summary(version_id: int, projects: Sequence[str], filters: MemberFilters) ->
     # `of`: the inputs looked at, without the annotations' filters
     "annotations": {"annotated": int(annotated), "of": int(among), "labels": counted(counts.get('labels'))},
     # of the whole version, whatever the filters: what code that reads it can meet
-    "region_types": [{"type": row['type'], "count": int(row['count'])} for row in types],
-    "region_labels": counted(region_labels),
+    "region_types": [{"type": row['type'], "count": int(row['count'])} for row in (region_types_of(version_id) if regions_there else [])],
+    "region_labels": counted(region_labels_of(params, filters) if regions_there else []),
     "missing_files": facets['missing'],
     "never_run": int(counts.get('never_run') or 0),
   }
