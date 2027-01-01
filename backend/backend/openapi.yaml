@@ -2903,9 +2903,10 @@ paths:
       operationId: importAnnotations
       summary: Save the annotations of many inputs in a set
       description: >-
-        From a file, a model or a script, and again each time they change. For each input you list, send all its annotations: new ones are added, those that
+        From a file, a model or a script, and again each time they change. For each input you list, send all its `annotations`: new ones are added, those that
         changed are updated, those that an earlier import made and that aren't there anymore are deleted. Those that say the same are the same, even when your tool
-        gave them other ids. What people drew, changed or deleted stays as it is. An annotation that is refused deletes nothing: when it has no `id`, or a new one, all that its input had stays. Inputs you don't list stay as they are. In Python: `qaboard.annotations.save()`, which also registers the files.
+        gave them other ids. What people drew, changed or deleted stays as it is. An annotation that is refused deletes nothing: when it has no `id`, or a new one, all that its input had stays. Inputs you don't list stay as they are.
+        To correct some that you read, send `edits` instead: it's like `PATCH /annotations/{annotation_id}`, for many at once. In Python: `qaboard.annotations.save()`, which also registers the files.
       requestBody:
         required: true
         content:
@@ -2927,12 +2928,13 @@ paths:
                   description: "At most 10,000 annotations in all. Send many inputs in several requests."
                   items:
                     type: object
-                    required: [input, annotations]
+                    required: [input]
+                    description: "`annotations` or `edits`, one of them."
                     properties:
-                      whole_input: {type: boolean, default: true, description: "`false`: this list only has regions, like `POST /annotations/find` gives them without `whole_inputs`. What an earlier import said of the whole input then stays. By default it's deleted when it isn't there."}
                       input: {type: [integer, string], description: "Its id. `POST /inputs` registers files, and answers the ids of those there already."}
                       annotations:
                         type: array
+                        description: "All that your file or tool says of the input: what an earlier import made and isn't there anymore is deleted."
                         items:
                           type: object
                           required: [region]
@@ -2943,6 +2945,25 @@ paths:
                             description: {$ref: "#/components/schemas/AnnotationDescription"}
                             color: {$ref: "#/components/schemas/AnnotationColor"}
                             attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
+                      edits:
+                        type: array
+                        description: >-
+                          Annotations that you read, e.g. with `POST /annotations/find`, with all that they say, changed or not. And maybe new ones, like those of `annotations`, without `annotation`.
+                          What you changed is an edit like those that people make: the next imports keep it. When someone changed the annotation since this `version`, it isn't made: see `kept`.
+                          Those of another set or input are copied. What imports made and that isn't there stays, see `not_given`.
+                        items:
+                          type: object
+                          required: [region]
+                          properties:
+                            annotation: {type: [string, integer], description: "The annotation's id in QA-Board."}
+                            version: {type: integer, description: "The version you read. Required with `annotation`."}
+                            id: {type: [string, integer, "null"], description: "Without `annotation`: what your file or tool calls a new one."}
+                            region: {$ref: "#/components/schemas/RegionOrWhole"}
+                            labels: {$ref: "#/components/schemas/AnnotationLabels"}
+                            description: {$ref: "#/components/schemas/AnnotationDescription"}
+                            color: {$ref: "#/components/schemas/AnnotationColor"}
+                            attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
+                      complete: {type: boolean, default: false, description: "With `edits`: that's all there is. What imports made and that isn't there is deleted, like with `annotations`."}
       responses:
         "200":
           description: What changed.
@@ -2957,8 +2978,8 @@ paths:
                   updated: {type: integer}
                   deleted: {type: integer}
                   unchanged: {type: integer}
-                  kept: {type: integer, description: "Left as they were: people changed or deleted them since they were imported, or one that is refused may be them."}
-                  whole_inputs_kept: {type: integer, description: "Annotations about whole inputs left as they were: those of inputs sent with `whole_input: false`."}
+                  kept: {type: integer, description: "Left as they were: people changed or deleted them since they were imported, or since the `version` you sent, or one that is refused may be them."}
+                  not_given: {type: integer, description: "Imported annotations that aren't in `edits`, and stay as they are."}
                   kept_annotations:
                     type: array
                     description: The first 100 of them.

@@ -12,7 +12,7 @@ import datetime
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from . import catalog
-from .annotations import SNAPSHOT, scope_of
+from .annotations import EDITED, SNAPSHOT, scope_of
 from ..public_ids import new_public_id
 from ..search import escape_like
 
@@ -556,18 +556,32 @@ def lock_set(set_id: int):
   catalog.execute("SELECT id FROM annotation_sets WHERE id = :id FOR NO KEY UPDATE", {"id": set_id})
 
 
-def imported_annotations(set_id: int, input_ids: Sequence[int]) -> List[dict]:
+def annotations_read(versions: Dict[int, int]) -> Dict[int, dict]:
   """
-  What imports made on these inputs, deleted ones too, locked: a change someone makes meanwhile comes before or after. `as_imported`: what the
-  last import said of those that changed since ({region, labels, description, color, attributes, method})
+  {id: {id, public_id, input_id, set_color, read}} of the annotations given back to an import. `versions`: {id: the version that was read}. `read`: what they said
+  then ({region, labels, description, color, attributes...}), None when they never had this version
+  """
+  rows = catalog.rows_of("""
+    SELECT a.id, a.public_id, a.input_id, s.color AS set_color, a.version = r.version AS is_current, c.after, a.region, a.labels, a.description, a.color, a.attributes
+    FROM unnest(CAST(:ids AS bigint[]), CAST(:versions AS integer[])) AS r(id, version) JOIN annotations a ON a.id = r.id JOIN annotation_sets s ON s.id = a.set_id
+    LEFT JOIN annotation_changes c ON c.annotation_id = a.id AND c.version = r.version AND a.version <> r.version
+  """, {"ids": list(versions), "versions": list(versions.values())}) if versions else []
+  return {row['id']: {**{key: row[key] for key in ('id', 'public_id', 'input_id', 'set_color')}, "read": {key: row[key] for key in EDITED} if row['is_current'] else row['after']} for row in rows}
+
+
+def imported_annotations(set_id: int, input_ids: Sequence[int], ids: Sequence[int] = (), public_ids: Sequence[str] = ()) -> List[dict]:
+  """
+  What imports made on these inputs, and those asked by their `ids` or `public_ids`, deleted ones too, locked: a change someone makes meanwhile comes before or after.
+  `as_imported`: what the last import said of those that changed since ({region, labels, description, color, attributes, method})
   """
   return catalog.rows_of("""
     SELECT a.id, a.public_id, a.input_id, a.external_id, a.imported_version, a.version, a.deleted_at, a.region, a.labels, a.description, a.color, a.attributes, a.method,
            c.after AS as_imported
     FROM annotations a LEFT JOIN annotation_changes c ON c.annotation_id = a.id AND c.version = a.imported_version AND a.version <> a.imported_version
-    WHERE a.set_id = :set_id AND a.input_id = ANY(CAST(:input_ids AS integer[])) AND a.external_id IS NOT NULL
+    WHERE a.set_id = :set_id AND a.input_id = ANY(CAST(:input_ids AS integer[]))
+      AND (a.external_id IS NOT NULL OR a.id = ANY(CAST(:ids AS bigint[])) OR a.public_id = ANY(CAST(:public_ids AS text[])))
     ORDER BY a.id FOR UPDATE OF a
-  """, {"set_id": set_id, "input_ids": list(input_ids)})
+  """, {"set_id": set_id, "input_ids": list(input_ids), "ids": list(ids), "public_ids": list(public_ids)})
 
 
 def renumber_imported(new_ids: List[Tuple[int, str]]):
@@ -617,17 +631,20 @@ def add_some_imported(set_id: int, new: List[dict], method: str, user_id: Option
   """, {"rows": jsonb(rows), "set_id": set_id, "method": method, "user_id": user_id, "now": now})
 
 
-def change_imported(action: str, changes: List[Tuple[dict, dict]], method: str, user_id: Optional[int], now: Optional[datetime.datetime] = None):
-  """Update, delete or restore: [(the annotation as it is, locked, its new values)], with their history. They stay as the import left them"""
+def change_imported(action: str, changes: List[Tuple[dict, dict]], method: Optional[str], user_id: Optional[int], now: Optional[datetime.datetime] = None):
+  """
+  Update, delete or restore: [(the annotation as it is, locked, its new values)], with their history. They stay as the import left them. Without a `method`, they're
+  edits like a person's: how they were made doesn't change, and the next imports keep them
+  """
   for start in range(0, len(changes), MAX_CHANGED):
     change_some_imported(action, changes[start:start + MAX_CHANGED], method, user_id, now or utcnow())
 
 
-def change_some_imported(action: str, changes: List[Tuple[dict, dict]], method: str, user_id: Optional[int], now: datetime.datetime):
+def change_some_imported(action: str, changes: List[Tuple[dict, dict]], method: Optional[str], user_id: Optional[int], now: datetime.datetime):
   rows = []
   for current, values in changes:
     before = {key: current[key] for key in SNAPSHOT}
-    after = {**before, **{key: values[key] for key in EDITABLE if key in values}, **({'method': method} if values else {})}
+    after = {**before, **{key: values[key] for key in EDITABLE if key in values}, **({'method': method} if values and method else {})}
     rows.append({"id": current['id'], **{key: after[key] for key in (*EDITABLE, 'method')}, "before": before, "after": after})
   catalog.execute(f"""
     WITH changed AS (
@@ -636,7 +653,7 @@ def change_some_imported(action: str, changes: List[Tuple[dict, dict]], method: 
     ), done AS (
       UPDATE annotations a SET region = c.region, labels = c.labels, description = c.description, color = c.color, attributes = c.attributes, method = c.method,
         deleted_at = {':now' if action == 'delete' else 'NULL'}, updated_by = CAST(:user_id AS integer), updated_at = :now,
-        version = a.version + 1, imported_version = a.version + 1
+        version = a.version + 1, imported_version = {'a.version + 1' if method else 'a.imported_version'}
       FROM changed c WHERE a.id = c.id RETURNING a.id, a.version
     )
     INSERT INTO annotation_changes (annotation_id, version, action, changed_by, changed_at, before, after)
