@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Tuple
 
 from flask import request, jsonify
 
+from backend.database import db_session, end_transaction
 from backend.flask_app import app
 from .. import storage
 from ..access.policy import prefixes
@@ -111,17 +112,23 @@ def with_image_sizes(rows: List[dict]) -> List[dict]:
   The page's rows, with the size of the images nobody looked at yet, from their header: without it a region can't be cut out of its image. It's recorded:
   the next pages have it
   """
-  started, sizes = time.monotonic(), {}
-  for row in rows:
+  def has_no_size(row: dict) -> bool:
     region = row['region'] or {}
-    if row['ti_image_width'] is not None or region.get('image_width') is not None or not any(key in region for key in ('x', 'points')):
-      continue
-    if row['input_id'] not in sizes:
-      if time.monotonic() - started > MAX_PROBING:
-        break
-      sizes[row['input_id']] = probe_image_size({"database": row['ti_database'], "path": row['ti_path']})
-      record_image_size(row['input_id'], sizes[row['input_id']])
-    if size := sizes[row['input_id']]:
+    return row['ti_image_width'] is None and region.get('image_width') is None and any(key in region for key in ('x', 'points'))
+  files = {row['input_id']: {"database": row['ti_database'], "path": row['ti_path']} for row in rows if has_no_size(row)}
+  if not files:
+    return rows
+  # a storage that hangs would hold the locks of what was read
+  end_transaction(db_session)
+  started, sizes = time.monotonic(), {}
+  for input_id, file in files.items():
+    if time.monotonic() - started > MAX_PROBING:
+      break
+    sizes[input_id] = probe_image_size(file)
+  for input_id, size in sizes.items():
+    record_image_size(input_id, size)
+  for row in rows:
+    if size := sizes.get(row['input_id']):
       row['ti_image_width'], row['ti_image_height'] = size
   return rows
 

@@ -134,6 +134,32 @@ def test_a_slow_summary_is_kept_until_an_annotation_changes(annotated, monkeypat
   assert summary()['total'] == 1
 
 
+def test_nothing_is_locked_while_files_are_read(annotated, monkeypatch):
+  """The size of an image that nobody looked at is read from its file, on a storage that can hang: migrations of these tables would wait, then everyone"""
+  from backend.database import engine
+  from sqlalchemy import text
+  alice, y = annotated['alice'], annotated['y.png']
+  alice.post(f'/api/v1/inputs/{y}/annotations', json={"project": "optics/denoise", "region": {"type": "point", "x": 1, "y": 1}})
+  with engine.begin() as connection:
+    connection.execute(text("UPDATE annotations SET region = region - 'image_width' - 'image_height' WHERE region IS NOT NULL"))
+    connection.execute(text("UPDATE test_inputs SET image_width = NULL, image_height = NULL"))
+  locked = []
+  def image_size(path):
+    with engine.connect() as connection:
+      locked.append(connection.execute(text("""
+        SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_database d ON d.oid = l.database
+        WHERE d.datname = current_database() AND c.relname IN ('annotations', 'annotation_sets', 'test_inputs', 'collections', 'outputs') AND l.pid <> pg_backend_pid()
+      """)).scalar())
+    return 640, 480
+  monkeypatch.setattr('backend.thumbnails.image_size', image_size)
+  monkeypatch.setattr('backend.api.inputs.readable_file', lambda url: (__file__, None))
+  monkeypatch.setattr('backend.api.inputs.probes_failed', set())
+  sizes = {a['input']['name']: (a['input']['image_width'], a['input']['image_height']) for a in browse(alice)['annotations']}
+  assert sizes == {'x.png': (640, 480), 'y.png': (640, 480)} and locked == [0, 0]
+  # recorded: the next pages have them
+  assert browse(alice) and len(locked) == 2
+
+
 def test_each_list_ignores_its_own_filter(annotated):
   cars = annotated['made']['cars']
   counts = lambda rows, key: {row[key]: row['count'] for row in rows}
