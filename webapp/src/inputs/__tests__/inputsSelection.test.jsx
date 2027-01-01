@@ -242,7 +242,8 @@ describe('selecting on the Inputs page', () => {
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     const first = await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
     const grid = screen.getByRole('grid');
-    fireEvent.click(first);
+    // (a click would open it)
+    act(() => first.focus());
     fireEvent.keyDown(grid, { key: 'ArrowRight', shiftKey: true });
     expect(screen.getByText('2 inputs selected')).toBeInTheDocument();
     fireEvent.keyDown(grid, { key: ' ' });
