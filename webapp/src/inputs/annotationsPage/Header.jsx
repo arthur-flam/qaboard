@@ -108,8 +108,8 @@ const Coverage = ({ project, summary, set, is_empty_set, filters, actions, linke
     {left > 0 && linked && continued && <ContinueButton project={project} set={set} from={from} pages={continued} loading={finding === 'continue'} onClick={() => annotate_next('continue', continued)}/>}
     {left === 0 && <span className={Classes.TEXT_MUTED}><Icon icon="tick" size={12}/> all of them</span>}
     {left > 0 && linked && !is_empty_set && !set?.archived && <Button
-      size="small" variant="minimal" intent={Intent.PRIMARY} icon="draw" text={is_others ? 'Annotate in my own set' : 'Annotate the next one'} loading={finding === 'next'} onClick={() => annotate_next('next', pages)}
-      title={`Opens one of the ${left.toLocaleString('en')} without annotations${in_set}${is_others ? `. What you mark goes in a set of yours, not in ${set.name}` : ''}`}
+      size="small" variant="minimal" intent={Intent.PRIMARY} icon="draw" text={is_others ? 'Annotate in a set of mine' : 'Annotate the next one'} loading={finding === 'next'} onClick={() => annotate_next('next', pages)}
+      title={`Opens one of the ${left.toLocaleString('en')} without annotations${in_set}${is_others ? `. What you mark goes in a set of yours, not in ${set.name}: "Save in" says which` : ''}`}
     />}
     {left === 0 && can_edit && <LinkButton to={inputs_path(project)} role="link" size="small" variant="minimal" intent={Intent.PRIMARY} icon="draw" text="Annotate in it" title={`Pick an input: what you mark next goes in ${set.name}`} onClick={() => draw_into(project, set)}/>}
     {kinds.length > 0 && <Word title={`Only ${kinds_words(kinds)} are counted, and annotated next, as ${set ? `${set.name} has` : 'these sets have'} no other kind of file yet`} onClick={() => onEveryKind(true)}>Count all {all_inputs.toLocaleString('en')} inputs</Word>}

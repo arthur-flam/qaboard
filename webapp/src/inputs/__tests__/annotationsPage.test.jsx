@@ -153,13 +153,13 @@ test('one set filtered says what it is for, and how to use it', async () => {
 });
 
 // bug: "Annotate the next one" there saved in another set than the one shown, without a word
-test("in a set that only its owner edits, the button says that people annotate in their own", async () => {
+test("in a set that only its owner edits, the button says that people annotate in one of theirs", async () => {
   const theirs = { ...truth, mine: false, can_edit: false, can_share: false, created_by: bob };
   const own = { ...truth, id: 5, public_id: 'mineminemineminem', name: 'alice/annotations' };
   renderPage(`?set=${truth.public_id}`, {
     '/api/v1/annotations/summary': { ...summary, sets: [theirs] }, '/api/v1/annotation-sets': { sets: [theirs, own], can_create: true, own_set_name: 'alice/annotations' }, '/api/v1/inputs?': { inputs: [note], total: 1 },
   });
-  const button = await screen.findByRole('button', { name: 'Annotate in my own set' });
+  const button = await screen.findByRole('button', { name: 'Annotate in a set of mine' });
   expect(screen.queryByRole('button', { name: 'Annotate the next one' })).not.toBeInTheDocument();
   usePrefsStore.setState({ annotationDrawInto: {} });
   fireEvent.click(button);
