@@ -231,7 +231,7 @@ attributes, method, output_id, created_by, created_at, updated_by, updated_at, v
 Limits: 10,000 annotations per input and set, 50 labels of ≤ 100 characters, descriptions of ≤ 10,000
 characters, names ≤ 200. Colors: `#rgb`, `#rrggbb` or a CSS name.
 Facets: the annotations' facets (`annotation_sets`, `labels`) are counted apart from the metadata's, each ignoring its own filter,
-and cached by the annotations' generation (`annotations_changed`, one for the server: sets are seen from every project): a box drawn recounts
+and cached by the annotations' generation (`annotations_changed`, one for the server: sets are seen from every project): a box drawn, or one whose labels, description or quote change (not one that moves), recounts
 them when a project's page is opened next (55 ms for 30,000 inputs and 5,000 annotations), not the metadata facets. The metadata facets' cache key and version name the sets only when an annotations filter is
 active (the sets seen are per user).
 

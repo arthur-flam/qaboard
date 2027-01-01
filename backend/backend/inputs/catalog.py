@@ -915,7 +915,7 @@ def served_facets(projects: Sequence[str], filters: InputFilters, with_metadata:
 FACETS_TTL = 24 * 3600
 FACETS_TTL_ALONE = 300
 METADATA_GENERATION = "qaboard:inputs:metadata-generation"
-# annotations added, deleted, restored or relabeled (annotations_changed): one counter, as sets are seen from every project. Only the
+# annotations added, deleted, restored, or what they say changed (annotations_changed): one counter, as sets are seen from every project. Only the
 # annotations' facets read it (annotation_facets_of), and the other facets when an annotations filter is active
 ANNOTATIONS_GENERATION = "qaboard:inputs:annotations-generation"
 # apart: the metadata stores don't depend on the inputs' dates
@@ -980,8 +980,8 @@ def annotations_generation() -> tuple:
 
 def annotations_changed():
   """
-  Annotations were added, deleted, restored or relabeled (or who sees a set changed, or it was archived): the cached annotations'
-  facets of every project are stale, they may see them. After the commit. Best effort, like metadata_changed.
+  Annotations were added, deleted or restored, or their labels, their description or the text they quote changed, what the cached summaries are searched by (or who sees a
+  set changed, or it was archived): the cached annotations' facets of every project are stale, they may see them. Not when a box moves. After the commit. Best effort, like metadata_changed.
   """
   count_change(ANNOTATIONS_GENERATION, local_annotations_generation)
 

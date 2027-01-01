@@ -454,6 +454,10 @@ def annotation_set_labels(set_id):
 def region_to_edit(annotation: dict, sent) -> dict:
   """
   The annotation's region, for an edit of it. Its size stays the one it was drawn on, except on a video whose size was recorded sideways
+def quote_of(annotation: dict) -> Optional[str]:
+  return (annotation.get('region') or {}).get('quote')
+
+
   (size_for): when `sent` says the input's size as it is now, the saved one with its width and height swapped, it's this one.
   """
   region = annotation['region']
@@ -945,7 +949,8 @@ def edit_annotation(annotation_id):
           changes=capped(diff({k: before[k] for k in values}, values)),
           meta={"annotation_set_id": annotation_set['id'], "input_id": annotation['input_id'], "version": annotation['version'] + 1})
     db_session.commit()
-    if 'labels' in values:
+    if values.keys() & {'labels', 'description'} or quote_of(before) != quote_of({**before, **values}):
+      # what pages count and search by. Neither where a box is, nor its color
       catalog.annotations_changed()
   return jsonify(serialize_annotation(annotation_catalog.annotation_by_id(annotation_id), True))
 

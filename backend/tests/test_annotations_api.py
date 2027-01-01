@@ -1373,6 +1373,19 @@ def test_the_size_of_videos_recorded_sideways(apis, dummy_app, monkeypatch):
   # another size still isn't the input's
   assert add(dummy_app, apis, {'set': 7, 'region': {**upright, 'image_width': 960, 'image_height': 1280}}).get_json()['reason'] == 'image_size_mismatch'
   # images' are right
+def test_edits_that_change_what_pages_count_and_search(apis, dummy_app):
+  """Bug: the slow summaries that are kept didn't see a new description. Nor are they counted again for nothing, e.g. each time a box moves"""
+  lines = {'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'ERROR'}
+  for current, values, changes in (
+    ({}, {'labels': ['bus']}, True), ({}, {'description': 'a tram'}, True), ({'region': lines}, {'region': {'first_line': 2, 'quote': 'WARNING'}}, True),
+    ({}, {'region': {'x': 12}}, False), ({}, {'color': 'red'}, False), ({}, {'attributes': {'score': 1}}, False), ({}, {'labels': ['car'], 'description': '', 'region': {'x': 10}}, False),
+  ):
+    apis.sql.annotations_changed.reset_mock()
+    apis.annotations.annotation_by_id.return_value = annotation_row(**current)
+    assert edit(dummy_app, apis, {'version': 3, **values}).status_code == 200, values
+    assert apis.sql.annotations_changed.call_count == changes, values
+
+
   apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'a.png'}
   assert add(dummy_app, apis, {'set': 7, 'region': upright}).get_json()['reason'] == 'image_size_mismatch'
   assert len(read) == 2
