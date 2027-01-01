@@ -61,6 +61,9 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   is still on for the `<!-- truncate -->` and other HTML comments of the release notes and blog posts: moving them to
   `{/* truncate */}` means changing `release_notes.py` (writes and checks them) and `webapp/releaseNotes.js` (renders
   the notes with markdown-it after removing `<!-- -->`: `{/* */}` would show as text).
+- **`yarn audit` reports packages Docusaurus 3.10 brings**, used only to build the site from our own pages (January 2027):
+  `html-minifier-terser` has no fixed version; `domutils` is fixed in 4.1 and `css-what` in 8.1, new majors that
+  cheerio doesn't accept yet (it breaks with domutils 4: GHSA-42h4-gpjh-8xhf). Look again when Docusaurus or cheerio upgrades them.
 - DocSearch 4.5's Ask AI suggested questions, if we turn Ask AI on in Algolia.
 
 ## Known limits
