@@ -4,7 +4,7 @@
 // - then the site's external sources, read-only (useExternalAnnotations.js)
 // Region ids: QA-Board annotations keep theirs, a number, or "new-N" while being saved.
 import { useReducer, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
 import { useUser } from "../hooks/server";
@@ -12,12 +12,11 @@ import { usePerson } from "../hooks/person";
 import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
 import { errorMessage } from "../api/http";
-import { ref } from "../publicIds";
 import { centeredShape } from "../image-viewer/regionEditing";
-import { set_color } from "../viewers/images/regionProviders";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { is_external_id, useExternalAnnotations } from "./useExternalAnnotations";
 import { fit_time, useShownFile } from "./useShownFile";
+import { useSets } from "./useSets";
 import { useOpenedRegion } from "./useOpenedRegion";
 import { usePicked } from "./picked";
 import { LABEL_COLORS, labelColor } from "../viewers/media/media";
@@ -27,16 +26,11 @@ import { copied_fields, fits_on, placed, useClipboard } from "./clipboard";
 import { useLabelKeys, with_main_label, without_nothing } from "./labelKeys";
 import { useAboutInput } from "./useAboutInput";
 import { marking, not_marking } from "./marking";
-import { file_kind } from "./api";
 import {
-  annotation_region, copy_fields, default_draw_group, drawable_groups, is_group_visible, visibility_key, listed_groups, is_own_group, own_group, to_input_pixels, same_aspect,
-  group_owner, OWN_GROUP, inputAnnotationsQuery, lastSetsQuery,
-  annotation_label, clean_labels, has_box, has_lines, has_place, has_time, is_saved_id, is_whole, NOTHING_TO_MARK, REGION_FIELDS, same_region,
+  annotation_label, annotation_region, clean_labels, copy_fields, group_owner, has_box, has_lines, has_place, has_time, inputAnnotationsQuery, is_saved_id, is_whole,
+  NOTHING_TO_MARK, REGION_FIELDS, same_aspect, same_region, to_input_pixels,
 } from "./annotations";
 import { note_annotated_from } from "./annotatedFrom";
-
-// What QA-Board's groups are called in the preferences that remember which groups users see (shared with run viewers)
-export const QABOARD_SOURCE = 'qaboard';
 
 // What people draw on images. Videos and sounds have boxes and times
 const IMAGE_TOOLS = ['box', 'outline', 'point'];
@@ -53,11 +47,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const [hovered_id, setHovered] = useState(null);
   // the image viewer's
   const drawing_ref = useRef(null);
-  // 'new-group' while the dialog shows
-  const [dialog, setDialog] = useState(null);
-  // the set drawn into last: here, else in another project. It follows people to their other browsers
-  const drawn_into = usePrefsStore(state => state.annotationDrawInto);
-  const rememberGroup = usePrefsStore(state => state.setAnnotationDrawInto);
   const [shown_input, setShownInput] = useState(input?.id);
   if (shown_input !== input?.id) {
     setShownInput(input?.id);
@@ -66,27 +55,17 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   }
 
   const group_info = useAnnotationGroups(project);
-  const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
-  // Where they wrote last, if they did. Else theirs with annotations here, or on this kind of file: not one for sounds on a text
-  const chose = !!(drawn_into?.[project] ?? drawn_into?.['']);
-  const last_sets = useQuery({ ...lastSetsQuery(user?.user_public_id ?? me?.id, project, file_kind), enabled: !!me && !!project && !!input && !chose });
-  const kind = file_kind(input?.path);
-  const draw_before = (here, all = here) => [
-    drawn_into?.[project], drawn_into?.[''],
-    ...here.filter(group => group.mine).map(group => group.id),
-    ...(last_sets.data ?? []).filter(last => last.kind === kind && all.some(group => group.mine && group.id === last.set_id)).map(last => last.set_id),
-  ];
+  const me = user?.is_logged ? { id: user.user_id, public_id: user.user_public_id, user_name: user.user_name, full_name: user.full_name } : null;
   const store = useInputAnnotations(project, input?.id, {
     user: me,
     own_set_name: group_info.own_set_name,
     set_of: a => group_of(a.group),
-    next_set: groups => default_draw_group(groups, draw_before(groups), group_info.own_set_name) ?? own_group(group_info.own_set_name, me),
+    next_set: groups => sets.instead(groups),
     onSaved: (temporary, saved, made) => {
       note_annotated_from(me?.id, project, { id: saved.group, public_id: saved.set_public_id });
       if (!made) return;
       draw_keys.move(made);
-      // unless they picked another one meanwhile
-      if (usePrefsStore.getState().annotationDrawInto?.[project] === drawn_into?.[project]) pickGroup(made.id);
+      sets.made(made);
     },
   });
   const saved_id = id => store.ids[id] ?? id;
@@ -97,46 +76,22 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   // a box that isn't there anymore (undone, deleted by someone else) isn't selected
   const selected = is_external_id(now_selected) || store.annotations.some(a => a.id === now_selected) ? now_selected : null;
 
-  // QA-Board's groups: the input's (with their counts), and the others users can draw into
-  const own = own_group(group_info.own_set_name, me);
-  const known_groups = [...store.groups, ...group_info.groups.filter(g => !store.groups.some(s => s.id === g.id))];
-  // theirs by default, that the first box makes
-  const new_group = group_info.isPending || known_groups.some(g => is_own_group(g, own?.name)) ? null : own;
-  const all_groups = new_group ? [...known_groups, new_group] : known_groups;
-  const colors = Object.fromEntries(all_groups.map(group => [group.id, set_color(group)]));
-  // the one that isn't made yet, once there's a box in it
-  const listed = listed_groups(all_groups, store.annotations).filter(group => group.id !== OWN_GROUP || group.shown_count > 0).map(group => ({ ...group, shown_color: colors[group.id] }));
-  const choices = usePrefsStore(state => state.annotationGroups?.[QABOARD_SOURCE]);
-  const setChoices = usePrefsStore(state => state.setAnnotationGroups);
-  const visible = group => is_group_visible(group, choices);
-  const setVisible = (group, shown) => {
-    const key = visibility_key(group);
-    setChoices(QABOARD_SOURCE, { [key]: shown });
-    // a hidden group's annotation isn't selected anymore
-    if (!shown && store.annotations.some(a => a.id === selected && a.group === group.id)) does({ type: 'unselect' });
-  };
-  const setAllVisible = (groups, shown) => {
-    setChoices(QABOARD_SOURCE, Object.fromEntries(groups.map(group => [visibility_key(group), shown])));
-    if (!shown && store.annotations.some(a => a.id === selected && groups.some(group => group.id === a.group))) does({ type: 'unselect' });
-  };
-  const group_of = id => listed.find(group => group.id === id) ?? all_groups.find(group => group.id === id) ?? null;
-  const shown_groups = new Set(listed.filter(visible).map(group => group.id));
-
-  // Drawing into: the group picked (remembered for the project), else one of the user's, else the one their first box makes
-  const drawable = drawable_groups(all_groups);
-  const can_create_groups = !!group_info.can_create && !!user?.is_logged;
-  const draw_group = default_draw_group(all_groups, draw_before(store.groups, all_groups), own?.name) ?? new_group;
-  const can_write = !!draw_group || can_create_groups;
+  const sets = useSets({
+    project, input, user: me, group_info, store,
+    // a hidden set's annotation isn't selected anymore
+    onHidden: ids => { if (store.annotations.some(a => a.id === selected && ids.includes(a.group))) does({ type: 'unselect' }); },
+  });
+  const { group_of, draw_group, can_write } = sets;
   const file = useShownFile({ project, input, media: expected, store, can_write });
   const { media, playing, frame } = file;
   // what's there, and where they write, isn't known yet: what people type waits (InputViewer.jsx)
-  const is_settling = !!input && !!user?.is_logged && (store.isPending || group_info.isPending || last_sets.isLoading);
+  const is_settling = !!input && !!user?.is_logged && (store.isPending || sets.are_loading);
   // (not before we know what's there: the regions copied would be there twice)
   const can_draw = !!input && can_write && !is_settling && !store.isPending && media !== 'other' && (media !== 'image' || !!frame.size) && !(media === 'text' && playing?.lines?.length === 0);
   const draw_keys = useLabelKeys(project, draw_group);
   const about = useAboutInput({
     store, user: me, group: draw_group, label_keys: draw_keys, only: media === 'other', can_write: !!input && !!user?.is_logged && can_write && !is_settling,
-    is_shown: a => shown_groups.has(a.group), onUse: group => remember_used(group),
+    is_shown: a => sets.shown_ids.has(a.group), onUse: group => sets.used(group),
   });
   // The keys are for what's selected: its set's, not those of the one they write in. Something said of the file too, when it isn't what they say
   // of it there
@@ -176,33 +131,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     if (!drawing) setDrawing(true);
   };
   const label_color = label => label ? LABEL_COLORS[draw_keys.keys.indexOf(label)] ?? labelColor(label) : null;
-  function pickGroup(value) {
-    const group = all_groups.find(g => String(g.id) === String(value)) ?? null;
-    rememberGroup(project, ref(group) ?? value);
-    if (group && !visible(group)) setVisible(group, true);
-  }
-  // Draws into a set they can edit that the project doesn't list yet
-  const drawInto = group => {
-    group_info.add(group);
-    pickGroup(group.id);
-  };
-  // A set they archived, whose name they want again
-  const bringBack = async group => drawInto(await group_info.update(group, { archived: false }));
-  // Who sees a set and who edits it (`fields`: {visibility} or {editors}). Told first when others annotated in it, and
-  // wouldn't see it anymore. The set that isn't made yet is made, as asked.
-  const queryClient = useQueryClient();
-  const share = async (group, fields, { told = false } = {}) => {
-    if (group.id === OWN_GROUP) {
-      const made = await group_info.create({ name: group.name, visibility: 'everyone', ...fields });
-      return pickGroup(made.id);
-    }
-    const narrow = told ? null : await group_info.hides_from_others(group, fields);
-    if (narrow) return setDialog({ narrow, fields });
-    await group_info.update(group, fields);
-  };
-  const share_or_say = (...args) => share(...args).catch(error => {
-    toaster.show({ message: errorMessage(error), intent: Intent.WARNING, timeout: 10000 });
-  });
   const setDrawing = value => {
     does({ type: 'draw', on: value });
     if (value) about.setOn(false);
@@ -225,10 +153,10 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const fallback_size = frame.size;
   const placeable = a => is_whole(a) || !has_place(a) || media === 'video' || !!(a.image_width && a.image_height) || !!fallback_size;
   const ticks = usePicked(project);
-  const color_of = a => a.color ?? ((color_by === 'label' && label_color(a.labels[0])) || colors[a.group]);
+  const color_of = a => a.color ?? ((color_by === 'label' && label_color(a.labels[0])) || sets.colors[a.group]);
   const qaboard_regions = store.annotations
     // (scripts may say anything of any file, e.g. lines of an image)
-    .filter(a => (shown_groups.has(a.group) || a.id === selected) && !is_whole(a) && has_lines(a) === (media === 'text') && placeable(a))
+    .filter(a => (sets.shown_ids.has(a.group) || a.id === selected) && !is_whole(a) && has_lines(a) === (media === 'text') && placeable(a))
     .map(a => {
       const group = group_of(a.group);
       return {
@@ -253,10 +181,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     if (editable(id)) select(id, 'edit_label');
   };
 
-  // drawn into without being picked: it's the last one too. The set the first box makes: once it's made (onSaved)
-  const remember_used = group => {
-    if (group.id !== OWN_GROUP && drawn_into?.[project] !== String(ref(group))) rememberGroup(project, ref(group));
-  };
   // What viewers draw, in the input's pixels, and seconds. null: an outline that isn't one in the input's
   const region_fields = rect => {
     if (has_lines(rect)) return { type: 'lines', first_line: rect.first_line, last_line: rect.last_line, quote: rect.quote ?? null };
@@ -279,7 +203,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       store.say('Too small to outline: zoom in');
       return null;
     }
-    remember_used(draw_group);
+    sets.used(draw_group);
     const its_label = active_label ?? draw_keys.keys[label_key - 1];
     if (label_key && its_label) draw_keys.used([its_label]);
     const { id } = store.create({ group: draw_group.id, method: 'manual', ...fields, labels: its_label ? [its_label] : [] }, { hint: label || its_label ? '' : '. Enter to label it' });
@@ -301,7 +225,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   // Someone else's box, in the set users draw into
   const copy = a => {
     if (!draw_group || !(is_whole(a) ? about.can_write : can_draw)) return;
-    remember_used(draw_group);
+    sets.used(draw_group);
     const { id } = store.create(copy_of(a, frame.size), { quiet: true });
     store.say_made(id, `Copied to ${draw_group.name}`);
     select(id);
@@ -396,11 +320,12 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     if (items.length === 0 || !can_draw || !draw_group) return false;
     const here = String(from) === String(input.id);
     if (here) useClipboard.setState({ pasted: pasted + 1 });
-    remember_used(draw_group);
+    sets.used(draw_group);
     const ids = store.createMany(items.map(fields => put(fields, { shift: here ? pasted + 1 : 0, time: items.length === 1 ? time : undefined })), `Pasted ${plural_number(items.length, 'region')}`);
     select(ids.length === 1 ? ids[0] : null);
     return true;
   };
+  const queryClient = useQueryClient();
   // The regions of another input, the one before, in the set drawn into: for a camera that doesn't move
   const copying = useRef(false);
   const copy_missing = async other => {
@@ -421,7 +346,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   };
   // -- Those ticked, on any image
   const copyMany = async picks => {
-    remember_used(draw_group);
+    sets.used(draw_group);
     await store.copyMany(picks, draw_group, pick => copy_of(pick.annotation, pick.frame));
   };
   const relabelMany = (picks, labels_of) => store.relabelMany(picks, a => labels_of(a.labels));
@@ -452,21 +377,9 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     project,
     input,
     user,
-    // QA-Board's groups
-    // (the one they draw into first: it doesn't move when it gets its first region)
-    groups: [...listed.filter(group => group.id === draw_group?.id), ...listed.filter(group => group.id !== draw_group?.id)],
-    group_of,
-    visible,
-    setVisible,
-    setAllVisible,
-    drawable,
-    draw_group,
-    pickGroup,
-    drawInto,
-    bringBack,
-    share: share_or_say,
+    // QA-Board's sets, and the one they write in
+    ...sets,
     copy,
-    can_create_groups,
     group_info,
     // the annotations: about regions, and what's said of the whole input apart
     annotations: store.annotations,
@@ -479,7 +392,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     // of a text, once it's shown: {lines, truncated}
     text: media === 'text' ? playing : null,
     // how many: not those of archived sets, unless they show
-    count: store.annotations.filter(a => shown_groups.has(a.group) || !group_of(a.group)?.archived).length,
+    count: store.annotations.filter(a => sets.shown_ids.has(a.group) || !group_of(a.group)?.archived).length,
     isPending: store.isPending,
     error: store.error,
     refetch: store.refetch,
@@ -559,10 +472,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     // An outline being drawn is kept, if it can be: before people go to another input, or close the viewer
     finishDrawing: () => drawing_ref.current?.finish(),
     unplaced: store.annotations.filter(a => !placeable(a)).length,
-    dialog,
-    setDialog,
     // Esc is for the viewer (stop drawing, unselect) or the dialog, not to close the Inputs viewer
-    captures_escape: doing.starts || about.turned_on || (drawing && can_draw) || selected !== null || dialog !== null,
+    captures_escape: doing.starts || about.turned_on || (drawing && can_draw) || selected !== null || sets.dialog !== null,
     // the one people came for, while it stands out
     spotlit: opened.spotlit,
     // the one people opened, whatever they selected since
@@ -580,7 +491,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       keepDrawing: true,
       onDrawingChange: setDrawing,
       ...(media === 'image' ? { drawingRef: drawing_ref, regionTools: IMAGE_TOOLS, regionTool: tool, onRegionToolChange: setTool } : {}),
-      drawingLabel: active_label ? { text: active_label, color: (color_by === 'label' && label_color(active_label)) || colors[draw_group?.id] } : null,
+      drawingLabel: active_label ? { text: active_label, color: (color_by === 'label' && label_color(active_label)) || sets.colors[draw_group?.id] } : null,
       onRegionCreate: can_draw ? create : undefined,
       onRegionChange: (id, changes) => update(id, Object.fromEntries([...REGION_FIELDS, 'quote'].filter(key => key in changes).map(key => [key, changes[key]]))),
       onRegionDelete: id => remove(id),
