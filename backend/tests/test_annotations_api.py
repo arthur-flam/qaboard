@@ -146,8 +146,8 @@ def test_regions():
   # datasets' boxes aren't on whole pixels: kept to 1/100th, whole numbers always written the same way
   assert clean_region({'x': 1.005, 'y': 2.0, 'w': 3.14159, 'h': 0.5}) == {'type': 'bbox', 'x': 1.0, 'y': 2, 'w': 3.14, 'h': 0.5}
   assert all(isinstance(clean_region({'x': 2.0, 'y': 2, 'w': 3.0, 'h': 4})[key], int) for key in 'xywh')
-  # to the edge of the image, once both numbers are rounded
-  assert clean_region({'x': 630.335, 'y': 0, 'w': 9.665, 'h': 1, 'image_width': 640, 'image_height': 480})['w'] in (9.66, 9.67)
+  # to the edge of the image, 1/100th over it once both numbers are rounded
+  assert clean_region({'x': 10.005, 'y': 0, 'w': 629.995, 'h': 1, 'image_width': 640, 'image_height': 480})['w'] == 630
   # the input's size, as the server recorded it
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, 640, 480) == {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, None, None) == {'x': 0, 'y': 0, 'w': 1, 'h': 1}
