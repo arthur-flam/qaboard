@@ -34,13 +34,14 @@
   isolation: isolate;
 }
 
-/* on the lines (Monaco's decorations). Two that cross: their tints add up */
+/* on the lines (Monaco's decorations). Two that cross: their tints add up, and the one
+   pointed at has this one over its own */
 .lines {
   background: color-mix(in srgb, var(--lines-color) 10%, transparent);
 }
 
 .lines.hovered {
-  background: color-mix(in srgb, var(--lines-color) 16%, transparent);
+  background: color-mix(in srgb, var(--lines-color) 7%, transparent);
 }
 
 .lines.selected {

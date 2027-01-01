@@ -1,12 +1,12 @@
 // What people say of the whole input, at the top of the Annotations panel: labels, why, "nothing to mark", and who said what (useAboutInput.js).
 // The keys: T opens the field and makes 1-9 for the file, N says there's nothing to mark (InputViewer.jsx hears them, before the viewers do).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, Icon, Tag } from "@blueprintjs/core";
 
-import { groupLabelsQuery, NOTHING_TO_MARK, person } from "./annotations";
+import { NOTHING_TO_MARK, person } from "./annotations";
 import { DescriptionField, leave_field } from "./annotationFields";
 import { suggest } from "./labelKeys";
+import { LabelOptions, next_option, useKnownLabels } from "./labelOptions";
 import { full_date, relative } from "./dates";
 import { plural_number } from "../utils/plural";
 import { without_marks } from "../utils/withoutMarks";
@@ -27,7 +27,7 @@ const LabelInput = ({ editor, onDone }) => {
   // Enter or Esc is leaving the field: what it says is already saved, or forgotten
   const over = useRef(false);
   const parts = text.split(','), typed = parts.at(-1), before = parts.slice(0, -1);
-  const { data: known } = useQuery(groupLabelsQuery(draw_group?.id, typed, editor.project));
+  const known = useKnownLabels(draw_group?.id, typed, editor.project);
   const { options, completes } = suggest(typed, { ...file_keys, known, taken: [...about.labels, ...before.map(part => part.trim())], max: 7 });
   const shown = open && options.length > 0;
   // nothing typed: Enter says nothing by itself
@@ -91,8 +91,7 @@ const LabelInput = ({ editor, onDone }) => {
     if ((key === 'ArrowDown' || key === 'ArrowUp') && options.length > 0) {
       event.preventDefault();
       setOpen(true);
-      const step = key === 'ArrowDown' ? 1 : -1;
-      return setChosen(((marked ?? (step > 0 ? -1 : 0)) + step + options.length) % options.length);
+      return setChosen(next_option(key, marked, options.length));
     }
     const completed = options[chosen ?? completes];
     if (key === 'Tab' && !event.shiftKey && typed.trim() && completed) {
@@ -124,19 +123,10 @@ const LabelInput = ({ editor, onDone }) => {
       spellCheck={false}
       maxLength={500}
     />
-    {shown && <div id={`${id}-options`} className={cx(styles.options, Classes.DARK)} role="listbox" aria-label="Labels">
-      {/* its keys are the field's */}
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events */}
-      {options.map((option, i) => <div
-        key={option.is_new ? '+' : option.label} id={`${id}-${i}`} role="option" tabIndex={-1} aria-selected={i === marked}
-        className={cx(label_styles.option, i === marked && label_styles.marked)}
-        onMouseDown={event => event.preventDefault()}
-        onClick={() => save(take(option))}
-      >
-        <span className={label_styles.text}>{option.is_new ? <>New label <strong>{option.label}</strong></> : option.label}</span>
-        {i === marked ? <kbd className={label_styles.key}>↵</kbd> : i === completes ? <kbd className={label_styles.key}>Tab</kbd> : option.count ? <span className={label_styles.key} title={plural_number(option.count, 'annotation')}>{option.count}</span> : null}
-      </div>)}
-    </div>}
+    {shown && <LabelOptions
+      id={id} className={cx(styles.options, Classes.DARK)} options={options} marked={marked} completes={completes} onTake={option => save(take(option))}
+      hint={option => option.count ? <span className={label_styles.key} title={plural_number(option.count, 'annotation')}>{option.count}</span> : null}
+    />}
   </div>;
 };
 

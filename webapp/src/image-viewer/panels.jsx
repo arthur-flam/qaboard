@@ -1045,7 +1045,7 @@ export const SHORTCUTS = [
 // [keys, what they do, the callback they need (a prop of Shortcuts)]
 export const EDITING_SHORTCUTS = [
   ['r', 'Draw regions: drag, or click twice. r or Esc stops. Ctrl+drag draws one at any time', 'drawing'],
-  ['b, l, x', 'Draw boxes, outlines, points. The same key again stops', 'outlines'],
+  ['b, l, x', 'Draw boxes, outlines, points. The same key again stops. (l loops in sounds and videos)', 'outlines'],
   ['Click, drag', 'With outlines: a click adds a corner, a drag draws freehand. Enter, a double-click or a click on the first corner closes it, Backspace takes a corner back, Esc drops it', 'outlines'],
   ['Shift, Alt', 'While drawing or resizing: keep it square, or its proportions; around its center', 'drawing'],
   ['Space', 'Held while drawing: move the rectangle. Else: drag to pan, like the middle button'],

@@ -1,5 +1,5 @@
 // Over the lines of a CSV (TextInput.jsx), its columns as curves: a burst is seen, dragged over, and its lines are annotated.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { side_color } from "../design/sideColors";
 import { cell_text } from "../viewers/csv/parse";
@@ -24,6 +24,8 @@ export const useCurves = ({ text, name, header, enabled }) => {
 
 // the viewer is dark, whatever the theme
 const color_of = i => side_color(i).hex_dark;
+// how many curves are in the plots before this one
+const first_of = (plots, i) => plots.slice(0, i).reduce((sum, { curves }) => sum + curves.length, 0);
 const short = value => Math.abs(value) >= 1e5 || (value !== 0 && Math.abs(value) < 1e-3) ? value.toExponential(1) : String(Number(value.toPrecision(4)));
 const drag_from = 4;
 
@@ -35,6 +37,10 @@ export const TableCurves = ({ curves, count, offset, regions, selected, hovered,
   // {from, to, x: where it started}
   const [drag, setDrag] = useState(null);
   const { table, plots, lines, time, others } = curves;
+  // once: a path has thousands of points, and the pointer moves over them
+  const drawn = useMemo(() => plots.map((plot, i) => <svg key={i} viewBox={`0 0 ${count} 100`} preserveAspectRatio="none" aria-hidden>
+    {plot.curves.map((curve, k) => <path key={curve.name} d={path_of(curve, plot.range)} stroke={color_of(first_of(plots, i) + k)}/>)}
+  </svg>), [plots, count]);
   const line_at = event => {
     const box = area.current.getBoundingClientRect();
     return Math.max(1, Math.min(count, Math.floor((event.clientX - box.left) / box.width * count) + 1));
@@ -82,8 +88,7 @@ export const TableCurves = ({ curves, count, offset, regions, selected, hovered,
       onPointerLeave={() => { setAt(null); if (!drag) onHover?.(null); }}
     >
       {plots.map((plot, i) => {
-        const first = plots.slice(0, i).reduce((sum, other) => sum + other.curves.length, 0);
-        const colors = plot.curves.map((_, k) => color_of(first + k));
+        const colors = plot.curves.map((_, k) => color_of(first_of(plots, i) + k));
         return <div key={i} className={styles.plot}>
           <div className={styles.names}>
             {plot.curves.map((curve, k) => <span key={curve.name} style={{ '--curve-color': colors[k] }}>
@@ -93,9 +98,7 @@ export const TableCurves = ({ curves, count, offset, regions, selected, hovered,
           </div>
           <span className={styles.max}>{short(plot.range.max)}</span>
           <span className={styles.min}>{short(plot.range.min)}</span>
-          <svg viewBox={`0 0 ${count} 100`} preserveAspectRatio="none" aria-hidden>
-            {plot.curves.map((curve, k) => <path key={curve.name} d={path_of(curve, plot.range)} stroke={colors[k]}/>)}
-          </svg>
+          {drawn[i]}
         </div>;
       })}
       {regions.map(region => <div

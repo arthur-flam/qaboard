@@ -1289,9 +1289,12 @@ export const ImageViewer = ({
   const layers_drawn = new Set(layer_regions.map(region => region.layer.id)).size;
   const adjusted = changedAdjustments(adjustments).length > 0;
 
+  // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- it takes the focus, for its keys
   return <div
     ref={root}
     tabIndex={-1}
+    role="group"
+    aria-label={n_way ? `${list.length} images` : comparing ? `Images ${names.a} and ${names.b}` : names.a ? `Image ${names.a}` : 'Image'}
     className={`qiv ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !target && !hidden ? 'qiv-vs-other' : ''} ${n_way ? 'qiv-n-way' : ''} ${compact && !fullscreen ? `qiv-compact ${chrome ? 'qiv-chrome-open' : ''}` : ''} ${quietToolbar && !fullscreen ? 'qiv-quiet' : ''} ${className}`}
     data-theme={theme}
     style={{ ...imageColors(images.a, images.b), ...style }}

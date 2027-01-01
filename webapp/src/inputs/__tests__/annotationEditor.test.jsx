@@ -319,6 +319,21 @@ describe('the keys 1-9', () => {
     expect(labels_of(annotations[5])).toEqual(['car', 'car']);
   });
 
+  test("typing a label: the set's show at each letter, the server is asked once people stop", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open(serve({}, { labels: ['truck', 'tram'] }));
+    await screen.findByRole('button', { name: /2\s*tram/ });
+    draw(1);
+    const asked = () => vi.mocked(fetch).mock.calls.filter(([url]) => url.includes('/labels') && url.includes('q=')).map(([url]) => new URL(url, 'http://x').searchParams.get('q'));
+    for (const text of ['t', 'tr', 'tra']) {
+      type(text, null);
+      expect(screen.getByRole('option', { name: /tram/ })).toBeInTheDocument();
+    }
+    expect(asked()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(asked()).toEqual(['tra']);
+  });
+
   test('a digit in the field: a label, or the start of one', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { annotations } = await open(serve({}, { labels: ['car', 'truck', 'bus', 'bike', 'tram'] }));
@@ -487,10 +502,27 @@ describe('drawing goes on, copies, undo and redo', () => {
   test('pointed at in the list: in the viewer too, and the other way round', async () => {
     await open(serve({ 5: [annotation(9)] }));
     const item = screen.getByRole('button', { name: /^day/ });
+    const pointed_at = () => editor.current.hovering.store.getState().id;
     fireEvent.mouseEnter(item);
-    expect(viewer().hoveredRegion).toBe(9);
+    expect(pointed_at()).toBe(9);
     fireEvent.mouseLeave(item);
-    expect(viewer().hoveredRegion).toBeNull();
+    expect(pointed_at()).toBeNull();
+    act(() => { viewer().onRegionHover(9); });
+    expect(item).toHaveClass('qa-hovered');
+  });
+
+  test.each(['set', 'label'])('pointing at regions, selecting one, drawing: the viewer gets the same regions, and does not draw them all again. Colored by %s', async color_by => {
+    usePrefsStore.setState({ annotationColorBy: color_by });
+    await open(serve({ 5: [annotation(1), annotation(2), annotation(3)] }));
+    await waitFor(() => expect(viewer().editableRegions).toHaveLength(3));
+    const before = viewer().editableRegions, state = editor.current;
+    act(() => { viewer().onRegionHover(2); });
+    // nothing of the editor renders
+    expect(editor.current).toBe(state);
+    act(() => { viewer().onRegionSelect(3); });
+    act(() => { viewer().onDrawingChange(true); });
+    expect(viewer()).toMatchObject({ selectedRegion: 3, drawing: true });
+    expect(viewer().editableRegions).toBe(before);
   });
 });
 

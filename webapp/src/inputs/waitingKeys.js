@@ -25,7 +25,13 @@ export const digit_of = event => {
 };
 
 const pages = ['PageDown', 'PageUp'];
-const tools = { image: ['r', 'b', 'l', 'x'], audio: ['r'], video: ['r'] };
+// The letters that start drawing, in which viewers, and with what: R with the last tool. On sounds and videos, L is another thing (it loops)
+const tools = { r: { media: ['image', 'audio', 'video'] }, b: { media: ['image'], tool: 'box' }, l: { media: ['image'], tool: 'outline' }, x: { media: ['image'], tool: 'point' } };
+// {tool}, or undefined when this letter doesn't draw there. `letter`: any case
+export const tool_of_letter = (letter, media) => {
+  const found = tools[letter.toLowerCase()];
+  return found?.media.includes(media) ? { tool: found.tool } : undefined;
+};
 
 // a label is being typed: where its T is, else -1
 const typing_from = kept => {
@@ -67,7 +73,7 @@ export const useWaitingKeys = ({ shell, enabled, waits, moves, media, play }) =>
     const one = pressed ? { kind: 'digit', key: `${pressed.add ? 'Shift+' : ''}${pressed.digit}`, ...pressed }
       : letter === 't' ? { kind: 'label', key: 'T', text: '', done: false }
       : letter === 'n' ? { kind: 'nothing', key: 'N' }
-      : tools[media]?.includes(letter) ? { kind: 'tool', key: letter.toUpperCase() }
+      : tool_of_letter(letter, media) ? { kind: 'tool', key: letter.toUpperCase() }
       : plain && !event.shiftKey && moves[key] && (now.length > 0 || waits('go')) ? { kind: 'go', key }
       : null;
     if (!one || (now.length === 0 && !waits(one.kind))) return undefined;
