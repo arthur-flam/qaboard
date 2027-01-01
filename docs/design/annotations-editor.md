@@ -44,6 +44,8 @@ outlives the viewer. Changes to a region are sent one after the other, each from
 alone what someone else changed since, also among several regions. Undo is each person's: the next one to sign in in this tab can't undo what the one before did, nor sees what of theirs isn't saved.
 What's rendered comes from stores and the query's cache only, never from a module's variables nor a ref: the React Compiler keeps what was computed
 from the same values (`answer_asked` is the exception: it's given what changes with it).
+**The viewers get the same `editableRegions` while they're the same**, whatever people select or draw: they draw all of another array again. So what makes them is kept by hand (`useMemo`), not left to the
+compiler. Pointing at a region isn't even in the editor's state: its row and the picture render.
 **The keys are always for the viewer.** What had the focus may go away (a region deleted, a field saved): the focus goes back to the dialog (`InputViewer.jsx`), never to the page.
 **Go through inputs without leaving the keyboard**: `PageDown`, `PageUp` always go to the next and previous input, `j` `k` on images too (players have their own `k`). `←` `→` go there too, unless a region is selected: they move it. On sounds and videos the arrows only go through time.
 **A drag never moves what isn't selected**, and draws over whatever is there while drawing: the most common complaint about such editors.
@@ -101,11 +103,18 @@ pageKeys: bool                                                       // the view
 ## Where things are
 | | |
 |---|---|
-| `webapp/src/inputs/useAnnotationEditor.js` | what's selected, drawn into, labels' keys, clipboard: makes the viewers' props |
+| `webapp/src/inputs/useAnnotationEditor.js` | puts the parts below together, and makes the viewers' props |
+| `webapp/src/inputs/marking.js` | what people are doing, as a reducer: what's selected, drawing, the label on what's drawn next, the field that's open |
+| `webapp/src/inputs/useSets.js` | the sets: which show, the one people write in, their dialogs |
+| `webapp/src/inputs/useRegions.js`, `useExternalAnnotations.js` | the regions the viewers show: QA-Board's, and those of the site's sources |
+| `webapp/src/inputs/useShownFile.js`, `useOpenedRegion.js` | the file shown and its size, in whose pixels regions are; what people opened it for |
+| `webapp/src/inputs/clipboard.js`, `hovering.js` | copy and paste; the region pointed at, in the list and in the viewer |
 | `webapp/src/inputs/pendingAnnotations.js`, `keepTrying.js` | what isn't saved yet, and sending it: once, in order, until it's saved |
 | `webapp/src/inputs/useAnnotations.js` | what's said of it, conflicts, undo and redo |
 | `webapp/src/inputs/__tests__/annotationsModel.test.jsx`, `annotationConflicts.test.jsx` | what can go wrong between people and the server, at random and case by case. Run more seeds when you change how things are saved: `ANNOTATION_SEEDS=1000 npx vitest run annotationsModel` |
-| `webapp/src/inputs/RegionLabel.jsx`, `labelKeys.js` | the label field, its suggestions, the keys 1-9 |
+| `webapp/src/inputs/RegionLabel.jsx`, `AboutInput.jsx`, `labelOptions.jsx`, `labelKeys.js` | the label fields, next to a region and for the whole file, what they suggest, the keys 1-9 |
+| `webapp/src/inputs/waitingKeys.js` | the letters that draw, and the keys typed before the viewer can be used |
+| `webapp/src/inputs/TextInput.jsx`, `textKeys.js`, `useLineMoves.js`, `useLineMarks.js` | a text: which key does what, lines being moved, how they're marked |
 | `webapp/src/image-viewer/regionEditor.jsx`, `regionEditing.js` | boxes over a picture, and their geometry |
 | `webapp/src/viewers/timeline/` | intervals over time |
 | `backend/backend/inputs/annotations.py` (`clean_region`) | what a region can be |

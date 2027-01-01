@@ -756,11 +756,8 @@ const FrameNote = ({ editor }) => {
   </p>;
 };
 
-// As high as the controls that come: what's under them doesn't move
-const Loading = () => <>
-  <p className={Classes.SKELETON} style={{ margin: 0, height: 84 }}>Loading the annotations</p>
-  <p className={Classes.SKELETON} style={{ margin: 0, height: 92 }} aria-hidden/>
-</>;
+// As high as what comes (`height`): what's under it doesn't move
+const Loading = ({ height, children }) => <p className={Classes.SKELETON} style={{ margin: 0, height }} aria-hidden={!children}>{children}</p>;
 
 // What to do on this kind of file, while nothing is marked on it
 const Empty = ({ editor }) => <p className="qa-muted" style={{ margin: 0 }}>
@@ -791,21 +788,23 @@ export const AnnotationsPanel = ({ editor, onCopyLink }) => {
     <h2 ref={title} id="qa-annotations-title" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
       Annotations {!editor.isPending && <span className="qa-count">{total}</span>}
     </h2>
-    {is_loading && <Loading/>}
+    {is_loading && <><Loading height={90}>Loading the annotations</Loading><Loading height={90}/></>}
     {editor.error && <Callout intent={Intent.DANGER} icon="error" compact>
       Could not load the annotations: {errorMessage(editor.error)} <Button size="small" variant="minimal" text="Retry" onClick={() => editor.refetch()}/>
     </Callout>}
     {!is_loading && <SaveIn editor={editor}/>}
     {!is_loading && !editor.error && <AboutInput key={editor.input?.id} editor={editor} details={annotation && is_whole(annotation) ? details : null}/>}
     {has_regions && <RegionsTitle editor={editor} count={regions}/>}
+    {/* what to do, and a set */}
+    {is_loading && has_regions && <Loading height={60}/>}
     <FrameNote editor={editor}/>
     {regions > 1 && has_regions && <div className="qa-annotations-colors" role="group" aria-label="Color the regions by">
       <span className="qa-muted">Color by</span>
       {[['set', 'Set'], ['label', 'Label']].map(([value, text]) => <Button key={value} size="small" variant="minimal" text={text} active={editor.color_by === value} aria-pressed={editor.color_by === value} onClick={() => editor.setColorBy(value)}/>)}
     </div>}
-    {!editor.isPending && !editor.error && regions === 0 && has_regions && <Empty editor={editor}/>}
+    {!is_loading && !editor.error && regions === 0 && has_regions && <Empty editor={editor}/>}
     {/* the list doesn't move when one is selected: its details are under it, and a long list scrolls by itself */}
-    {lists_sets && <div className="qa-annotation-sets">
+    {lists_sets && !is_loading && <div className="qa-annotation-sets">
       <QaboardGroups editor={editor}/>
       {editor.external.map(source => <ExternalSource key={source.source} editor={editor} source={source}/>)}
     </div>}
