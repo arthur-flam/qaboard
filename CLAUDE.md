@@ -87,6 +87,8 @@ change one side, run `uv run green tests.test_same_names tests.test_same_answers
   | Binary files: what they may be, what changed in words, layouts, structs | `qaboard/binary.py`, `binary_diff.py` | `viewers/binary/` | `binary/` |
   | Tests' reports | `qaboard/junit.py`, `test_reports.py` | `viewers/junit/parse.js`, `formats.js` | `junit/`, `test-reports/` |
   | Files' names | what reads metrics from them | `viewers/fileTypes.js` | `file-types.json` |
+  | The kind of file an input is, from its name | `KINDS` in `backend/backend/inputs/file_kinds.py` | `file_kind` in `inputs/api.js` | `input-kinds.json` |
+  | How a text file is decoded, and what's quoted of its lines | `qaboard/text_lines.py` | `utils/decodeText.js`, `inputs/textLines.js` | `text-lines.json` |
   | Metrics shown first; what owners choose wins (`with_key_metrics`) | `qaboard/key_metrics.py` | `keyMetrics.js` | `key-metrics.json` |
   | Which way is better, guessed from names, always with `direction_guessed` | `qaboard/metric_directions.py` | `metricDirections.js` | `metric-directions.json` |
   | Changes too small to matter | `qaboard/tolerance.py` | `utils/tolerance.js` | `tolerance.json` |
