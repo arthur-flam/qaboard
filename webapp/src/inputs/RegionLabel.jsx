@@ -6,11 +6,11 @@
 // - The keys 1-9 are labels while nothing is typed. A digit can also start one ("50 Hz hum"): it waits a moment for what comes next.
 // - Esc leaves without saving. Before anything is typed, Ctrl+Z and Delete are for the region, drawn by mistake, and Space plays it.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, Icon } from "@blueprintjs/core";
 
-import { annotation_label, clean_labels, groupLabelsQuery, group_owner } from "./annotations";
+import { annotation_label, clean_labels, group_owner } from "./annotations";
 import { suggest, with_main_label } from "./labelKeys";
+import { LabelOptions, next_option, useKnownLabels } from "./labelOptions";
 import styles from "./RegionLabel.module.css";
 
 // how long a digit waits: then it was a label's key
@@ -60,7 +60,7 @@ const LabelField = ({ editor, annotation }) => {
   const parts = text.split(',');
   const typed = touched ? parts.at(-1) : '';
   const before = touched ? clean_labels(parts.slice(0, -1)) : [];
-  const { data: known } = useQuery(groupLabelsQuery(annotation.group, typed, editor.project));
+  const known = useKnownLabels(annotation.group, typed, editor.project);
   const suggested = suggest(typed, { ...editor.label_keys, known, taken: touched ? before : annotation.labels, max: window.innerHeight < 600 ? 4 : 8 });
   const { completes } = suggested;
   const options = digit ? [{ label: digit.label, key: digit.key }] : suggested.options;
@@ -146,8 +146,7 @@ const LabelField = ({ editor, annotation }) => {
     }
     if ((key === 'ArrowDown' || key === 'ArrowUp') && options.length > 0) {
       event.preventDefault();
-      const step = key === 'ArrowDown' ? 1 : -1;
-      return setChosen(((marked ?? (step > 0 ? -1 : 0)) + step + options.length) % options.length);
+      return setChosen(next_option(key, marked, options.length));
     }
     if (key === 'Tab' && !event.shiftKey) {
       const labels = chosen === null && completes !== null && options[completes] ? take(options[completes]) : labels_now();
@@ -192,24 +191,10 @@ const LabelField = ({ editor, annotation }) => {
       spellCheck={false}
       maxLength={500}
     />
-    {options.length > 0 && <div id={`${id}-options`} className={styles.options} role="listbox" aria-label="Labels">
-      {/* its keys are the field's */}
-      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events */}
-      {options.map((option, i) => <div
-        key={option.is_new ? '+' : option.label}
-        id={`${id}-${i}`}
-        role="option"
-        tabIndex={-1}
-        aria-selected={i === marked}
-        className={cx(styles.option, i === marked && styles.marked)}
-        // the field keeps the focus until the click
-        onMouseDown={event => event.preventDefault()}
-        onClick={() => done(take(option))}
-      >
-        <span className={styles.text}>{option.is_new ? <>New label <strong>{option.label}</strong></> : option.label}</span>
-        {i === marked ? <kbd className={styles.key}>↵</kbd> : i === completes ? <kbd className={styles.key}>Tab</kbd> : option.key ? <kbd className={styles.key}>{option.key}</kbd> : null}
-      </div>)}
-    </div>}
+    {options.length > 0 && <LabelOptions
+      id={id} className={styles.options} options={options} marked={marked} completes={completes} onTake={option => done(take(option))}
+      hint={option => option.key ? <kbd className={styles.key}>{option.key}</kbd> : null}
+    />}
     <input
       className={cx(Classes.INPUT, Classes.SMALL, Classes.FILL)}
       value={why}

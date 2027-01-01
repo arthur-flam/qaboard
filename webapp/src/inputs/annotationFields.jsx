@@ -2,13 +2,13 @@
 // Typed edits are saved on Enter or when the field loses the focus (also when the panel closes): never lost silently.
 // Esc leaves a field, so that the viewer's keys work again: it keeps a description and labels, and puts numbers back.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Classes, Colors, FormGroup, Intent, TagInput, TextArea } from "@blueprintjs/core";
 
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
 import { clampRect, sameRect, snapRect } from "../image-viewer/regionEditing";
-import { clean_labels, groupLabelsQuery } from "./annotations";
+import { clean_labels } from "./annotations";
+import { useKnownLabels } from "./labelOptions";
 import { between, quote_of } from "./textLines";
 import { time_text } from "../utils/runArea";
 
@@ -232,7 +232,7 @@ export const LinesFields = ({ annotation, text, onChange, disabled }) => {
 export const LabelsField = ({ annotation, group, project, onChange, disabled }) => {
   const id = useId();
   const [text, setText] = useState('');
-  const { data: suggestions = [] } = useQuery({ ...groupLabelsQuery(group?.id, text, project), enabled: !!group && !disabled });
+  const suggestions = useKnownLabels(disabled ? undefined : group?.id, text, project);
   const labels = annotation.labels ?? [];
   const add = values => {
     const next = clean_labels([...labels, ...values]);

@@ -319,6 +319,21 @@ describe('the keys 1-9', () => {
     expect(labels_of(annotations[5])).toEqual(['car', 'car']);
   });
 
+  test("typing a label: the set's show at each letter, the server is asked once people stop", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open(serve({}, { labels: ['truck', 'tram'] }));
+    await screen.findByRole('button', { name: /2\s*tram/ });
+    draw(1);
+    const asked = () => vi.mocked(fetch).mock.calls.filter(([url]) => url.includes('/labels') && url.includes('q=')).map(([url]) => new URL(url, 'http://x').searchParams.get('q'));
+    for (const text of ['t', 'tr', 'tra']) {
+      type(text, null);
+      expect(screen.getByRole('option', { name: /tram/ })).toBeInTheDocument();
+    }
+    expect(asked()).toEqual([]);
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(asked()).toEqual(['tra']);
+  });
+
   test('a digit in the field: a label, or the start of one', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { annotations } = await open(serve({}, { labels: ['car', 'truck', 'bus', 'bike', 'tram'] }));
