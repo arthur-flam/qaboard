@@ -1596,6 +1596,33 @@ def shared_stores(monkeypatch):
   return SimpleNamespace(redis=redis, built=built, key=key)
 
 
+def test_processes_share_what_they_keep(db, inputs, monkeypatch):
+  """A change is counted in Redis: in the process that made it only when Redis doesn't answer, or its keys would never be the others'"""
+  def version():
+    return catalog.facets_version(['a']) + catalog.annotations_generation()
+  def as_another_process():
+    with monkeypatch.context() as other:
+      for name in ('local_generation', 'local_dates_generation', 'local_annotations_generation'):
+        other.setattr(catalog, name, [0])
+      return version()
+  redis, changes = FakeRedis(), (lambda: catalog.metadata_changed('a'), catalog.dates_changed, catalog.annotations_changed)
+  monkeypatch.setattr(catalog, 'redis_client', redis)
+  monkeypatch.setattr(catalog, 'redis_available', lambda: True)
+  for name in ('local_generation', 'local_dates_generation', 'local_annotations_generation'):
+    monkeypatch.setattr(catalog, name, [0])
+  for change in changes:
+    before = version()
+    change()
+    assert version() != before and version() == as_another_process()
+  # Redis fails: the process sees its own changes
+  monkeypatch.setattr(redis, 'incr', lambda key: 1 / 0)
+  monkeypatch.setattr(catalog, 'redis_failed', lambda: None)
+  for change in changes:
+    before = version()
+    change()
+    assert version() != before
+
+
 def test_one_process_builds_a_store_the_others_wait_for_it(shared_stores):
   import threading
   from backend import cache_values

@@ -946,10 +946,22 @@ def facets_version(projects: Sequence[str]) -> tuple:
           (int(row.get('hidden') or 0), int(row.get('hidden_ids') or 0)), dates_generation, local_dates_generation[0])
 
 
-# metadata_changed in this process: without Redis, its own changes still reach its cached facets
+# The changes that this process made and couldn't say in Redis: they still reach its own cached facets. Only those: they're in the keys of what processes
+# share, and with its other changes each process would compute its own
 local_generation = [0]
-# annotations_changed in this process
+local_dates_generation = [0]
 local_annotations_generation = [0]
+
+
+def count_change(generation: str, local: List[int]):
+  """One more change: in Redis, else in this process"""
+  if redis_available():
+    try:
+      redis_client.incr(generation)
+      return
+    except Exception:
+      redis_failed()
+  local[0] += 1
 
 
 def annotations_generation() -> tuple:
@@ -969,12 +981,7 @@ def annotations_changed():
   Annotations were added, deleted, restored or relabeled (or who sees a set changed, or it was archived): the cached annotations'
   facets of every project are stale, they may see them. After the commit. Best effort, like metadata_changed.
   """
-  local_annotations_generation[0] += 1
-  if redis_available():
-    try:
-      redis_client.incr(ANNOTATIONS_GENERATION)
-    except Exception:
-      redis_failed()
+  count_change(ANNOTATIONS_GENERATION, local_annotations_generation)
 
 
 def metadata_changed(project_id: str):
@@ -983,25 +990,12 @@ def metadata_changed(project_id: str):
   After the change is committed, else a request in between would cache what was there before. Best effort: without
   Redis, other processes see it within FACETS_TTL_ALONE.
   """
-  local_generation[0] += 1
-  if redis_available():
-    try:
-      redis_client.incr(METADATA_GENERATION)
-    except Exception:
-      redis_failed()
-
-
-local_dates_generation = [0]
+  count_change(METADATA_GENERATION, local_generation)
 
 
 def dates_changed():
   """The dates of inputs changed (jobs/input_dates.py): cached facets are stale. Like metadata_changed, after the commit"""
-  local_dates_generation[0] += 1
-  if redis_available():
-    try:
-      redis_client.incr(DATES_GENERATION)
-    except Exception:
-      redis_failed()
+  count_change(DATES_GENERATION, local_dates_generation)
 
 
 @hybrid_cache(ttl=FACETS_TTL, maxsize=64)
