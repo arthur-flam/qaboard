@@ -117,6 +117,9 @@ What each section means: [README.md](README.md).
   reads runs one by one for it. [M, feature]
 
 ## To decide
+- **Someone else signs in, in another tab**: until this one asks who is signed in, what people do here is done as them. Annotations say who they're from, and are refused (`X-QABoard-Signed-In-As`,
+  `not_who_they_think` in `backend/backend/api/input_annotations.py`). For everything else (sets' names and sharing, comments, deletes...), `api/http.js` could send it with each change, and one `before_request` refuse it:
+  then each page needs to say it, and what happens to what people typed. [M, behaviour]
 - **Runs started from code are compared with an arbitrary run of a sweep**: all share their input, so `lr=0.002` is compared with
   the closest settings, `lr=0.003`, and its card says "+326%". The cards don't say it was one of several (`describe_match` in
   `matching/ReferenceMatchTag.jsx`). Not comparing them when no reference run has the same settings would be more honest. The

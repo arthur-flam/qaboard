@@ -194,7 +194,10 @@ export const groupLabelsQuery = (group_id, q = '', project, { limit } = {}) => q
 });
 
 
-// -- Changes: they answer what the server saved. `project`: the project they're made from (see annotationHistoryQuery)
+// -- Changes: they answer what the server saved. `project`: the project they're made from (see annotationHistoryQuery).
+// `by`: the id of whose change it is. The server refuses it when someone else is signed in, which this tab may not know yet
+export const signed_in_as_header = 'X-QABoard-Signed-In-As', signed_in_as_another = 'signed_in_as_another';
+const sent_by = by => by ? { headers: { [signed_in_as_header]: by } } : {};
 
 // null: about the whole input
 export const region_of = fields => {
@@ -211,7 +214,9 @@ export const region_of = fields => {
     };
   }
 };
-export const createAnnotation = async (input_id, { group, labels, description, color, attributes, method = 'manual', ...region }, project) =>
+// `public_id`: chosen here (new_public_id). Sent again with the same one, it isn't made twice: the server answers the one it made, as it is now,
+// maybe changed or deleted since (`deleted_at`)
+export const createAnnotation = async (input_id, { group, labels, description, color, attributes, method = 'manual', ...region }, project, { public_id, by } = {}) =>
   from_annotation((await http.post(`/api/v1/inputs/${input_id}/annotations`, {
     // without a set, the server makes the user's own
     set: group === OWN_GROUP ? undefined : group,
@@ -219,15 +224,16 @@ export const createAnnotation = async (input_id, { group, labels, description, c
     ...said_fields({ labels, description, color, attributes }),
     method,
     project: project || undefined,
-  })).data);
+    public_id,
+  }, sent_by(by))).data);
 // changes: some of {x, y, w, h, points, start, end, first_line, last_line, labels, description, color}
-export const updateAnnotation = async (id, version, changes, project) =>
-  from_annotation((await http.patch(`/api/v1/annotations/${id}`, { ...annotation_changes(changes), version, project: project || undefined })).data);
+export const updateAnnotation = async (id, version, changes, project, by) =>
+  from_annotation((await http.patch(`/api/v1/annotations/${id}`, { ...annotation_changes(changes), version, project: project || undefined }, sent_by(by))).data);
 // in the query string: proxies may drop the body of DELETEs
-export const deleteAnnotation = async (id, version, project) =>
-  from_annotation((await http.delete(`/api/v1/annotations/${id}`, { params: { version, project: project || undefined } })).data);
-export const restoreAnnotation = async (id, project) =>
-  from_annotation((await http.post(`/api/v1/annotations/${id}/restore`, { project: project || undefined })).data);
+export const deleteAnnotation = async (id, version, project, by) =>
+  from_annotation((await http.delete(`/api/v1/annotations/${id}`, { params: { version, project: project || undefined }, ...sent_by(by) })).data);
+export const restoreAnnotation = async (id, version, project, by) =>
+  from_annotation((await http.post(`/api/v1/annotations/${id}/restore`, { version, project: project || undefined }, sent_by(by))).data);
 // visibility: who sees it (SEEN_BY). editors: who edits its annotations, its `creator` or `everyone` who sees it. The set itself stays its creator's
 export const createAnnotationGroup = async ({ project, name, description, color, visibility, editors, labels }) => from_set((await http.post('/api/v1/annotation-sets', {
   project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, visibility, editors, labels: labels?.length > 0 ? labels : undefined,
@@ -246,11 +252,12 @@ export const stale_annotation = error => {
 };
 
 
-// -- Ids: annotations being created have a temporary id until the server answers
+// -- Ids: annotations being created have a temporary id until the server answers, made from the public id they will have
 
-let next_temporary = 1;
-export const temporary_id = () => `new-${next_temporary++}`;
-// saved: an integer id, or a public id (servers that hide integer ids), not a temporary "new-N"
+// 16 characters of a-z and 2-7, like qaboard/public_ids.py (crypto.randomUUID isn't there over http)
+export const new_public_id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => 'abcdefghijklmnopqrstuvwxyz234567'[byte % 32]).join('');
+export const temporary_id = public_id => `new-${public_id}`;
+// saved: an integer id, or a public id (servers that hide integer ids), not a temporary one
 export const is_saved_id = id => typeof id === 'number' || (typeof id === 'string' && (/^\d+$/.test(id) || /^[a-z2-7]{16}$/.test(id)));
 
 

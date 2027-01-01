@@ -21,15 +21,15 @@ const on_server = (id, fields) => ({
 });
 const box = { group: 2, x: 9, y: 0, ...size, labels: [] };
 
-// `requests`: those that change something, answered when a test says. `list`: what the server has, for who asks. `holds(url)`: a GET that waits too
-let requests, client, session, list, holds;
+// `requests`: those that change something, answered when a test says. `list`: what the server has, for who asks.
+let requests, client, session, list;
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  [requests, session, list, holds] = [[], alice, [on_server(1)], null];
+  [requests, session, list] = [[], alice, [on_server(1)]];
   vi.spyOn(toaster, 'show').mockImplementation(() => 't');
   vi.stubGlobal('fetch', vi.fn((url, { method = 'GET', body } = {}) => {
     if (url.includes('/user/me')) return Promise.resolve(json(session ? { ...session, is_authenticated: true } : { is_authenticated: false }));
-    if (method === 'GET' && !holds?.(url)) return Promise.resolve(json(url.includes('/inputs/') ? { annotations: structuredClone(list), sets: [] } : {}));
+    if (method === 'GET') return Promise.resolve(json(url.includes('/inputs/') ? { annotations: structuredClone(list), sets: [] } : {}));
     return new Promise(resolve => {
       requests.push({ method, url, as: session?.full_name, body: body && JSON.parse(body), reply: (data, status) => resolve(json(data, status)) });
     });
@@ -164,19 +164,12 @@ it('Ctrl+Z of Bob is not for what Alice did', async () => {
   expect(useUnsavedStore.getState().held).toBe(0);
 });
 
-it('a region whose answer got lost is not sent as the next person, who signs in while it is asked for', async () => {
+it('a region whose answer got lost is not sent again as the next person', async () => {
   const store = await open();
   go(() => store.current.create({ ...box, labels: ['secret'] }));
-  const post = await sent(1);
-  holds = url => url.includes('/inputs/');
-  await reply(post, {}, 502);
-  act(() => try_now());
-  const asks = await sent(2);
-  expect(asks.method).toBe('GET');
-  holds = null;
+  await reply(await sent(1), {}, 502);
   session = bob;
   await act(async () => { client.setQueryData(userQuery.queryKey, bob); });
-  await reply(asks, { annotations: [], sets: [] });
   await quiet();
   expect(requests.filter(r => r.method === 'POST').map(r => r.as)).toEqual(['Alice']);
 });
