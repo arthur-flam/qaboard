@@ -48,7 +48,9 @@ const LabelField = ({ editor, annotation }) => {
   const input = useRef(null);
   const written = annotation_label(annotation);
   const [text, setText] = useState(written);
-  const [why, setWhy] = useState(annotation.description ?? '');
+  // null until people change it: another one can come meanwhile
+  const [written_why, setWhy] = useState(null);
+  const why = written_why ?? annotation.description ?? '';
   // the suggestion people went to with the arrows. null: the one Enter takes by itself, if any
   const [chosen, setChosen] = useState(null);
   const [edited, setEdited] = useState(false);
@@ -70,7 +72,7 @@ const LabelField = ({ editor, annotation }) => {
   const latest = useRef(null);
   const over = useRef(false);
   // the field has one line: a longer description is only replaced when people change it here
-  const save = labels => editor.label(annotation.id, { labels, description: why === (annotation.description ?? '') ? undefined : why.trim() }, { finishes: !!editor.labeling?.drawn });
+  const save = labels => editor.label(annotation.id, { labels, description: written_why?.trim() }, { finishes: !!editor.labeling?.drawn });
   const as_typed = touched ? parts : annotation.labels;
   const take = option => digit ? with_main_label(annotation.labels, option.label) : [...before, option.label];
   // Enter in the field: also the last label used, on a region that has none yet. Leaving: only what people typed, or went to
