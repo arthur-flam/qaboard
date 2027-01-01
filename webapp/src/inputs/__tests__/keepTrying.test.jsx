@@ -132,6 +132,9 @@ describe('someone else signs in, in the same tab', () => {
     await act(async () => { await setUser(client, logged_out_user); });
     // the session expired: it's still there
     expect(result.current.store.annotations).toMatchObject([{ labels: ['secret'] }]);
+    // and said to be theirs to save, once they sign in
+    await act(async () => try_now());
+    await waitFor(() => expect(useUnsavedStore.getState()).toEqual({ waiting: 1, held: 0, why: "You're signed out." }));
     await sign_in(bob);
     await waitFor(() => expect(useUnsavedStore.getState()).toMatchObject({ waiting: 0, held: 1 }));
     expect(made).toEqual([]);

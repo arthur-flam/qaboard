@@ -211,6 +211,8 @@ describe('what was removed and not saved', () => {
       const calls = stub(older);
       render(<CollectionPage/>, '/p/collections/7?version=1');
       fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+      // selected in the older one: not in the latest
+      fireEvent.click(within(await screen.findByRole('gridcell', { name: '1.png' })).getByRole('checkbox'));
       act(() => history.push('/p/collections/7'));
       await screen.findByRole('gridcell', { name: '3.png' });
       fireEvent.click(within(screen.getByRole('gridcell', { name: '2.png' })).getByRole('checkbox'));

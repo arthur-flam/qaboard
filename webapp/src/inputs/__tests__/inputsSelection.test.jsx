@@ -118,11 +118,11 @@ describe('selecting on the Inputs page', () => {
   });
 
   // (Ctrl+click on a tile's name opens a tab, and the link keeps the focus)
-  test('the arrows also move from the name of a tile', async () => {
+  test.each(['link', 'checkbox'])('the arrows also move from the %s of a tile', async role => {
     stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     const first = await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    const name = within(first).getByRole('link');
+    const name = within(first).getByRole(role);
     act(() => name.focus());
     fireEvent.keyDown(name, { key: 'ArrowRight' });
     await waitFor(() => expect(screen.getByRole('gridcell', { name: 'IMG_0002.raw' })).toHaveFocus());
