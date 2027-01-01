@@ -1,8 +1,7 @@
 // The Inputs page, the Collections page and a collection's page, against a mocked API: they load, select, open the viewer, without errors.
 import fs from 'node:fs';
-import zlib from 'node:zlib';
 import { test, expect } from './fixtures/test';
-import { info, tile } from './fixtures/iiif';
+import { info, png as png_of, tile } from './fixtures/iiif';
 
 const project = 'group/repo';
 const commit = {
@@ -158,33 +157,8 @@ test('the Collections page, from the sidebar', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/${project}/inputs`));
 });
 
-// A PNG of w x h pixels (a gradient), for an input browsers decode: the image viewer opens its file
-const crc_table = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-const crc32 = buffer => {
-  let c = 0xffffffff;
-  for (const byte of buffer) c = crc_table[(c ^ byte) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-};
-const png = (w, h) => {
-  const chunk = (type, data) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(w, 0);
-  header.writeUInt32BE(h, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const rows = Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.from([0, ...Array.from({ length: w }, (_, x) => [x % 256, y % 256, 128]).flat()])));
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
-};
+// A gradient, for an input browsers decode: the image viewer opens its file
+const png = (w, h) => png_of(w, h, (x, y) => [x % 256, y % 256, 128]);
 
 test('inputs: draw an annotation in the viewer', async ({ page }) => {
   const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
