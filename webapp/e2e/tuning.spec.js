@@ -62,7 +62,7 @@ test('search automatically: pick what the project describes, limit a metric, sta
   await page.getByTestId('choose-parameters').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('checkbox', { name: 'denoise.chip' })).toBeDisabled();
-  for (const name of ['denoise.strength', 'color.gamma']) await dialog.getByRole('checkbox', { name, exact: true }).check({ force: true });
+  for (const name of ['denoise.strength', 'color.gamma']) await dialog.getByRole('checkbox', { name, exact: true }).press('Space');
   await dialog.getByRole('button', { name: 'Add 2 parameters' }).click();
   await expect(page.getByTestId('parameter-denoise.strength')).toContainText('now 0.35');
   await expect(page.getByTestId('parameter-color.gamma').getByTestId('curve-preview')).toBeVisible();
@@ -92,6 +92,61 @@ test('what the search found: next to the current values, its curve, and what to 
   await expect(page.getByTestId('parameter-color.gamma')).toBeVisible();
   await expect(page.getByTestId('parameter-sharpen.threshold')).toHaveCount(0);
   await expect(page.getByTestId('optimize-errors')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a search's evaluations aren't in the lists, and its report opens those that failed or run", async ({ page }) => {
+  const evaluation = (number, output) => ({
+    label: `tune-int8-eval${number}`, data: { evaluation_of: 'tune-int8', evaluation: number },
+    outputs: { [`e${number}`]: { ...Object.values(batches['tune-int8'].outputs).find(o => o.output_type !== 'optim_iteration'), id: `e${number}`, ...output } },
+  });
+  const found = {
+    ...batches,
+    'tune-int8': { ...batches['tune-int8'], data: { ...batches['tune-int8'].data, optimization_status: 'running' } },
+    ...Object.fromEntries([evaluation(13, { is_failed: true, metrics: {} }), evaluation(41, { is_pending: true, is_running: true, metrics: {} })].map(b => [b.label, b])),
+  };
+  await serve(page, { found });
+  await open(page, 'tune-int8');
+  await expect(page.getByTestId('optimization-report')).toContainText('Now running: evaluation 41');
+  await page.getByRole('group', { name: 'New results' }).getByRole('button', { name: /^Batch: / }).click();
+  await expect(page.getByRole('option').filter({ hasText: 'tune-int8' }).first()).toBeVisible();
+  await expect(page.getByRole('option').filter({ hasText: 'evaluation' })).toHaveCount(0);
+  await expect(page.getByPlaceholder(/Search|Filter/).and(page.locator(':focus'))).toBeVisible();
+  await page.keyboard.type('evaluation 13');
+  await expect(page.getByRole('option')).toHaveText(/tune-int8 · evaluation 13/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Logs of evaluation 13' }).click();
+  await expect(page).toHaveURL(/batch=tune-int8-eval13/);
+  await expect(page.getByRole('group', { name: 'New results' }).getByRole('button', { name: /^Batch: tune-int8 · evaluation 13/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('asks before it starts a lot of runs', async ({ page }) => {
+  const started = [];
+  const time = (path, id) => [id, { id, test_input_path: path, test_input_database: '/', output_type: '', configurations: ['base'], extra_parameters: {}, metrics: { compute_time: 600 }, is_failed: false, is_pending: false }];
+  await serve(page, { found: { default: { label: 'default', data: {}, outputs: Object.fromEntries([time('images/A.jpg', 1), time('images/B.jpg', 2)]) } }, started });
+  await page.goto(`/${project}/commit/abc123?selected_views=tuning`);
+  await page.getByTestId('tuning-mode-optimize').click();
+  await page.getByPlaceholder(/batch/i).first().fill('nightly');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('choose-parameters').click();
+  await page.getByRole('dialog').getByRole('checkbox', { name: 'denoise.strength', exact: true }).press('Space');
+  await page.getByRole('dialog').getByRole('button', { name: 'Add 1 parameter' }).click();
+  await page.getByLabel('Evaluations', { exact: true }).fill('300');
+  await page.getByLabel('Batch label').fill('tune');
+  await expect(page.getByTestId('tuning-time')).toHaveText(/about 4 days of runs/);
+  await page.getByTestId('tuning-start').click();
+  const dialog = page.getByRole('dialog', { name: 'Start up to 600 runs?' });
+  await expect(dialog).toContainText("It's 300 evaluations × 2 tests.");
+  // the keyboard is on the safe choice
+  await expect(dialog.getByRole('button', { name: 'Go back' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  expect(started).toHaveLength(0);
+  await page.getByTestId('tuning-start').click();
+  await page.getByRole('button', { name: 'Start anyway' }).click();
+  await expect.poll(() => started.length).toBe(1);
   expect(errors).toEqual([]);
 });
 

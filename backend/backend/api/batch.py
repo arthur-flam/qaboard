@@ -11,7 +11,7 @@ from .. import deleted_batches, tuning_experiments
 from ..storage import check_storage_path, UnsafePathError, shared_folders
 from .. import uploads
 from ..tokens import batch_token_for
-from qaboard.conventions import Reason
+from qaboard.conventions import Reason, evaluation_label
 from ..redo import redo_response
 from ..origins import run_origin, run_user, claim_batch, clean_run_context
 from ..notifications.batches import TUNING, request_batch_notification, notify_failure, on_tuning_ended
@@ -95,7 +95,7 @@ def update_batch():
     iteration = batch_data.get('iteration')
     if not isinstance(iteration, int):
       return jsonify({"error": "optimization: `iteration` must be an integer"}), 400
-    expected_label = f"{data['batch_label']}|iter{iteration}"
+    expected_label = evaluation_label(data['batch_label'], iteration)
     if batch_data.get('is_best_iter') and batch_data.get('iteration_label') != expected_label:
       return jsonify({"error": f"optimization: `iteration_label` must be {expected_label}"}), 400
 
@@ -177,9 +177,10 @@ def update_batch():
 
   # It's a `qa optimize` experiment. Like all ingest, this call is unauthenticated (the CLI rarely has a token),
   # so it may only replace the optimization's own results: the best iteration's runs, moved into this batch by
-  # earlier calls, and the iteration batches named "<label>|iter<N>". Never other runs.
+  # earlier calls, and its evaluations' batches, "<label>-eval<N>". Never other runs.
   if is_tuning:
     iteration = batch_data['iteration']
+    tuning_experiments.mark(db_session, batch, iteration)
     if batch_data.get('is_best_iter'):
       iteration_label = batch_data['iteration_label']
       batch.data['best_iter'] = iteration
@@ -445,7 +446,8 @@ def rename_batch():
   # an automated tuning's evaluations are in batches named after it
   if (batch.data or {}).get('optimization'):
     for number, iteration in tuning_experiments.iteration_batches(db_session, batch):
-      iteration.label = f"{label}|iter{number}"
+      iteration.label = evaluation_label(label, number)
+      iteration.data = {**(iteration.data or {}), **tuning_experiments.marks(label, number)}
   # committed by rename()
   audit('batch.rename', 'batch', batch.id, label, project_id=batch.ci_commit.project_id, changes={"label": {"from": batch.label, "to": label}},
         meta={"commit": batch.ci_commit.hexsha})

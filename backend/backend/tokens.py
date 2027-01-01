@@ -19,7 +19,7 @@ import zlib
 from fnmatch import fnmatchcase
 from typing import Optional, List
 
-from qaboard.conventions import BATCH_TOKEN_PREFIX, Reason
+from qaboard.conventions import BATCH_TOKEN_PREFIX, Reason, evaluation_number
 
 logger = logging.getLogger(__name__)
 
@@ -260,7 +260,7 @@ def mint_for_batch(actor, ci_commit, command_id: str, runner: Optional[str], *, 
   one (batch_needs_token), else None. None too for RUNNERS_WITHOUT_TOKEN: artifacts.runner_unsupported refuses them
   first when a token is needed. It is `actor`'s, who starts the batch:
   - limited to the project, to reading and sending results (`read`, `ingest`), and it only sends the results of its own
-    batch: the commit and `batch_label` (and with `optimize`, the `qa optimize` iterations "<label>|iter<N>"), see
+    batch: the commit and `batch_label` (and with `optimize`, those of its evaluations, "<label>-eval<N>"), see
     batch_allows;
   - revoked when the batch is stopped (revoke_batch_tokens), or ENDED_BATCH_GRACE after its last run ended
     (end_batch_token), unless `until_stopped`: `qa optimize` starts batch after batch with the same command id, and a
@@ -419,14 +419,14 @@ def images_allow(token, path: Optional[str]) -> bool:
 def batch_label_allowed(data: dict, batch_label: Optional[str]) -> bool:
   """
   Whether a batch token minted with `data` may send results to the batch `batch_label`: its own, and for
-  `qa optimize` the batches of its iterations, "<label>|iter<N>" (qaboard/optimize.py)
+  `qa optimize` the batches of its evaluations, "<label>-eval<N>" (qaboard/optimize.py)
   """
   own = data.get('batch')
   if not isinstance(own, str) or not isinstance(batch_label, str):
     return False
   if batch_label == own:
     return True
-  return bool(data.get('optimize')) and re.fullmatch(re.escape(own) + r"\|iter\d+", batch_label) is not None
+  return bool(data.get('optimize')) and evaluation_number(batch_label, own) is not None
 
 
 def batch_allows(token, project_id: Optional[str], hexsha: Optional[str], batch_label: Optional[str] = None, any_batch: bool = False) -> bool:
@@ -478,8 +478,8 @@ def output_dir_allowed(token, output_directory) -> bool:
 def batch_description(token) -> str:
   data = token.data or {}
   commit, label = data.get('commit') or '?', data.get('batch') or '?'
-  iterations = f" (and its iterations, {label}|iter<N>)" if data.get('optimize') else ''
-  return f"the batch \"{label}\"{iterations} of the commit {commit[:8]} of {data.get('project') or '?'}"
+  evaluations = f" (and its evaluations, {label}-eval<N>)" if data.get('optimize') else ''
+  return f"the batch \"{label}\"{evaluations} of the commit {commit[:8]} of {data.get('project') or '?'}"
 
 
 def active_batch_tokens(command_ids: List[str]):

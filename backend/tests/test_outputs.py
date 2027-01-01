@@ -89,7 +89,7 @@ def test_missing_commit(outputs_api, dummy_app):
 
 def test_clients_cannot_mark_runs_as_replaceable(outputs_api, dummy_app):
   # Only the server marks the best iteration's runs, which `qa optimize` may later delete (see api/batch.py)
-  notify(outputs_api, dummy_app, data={"optimization_best": "default|iter1", "storage": "nfs"})
+  notify(outputs_api, dummy_app, data={"optimization_best": "default-eval1", "storage": "nfs"})
   assert "optimization_best" not in outputs_api.test_output.data
   assert outputs_api.test_output.data["storage"] == "nfs"
 
@@ -103,7 +103,7 @@ def test_the_web_app_cannot_change_what_only_the_server_sets(outputs_api, dummy_
   outputs_api.Output.query.filter.return_value.one.return_value = output
   audit = MagicMock()
   monkeypatch.setattr(outputs_api, "audit", audit)
-  data = {"submitted_by": {"user_name": "mallory"}, "optimization_best": "default|iter1", "notes": "ok"}
+  data = {"submitted_by": {"user_name": "mallory"}, "optimization_best": "default-eval1", "notes": "ok"}
   with dummy_app.test_request_context("/api/v1/output/7/", method="PUT", json={"data": data}):
     g.user = {"user_name": "mallory"}
     outputs_api.update_output(7)

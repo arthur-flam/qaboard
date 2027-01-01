@@ -14,8 +14,11 @@ from .space import ConfigError, check_space, unknown_field
 DEFAULT_SEED = int(os.environ.get('QA_SEED', 101))
 DOCS = "https://samsung.github.io/qaboard/docs/auto-optimization"
 SETTINGS = ('objective', 'constraints', 'search_space', 'evaluations', 'preset_params', 'baseline', 'parallel_sampling', 'early_stopping',
-            'pareto', 'solver', 'resume', 'keep_all_best_iters')
-SAMPLERS = ('auto', 'random')
+            'pareto', 'noisy', 'solver', 'resume', 'keep_all_best_iters')
+# gp: ours (bayesian.py). The others with "optuna" are Optuna's (optuna_backend.py)
+SAMPLERS = ('auto', 'gp', 'optuna', 'optuna-tpe', 'optuna-gp', 'optuna-cmaes', 'random')
+# what `auto` is
+AUTO = 'gp'
 
 
 def read_yaml(text: str) -> Any:
@@ -43,7 +46,10 @@ def _switch(config: dict[str, Any], key: str, default: bool) -> bool:
 
 
 def parse_solver(solver: Any) -> dict[str, Any]:
-  """{sampler, seed, n_startup_trials: None for the recommended number}"""
+  """
+  {sampler, seed, n_startup_trials: None for the recommended number}. From Python, the sampler may be one of Optuna's objects, or people's
+  own: then `sampler` is its name, and `instance` the object.
+  """
   solver = {} if solver is None else solver
   if not isinstance(solver, dict):
     raise ConfigError(f"`solver` must be a mapping, e.g. `sampler: random`, not `{solver}`.")
@@ -52,12 +58,17 @@ def parse_solver(solver: Any) -> dict[str, Any]:
     if key not in known:
       raise ConfigError(unknown_field("`solver`", key, known))
   sampler = solver.get('sampler', 'auto')
-  if sampler not in SAMPLERS:
+  instance = sampler if hasattr(sampler, 'sample_relative') and not isinstance(sampler, type) else None
+  if instance is None and (not isinstance(sampler, str) or sampler not in SAMPLERS):
     raise ConfigError(f"Unknown `solver.sampler: {sampler}`. Expected one of: {', '.join(SAMPLERS)}.")
   seed = solver.get('seed', DEFAULT_SEED)
   if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
     raise ConfigError(f"`solver.seed` must be a whole number, not `{seed}`.")
-  return {'sampler': 'gp' if sampler == 'auto' else sampler, 'seed': seed, 'n_startup_trials': _whole(solver, 'n_startup_trials', None, 'solver.n_startup_trials')}
+  return {
+    'sampler': type(instance).__name__ if instance is not None else AUTO if sampler == 'auto' else sampler, 'seed': seed,
+    'n_startup_trials': _whole(solver, 'n_startup_trials', None, 'solver.n_startup_trials'),
+    **({'instance': instance} if instance is not None else {}),
+  }
 
 
 def parse_early_stopping(early_stopping: Any) -> bool | int | None:
@@ -94,6 +105,7 @@ def parse_options(config: Any) -> dict[str, Any]:
     'parallel_sampling': read(_whole, config, 'parallel_sampling', 1) or 1,
     'early_stopping': read(parse_early_stopping, config.get('early_stopping')),
     'pareto': read(_switch, config, 'pareto', False),
+    'noisy': read(_switch, config, 'noisy', False),
     'baseline': read(_switch, config, 'baseline', True),
     'resume': read(_switch, config, 'resume', True),
     'keep_all_best_iters': read(_switch, config, 'keep_all_best_iters', False),

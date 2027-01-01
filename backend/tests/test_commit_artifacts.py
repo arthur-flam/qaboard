@@ -462,22 +462,22 @@ def test_batch_tokens_only_send_their_own_batch():
   # a batch can run its sub-projects' runs
   assert allows(project="group/repo/sub") and not allows(project="group/other") and not allows(project="group/repository")
   assert not allows(project=None) and not allows(hexsha="f" * 40) and not allows(hexsha=COMMIT[:8]) and not allows(hexsha=None)
-  assert not allows(label="default") and not allows(label=None) and not allows(label="tuning|iter1")
+  assert not allows(label="default") and not allows(label=None) and not allows(label="tuning-eval1")
   # commits: any batch, still only its own
   assert allows(label=None, any_batch=True) and not allows(hexsha="f" * 40, any_batch=True)
   # `qa optimize` runs each iteration in its own batch
   optimize = batch_token(project="group/repo", commit=COMMIT, batch="tuning", optimize=True)
   assert tokens.batch_allows(optimize, "group/repo", COMMIT, "tuning")
-  assert tokens.batch_allows(optimize, "group/repo", COMMIT, "tuning|iter12")
-  for label in ("tuning|iter", "tuning|iter1x", "tuning|iter1|iter2", "other|iter1", "tuning|other"):
+  assert tokens.batch_allows(optimize, "group/repo", COMMIT, "tuning-eval12")
+  for label in ("tuning-eval", "tuning-eval1x", "tuning-eval1-eval2", "tuning|iter1|iter2", "other-eval1", "tuning|other"):
     assert not tokens.batch_allows(optimize, "group/repo", COMMIT, label), label
   # labels are text, not patterns
   dots = batch_token(project="group/repo", commit=COMMIT, batch="a.b", optimize=True)
-  assert not tokens.batch_allows(dots, "group/repo", COMMIT, "axb|iter1")
+  assert not tokens.batch_allows(dots, "group/repo", COMMIT, "axb-eval1")
   # batch tokens that don't say their batch send nothing
   assert not tokens.batch_allows(batch_token(), "group/repo", COMMIT, "tuning")
   assert not tokens.batch_allows(batch_token(commit=COMMIT, batch="tuning"), "group/repo", COMMIT, "tuning")
-  assert 'the batch "tuning" (and its iterations, tuning|iter<N>) of the commit 01234567' in tokens.batch_description(optimize)
+  assert 'the batch "tuning" (and its evaluations, tuning-eval<N>) of the commit 01234567' in tokens.batch_description(optimize)
 
 
 def test_batch_tokens_cant_send_artifacts(api, dummy_app):

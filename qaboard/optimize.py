@@ -1,5 +1,5 @@
 """
-`qa optimize`: searches the parameters that optimize the project's metrics. Each evaluation is a `qa batch` with the label <label>|iter<N>.
+`qa optimize`: searches the parameters that optimize the project's metrics. Each evaluation is a `qa batch` in a batch of its own, "<label>-eval<N>".
 
 This module runs those batches, reads what they measured from QA-Board, and tells QA-Board how the search goes. What to try, scores, when
 to stop: qaboard/tuning/. Design, and what the web app gets: docs/design/auto-tuning.md.
@@ -28,7 +28,7 @@ batch_info = lazy_function('.api', 'batch_info')
 notify_qa_database = lazy_function('.api', 'notify_qa_database')
 print_url = lazy_function('.api', 'print_url')
 from .config import default_platform
-from .conventions import batch_dir
+from .conventions import batch_dir, evaluation_label, serialize_config
 from .utils import PathType, getenvs
 from . import disk_full
 from .batch_logs import saves_logs, batch_log, run_in_log
@@ -43,7 +43,7 @@ MAX_METRICS = 30
 
 def iteration_args(ctx, batch_label: str, params: dict, tuning_file: Path | None = None) -> list[str]:
   """
-  The arguments of an iteration's `qa ... batch`. They are run without a shell: labels and batches' names come from
+  The arguments of an evaluation's `qa ... batch`. They are run without a shell: labels and batches' names come from
   requests when an agent runs us, and the arguments people forward stay one argument each.
   `tuning_file`: where to write parameters that are too long for an argument.
   """
@@ -89,8 +89,8 @@ def _run_on_option(f):
 def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, parallel_param_sampling, forwarded_args):
   """
   Search for the parameters that optimize your metrics.
-  The first evaluation is the batch as it is, and the others are compared with it. Each runs `qa batch` with the label <label>|iter<N>, the
-  best one's runs end up in <label>. Running the same command again continues the search.
+  The first evaluation is the batch as it is, and the others are compared with it. Each runs `qa batch` in a batch
+  of its own, <label>-eval<N>, and the best one's runs end up in <label>. Running the same command again continues the search.
   """
   if on_commit is not None:
     from .on_server import start_on_server
@@ -162,7 +162,7 @@ class Tuning:
     self.space = self._read_space()
     if options['evaluations'] is None:
       from .tuning.bayesian import recommended_evaluations
-      options['evaluations'] = recommended_evaluations(self.space.knobs)
+      options['evaluations'] = recommended_evaluations(self.space.knobs, options['noisy'])
 
     # wrong metrics would only fail after the first evaluation, maybe hours later
     self.directions = Directions(options['objective'])
@@ -244,7 +244,7 @@ class Tuning:
   # ---- an evaluation
 
   def label(self, number: int, raw=False) -> str:
-    return f"{self.ctx.obj['raw_batch_label' if raw else 'batch_label']}|iter{number}"
+    return evaluation_label(self.ctx.obj['raw_batch_label' if raw else 'batch_label'], number)
 
   def evaluate(self, number: int, knobs: dict[str, Any] | None, params: dict[str, Any]):
     """Runs the batch with those parameters, and returns what each of its runs measured. None when it gave nothing."""
@@ -257,14 +257,14 @@ class Tuning:
     if not ctx.obj['dryrun']:
       # the qaboard we are: helps make sure we run the right thing when testing
       command = [sys.executable, '-m', 'qaboard', *args]
-      # (the iterations don't save their own logs, they would be lost with their batches)
+      # (the evaluations don't save their own logs, they would be lost with their batches)
       returncode = run_in_log(command, cwd=project_cwd()) if batch_log(ctx) else subprocess.run(command, cwd=project_cwd()).returncode
       if returncode != 0:
-        ui.error(f"Iteration {number}'s batch failed (exit code {returncode}).", hint="Its runs' logs in QA-Board say which failed, and why")
+        ui.error(f"Evaluation {number}'s batch failed (exit code {returncode}).", hint="Its runs' logs in QA-Board say which failed, and why")
     try:
       measures = self.read_measures(number, params)
     except Exception as e:
-      ui.error(f"Iteration {number}: could not read its results: {e}")
+      ui.error(f"Evaluation {number}: could not read its results: {e}")
       return None
     if measures and measures.succeeded:
       # code declares its metrics when it runs: the first time, the server may not have known them
@@ -325,14 +325,14 @@ class Tuning:
     exit_if_results_refused()
 
   def report(self, report):
-    """Tells QA-Board of a finished evaluation, in the iterations' order (see tuning/search.py)"""
+    """Tells QA-Board of a finished evaluation, in order (see tuning/search.py)"""
     from .config import outputs_commit
     from .tuning.report import describe_violations, evaluation_line
     evaluation, score = report.evaluation, report.score
     number, label = evaluation.number, self.label(evaluation.number)
     iteration_dir = batch_dir(outputs_commit, label, save_with_ci=True)
     if report.failure:
-      ui.error(f"Iteration {number} failed: {report.failure}.", hint="Its runs are kept, their logs say why")
+      ui.error(f"Evaluation {number} failed: {report.failure}.", hint="Its runs are kept, their logs say why")
     elif line := evaluation_line(self.search, report):
       click.secho(line, fg='green')
     if evaluation.baseline and score and not score.feasible:
@@ -347,6 +347,9 @@ class Tuning:
         'input_path': '|'.join(self.ctx.obj['batches']),
         # a new run per iteration: we choose its public id (qaboard/public_ids.py)
         "public_id": new_public_id(),
+        # the server tells a batch's runs apart by their input, configurations and parameters: evaluations of the same values are several runs
+        # (`noisy: true`, or a curve rounded to the same table)
+        "configuration": serialize_config([{"evaluation": number}]), "configurations": [{"evaluation": number}],
         **self.progress.iteration_run(report),
       }, command=self.command)
       self.update_batch({
@@ -361,10 +364,10 @@ class Tuning:
         } if report.is_best else {}),
       })
     except Exception as e:
-      ui.warning(f"Could not update QA-Board for iteration {number}: {e}")
+      ui.warning(f"Could not update QA-Board for evaluation {number}: {e}")
       sent = False
     # Results we don't keep are removed, here too: the server can only delete what is in its storage.
-    # Failed iterations are kept: their logs explain what went wrong.
+    # Failed evaluations are kept: their logs explain what went wrong.
     if report.is_best:
       # (QA-Board still shows the previous best's runs if it doesn't know of the new one)
       if self._kept is not None and sent and not self.options['keep_all_best_iters']:
@@ -406,7 +409,7 @@ class Tuning:
     if status == "interrupted":
       raise ui.QAError("The tuning was stopped from QA-Board.", hint="Run the same command again to continue it")
     if status == "failed":
-      raise ui.QAError("No evaluation succeeded.", hint="The logs of the iterations' runs say why")
+      raise ui.QAError("No evaluation succeeded.", hint="The logs of the evaluations' runs say why")
     self.print_results()
 
   def print_results(self):

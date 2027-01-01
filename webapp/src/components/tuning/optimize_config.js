@@ -11,11 +11,11 @@ import { is_number, is_object } from "../../utils/types";
 import { py, g, unknown_field } from "./python_text";
 import { check_space, read_space, read_parameter, space_knobs, recommended_evaluations } from "./search_space";
 
-export const SAMPLERS = ['auto', 'random'];
+export const SAMPLERS = ['auto', 'gp', 'optuna', 'optuna-tpe', 'optuna-gp', 'optuna-cmaes', 'random'];
 // How the batch's runs make one number. `worst`: the run furthest from the goal
 export const OVER = ['mean', 'median', 'worst'];
 const SETTINGS = ['objective', 'constraints', 'search_space', 'evaluations', 'preset_params', 'baseline', 'parallel_sampling', 'early_stopping',
-  'pareto', 'solver', 'resume', 'keep_all_best_iters'];
+  'pareto', 'noisy', 'solver', 'resume', 'keep_all_best_iters'];
 const OBJECTIVE_FIELDS = ['goal', 'weight', 'target', 'over'];
 const CONSTRAINT_FIELDS = ['min', 'max', 'over'];
 const SOLVER_FIELDS = ['sampler', 'seed', 'n_startup_trials'];
@@ -331,7 +331,7 @@ const check_options = (config, metrics) => {
   error(['parallel_sampling'], whole('parallel_sampling', config.parallel_sampling));
   const unknown = is_object(early) ? Object.keys(early).find(key => key !== 'patience') : undefined;
   error(['early_stopping'], unknown !== undefined ? unknown_field('`early_stopping`', unknown, ['patience']) : typeof early === 'boolean' ? null : whole('early_stopping.patience', is_object(early) ? early.patience : early));
-  for (const key of ['pareto', 'baseline', 'resume', 'keep_all_best_iters']) error([key], switched(config, key));
+  for (const key of ['pareto', 'noisy', 'baseline', 'resume', 'keep_all_best_iters']) error([key], switched(config, key));
   error(['solver'], check_solver(config.solver));
   if (pareto === true && objective_read && names.length === 1) error(['pareto'], '`pareto: true` needs two or three metrics in the `objective`: with one, there is no trade-off to explore.');
   if (pareto === true && objective_read && names.length > 3) error(['pareto'], '`pareto: true` supports at most three metrics in the `objective`.');
@@ -363,7 +363,7 @@ export const planned_evaluations = (config, options) => {
   const rows = read_space(config, options);
   // (a parameter whose description we wait for has no knobs yet)
   if (!rows.length || rows.some(row => !row.left_out && !row.knobs.length)) return null;
-  return recommended_evaluations(space_knobs(rows));
+  return recommended_evaluations(space_knobs(rows), config.noisy === true);
 };
 
 

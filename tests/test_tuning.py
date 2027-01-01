@@ -10,12 +10,15 @@ import time
 import unittest
 from pathlib import Path
 
+import numpy as np
 import yaml
 
+from qaboard.tuning.bayesian import recommended_evaluations, recommended_startup
 from qaboard.tuning.config import check_config, parse_options, parse_solver, read_yaml
 from qaboard.tuning.history import Evaluation, History
 from qaboard.tuning.knobs import Knob
 from qaboard.tuning.objective import Measures, Scorer, parse_constraints, parse_objective
+from qaboard.tuning.report import Progress
 from qaboard.tuning.search import Search, SearchError
 from qaboard.tuning.space import ConfigError, parse_space
 
@@ -37,6 +40,22 @@ class TestKnobs(unittest.TestCase):
     for knob, value in [(Knob('x', low=-1, high=3), 0.5), (Knob('x', low=1e-5, high=0.1, log=True), 1e-3), (Knob('x', 'integer', 1, 9, step=2), 7)]:
       with self.subTest(knob=knob):
         self.assertAlmostEqual(knob.from_unit(knob.to_unit(value)), value)
+
+  def test_focus(self):
+    """Most of a search's space goes to the values near the current one, and the others can still be tried"""
+    for knob in (Knob('register', 'integer', 0, 65535, focus=(220, 220)), Knob('gain', 'real', -5, 1000, focus=(3.0, 1.0)), Knob('log', 'real', 1e-4, 1e4, log=True, focus=(1.0, 0.7))):
+      with self.subTest(knob.name):
+        self.assertEqual((knob.from_unit(0), knob.from_unit(1)), (knob.low, knob.high))
+        units = [i / 50 for i in range(51)]
+        values = [knob.from_unit(u) for u in units]
+        self.assertEqual(values, sorted(values))
+        for unit, value in zip(units[1:-1], values[1:-1]):
+          self.assertAlmostEqual(knob.to_unit(value), unit, delta=0.01)
+    tried = [Knob('register', 'integer', 0, 65535, focus=(220, 220)).from_unit(i / 1000) for i in range(1001)]
+    self.assertGreater(sum(v <= 1000 for v in tried), 500)
+    self.assertGreater(sum(v > 10000 for v in tried), 50)
+    # outside of a range that was narrowed since
+    self.assertGreater(Knob('x', low=0, high=10, focus=(1, 1)).to_unit(11), 1)
 
   def test_only_values_it_can_have(self):
     knob = Knob('x', 'integer', 1, 9, step=2)
@@ -106,6 +125,8 @@ class TestSpace(unittest.TestCase):
     self.assertIn('denoise.table', parse_space({'denoise.*': None}, answer).notes[0])
     self.assertRefused(None, 'matches no parameter', answer=answer, name='color.*')
     self.assertRefused(None, 'params(context)', name='color.*')
+    # what a parameter misses is often what the project would have said of it
+    self.assertRefused({'type': 'Curve', 'around': 0.2}, 'did you mean `denoise.table`?', answer=answer, name='denoise.tabel')
 
   def test_the_configurations_disagree(self):
     """Night scenes have another strength: one value for all is searched, and we don't know where the baseline is"""
@@ -187,6 +208,23 @@ class TestConfig(unittest.TestCase):
           except ConfigError as e:
             errors = e.messages
         self.assertEqual(errors, case['errors'])
+
+  def test_the_same_search_space_as_the_web_app(self):
+    """With what the project's params() says: notes, how many knobs, the recommended budget, and what's searched mostly near its current value"""
+    fixture = json.loads((Path(__file__).parent / 'fixtures/tuning-config.json').read_text(encoding='utf-8'))
+    for case in fixture['described']:
+      with self.subTest(case['name']):
+        config = read_yaml(case['config'])
+        try:
+          space = parse_space(config['search_space'], fixture['answers'].get(case['answer']), config.get('preset_params'))
+        except ConfigError as e:
+          self.assertEqual(e.messages, case['errors'])
+          continue
+        self.assertEqual(case['errors'], [])
+        self.assertEqual(space.notes, case['notes'])
+        self.assertEqual([len(space.knobs), recommended_evaluations(space.knobs), recommended_startup(space.knobs)], [case['knobs'], case['evaluations'], case['startup']])
+        if 'focus' in case:
+          self.assertEqual({p['name']: p['focus'] for p in space.describe() if 'focus' in p}, case['focus'])
 
   def test_the_previous_format(self):
     docs = 'https://qa.example.com/docs/auto-optimization'
@@ -488,6 +526,74 @@ class TestParallel(SearchCase):
       raise RuntimeError("infrastructure on fire")
     with self.assertRaises(RuntimeError):
       self.search(explodes, parallel_sampling=2).run()
+
+
+class TestNoisy(SearchCase):
+  KINDS = {'kind': {'categories': ['a', 'b', 'c', 'd', 'e', 'f'], 'value': 'a'}}
+
+  def noisy(self, loss, scale, **config):
+    rng = np.random.default_rng(3)
+    return self.search(lambda params: loss(params) + scale * rng.normal(), noisy=True, solver={'seed': 1}, **config)
+
+  def test_the_best_is_not_the_luckiest(self):
+    """One of 30 measures of a flat function is always much better than the others: it doesn't make its values better"""
+    search = self.noisy(lambda params: 1.0, 0.1, evaluations=30)
+    search.run()
+    measured, best = min(s.score for s in search.scores.values()), search.best()
+    believed = search.believed[best.number][0][0] - search.believed[1][0][0]
+    self.assertLess(measured, -0.1)
+    self.assertGreater(believed, measured / 2)
+
+  def test_choices_run_again(self):
+    search = self.noisy(lambda params: 1 - 0.2 * (params.get('kind') == 'c'), 0.1, evaluations=30, space=self.KINDS)
+    self.assertEqual(search.run(), 'done')
+    self.assertEqual(len(self.reports), 30)
+    self.assertEqual(len({r.evaluation.number for r in self.reports}), 30)
+    self.assertEqual(search.best().knobs, {'kind': 'c'})
+    noise = Progress(search).noise()
+    self.assertGreater(len(noise['best']['evaluations']), 2)
+    self.assertAlmostEqual(noise['best']['expected'], -0.2, delta=0.12)
+    last = [r for r in self.reports if r.is_best][-1]
+    self.assertEqual(last.evaluation.knobs, {'kind': 'c'})
+    self.assertEqual(Progress(search).iteration_run(self.reports[-1])['data']['tuning']['why'], 'confirm')
+
+  def test_numbers_only_run_again_at_the_end(self):
+    search = self.noisy(lambda params: (params.get('x', 0.9) - 0.3)**2, 0.02, evaluations=25)
+    search.run()
+    why = [e.why for e in search.history.evaluations]
+    self.assertNotIn('confirm', why[:-3])
+    self.assertEqual(why[-1], 'confirm')
+    first = [e.knobs['x'] for e in search.history.evaluations if e.knobs and e.why != 'confirm']
+    self.assertEqual(len(first), len(set(first)))
+    self.assertAlmostEqual(search.best().knobs['x'], 0.3, delta=0.15)
+
+  def test_metrics_that_are_not_noisy(self):
+    said = []
+    search = self.search(lambda params: 1 - 0.2 * (params.get('kind') == 'c'), noisy=True, solver={'seed': 1}, evaluations=30, space=self.KINDS)
+    search.log = said.append
+    self.assertEqual(search.run(), 'exhausted')
+    self.assertEqual(len([m for m in said if 'aren\'t noisy' in m]), 1)
+    self.assertLessEqual(len(self.reports), 10)
+    self.assertEqual(Progress(search).noise(), {'identical': True})
+    # the last one reported as the best, whose runs are kept: not the first that ran these values
+    self.assertEqual(search.best().number, [r.evaluation.number for r in self.reports if r.is_best][-1])
+
+  def test_the_best_named_at_the_end_is_the_one_whose_runs_are_kept(self):
+    for seed in range(6):
+      rng = np.random.default_rng(seed)
+      search = self.search(lambda params: 1 + 0.1 * rng.normal(), noisy=True, solver={'seed': seed}, evaluations=12)
+      search.run()
+      last = [r.evaluation.number for r in self.reports if r.is_best][-1]
+      self.assertEqual(search.best().number, last)
+      self.assertEqual(Progress(search).noise()['best']['iteration'], last)
+      self.reports.clear()
+
+  def test_in_parallel_and_resumed(self):
+    history = History()
+    for evaluations in (10, 20):
+      search = self.noisy(lambda params: 1 - 0.2 * (params.get('kind') == 'c'), 0.1, evaluations=evaluations, parallel_sampling=3, space=self.KINDS, history=history)
+      search.run()
+    self.assertEqual(sorted(e.number for e in history.evaluations), list(range(1, 21)))
 
 
 class TestPareto(SearchCase):

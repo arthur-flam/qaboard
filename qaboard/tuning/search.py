@@ -6,6 +6,11 @@ Evaluation 1 is the baseline: the batch as it is, without tuned parameters. What
 - a test that fails in the baseline too says nothing of the parameters, it's left out;
 - an evaluation that breaks a test that works is a failure, not a good score on the tests that are left.
 Without a baseline (`baseline: false`, or it failed), the tests that fail in every evaluation are left out.
+
+`noisy: true`: the same values don't measure the same twice. The best of many measures is then often only the luckiest:
+- the best is the one the model believes in (`believed`), from all the evaluations, not the best measured;
+- the last evaluations run the best ones again (CONFIRMATIONS). Each is a new evaluation, with its own number and runs;
+- with only choices, where nothing is near anything, values can be tried again before. Else, near values say as much, and more.
 """
 from __future__ import annotations
 
@@ -28,6 +33,12 @@ GIVE_UP_AFTER = 5
 CONVERGED_SHARE, CONVERGED_AFTER, CONVERGED_MIN = 0.01, 5, 15
 # when nothing was won: a change of 0.05% of the metrics
 CONVERGED_GAIN = 0.0005
+
+
+# `noisy: true`: the last evaluations run the best ones again, this many of them at least, and this share of the budget
+CONFIRMATIONS, CONFIRMATIONS_SHARE = 2, 0.1
+# ... and with as many that measured exactly the same, and none that didn't, the metrics aren't noisy
+NOT_NOISY_AFTER = 2
 
 
 class SearchError(Exception):
@@ -64,7 +75,9 @@ class Search:
   def __init__(self, space: Space, options: dict[str, Any], history: History, evaluate: Callable[[int, dict[str, Any] | None, dict[str, Any]], Measures | None],
                on_evaluation: Callable[[Report], None] | None = None, log: Callable[[str], None] = lambda message: None,
                baseline_params: dict[str, Any] | None = None):
-    """`baseline_params`: what the baseline gets, nothing for code that has its own current values"""
+    """`baseline_params`: what the baseline gets, nothing for code that has its own current values. Raises ConfigError if the sampler can't work"""
+    from .samplers import check_solver
+    check_solver(options['solver'], options['pareto'])
     self.baseline_params = baseline_params or {}
     self.space, self.options, self.history = space, options, history
     self.evaluate, self.on_evaluation, self.log = evaluate, on_evaluation, log
@@ -80,6 +93,9 @@ class Search:
     self._since_improvement = 0
     self.rescore()
     self._unusable = self._count_unusable()
+    self._told_not_noisy = False
+    self._announced: int | None = None
+    self._ended = False
 
   # ---- scores
 
@@ -89,7 +105,7 @@ class Search:
 
   def rescore(self):
     """Every evaluation's score. Again after each one: without a baseline, the reference and the tests that count can change"""
-    self.scores, self.failures, self.scorer = {}, {}, None
+    self.scores, self.failures, self.scorer, self._believed = {}, {}, None, None
     measured = [(e, e.measures) for e in self.history.evaluations if e.measures is not None]
     works = {e.number: {t for t in m.tests if not m.missing(self.metrics, [t])} for e, m in measured}
     baseline = next(((e, m) for e, m in measured if e.baseline and works[e.number]), None)
@@ -114,14 +130,97 @@ class Search:
     return baseline or next((e for e in self.history.evaluations if e.number in self.scores), None)
 
   def best(self, among=None) -> Evaluation | None:
-    """Within the limits if any is, else the closest to them. The first one when several are as good: the baseline wins ties."""
+    """
+    Within the limits if any is, else the closest to them. The first one when several are as good: the baseline wins ties.
+    When metrics are noisy, as the model believes, and the last one that ran those values: its runs are those QA-Board has. Once the
+    search ended, that's the last one reported as the best, even if the last evaluation made the model hesitate.
+    """
     scored = [e for e in self.history.evaluations if e.number in self.scores and (among is None or e.number in among)]
-    return min(scored, key=lambda e: (self.scores[e.number].rank, e.number), default=None)
+    if not self.noisy:
+      first = min(scored, key=lambda e: (self.scores[e.number].rank, e.number), default=None)
+      # the same values ran several times before we knew they always give the same: the runs QA-Board has are those of the last one reported
+      announced = self.scores.get(self._announced) if self.options.get('noisy') and self._announced is not None else None
+      return next((e for e in scored if first and announced and e.number == self._announced and announced.rank == self.scores[first.number].rank), first)
+    def rank(e: Evaluation) -> tuple:
+      losses, violations = self.believed[e.number]
+      return (0, sum(losses)) if all(v <= 0 for v in violations) else (1, sum(max(0.0, v) for v in violations))
+    first = min(scored, key=lambda e: (rank(e), e.number), default=None)
+    if first is None:
+      return None
+    if self._ended and among is None:
+      announced = next((e for e in scored if e.number == self._announced), None)
+      if announced and rank(announced)[0] == rank(first)[0]:
+        return announced
+    if first.baseline:
+      return first
+    same = [e for e in scored if self._key(e) == self._key(first)]
+    return next((e for e in same if e.baseline), same[-1])
 
   def front(self) -> list[Evaluation]:
     """Pareto: the evaluations within the limits that no other beats on every metric"""
-    scored = [(e, tuple(self.scores[e.number].losses.values())) for e in self.history.evaluations if e.number in self.scores and self.scores[e.number].feasible]
+    if self.noisy:
+      scored = [(e, tuple(self.believed[e.number][0])) for e in self.history.evaluations if e.number in self.scores and all(v <= 0 for v in self.believed[e.number][1])]
+    else:
+      scored = [(e, tuple(self.scores[e.number].losses.values())) for e in self.history.evaluations if e.number in self.scores and self.scores[e.number].feasible]
     return [e for e, losses in scored if not any(all(a <= b for a, b in zip(other, losses)) and other != losses for _, other in scored)]
+
+  # ---- noisy metrics
+
+  def _key(self, evaluation: Evaluation) -> tuple | None:
+    """The same for evaluations of the same values. None when we don't know them all"""
+    from .bayesian import _key
+    knobs = self.space.baseline_knobs() if evaluation.baseline else evaluation.knobs
+    return (evaluation.number,) if knobs is None or not self._comparable(evaluation) else _key(knobs)
+
+  def repeats(self) -> dict[tuple, list[Evaluation]]:
+    """The evaluations that have a score, by the values they ran with"""
+    groups: dict[tuple, list[Evaluation]] = {}
+    for e in self.history.evaluations:
+      if e.number in self.scores and (key := self._key(e)) is not None:
+        groups.setdefault(key, []).append(e)
+    return groups
+
+  @property
+  def not_noisy(self) -> bool:
+    """Said to be noisy, but running the same values again always gave exactly the same"""
+    if not self.options.get('noisy'):
+      return False
+    # (6 digits: what the history keeps)
+    measured = lambda e: [f"{v:.6g}" for v in self.scores[e.number].metrics.values()]
+    same = [measured(e) == measured(group[0]) for group in self.repeats().values() for e in group[1:]]
+    return len(same) >= NOT_NOISY_AFTER and all(same)
+
+  @property
+  def noisy(self) -> bool:
+    return bool(self.options.get('noisy')) and not self.not_noisy
+
+  @property
+  def believed(self) -> dict[int, tuple[list[float], list[float]]]:
+    """{number: (losses, violations)} without their luck, as the model sees them from all the evaluations. Like `observations()`'s"""
+    if self._believed is None:
+      from .bayesian import believed
+      found = believed(self.space.knobs, self.observations())
+      self._believed = {e.number: b for (e, _), b in zip(self._observed(), found) if b is not None}
+      for number, score in self.scores.items():
+        # those the model can't place: as measured
+        self._believed.setdefault(number, self._targets(score))
+    return self._believed
+
+  def _targets(self, score: Score) -> tuple[list[float], list[float]]:
+    return list(score.losses.values()) if self.options['pareto'] else [score.score], list(score._relative.values())
+
+  def _confirm(self) -> dict[str, Any] | None:
+    """The values to run again, when it's time to: in the last evaluations"""
+    budget = self.options['evaluations']
+    left = budget - len(self.history.evaluations) - len(self._pending)
+    if not self.noisy or self.options['pareto'] or left > max(CONFIRMATIONS, round(budget * CONFIRMATIONS_SHARE)) or len(self.scores) < 4:
+      return None
+    from .bayesian import confirmation
+    best = self.best()
+    if left == 1 and best and best.knobs is not None and best.number != self._announced and self._comparable(best):
+      # the model changed its mind for an evaluation whose runs are gone
+      return dict(best.knobs)
+    return confirmation(self.space.knobs, self.observations(), [k for k in self._pending.values() if k is not None])
 
   # ---- what the model learns from
 
@@ -138,6 +237,9 @@ class Search:
 
   def observations(self) -> list[Any]:
     """The history as bayesian.py reads it"""
+    return [observation for _, observation in self._observed()]
+
+  def _observed(self) -> list[tuple[Evaluation, Any]]:
     from .bayesian import Evaluation as Observation
     known = {k.name for k in self.space.knobs}
     observed = []
@@ -149,10 +251,9 @@ class Search:
       if score is None:
         # (a baseline that fails says nothing of the parameters: the code may need them. Nor does a batch that gave nothing)
         if not e.baseline and e.measures is not None:
-          observed.append(Observation(knobs, None, []))
+          observed.append((e, Observation(knobs, None, [])))
         continue
-      losses = list(score.losses.values()) if self.options['pareto'] else [score.score]
-      observed.append(Observation(knobs, losses, list(score._relative.values())))
+      observed.append((e, Observation(knobs, *self._targets(score))))
     return observed
 
   def suggest(self, number: int) -> tuple[dict[str, Any] | None, str] | None:
@@ -161,9 +262,15 @@ class Search:
     if self.options['baseline'] and not self.history.evaluations and None not in self._pending.values():
       return None, 'baseline'
     from .samplers import suggest
-    suggestion = suggest(self.options['solver'], self.space.knobs, self.observations(), [k for k in self._pending.values() if k is not None])
+    if (again := self._confirm()) is not None:
+      return again, 'confirm'
+    suggestion = suggest(self.options['solver'], self.space.knobs, self.observations(), [k for k in self._pending.values() if k is not None], noisy=self.noisy)
     if suggestion is None:
       return None
+    if self.options['early_stopping'] is True and suggestion.expected_gain is None and suggestion.why == 'model':
+      # Optuna doesn't say: our model does, of the same evaluations
+      from .bayesian import expected_gain
+      suggestion.expected_gain = expected_gain(self.space.knobs, self.observations())
     if suggestion.expected_gain is not None:
       self.expected_gain = suggestion.expected_gain
       best = self.best()
@@ -185,8 +292,11 @@ class Search:
     Runs evaluations until the budget is spent. Returns how it ended: "done", "stopped_early" (no better for a while), "exhausted"
     (every combination was tried), "stopped" (by stop()). The budget counts what the history has: running again continues.
     """
+    self._ended = False
     self.space_id = self.history.use_space(self.space.describe())
     self._since_improvement = self._evaluations_since_improvement()
+    # the last one reported as the best: whose runs QA-Board keeps
+    self._announced = best.number if (best := self.best()) else None
     unusable = self._count_unusable()
     if unusable:
       self.log(f"{unusable} past evaluation{'s' if unusable > 1 else ''} searched a curve through other knobs: their scores count, the model doesn't learn from them.")
@@ -195,14 +305,17 @@ class Search:
     self._unreported: dict[int, Evaluation] = {}
     self._next_report = self.history.next_number()
     parallel = self.options['parallel_sampling']
-    if parallel == 1:
-      self._worker()
-    else:
-      with ThreadPoolExecutor(max_workers=parallel) as executor:
-        futures = [executor.submit(self._worker) for _ in range(parallel)]
-      errors = [e for f in futures if (e := f.exception()) is not None]
-      if errors:
-        raise errors[0]
+    try:
+      if parallel == 1:
+        self._worker()
+      else:
+        with ThreadPoolExecutor(max_workers=parallel) as executor:
+          futures = [executor.submit(self._worker) for _ in range(parallel)]
+        errors = [e for f in futures if (e := f.exception()) is not None]
+        if errors:
+          raise errors[0]
+    finally:
+      self._ended = True
     return {'patience': 'stopped_early', 'converged': 'stopped_early', 'exhausted': 'exhausted', 'stopped': 'stopped'}.get(self._stop or '', 'done')
 
   def _evaluations_since_improvement(self) -> int:
@@ -267,9 +380,14 @@ class Search:
     self._reported.add(number)
     best = self.best(self._reported)
     is_best = best is not None and best.number == number
+    if is_best:
+      self._announced = number
     improved = is_best or self.options['pareto'] and any(e.number == number for e in self.front()) and number not in front
     if number in self.scores:
       self._since_improvement = 0 if improved or previous is None else self._since_improvement + 1
+    if self.not_noisy and not self._told_not_noisy:
+      self._told_not_noisy = True
+      self.log("Running the same values again gave exactly the same metrics: they aren't noisy, whatever `noisy: true` says. Nothing will run twice from now on.")
     patience = self.options['early_stopping']
     if patience is not None and patience is not True and self._since_improvement >= patience and not self._stop:
       self.log(f"Stopping early: {patience} evaluations in a row without improvement.")

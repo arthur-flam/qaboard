@@ -27,7 +27,7 @@ describe('my_projects', () => {
 describe('needs_attention', () => {
   const batch = (id, extra) => ({ id, failed_outputs: 2, pending_outputs: 0, latest_output_datetime: days_ago(1), ...extra });
   it('keeps the batches that ended with failures this week, unless dismissed', () => {
-    const batches = [batch(1), batch(2, { pending_outputs: 1 }), batch(3, { failed_outputs: 0 }), batch(4, { latest_output_datetime: days_ago(9) }), batch(5), batch(6, { failed_outputs: 5 })];
+    const batches = [batch(7, { data: { evaluation_of: 'tune', evaluation: 3 } }), batch(1), batch(2, { pending_outputs: 1 }), batch(3, { failed_outputs: 0 }), batch(4, { latest_output_datetime: days_ago(9) }), batch(5), batch(6, { failed_outputs: 5 })];
     const dismissed = { 5: { failed: 2, at: days_ago(0) }, 6: { failed: 2, at: days_ago(0) } };
     // more runs failed in 6 since it was dismissed
     expect(needs_attention(batches, dismissed, now).map(b => b.id)).toEqual([1, 6]);

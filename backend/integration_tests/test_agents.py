@@ -141,12 +141,12 @@ def test_an_agent_runs_automated_tunings(team, client, make_client):
   # the batch's token also sends the iterations' batches, and nothing else
   batch_token = bearer(request["token"])
   assert ingest(client, headers=batch_token, batch_label="tune").status_code == 200
-  assert ingest(client, headers=batch_token, batch_label="tune|iter2").status_code == 200
-  assert ingest(client, headers=batch_token, batch_label="tune2|iter2").status_code == 403
+  assert ingest(client, headers=batch_token, batch_label="tune-eval2").status_code == 200
+  assert ingest(client, headers=batch_token, batch_label="tune2-eval2").status_code == 403
   # `qa optimize` waits for its runs: when it is done its token is too
   report = client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "done", "exit_code": 0}, headers=headers)
   assert report.get_json()["status"] == "done"
-  assert ingest(client, headers=batch_token, batch_label="tune|iter3").status_code in (401, 403)
+  assert ingest(client, headers=batch_token, batch_label="tune-eval3").status_code in (401, 403)
   # the search it sent is where the same tuning continues, on any agent: here another one
   def report(request, **body):
     return client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], **body}, headers=headers)

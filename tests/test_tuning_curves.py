@@ -5,8 +5,9 @@ from pathlib import Path
 
 import numpy as np
 
-from qaboard.tuning.curves import check_curve, from_description, parse_curve, pchip
+from qaboard.tuning.curves import _centers, _knots, check_curve, control_weights, from_description, natural_cubic, parse_curve, pchip
 
+FAMILIES = ('smooth', 'linear', 'cubic', 'bezier', 'bspline', 'tone', 'basis')
 FIXTURE = json.loads((Path(__file__).parent / 'fixtures/curves.json').read_text())
 TONE = [round(1023 * (i / 255) ** (1 / 2.2)) for i in range(256)]
 
@@ -38,6 +39,77 @@ class TestFixture(unittest.TestCase):
     for description, spec, expected in FIXTURE['descriptions']:
       self.assertEqual(from_description(description, spec), expected)
       self.assertEqual(check_curve('c', expected), [])
+
+
+class TestFamilies(unittest.TestCase):
+  """What `curve:` chooses. What each promises holds for any knobs"""
+  def test_like_scipy(self):
+    from scipy.interpolate import BPoly, BSpline, CubicSpline
+    rng = np.random.default_rng(0)
+    u = np.linspace(0, 1, 33)
+    for n in (2, 3, 4, 5, 9):
+      y = rng.normal(size=n)
+      degree, knots = _knots(n)
+      np.testing.assert_allclose(control_weights('bspline', n, u) @ y, BSpline(np.array(knots), y, degree)(u), atol=1e-12)
+      np.testing.assert_allclose(control_weights('bezier', n, u) @ y, BPoly(y[:, None], [0, 1])(u), atol=1e-12)
+      if n > 2:
+        x = np.cumsum(rng.uniform(0.1, 2, n))
+        at = np.linspace(x[0], x[-1], 50)
+        np.testing.assert_allclose(natural_cubic(x, y, at), CubicSpline(x, y, bc_type='natural')(at), atol=1e-12)
+
+  def test_control_points_on_a_line_give_the_line(self):
+    u = np.linspace(0, 1, 33)
+    for family in ('bezier', 'bspline'):
+      for n in (2, 3, 4, 7):
+        np.testing.assert_allclose(control_weights(family, n, u) @ np.array(_centers(family, n)), u, atol=1e-12)
+
+  def test_no_change_is_the_current_one(self):
+    values = [0.1234567891, 0.5, 2.5, 3.1, 7.7, 9, 11, 12]
+    vectors = [[1, 0, 0, 0, 1, 0, 0, 0], [1, 2, 3, 4, 5, 6, 7, 8]]
+    for family in FAMILIES:
+      for monotonic in (True, False):
+        if (family, monotonic) in (('cubic', True), ('tone', False)):
+          continue
+        curve = parse_curve('c', {'value': values, 'curve': family, 'monotonic': monotonic, **({'basis': vectors} if family == 'basis' else {})})
+        self.assertEqual(curve.decode({}), values, family)
+        self.assertEqual(curve.decode({k.name: k.value for k in curve.knobs()}), values, family)
+
+  def test_monotonic(self):
+    """Each that accepts `monotonic` keeps it, with the largest changes too, whole numbers or not"""
+    rng = np.random.default_rng(0)
+    vectors = rng.normal(size=(3, 256)).tolist()
+    down = [1 - (i / 32) ** 2 for i in range(33)]
+    specs = [{'value': TONE, 'curve': family} for family in FAMILIES if family not in ('cubic', 'basis')]
+    specs += [{'value': down, 'curve': family} for family in FAMILIES if family not in ('cubic', 'basis')]
+    specs += [{'value': TONE, 'basis': vectors}]
+    specs += [{'size': 65, 'min': 0, 'max': 1, 'monotonic': way, 'curve': family} for family in FAMILIES if family not in ('cubic', 'basis') for way in ('increasing', 'decreasing')]
+    for spec in specs:
+      for around in ((0.1, 0.9) if 'value' in spec else (None,)):
+        curve = parse_curve('c', {**spec, **({'around': around, 'monotonic': True} if around else {})})
+        sign = 1 if curve.describe()['monotonic'] == 'increasing' else -1
+        ends = [{k.name: k.low if rng.random() < 0.5 else k.high for k in curve.knobs()} for _ in range(10)]
+        for knobs in [*ends, *(random_knobs(curve, rng) for _ in range(20))]:
+          self.assertTrue(np.all(sign * np.diff(curve.decode(knobs)) >= 0), (spec.get('curve'), around))
+
+  def test_within_around(self):
+    """Control points hold the change: it's never more than theirs. Cubic splines may go a bit beyond"""
+    rng = np.random.default_rng(0)
+    current = rng.uniform(1, 10, 40)
+    for family in ('linear', 'bezier', 'bspline'):
+      curve = parse_curve('c', {'value': current.tolist(), 'around': 0.2, 'points': 6, 'curve': family})
+      for _ in range(50):
+        self.assertLessEqual(np.abs(np.array(curve.decode(random_knobs(curve, rng))) / current - 1).max(), 0.2 + 1e-5)
+
+  def test_limits_whole_numbers_and_ends(self):
+    rng = np.random.default_rng(0)
+    value = [5, 1, 9, 2, 2, 3, 8, 4]
+    for family in ('smooth', 'linear', 'cubic', 'bezier', 'bspline'):
+      curve = parse_curve('c', {'value': value, 'min': 1, 'max': 9, 'step': 2, 'integer': True, 'fixed_ends': True, 'around': 1, 'points': 5, 'curve': family})
+      for _ in range(30):
+        found = curve.decode(random_knobs(curve, rng))
+        self.assertTrue(1 <= min(found) and max(found) <= 9, family)
+        self.assertEqual((found[0], found[-1]), (5, 4))
+        self.assertTrue(all(isinstance(v, int) for v in found))
 
 
 class TestCurve(unittest.TestCase):

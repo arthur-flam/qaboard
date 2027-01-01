@@ -73,12 +73,88 @@ describe('OptimizeSetup with what the project describes', () => {
     expect(Object.keys(config().search_space)).toEqual(['denoise.strength', 'denoise.radius', 'denoise.kernel', 'denoise.bypass']);
   });
 
-  it('offers to search near the current value when the range is the type rather than what is useful', () => {
+  it('bends a curve as people like: each family keeps only the settings it has', () => {
+    show();
+    pick(['color.gamma']);
+    const row = () => within(screen.getByTestId('parameter-color.gamma'));
+    const bends = () => row().getByLabelText('How color.gamma bends');
+    const gamma = () => config().search_space['color.gamma'];
+    const choose = id => fireEvent.change(bends(), { target: { value: id } });
+    expect([...bends().options].map(o => o.textContent)).toEqual(['Smooth', 'Straight lines', 'Cubic spline', 'Bézier', 'B-spline', 'Tone', 'Your own basis']);
+    const drawn = () => row().getByTestId('curve-preview').querySelector('svg').innerHTML;
+    const smooth = drawn();
+    for (const id of ['linear', 'cubic', 'bezier', 'bspline', 'tone']) {
+      choose(id);
+      expect(gamma().curve).toBe(id);
+      expect(check(config(), { metrics, catalog })).toEqual([]);
+      expect(drawn()).not.toBe(smooth);
+    }
+    // two numbers, no points to choose
+    expect(row().queryByLabelText(/How many points/)).toBeNull();
+    // the default isn't written
+    choose('smooth');
+    expect(gamma()?.curve).toBeUndefined();
+    expect(drawn()).toBe(smooth);
+  });
+
+  it('takes vectors of their own to mix', () => {
+    show();
+    pick(['color.gamma']);
+    const row = () => within(screen.getByTestId('parameter-color.gamma'));
+    fireEvent.change(row().getByLabelText('How color.gamma bends'), { target: { value: 'basis' } });
+    const size = catalog.params.get('color.gamma').values[0].value.length;
+    const vector = f => Array.from({ length: size }, (_, i) => f(i)).join(' ');
+    const field = row().getByLabelText('The basis of color.gamma');
+    fireEvent.change(field, { target: { value: '1 2 3' } });
+    expect(row().getByRole('button', { name: 'Use these vectors' })).toBeDisabled();
+    fireEvent.change(field, { target: { value: `${vector(() => 1)}\n${vector(i => i)}` } });
+    fireEvent.click(row().getByRole('button', { name: 'Use these 2 vectors' }));
+    expect(config().search_space['color.gamma'].basis).toHaveLength(2);
+    expect(check(config(), { metrics, catalog })).toEqual([]);
+    expect(row().getByTestId('curve-preview')).toBeInTheDocument();
+  });
+
+  it('searches mostly near the current value when the range is the type rather than what is useful, unless told not to', () => {
     show();
     pick(['color.exposure']);
-    fireEvent.click(within(screen.getByTestId('parameter-color.exposure')).getByRole('button', { name: /Search near 220/ }));
-    expect(config().search_space['color.exposure']).toEqual({ around: expect.any(Number) });
+    const row = () => within(screen.getByTestId('parameter-color.exposure'));
+    // by default: nothing is written
+    expect(screen.getByTestId('parameter-color.exposure')).toHaveTextContent(/Most tries are near 220, as the range goes to \d+ times that/);
+    expect(config().search_space['color.exposure']).toBeNull();
+    fireEvent.click(row().getByRole('button', { name: 'Search evenly' }));
+    expect(config().search_space['color.exposure']).toEqual({ focus: false });
     expect(check(config(), { metrics, catalog })).toEqual([]);
+    fireEvent.click(row().getByRole('button', { name: 'Search mostly near 220' }));
+    expect(config().search_space['color.exposure'] ?? {}).toEqual({});
+  });
+
+  it('asks for a focus where there is none by default', () => {
+    show();
+    pick(['denoise.strength']);
+    const row = () => within(screen.getByTestId('parameter-denoise.strength'));
+    expect(row().queryByRole('button', { name: 'Search evenly' })).toBeNull();
+    fireEvent.click(row().getByRole('button', { name: 'More settings of denoise.strength' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Mostly near its current value, 0.35/ }));
+    expect(config().search_space['denoise.strength']).toEqual({ focus: true });
+    fireEvent.click(row().getByRole('button', { name: 'Search evenly' }));
+    expect(config().search_space['denoise.strength'] ?? {}).toEqual({});
+  });
+
+  it('says when metrics are noisy, and which library searches', () => {
+    show();
+    const noisy = screen.getByRole('checkbox', { name: /My metrics are noisy/ });
+    fireEvent.click(noisy);
+    expect(config().noisy).toBe(true);
+    fireEvent.click(noisy);
+    expect('noisy' in config()).toBe(false);
+    fireEvent.click(screen.getByTestId('optimize-advanced'));
+    const sampler = screen.getByLabelText('How the search picks values');
+    expect(sampler).toHaveValue('auto');
+    for (const { value } of [...sampler.options].slice(1)) {
+      fireEvent.change(sampler, { target: { value } });
+      expect(config().solver.sampler).toBe(value);
+      expect(check(config(), { metrics, catalog }).filter(e => e.path[0] === 'solver')).toEqual([]);
+    }
   });
 
   it('stops early when the search has nothing more to win, unless the YAML says after how many evaluations', () => {

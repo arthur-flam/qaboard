@@ -18,7 +18,7 @@ import { batchesPagesQuery } from "../api/queries";
 import { aggregation_metrics } from "./commitsList";
 import { useUser } from "../hooks/server";
 import { LoadMore } from "../components/LoadMore";
-import { batch_name } from "../utils/batchName";
+import { batch_name, without_evaluations } from "../utils/batchName";
 import { commit_branch, commit_message, is_placeholder_commit, placeholder_hint, shortId } from "../utils/commits";
 import { format } from "../utils/numbers";
 import { metric_info } from "../metrics/metricDefinitions";
@@ -326,7 +326,7 @@ export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, 
     enabled: enabled && !!project,
   });
   // servers that don't know this endpoint answer with something else
-  const batches = useMemo(() => query.data?.pages.flatMap(page => Array.isArray(page.batches) ? page.batches : []) ?? [], [query.data]);
+  const batches = useMemo(() => without_evaluations(query.data?.pages.flatMap(page => Array.isArray(page.batches) ? page.batches : []) ?? []), [query.data]);
   return { query, batches, qatools_metrics };
 };
 

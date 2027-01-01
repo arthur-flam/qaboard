@@ -48,11 +48,11 @@ def qa(team, client, storage):
 
     def evaluation(self, n, label='tune', failed=False, is_best=False, tuning=None, params=None):
       """One evaluation: its batch's runs, then what it gives, then the experiment's batch"""
-      self.run(f"{label}|iter{n}", is_failed=failed)
-      self.run(label, name='images', input_type='optim_iteration', is_failed=failed, output_directory=str(storage / f"{label}|iter{n}"),
-               extra_parameters=params or {"threshold": n}, data={"tuning": tuning or {"why": "model"}},
+      self.run(f"{label}-eval{n}", is_failed=failed)
+      self.run(label, name='images', input_type='optim_iteration', is_failed=failed, output_directory=str(storage / f"{label}-eval{n}"),
+               configurations=[{"evaluation": n}], extra_parameters=params or {"threshold": n}, data={"tuning": tuning or {"why": "model"}},
                metrics={"iteration": n, **({} if failed else {"objective": -n / 100})})
-      return self.says(label, iteration=n, iteration_label=f"{label}|iter{n}", **({"is_best_iter": True} if is_best else {}))
+      return self.says(label, iteration=n, iteration_label=f"{label}-eval{n}", **({"is_best_iter": True} if is_best else {}))
   return Optimize()
 
 
@@ -71,27 +71,40 @@ def labels():
 
 
 def test_evaluations_that_failed_keep_their_runs(qa, team):
+  # someone's own batch, from before: named like an evaluation, but the search didn't make it
+  qa.run('tune-eval99')
   qa.says(optimization_status='running')
   qa.evaluation(1, is_best=True)
   qa.evaluation(2, failed=True)
-  # named like an iteration, but nobody's
-  qa.run('tune|iterate')
-  qa.run('tune_|iter1')
-  assert labels() == ['tune', 'tune_|iter1', 'tune|iter2', 'tune|iterate']
+  qa.run('tune-evaluate')
+  qa.run('tune_-eval1')
+  assert labels() == ['tune', 'tune-eval2', 'tune-eval99', 'tune-evaluate', 'tune_-eval1']
+  # the web app reads whose they are there
+  assert {k: batch_of('tune-eval2').data[k] for k in ('evaluation_of', 'evaluation')} == {'evaluation_of': 'tune', 'evaluation': 2}
   # what the evaluation says of itself is kept
   evaluations = {o.metrics['iteration']: o for o in batch_of().outputs if o.output_type == 'optim_iteration'}
   assert evaluations[1].data['tuning'] == {"why": "model"} and evaluations[2].is_failed
   # a later one may still run
-  qa.run('tune|iter4')
+  qa.run('tune-eval4')
   qa.evaluation(3, is_best=True)
-  assert labels() == ['tune', 'tune_|iter1', 'tune|iter2', 'tune|iter4', 'tune|iterate']
+  assert labels() == ['tune', 'tune-eval2', 'tune-eval4', 'tune-eval99', 'tune-evaluate', 'tune_-eval1']
   # the best one's runs are in the experiment's batch: only the latest best one's
-  assert [o.data['optimization_best'] for o in batch_of().outputs if o.output_type != 'optim_iteration'] == ['tune|iter3']
+  assert [o.data['optimization_best'] for o in batch_of().outputs if o.output_type != 'optim_iteration'] == ['tune-eval3']
   # they follow the experiment
   assert team['bob'].post('/api/v1/batch/rename/', json={"id": batch_of().id, "label": "tune-b"}).status_code == 200
-  assert labels() == ['tune-b', 'tune-b|iter2', 'tune-b|iter4', 'tune_|iter1', 'tune|iterate']
+  assert labels() == ['tune-b', 'tune-b-eval2', 'tune-b-eval4', 'tune-eval99', 'tune-evaluate', 'tune_-eval1']
+  assert batch_of('tune-b-eval2').data['evaluation_of'] == 'tune-b'
   assert team['bob'].delete(f"/api/v1/batch/{batch_of('tune-b').id}").status_code == 200
-  assert labels() == ['tune_|iter1', 'tune|iterate']
+  assert labels() == ['tune-eval99', 'tune-evaluate', 'tune_-eval1']
+
+
+def test_the_same_values_evaluated_again_are_another_evaluation(qa):
+  """`noisy: true`"""
+  qa.says(optimization_status='running')
+  for n in (1, 2, 3):
+    qa.evaluation(n, is_best=True, params={"threshold": 1})
+  assert sorted(o.metrics['iteration'] for o in batch_of().outputs if o.output_type == 'optim_iteration') == [1, 2, 3]
+  assert [o.data['optimization_best'] for o in batch_of().outputs if o.output_type != 'optim_iteration'] == ['tune-eval3']
 
 
 def test_starting_over_forgets_the_previous_search(qa):
@@ -111,11 +124,11 @@ def test_stopping_reaches_a_search_in_a_terminal(qa, team, sent):
   notify = {"c1": {"user": "bob", "notify": {"channel": "email", "batches": ["images"]}}}
   assert qa.says(optimization_status='running', command=notify)["notification"]["recipient"]
   qa.evaluation(1, is_best=True)
-  qa.run('tune|iter2', is_pending=True)
+  qa.run('tune-eval2', is_pending=True)
   assert team['bob'].post('/api/v1/batch/stop/', json={"id": batch_of().id}).get_json() == {}
   batch = batch_of()
   assert batch.data['optimization_status'] == 'interrupted' and batch.data['optimization_ended_at']
-  run, = batch_of('tune|iter2').outputs
+  run, = batch_of('tune-eval2').outputs
   assert run.is_failed and not run.is_pending
   # `qa optimize` learns it with what it reports, and can't undo it
   assert qa.says(iteration=2)["stopped"] is True
@@ -151,12 +164,12 @@ def test_a_search_nobody_hears_of_is_over(qa, sent):
   from backend.clock import utcnow
   from backend.database import db_session
   qa.says(optimization_status='running', command={"c1": {"user": "bob", "notify": {"channel": "email"}}})
-  qa.run('tune|iter1', is_pending=True)
+  qa.run('tune-eval1', is_pending=True)
   later = utcnow() + datetime.timedelta(hours=2)
   # runs can take days, or wait in a queue
   assert tuning_experiments.end_silent(db_session, later) == 0
   qa.evaluation(2)
-  run, = batch_of('tune|iter1').outputs if 'tune|iter1' in labels() else (None,)
+  run, = batch_of('tune-eval1').outputs if 'tune-eval1' in labels() else (None,)
   assert run is None
   assert tuning_experiments.end_silent(db_session, utcnow()) == 0
   assert tuning_experiments.end_silent(db_session, later) == 1

@@ -1,6 +1,7 @@
 // The command palette's matching and ranking (CommandPalette.jsx): pure functions, so they're easy to test.
 // Items are {key, section, title, positions (matched characters in the title), score, ...what rows show}.
 import { batch_name, batch_url } from "../commitLists/BatchList";
+import { without_evaluations } from "../utils/batchName";
 import { path_segment, project_url } from "../routing/selection";
 import { runs_path } from "../runs/state";
 import { annotations_page_path, collection_path, collection_search_text, collections_index_path, input_name, inputs_path, pretty_name } from "../inputs/api";
@@ -124,7 +125,7 @@ export function rank_projects(projects, query, { favorites = {}, now = Date.now(
  * else those whose name or project match (not their branch: many batches share one).
  */
 export function rank_batches(batches, query, { limit = query?.trim() ? 6 : 4 } = {}) {
-  const items = (batches ?? []).map((batch, index) => {
+  const items = without_evaluations(batches ?? []).map((batch, index) => {
     const title = batch_name(batch);
     const item = {
       key: `batch:${batch.id}`, section: 'batches', title, batch, project: batch.project,

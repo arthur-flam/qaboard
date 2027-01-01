@@ -56,7 +56,10 @@ const limit_over_options = [
 ];
 
 const sampler_options = [
-  { value: 'auto', label: 'Learn from each evaluation (recommended)', description: 'A model of the metrics (Gaussian processes) says which values to try next.' },
+  { value: 'auto', same: 'gp', label: 'Learn from each evaluation (recommended)', description: 'A model of the metrics (Gaussian processes) says which values to try next.' },
+  { value: 'optuna', same: 'optuna-tpe', label: 'Optuna', description: "Optuna's usual sampler, TPE: a well-known library, and another way to learn from the evaluations." },
+  { value: 'optuna-gp', label: 'Optuna: Gaussian processes', description: 'Needs the package torch where the search runs.' },
+  { value: 'optuna-cmaes', label: 'Optuna: CMA-ES', description: 'For many numbers and hundreds of evaluations. It leaves choices to chance, has a single score, and needs the package cmaes where the search runs.' },
   { value: 'random', label: 'Random search', description: "Doesn't learn: to compare with." },
 ];
 
@@ -129,7 +132,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
   const label_of = metric => choices[metric]?.label ?? metric;
   const declared_goal = metric => objective_goal({}, metric, metrics).goal;
   const knobs = space_knobs(rows);
-  const recommended = knobs.length ? recommended_evaluations(knobs) : null;
+  const recommended = knobs.length ? recommended_evaluations(knobs, config.noisy === true) : null;
   const evaluations = planned_evaluations(config, { catalog, decimals });
   const chosen = config?.evaluations;
   const parallel = Number.isInteger(config?.parallel_sampling) ? config.parallel_sampling : 1;
@@ -140,7 +143,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
   const pareto = config?.pareto === true;
   const baseline = config?.baseline !== false;
   const solver = is_object(config?.solver) ? config.solver : {};
-  const sampler = solver.sampler ?? 'auto';
+  const sampler = sampler_options.find(o => o.same && o.same === solver.sampler)?.value ?? solver.sampler ?? 'auto';
   const continuing = continuation(commit, experiment_name, config, evaluations);
   const more = continuing ? continuing.done + Math.max(10, Math.round(continuing.done / 2)) : 0;
 
@@ -191,7 +194,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
   };
   const to_run = evaluations !== null ? Math.max(0, evaluations - (continuing?.done ?? 0)) : null;
   // (the settings no step has a place for: a typo in the YAML, a format that changed)
-  const placed = ['search_space', 'objective', 'constraints', 'pareto', 'evaluations', 'early_stopping', 'parallel_sampling', 'solver', 'preset_params'];
+  const placed = ['noisy', 'search_space', 'objective', 'constraints', 'pareto', 'evaluations', 'early_stopping', 'parallel_sampling', 'solver', 'preset_params'];
   const elsewhere = errors.filter(e => !placed.includes(e.path[0])).map(e => e.message);
   const names = new Set(rows.map(r => r.name));
   // the project says more of its parameters than its past runs do
@@ -271,6 +274,10 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
           <Radio value="pareto" disabled={objective_names.length > 3 && !pareto} labelElement={<span><strong>The best trade-offs</strong> <span className={Classes.TEXT_MUTED}>— you choose among them at the end, without weights (2 or 3 metrics).</span></span>}/>
         </RadioGroup>}
         <RowErrors messages={errors_at(errors, ['pareto'])}/>
+
+        <Switch style={{ margin: '12px 0 0' }} checked={config.noisy === true} onChange={e => update(['noisy'], e.target.checked || undefined)}
+          labelElement={<span>My metrics are noisy <span className={Classes.TEXT_MUTED}>— running the same values twice doesn't give the same. The search then runs the best ones again, not to pick a lucky one.</span></span>}/>
+        <RowErrors messages={errors_at(errors, ['noisy'])}/>
 
         <h4 className={styles.subtitle}>Limits</h4>
         <p className={Classes.TEXT_MUTED} style={{ fontSize: 13, margin: 0 }}>What must stay true whatever it improves. Values that break a limit are never the best.</p>

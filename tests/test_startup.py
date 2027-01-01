@@ -16,7 +16,7 @@ SAMPLE_PROJECT = ROOT / 'qaboard' / 'sample_project'
 # what `qa` imports only in the commands that need it
 NOT_IMPORTED = (
   'requests', 'urllib3', 'qaboard.api', 'qaboard.runners', 'rich.traceback', 'rich.console',
-  'scipy', 'numpy', 'joblib', 'psutil', 'sentry_sdk',
+  'optuna', 'scipy', 'numpy', 'joblib', 'psutil', 'sentry_sdk',
   'celery', 'distributed', 'kubernetes',
   # qaboard/installed.py, qaboard/yaml_files.py
   'importlib.metadata', 'yaml',

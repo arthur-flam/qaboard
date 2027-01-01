@@ -118,6 +118,7 @@ export const topics = {
       <p>It starts from your current values, then tries a few others spread over the ranges. From the results, it builds a model
       of what each parameter does, and tries next what should help the most, or what would teach it the most: this
       is <em>Bayesian optimization</em>. It usually finds better values than a grid with far fewer runs.</p>
+      <p>When a range goes far beyond the current value, most tries stay near it, and some go anywhere.</p>
       <p>A grid is still fine for 1 or 2 parameters with a handful of values, or when you want every combination to compare.</p>
     </>,
     links: [

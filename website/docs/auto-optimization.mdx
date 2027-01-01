@@ -37,7 +37,7 @@ post-processing settings, on the two slices where quantization hurts most:
    ```
 
    The first evaluation is the *baseline*: the batch as it is, without tuned parameters. Each of the next ones runs `qa batch` with the
-   label `tune-int8|iterN` and the values to try as tuning parameters, which your code reads like any other (see
+   values to try as tuning parameters, which your code reads like any other (see
    [how parameters reach your code](/docs/tuning-from-the-webapp#how-tuning-parameters-reach-your-code)).
 
 3. **Look at the results.** On the commit page, select the experiment's batch, `tune-int8`, then the **Tuning analysis** view. The batch
@@ -94,6 +94,7 @@ The other arguments are the settings below, by the same names. `tune()` returns 
 | `early_stopping` | `false` | `true`: stop before the budget is spent, [once it's unlikely to find much better](#early-stopping). `{patience: N}`: after N evaluations in a row without improvement. |
 | `parallel_sampling` | `1` | How many evaluations run at the same time (`--parallel-param-sampling`, or `parallel=` in Python). |
 | `pareto` | `false` | `true`: look for the [best trade-offs](#pareto) between 2 or 3 metrics. |
+| `noisy` | `false` | `true`: running the same values twice doesn't give the same metrics, see [Noisy metrics](#noisy). |
 | `solver` | | How values are picked, see [How it searches](#solver). |
 | `resume` | `true` | `false`: start over instead of [continuing](#resume). |
 | `preset_params` | | `qa optimize` only. Parameters with a fixed value, for every evaluation. |
@@ -117,7 +118,8 @@ search_space:
 |---|---|---|
 | `type` | all | `Real`, `Integer`, `Bool`, `Categorical` or [`Curve`](#curves). Needed when it could be two things: with `{min: 0, max: 10}`, is 3.7 a value to try? |
 | `min`, `max` | numbers | The range to search. |
-| `around` | numbers | Search within this share of the current value: `0.3` for 30% less to 30% more. |
+| `around` | numbers | Search within this share of the current value: `0.3` for 30% less to 30% more. It's a limit. |
+| `focus` | numbers | Search *mostly* near the current value, and sometimes far from it: see [below](#focus). It's a preference. |
 | `value` | all | The current value, where the search starts. Your project can [say it for you](#params). |
 | `step` | numbers | Only try values this far apart, from `min`. |
 | `log` | numbers | `true` for values that span orders of magnitude. |
@@ -139,6 +141,23 @@ search_space:
 `structural`, and vectors: name those to tune them as curves. A number without a range is searched from half to twice its current
 value, and `qa optimize` says so before it starts.
 
+### Huge ranges: search mostly near the current value {/* #focus */}
+A register may go from 0 to 65535 and be at 220 today. The best is probably not far from 220, but it might be. With `focus`, most of the values
+tried are near the current one, and the whole range stays possible:
+
+```yaml title="qa/tune.yaml"
+search_space:
+  threshold: {type: Integer, min: 0, max: 65535}               # now 220: mostly near it, without asking
+  offset: {min: -4096, max: 4096, value: 12, focus: 0.5}       # mostly from 6 to 18
+  table_address: {type: Integer, min: 0, max: 65535, focus: false}   # its current value means nothing
+```
+
+It's on by default when the range goes more than 10 times further than the current value, and `qa optimize` says so before it starts. Write
+`focus: false` to search evenly, or a share of the current value to say what near means: `true` is the same as `1`, 100%. In our tests, it found
+values near the current one much sooner, and was a bit slower when the best was far away.
+
+For a hard limit, use `around`. For values that span orders of magnitude, use `log`.
+
 ### Vectors and curves: LUTs, gains, matrices {/* #curves */}
 A tone curve of 1024 entries isn't 1024 parameters. With `type: Curve`, the search moves a few points of it, and your code gets the whole
 vector under its usual name:
@@ -148,15 +167,17 @@ search_space:
   gamma_table: {type: Curve, points: 4, around: 0.2}     # its current value comes from params()
   band_gains: {value: [1.0, 1.2, 1.1, 0.9], around: 0.5} # a list is a curve
   shading: {type: Curve, points: [3, 4]}                 # a 13x17 matrix, through a grid of 3x4 points
+  knee: {type: Curve, curve: bezier}                     # instead of smooth, the default
   new_lut: {size: 64, min: 0.0, max: 1.0, monotonic: true} # from scratch, without a current value
 ```
 
-Between points, the change is interpolated smoothly, without overshoot. With no change you get the current curve back exactly, so the
+By default the curve goes smoothly through the points, without overshoot. With no change you get the current curve back exactly, so the
 search can't lose what you already tuned by hand.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `points` | `4`, or `5` for a monotonic curve, a grid of 3x3 for a matrix. Every entry of a vector of 5 or less, or of a 3x3 matrix | How many points to move: each is a parameter to search, start with few. Or where they are: `[0, 8, 32, 63]`. `each`: every entry. |
+| `curve` | `smooth` | What goes between the points: see [below](#curve-families). |
 | `around` | `0.3` | How far from the current values: 30%. |
 | `min`, `max` | | What entries may be. |
 | `monotonic` | `true` for a long vector that only goes up, or down | Keep it so. |
@@ -167,6 +188,31 @@ search can't lose what you already tuned by hand.
 | `value`, or `size` or `shape` | | The current value. Without one, its size, with `min` and `max`. |
 
 **Tuning analysis** draws the best curve over the current one.
+
+#### Bézier, B-splines, your own basis... {/* #curve-families */}
+Start with `smooth`: in our tests nothing was clearly better, for any kind of table. Choose another one when you have a reason to:
+
+| `curve` | What the search moves | Choose it when |
+|---|---|---|
+| `smooth` | Points on the curve, 4 by default | You have no preference. |
+| `linear` | Points, with straight lines between them | Your hardware interpolates linearly between its knots: give them as `points`. |
+| `cubic` | Points, with a rounder curve (*natural cubic spline*) | The table goes up and down gently. It can overshoot, so it's refused for monotonic curves. |
+| `bezier` | The control points of one Bézier curve | Your team thinks in Bézier curves. Each point moves the whole curve. |
+| `bspline` | The control points of a cubic B-spline | Same, with changes that stay local. As good as `smooth` for tone curves. |
+| `tone` | Two parameters: mid-tones and contrast | A tone curve among many other parameters. It can't lift the shadows alone. |
+
+**Your own basis.** If you know how your good tables differ from each other, say it, and the search finds how much of each to add. For example, with
+the first principal components of the LUTs you tuned by hand for other sensors:
+
+```yaml title="qa/tune.yaml"
+search_space:
+  gamma_table:
+    basis:                       # each as long as the table
+    - [0, 0.4, 0.9, 1.0, 0.7, 0.3, 0]
+    - [0, -0.5, -0.3, 0, 0.3, 0.5, 0]
+```
+
+`basis` and `curve` can also come from [your project's description](/docs/tuning-from-the-webapp#describe-your-parameters) of the parameter.
 
 ## What better means {/* #objective */}
 `objective` has the metrics to improve, any your runs return, and which way is better:
@@ -217,12 +263,25 @@ When you can't say what a millisecond is worth, `pareto: true` optimizes 2 or 3 
 front*, the evaluations that can't improve on one metric without losing on another, and **Tuning analysis** shows them so you pick one.
 Limits apply, weights don't. The batch keeps the runs of the evaluation with the best score.
 
+### Noisy metrics {/* #noisy */}
+Run times, trainings, simulations with random seeds... When running the same values twice doesn't give the same metrics, the best of 50 results is
+partly luck. Say it with `noisy: true`:
+- **The best is the one that is likely the best**, from all the evaluations around it, not the one with the luckiest result. You also get the gain
+  to expect without the luck. In our tests the best result announced more than twice what it really gave; with `noisy`, the number is about right.
+- **The last evaluations run the best ones again**, 10% of them, at least 2.
+- **Values run again before that** only when every parameter is an option or has a `step`. For the others, trying values close by says as much
+  about the noise, and more about the parameter.
+
+The parameters found are only a little better: to really gain, run more tests per evaluation, or several seeds. If the same values always
+give exactly the same metrics, `qa` notices, says so, and repeats nothing.
+
 ## How it searches {/* #solver */}
 The search builds a model of how the metrics change with the parameters (*Gaussian processes*), and tries next what the model expects to
-improve most, or knows least about. It needs nothing installed beside `qa`.
+improve most, or knows least about. In our benchmarks, on standard problems and real trainings, it did as well as Optuna's
+best sampler (Gaussian processes), and a bit better than its default one (TPE). It doesn't need PyTorch, and it copes with runs that crash and with limits.
 
 1. **The first evaluations explore.** After the current values, a few cover the ranges: about 3, plus one per parameter. Half of them stay
-   around the best so far, as people's current values are rarely bad.
+   around the best so far.
 2. **Then each one aims**, with what all the previous ones gave. Crashes count: the search moves away from values that fail.
 
 **How many evaluations?** By default 15, plus 5 per parameter. A curve counts for as many parameters as it has points. In our tests, that gets most of what
@@ -242,12 +301,30 @@ to `patience`, which often stops too soon: 10 evaluations without improvement ar
 solver:
   seed: 101             # other values explore differently
   n_startup_trials: 8   # how many evaluations explore first
-  sampler: random       # instead of auto: no model. Only useful to compare with
+  sampler: optuna       # instead of auto
+```
+
+### Use Optuna {/* #optuna */}
+[Optuna](https://optuna.org) comes with `qa`: choose it if your team knows it, or to compare. Everything else works the
+same: limits, trade-offs, curves, continuing a search, and what **Tuning analysis** shows.
+
+| `solver.sampler` | How values are picked |
+|---|---|
+| `auto` | What we recommend. |
+| `gp` | QA-Board's own search, described above. |
+| `optuna` | Optuna's TPE, its usual choice. `optuna-tpe` is the same. |
+| `optuna-gp` | Optuna's Gaussian processes. Needs `pip install torch`. |
+| `optuna-cmaes` | CMA-ES, for many numbers and hundreds of evaluations. It leaves options to chance, and can't do `pareto`. Needs `pip install cmaes`. |
+| `random` | No model. Only useful to compare with. |
+
+From Python, give any sampler: one of Optuna's with your own settings, one from [OptunaHub](https://hub.optuna.org), or yours:
+
+```python
+qaboard.tune(..., solver={"sampler": optuna.samplers.TPESampler(multivariate=True, n_ei_candidates=64)})
 ```
 
 **What it isn't good at.** Options that only work together, like one calibration method with one granularity, can keep it on a good but not best
-combination: list the few combinations you believe in as one parameter with `categories`. Noisy metrics hide small improvements:
-average over more tests, or more seeds. Past 20 parameters or so, tune those that matter first.
+combination: list the few combinations you believe in as one parameter with `categories`. Past 20 parameters or so, tune those that matter first.
 
 ## Continue a search {/* #resume */}
 A search is saved after each evaluation. Running the same one again, with the same label on the same commit, continues it:

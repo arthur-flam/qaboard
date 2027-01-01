@@ -58,6 +58,7 @@ class TuningResult:
   evaluations: list[Evaluated] = field(repr=False)
   front: list[Evaluated] = field(repr=False, default_factory=list)   # pareto=True: the best trade-offs
   url: str | None = None
+  expected_score: float | None = None   # noisy=True: the best one's score without luck
 
   @property
   def params(self) -> dict[str, Any]:
@@ -184,7 +185,7 @@ def _as_written(given: Any) -> Any:
 
 
 def tune(evaluate: Callable[[dict[str, Any]], Any], *, experiment: str, objective: Mapping[str, Any], search_space: Mapping[str, Any],
-         evaluations: int | None = None, constraints: Mapping[str, Any] | None = None, pareto: bool = False,
+         evaluations: int | None = None, constraints: Mapping[str, Any] | None = None, pareto: bool = False, noisy: bool = False,
          early_stopping: bool | int | None = None, parallel: int = 1, solver: Mapping[str, Any] | None = None, resume: bool = True,
          project: str | None = None, commit: str | None = None, share: bool | None = None, server: str | None = None,
          token: str | None = None) -> TuningResult:
@@ -205,13 +206,16 @@ def tune(evaluate: Callable[[dict[str, Any]], Any], *, experiment: str, objectiv
   - `evaluations`: how many times to call `evaluate`, by default what suits the number of parameters. `early_stopping=True`: stop
     before, once it's unlikely to find much better. `parallel=4`: in 4 threads.
   - `pareto=True`: with 2 or 3 metrics, the best trade-offs between them (`result.front`) rather than one best.
-  - `solver`: `{"seed": 1}`...
+  - `noisy=True`: when the same parameters don't give the same metrics twice. The best is then the one that is likely the best, not the
+    luckiest, and the last evaluations run the best ones again.
+  - `solver`: `{"seed": 1}`, `{"sampler": "optuna"}` to have Optuna choose the values, or one of its samplers, OptunaHub's or your own:
+    `{"sampler": optuna.samplers.CmaEsSampler()}`.
   - `resume`: running the same tuning again on the same commit continues it, up to `evaluations` in all. `False` starts over.
   - `project`, `commit`, `share`, `server`, `token`: as in start_run(), for all its runs.
 
   All the settings: https://samsung.github.io/qaboard/docs/auto-optimization
   """
-  from .tuning.config import check_config, parse_options
+  from .tuning.config import check_config, parse_options, parse_solver
   from .tuning.history import History
   from .tuning.report import Progress, evaluation_line, plan_lines, result_lines
   from .tuning.search import Report, Search, SearchError
@@ -222,19 +226,24 @@ def tune(evaluate: Callable[[dict[str, Any]], Any], *, experiment: str, objectiv
     raise TypeError(f"tune(evaluate, ...) is a function that gets the parameters to try, not {evaluate!r}")
   if current_trial.get() is not None:
     raise TuningError("tune() was called by the evaluate() of another tuning")
+  solver = dict(solver or {})
+  # an object: checked and used as it is, and told by its name
+  own_sampler = solver if not isinstance(solver.get('sampler', ''), str) else None
   config = jsonable({k: v for k, v in {
-    'objective': objective, 'search_space': space_given, 'constraints': constraints, 'evaluations': evaluations, 'pareto': pareto,
-    'early_stopping': early_stopping, 'parallel_sampling': parallel, 'solver': solver,
+    'objective': objective, 'search_space': space_given, 'constraints': constraints, 'evaluations': evaluations, 'pareto': pareto, 'noisy': noisy,
+    'early_stopping': early_stopping, 'parallel_sampling': parallel, 'solver': {k: v for k, v in solver.items() if not own_sampler or k != 'sampler'},
   }.items() if v is not None})
   if errors := check_config(config):
     raise ValueError('\n'.join(errors))
   options = parse_options(config)
+  if own_sampler:
+    options['solver'] = parse_solver(own_sampler)
   space = parse_space(config['search_space'])
   current = space.baseline_knobs()
   options['baseline'] = current is not None
   if options['evaluations'] is None:
     from .tuning.bayesian import recommended_evaluations
-    options['evaluations'] = recommended_evaluations(space.knobs)
+    options['evaluations'] = recommended_evaluations(space.knobs, noisy)
 
   run_arguments = {'project': project, 'commit': commit, 'share': share, 'server': server, 'token': token}
   plan = plan_run('tuning', label=experiment, project=project, commit=commit, share=share, server=server)
@@ -341,4 +350,5 @@ def _result(progress, url: str | None) -> TuningResult:
   return TuningResult(
     best=evaluated[search.best().number], reference=evaluated[search.reference.number], evaluations=list(evaluated.values()),
     front=[evaluated[e.number] for e in search.front()] if search.options['pareto'] else [], url=url,
+    expected_score=((progress.noise() or {}).get('best') or {}).get('expected'),
   )

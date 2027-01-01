@@ -1,5 +1,5 @@
 {
- "_": "An automated tuning's configuration, and what `qa optimize`, the server and the web app say is wrong with it: qaboard/tuning/config.py (check_config) and space.py (parse_space) / webapp/src/components/tuning/optimize_config.js and search_space.js. `config` is YAML text: 1.0 isn't 1. `described`: with what the project's params() answers.",
+ "_": "An automated tuning's configuration, and what `qa optimize`, the server and the web app say is wrong with it: qaboard/tuning/config.py (check_config) and space.py (parse_space) / webapp/src/components/tuning/optimize_config.js and search_space.js. `config` is YAML text: 1.0 isn't 1. `described`: with what the project's params() answers. `focus`: the parameters searched mostly near their current value, and how near.",
  "cases": [
   {
    "name": "the shortest",
@@ -42,7 +42,7 @@
    "name": "an unknown setting that looks like nothing",
    "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nzzz: 1\n",
    "errors": [
-    "The configuration has an unknown setting, `zzz`. Expected: objective, constraints, search_space, evaluations, preset_params, baseline, parallel_sampling, early_stopping, pareto, solver, resume, keep_all_best_iters."
+    "The configuration has an unknown setting, `zzz`. Expected: objective, constraints, search_space, evaluations, preset_params, baseline, parallel_sampling, early_stopping, pareto, noisy, solver, resume, keep_all_best_iters."
    ]
   },
   {
@@ -232,7 +232,7 @@
    "name": "an unknown field",
    "config": "objective:\n  psnr: max\nsearch_space:\n  x: {zzz: 0.0}\n",
    "errors": [
-    "`x` has an unknown setting, `zzz`. Expected: type, min, max, step, log, value, around, categories, size, shape, points, integer, monotonic, change, fixed_ends, keep_sum."
+    "`x` has an unknown setting, `zzz`. Expected: type, min, max, step, log, value, around, focus, categories, size, shape, curve, points, integer, monotonic, change, fixed_ends, keep_sum, basis."
    ]
   },
   {
@@ -516,7 +516,7 @@
    "name": "an unknown sampler",
    "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\nsolver: {sampler: cma}\n",
    "errors": [
-    "Unknown `solver.sampler: cma`. Expected one of: auto, random."
+    "Unknown `solver.sampler: cma`. Expected one of: auto, gp, optuna, optuna-tpe, optuna-gp, optuna-cmaes, random."
    ]
   },
   {
@@ -557,6 +557,93 @@
   {
    "name": "fixed, and left out of a pattern",
    "config": "objective:\n  psnr: max\nsearch_space:\n  threshold: {min: 0.0, max: 1.0}\n  a.*:\n  a.b: false\npreset_params: {a.b: 0.5}\n",
+   "errors": []
+  },
+  {
+   "name": "focus: on, off, or how near",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  a: {min: 0, max: 65535, value: 220, type: Integer, focus: true}\n  b: {min: 0.0, max: 65535.0, value: 220.0, focus: false}\n  c: {min: 0.0, max: 65535.0, value: 220.0, focus: 0.5}\n  d: {min: 0.001, max: 100.0, value: 0.1, log: true, focus: 2}\n",
+   "errors": []
+  },
+  {
+   "name": "focus on a value the project may say",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 100.0, focus: true}\n",
+   "errors": []
+  },
+  {
+   "name": "around a value the project may say, in a range",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 100.0, around: 0.5}\n",
+   "errors": []
+  },
+  {
+   "name": "focus that isn't one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 100.0, value: 3.0, focus: near}\n",
+   "errors": [
+    "`x`'s `focus` must be `true`, `false`, or a positive number, like 0.5 to search mostly within 50% of the current value, not `near`."
+   ]
+  },
+  {
+   "name": "focus 0",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 100.0, value: 3.0, focus: 0}\n",
+   "errors": [
+    "`x`'s `focus` must be `true`, `false`, or a positive number, like 0.5 to search mostly within 50% of the current value, not `0`."
+   ]
+  },
+  {
+   "name": "focus and around",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 100.0, value: 3.0, around: 0.5, focus: true}\n",
+   "errors": [
+    "`x` has both `around`, a limit, and `focus`, a preference: keep one of them."
+   ]
+  },
+  {
+   "name": "focus on a choice",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {categories: [a, b], focus: true}\n",
+   "errors": [
+    "`x` is a Categorical: `focus` doesn't apply to it."
+   ]
+  },
+  {
+   "name": "focus on a curve",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  lut: {value: [0, 64, 128, 255], focus: true}\n",
+   "errors": [
+    "`lut` is a Curve: `focus` doesn't apply to it."
+   ]
+  },
+  {
+   "name": "noisy",
+   "config": "noisy: true\nobjective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0}\n",
+   "errors": []
+  },
+  {
+   "name": "noisy that isn't a yes or no",
+   "config": "noisy: 0.1\nobjective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0}\n",
+   "errors": [
+    "`noisy` must be `true` or `false`, not `0.1`."
+   ]
+  },
+  {
+   "name": "sampler gp",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0}\nsolver: {sampler: gp}\n",
+   "errors": []
+  },
+  {
+   "name": "sampler optuna",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0}\nsolver: {sampler: optuna}\n",
+   "errors": []
+  },
+  {
+   "name": "sampler optuna-tpe",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0}\nsolver: {sampler: optuna-tpe}\n",
+   "errors": []
+  },
+  {
+   "name": "sampler optuna-gp",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0}\nsolver: {sampler: optuna-gp}\n",
+   "errors": []
+  },
+  {
+   "name": "sampler optuna-cmaes",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0.0, max: 1.0}\nsolver: {sampler: optuna-cmaes}\n",
    "errors": []
   }
  ],
@@ -1255,6 +1342,115 @@
    "knobs": 1,
    "evaluations": 5,
    "startup": 4
+  },
+  {
+   "name": "a range 300 times the current value: mostly near it",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.exposure:\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {
+    "color.exposure": 1
+   }
+  },
+  {
+   "name": "all of a wide range",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.exposure: {focus: false}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {}
+  },
+  {
+   "name": "closer to the current value",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.exposure: {focus: 0.2}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {
+    "color.exposure": 0.2
+   }
+  },
+  {
+   "name": "a log scale is already wide",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.exposure: {min: 1, log: true}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {}
+  },
+  {
+   "name": "a range 10 times the current value isn't too wide",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.exposure: {max: 2420}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {}
+  },
+  {
+   "name": "and a bit more is",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.exposure: {max: 2421}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {
+    "color.exposure": 1
+   }
+  },
+  {
+   "name": "around is a limit",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  color.exposure: {around: 0.5}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {}
+  },
+  {
+   "name": "few values, all worth trying",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  x: {min: 0, max: 38, step: 2, type: Integer, value: 2}\n",
+   "errors": [],
+   "notes": [
+    "`x` isn't among the parameters the project describes."
+   ],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {}
+  },
+  {
+   "name": "focus at 0 is a share of the range",
+   "answer": "one",
+   "config": "objective:\n  psnr: max\nsearch_space:\n  sharpen.offset: {min: -1.0, max: 1.0, focus: true}\n",
+   "errors": [],
+   "notes": [],
+   "knobs": 1,
+   "evaluations": 20,
+   "startup": 4,
+   "focus": {
+    "sharpen.offset": 0.1
+   }
   }
  ]
 }

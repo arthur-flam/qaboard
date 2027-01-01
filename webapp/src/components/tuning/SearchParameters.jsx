@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button, Checkbox, Classes, HTMLSelect, InputGroup, Intent, PopoverNext, TagInput } from "@blueprintjs/core";
 
-import { TYPE_LABELS, far_wider, suggest_log } from "./search_space";
+import { TYPE_LABELS, suggest_log } from "./search_space";
 import { addParameters, change_type, changeParameter, expandPattern, removeParameter, renameParameter, setParameter } from "./optimize_config";
 import { array_text } from "./curve_plot";
 import { CurveEditor } from "./CurveEditor";
@@ -45,7 +45,7 @@ const NumberRange = ({ row, change }) => {
     {now && <HTMLSelect
       aria-label={`Where to search ${name}`}
       value={near ? 'near' : 'range'}
-      onChange={e => change(e.target.value === 'near' ? { around: 0.3, min: undefined, max: undefined, log: undefined } : { around: undefined, ...(described && is_number(described.fields.min) ? {} : { min: row.low, max: row.high }) })}
+      onChange={e => change(e.target.value === 'near' ? { around: 0.3, min: undefined, max: undefined, log: undefined, focus: undefined } : { around: undefined, ...(described && is_number(described.fields.min) ? {} : { min: row.low, max: row.high }) })}
       options={[{ value: 'range', label: 'from … to' }, { value: 'near', label: 'near its current value' }]}
     />}
     {near
@@ -62,8 +62,9 @@ const NumberRange = ({ row, change }) => {
         </>}
     <PopoverNext placement="bottom-end" content={<div className={styles.more}>
       <Checkbox label="Log scale: as many tries from 0.01 to 0.1 as from 0.1 to 1" checked={row.log === true} disabled={!row.log && !(row.low > 0)} onChange={e => change({ log: e.target.checked || undefined })}/>
+      {now && !near && <Checkbox label={`Mostly near its current value, ${g(spec.value)}, and less often far from it`} checked={!!row.focus} onChange={e => change({ focus: e.target.checked === !!row.far_wider ? undefined : e.target.checked })}/>}
       <div>Only multiples of a step <NumberField aria-label={`Step of ${name}`} value={spec.step ?? undefined} integer={integer} placeholder="none" onChange={step => change({ step })} onClear={() => change({ step: undefined })}/></div>
-      {!described && <div>Its current value <NumberField aria-label={`Current value of ${name}`} value={spec.value ?? undefined} integer={integer} placeholder="unknown" onChange={value => change({ value })} onClear={() => change({ value: undefined, around: undefined })}/></div>}
+      {!described && <div>Its current value <NumberField aria-label={`Current value of ${name}`} value={spec.value ?? undefined} integer={integer} placeholder="unknown" onChange={value => change({ value })} onClear={() => change({ value: undefined, around: undefined, focus: undefined })}/></div>}
     </div>}>
       <Button variant="minimal" size="small" text={['More', row.log && 'log scale', row.step && !(integer && row.step === 1) && `step ${g(row.step)}`].filter(Boolean).join(' · ')} endIcon="caret-down" aria-label={`More settings of ${name}`}/>
     </PopoverNext>
@@ -90,7 +91,9 @@ const Options = ({ row, change }) => {
 const ParameterRow = ({ row, value, onChange, known_id }) => {
   const { name, type, described, notes, errors } = row;
   const change = changes => onChange(changeParameter(value, name, changes));
-  const wider = far_wider(row);
+  // searched mostly near the current value: what we do by default isn't written
+  const { far_wider, focus } = row;
+  const focused = on => change({ focus: on === !!far_wider ? undefined : on });
   const unknown = notes.find(n => n.kind === 'unknown');
   return <div className={styles.row} data-testid={`parameter-${name}`}>
     <div className={styles.line}>
@@ -107,11 +110,13 @@ const ParameterRow = ({ row, value, onChange, known_id }) => {
       {type === 'Bool' && <span className={Classes.TEXT_MUTED}>tries on and off</span>}
     </div>
     {type === 'Curve' && (row.curve ?? row.given) && <CurveEditor row={{ ...row, curve: row.curve ?? row.given }} onChange={change}/>}
-    {wider && <Hint icon="lightbulb">
-      The project allows up to {wider >= 100 ? `${Math.round(wider).toLocaleString('en')}` : Math.round(wider)} times its current value: most tries would be far from anything useful.{' '}
-      <Button size="small" variant="minimal" intent={Intent.PRIMARY} text={`Search near ${g(row.spec.value)}`} onClick={() => change({ around: 0.5 })}/>
+    {(focus || far_wider) && <Hint icon="locate">
+      {focus
+        ? <>Most tries are near {g(row.spec.value)}{far_wider && `, as the range goes to ${Math.round(far_wider).toLocaleString('en')} times that`}. The others go anywhere in it.{' '}</>
+        : <>Searched evenly: most tries will be far from its current value, {g(row.spec.value)}.{' '}</>}
+      <Button size="small" variant="minimal" intent={Intent.PRIMARY} text={focus ? 'Search evenly' : `Search mostly near ${g(row.spec.value)}`} onClick={() => focused(!focus)}/>
     </Hint>}
-    {!wider && suggest_log(row) && <Hint icon="lightbulb">
+    {!focus && !far_wider && suggest_log(row) && <Hint icon="lightbulb">
       The range spans {Math.round(Math.log10(row.high / row.low))} orders of magnitude: a log scale would search it better.{' '}
       <Button size="small" variant="minimal" intent={Intent.PRIMARY} text="Use a log scale" onClick={() => change({ log: true })}/>
     </Hint>}

@@ -95,7 +95,7 @@ export function Tuning({ data, route }) {
   useLooking(1, `the tuning's results: ${plural(Number(data.count) || 0, unit)} of ${params.map(quoted).join(", ")}, ranked by ${quoted(data.ranked_by)}`);
   const columns = useMemo(() => [
     { key: "rank", name: "Rank", numeric: true, value: c => c.rank, render: c => <>{c.compromise && <span title="No other combination is better on both of the first two metrics">◆ </span>}{text(c.rank ?? "–")}{c.baseline && <span className="qa-muted"> current values</span>}{c.within_limits === false && <span className="qa-worse"> over a limit</span>}</> },
-    ...(automated ? [{ key: "iteration", name: "Iteration", numeric: true, value: c => c.iteration }] : []),
+    ...(automated ? [{ key: "iteration", name: "Evaluation", numeric: true, value: c => c.iteration }] : []),
     ...params.map(name => ({ key: name, name, value: c => c.params?.[name], render: c => <span className="qa-ellipsis">{value_of(c.params?.[name])}</span> })),
     ...metrics.map(metric => ({ key: metric.metric, name: text(metric.label || metric.metric), head: <>{text(metric.label || metric.metric)} {direction(metric)}</>, title: directionHint(metric), numeric: true, highFirst: true,
       value: c => c.metrics?.[metric.metric], render: c => number(c.metrics?.[metric.metric], "", metric.scale) })),

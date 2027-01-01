@@ -632,7 +632,7 @@ def claim_batch(token, now: datetime.datetime) -> Optional[dict]:
       user, name=f"Batch {request.id[:8]} of {request.project_id}", scopes=['read', 'ingest'], kind='batch',
       projects=[request.project_id], expires_at=now + datetime.timedelta(days=30), idle_expiry_days=1, created_by=user,
       actor=Actor(user), data={"command_id": request.id, "project": request.project_id, "commit": request.hexsha, "batch": label, "agent": token.name,
-                                # `qa optimize` also writes its iterations' batches, "<label>|iter<N>" (tokens.batch_allows)
+                                # `qa optimize` also writes its evaluations' batches, "<label>-eval<N>" (tokens.batch_allows)
                                 **({"optimize": True} if is_optimization(request) else {}),
                                 # a redo only changes the runs it does again (tokens.run_allowed)
                                 **({"runs": request.request['run_ids']} if isinstance(request.request.get('run_ids'), list) else {})},

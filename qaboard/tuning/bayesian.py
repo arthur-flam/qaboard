@@ -158,6 +158,9 @@ class LimitWarp:
   def __call__(self, v):
     return (np.arcsinh(np.asarray(v, float) / self.scale) - self.mean) / self.std
 
+  def inverse(self, z):
+    return np.sinh(np.asarray(z, float) * self.std + self.mean) * self.scale
+
 
 def _distances(a: np.ndarray, b: np.ndarray, categorical: np.ndarray) -> np.ndarray:
   """Squared distances along each column: (columns, len(a), len(b)). Two choices are the same, or not."""
@@ -557,23 +560,62 @@ def recommended_startup(knobs: Sequence[Knob]) -> int:
   return min(12, max(4, 3 + len(knobs)))
 
 
-def recommended_evaluations(knobs: Sequence[Knob]) -> int:
-  """How many evaluations to plan, the baseline included"""
+def recommended_evaluations(knobs: Sequence[Knob], noisy: bool = False) -> int:
+  """How many evaluations to plan, the baseline included. Not more than there are combinations, unless trying them again says more"""
   n = len(knobs)
   choices = sum(max(0, len(k.categories) - 3) for k in knobs if k.kind == 'categorical')
   budget = min(100, 15 + 5 * n + 2 * choices)
   counts = [k.count for k in knobs]
-  if all(c is not None for c in counts):
+  if all(c is not None for c in counts) and not noisy:
     budget = min(budget, math.prod(c for c in counts if c is not None))
   return max(1, budget)
 
 
+def _taken(knobs: Sequence[Knob], done: Sequence[Evaluation], pending: Sequence[dict[str, Any]]) -> set[tuple]:
+  return {_key({k.name: values.get(k.name, k.value) for k in knobs}) for values in [*(e.knobs for e in done if e.knobs is not None), *pending]}
+
+
+def explore(knobs: Sequence[Knob], done: Sequence[Evaluation], pending: Sequence[dict[str, Any]], seed: int, around: bool = True) -> Suggestion | None:
+  """
+  A point that covers the ranges, every other one around the best so far unless `around` is False. None when every combination was tried
+  """
+  levels, data, taken = [_levels(k) for k in knobs], _read(knobs, done), _taken(knobs, done, pending)
+  number = len(done) + len(pending)
+  rng = np.random.default_rng([abs(seed), number])
+  # the same sequence whatever happened before: resuming goes on with it
+  points = _sobol(knobs, 256, abs(seed))[number % 128:]
+  # (not when all the evaluations explore, `sampler: random`)
+  if number % 2 and around and data.ok.any():
+    # every other one around the best so far, often the current values: people didn't choose them at random
+    score = np.where(data.ok, np.nan_to_num(data.losses).sum(1), np.inf)
+    center = data.x[np.argmin(np.where(data.feasible, score, np.inf) if data.feasible.any() else score)]
+    for i, knob in enumerate(knobs):
+      if knob.kind == 'categorical':
+        points[:, i] = np.where((rng.random(len(points)) < 0.5) & (center[i] >= 0), center[i], points[:, i])
+      else:
+        points[:, i] = np.clip(center[i], 0, 1) * (1 - NEAR) + points[:, i] * NEAR
+  for row in _snap(points, levels):
+    values = _decode(knobs, row)
+    if _key(values) not in taken:
+      return Suggestion(values, 'explore')
+  finite = [v for v in levels if v is not None]
+  if len(finite) == len(levels) and math.prod(len(v) for v in finite) <= 10 * ENUMERATE:
+    left = [row for row in itertools.product(*finite) if _key(_decode(knobs, np.array(row))) not in taken]
+    return Suggestion(_decode(knobs, np.array(left[rng.integers(len(left))])), 'explore') if left else None
+  for row in _snap(_sobol(knobs, 4096, int(rng.integers(2**31))), levels):
+    values = _decode(knobs, row)
+    if _key(values) not in taken:
+      return Suggestion(values, 'explore')
+  return None
+
+
 @_one_thread
 def suggest(knobs: Sequence[Knob], done: Sequence[Evaluation], pending: Sequence[dict[str, Any]] = (), seed: int = 101,
-            n_startup: int | None = None) -> Suggestion | None:
+            n_startup: int | None = None, noisy: bool = False) -> Suggestion | None:
   """
   What to evaluate next, given the evaluations that ended and those still running. None when every combination was tried.
-  The baseline isn't suggested: it is the caller's first evaluation.
+  The baseline isn't suggested: it is the caller's first evaluation. `noisy`: the same values measured twice don't give the same. With
+  continuous knobs, values next to each other average that out. Without any, it may suggest values that were tried.
   """
   if not knobs:
     return None
@@ -582,49 +624,72 @@ def suggest(knobs: Sequence[Knob], done: Sequence[Evaluation], pending: Sequence
   running = [row for row in (_encode_all(knobs, p) for p in pending) if row is not None]
   number = len(done) + len(pending)
   rng = np.random.default_rng([abs(seed), number])
-  taken = {_key({k.name: values.get(k.name, k.value) for k in knobs}) for values in [*(e.knobs for e in done if e.knobs is not None), *pending]}
+  taken = _taken(knobs, done, pending)
   if n_startup is None:
     n_startup = recommended_startup(knobs)
 
-  def explore() -> Suggestion | None:
-    # the same sequence whatever happened before: resuming goes on with it
-    points = _sobol(knobs, 256, abs(seed))[number % 128:]
-    # (not when all the evaluations explore, `sampler: random`)
-    if number % 2 and n_startup < 1000 and data.ok.any():
-      # every other one around the best so far, often the current values: people didn't choose them at random
-      score = np.where(data.ok, np.nan_to_num(data.losses).sum(1), np.inf)
-      center = data.x[np.argmin(np.where(data.feasible, score, np.inf) if data.feasible.any() else score)]
-      for i, knob in enumerate(knobs):
-        if knob.kind == 'categorical':
-          points[:, i] = np.where((rng.random(len(points)) < 0.5) & (center[i] >= 0), center[i], points[:, i])
-        else:
-          points[:, i] = np.clip(center[i], 0, 1) * (1 - NEAR) + points[:, i] * NEAR
-    for row in _snap(points, levels):
-      values = _decode(knobs, row)
-      if _key(values) not in taken:
-        return Suggestion(values, 'explore')
-    finite = [v for v in levels if v is not None]
-    if len(finite) == len(levels) and math.prod(len(v) for v in finite) <= 10 * ENUMERATE:
-      left = [row for row in itertools.product(*finite) if _key(_decode(knobs, np.array(row))) not in taken]
-      return Suggestion(_decode(knobs, np.array(left[rng.integers(len(left))])), 'explore') if left else None
-    for row in _snap(_sobol(knobs, 4096, int(rng.integers(2**31))), levels):
-      values = _decode(knobs, row)
-      if _key(values) not in taken:
-        return Suggestion(values, 'explore')
-    return None
-
   # The model needs two results to compare. Failures don't count as exploration: they said where not to go, not where to
-  if number < n_startup or data.ok.sum() < 2:
-    return explore()
+  if (number < n_startup or data.ok.sum() < 2) and (suggestion := explore(knobs, done, pending, seed)):
+    return suggestion
+  if data.ok.sum() < 2:
+    return None
   pending_rows = np.array(running).reshape(len(running), len(knobs))
   model = _Model(knobs, data, pending_rows)
-  row = _maximize(model, knobs, levels, taken, np.concatenate([data.x, pending_rows]), rng)
+  repeats = noisy and all(v is not None for v in levels)
+  row = _maximize(model, knobs, levels, set() if repeats else taken, pending_rows if repeats else np.concatenate([data.x, pending_rows]), rng)
   if row is None:
-    return explore()
+    return explore(knobs, done, pending, seed)
   gain = None
   if len(model.objectives) == 1 and model.any_feasible:
     gain = float(np.exp(min(50.0, model.at(row[None])[0])) * model.warps[0].unit)
   return Suggestion(_decode(knobs, row), 'model', gain)
+
+
+@_one_thread
+def believed(knobs: Sequence[Knob], done: Sequence[Evaluation]) -> list[tuple[list[float], list[float]] | None]:
+  """
+  When metrics are noisy: (losses, violations) of each evaluation without its luck, as the model sees them from all the others. None for those
+  that failed or that it can't place. With too few of them to tell luck from the rest, what was measured.
+  """
+  found: list[tuple[list[float], list[float]] | None] = [None] * len(done)
+  placed = [i for i, e in enumerate(done) if e.losses and e.knobs is not None and _encode_all(knobs, e.knobs) is not None]
+  for i in placed:
+    found[i] = [*(done[i].losses or [])], [*done[i].violations]
+  if len(placed) < 4:
+    return found
+  data = _read(knobs, [done[i] for i in placed])
+  categorical = np.array([k.kind == 'categorical' for k in knobs])
+  fit = None if len(placed) <= FIT_POINTS else np.arange(len(placed))[-FIT_POINTS:]
+  expected = lambda warp, y: warp.inverse(GP(data.x, warp(y), categorical, fit).predict(data.x)[0]) if len(set(y)) > 1 else y
+  losses = [expected(Warp(y), y) for y in data.losses.T]
+  violations = [expected(LimitWarp(v), v) for v in data.violations.T]
+  for row, i in enumerate(placed):
+    found[i] = [float(y[row]) for y in losses], [float(v[row]) for v in violations]
+  return found
+
+
+@_one_thread
+def confirmation(knobs: Sequence[Knob], done: Sequence[Evaluation], pending: Sequence[dict[str, Any]] = ()) -> dict[str, Any] | None:
+  """
+  When metrics are noisy: the values to run again before we say they're the best. Among those within the limits, the ones that may be the
+  best once we know more: a good mean, or a good one we aren't sure of. None when nothing worked.
+  """
+  data = _read(knobs, done)
+  if not data.feasible.any():
+    return None
+  model = _Model(knobs, data, np.array([row for row in (_encode_all(knobs, p) for p in pending) if row is not None]).reshape(-1, len(knobs)))
+  tried = np.unique(data.x[data.feasible], axis=0)
+  mean, sd = model.moments(tried)
+  m = len(model.objectives)
+  hopeful = mean[:, :m].sum(1) - sd[:, :m].sum(1)
+  row = tried[int(np.argmin(hopeful))]
+  return next(dict(e.knobs or {}) for e in done if e.knobs is not None and (encoded := _encode_all(knobs, e.knobs)) is not None and np.allclose(encoded, row))
+
+
+def expected_gain(knobs: Sequence[Knob], done: Sequence[Evaluation]) -> float | None:
+  """What the next evaluation may win, whoever picks it. 0 when every combination was tried"""
+  following = suggest(knobs, done, [], n_startup=0)
+  return following.expected_gain if following else 0.0
 
 
 @_one_thread
@@ -676,5 +741,4 @@ def explain(knobs: Sequence[Knob], done: Sequence[Evaluation]) -> dict[str, Any]
         "x": [_decode(knobs, row)[knobs[i].name] for row in line],
         **{key: [float(v) for v in warp.inverse(z)] for key, z in (("mean", mean), ("low", mean - 2 * sd), ("high", mean + 2 * sd))},
       }
-  following = suggest(knobs, done, [], n_startup=0)
-  return {"importances": importances, "effects": effects, "expected_gain": following.expected_gain if following else 0.0}
+  return {"importances": importances, "effects": effects, "expected_gain": expected_gain(knobs, done)}

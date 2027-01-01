@@ -3,6 +3,7 @@
 import { is_listed, last_activity, time } from "../explore/tree";
 import { attention_days } from "./api";
 import { metrics_fill_defaults } from "../metrics/metricDefinitions";
+import { evaluation_of } from "../utils/batchName";
 
 const day_ms = 24 * 3600 * 1000;
 export const my_projects_days = 90;
@@ -38,9 +39,9 @@ export function my_projects(projects, { favorites = {}, batches = [], now = Date
 export const is_running = batch => batch.pending_outputs > 0;
 
 // Finished in the last week with failed runs, unless users dismissed it (it comes back when it runs again: more
-// failures, or the same number after a redo)
+// failures, or the same number after a redo). Not the evaluations of an automated tuning: it tries values that fail, and goes on
 export const needs_attention = (batches, dismissed = {}, now = Date.now()) => batches.filter(b => {
-  if (!(b.failed_outputs > 0) || is_running(b)) return false;
+  if (!(b.failed_outputs > 0) || is_running(b) || evaluation_of(b)) return false;
   if (time(b.latest_output_datetime) < now - attention_days * day_ms) return false;
   const seen = dismissed[b.id];
   return !(seen && seen.failed >= b.failed_outputs && (!seen.latest || seen.latest === b.latest_output_datetime));

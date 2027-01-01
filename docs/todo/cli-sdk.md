@@ -82,12 +82,13 @@ What each section means: [README.md](README.md).
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
 - Automated tuning: [S each]
   - `prepare_tuning` (`qa mcp`) only prepares grids and samplers, not a search (the form can't be filled in with one from its address).
-  - Two terminals can run the same search at once: they share its history and delete each other's evaluations. The server refuses it for those it starts.
+  - Two terminals can run the same search at once: they share its history and delete each other's evaluations. The server refuses it for those it starts: it could answer
+    the second's first report with `stopped: true`.
   - When an evaluation has many trivial runs, most of its time is `qa batch` and `qa run` starting and talking to the server: 1 s per run. Run the
     batch inside `qa optimize`'s process, and import joblib only when needed (0.2 s).
   - `qaboard.tune()` sends no email when it ends.
-  - Two `qa optimize` with the same label started from terminals at the same time share a history and mix their results: from the web app,
-    the second is refused (409). The server could answer the second's first report with `stopped: true`.
+  - Evaluations' batches (`tune-eval12`) show with that name on the Activity and Runs pages, and count in the pages of `/api/v1/batches` and of the commit
+    lists: elsewhere the web app reads `evaluation_of` in their data, names them "tune · evaluation 12" and leaves them out of lists.
 
 ### Runs created from code
 - Badges (`{"text", "href"}`) given to `log_metrics()` show once the run ends: the server refuses them in the progress reports and
@@ -129,6 +130,9 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   (`docs/no-shared-storage-audit.md`). [M, behaviour]
 
 ## To decide
+
+### Automated tuning
+- **Drop bad evaluations partway** (`drop_bad: true`): saves compute when a batch has many tests, `docs/design/auto-tuning.md`. [M, behaviour]
 
 ### Pipelines
 - **Make QA-Board's pipeline engine the default** (`pipelines.engine: builtin`, `qaboard/pipelines.py`). It's opt-in
@@ -407,6 +411,6 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   (`docs/dag-pipelines-proposal.md`). Editing a step changes the pipeline's folder (its configurations), so
   `use_cache` misses on batch steps whose `configs`/`database` use `{output_dir}`.
 - **Tuning Analysis** leaves pipelines out when their batch also has other runs; `qa optimize` on a pipeline would
-  mix the runs of its batch steps into its objective (they share the `label|iterN` label): give them their own label.
+  mix the runs of its batch steps into its objective (they share the `label-evalN` label): give them their own label.
 - **Matrices**: siblings that run the same batch step at the same time use each other's pending runs
   (`--action-on-pending=sync`); without a server (`--offline`) they can't see them and run them each.

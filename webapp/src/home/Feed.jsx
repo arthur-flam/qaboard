@@ -6,6 +6,7 @@ import { Button, Classes, Collapse, Icon, Intent, Spinner, Tooltip } from "@blue
 
 import { Link } from "../routing/router";
 import { batch_name, batch_url, BatchRecap, DefaultMetric } from "../commitLists/BatchList";
+import { without_evaluations } from "../utils/batchName";
 import { usePrefsStore } from "../stores/prefs";
 import { useUser } from "../hooks/server";
 import { runningQuery, failedQuery, recentQuery, othersQuery, recent_size, attention_days } from "./api";
@@ -72,7 +73,7 @@ export const NeedsAttention = ({ query }) => {
 
 
 export const Recent = ({ query }) => {
-  const finished = (query.data ?? []).filter(b => !is_running(b)).slice(0, recent_size);
+  const finished = without_evaluations((query.data ?? []).filter(b => !is_running(b))).slice(0, recent_size);
   return <Section id="recent" title="Recent" icon="history">
     {query.isPending && <SkeletonRows count={4} label="Loading your recent batches"/>}
     {query.error && <LoadError what="your recent batches" error={query.error} onRetry={() => query.refetch()}/>}
@@ -98,7 +99,7 @@ export const FromYourProjects = ({ projects }) => {
   const body_id = useId();
   const viewer = useUser().user_id ?? null;
   const query = useQuery({ ...othersQuery(projects, viewer), enabled: open && projects.length > 0 });
-  const batches = query.data ?? [];
+  const batches = without_evaluations(query.data ?? []);
   return <Section
     id="others"
     title={<Button

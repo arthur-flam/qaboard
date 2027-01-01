@@ -94,6 +94,25 @@ assert len(best.params['gamma']) == 33 and len(best.evaluations) == 15
 """, QA_OFFLINE='1')
     self.assertEqual(result.returncode, 0, result.stderr)
 
+  def test_an_optuna_sampler_and_noisy_metrics(self):
+    server = self.server()
+    result = self.tune("""
+import optuna, random, qaboard as qb
+random.seed(1)
+def evaluate(params):
+  return {'loss': 1 + (params['x'] - 0.3) ** 2 + random.gauss(0, 0.01)}
+best = qb.tune(evaluate, experiment='x', objective={'loss': 'min'}, search_space={'x': {'min': 0.0, 'max': 1.0, 'value': 0.9}}, evaluations=20,
+               noisy=True, solver={'sampler': optuna.samplers.TPESampler(seed=1)})
+assert abs(best.params['x'] - 0.3) < 0.2 and -0.3 < best.expected_score < -0.2, best
+assert best.evaluations[-1].params in [e.params for e in best.evaluations[:-1]]
+""", server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('Without luck, probably', result.stderr)
+    batches = [body['data'] for _, path, body, *_ in server.requests if path == '/api/v1/batch/']
+    config = batches[0]['optimization_config']
+    self.assertEqual((config['sampler'], config['noisy']), ('TPESampler', True))
+    self.assertEqual(batches[-1]['optimization_noise']['identical'], False)
+
   def test_problems(self):
     """Said at once: nothing ran for hours"""
     ok = "objective={'loss': 'min'}, search_space={'x': {'min': 0.0, 'max': 1.0}}"

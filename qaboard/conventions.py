@@ -492,6 +492,16 @@ def batch_folder_name(label: str | None) -> Path:
 
 
 
+def evaluation_label(label: str, number: int) -> str:
+  """The batch an automated tuning runs its evaluation `number` in: a name that is fine in folders, shells and addresses"""
+  return f"{label}-eval{number}"
+
+def evaluation_number(batch_label: str, label: str) -> int | None:
+  """The N of evaluation_label(label, N), None for another batch. "<label>|iter<N>": what it was until 2027-01"""
+  import re
+  match = re.fullmatch(re.escape(label) + r"(?:-eval|\|iter)([0-9]{1,9})", batch_label)
+  return int(match.group(1)) if match else None
+
 def batch_dir(outputs_commit, batch_label, save_with_ci=False):
   from qaboard.config import is_ci, subproject
   batch_folder = batch_folder_name(batch_label)

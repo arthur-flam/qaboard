@@ -2,16 +2,17 @@
 // parameter (params.js). The same rules and messages as qaboard/tuning/space.py (tests/fixtures/tuning-config.json): a change in one goes in
 // the other. Pure functions, for optimize_config.js and the form.
 import { is_number, is_object } from '../../utils/types';
-import { check_curve, from_description, parse_curve } from './curves';
+import { KEYS as CURVE_FIELDS, check_curve, from_description, parse_curve } from './curves';
 import { py, g, close_match, unknown_field } from './python_text';
 
 export const TYPES = ['Integer', 'Real', 'Bool', 'Categorical', 'Curve'];
 export const TYPE_LABELS = { Real: 'Number', Integer: 'Whole number', Bool: 'On / off', Categorical: 'Choice', Curve: 'Curve' };
-const NUMBER_FIELDS = ['min', 'max', 'step', 'log', 'value', 'around'];
-const CURVE_FIELDS = ['value', 'size', 'shape', 'points', 'around', 'min', 'max', 'step', 'integer', 'monotonic', 'change', 'fixed_ends', 'keep_sum', 'log'];
+const NUMBER_FIELDS = ['min', 'max', 'step', 'log', 'value', 'around', 'focus'];
+// A range that goes further than this many times the current value is searched mostly near it, as with `focus: true`. Not a range of a few values
+const FOCUS_BEYOND = 10, FOCUS_MIN_COUNT = 20;
 const FIELDS = ['type', ...NUMBER_FIELDS, 'categories', ...CURVE_FIELDS.filter(f => !NUMBER_FIELDS.includes(f))];
 // what we take of a parameter's description: the others (unit, group, source...) are for people
-const DESCRIBED = ['type', 'min', 'max', 'step', 'categories', 'shape'];
+const DESCRIBED = ['type', 'min', 'max', 'step', 'categories', 'shape', 'curve', 'basis'];
 const PREVIOUS = { low: 'min', high: 'max', prior: 'log: true' };
 
 const is_whole = v => is_number(v) && Number.isInteger(v);
@@ -39,6 +40,7 @@ export const description_of = (catalog, name) => {
   return { param, fields, value: values[0]?.value, agreed: values.length <= 1 && !param.partial };
 };
 
+const no_value_to_focus = at => `${at} has a \`focus\` on its current value, and nothing says what it is: give it as \`value\`.`;
 const no_current_value = at => `${at} is searched \`around\` its current value, and nothing says what it is: give it as \`value\`, or a range with \`min\` and \`max\`.`;
 
 // Its type: what it says, else what can't be anything else. `decimal`: one of its numbers was written like 1.0
@@ -55,7 +57,7 @@ const type_of = (at, spec, decimal) => {
     return type;
   }
   if (is_given(spec.categories)) return 'Categorical';
-  if (Array.isArray(spec.value) || ['points', 'size', 'shape', 'monotonic'].some(k => k in spec)) return 'Curve';
+  if (Array.isArray(spec.value) || ['points', 'size', 'shape', 'monotonic', 'curve', 'basis'].some(k => k in spec)) return 'Curve';
   if (typeof spec.value === 'boolean') return 'Bool';
   if (decimal || ['min', 'max', 'step', 'value'].some(k => is_number(spec[k]) && !Number.isInteger(spec[k]))) return 'Real';
   if (is_given(spec.around) && !is_given(spec.value)) throw new Problem(no_current_value(at));
@@ -106,6 +108,21 @@ const bounds_of = (at, spec, integer, notes) => {
   return [low, high];
 };
 
+// {focus: mostly within this share of the current value, or null, far_wider: how many times the value the range goes to, when it's why it has one
+// by default}
+const focus_of = (at, { focus, value, around }, low, high, by, log) => {
+  if (is_given(focus) && typeof focus !== 'boolean' && (!is_number(focus) || focus <= 0))
+    throw new Problem(`${at}'s \`focus\` must be \`true\`, \`false\`, or a positive number, like 0.5 to search mostly within 50% of the current value, not \`${py(focus)}\`.`);
+  const wide = value && !is_given(around) && !log && Math.max(high - value, value - low) > FOCUS_BEYOND * Math.abs(value)
+    && low <= value && value <= high && (by === null || (high - low) / by >= FOCUS_MIN_COUNT);
+  const far_wider = wide ? Math.max(Math.abs(high), Math.abs(low)) / Math.abs(value) : null;
+  if (focus === false) return { focus: null, far_wider };
+  if (!is_given(focus)) return { focus: wide ? 1 : null, far_wider };
+  if (is_given(around)) throw new Problem(`${at} has both \`around\`, a limit, and \`focus\`, a preference: keep one of them.`);
+  if (!is_given(value)) throw new Problem(no_value_to_focus(at));
+  return { focus: focus === true ? (value ? 1 : 0.1) : focus, far_wider };
+};
+
 const number_of = (at, spec, integer, notes) => {
   const [low, high] = bounds_of(at, spec, integer, notes);
   if (integer && !(is_whole(low) && is_whole(high))) throw new Problem(`${at} is an Integer: its bounds must be whole numbers, not ${g(low)} and ${g(high)}.`);
@@ -121,12 +138,12 @@ const number_of = (at, spec, integer, notes) => {
   if (is_number(value) && (value < low || value > high))
     notes.push({ kind: 'outside', text: `${at} is ${g(value)} now, outside of the range searched (${g(low)} to ${g(high)}).` });
   const by = step ?? (integer ? 1 : null);
-  return { low, high, log, step: step ?? null, count: by === null ? null : Math.floor((high - low) / by + 1e-9) + 1 };
+  return { low, high, log, ...focus_of(at, spec, low, high, by, log), step: step ?? null, count: by === null ? null : Math.floor((high - low) / by + 1e-9) + 1 };
 };
 
 /**
  * One parameter of the search, from its fields in the configuration and what the project says of it:
- * {name, given, described, type, spec, low, high, log, step, categories, curve, knobs: [{name, count, choices}], errors, notes: [{kind, text}]}.
+ * {name, given, described, type, spec, low, high, log, focus, far_wider, step, categories, curve, knobs: [{name, count, choices}], errors, notes: [{kind, text}]}.
  * What can't be read has `errors`, and what was read before them.
  */
 export const read_parameter = (name, given, { described = null, decimal = false } = {}) => {
@@ -244,7 +261,8 @@ export const read_space = (config, { catalog, decimals } = {}) => {
       // what the project may complete isn't a problem yet
       const complete = is_given(given) && (('min' in given && 'max' in given) || 'categories' in given || Array.isArray(given.value));
       const waits = ('around' in (given ?? {}) || row.type === 'Curve') && !('value' in given) && !('size' in given);
-      if (!complete || waits || (!('type' in given) && row.errors.some(e => e.includes('say `type: Integer`')))) return { ...row, errors: [] };
+      const unfocused = 'focus' in (given ?? {}) && row.errors.includes(no_value_to_focus(`\`${name}\``));
+      if (!complete || waits || unfocused || (!('type' in given) && row.errors.some(e => e.includes('say `type: Integer`')))) return { ...row, errors: [] };
     } else if (!catalog.params.size && (!given || Object.keys(given).length === 0)) {
       return { ...row, errors: [`\`${name}\` needs a range (\`min\` and \`max\`) or a list of \`categories\`: the project doesn't describe its parameters with params(context).`] };
     } else if (catalog.params.size && !row.described && !catalog.updating) {
@@ -276,11 +294,11 @@ export const space_knobs = rows => rows.flatMap(row => row.knobs);
 
 // ---- what to recommend, like qaboard/tuning/bayesian.py
 
-/** How many evaluations to plan, the baseline included */
-export const recommended_evaluations = knobs => {
+/** How many evaluations to plan, the baseline included. Not more than there are combinations, unless trying them again says more: `noisy` */
+export const recommended_evaluations = (knobs, noisy = false) => {
   const more_choices = knobs.reduce((n, k) => n + Math.max(0, (k.choices ?? 0) - 3), 0);
   const budget = Math.min(100, 15 + 5 * knobs.length + 2 * more_choices);
-  const combinations = knobs.length && knobs.every(k => is_number(k.count)) ? knobs.reduce((n, k) => n * k.count, 1) : Infinity;
+  const combinations = !noisy && knobs.length && knobs.every(k => is_number(k.count)) ? knobs.reduce((n, k) => n * k.count, 1) : Infinity;
   return Math.max(1, Math.min(budget, combinations));
 };
 /** How many of them cover the ranges before the model picks, the baseline included */
@@ -288,15 +306,3 @@ export const recommended_startup = knobs => Math.min(12, Math.max(4, 3 + knobs.l
 
 /** A range over orders of magnitude is better searched on a log scale */
 export const suggest_log = row => ['Real', 'Integer'].includes(row.type) && !row.errors.length && !row.log && !row.step && row.low > 0 && row.high / row.low >= 100;
-
-/**
- * A described range often says what the code accepts (a 16-bit register), not what's worth trying: most evaluations would be far from
- * anything reasonable. How many times the current value it goes to, when that's a lot; null otherwise, and for a range people chose.
- */
-export const far_wider = row => {
-  const { value, around } = row.spec;
-  if (!['Real', 'Integer'].includes(row.type) || row.errors.length || row.log || is_given(around) || !is_number(value) || !value) return null;
-  if (is_object(row.given) && ('min' in row.given || 'max' in row.given)) return null;
-  const times = Math.max(Math.abs(row.high), Math.abs(row.low)) / Math.abs(value);
-  return times >= 20 ? times : null;
-};

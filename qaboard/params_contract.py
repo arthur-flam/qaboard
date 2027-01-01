@@ -44,6 +44,9 @@ OPTIONAL: dict[str, Callable[[Any], bool]] = {
   'unit': lambda v: isinstance(v, str),
   'categories': lambda v: isinstance(v, list),
   'shape': lambda v: isinstance(v, list) and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in v),
+  # how an automated tuning changes a table (tuning/curves.py)
+  'curve': lambda v: isinstance(v, str),
+  'basis': lambda v: isinstance(v, list),
   'default': lambda v: True,
   'description': lambda v: isinstance(v, str),
   'group': lambda v: isinstance(v, str) or isinstance(v, list) and all(isinstance(p, str) for p in v),

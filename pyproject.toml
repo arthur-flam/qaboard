@@ -28,7 +28,9 @@ dependencies = [
     "pyyaml",
     "requests",
     "rich>=13",
-    # automated tuning (tuning/bayesian.py)
+    # automated tuning: with `solver.sampler: optuna*` (tuning/optuna_backend.py)
+    "optuna>=5",
+    # and with ours (tuning/bayesian.py)
     "numpy",
     "scipy",
     "threadpoolctl",  # its small matrices are slower with many threads, much slower on a busy machine
@@ -61,6 +63,8 @@ dev = [
     # rules and checks. .gitlab-ci.yml installs the same versions
     "ruff==0.17.6",
     "ty==1.0.0",
+    # tests/test_tuning_samplers.py: `solver.sampler: optuna-cmaes`
+    "cmaes",
     # stubs for ty: requests and PyYAML ship no types
     "types-PyYAML",
     "types-requests",

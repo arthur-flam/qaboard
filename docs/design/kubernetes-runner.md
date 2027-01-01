@@ -109,7 +109,7 @@ The options' types are checked (`option_errors`) before anything is created, and
   reach runs through a Secret in `job_template` or a shared HOME after `qa auth login`. Batches the server starts get
   their own token (`qab_bat_`, `tokens.mint_for_batch`), forwarded in the ConfigMap: it reads what runs read in the
   project (`actor.BATCH_TOKEN_READS`), sends the results of that batch only (its commit and label, and `qa optimize`'s
-  "<label>|iter<N>", `tokens.batch_allows`; a redo's runs only) and changes nothing else
+  "<label>-eval<N>", `tokens.batch_allows`; a redo's runs only) and changes nothing else
   (`actor.BATCH_TOKEN_ENDPOINTS`), so who reads the namespace can tamper with that batch only.
 - Default pod security context: restricted-compatible (seccomp RuntimeDefault, no privilege escalation, drop ALL,
   `runAsNonRoot` with a UID). Precedence: defaults < `job_template` < options < what QA-Board controls.

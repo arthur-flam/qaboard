@@ -63,6 +63,7 @@ class Progress:
       "constraints": {m: drop_none(o) for m, o in options['constraints'].items()},
       "reference": scorer.reference if scorer else {},
       "pareto": options['pareto'],
+      "noisy": bool(options.get('noisy')),
       "sampler": options['solver']['sampler'],
       # the first evaluations explore
       "n_startup_trials": startup_trials(options['solver'], self.space.knobs),
@@ -73,11 +74,28 @@ class Progress:
       **self.about,
     }
 
+  def noise(self) -> dict[str, Any] | None:
+    """
+    With `noisy: true`. `identical`: the same values always gave the same, so it isn't noisy. Of the best: `measured`, its score, `expected`, its
+    change from the reference without the luck of either, and `evaluations`, those that ran its values.
+    """
+    search = self.search
+    if not self.options.get('noisy'):
+      return None
+    best, reference = search.best(), search.reference
+    if not search.noisy or self.options['pareto'] or best is None or reference is None:
+      return {"identical": search.not_noisy}
+    expected = search.believed[best.number][0][0] - search.believed[reference.number][0][0]
+    same = next((group for group in search.repeats().values() if best in group), [best])
+    return {"identical": False, "best": {"iteration": best.number, "measured": search.scores[best.number].score, "expected": expected, "evaluations": [e.number for e in same]}}
+
   def summary(self) -> dict[str, Any]:
     search = self.search
     data: dict[str, Any] = {"evaluations_completed": len(search.scores), "evaluations_failed": len(search.failures)}
     if self.options['pareto']:
       data["pareto_front"] = [{"iteration": e.number, "params": self.params_of(e), "losses": search.scores[e.number].losses} for e in search.front()]
+    if noise := self.noise():
+      data["optimization_noise"] = noise
     try:
       from .bayesian import explain
       learned = explain(self.space.knobs, search.observations())
@@ -136,6 +154,7 @@ class Progress:
 
   def iteration_run(self, report: Report) -> dict[str, Any]:
     evaluation, score = report.evaluation, report.score
+    first = next((group[0].number for group in self.search.repeats().values() if evaluation in group[1:]), None)
     return {
       "input_type": 'optim_iteration',  # the web app leaves those out of its tables
       "extra_parameters": {**self.options['preset_params'], **report.params},
@@ -144,6 +163,8 @@ class Progress:
       "metrics": {"iteration": evaluation.number, **self.means(evaluation), **({"objective": score.score, **score.metrics} if score else {})},
       "data": {"tuning": {
         "why": evaluation.why, "baseline": evaluation.baseline,
+        # with noisy metrics: the evaluation that ran these values first
+        **({"repeats": first} if first is not None else {}),
         **({"feasible": score.feasible, "violations": score.violations} if score else {"failure": report.failure}),
       }},
     }
@@ -161,8 +182,9 @@ def describe_parameter(p: dict[str, Any]) -> str:
     how = "within {:g}% of its current values".format(curve['around'] * 100) if curve['value'] is not None else f"from {curve['min']:g} to {curve['max']:g}"
     only = f", always {curve['monotonic']}" if curve['monotonic'] else ''
     return f"{size} values through {len(curve['knobs'])} points, {how}{only}"
+  near = " (searched mostly near it)" if p.get('focus') else ''
   step = f" by {p['step']:g}" if p.get('step') else ''
-  return f"{p['type']} from {p['low']:g} to {p['high']:g}{step}{', log scale' if p['log'] else ''}{value}"
+  return f"{p['type']} from {p['low']:g} to {p['high']:g}{step}{', log scale' if p['log'] else ''}{value}{near}"
 
 
 def describe_metrics(metrics: dict[str, float]) -> str:
@@ -174,7 +196,7 @@ def describe_violations(violations: dict[str, float]) -> str:
 
 
 def describe_score(score, reference) -> str:
-  than = "the current values" if reference is not None and reference.baseline else f"iteration {reference.number}" if reference is not None else "before"
+  than = "the current values" if reference is not None and reference.baseline else f"evaluation {reference.number}" if reference is not None else "before"
   change = -100 * score.score
   return f"{abs(change):.3g}% {'better' if change >= 0 else 'worse'} than {than}"
 
@@ -198,7 +220,7 @@ def evaluation_line(search: Search, report: Report) -> str | None:
   if report.evaluation.baseline:
     return f"Baseline: {describe_metrics(score.metrics)}"
   if report.is_best:
-    return f"New best @iteration{report.evaluation.number}: {describe_score(score, search.reference)}  {describe_metrics(score.metrics)}"
+    return f"New best, evaluation {report.evaluation.number}: {describe_score(score, search.reference)}  {describe_metrics(score.metrics)}"
   return None
 
 
@@ -211,13 +233,17 @@ def result_lines(progress: Progress) -> list[str]:
   if search.options['pareto']:
     front = search.front()
     return [f"Best trade-offs: {len(front)} evaluations that no other beats on every metric",
-            *(f"  iteration {e.number}: {describe_metrics(search.scores[e.number].metrics)}  {json.dumps(progress.params_of(e), default=str)[:1000]}" for e in front)]
+            *(f"  evaluation {e.number}: {describe_metrics(search.scores[e.number].metrics)}  {json.dumps(progress.params_of(e), default=str)[:1000]}" for e in front)]
   lines = [] if score.feasible else [f"No parameters respect your limits: the closest are over by {describe_violations(score.violations)}."]
   if best.baseline:
     return [*lines, "Nothing beat the current values."]
+  noise, luck = progress.noise(), ''
+  if noise and (about := noise.get('best')):
+    change, times = -100 * about['expected'], len(about['evaluations'])
+    luck = f" as measured. Without luck, probably {abs(change):.2g}% {'better' if change >= 0 else 'worse'}" + (f": these values ran {times} times" if times > 1 else '')
   return [
     *lines,
-    f"Best: iteration {best.number}, {describe_score(score, reference)}",
+    f"Best: evaluation {best.number}, {describe_score(score, reference)}{luck}",
     *(f"  {metric}: {search.scores[reference.number].metrics[metric]:.6g} → {value:.6g}" for metric, value in score.metrics.items()),
     f"Its parameters: {json.dumps(progress.params_of(best), default=str)}",
   ]

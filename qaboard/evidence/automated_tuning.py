@@ -87,8 +87,8 @@ def automated_results(api: Api, selection: Selection, batch_data: Dict[str, Any]
     lines.append("**Nothing beat the current values.**")
   if not best['within_limits']:
     lines.append("**No evaluation is within the limits**: the closest is first.")
-  lines.append(f"Parameters of the best (iteration {best['iteration']}): `{json.dumps(best['params'], default=str)[:3000]}`")
-  lines += ['', f"| rank | iteration | {' | '.join(code(n) for n in names)} | {' | '.join(i['label'] if i['metric'] == 'objective' else code(i['metric']) for i in infos)} |{' within limits |' if constraints else ''}",
+  lines.append(f"Parameters of the best (evaluation {best['iteration']}): `{json.dumps(best['params'], default=str)[:3000]}`")
+  lines += ['', f"| rank | evaluation | {' | '.join(code(n) for n in names)} | {' | '.join(i['label'] if i['metric'] == 'objective' else code(i['metric']) for i in infos)} |{' within limits |' if constraints else ''}",
             '|' + '---|' * (2 + len(names) + len(infos) + bool(constraints))]
   for row in ranked[:top]:
     lines.append(f"| {row['rank']} | {row['iteration']}{' (current values)' if row['baseline'] else ''} | " + ' | '.join(code(_short(row['params'].get(n))) for n in names) + ' | '

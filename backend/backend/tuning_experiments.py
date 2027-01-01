@@ -1,6 +1,6 @@
 """
 Automated tuning (`qa optimize`), as the server sees it: a batch for the experiment, with a run per evaluation (output_type
-"optim_iteration") and the best evaluation's runs, and a batch "<label>|iter<N>" per evaluation, with its runs. Design:
+"optim_iteration") and the best evaluation's runs, and a batch "<label>-eval<N>" per evaluation, with its runs. Design:
 docs/design/auto-tuning.md. `qa optimize` tells us how it goes with POST /api/v1/batch and `data: {optimization: true...}`.
 
 - Evaluations are reported in order. Once one is, its batch is deleted, unless it failed: its runs' logs say why.
@@ -20,6 +20,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from . import clock
 from .clock import iso
 from .storage import UnsafePathError
+from qaboard.conventions import evaluation_label, evaluation_number
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ RUNNING = 'running'
 ENDED = ('done', 'stopped_early', 'interrupted', 'failed')
 
 # What only the server writes in the batch's data
-SERVER_KEYS = ('optimization_stopped_at', 'optimization_reported_at')
+SERVER_KEYS = ('optimization_stopped_at', 'optimization_reported_at', 'evaluation_of', 'evaluation')
 # What a search says of itself, that the next one in the same batch doesn't inherit when it starts over
 SEARCH_KEYS = ('iteration', 'iterations', 'iteration_label', 'is_best_iter', 'best_iter', 'best_params', 'best_metrics', 'evaluations_completed',
                'evaluations_failed', 'importances', 'pareto_front')
@@ -44,12 +45,32 @@ LOOKED_AT = datetime.timedelta(days=60)
 
 
 def iteration_batches(session, batch) -> list[tuple[int, Any]]:
-  """[(N, the batch "<label>|iter<N>")] of an experiment, in order"""
+  """[(N, its batch)] of an experiment, in order. Only those we know are its own (`marks`): people may name a batch "x-eval1" themselves"""
   from .models import Batch
-  prefix = f"{batch.label}|iter"
-  found = session.query(Batch).filter(Batch.ci_commit_id == batch.ci_commit_id, Batch.label.startswith(prefix, autoescape=True)).all()
-  numbered = [(int(match.group(1)), b) for b in found if (match := re.fullmatch(re.escape(prefix) + r"([0-9]{1,9})", b.label))]
+  found = session.query(Batch).filter(Batch.ci_commit_id == batch.ci_commit_id, Batch.label.startswith(batch.label, autoescape=True)).all()
+  numbered = [(number, b) for b in found if (number := evaluation_number(b.label, batch.label)) is not None
+              and ((b.data or {}).get('evaluation_of') == batch.label or '|iter' in b.label)]
   return sorted(numbered, key=lambda item: item[0])
+
+
+def marks(label: str, number: int) -> dict[str, Any]:
+  """What says, in its data, that a batch is an experiment's evaluation"""
+  return {"evaluation_of": label, "evaluation": number}
+
+
+def marks_of_new(label: str, find_batch) -> dict[str, Any]:
+  """The marks of a batch that is being created: {} unless it's an evaluation of an experiment that said it began. `find_batch`: label -> batch"""
+  match = re.fullmatch(r"(.+)-eval([0-9]{1,9})", label, re.DOTALL)
+  experiment = find_batch(match.group(1)) if match else None
+  return marks(match.group(1), int(match.group(2))) if match and experiment is not None and (experiment.data or {}).get('optimization') else {}
+
+
+def mark(session, batch, number: int) -> None:
+  """An evaluation the experiment reports whose batch was created before we knew the experiment (QA-Board couldn't be reached...). The caller commits"""
+  from .models import Batch
+  found = session.query(Batch).filter(Batch.ci_commit_id == batch.ci_commit_id, Batch.label == evaluation_label(batch.label, number)).one_or_none()
+  if found is not None and (found.data or {}).get('evaluation_of') != batch.label:
+    found.data = {**(found.data or {}), **marks(batch.label, number)}
 
 
 def _evaluations(session, batch):

@@ -153,9 +153,11 @@ class CiCommit(Base):
     # a batch): checking then inserting would fail one of them on the (ci_commit_id, label) unique constraint.
     # The INSERT waits for another transaction that inserted the batch, then does nothing.
     from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from ..tuning_experiments import marks_of_new
+    marks = marks_of_new(label, lambda experiment: session.query(Batch).filter(Batch.ci_commit_id == self.id, Batch.label == experiment).one_or_none())
     session.execute(
       pg_insert(Batch)
-      .values(ci_commit_id=self.id, label=label)
+      .values(ci_commit_id=self.id, label=label, **({"data": marks} if marks else {}))
       .on_conflict_do_nothing(index_elements=['ci_commit_id', 'label'])
     )
     batch = session.query(Batch).filter(Batch.ci_commit_id == self.id, Batch.label == label).one()

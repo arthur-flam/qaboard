@@ -97,16 +97,16 @@ class FakeBatch:
 def optimization(batch_api, monkeypatch):
   """A commit with a CI batch, an optimization batch "tune" holding a previous best run, and its iteration batches"""
   ci_run = FakeOutput("ci")
-  previous_best = FakeOutput("previous-best", data={"optimization_best": "tune|iter1"})
+  previous_best = FakeOutput("previous-best", data={"optimization_best": "tune-eval1"})
   iteration_summary = FakeOutput("iteration-1", output_type="optim_iteration")
   new_best = FakeOutput("new-best")
   batches = {
     "default": FakeBatch("default", [ci_run]),
     "tune": FakeBatch("tune", [previous_best, iteration_summary]),
-    "tune|iter1": FakeBatch("tune|iter1"),
-    "tune|iter2": FakeBatch("tune|iter2", [new_best]),
-    "tune|iter3": FakeBatch("tune|iter3"),
-    "tune|iterate": FakeBatch("tune|iterate"),
+    "tune-eval1": FakeBatch("tune-eval1"),
+    "tune-eval2": FakeBatch("tune-eval2", [new_best]),
+    "tune-eval3": FakeBatch("tune-eval3"),
+    "tune-evaluate": FakeBatch("tune-evaluate"),
   }
   ci_commit = batch_api.CiCommit.get_or_create.return_value
   ci_commit.get_or_create_batch.side_effect = lambda label: batches.setdefault(label, FakeBatch(label))
@@ -115,6 +115,7 @@ def optimization(batch_api, monkeypatch):
   monkeypatch.setattr(batch_api, "db_session", db_session)
   # (which iterations' batches go: integration_tests/test_tuning_experiments.py)
   cleaned = []
+  monkeypatch.setattr(batch_api.tuning_experiments, "mark", lambda *args: None)
   monkeypatch.setattr(batch_api.tuning_experiments, "clean_up", lambda session, batch, iteration: cleaned.append((batch.label, iteration)))
   return SimpleNamespace(batches=batches, ci_run=ci_run, previous_best=previous_best, new_best=new_best,
                          iteration_summary=iteration_summary, db_session=db_session, cleaned=cleaned)
@@ -128,19 +129,19 @@ def post_optimization(batch_api, dummy_app, batch_label, **data):
 
 def test_optimization_replaces_its_previous_best(batch_api, dummy_app, optimization):
   # What `qa optimize` sends when iteration 2 is the new best
-  response = post_optimization(batch_api, dummy_app, "tune", iteration=2, iteration_label="tune|iter2", is_best_iter=True)
+  response = post_optimization(batch_api, dummy_app, "tune", iteration=2, iteration_label="tune-eval2", is_best_iter=True)
   assert response.get_json()["status"] == "OK"
   tune = optimization.batches["tune"]
   assert optimization.previous_best.deleted_files
   assert not optimization.iteration_summary.deleted_files
-  assert optimization.new_best.batch is tune and optimization.new_best.data["optimization_best"] == "tune|iter2"
+  assert optimization.new_best.batch is tune and optimization.new_best.data["optimization_best"] == "tune-eval2"
   assert tune.data["best_iter"] == 2
   assert optimization.cleaned == [("tune", 2)]
 
 
 def test_optimization_never_deletes_other_runs(batch_api, dummy_app, optimization):
   # Ingest is unauthenticated: a request naming the CI batch may not delete its runs
-  response = post_optimization(batch_api, dummy_app, "default", iteration=2, iteration_label="default|iter2", is_best_iter=True,
+  response = post_optimization(batch_api, dummy_app, "default", iteration=2, iteration_label="default-eval2", is_best_iter=True,
                                keep_all_best_iters=False)
   assert response.get_json()["status"] == "OK"
   assert not optimization.ci_run.deleted_files
@@ -151,7 +152,7 @@ def test_optimization_never_deletes_other_runs(batch_api, dummy_app, optimizatio
 
 @pytest.mark.parametrize("data", [
   {"iteration": 2, "iteration_label": "default", "is_best_iter": True},  # would move the CI runs into "tune"
-  {"iteration": 2, "iteration_label": "tune|iter3", "is_best_iter": True},
+  {"iteration": 2, "iteration_label": "tune-eval3", "is_best_iter": True},
   {"iteration": "2"},
   {},
 ])

@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from backend.config import qaboard_url
+from qaboard.conventions import evaluation_label
 from qaboard.key_metrics import with_key_metrics
 from qaboard.matching import with_area
 from qaboard.targets import describe
@@ -250,7 +251,7 @@ def tuning_summary(session, batch, ci_commit, metrics_config):
     'iteration': (o.metrics or {}).get('iteration'), 'objective': (o.metrics or {}).get('objective'),
     'params': tuning_params(o.extra_parameters), 'is_failed': bool(o.is_failed), 'tuning': (o.data or {}).get('tuning'),
   } for o in outputs if o.output_type == 'optim_iteration']
-  best = f"{batch.label}|iter{(batch.data or {}).get('best_iter')}"
+  best = evaluation_label(batch.label, (batch.data or {}).get('best_iter') or 0)
   runs = [(o, batch.label) for o in outputs if (o.data or {}).get('optimization_best') == best]
   return summarize_tuning(evaluations, described(runs, definitions_of(batch, ci_commit)), batch.data or {}, metrics_config)
 

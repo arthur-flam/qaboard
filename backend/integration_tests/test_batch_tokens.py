@@ -209,30 +209,30 @@ def test_nginx_asks_before_receiving_a_batch_tokens_files(logged_in, make_client
 
 
 def test_qa_optimize_sends_its_iterations(logged_in, make_client, uploads_root):
-  """`qa optimize` runs each evaluation in a batch "<label>|iter<N>", with the same token, then updates its batch"""
+  """`qa optimize` runs each evaluation in a batch "<label>-eval<N>", with the same token, then updates its batch"""
   logged_in('alice', is_admin=True)
   _, secret = batch_token('alice', batch="tuning", optimize=True, until_stopped=True)
   client = make_client()
   for iteration in (1, 2):
-    run = start_run(client, secret, batch_label=f"tuning|iter{iteration}", data={"root_command_id": f"iteration-{iteration}"})
+    run = start_run(client, secret, batch_label=f"tuning-eval{iteration}", data={"root_command_id": f"iteration-{iteration}"})
     assert run.status_code == 200, run.get_json()
   answer = client.post('/api/v1/batch/', headers=bearer(secret), json=commit_payload(batch_label="tuning", data={
-    "optimization": True, "iteration": 2, "is_best_iter": True, "iteration_label": "tuning|iter2"}))
+    "optimization": True, "iteration": 2, "is_best_iter": True, "iteration_label": "tuning-eval2"}))
   assert answer.status_code == 200, answer.get_json()
   assert refused(start_run(client, secret, batch_label="tuning|other"))
   # every run of the best evaluation is kept in the tuning's batch, not every other one
   for name in ('a.txt', 'b.txt', 'c.txt'):
-    assert start_run(client, secret, batch_label="tuning|iter3", rel_input_path=f"inputs/{name}").status_code == 200
+    assert start_run(client, secret, batch_label="tuning-eval3", rel_input_path=f"inputs/{name}").status_code == 200
   answer = client.post('/api/v1/batch/', headers=bearer(secret), json=commit_payload(batch_label="tuning", data={
-    "optimization": True, "iteration": 3, "is_best_iter": True, "iteration_label": "tuning|iter3"}))
+    "optimization": True, "iteration": 3, "is_best_iter": True, "iteration_label": "tuning-eval3"}))
   assert answer.status_code == 200, answer.get_json()
   from backend.models import Batch
   kept = sorted(o.test_input.path for o in Batch.query.filter(Batch.label == 'tuning').one().outputs)
   assert kept == ['inputs/a.txt', 'inputs/b.txt', 'inputs/c.txt']
-  assert refused(start_run(client, secret, batch_label="other|iter1"))
+  assert refused(start_run(client, secret, batch_label="other-eval1"))
   # tokens of other batches can't send iterations
   _, tuning = batch_token('alice', command_id="66666666-6666-4666-8666-666666666666", batch="tuning")
-  assert refused(start_run(client, tuning, batch_label="tuning|iter3"))
+  assert refused(start_run(client, tuning, batch_label="tuning-eval3"))
 
 
 def test_a_redo_runs_pending_runs_of_another_command(logged_in, make_client, uploads_root):

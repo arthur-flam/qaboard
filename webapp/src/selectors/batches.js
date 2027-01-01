@@ -6,6 +6,7 @@ import { filter_batch } from "../utils/runFilters";
 import { can_have_reference, matching_output, index_outputs, is_new_area } from "../matching/match";
 import { suggest_pairs } from "../matching/names";
 import { empty_batch } from "../defaults";
+import { listed_labels } from "../utils/batchName";
 import { default_sort_by, effective_sort_order, pipelines_first, sorted_by_attention, sorted_ids } from "./sorting";
 import { attention_metrics, attention_of } from "./attention";
 import { default_group_by, grouped } from "./groups";
@@ -23,9 +24,8 @@ import { chosen_metrics, with_key_metrics } from "../metrics/keyMetrics";
 /** @type {(commit: LoadingCommit | null | undefined, label: string) => string} */
 export const available_batch = (commit, label) => {
   if (!commit?.batches) return label;
-  const labels = Object.keys(commit.batches);
-  if (labels.length === 1 || !commit.batches[label])
-    return commit.batches.default ? 'default' : labels[0] ?? label;
+  if (Object.keys(commit.batches).length === 1 || !commit.batches[label])
+    return commit.batches.default ? 'default' : listed_labels(commit.batches)[0] ?? label;
   return label;
 };
 

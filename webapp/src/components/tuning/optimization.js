@@ -8,6 +8,7 @@
 //   values), what it breaks of the limits, or why it failed.
 // - the batch's data: how the search stands (`optimization_status`...), what it searches (`optimization_config`), what its model learned
 //   (`importances`, `optimization_model`), and the best.
+// - when the metrics are noisy (`noisy: true`): `optimization_noise`, the best without its luck, and the evaluations that ran its values.
 // Batches tuned before December 2026 have another objective, a sum of metrics, and compare with nothing: `relative` is false. They open, no more.
 import { is_number, is_object } from '../../utils/types';
 import { mean_change } from './curve_plot';
@@ -28,6 +29,8 @@ export const iterations = (outputs, scores = {}) => Object.values(outputs ?? {})
       failed: !!o.is_failed || objective === null,
       failure: tuning.failure ?? null,
       baseline: !!tuning.baseline,
+      // noisy metrics: the evaluation that ran these values first
+      repeats: tuning.repeats ?? null,
       feasible: score.feasible !== false,
       violations: score.violations ?? {},
       params: o.extra_parameters ?? {},
@@ -95,6 +98,15 @@ export const summarize = (data, evaluations) => {
       last_improvement = e.iteration;
     }
   }
+  // noisy metrics: the best measure may only be the luckiest. The search says which values it believes in, what to expect of them, and how
+  // often they ran. Found when they first ran: running them again isn't finding nothing better.
+  const noise = is_object(data?.optimization_noise) ? data.optimization_noise : null;
+  const believed = noise?.best && completed.find(e => e.iteration === noise.best.iteration);
+  if (believed) {
+    best = believed;
+    last_improvement = Math.min(believed.iteration, ...(noise.best.evaluations ?? []));
+  }
+  const expected = believed && is_number(noise.best.expected) ? noise.best.expected : best?.objective ?? null;
   const budget = is_number(data?.iterations) ? data.iterations : null;
   const last = evaluations.length > 0 ? evaluations[evaluations.length - 1].iteration : 0;
   // Pareto mode: the search improves when the front of best trade-offs changes, i.e. when an evaluation joins it
@@ -118,8 +130,14 @@ export const summarize = (data, evaluations) => {
     baseline,
     reference,
     best,
+    // its score, without its luck when the metrics are noisy
+    expected,
+    // {measured, times: how many evaluations ran the best values}
+    confirmed: believed ? { measured: believed.objective, times: noise.best.evaluations?.length ?? 1 } : null,
+    // `noisy: true`, and the same values always measured the same
+    not_noisy: noise?.identical === true,
     // what it won: 0.05 is 5% better. (before, a difference of sums of metrics)
-    gain: best && reference ? (relative ? -best.objective : reference.objective - best.objective) : null,
+    gain: best && reference ? (relative ? -expected : reference.objective - best.objective) : null,
     last_improvement,
     since_improvement: last_improvement === null ? null : last - last_improvement,
     startup: config.sampler === 'random' ? null : (config.n_startup_trials ?? null),
@@ -188,6 +206,7 @@ export const insights = (summary, space) => {
   if (s === 'failed')
     return found;
   if (!best) return found;
+  if (summary.not_noisy) found.push({ kind: 'not_noisy', intent: 'none', running });
 
   if (!best.feasible) found.push({ kind: 'over_limits', intent: 'warning', violations: best.violations, running });
   else if (best.baseline && completed > 1 && !pareto) found.push({ kind: 'nothing_better', intent: 'none', tried: completed - 1, running });
@@ -200,7 +219,7 @@ export const insights = (summary, space) => {
     const late = since_improvement !== null && since_improvement <= Math.max(1, Math.floor(0.2 * last));
     const flat = since_improvement !== null && since_improvement >= Math.max(8, Math.ceil(0.35 * last));
     // the model's answer when it has one, else when it last got better
-    const enough = expected_gain === null ? flat : expected_gain < Math.max(CONVERGED_SHARE * Math.max(0, -best.objective), CONVERGED_GAIN);
+    const enough = expected_gain === null ? flat : expected_gain < Math.max(CONVERGED_SHARE * Math.max(0, -summary.expected), CONVERGED_GAIN);
     const more = !enough && (expected_gain === null ? late : expected_gain >= WORTH_IT);
     if (s === 'stopped_early') found.push({ kind: 'stopped_early', intent: 'success', ...stands });
     else if (more) found.push({ kind: 'still_improving', intent: 'primary', ...stands, running });

@@ -27,7 +27,7 @@ import { DoneAtTag } from "../components/DoneAtTag";
 import { LazyPopover, LazyTooltip } from "../components/LazyPopover";
 import { format } from "../utils/numbers";
 import { shortId, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils/commits";
-import { pretty_label } from "../utils/batchName";
+import { listed_labels, pretty_label } from "../utils/batchName";
 import { metric_info } from "../metrics/metricDefinitions";
 import { commit_url as git_commit_url } from "../git"
 import { milestones_of, milestone_name } from '../milestones/api'
@@ -156,7 +156,7 @@ const LinkTag = ({ to, intent, style, children, ref }) => {
 
 // The batch we show for a commit: the default batch (usually the CI's), unless only other batches have runs
 const ci_batch_of = (commit, default_batch = "default") => {
-  const batches_with_results = Object.keys(commit.batches ?? {}).filter(label => has_outputs_in_batch(label)(commit));
+  const batches_with_results = listed_labels(commit.batches).filter(label => has_outputs_in_batch(label)(commit));
   const label = (!has_outputs_in_batch(default_batch)(commit) && batches_with_results.length > 0) ? batches_with_results[0] : default_batch;
   return { label, batch: commit.batches?.[label] };
 }
@@ -238,7 +238,7 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         </div>
       );
 
-    let tuning_batches_labels = Object.keys(commit.batches).filter(label => label !== ci_batch_label);
+    let tuning_batches_labels = listed_labels(commit.batches).filter(label => label !== ci_batch_label);
 
     const { available_metrics={} } = project_data.data?.qatools_metrics || {};
     const headline_metric = headline_metric_key(project_data.data?.qatools_metrics, ci_batch.aggregated_metrics);
@@ -803,7 +803,7 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
         </LazyTooltip>;
 
   const waiting_outputs = ci_batch.pending_outputs - ci_batch.running_outputs;
-  const other_batches = Object.keys(commit.batches).filter(label => label !== ci_batch_label);
+  const other_batches = listed_labels(commit.batches).filter(label => label !== ci_batch_label);
   const { available_metrics={} } = project_data.data?.qatools_metrics || {};
   const headline_metric = headline_metric_key(project_data.data?.qatools_metrics, ci_batch.aggregated_metrics);
   const metric = headline_metric ? metric_info(available_metrics, headline_metric) : {};

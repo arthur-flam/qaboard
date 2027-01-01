@@ -31,6 +31,7 @@ import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
 import { Callout } from "../headings";
 import { plural } from "../../utils/plural";
+import { evaluation_of } from "../../utils/batchName";
 
 // `code` in qa optimize's messages
 const WithCode = ({ text }) => String(text).split(/`([^`]+)`/).map((part, i) => i % 2 ? <code key={i}>{part}</code> : part);
@@ -48,7 +49,7 @@ const StatusTag = ({ status }) => {
   return <Tag intent={tag.intent} icon={tag.icon} minimal round size="large" data-testid="optimization-status">{tag.text}</Tag>;
 };
 
-const sampler_names = { random: 'random search' };
+const sampler_names = { random: 'random search', optuna: 'Optuna', 'optuna-tpe': 'Optuna', 'optuna-gp': 'Optuna, Gaussian processes', 'optuna-cmaes': 'Optuna, CMA-ES' };
 
 const duration = (start, end) => {
   if (!start) return null;
@@ -75,11 +76,20 @@ const useSearchAgain = (project, batch, done) => {
   };
 };
 
+// The batches evaluations have while they run, and that the failed ones keep: {number: label}
+const evaluation_batches = (commit, label) => Object.fromEntries(Object.entries(commit?.batches ?? {})
+  .map(([name, batch]) => [evaluation_of(batch), name])
+  .filter(([evaluation]) => evaluation?.experiment === label)
+  .map(([{ number }, name]) => [number, name]));
+// "in the last evaluation", "in the last 7 evaluations"
+const evaluations_since = n => n === 1 ? 'evaluation' : plural(n, 'evaluation');
+const open_logs_of = batch => updateSelected({ selected_batch_new: batch, selected_views: 'logs' });
+
 const list_of = names => names.map((n, i) => <span key={n}>{i > 0 && (i === names.length - 1 ? ' and ' : ', ')}<Code>{n}</Code></span>);
 
 // What an insight says: {icon, title, text, action}. optimization.js decides which apply. Each says what to do, and when a click
 // can do it, has the button. `again`: useSearchAgain(). `sdk`: a script's search, that only the script continues
-const insight_content = (insight, { onOpenLogs, onRunBest, again, sdk, space, summary, available_metrics }) => {
+const insight_content = (insight, { batches, onRunBest, again, sdk, space, summary, available_metrics }) => {
   const { kind } = insight;
   const button = (icon, text, change) => again && <Button size="small" icon={icon} text={text} onClick={() => again(change)} data-testid={`do-${kind}`}/>;
   const how_to_go_on = sdk && <> To go on, run your script again with more <Code>evaluations</Code>: it starts from these.</>;
@@ -91,9 +101,11 @@ const insight_content = (insight, { onOpenLogs, onRunBest, again, sdk, space, su
     const why = [...new Set((insight.failures ?? []).map(f => f.failure))];
     return {
       icon: 'error', title: `${plural(n, 'evaluation')} failed`,
-      text: <>Iteration{n > 1 ? 's' : ''} {insight.iterations.slice(0, 8).join(', ')}{n > 8 ? '…' : ''}: the search keeps away from such values.
+      text: <>Evaluation{n > 1 ? 's' : ''} {insight.iterations.slice(0, 8).join(', ')}{n > 8 ? '…' : ''}: the search keeps away from such values.
         {why.length > 0 && <> {why.slice(0, 2).map(text => <span key={text} style={{ display: 'block' }}><WithCode text={text}/></span>)}{why.length > 2 && `…and ${why.length - 2} other reasons.`}</>}</>,
-      action: !sdk && <Button size="small" icon="console" text="Open the logs" onClick={onOpenLogs}/>,
+      action: insight.iterations.some(number => batches[number]) && <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {insight.iterations.filter(number => batches[number]).slice(-3).map(number => <Button key={number} size="small" icon="console" text={`Logs of evaluation ${number}`} onClick={() => open_logs_of(batches[number])}/>)}
+      </span>,
     };
   }
   if (kind === 'also_worse') return {
@@ -102,6 +114,11 @@ const insight_content = (insight, { onOpenLogs, onRunBest, again, sdk, space, su
       If that's not fine, set a limit: the search then keeps within it.</>,
     action: again && <Button size="small" icon="disable" text="Limit them…" data-testid="do-also_worse"
       onClick={() => again(config => ({ ...config, constraints: { ...config.constraints, ...Object.fromEntries(insight.metrics.map(({ metric, from }) => [metric, { [available_metrics?.[metric]?.smaller_is_better === false ? 'min' : 'max']: Number(from.toPrecision(4)), over: 'mean' }])) } }))}/>,
+  };
+  if (kind === 'not_noisy') return {
+    icon: 'repeat', title: "These metrics aren't noisy",
+    text: <>Running the same values again gave exactly the same metrics.{!insight.running && <> Without <strong>My metrics are noisy</strong>, the next search spends all its evaluations on new values.</>}</>,
+    action: button('repeat', 'Search without it…', ({ noisy: _noisy, ...config }) => config),
   };
   if (kind === 'over_limits') return {
     icon: 'warning-sign', title: 'Nothing respects your limits yet',
@@ -120,11 +137,11 @@ const insight_content = (insight, { onOpenLogs, onRunBest, again, sdk, space, su
   const better = insight.pareto ? 'new best trade-off' : 'better values';
   if (kind === 'stopped_early') return {
     icon: 'tick-circle', title: 'It stopped early',
-    text: <>{summary.early_stopping === true ? 'More evaluations were unlikely to find much better' : `No ${better} in the last ${plural(insight.since, 'evaluation')}`}, so it didn't use its whole budget.{how_to_go_on}</>,
+    text: <>{summary.early_stopping === true ? 'More evaluations were unlikely to find much better' : `No ${better} in the last ${evaluations_since(insight.since)}`}, so it didn't use its whole budget.{how_to_go_on}</>,
     action: can_narrow && button('zoom-in', 'Narrow the ranges…', narrow(space, summary.best)),
   };
   const expected = is_number(insight.expected_gain) && insight.expected_gain > 0 ? <> The model expects the next evaluation to win about {num(Number((insight.expected_gain * 100).toPrecision(2)))}% more.</> : null;
-  const when = insight.best === insight.last ? 'the last one' : `iteration ${insight.best} of ${insight.last}`;
+  const when = insight.best === insight.last ? 'the last one' : `evaluation ${insight.best} of ${insight.last}`;
   if (kind === 'still_improving') return insight.running
     ? { icon: 'trending-up', title: 'Still improving', text: <>The latest {insight.pareto ? 'best trade-off' : 'best'} is {when}.{expected}</> }
     : {
@@ -134,7 +151,7 @@ const insight_content = (insight, { onOpenLogs, onRunBest, again, sdk, space, su
       };
   if (kind === 'converged') return {
     icon: 'tick-circle', title: 'It has likely found the best of these ranges',
-    text: <>{insight.since > 0 && <>No {better} in the last {plural(insight.since, 'evaluation')}. </>}More evaluations are unlikely to help much{insight.expected_gain !== null && ', says its model'}.
+    text: <>{insight.since > 0 && <>No {better} in the last {evaluations_since(insight.since)}. </>}More evaluations are unlikely to help much{insight.expected_gain !== null && ', says its model'}.
       {can_narrow && !insight.running && !sdk && <> To refine, narrow the ranges around the best values{curves && ' (curves stay as they are)'}.</>}</>,
     action: !insight.running && can_narrow && button('zoom-in', 'Narrow the ranges…', narrow(space, summary.best)),
   };
@@ -213,7 +230,7 @@ const ConvergencePlot = ({ evaluations, space, summary, dark }) => {
   const dots = (list, name, marker, extra = '') => list.length > 0 && {
     type: 'scatter', mode: 'markers', name, x: list.map(e => e.iteration), y: list.map(e => axis.y(e.objective)),
     text: list.map(e => hover_params(e.params, space)), marker: { size: 7, opacity: 0.85, ...marker },
-    hovertemplate: `Iteration %{x}${extra}<br>%{y:.3g}${axis.suffix}<br>%{text}<extra></extra>`,
+    hovertemplate: `Evaluation %{x}${extra}<br>%{y:.3g}${axis.suffix}<br>%{text}<extra></extra>`,
   };
   const failed = evaluations.filter(e => e.failed);
   const traces = [
@@ -226,11 +243,11 @@ const ConvergencePlot = ({ evaluations, space, summary, dark }) => {
     summary.best?.feasible && {
       type: 'scatter', mode: 'markers', name: 'Best', x: [summary.best.iteration], y: [axis.y(summary.best.objective)],
       marker: { symbol: 'star', size: 16, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } },
-      hovertemplate: `Best: iteration %{x}<br>%{y:.3g}${axis.suffix}<extra></extra>`,
+      hovertemplate: `Best: evaluation %{x}<br>%{y:.3g}${axis.suffix}<extra></extra>`,
     },
     failed.length > 0 && {
       type: 'scatter', mode: 'markers', name: 'Failed', x: failed.map(e => e.iteration), y: failed.map(() => 0.02), yaxis: 'y2',
-      marker: { symbol: 'x-thin', size: 10, line: { color: dark ? Colors.RED4 : Colors.RED3, width: 2 } }, hovertemplate: 'Iteration %{x} failed<extra></extra>',
+      marker: { symbol: 'x-thin', size: 10, line: { color: dark ? Colors.RED4 : Colors.RED3, width: 2 } }, hovertemplate: 'Evaluation %{x} failed<extra></extra>',
     },
   ].filter(Boolean);
   const shapes = [], annotations = [];
@@ -293,7 +310,7 @@ const ParameterEffect = ({ dimension, evaluations, summary, importance, dark, ta
       size: 7, opacity: 0.85, symbol: shown.map(e => e.feasible ? 'circle' : 'circle-open'),
       color: shown.map(e => e.iteration), colorscale: dark ? [[0, '#5f6b7c'], [1, Colors.BLUE5]] : [[0, '#c5cbd3'], [1, Colors.BLUE1]], cmin: 1, cmax: Math.max(2, summary.last),
     },
-    hovertemplate: `${dimension.name}: %{text}<br>%{y:.3g}${axis.suffix}<br>Iteration %{customdata}<extra></extra>`,
+    hovertemplate: `${dimension.name}: %{text}<br>%{y:.3g}${axis.suffix}<br>Evaluation %{customdata}<extra></extra>`,
   });
   const best = target ? null : summary.best;
   if (best && x_of(best) !== undefined) traces.push({
@@ -345,7 +362,7 @@ const CurveResult = ({ dimension, evaluations, summary, importance }) => {
           <Lines
             label={`${dimension.name}: ${now ? 'its current values, ' : ''}the best, and ${shown.length} others the search tried`} height={170}
             lines={[
-              ...shown.map((e, i) => ({ key: e.iteration, values: e.params[dimension.name], color, opacity: 0.1 + 0.4 * (1 - i / Math.max(1, shown.length)), title: `Iteration ${e.iteration}${summary.relative && !summary.pareto ? `: ${change_text(e.objective)}` : ''}` })).reverse(),
+              ...shown.map((e, i) => ({ key: e.iteration, values: e.params[dimension.name], color, opacity: 0.1 + 0.4 * (1 - i / Math.max(1, shown.length)), title: `Evaluation ${e.iteration}${summary.relative && !summary.pareto ? `: ${change_text(e.objective)}` : ''}` })).reverse(),
               ...(now ? [{ key: 'now', values: now, color: 'currentColor', width: 1.5, dash: '5 4' }] : []),
               ...(best ? [{ key: 'best', values: best, color, width: 3 }] : []),
             ]}
@@ -373,8 +390,8 @@ const ParetoPlot = ({ evaluations, space, data, available_metrics, dark }) => {
   const hover = e => hover_params(e.params, space);
   const direction = m => available_metrics?.[m]?.smaller_is_better === false ? 'higher is better' : 'lower is better';
   const traces = [
-    { type: 'scatter', mode: 'markers', name: 'Evaluation', x: completed.map(e => e.metrics[mx] * scale(mx)), y: completed.map(e => e.metrics[my] * scale(my)), text: completed.map(hover), marker: { color: Colors.GRAY3, size: 7, opacity: 0.6 }, hovertemplate: 'Iteration %{customdata}<br>%{text}<extra></extra>', customdata: completed.map(e => e.iteration) },
-    { type: 'scatter', mode: 'lines+markers', name: 'Best trade-offs', x: front.map(e => e.metrics[mx] * scale(mx)), y: front.map(e => e.metrics[my] * scale(my)), text: front.map(hover), customdata: front.map(e => e.iteration), line: { color: primary, width: 2, dash: 'dot' }, marker: { color: primary, size: 11 }, hovertemplate: 'Iteration %{customdata}<br>%{text}<extra></extra>' },
+    { type: 'scatter', mode: 'markers', name: 'Evaluation', x: completed.map(e => e.metrics[mx] * scale(mx)), y: completed.map(e => e.metrics[my] * scale(my)), text: completed.map(hover), marker: { color: Colors.GRAY3, size: 7, opacity: 0.6 }, hovertemplate: 'Evaluation %{customdata}<br>%{text}<extra></extra>', customdata: completed.map(e => e.iteration) },
+    { type: 'scatter', mode: 'lines+markers', name: 'Best trade-offs', x: front.map(e => e.metrics[mx] * scale(mx)), y: front.map(e => e.metrics[my] * scale(my)), text: front.map(hover), customdata: front.map(e => e.iteration), line: { color: primary, width: 2, dash: 'dot' }, marker: { color: primary, size: 11 }, hovertemplate: 'Evaluation %{customdata}<br>%{text}<extra></extra>' },
   ];
   const now = completed.find(e => e.baseline);
   if (now) traces.push({ type: 'scatter', mode: 'markers', name: 'Current values', x: [now.metrics[mx] * scale(mx)], y: [now.metrics[my] * scale(my)], marker: { symbol: 'diamond-open', size: 13, color: dark ? Colors.WHITE : Colors.DARK_GRAY3, line: { width: 2 } }, hovertemplate: 'The current values<extra></extra>' });
@@ -388,7 +405,11 @@ const ParetoPlot = ({ evaluations, space, data, available_metrics, dark }) => {
 };
 
 
-const IterationsTable = ({ evaluations, space, metrics, available_metrics, summary, front_ids }) => {
+const FailedTag = ({ evaluation, batch }) => batch
+  ? <Button size="small" variant="minimal" intent={Intent.DANGER} icon="error" text="failed: logs" title={evaluation.failure ?? undefined} aria-label={`Evaluation ${evaluation.iteration} failed: open its logs`} onClick={() => open_logs_of(batch)}/>
+  : <Tag minimal intent={Intent.DANGER} icon="error" title={evaluation.failure ?? undefined}>failed</Tag>;
+
+const IterationsTable = ({ evaluations, batches, space, metrics, available_metrics, summary, front_ids }) => {
   const { pareto, best } = summary;
   const [sort, setSort] = useState(pareto ? 'iteration' : 'objective');
   const [all, setAll] = useState(false);
@@ -405,7 +426,7 @@ const IterationsTable = ({ evaluations, space, metrics, available_metrics, summa
       <HTMLTable compact striped interactive style={{ width: '100%' }} data-testid="iterations-table">
         <thead>
           <tr>
-            {header('iteration', 'Iteration')}
+            {header('iteration', 'Evaluation')}
             {!pareto && header('objective', summary.relative ? (summary.baseline ? 'Than now' : 'Than the first') : 'Objective')}
             {metrics.map(m => <th key={m} style={{ whiteSpace: 'nowrap' }}>{metric_label(available_metrics, m)}</th>)}
             {space.map(d => <th key={d.name}><Code>{d.name}</Code></th>)}
@@ -416,12 +437,13 @@ const IterationsTable = ({ evaluations, space, metrics, available_metrics, summa
             <td className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>
               {e.iteration}
               {e.baseline && <Tag minimal style={{ marginLeft: 6 }}>current values</Tag>}
-              {pareto && e.failed && <Tag minimal intent={Intent.DANGER} icon="error" style={{ marginLeft: 6 }}>failed</Tag>}
+              {e.repeats !== null && <Tag minimal style={{ marginLeft: 6 }}>same values as {e.repeats}</Tag>}
+              {pareto && e.failed && <span style={{ marginLeft: 6 }}><FailedTag evaluation={e} batch={batches[e.iteration]}/></span>}
               {!pareto && e === best && e.feasible && <Tooltip content="The best values" hoverOpenDelay={200}><span role="img" aria-label="The best values"><Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></span></Tooltip>}
               {front_ids.has(e.iteration) && <Tooltip content="On the Pareto front: a best trade-off" hoverOpenDelay={200}><Icon icon="star" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></Tooltip>}
               {!e.failed && !e.feasible && <Tooltip content={`Over your limits: ${over(e)}`} hoverOpenDelay={200}><Tag minimal intent={Intent.WARNING} style={{ marginLeft: 6 }}>over a limit</Tag></Tooltip>}
             </td>
-            {!pareto && <td className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>{e.failed ? <Tag minimal intent={Intent.DANGER} icon="error" title={e.failure ?? undefined}>failed</Tag> : !summary.relative ? num(e.objective) : e === summary.reference ? '—' : change_text(e.objective)}</td>}
+            {!pareto && <td className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>{e.failed ? <FailedTag evaluation={e} batch={batches[e.iteration]}/> : !summary.relative ? num(e.objective) : e === summary.reference ? '—' : change_text(e.objective)}</td>}
             {metrics.map(m => <td key={m} className="qa-optim-num">{metric_value(available_metrics, m, e.metrics[m])}</td>)}
             {space.map(d => <td key={d.name} className="qa-optim-num"><ParamValue value={e.params[d.name] ?? (e.baseline ? current_value(d, summary) ?? undefined : undefined)} dimension={d}/></td>)}
           </tr>)}
@@ -469,6 +491,7 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
     return [...found, ...(untried ? [{ kind: 'untried_tests', intent: 'none', ...untried }] : [])];
   }, [summary, space, batch, commit, available_metrics, metrics]);
   const front_ids = useMemo(() => pareto_iterations(data), [data]);
+  const batches = useMemo(() => evaluation_batches(commit, label), [commit, label]);
   const tryParameters = useTryParameters(project, label);
   const again = useSearchAgain(project, batch, evaluations.length);
 
@@ -479,6 +502,8 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
     const interval = setInterval(() => refresh(project, commit_id), 30 * 1000);
     return () => clearInterval(interval);
   }, [running, project, commit_id, refresh]);
+
+  const in_progress = Object.keys(batches).map(Number).filter(number => !evaluations.some(e => e.iteration === number));
 
   const { best, pareto, reference, relative, sdk } = summary;
   // nothing to run nor to copy when the current values are the best
@@ -528,12 +553,12 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
         ...(d.type === 'curve' ? { suffix: '%' } : {}),
         choices: d.type === 'categorical' ? d.choices : undefined, categoryLabels: category_labels(d),
       })),
-      { key: 'iteration', label: 'Iteration', group: 'Search' },
+      { key: 'iteration', label: 'Evaluation', group: 'Search' },
     ];
     const first = evaluations.find(e => !e.failed && Object.keys(e.params).length)?.params ?? {};
     const rows = evaluations.filter(e => !e.failed).map(e => ({
       id: e.iteration,
-      label: e.baseline ? 'The current values' : `Iteration ${e.iteration}`,
+      label: e.baseline ? 'The current values' : `Evaluation ${e.iteration}`,
       values: {
         iteration: e.iteration,
         objective: is_number(e.objective) ? axis.y(e.objective) : undefined,
@@ -556,6 +581,7 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
           {summary.failed.length > 0 && <span><Icon icon="error" size={12}/>{summary.failed.length} failed</span>}
           {summary.over_limits > 0 && <span><Icon icon="disable" size={12}/>{summary.over_limits} over your limits</span>}
           <span><Learn topic="search" label={`How the search works${summary.sampler && summary.sampler !== 'gp' ? ` (${sampler_names[summary.sampler] ?? 'another method'})` : ''}`}/></span>
+          {running && in_progress.length > 0 && <span><Icon icon="console" size={12}/>Now running: {in_progress.map(number => <Button key={number} size="small" variant="minimal" intent={Intent.PRIMARY} text={`evaluation ${number}`} title="Its logs" onClick={() => open_logs_of(batches[number])} style={{ margin: '-4px 0', padding: '0 4px' }}/>)}</span>}
           {summary.parallel > 1 && <span><Icon icon="layers" size={12}/>{summary.parallel} at a time</span>}
           {elapsed && <span><Icon icon="time" size={12}/>{elapsed}{running ? ' so far' : ''}</span>}
           {sdk && <a href={runs_path(project, experiment_of(label))}><Icon icon="list" size={12}/>The runs of all the evaluations</a>}
@@ -601,21 +627,24 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
           </Card>
           <Card compact data-testid="tile-front-changed">
             <div className={`label ${Classes.TEXT_MUTED}`}>Front last changed</div>
-            <div className="value">{summary.last_improvement ? `iteration ${summary.last_improvement}` : '—'}</div>
-            <div className={`detail ${Classes.TEXT_MUTED}`}>{summary.since_improvement > 0 ? `no new trade-off in the ${plural(summary.since_improvement, 'evaluation')} since` : summary.last_improvement ? 'the latest evaluation' : ''}</div>
+            <div className="value">{summary.last_improvement ? `evaluation ${summary.last_improvement}` : '—'}</div>
+            <div className={`detail ${Classes.TEXT_MUTED}`}>{summary.since_improvement > 0 ? `no new trade-off in the ${evaluations_since(summary.since_improvement)} since` : summary.last_improvement ? 'the latest evaluation' : ''}</div>
           </Card>
           {objective_metrics.slice(0, 3).map(m => <Card compact key={m} data-testid={`tile-metric-${m}`}>
             <div className={`label ${Classes.TEXT_MUTED}`}>Best {metric_label(available_metrics, m)}</div>
             <div className="value">{metric_value(available_metrics, m, bests[m]?.value)}</div>
-            <div className={`detail ${Classes.TEXT_MUTED}`}>{bests[m] ? `iteration ${bests[m].iteration}` : ''}{summary.baseline && `, now ${metric_value(available_metrics, m, summary.baseline.metrics[m])}`}</div>
+            <div className={`detail ${Classes.TEXT_MUTED}`}>{bests[m] ? `evaluation ${bests[m].iteration}` : ''}{summary.baseline && `, now ${metric_value(available_metrics, m, summary.baseline.metrics[m])}`}</div>
           </Card>)}
         </Tiles> : <Tiles>
           <Card compact data-testid="tile-best">
             <div className={`label ${Classes.TEXT_MUTED}`}>{relative ? `Compared with ${than}` : 'Best objective'}</div>
-            <div className="value">{!best ? '—' : !relative ? num(best.objective) : !found ? 'Nothing better' : change_text(best.objective)}</div>
+            <div className="value">{!best ? '—' : !relative ? num(best.objective) : !found ? 'Nothing better' : change_text(summary.expected)}</div>
             <div className={`detail ${Classes.TEXT_MUTED}`}>
-              {!best ? '' : !best.feasible ? 'but over your limits' : !relative ? 'lower is better' : found && best !== reference ? `iteration ${best.iteration}${summary.since_improvement > 0 ? `, nothing better in the ${plural(summary.since_improvement, 'evaluation')} since` : ', the latest'}` : ''}
+              {!best ? '' : !best.feasible ? 'but over your limits' : !relative ? 'lower is better' : found && best !== reference ? `evaluation ${best.iteration}${summary.since_improvement > 0 ? `, nothing better in the ${evaluations_since(summary.since_improvement)} since` : ', the latest'}` : ''}
             </div>
+            {found && relative && best.feasible && summary.confirmed && <div className={`detail ${Classes.TEXT_MUTED}`} data-testid="best-confirmed">
+              expected, without its luck: {summary.confirmed.times > 1 ? `its values ran ${summary.confirmed.times} times, the last measured ${change_text(summary.confirmed.measured)}` : `measured once, ${change_text(summary.confirmed.measured)}`}
+            </div>}
           </Card>
           {metrics.slice(0, 4).map(m => {
             const limit = config.constraints?.[m];
@@ -635,7 +664,7 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
         {insights.length > 0 && <Card compact className="qa-optim-section" aria-labelledby="optim-insights" data-testid="optimization-insights">
           <header><h4 id="optim-insights"><Icon icon="lightbulb" className={Classes.TEXT_MUTED}/>What to do next</h4></header>
           <Insights insights={insights} space={space} summary={summary} sdk={sdk} available_metrics={available_metrics} again={running ? null : again}
-            onOpenLogs={() => updateSelected({ selected_views: 'logs' })} onRunBest={found && !pareto ? options => tryParameters(all_best_params, options) : null}/>
+            batches={batches} onRunBest={found && !pareto ? options => tryParameters(all_best_params, options) : null}/>
         </Card>}
 
         <Columns>
@@ -675,7 +704,7 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
                 : relative ? `The score is how much these metrics change from ${than}${objective_metrics.length > 1 ? ', each as much as its weight' : ''}.`
                 : 'The objective combines these metrics. Lower is better.'}
             </p>
-            <HTMLTable compact style={{ width: '100%' }} data-testid="objective-metrics">
+            <Scroll><HTMLTable compact style={{ width: '100%' }} data-testid="objective-metrics">
               <thead><tr><th>Metric</th><th>Better</th>{!pareto && objective_metrics.length > 1 && <th>Weight</th>}{relative && <th>{summary.baseline ? 'Now' : 'First'}</th>}<th>Best</th></tr></thead>
               <tbody>
                 {objective_metrics.map(m => {
@@ -690,7 +719,7 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
                   </tr>;
                 })}
               </tbody>
-            </HTMLTable>
+            </HTMLTable></Scroll>
             {limits.length > 0 && <div data-testid="optimization-limits" style={{ marginTop: 10 }}>
               <strong>Limits</strong>
               {limits.map(([m, limit]) => <div key={m}>{metric_label(available_metrics, m)} {limit_text(m, limit)}</div>)}
@@ -706,7 +735,7 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
           </p>
           <ParetoPlot evaluations={evaluations} space={space} data={data} available_metrics={available_metrics} dark={dark}/>
           <Scroll><HTMLTable compact style={{ width: '100%' }}>
-            <thead><tr><th>Iteration</th>{metrics.map(m => <th key={m}>{metric_label(available_metrics, m)}</th>)}<th>Parameters</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
+            <thead><tr><th>Evaluation</th>{metrics.map(m => <th key={m}>{metric_label(available_metrics, m)}</th>)}<th>Parameters</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
             <tbody>
               {evaluations.filter(e => front_ids.has(e.iteration)).map(e => <tr key={e.iteration}>
                 <td className="qa-optim-num">{e.iteration}</td>
@@ -767,7 +796,7 @@ const OptimizationReport = ({ batch, commit, project, commit_id, available_metri
 
         <section className="qa-optim-section" aria-labelledby="optim-iterations">
           <header><h4 id="optim-iterations"><Icon icon="th-list" className={Classes.TEXT_MUTED}/>All evaluations</h4></header>
-          <IterationsTable evaluations={evaluations} space={space} metrics={metrics} available_metrics={available_metrics} summary={summary} front_ids={front_ids}/>
+          <IterationsTable evaluations={evaluations} batches={batches} space={space} metrics={metrics} available_metrics={available_metrics} summary={summary} front_ids={front_ids}/>
         </section>
       </>}
 

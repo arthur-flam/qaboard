@@ -50,6 +50,23 @@ describe('SelectBatchesNav', () => {
     expect(items[0].textContent).toContain('default');
   });
 
+  it("leaves out an automated tuning's evaluations, except the one shown and when people search", () => {
+    const commit = make_commit();
+    const add = (label, data) => { commit.batches[label] = {...commit.batches['batch-05'], label, data}; };
+    add('tune', {optimization: true, iteration: 12});
+    for (const n of [7, 12]) add(`tune-eval${n}`, {evaluation_of: 'tune', evaluation: n});
+    const {rerenderNav} = renderNav({commit});
+    open();
+    const options = () => within(listbox()).getAllByRole('option').map(o => o.textContent);
+    expect(options()).toHaveLength(32);
+    expect(options().join()).not.toContain('evaluation');
+    fireEvent.change(document.querySelector('.bp6-input-group input'), {target: {value: 'evaluation 7'}});
+    expect(options()).toEqual([expect.stringContaining('tune · evaluation 7')]);
+    fireEvent.change(document.querySelector('.bp6-input-group input'), {target: {value: ''}});
+    rerenderNav({commit, batch: {label: 'tune-eval12'}});
+    expect(options().filter(o => o.includes('evaluation'))).toEqual([expect.stringContaining('tune · evaluation 12')]);
+  });
+
   it('keeps the scroll position when the parent re-renders', async () => {
     // jsdom has no layout: fake 30px-high items in a 90px-high menu, so that Blueprint can scroll them into view
     const height = 30;

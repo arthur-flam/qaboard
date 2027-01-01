@@ -28,7 +28,7 @@ import { CommitMilestoneButton, CommitMilestoneMenuItem } from "../milestones/Co
 import { milestone_name, milestones_of } from "../milestones/api"
 import { useMilestones } from "../milestones/hooks"
 
-import { pretty_label } from "../utils/batchName";
+import { listed_labels, pretty_label } from "../utils/batchName";
 import { is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils/commits";
 import { http, errorMessage, isArtifactsError } from "../api/http";
 import { useRefreshCommit } from "../hooks/commits";
@@ -298,7 +298,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
         icon={isDeleteBatchSelected(label) ? "tick" : "blank"}
         key={label}
         onClick={handleClick}
-        text={label}
+        text={pretty_label(commit?.batches?.[label] ?? { label })}
         shouldDismissPopover={false}
       />
     );
@@ -716,9 +716,9 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
     >
       <DialogBody>
         <MultiSelect
-          items={Object.keys(commit?.batches ?? {})}
+          items={listed_labels(commit?.batches)}
           itemRenderer={renderBatchItem}
-          tagRenderer={label => label}
+          tagRenderer={label => pretty_label(commit?.batches?.[label] ?? { label })}
           query={show_delete_batches_query}
           onQueryChange={setShowDeleteBatchesQuery}
           selectedItems={show_delete_batches_values}
@@ -735,7 +735,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, selected, type, 
           onItemsPaste={handleDeleteBatchesPaste}
         >
         </MultiSelect>
-        <p><Button size="small" onClick={() => setShowDeleteBatchesValues(Object.keys(commit?.batches ?? {}))}>Select all batches</Button></p>
+        <p><Button size="small" onClick={() => setShowDeleteBatchesValues(listed_labels(commit?.batches))}>Select all batches</Button></p>
         {soft_delete_fields()}
         <p>Batches that are milestones are kept, unless you only delete their files.</p>
       </DialogBody>

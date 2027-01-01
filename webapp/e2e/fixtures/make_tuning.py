@@ -95,16 +95,16 @@ def run_search(label, config, code, inputs, fail_at=(), stop_after=None, sdk=Fal
 
   def runs_of(number, params, prefix):
     return {f"{prefix}-{i}": output(f"{prefix}-{i}", path, extra_parameters=params, metrics=code(params, random.Random(i), i),
-                                    data={"optimization_best": f"{label}|iter{number}"}) for i, path in enumerate(inputs)}
+                                    data={"optimization_best": f"{label}-eval{number}"}) for i, path in enumerate(inputs)}
 
   def on_evaluation(report):
     number = report.evaluation.number
     run = progress.iteration_run(report)
-    outputs[f"{label}-iter{number}"] = output(
-      f"{label}-iter{number}", "quant-search", output_type=run.pop("input_type"), **run,
+    outputs[f"{label}-eval{number}"] = output(
+      f"{label}-eval{number}", "quant-search", output_type=run.pop("input_type"), **run,
       created_date=f"2026-10-26T{8 + number // 6:02d}:{(number * 9) % 60:02d}:00+00:00",
     )
-    data.update({**progress.evaluated(report), "iteration_label": f"{label}|iter{number}"})
+    data.update({**progress.evaluated(report), "iteration_label": f"{label}-eval{number}"})
     if report.is_best:
       data.update({"is_best_iter": True, "best_iter": number, "best_params": progress.params_of(report.evaluation), "best_metrics": progress.best_metrics(report.evaluation)})
 

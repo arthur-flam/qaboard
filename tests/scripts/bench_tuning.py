@@ -8,6 +8,8 @@ few evaluations, a known current value, choices and whole numbers, knobs that do
 
   uv run tests/scripts/bench_tuning.py run --out results.json          # a few hours of CPU; --seeds 3 --budget 30 to iterate
   uv run tests/scripts/bench_tuning.py run --out results.json --held-out   # problems we didn't look at to design the search
+  uv run tests/scripts/bench_tuning.py run --out results.json --about wide --methods qa-gp,qa-gp-nofocus,pibo   # `focus`
+  uv run tests/scripts/bench_tuning.py run --out results.json --about noisy --methods ours,noisy,noisy-confirm3  # `noisy: true`
   uv run tests/scripts/bench_tuning.py show results.json
 
 It gives the regret: how much of the gap between the current values and the best possible is left (1: nothing won, 0: the optimum), for
@@ -23,7 +25,7 @@ import sys
 import time
 import zlib
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
@@ -34,7 +36,8 @@ sys.path.insert(0, str(Path(os.environ.get('QA_CHECKOUT', Path(__file__).resolve
 
 import numpy as np
 
-from qaboard.tuning.bayesian import Evaluation, suggest
+from qaboard.tuning import bayesian
+from qaboard.tuning.bayesian import Evaluation, believed, confirmation, suggest
 from qaboard.tuning.knobs import Knob
 
 CHECKPOINTS = (10, 15, 20, 30, 50, 75, 100)
@@ -47,6 +50,7 @@ class Problem:
   noise: float = 0.0             # relative to how much the loss changes
   losses: int = 1
   held_out: bool = False
+  about: str = ''                # wide: ranges much wider than the current value (`focus`). noisy: `noisy: true`
   name: str = ''
 
   def measure(self, values) -> tuple[list[float], list[float]] | None:
@@ -200,7 +204,86 @@ def tradeoff3(p):
 @problem([real('x', 0, 1), real('y', 0, 1), integer('n', 1, 20), real('unused', 0, 1), choice('mode', 'a', 'b')], noise=0.15)
 def noisy(p):
   """Few tests in the batch: a third of what we see is noise"""
-  return (p['x'] - 0.3)**2 * 2 + (p['y'] - 0.3 - 0.5 * p['x'])**2 * 3 + 0.3 * abs(math.log(p['n'] / 6)) + 0.15 * (p['mode'] == 'b')
+  return noisy_f(p)
+
+
+noisy_f = lambda p: (p['x'] - 0.3)**2 * 2 + (p['y'] - 0.3 - 0.5 * p['x'])**2 * 3 + 0.3 * abs(math.log(p['n'] / 6)) + 0.15 * (p['mode'] == 'b')
+
+
+# ---- wide ranges: what the project allows, hundreds of times the current value. `_near`: the best is near the current values, `_far`: it isn't
+
+def _register(x, best):
+  """How far from the best, in factors: what registers, gains and thresholds do"""
+  return math.log((x + 20) / (best + 20))**2
+
+
+WIDE = [integer('exposure', 0, 65535, value=220), integer('threshold', 0, 4095, value=40), real('gain', 0, 1000, value=3.0), real('blend', 0, 1, value=0.4)]
+
+
+def _wide(name, exposure, threshold, gain):
+  @problem(WIDE, about='wide')
+  def f(p):
+    return _register(p['exposure'], exposure) + _register(p['threshold'], threshold) + abs(math.log((p['gain'] + 0.5) / (gain + 0.5))) + 0.5 * (p['blend'] - 0.55)**2
+  PROBLEMS[name] = PROBLEMS.pop('f')
+  PROBLEMS[name].name = name
+
+
+_wide('wide_near', 310, 30, 4.0)
+_wide('wide_far', 9000, 30, 60.0)
+_wide('wide_very_far', 50000, 3000, 700.0)
+
+
+@problem([real('a', 0, 100, value=8.0), real('b', 0, 100, value=5.0), integer('c', 0, 200, value=10)], about='wide')
+def wide_linear_far(p):
+  """Ranges 12 to 20 times the current values, whose scale is the range's: the prior is wrong"""
+  return ((p['a'] - 70) / 100)**2 + ((p['b'] - 45) / 100)**2 + ((p['c'] - 130) / 200)**2
+
+
+@problem([real('a', 0, 100, value=8.0), real('b', 0, 100, value=5.0), integer('c', 0, 200, value=10)], about='wide')
+def wide_linear_near(p):
+  return ((p['a'] - 11) / 10)**2 + ((p['b'] - 4) / 10)**2 + ((p['c'] - 14) / 10)**2
+
+
+@problem([real('a', 0, 10, value=3.0), real('b', 0, 1, value=0.3), integer('c', 1, 15, value=5)], about='wide')
+def well_chosen(p):
+  """Ranges people chose, 3 times the current values"""
+  return ((p['a'] - 6.5) / 10)**2 + ((p['b'] - 0.45) / 1)**2 + ((p['c'] - 9) / 15)**2
+
+
+def _range(times, where, best):
+  """From how much wider than the current value is a range too wide? The best at `best` times the current values"""
+  @problem([real('a', 0, 2 * times, value=2.0), real('b', 0, 5 * times, value=5.0), real('c', 0, times, value=1.0)], about='wide')
+  def f(p):
+    # a quarter of the values' scale and of the range's: what people's parameters have
+    return sum(min(1.0, abs(p[k] / value - b) / (0.5 + b))**2 for (k, value), b in zip((('a', 2.0), ('b', 5.0), ('c', 1.0)), best))
+  name = f'range{times}_{where}'
+  PROBLEMS[name] = PROBLEMS.pop('f')
+  PROBLEMS[name].name = name
+
+
+for times in (4, 8, 16, 32, 100):
+  _range(times, 'near', (1.4, 0.7, 1.7))
+  _range(times, 'far', (0.7 * times, 0.45 * times, 0.8 * times))
+
+
+# ---- noisy metrics
+
+@problem([choice('a', *'pqrst'), choice('b', *'uvwx'), choice('c', 'y', 'z')], noise=0.3, about='noisy')
+def noisy_choices(p):
+  """Only choices: nothing is near anything"""
+  a, b, c = 'pqrst'.index(p['a']), 'uvwx'.index(p['b']), p['c'] == 'z'
+  return [0.5, 0.1, 0.3, 0.0, 0.8][a] + [0.3, 0.05, 0.4, 0.0][b] + 0.1 * c + 0.25 * (a == 1 and b == 3) - 0.15 * (a == 1 and b == 1)
+
+
+@problem([real('x', 0, 1), real('y', 0, 1), integer('n', 1, 20), real('unused', 0, 1), choice('mode', 'a', 'b')], noise=0.4, about='noisy')
+def very_noisy(p):
+  return noisy_f(p)
+
+
+@problem([integer('k', 1, 6), integer('m', 1, 5), choice('mode', 'a', 'b', 'c')], noise=0.3, about='noisy')
+def noisy_steps(p):
+  """Coarse steps: 90 combinations"""
+  return 0.1 * (p['k'] - 4)**2 + 0.15 * abs(p['m'] - 2) + {'a': 0.2, 'b': 0.0, 'c': 0.35}[p['mode']]
 
 
 # ---- held out: only to check
@@ -334,17 +417,75 @@ def robot_tradeoff(p):
 # ---- the methods: ask() for values, tell() how it went
 
 class Ours:
-  def __init__(self, problem, seed, parallel, current, startup=None):
-    self.knobs, self.seed, self.startup = problem.knobs, seed, startup
+  def __init__(self, problem, seed, parallel, current, startup=None, width=None, mostly=None, noisy=False, prior=False, confirm=0, budget=0):
+    self.confirm, self.budget = confirm, budget
+    self.knobs, self.seed, self.startup, self.noisy = problem.knobs, seed, startup, noisy
     self.done, self.pending = [], {}
+    if width:
+      from qaboard.tuning import knobs
+      knobs.MOSTLY = knobs.MOSTLY if mostly is None else mostly
+      self.knobs = [replace(k, focus=(current[k.name], width * abs(current[k.name]))) if k.kind != 'categorical' and not k.log and current[k.name] else k for k in problem.knobs]
+    self.prior = self.knobs if prior else None
+    if prior:
+      self.knobs = problem.knobs
 
   def ask(self, number):
-    s = suggest(self.knobs, self.done, [*self.pending.values()], seed=self.seed, n_startup=self.startup)
+    if self.prior:
+      return self.ask_prior(number)
+    if self.confirm and number >= self.budget - self.confirm:
+      self.pending[number] = confirmation(self.knobs, self.done, [*self.pending.values()])
+      return self.pending[number]
+    s = suggest(self.knobs, self.done, [*self.pending.values()], seed=self.seed, n_startup=self.startup, noisy=self.noisy)
     if s is None:
       return None
     self.gain = s.expected_gain
     self.pending[number] = s.knobs
     return s.knobs
+
+  def ask_prior(self, number, beta=5.0):
+    """piBO (Hvarfner et al., 2022): the same prior as `focus`, on the score instead of on the space. Fades as evaluations come"""
+    place = lambda x: np.array([[p.to_unit(k.low + u * (k.high - k.low)) if p.focus else u for p, k, u in zip(self.prior, self.knobs, row)] for row in x])
+    density = lambda x: np.log(np.maximum(np.abs(place(np.minimum(1, x + 1e-5)) - place(np.maximum(0, x - 1e-5))) / 2e-5, 1e-6)).sum(1)
+    class Model(bayesian._Model):
+      def at(self, x):
+        return super().at(x) + beta / number * density(x)
+      def minus_score(self, x):
+        value, gradient = super().minus_score(x)
+        rows = np.concatenate([x[None], x + np.eye(len(x)) * 1e-4])
+        d = density(np.clip(rows, 0, 1)) * beta / number
+        return value - float(d[0]), gradient - (d[1:] - d[0]) / 1e-4
+    before, bayesian._Model = bayesian._Model, Model
+    try:
+      exploring = number < bayesian.recommended_startup(self.knobs)
+      s = suggest(self.prior if exploring else self.knobs, self.done, [*self.pending.values()], seed=self.seed)
+    finally:
+      bayesian._Model = before
+    self.pending[number] = s.knobs
+    return s.knobs
+
+  def tell(self, number, values, result):
+    self.pending.pop(number, None)
+    self.done.append(Evaluation(values, result and result[0], result[1] if result else []))
+
+
+class QA:
+  """What people get: `solver.sampler`, and `focus` where the range is much wider than the current value"""
+  def __init__(self, problem, seed, parallel, current, sampler='gp', focus=True):
+    from qaboard.tuning.config import parse_solver
+    from qaboard.tuning.space import _focus
+    self.solver, self.done, self.pending = parse_solver({'sampler': sampler, 'seed': seed}), [], {}
+    self.knobs = []
+    for k in problem.knobs:
+      spec = {'value': current[k.name], 'step': k.step}
+      width = _focus('', spec, k.low, k.high, k.kind == 'integer', k.log) if focus and k.kind != 'categorical' and not k.name.endswith(']') else None
+      self.knobs.append(replace(k, value=current[k.name], focus=(current[k.name], width * abs(current[k.name])) if width else None))
+
+  def ask(self, number):
+    from qaboard.tuning.samplers import suggest
+    s = suggest(self.solver, self.knobs, self.done, [*self.pending.values()])
+    if s is not None:
+      self.pending[number] = s.knobs
+      return s.knobs
 
   def tell(self, number, values, result):
     self.pending.pop(number, None)
@@ -393,8 +534,15 @@ class Optuna:
     self.study.tell(trial, losses)
 
 
+BUDGET = [50]
 METHODS: dict[str, Callable] = {
   'ours': Ours,
+  **{f'qa-{s}': (lambda *a, s=s: QA(*a, sampler=s)) for s in ('gp', 'optuna', 'optuna-gp', 'optuna-cmaes')},
+  **{f'qa-{s}-nofocus': (lambda *a, s=s: QA(*a, sampler=s, focus=False)) for s in ('gp', 'optuna', 'optuna-gp', 'optuna-cmaes')},
+  **{f'focus-{w}-{m}': (lambda *a, w=w, m=m: Ours(*a, width=w, mostly=m)) for w in (0.25, 0.5, 1.0, 2.0) for m in (0.0, 0.3, 0.6, 0.8, 1.0)},
+  'pibo': lambda *a: Ours(*a, width=0.5, prior=True),
+  'noisy': lambda *a: Ours(*a, noisy=True),
+  **{f'noisy-confirm{n}': (lambda *a, n=n: Ours(*a, noisy=True, confirm=n, budget=BUDGET[0])) for n in (1, 2, 3, 5, 8)},
   'optuna-gp': lambda *a: Optuna(*a, sampler='gp'),
   'tpe': lambda *a: Optuna(*a, sampler='tpe'),
   'tpe-before': lambda *a: Optuna(*a, sampler='tpe', shipped=True),   # what qa optimize did: without the current values
@@ -466,6 +614,7 @@ def run(name: str, method: str, seed: int, budget: int, parallel: int) -> dict:
     tries = [(v, r) for v in _random_values(problem, rng, 300) if (r := problem.measure(v)) and all(x <= 0 for x in r[1])][:5]
     current = min(tries, key=lambda e: sum(x / s for x, s in zip(e[1][0], spread)))[0]
   start = problem.measure(current)
+  BUDGET[0] = budget
   optimizer = METHODS[method](problem, seed, parallel, current)
   def noisy(result):
     if result is None:
@@ -495,7 +644,7 @@ def run(name: str, method: str, seed: int, budget: int, parallel: int) -> dict:
     optimizer.tell(ended, values, result)
     history.append((values, result, truth))
   # regret after each evaluation
-  curve, chosen = [], None
+  curve, chosen, picked, claims = [], None, {}, {}
   for i in range(len(history)):
     ok = [(r, t) for _, r, t in history[:i + 1] if r and all(x <= 0 for x in r[1])]
     if problem.losses > 1:
@@ -505,12 +654,23 @@ def run(name: str, method: str, seed: int, budget: int, parallel: int) -> dict:
     else:
       chosen = min(ok, key=lambda e: e[0][0][0])[1][0][0]
       curve.append(min(3.0, max(0.0, (chosen - best) / max(start[0][0] - best, 1e-9))))
+      if problem.noise >= 0.1 and i + 1 in CHECKPOINTS:
+        # `noisy: true`: the best to the model, not the best measured
+        found = believed(problem.knobs, [Evaluation(v, r and r[0], r[1] if r else []) for v, r, _ in history[:i + 1]])
+        expected, loss = min(((b[0][0], t[0][0]) for b, (_, _, t) in zip(found, history) if b and all(x <= 0 for x in b[1])), default=(0, chosen))
+        lucky, lucky_loss = min((r[0][0], t[0][0]) for r, t in ok)
+        # what people are told they win, and what they win
+        claims[i + 1] = {k: v / spread[0] for k, v in (('measured', history[0][1][0][0] - lucky), ('measured_true', start[0][0] - lucky_loss), ('expected', found[0][0][0] - expected), ('expected_true', start[0][0] - loss))}
+        picked[i + 1] = min(3.0, max(0.0, (loss - best) / max(start[0][0] - best, 1e-9)))
   curve += [curve[-1]] * (budget - len(curve))
-  return {"problem": name, "method": method, "seed": seed, "parallel": parallel, "curve": curve, "ask_s": asked / max(1, number), "gains": gains,
+  return {"problem": name, "method": method, "seed": seed, "parallel": parallel, "curve": curve, "ask_s": asked / max(1, number), "gains": gains, "believed": picked, "claims": claims,
           "gap": None if problem.losses > 1 else start[0][0] - best, "failed": sum(r is None for _, r, _ in history)}
 
 
 def show(results: list[dict], checkpoints=CHECKPOINTS):
+  if any(r.get('believed') for r in results):
+    # the same searches, where the best is the model's
+    results = [*results, *({**r, 'method': f"{r['method']}, believed", 'curve': [(r['believed'].get(i + 1) or r['believed'].get(str(i + 1), v)) for i, v in enumerate(r['curve'])]} for r in results if r.get('believed'))]
   methods = list(dict.fromkeys(r['method'] for r in results))
   for parallel in sorted({r['parallel'] for r in results}):
     rows = [r for r in results if r['parallel'] == parallel]
@@ -534,6 +694,11 @@ def show(results: list[dict], checkpoints=CHECKPOINTS):
         pairs = [(a, b) for n in names for a, b in zip(table[n, reference_method], table[n, m])]
         wins.append('' if m == reference_method else f"{np.mean([(a < b - 1e-3) + 0.5 * (abs(a - b) <= 1e-3) for a, b in pairs]):.0%}")
       print(f"| {reference_method} is better in | {' | '.join(wins)} |")
+    for m in dict.fromkeys(r['method'] for r in rows if r.get('claims') and 'believed' not in r['method']):
+      at = list(next(r for r in rows if r.get('claims'))['claims'])[-1]
+      said = [r['claims'][at] for r in rows if r['method'] == m and r.get('claims')]
+      mean = {k: np.mean([c[k] for c in said]) for k in said[0]}
+      print(f"\n{m}, noisy metrics, after {at}: the best measured says it wins {mean['measured']:.2f} and wins {mean['measured_true']:.2f}; the model says {mean['expected']:.2f} and wins {mean['expected_true']:.2f}")
     print('\nseconds per suggestion: ' + ', '.join(f"{m} {np.mean([r['ask_s'] for r in rows if r['method'] == m]):.2f}" for m in methods))
 
 
@@ -545,6 +710,7 @@ def main():
   r.add_argument('--methods', default='ours,optuna-gp,tpe,tpe-before,random')
   r.add_argument('--problems', default='', help='default: those to design the search')
   r.add_argument('--held-out', action='store_true')
+  r.add_argument('--about', default='', choices=['', 'wide', 'noisy'], help='other problems: ranges much wider than the current values, or noisy metrics')
   r.add_argument('--seeds', type=int, default=8)
   r.add_argument('--budget', type=int, default=50)
   r.add_argument('--parallel', default='1')
@@ -556,7 +722,7 @@ def main():
   if args.command == 'show':
     results = [x for path in args.results for x in json.loads(path.read_text())]
     return show(results, [int(a) for a in args.at.split(',')] if args.at else CHECKPOINTS)
-  names = args.problems.split(',') if args.problems else [n for n, p in PROBLEMS.items() if p.held_out == args.held_out]
+  names = args.problems.split(',') if args.problems else [n for n, p in PROBLEMS.items() if p.held_out == args.held_out and p.about == args.about]
   jobs = [(n, m, seed, args.budget, q) for q in map(int, args.parallel.split(',')) for m in args.methods.split(',') for n in names for seed in range(args.seeds)]
   results = []
   with ProcessPoolExecutor(args.jobs) as pool:

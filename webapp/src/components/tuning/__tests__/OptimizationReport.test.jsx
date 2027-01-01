@@ -68,6 +68,21 @@ describe('OptimizationReport', () => {
     expect(usePrefsStore.getState().tuning['kitefin/detector'].selected_group).toBe('ci');
   });
 
+  it('opens the logs of the evaluations that failed, and of the one that runs', () => {
+    const batch = as_page_batch('tune-int8');
+    const evaluation = n => ({ label: `tune-int8-eval${n}`, data: { evaluation_of: 'tune-int8', evaluation: n }, outputs: {} });
+    const commit = { batches: { 'tune-int8': batch, 'tune-int8-eval13': evaluation(13), 'tune-int8-eval41': evaluation(41) } };
+    renderWithProviders(<HistoryRouter history={history}>
+      <TuningAnalysis batch={{ ...batch, data: { ...batch.data, optimization_status: 'running' } }} project="kitefin/detector" commit={commit} commit_id="c0ffee" selected_metrics={['map']} available_metrics={available_metrics}/>
+    </HistoryRouter>);
+    expect(screen.getByTestId('optimization-report')).not.toHaveTextContent(/iteration/i);
+    expect(screen.getByRole('button', { name: 'evaluation 41' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('insight-failed')).getByRole('button', { name: 'Logs of evaluation 13' }));
+    const query = new URLSearchParams(history.location.search);
+    expect(query.get('batch')).toBe('tune-int8-eval13');
+    expect(history.location.search).toContain('logs');
+  });
+
   it('says how the search went, and what to do next', () => {
     show('tune-int8');
     expect(screen.getByTestId('optimization-status')).toHaveTextContent('Done');
@@ -96,6 +111,17 @@ describe('OptimizationReport', () => {
     // one value each: the table shows a row per parameter
     expect(JSON.parse(form.parameter_search)).toEqual(Object.fromEntries(Object.entries(best).map(([key, value]) => [key, [value]])));
     expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning');
+  });
+
+  it('when metrics are noisy, says what to expect of the best values rather than the luckiest measure', () => {
+    show('tune-int8', { data: { optimization_noise: { identical: false, best: { iteration: 30, measured: -0.5, expected: -0.42, evaluations: [12, 30] } } } });
+    expect(screen.getByTestId('tile-best')).toHaveTextContent('42% better');
+    expect(screen.getByTestId('tile-best')).toHaveTextContent(/evaluation 30.*its values ran 2 times/);
+  });
+
+  it("says when metrics said to be noisy aren't", () => {
+    show('tune-int8', { data: { optimization_noise: { identical: true } } });
+    expect(screen.getByTestId('insight-not_noisy')).toHaveTextContent('gave exactly the same metrics');
   });
 
   it('shows a running search as running', () => {
@@ -160,7 +186,7 @@ describe('OptimizationReport', () => {
     const { best_metrics } = best_of('tune-int8');
     expect(screen.getByTestId('tile-best')).toHaveTextContent('Compared with the current values');
     expect(screen.getByTestId('tile-best')).toHaveTextContent(change_text(best_metrics.objective));
-    expect(screen.getByTestId('tile-metric-model_mb')).toHaveTextContent('+100%, now 6.4 MB');
+    expect(screen.getByTestId('tile-metric-model_mb')).toHaveTextContent(`+${Number(((best_metrics.model_mb / 6.4 - 1) * 100).toPrecision(3))}%, now 6.4 MB`);
     const threshold = within(screen.getByTestId('best-parameters')).getByText('score_threshold').closest('tr');
     expect(threshold).toHaveTextContent('0.35');
     fireEvent.click(screen.getByText('Show all 40'));

@@ -14,14 +14,21 @@ from .knobs import Knob
 
 
 TYPES = ('Integer', 'Real', 'Bool', 'Categorical', 'Curve')
-NUMBER_FIELDS = ('min', 'max', 'step', 'log', 'value', 'around')
+NUMBER_FIELDS = ('min', 'max', 'step', 'log', 'value', 'around', 'focus')
 # curves.KEYS (imported late, it needs numpy)
-CURVE_FIELDS = ('value', 'size', 'shape', 'points', 'around', 'min', 'max', 'step', 'integer', 'monotonic', 'change', 'fixed_ends', 'keep_sum', 'log')
+CURVE_FIELDS = ('value', 'size', 'shape', 'curve', 'points', 'around', 'min', 'max', 'step', 'integer', 'monotonic', 'change', 'fixed_ends', 'keep_sum', 'log', 'basis')
 FIELDS = ('type', *NUMBER_FIELDS, 'categories', *(f for f in CURVE_FIELDS if f not in NUMBER_FIELDS))
 # What we take of a parameter's description: the others (unit, group, source...) are for people
 DESCRIBED = ('type', 'min', 'max', 'step', 'categories', 'shape', 'value')
 # The previous dialect: `- Real: {name: x, low: 0, high: 1}`
 PREVIOUS = {'low': 'min', 'high': 'max', 'prior': 'log: true'}
+
+
+# A range that goes further than this many times the current value is one a search would mostly waste: 0 to 65535 for a register at 220.
+# We then search mostly near the current value (knobs.Knob.focus), as `focus: true`
+FOCUS_BEYOND = 10
+# ... which a range of a few values doesn't need
+FOCUS_MIN_COUNT = 20
 
 
 class ConfigError(ValueError):
@@ -42,6 +49,10 @@ def is_whole(v: Any) -> bool:
 def unknown_field(at: str, name: str, known) -> str:
   close = difflib.get_close_matches(str(name), known, 1)
   return f"{at} has an unknown setting, `{name}`. " + (f"Did you mean `{close[0]}`?" if close else f"Expected: {', '.join(known)}.")
+
+
+def no_value_to_focus(at: str) -> str:
+  return f"{at} has a `focus` on its current value, and nothing says what it is: give it as `value`."
 
 
 def no_current_value(at: str) -> str:
@@ -112,7 +123,7 @@ class Parameter:
       return {"name": self.name, "type": "categorical", "choices": list(knob.categories), **value, **about}
     return {
       "name": self.name, "type": knob.kind, "low": knob.low, "high": knob.high, "log": knob.log,
-      **({"step": knob.step} if knob.step else {}), **value, **about,
+      **({"step": knob.step} if knob.step else {}), **({"focus": self.spec['focus']} if knob.focus else {}), **value, **about,
     }
 
 
@@ -152,7 +163,7 @@ def _type(at: str, spec: dict[str, Any]) -> str:
     return type_
   if spec.get('categories') is not None:
     return 'Categorical'
-  if isinstance(spec.get('value'), list) or any(k in spec for k in ('points', 'size', 'shape', 'monotonic')):
+  if isinstance(spec.get('value'), list) or any(k in spec for k in ('points', 'size', 'shape', 'monotonic', 'curve', 'basis')):
     return 'Curve'
   if isinstance(spec.get('value'), bool):
     return 'Bool'
@@ -218,6 +229,25 @@ def _bounds(at: str, spec: dict[str, Any], given: dict[str, Any], integer: bool,
   return low, high
 
 
+def _focus(at: str, spec: dict[str, Any], low: float, high: float, integer: bool, log: bool) -> float | None:
+  """The `focus` of a number: mostly within this share of its current value. Automatic when its range is much wider than its value"""
+  focus, value, around = spec.get('focus'), spec.get('value'), spec.get('around')
+  if focus is not None and not isinstance(focus, bool) and (not is_number(focus) or focus <= 0):
+    raise ConfigError(f"{at}'s `focus` must be `true`, `false`, or a positive number, like 0.5 to search mostly within 50% of the current value, not `{focus}`.")
+  if focus is False:
+    return None
+  if focus is None:
+    step = spec.get('step') or (1 if integer else None)
+    wide = value and around is None and not log and max(high - value, value - low) > FOCUS_BEYOND * abs(value)
+    return 1.0 if wide and low <= value <= high and (step is None or (high - low) / step >= FOCUS_MIN_COUNT) else None
+  if around is not None:
+    raise ConfigError(f"{at} has both `around`, a limit, and `focus`, a preference: keep one of them.")
+  if value is None:
+    raise ConfigError(no_value_to_focus(at))
+  # 0 says nothing of the scale: a share of the range then, like `around`
+  return float(focus) if focus is not True else 1.0 if value else 0.1
+
+
 def _number(at: str, name: str, spec: dict[str, Any], given: dict[str, Any], integer: bool, notes: list[str]) -> Knob:
   low, high = _bounds(at, spec, given, integer, notes)
   if integer and not (is_whole(low) and is_whole(high)):
@@ -239,8 +269,17 @@ def _number(at: str, name: str, spec: dict[str, Any], given: dict[str, Any], int
     notes.append(f"{at} is {value:g} now, outside of the range searched ({low:g} to {high:g}).")
   kind = 'integer' if integer else 'real'
   convert = int if integer else float
+  focus = _focus(at, spec, low, high, integer, log)
+  place = None
+  if focus:
+    center = min(high, max(low, value or 0))
+    near = math.log1p(focus) if log else max(focus * abs(value) if value else focus * (high - low) / 2, step or (1 if integer else 0))
+    place = (float(center), float(near))
+    spec['focus'] = focus
+  else:
+    spec.pop('focus', None)
   return Knob(name, kind, convert(low), convert(high), log=log, step=convert(step) if step and not (integer and step == 1) else None,
-              value=value if value is None else convert(value), parameter=name)
+              value=value if value is None else convert(value), parameter=name, focus=place)
 
 
 def parse_parameter(name: str, given: Any, described: Described | None, notes: list[str]) -> Parameter:
@@ -358,7 +397,8 @@ def check_space(search_space: Any) -> list[str]:
         parse_parameter(name, given, None, [])
       except ConfigError as e:
         # an Integer or a Real? the project may say
-        problems = [] if 'type' not in given and 'say `type: Integer`' in str(e) else e.messages
+        unknown = ('type' not in given and 'say `type: Integer`' in str(e)) or str(e) in (no_current_value(f"`{name}`"), no_value_to_focus(f"`{name}`"))
+        problems = [] if unknown else e.messages
     errors.extend(problems)
   return errors
 
@@ -374,16 +414,19 @@ def parse_space(search_space: Any, answer: dict | None = None, preset_params: di
   notes: list[str] = []
   parameters = []
   for name, given in expand(search_space, described, preset_params or {}, notes).items():
+    unknown = []
     if described and name not in described:
       close = difflib.get_close_matches(name, described, 1)
-      notes.append(f"`{name}` isn't among the parameters the project describes" + (f": did you mean `{close[0]}`?" if close else "."))
+      unknown = [f"`{name}` isn't among the parameters the project describes" + (f": did you mean `{close[0]}`?" if close else ".")]
+      notes.extend(unknown)
     try:
       parameters.append(parse_parameter(name, given, described.get(name), notes))
     except ConfigError as e:
       if not described and not given:
         errors.append(f"`{name}` needs a range (`min` and `max`) or a list of `categories`: the project doesn't describe its parameters with params(context).")
       else:
-        errors.extend(e.messages)
+        # (what it misses is often what the project would have said)
+        errors.extend([*unknown, *e.messages])
   if errors:
     raise ConfigError(*errors)
   if not parameters:

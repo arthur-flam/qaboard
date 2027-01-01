@@ -30,9 +30,9 @@ const Best = ({ best, analysis, available_metrics }) => {
 
 // "4.2% better than the current values", when the search found something
 const Found = ({ batch }) => {
-  const { best, relative, pareto, baseline, sdk } = summarize(batch.data, iterations(batch.outputs, batch.data?.optimization_scores));
-  const better = relative && !pareto && best?.feasible && best.objective < 0;
-  return <>{better && <> The best is <strong>{change_text(best.objective)}</strong> than {baseline ? 'the current values' : 'the first'}.</>}
+  const { best, expected, relative, pareto, baseline, sdk } = summarize(batch.data, iterations(batch.outputs, batch.data?.optimization_scores));
+  const better = relative && !pareto && best?.feasible && expected < 0;
+  return <>{better && <> The best is <strong>{change_text(expected)}</strong> than {baseline ? 'the current values' : 'the first'}.</>}
     {sdk ? ' The runs below are those of all of them.' : ' The runs below are those of its best parameters.'}</>;
 };
 

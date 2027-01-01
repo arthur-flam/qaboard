@@ -1,6 +1,7 @@
 // What the commit page header's pickers list (HeaderPickers.jsx): recent batches, a branch's commits, what users paste.
 // Pure functions, tested in __tests__/pickerLogic.test.js.
 import { nb_missed } from "../metrics/missed";
+import { batch_name, without_evaluations } from "../utils/batchName";
 
 // The CI's batches: labeled "default" by CI jobs. Batches from before origins were recorded count as the CI's too
 export const is_ci = batch => !batch.origin || batch.origin === 'ci';
@@ -19,8 +20,8 @@ const contains = (text, words) => {
  */
 export const filter_batches = (batches, { text = '', show_ci = false } = {}) => {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return (batches ?? []).filter(batch => (show_ci || !is_ci(batch)) && (!words.length || contains(
-    [batch.label, batch.project, batch.commit?.branch, batch.commit?.id, batch.commit?.message, batch.commit?.committer_name, batch.user_name].filter(Boolean).join(' '),
+  return without_evaluations(batches ?? []).filter(batch => (show_ci || !is_ci(batch)) && (!words.length || contains(
+    [batch.label, batch_name(batch), batch.project, batch.commit?.branch, batch.commit?.id, batch.commit?.message, batch.commit?.committer_name, batch.user_name].filter(Boolean).join(' '),
     words,
   )));
 };

@@ -19,7 +19,7 @@ describe('what is wrong with a configuration', () => {
 });
 
 describe('with what the project describes', () => {
-  it.each(fixture.described.map(c => [c.name, c]))('%s', (_, { answer, config, errors, notes, knobs, evaluations, startup }) => {
+  it.each(fixture.described.map(c => [c.name, c]))('%s', (_, { answer, config, errors, notes, knobs, evaluations, startup, focus }) => {
     const catalog = catalog_from(fixture.answers[answer]);
     const read = parse(config);
     expect(messages(check(read.config, { catalog, decimals: read.decimals }))).toEqual(errors);
@@ -28,5 +28,7 @@ describe('with what the project describes', () => {
     expect(rows.flatMap(row => [...row.notes, ...(row.parameters ?? []).flatMap(p => p.notes)]).map(n => n.text)).toEqual(notes);
     const moved = space_knobs(rows);
     expect([moved.length, recommended_evaluations(moved), recommended_startup(moved)]).toEqual([knobs, evaluations, startup]);
+    const focused = Object.fromEntries(rows.filter(row => row.focus).map(row => [row.name, row.focus]));
+    expect(focused).toEqual(focus ?? focused);
   });
 });

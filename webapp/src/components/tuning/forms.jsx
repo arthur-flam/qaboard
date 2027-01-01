@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 
 import { http, errorMessage, isArtifactsError } from "../../api/http";
@@ -17,6 +17,9 @@ import {
   Classes,
   Intent,
   Button,
+  Dialog,
+  DialogBody,
+  DialogFooter,
   FormGroup,
   HTMLSelect,
   InputGroup,
@@ -51,9 +54,11 @@ import { clean_label } from './prefill'
 import { LinkPrefillNotice } from './LinkPrefill'
 import { BatchesForThisRunDialog, BatchesForThisRunCallout, changed_batches, expand_selection, snapshot_for_this_run } from './BatchesForThisRun'
 import { LegacyTuningForm } from './LegacyTuningForm'
+import { about, confirm_above, time_of_tests } from './run_time'
 import { useTuningFormVersion, NewFormActions, PreviousFormBanner } from './FormVersion'
 import { Callout } from "../headings";
 import { useDebounced } from '../../utils/useDebounced';
+import { plural } from '../../utils/plural';
 
 
 const MAX_RUNS = 5000;
@@ -168,6 +173,8 @@ const editor_options = {
 
 
 
+const time_hint = 'From how long these tests took on this commit, one after the other. Several run at the same time, so you wait less.';
+const capitalized = text => text[0].toUpperCase() + text.slice(1);
 const default_search_options = { n_iter: 50 };
 const no_tests = { tests: [] };
 
@@ -459,6 +466,17 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const unlisted = !!selected_group_info.unlisted;
   const { combinations, runs: total_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
   const invalid = combinations === null;
+  // what Start launches: {count, sets, what: "evaluation" or "combination", up_to}. null when we can't count
+  const sets = search_type === 'optimize' ? optimize_evaluations : combinations;
+  const set_name = search_type === 'optimize' ? 'evaluation' : 'combination';
+  const launched = counting || !sets || tests.length === 0 ? null : sets * tests.length;
+  // one after the other
+  const one_set_time = useMemo(() => counting ? null : time_of_tests(commit, tests), [commit, tests, counting]);
+  const launched_time = launched !== null && one_set_time !== null ? one_set_time * sets : null;
+  const [confirming, setConfirming] = useState(false);
+  // the keyboard starts on the safe choice: `autoFocus` alone misses it at times, when the dialog isn't in the page yet
+  const go_back = useRef(null);
+  const onStart = () => (launched ?? sets ?? 0) > confirm_above ? setConfirming(true) : onSubmit();
 
 
   // we should show different parameters for different runners: queues, user...
@@ -595,7 +613,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
     : undefined;
   const label_blocker = experiment_name.length === 0 ? 'Give the results a label, in step 3' : undefined;
-  const hint = blocker ?? label_blocker ?? (refused.length > 0 ? `Fix the values the project refuses: ${refused[0]}${refused.length > 1 ? ` (and ${refused.length - 1} more)` : ''}` : undefined) ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
+  const hint = blocker ?? label_blocker ?? (refused.length > 0 ? `Fix the values the project refuses: ${refused[0]}${refused.length > 1 ? ` (and ${refused.length - 1} more)` : ''}` : undefined) ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined);
   const hint_intent = (!counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize") || refused.length > 0 ? Intent.DANGER : undefined;
   const disabled = submitted ||
     situation.blocked ||
@@ -806,18 +824,19 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
                     : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
                 </span>
               </>}
+        {launched_time !== null && <span className={Classes.TEXT_MUTED} data-testid="tuning-time" title={time_hint}>{' · '}{about(launched_time)} of runs</span>}
       </div>
       <div className="qa-tuning-bar-actions">
         {lsf_runner && is_logged && <Tooltip content="Runs start on the cluster as this user, with their shell environment">
           <Tag icon="user" minimal>as <strong>{user}</strong></Tag>
         </Tooltip>}
         <Button
-          onClick={onSubmit}
+          onClick={onStart}
           data-testid="tuning-start"
           disabled={disabled}
           large
           icon="play"
-          intent={search_type !== "optimize" ? (counting || total_runs < 1000 ? Intent.PRIMARY : Intent.DANGER) : Intent.PRIMARY}
+          intent={Intent.PRIMARY}
         >
           {search_type === "optimize" ? "Start automated tuning" : (!unlisted && !counting && Number.isFinite(total_runs) && total_runs > 0) ? `Start ${total_runs} run${total_runs === 1 ? '' : 's'}` : "Start runs"}
         </Button>
@@ -828,6 +847,21 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         {email_notifications && <span className={Classes.TEXT_MUTED} data-testid="tuning-email-note">QA-Board will email you when {search_type === "optimize" ? "the search" : "the last run"} ends.</span>}
       </div>}
     </div>
+    <Dialog isOpen={confirming} onClose={() => setConfirming(false)} autoFocus={false} onOpened={() => go_back.current?.focus()} icon="play" title={launched !== null ? `Start ${search_type === 'optimize' ? 'up to ' : ''}${launched} runs?` : `Start ${sets} ${set_name}s?`}>
+      <DialogBody>
+        <div data-testid="tuning-confirm">
+          <p>{launched !== null
+            ? <>It's {plural(sets, set_name)} × {plural(tests.length, 'test')}.</>
+            : <>Each runs on all the tests, that QA-Board can't count here.</>}</p>
+          {launched_time !== null && <p><strong>{capitalized(about(launched_time))} of runs</strong> in total, from how long these tests took on this commit. Several run at the same time, so you wait less.</p>}
+          <p style={{ marginBottom: 0 }}>{search_type === 'optimize' ? 'For less, ask for fewer evaluations, or search on fewer tests.' : 'For less, try fewer values or a random sample of them, or run fewer tests.'}</p>
+        </div>
+      </DialogBody>
+      <DialogFooter actions={<>
+        <Button ref={go_back} autoFocus text="Go back" onClick={() => setConfirming(false)}/>
+        <Button intent={Intent.PRIMARY} icon="play" text="Start anyway" data-testid="tuning-confirm-start" disabled={disabled} onClick={() => { setConfirming(false); onSubmit(); }}/>
+      </>}/>
+    </Dialog>
     <div className={`qa-tuning-footer ${Classes.TEXT_MUTED}`}>
       This form is new. <NewFormActions project={project}/>
     </div>

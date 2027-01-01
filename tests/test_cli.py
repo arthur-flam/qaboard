@@ -1235,7 +1235,7 @@ def postprocess(metrics, context):
     config_file.write_text(yaml.dump(config))
     commands = []
     def batch_info(batch, **_):
-      number = int(batch.split('|iter')[1])
+      number = int(batch.split('-eval')[1])
       return {"outputs": {i: {"test_input_database": "/db", "configurations": [], "platform": "linux", "output_dir_url": "/s/run", **o} for i, o in enumerate(outputs(number))}}
     from types import SimpleNamespace
     def run(command, **kwargs):
@@ -1284,6 +1284,8 @@ def postprocess(metrics, context):
       tuned = [json.loads(c[c.index('--tuning') + 1]) for c in commands]
       assert tuned[0] == {"fixed": 1} and all(set(t) == {"fixed", "x"} for t in tuned[1:])
       assert runs[2]['extra_parameters'] == tuned[2]
+      # the server tells them apart even when they ran the same values
+      assert [r['configuration'] for r in runs] == ['{"evaluation": 1}', '{"evaluation": 2}', '{"evaluation": 3}']
       assert 'better than the current values' in result.output and 'psnr: 31 → 33' in result.output
 
       # the same command with a bigger budget runs only the new evaluations
@@ -1363,7 +1365,7 @@ def postprocess(metrics, context):
     ctx = SimpleNamespace(params={}, obj={'offline': False, 'share': True, 'platform': default_platform, 'configuration': None, 'batches_files': [], 'batches': ['b'], 'forwarded_args': ()})
     with tempfile.TemporaryDirectory() as tmp:
       file = Path(tmp) / 'parameters' / '1.json'
-      args = iteration_args(ctx, 'l|iter1', {"lut": list(range(20_000))}, file)
+      args = iteration_args(ctx, 'l-eval1', {"lut": list(range(20_000))}, file)
       assert args[2:4] == ['--tuning-filepath', str(file)] and len(json.loads(file.read_text())['lut']) == 20_000
 
   def test_optimize_iterations_are_arguments_not_shell(self):
@@ -1376,9 +1378,9 @@ def postprocess(metrics, context):
       'batches_files': ['my batches.yaml'], 'batches': ["x'; touch pwned #"],
       'forwarded_args': ('--threshold', '0.5; touch pwned', '$(id)'),
     })
-    args = iteration_args(ctx, 'label|iter1 $(id)', {"gain": "`id`"})
+    args = iteration_args(ctx, 'label-eval1 $(id)', {"gain": "`id`"})
     assert args == [
-      '--label', 'label|iter1 $(id)', '--tuning', '{"gain": "`id`"}', 'batch',
+      '--label', 'label-eval1 $(id)', '--tuning', '{"gain": "`id`"}', 'batch',
       '--batches-file', 'my batches.yaml', '--batch', "x'; touch pwned #", '--threshold', '0.5; touch pwned', '$(id)',
     ]
 

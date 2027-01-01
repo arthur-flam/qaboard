@@ -916,6 +916,37 @@ describe('TuningForm', () => {
     expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toBe('my: edits');
   });
 
+  it('asks to confirm before it starts a lot of runs, with how many, where they come from, and their time', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')
+      ? json({ tests: ['a.jpg', 'b.jpg', 'c.jpg'].map(input_path => ({ input_path, configurations: ['base'] })) })
+      : json({ errors: [], warnings: [] }));
+    const ran = { ...commit, batches: { default: { label: 'default', outputs: Object.fromEntries(['a.jpg', 'b.jpg', 'c.jpg'].map((test_input_path, id) => [id, { id, test_input_path, configurations: ['base'], metrics: { compute_time: 40 } }])) } } };
+    const starts = () => fetch.mock.calls.filter(([url]) => url === '/api/v1/commit/abcdef12/batch?project=proj').length;
+    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'tune', selected_group: 'nightly', search_type: 'optimize', parameter_search_auto: 'evaluations: 300\nobjective:\n  loss: min\nsearch_space:\n  x: {type: Real, min: 0, max: 1}\n' });
+    renderWithProviders(
+      <TuningForm project="proj" config={config} metrics={metrics} commit={ran} available_tests_files={{}}/>,
+      { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+    );
+    expect(await screen.findByTestId('tuning-time')).toHaveTextContent('about 10 h of runs');
+    await waitFor(() => expect(screen.getByTestId('tuning-start')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('tuning-start'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Start up to 900 runs?');
+    expect(dialog).toHaveTextContent("It's 300 evaluations × 3 tests.About 10 h of runs in total");
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
+    expect(starts()).toBe(0);
+    fireEvent.click(screen.getByTestId('tuning-start'));
+    fireEvent.click(await screen.findByTestId('tuning-confirm-start'));
+    await waitFor(() => expect(starts()).toBe(1));
+    // a grid too
+    act(() => usePrefsStore.getState().updateTuning('proj', { search_type: 'grid', experiment_name: 'grid', parameter_search: JSON.stringify({ x: Array.from({ length: 200 }, (_, i) => i) }) }));
+    await waitFor(() => expect(screen.getByTestId('tuning-start')).toHaveTextContent('Start 600 runs'));
+    await waitFor(() => expect(screen.getByTestId('tuning-start')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('tuning-start'));
+    await waitFor(() => expect(screen.getByTestId('tuning-confirm')).toHaveTextContent("It's 200 combinations × 3 tests."));
+    expect(starts()).toBe(1);
+  });
+
   it('builds the automated tuning step by step, and starts it once it is complete', async () => {
     usePrefsStore.getState().updateTuning('proj', { experiment_name: 'tune', selected_group: 'nightly', search_type: 'optimize' });
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')

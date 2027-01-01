@@ -14,7 +14,7 @@ import {
 } from "@blueprintjs/select";
 
 
-import { local_batch_user, pretty_label } from "../../utils/batchName";
+import { listed_labels, local_batch_user, pretty_label } from "../../utils/batchName";
 import { name_ends } from "../../comparison/names";
 import { NonIdealState } from "../states";
 import { misses_targets, missed_text, nb_missed } from "../../metrics/missed";
@@ -78,7 +78,11 @@ const prepare_batch = ({ label, batchData, milestone_batches }) => {
 // Defined once: Blueprint's QueryList re-filters the items, resets the active item to the first one
 // and scrolls to it whenever `items` or `itemPredicate` change identity. With new ones on each render,
 // any re-render (of the navbar, of the page...) made the open menu jump back to the top, e.g. while scrolling.
-const filterBatch = (query, batchItem) => batchItem.searchText.includes(query.trim().toLowerCase());
+// (the evaluations of an automated tuning only when people search: their tuning's batch says everything of them)
+const filterBatch = (query, batchItem) => {
+  const text = query.trim().toLowerCase();
+  return text ? batchItem.searchText.includes(text) : !batchItem.of_tuning;
+};
 
 const popoverProps = { minimal: true };
 const ctrl_key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl';
@@ -222,13 +226,17 @@ const SelectBatchesNav = ({ commit, onChange, onAdd, other, shown = {}, batch, m
   const milestones_key = (milestone_batches ?? []).join('\n');
   // Store updates (e.g. project data or commit re-fetched) give us new objects with the same content.
   // Comparing as JSON keeps the same items, to not reset the menu (see `filterBatch`).
+  const listed = useMemo(() => new Set(listed_labels(batches)), [batches]);
   const batchItemsJson = useMemo(
     () => JSON.stringify(
       Object.entries(batches ?? {})
         .sort(by_label)
-        .map(([label, batchData]) => prepare_batch({ label, batchData, milestone_batches: milestones_key.split('\n') }))
+        .map(([label, batchData]) => ({
+          ...prepare_batch({ label, batchData, milestone_batches: milestones_key.split('\n') }),
+          of_tuning: label !== batch.label && !listed.has(label),
+        }))
     ),
-    [batches, milestones_key],
+    [batches, listed, milestones_key, batch.label],
   );
   const batchItems = useMemo(() => JSON.parse(batchItemsJson), [batchItemsJson]);
   const selectedBatch = useMemo(

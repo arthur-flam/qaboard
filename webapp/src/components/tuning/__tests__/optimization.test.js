@@ -25,7 +25,7 @@ describe('iterations', () => {
     expect(evaluations).toHaveLength(40);
     expect(evaluations.map(e => e.iteration)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
     // the best iteration's runs, moved into the batch, are not evaluations
-    expect(evaluations.every(e => e.id.includes('iter'))).toBe(true);
+    expect(evaluations.every(e => e.id.includes('-eval'))).toBe(true);
     const failed = evaluations.filter(e => e.failed);
     expect(failed.map(e => e.iteration)).toEqual([13]);
     expect(failed[0].objective).toBeNull();
@@ -99,6 +99,18 @@ describe('summarize', () => {
     const { summary, evaluations } = analyze('tune-script');
     expect(evaluations).toHaveLength(12);
     expect(summary.sdk).toBe(true);
+  });
+
+  it('believes the search when metrics are noisy: the best measure may only be the luckiest', () => {
+    const e = (iteration, objective, repeats) => ({ output_type: 'optim_iteration', metrics: { iteration, objective }, data: { tuning: { baseline: iteration === 1, repeats } } });
+    const evaluations = iterations({ a: e(1, 0), b: e(2, -0.2), c: e(3, -0.12), d: e(4, 0.1), e: e(5, -0.1, 3) });
+    const data = { optimization_config: { reference: { loss: 1 } } };
+    expect(summarize(data, evaluations)).toMatchObject({ best: { iteration: 2 }, expected: -0.2, gain: 0.2, confirmed: null, not_noisy: false });
+    const summary = summarize({ ...data, optimization_noise: { identical: false, best: { iteration: 5, measured: -0.1, expected: -0.11, evaluations: [3, 5] } } }, evaluations);
+    expect(summary).toMatchObject({ best: { iteration: 5, repeats: 3 }, gain: 0.11, last_improvement: 3, since_improvement: 2, confirmed: { measured: -0.1, times: 2 } });
+    const same = summarize({ ...data, optimization_noise: { identical: true } }, evaluations);
+    expect(same).toMatchObject({ best: { iteration: 2 }, not_noisy: true });
+    expect(kinds(insights(same, []))).toContain('not_noisy');
   });
 
   it('in Pareto mode, improves when the front changes', () => {
