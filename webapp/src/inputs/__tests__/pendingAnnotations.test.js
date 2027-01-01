@@ -319,10 +319,15 @@ describe('undone and done again while the server answers', () => {
     await answer('POST', 403, { error: 'no' });
     await expect(not_back).rejects.toThrow('status code');
     expect(ids()).toEqual([1]);
+    const listed = refetch();
+    await vi.waitFor(() => expect(requests.map(r => r.method)).toEqual(['GET']));
     const erased = pending.erase(5, 1);
     await answer('DELETE', 200, annotation(1, 0, { version: 2 }));
     await erased;
     const back = pending.bring_back(5, was);
+    // a list asked before it was deleted
+    await answer('GET', 200, list(annotation(1, 0)));
+    await listed;
     await answer('POST', 403, { error: 'no' });
     await expect(back).rejects.toThrow('status code');
     expect(ids()).toEqual([]);
