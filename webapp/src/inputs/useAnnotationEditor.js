@@ -189,7 +189,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const setChoices = usePrefsStore(state => state.setAnnotationGroups);
   const visible = group => is_group_visible(group, choices);
   const setVisible = (group, shown) => {
-    setChoices(QABOARD_SOURCE, { [visibility_key(group)]: shown });
+    const key = visibility_key(group);
+    setChoices(QABOARD_SOURCE, { [key]: shown });
     // a hidden group's annotation isn't selected anymore
     if (!shown && store.annotations.some(a => a.id === selected && a.group === group.id)) setSelected(null);
   };
@@ -277,7 +278,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   function pickGroup(value) {
     const group = all_groups.find(g => String(g.id) === String(value)) ?? null;
     rememberGroup(project, ref(group) ?? value);
-    if (group && !visible(group)) setChoices(QABOARD_SOURCE, { [visibility_key(group)]: true });
+    if (group && !visible(group)) setVisible(group, true);
   }
   // Draws into a set they can edit that the project doesn't list yet
   const drawInto = group => {
@@ -425,7 +426,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   };
   // `label`: whether its label field opens. Not when people mark while it plays: they'd type in it. `label_key`: made with the key of a label,
   // that it has
-  const create = (rect, { label = !rect.playing, label_key } = {}) => {
+  const create = (rect, { label: asked_label, label_key } = {}) => {
+    const label = asked_label ?? !rect.playing;
     if (!draw_group) return null;
     if (media === 'image' && !frame.size) {
       toaster.show({ message: frame.problem ?? "The image isn't loaded yet.", intent: Intent.WARNING, timeout: 6000 });
@@ -591,22 +593,21 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   };
   // The regions of another input, the one before, in the set drawn into: for a camera that doesn't move
   const copying = useRef(false);
-  const copyFrom = async other => {
-    if (!other || !can_draw || !draw_group || copying.current) return;
+  const copy_missing = async other => {
+    await queryClient.fetchQuery(inputAnnotationsQuery(other.id, project));
+    // with what isn't saved yet: people were just there
+    const theirs = store.latest(other.id).filter(a => String(a.group) === String(draw_group.id) && fits(plain_copy(a)));
+    const here = store.latest();
+    const missing = theirs.map(a => placed({ ...plain_copy(a), group: draw_group.id })).filter(fields => !here.some(a => a.group === draw_group.id && same_region(a, fields)));
+    if (missing.length === 0) return store.say(theirs.length ? 'It already has the regions of the previous input' : `The previous input has no regions in ${draw_group.name}`);
+    store.createMany(missing, `Copied ${plural_number(missing.length, 'region')} from the previous input`);
+  };
+  const copyFrom = other => {
+    if (!other || !can_draw || !draw_group || copying.current) return undefined;
     copying.current = true;
-    try {
-      await queryClient.fetchQuery(inputAnnotationsQuery(other.id, project));
-      // with what isn't saved yet: people were just there
-      const theirs = store.latest(other.id).filter(a => String(a.group) === String(draw_group.id) && fits(plain_copy(a)));
-      const here = store.latest();
-      const missing = theirs.map(a => placed({ ...plain_copy(a), group: draw_group.id })).filter(fields => !here.some(a => a.group === draw_group.id && same_region(a, fields)));
-      if (missing.length === 0) return store.say(theirs.length ? 'It already has the regions of the previous input' : `The previous input has no regions in ${draw_group.name}`);
-      store.createMany(missing, `Copied ${plural_number(missing.length, 'region')} from the previous input`);
-    } catch (error) {
-      toaster.show({ message: `Could not copy the regions of the previous input: ${errorMessage(error)}`, intent: Intent.WARNING, timeout: 8000 });
-    } finally {
-      copying.current = false;
-    }
+    return copy_missing(other)
+      .catch(error => { toaster.show({ message: `Could not copy the regions of the previous input: ${errorMessage(error)}`, intent: Intent.WARNING, timeout: 8000 }); })
+      .finally(() => { copying.current = false; });
   };
   // -- Those ticked, on any image
   const copyMany = async picks => {

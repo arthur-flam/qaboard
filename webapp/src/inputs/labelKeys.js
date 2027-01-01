@@ -74,7 +74,8 @@ export const useLabelKeys = (project, group) => {
       // as they are now: it's called once the region is saved, and people used other labels meanwhile
       const now = usePrefsStore.getState().annotationLabels?.[id];
       save(to, Array.isArray(now) ? now.slice(0, max_keys) : keys);
-      useRecentStore.setState(state => ({ [recent_key(person, to)]: state[recent_key(person, id)] ?? none }));
+      const last = recent_key(person, to);
+      useRecentStore.setState(state => ({ [last]: state[recent_key(person, id)] ?? none }));
     },
   };
 };
