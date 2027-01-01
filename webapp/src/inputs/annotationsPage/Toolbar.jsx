@@ -9,7 +9,7 @@ import { Swatch } from "../facets";
 import { useSearchKey } from "../useSearchKey";
 import { week_words } from "./Activity";
 import { groupings, kinds, names_set, sorts } from "./browse";
-import { useSetColor } from "./SetColors";
+import { useSetColor } from "../pageSets";
 import styles from "./page.module.css";
 
 const HowTheyShow = ({ view, filters, has_drawn, write }) => <>

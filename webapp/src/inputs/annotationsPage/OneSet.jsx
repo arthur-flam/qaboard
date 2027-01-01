@@ -5,7 +5,7 @@ import { Button, Classes, Tag } from "@blueprintjs/core";
 import { group_owner } from "../annotations";
 import { Swatch } from "../facets";
 import { Word } from "../page";
-import { useSetColor } from "./SetColors";
+import { useSetColor } from "../pageSets";
 import { SetButtons, SetSharing } from "./SetParts";
 import { UseIt } from "./UseIt";
 import styles from "./page.module.css";

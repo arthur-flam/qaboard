@@ -22,8 +22,9 @@ or videos had no annotations at all. Collections were names in a list, and a col
 - **Filters are in the address**: any view can be sent.
 - Managing (who sees, renaming, archiving) stays one click away, not in the way.
 - **A click opens, everywhere.** Selecting is rarer: a tile's checkbox does it, also while something is selected or a collection is edited (`useTileGrid.js`).
-- **People draw in the set they look at, or are told.** From a set that only its owner edits, the button is "Annotate in a set of mine".
-- **Two sets shown together never have the same color**, while there are enough of them: one that clashes has another on this page (`distinct_colors`). A set's own color doesn't change.
+- **People draw in the set they look at, or are told.** On a page that one set filters (`annotation_set=`, `set=`), the viewer writes in this set, until people pick another (`useSets.js`). When only its owner edits it, the button
+  names where it goes, "Annotate in alice/annotations", made with the first annotation. From any other link, the viewer says it: "Only Bob edits labels/objects: what you mark goes in...".
+- **Two sets shown together never have the same color**, while there are enough of them: one that clashes has another on this page, and in the viewer over it (`pageSets.jsx`, `distinct_colors`). A set's own color doesn't change.
 - **Lists load where people are** (`usePaged.js`): who drags the scrollbar to the end of 10,000 annotations asks for the last ones, not all those before.
 
 ## Kinds of annotations

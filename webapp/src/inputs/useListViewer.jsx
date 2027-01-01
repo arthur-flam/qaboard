@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { input_address, no_input } from "./address";
 import { InputViewer } from "./LazyViewer";
 import { SamePathDialog, useOpenedInput } from "./opened";
+import { AskedSet } from "./pageSets";
 import { useLoadAround } from "./usePaged";
 import { close_viewer, open_viewer } from "./viewerHistory";
 
@@ -33,8 +34,8 @@ export const useListViewer = ({ project, query, paged, write, defaults }) => {
   };
 };
 
-// `viewer`: useListViewer's. `loading`: the page doesn't know yet which input it is. The rest is InputViewer's
-export const ListViewer = ({ project, query, viewer, loading, ...props }) => {
+// `viewer`: useListViewer's. `loading`: the page doesn't know yet which input it is. `set`: the one of annotations that filters the page, if any. The rest is InputViewer's
+export const ListViewer = ({ project, query, viewer, loading, set, ...props }) => {
   const { input, choices, missing, is_open, write, close, list: { is_selection, ...list } } = viewer;
   if (!is_open || missing) return null;
   if (choices) return <SamePathDialog
@@ -42,9 +43,9 @@ export const ListViewer = ({ project, query, viewer, loading, ...props }) => {
     onPick={one => write({ ...input_address(one, choices.filter(other => other.id !== one.id)), region: query.region ?? '' }, { replace: true })}
   />;
   if (!input && !loading) return null;
-  return <InputViewer
+  return <AskedSet value={set}><InputViewer
     project={project} {...list} {...props} onClose={close} context={is_selection ? 'Selected' : props.context}
     // the annotation selected in it is in the page's address
     linked={query.annotation} onLink={annotation => write({ annotation }, { replace: true })}
-  />;
+  /></AskedSet>;
 };

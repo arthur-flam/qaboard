@@ -19,7 +19,7 @@ import { Swatch } from "../facets";
 import { Lede, Page } from "../page";
 import { annotations_path, ref_of } from "./browse";
 import { Empty } from "./Empty";
-import { SetColors, useSetColor } from "./SetColors";
+import { SetColors, useSetColor } from "../pageSets";
 import { SetButtons, SetSharing } from "./SetParts";
 import { draw_into, useSetActions } from "./useSetActions";
 import { UseIt } from "./UseIt";

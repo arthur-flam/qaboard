@@ -3,7 +3,7 @@ import { Button, Icon } from "@blueprintjs/core";
 
 import { SEEN_BY, sharing_summary, sharing_words } from "../annotations";
 import { SharingMenu } from "../annotationSetDialogs";
-import { useSetColor } from "./SetColors";
+import { useSetColor } from "../pageSets";
 
 // Who sees it, and who edits it: a menu for who can change it
 export const SetSharing = ({ project, group, actions, className }) => {

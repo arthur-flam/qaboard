@@ -11,6 +11,9 @@ import { toaster } from '../../toaster';
 import { usePrefsStore } from '../../stores/prefs';
 import { InputViewer } from '../InputViewer';
 import { annotations_badge } from '../page';
+import { AskedSet } from '../pageSets';
+import { draw_into_own } from '../annotationsPage/useSetActions';
+import './viewerCode';
 
 const monaco = vi.hoisted(() => ({ editor: null, decorations: [] }));
 // `decorations`: those of all the collections
@@ -77,6 +80,8 @@ const serve = (inputs, annotations = {}, labels = ['good', 'bad'], { sets = [min
       if (path.startsWith('/api/v1/inputs/') && path.endsWith('/annotations')) {
         annotations[id] ??= [];
         if (method === 'GET') return { annotations: annotations[id], sets: sets_here ?? [sets[0], bobs], image_width: null, image_height: null };
+        // without a set, it makes theirs
+        if (!body.set && sets_here && ![...sets, ...sets_here].some(set => set.id === 2)) sets_here.push({ ...mine, name: 'alice/annotations' });
         annotations[id].push({ id: next++, input_id: id, labels: [], description: '', version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' }, ...body, set_id: body.set ?? 2 });
         return annotations[id].at(-1);
       }
@@ -96,13 +101,14 @@ const serve = (inputs, annotations = {}, labels = ['good', 'bad'], { sets = [min
   return { calls, annotations };
 };
 
-const Viewer = ({ inputs, annotation }) => {
+// `of_set`: the set of the page's address
+const Viewer = ({ inputs, annotation, of_set }) => {
   const [index, setIndex] = useState(0);
-  return <InputViewer project="p" count={inputs.length} item_at={i => inputs[i]} index={index} onIndexChange={setIndex} onClose={() => {}} linked={annotation}/>;
+  return <AskedSet value={of_set}><InputViewer project="p" count={inputs.length} item_at={i => inputs[i]} index={index} onIndexChange={setIndex} onClose={() => {}} linked={annotation}/></AskedSet>;
 };
 const open = async (inputs, annotations, labels, more) => {
   const server = serve(inputs, annotations, labels, more);
-  renderWithProviders(<Viewer inputs={inputs}/>, { user: alice, siteConfig: {} });
+  renderWithProviders(<Viewer inputs={inputs} of_set={more?.of_set}/>, { user: alice, siteConfig: {} });
   await screen.findByRole('button', { name: /^Nothing to mark/ });
   return server;
 };
@@ -168,8 +174,12 @@ describe('what people say of a whole input', () => {
     expect(within(about).getByRole('button', { name: 'Label the file with the keys' })).toHaveAttribute('aria-pressed', 'true');
     press('Escape');
     expect(within(about).getByRole('button', { name: 'Label the file with the keys' })).toHaveAttribute('aria-pressed', 'false');
-    // a description alone is said too
-    fireEvent.click(within(about).getByRole('button', { name: 'Describe' }));
+  });
+
+  test('a description is said too, once people leave it', async () => {
+    const { annotations } = await open([log], { 5: [{ id: 9, set_id: 2, input_id: 5, region: null, type: 'whole', labels: ['night', 'noisy'], version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' } }] }, undefined, { sets_here: [mine] });
+    const about = await screen.findByRole('region', { name: 'About this file' });
+    fireEvent.click(await within(about).findByRole('button', { name: 'Describe' }));
     const why = within(about).getByRole('textbox', { name: 'Description' });
     expect(why).toHaveFocus();
     fireEvent.change(why, { target: { value: 'Rain on the lens' } });
@@ -470,5 +480,45 @@ describe('whose labels the keys have', () => {
     fireEvent.change(save_in, { target: { value: '6' } });
     expect(save_in).toHaveDisplayValue('audio/events');
     expect(screen.queryByText(/nothing of yours/)).toBe(null);
+  });
+
+  describe('a page about one set', () => {
+    const sounds = { ...mine, id: 6, name: 'audio/events' }, tickets = { ...mine, id: 7, public_id: 'tttttttttttttttt', name: 'tickets' };
+    const last = [6, 7].map(set_id => ({ id: set_id, set_id, input_id: 1, input: { id: 1, path: 'b.log' }, region: null, labels: ['x'], version: 1 }));
+    const save_in = () => screen.findByRole('combobox', { name: 'Save in' });
+
+    test('what people mark goes in it, not in the one they used last, until they pick another', async () => {
+      usePrefsStore.setState({ annotationDrawInto: { p: '6' } });
+      const { calls } = await open([log], {}, undefined, { sets: [sounds, tickets], sets_here: [], last, of_set: tickets.public_id });
+      expect(await save_in()).toHaveDisplayValue('tickets');
+      // looking isn't choosing
+      expect(usePrefsStore.getState().annotationDrawInto.p).toBe('6');
+      fireEvent.click(screen.getByRole('button', { name: /^Nothing to mark/ }));
+      await waitFor(() => expect(calls.find(call => call.method === 'POST')?.body.set).toBe(7));
+      fireEvent.change(await save_in(), { target: { value: '6' } });
+      expect(await save_in()).toHaveDisplayValue('audio/events');
+    });
+
+    test("someone else's: they're told where it goes", async () => {
+      usePrefsStore.setState({ annotationDrawInto: { p: '7' } });
+      await open([log], {}, undefined, { sets: [tickets], sets_here: [bobs], of_set: '3' });
+      expect(await screen.findByText('Only Bob B edits triage: what you mark goes in tickets')).toBeInTheDocument();
+      expect(await save_in()).toHaveDisplayValue('tickets');
+    });
+
+    // bug: it went in a set of theirs for something else, that they used last on this kind of file
+    test('they asked for their own: it is made with the first one', async () => {
+      draw_into_own('p');
+      const { calls } = await open([log], {}, undefined, { sets: [sounds, tickets], sets_here: [], last, of_set: '3' });
+      expect(await save_in()).toHaveDisplayValue('alice/annotations');
+      fireEvent.click(screen.getByRole('button', { name: /^Nothing to mark/ }));
+      await waitFor(() => expect(calls.find(call => call.method === 'POST')).toBeTruthy());
+      expect(calls.find(call => call.method === 'POST').body.set).toBe(undefined);
+      cleanup();
+      // they have it: the same
+      draw_into_own('p');
+      await open([log], {}, undefined, { sets: [sounds, { ...mine, id: 8, name: 'alice/annotations' }], sets_here: [], last, of_set: '3' });
+      expect(await save_in()).toHaveValue('8');
+    });
   });
 });

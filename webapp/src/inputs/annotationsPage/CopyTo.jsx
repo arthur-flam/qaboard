@@ -7,7 +7,7 @@ import { usePrefsStore } from "../../stores/prefs";
 import { copy_fields, default_draw_group, drawable_groups, group_owner, own_group, OWN_GROUP } from "../annotations";
 import { Swatch } from "../facets";
 import { annotations_path } from "./browse";
-import { useSetColor } from "./SetColors";
+import { useSetColor } from "../pageSets";
 import { draw_into } from "./useSetActions";
 import styles from "./page.module.css";
 

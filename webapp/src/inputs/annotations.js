@@ -320,14 +320,15 @@ const by_owner = (a, b) => !!b.mine - !!a.mine || a.name.localeCompare(b.name);
 // The sets users draw into: theirs, then the others' that they can edit, not archived
 export const drawable_groups = groups => (groups ?? []).filter(group => group.can_edit && !group.archived).sort(by_owner);
 
-// The set to draw into: the one used last (`last`: its id, or several to try in order) if users still write in it, else theirs by default (named
+// The set to draw into: the one used last (`last`: its id, or several to try in order. OWN_GROUP: theirs by default, made or not) if users still write in it, else theirs by default (named
 // `own_name`). Not the first of theirs: it may be for something else, that others use. Then null, and the first box makes them one (own_group)
 export const default_draw_group = (groups, last, own_name) => {
   const drawable = drawable_groups(groups);
   const lasts = [last].flat().filter(id => id !== null && id !== undefined).map(String);
-  const by_ref = id => drawable.find(group => String(group.id) === id || group.public_id === id);
+  const own = drawable.find(group => group.id === OWN_GROUP || is_own_group(group, own_name));
+  const by_ref = id => id === OWN_GROUP ? own : drawable.find(group => String(group.id) === id || group.public_id === id);
   return lasts.map(by_ref).find(Boolean)
-    ?? drawable.find(group => is_own_group(group, own_name))
+    ?? own
     ?? null;
 };
 

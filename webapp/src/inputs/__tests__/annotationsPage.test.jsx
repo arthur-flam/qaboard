@@ -23,6 +23,7 @@ import { by_namespace } from '../annotationsPage/Rail';
 import { without_marks } from '../../utils/withoutMarks';
 import { Described } from '../Described';
 import { import_command, save_snippet } from '../annotationsPage/UseIt';
+import './viewerCode';
 
 // the image viewer needs a canvas, that jsdom doesn't have: it loads after some tests, not others
 vi.mock('../InputImage', () => ({ default: () => null }));
@@ -153,18 +154,17 @@ test('one set filtered says what it is for, and how to use it', async () => {
 });
 
 // bug: "Annotate the next one" there saved in another set than the one shown, without a word
-test("in a set that only its owner edits, the button says that people annotate in one of theirs", async () => {
+test("in a set that only its owner edits, the button names the one that people annotate in", async () => {
   const theirs = { ...truth, mine: false, can_edit: false, can_share: false, created_by: bob };
-  const own = { ...truth, id: 5, public_id: 'mineminemineminem', name: 'alice/annotations' };
   renderPage(`?set=${truth.public_id}`, {
-    '/api/v1/annotations/summary': { ...summary, sets: [theirs] }, '/api/v1/annotation-sets': { sets: [theirs, own], can_create: true, own_set_name: 'alice/annotations' }, '/api/v1/inputs?': { inputs: [note], total: 1 },
+    '/api/v1/annotations/summary': { ...summary, sets: [theirs] }, '/api/v1/annotation-sets': { sets: [theirs], can_create: true, own_set_name: 'alice/annotations' }, '/api/v1/inputs?': { inputs: [note], total: 1 },
   });
-  const button = await screen.findByRole('button', { name: 'Annotate in a set of mine' });
+  const button = await screen.findByRole('button', { name: 'Annotate in alice/annotations' });
   expect(screen.queryByRole('button', { name: 'Annotate the next one' })).not.toBeInTheDocument();
   usePrefsStore.setState({ annotationDrawInto: {} });
   fireEvent.click(button);
   await waitFor(() => expect(window.location.pathname).toBe('/p/inputs'));
-  expect(usePrefsStore.getState().annotationDrawInto.p).toBe(own.public_id);
+  expect(usePrefsStore.getState().annotationDrawInto.p).toBe('own');
 });
 
 test('when they cannot be counted, the annotations are there all the same', async () => {
@@ -196,19 +196,24 @@ test('the keyboard goes through the tiles, and selects them', async () => {
   fireEvent.keyDown(first, { key: 'End' });
   await waitFor(() => expect(screen.getByRole('gridcell', { name: named('overheating, lines on a.log') })).toHaveFocus());
   fireEvent.keyDown(document.activeElement, { key: ' ' });
+  expect(screen.getByText('2 annotations selected')).toBeInTheDocument();
+  fireEvent.keyDown(first, { key: 'Escape' });
+  expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
+});
+
+test('those selected, to a collection: the focus comes back to the menu that opened the dialog', async () => {
+  renderPage();
+  for (const one of [await tile('car, box on 1.jpg'), await tile('overheating, lines on a.log')]) fireEvent.click(within(one).getByRole('checkbox'));
   const bar = screen.getByRole('region', { name: 'Selection' });
   fireEvent.click(within(bar).getByRole('button', { name: 'Collection' }));
   expect((await within(await screen.findByRole('menu', { name: 'Collection' })).findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Save as collection…', 'Add to collection…']);
   // they are on two inputs
   expect(within(bar).queryByRole('link', { name: 'Open in Inputs' })).not.toBeInTheDocument();
-  // a dialog of the menu closes: the focus is on the menu's button
   const item = screen.getByRole('menuitem', { name: 'Save as collection…' });
   act(() => item.focus());
   fireEvent.click(item);
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(within(bar).getByRole('button', { name: 'Collection' })).toHaveFocus());
-  fireEvent.keyDown(first, { key: 'Escape' });
-  expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
 });
 
 describe('copied to a set', () => {
