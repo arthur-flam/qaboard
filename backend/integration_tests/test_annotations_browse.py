@@ -88,6 +88,37 @@ def test_filters_and_orders(annotated):
   assert {key: page['annotations'][0]['input'][key] for key in ('id', 'name', 'full_path')} == {"id": annotated['y.png'], "name": "y.png", "full_path": "/data/y.png"}
 
 
+def test_the_pages_after_the_first_are_not_counted(annotated):
+  alice = annotated['alice']
+  for query in ('sort=recent', 'sort=oldest', 'sort=label', 'sort=input', 'group_by=label'):
+    everything = browse(alice, query)
+    pages = [browse(alice, f'{query}&limit=2&offset={offset}&total=0') for offset in (0, 2, 4, 6)]
+    assert [page['total'] for page in pages] == [None] * 4 and everything['total'] == 5
+    assert [a['id'] for page in pages for a in page['annotations']] == [a['id'] for a in everything['annotations']]
+
+
+def test_a_slow_summary_is_kept_until_an_annotation_changes(annotated, monkeypatch):
+  from backend.hybrid_cache import redis_client
+  from backend.inputs import annotation_browse
+  alice, small = annotated['alice'], annotated['made']['small']
+  counted, count = [], annotation_browse.summary
+  monkeypatch.setattr(annotation_browse, 'summary', lambda *args, **kwargs: counted.append(1) or count(*args, **kwargs))
+  summary = lambda: browse(alice, 'label=car', path='/summary')
+  # not slow: always counted
+  assert summary() == summary() and len(counted) == 2
+  try:
+    redis_client.ping()
+  except Exception:
+    pytest.skip("No Redis: nothing is kept")
+  monkeypatch.setattr(annotation_browse, 'SLOW', -1)
+  first = summary()
+  assert summary() == first and len(counted) == 3
+  # someone else, who sees other annotations
+  assert browse(annotated['bob'], 'label=car', 'mobile/night', '/summary')['total'] == 1 and first['total'] == 2
+  assert alice.patch(f"/api/v1/annotations/{small['id']}", json={"project": "optics/denoise", "version": small['version'], "labels": ["bus"]}).status_code == 200
+  assert summary()['total'] == 1
+
+
 def test_each_list_ignores_its_own_filter(annotated):
   cars = annotated['made']['cars']
   counts = lambda rows, key: {row[key]: row['count'] for row in rows}

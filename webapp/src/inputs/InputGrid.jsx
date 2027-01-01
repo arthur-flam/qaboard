@@ -283,7 +283,7 @@ export const retry_delay_ms = attempt => 1000 * (attempt + 1);
 // What the server says, in words: the placeholder's text and its tooltip
 export const no_preview_reasons = {
   'not-listable': ['Folder not readable', 'QA-Board reads only its storage and its data folders: admins add this one in Admin → Storage → Data folders.'],
-  not_a_file: ['Not a file path', 'Its database isn’t an absolute path, so the server can’t find the file.'],
+  not_a_file: ['In the repository', 'This input is in the project’s repository (its database is relative): the server doesn’t read it.'],
   missing_file: ['File not found', 'The server can’t find this file: it was deleted or moved, or its folder isn’t mounted.'],
   no_thumbnail: ['No preview', 'The server has no decoder for this format: admins can add one.'],
   thumbnail_failed: ['Preview failed', 'The decoder of this format failed on this file: the server tries again in a few minutes.'],
@@ -332,7 +332,7 @@ const FileTile = ({ project, input, placeholder: said_instead, onUnread }) => {
 };
 
 // What the server answers about them: not asked
-const in_the_repository = { reason: 'not_a_file', error: 'This input is in the project’s repository (its database is relative): the server doesn’t read it.' };
+const in_the_repository = { reason: 'not_a_file' };
 
 // A thumbnail, or a placeholder that says why there is none (the server's reason).
 // Not asked for when the server said there's surely none (`thumbnail_url: null`), unless the file can't be read: its answer says why.
@@ -384,7 +384,7 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem, abo
     if (reason === 'no_thumbnail' && shown_kinds[kind]) return <FileTile project={project} input={input} placeholder={said_instead}/>;
     if (said_instead) return said_instead;
     return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={reason}>
-      <Icon icon={not_read ? 'media' : reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>
+      <Icon icon={not_read ? 'media' : reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'not_a_file' ? 'git-repo' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>
       {format ? `No preview for .${format}` : text}
     </span>;
   }
@@ -641,7 +641,8 @@ export const InputGrid = ({
     change(click_selection(selection, index, item_at, { shift: event.shiftKey, toggle: event.ctrlKey || event.metaKey }));
   };
   const onKeyDown = event => {
-    if (event.target.closest?.('input')) return;
+    // (a tile's checkbox has no use for Enter)
+    if (event.key !== 'Enter' && event.target.closest?.('input')) return;
     const index = focus_index;
     if (event.key === 'Enter') {
       event.preventDefault();

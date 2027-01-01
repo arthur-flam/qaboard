@@ -13,13 +13,13 @@ import { set_color } from "../../viewers/images/regionProviders";
 import { GroupDialog, NarrowAlert, useKeptDialog } from "../annotationSetDialogs";
 import { inputs_path } from "../api";
 import { useAnnotationGroups } from "../useAnnotations";
-import { browse_key } from "./browse";
+import { annotations_path, browse_key } from "./browse";
 
 // Regions people draw next go in it
 export const draw_into = (project, group) => usePrefsStore.getState().setAnnotationDrawInto(project, group.public_id ?? group.id);
 
-// `options`: which sets to list, and with what (annotationGroupsQuery)
-export const useSetActions = (project, options) => {
+// `options`: which sets to list, and with what (annotationGroupsQuery). `opens_new`: the page is about a set once it's made: where nothing else shows that it's there
+export const useSetActions = (project, options, { opens_new = false } = {}) => {
   const user = useUser();
   const queryClient = useQueryClient();
   const group_info = useAnnotationGroups(project, options);
@@ -60,6 +60,7 @@ export const useSetActions = (project, options) => {
   // people make a set to draw in it
   const created = group => {
     draw_into(project, group);
+    if (opens_new) history.push(annotations_path(project, { set: group.public_id ?? group.id }));
     toaster.show({
       message: <>Created <strong>{group.name}</strong>. The regions you draw next go in it.</>, intent: Intent.SUCCESS, icon: 'draw', timeout: 10000,
       action: { text: 'Pick an input', onClick: () => history.push(inputs_path(project)) },

@@ -573,6 +573,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `swapped`, `defaultSwapped`, `onSwappedChange` | `boolean` | `false` | The reference shows first. Control it to swap several viewers at once |
 | `blindTest`, `onBlindTestChange` | `{ a: 'A' \| 'B', revealed? } \| null` | | [A blind test](#blind-test), controlled, e.g. for every viewer of a page |
 | `maxHeight` | `number \| (windowHeight) => number` | `h => h - 160` | The highest images can be |
+| `fullscreenRest` | `number` | `0` | In full screen, the pixels taken by what's around the viewer. By default the viewer goes full screen alone. An element around it marked `data-fullscreen-holder` goes full screen with it, and stays so when your page shows another image in a new viewer |
 | `theme` | `'light' \| 'dark'` | the system's | Or use the [CSS variables](#theming) |
 | `notice`, `toolbarExtra` | React nodes | | Your own things in the toolbar |
 | `className`, `style` | | | On the viewer's root |

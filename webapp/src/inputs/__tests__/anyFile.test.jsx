@@ -92,7 +92,7 @@ const serve = (inputs, annotations = {}, labels = ['good', 'bad'], { sets = [min
 
 const Viewer = ({ inputs, annotation }) => {
   const [index, setIndex] = useState(0);
-  return <InputViewer project="p" count={inputs.length} item_at={i => inputs[i]} index={index} onIndexChange={setIndex} onClose={() => {}} annotation={annotation}/>;
+  return <InputViewer project="p" count={inputs.length} item_at={i => inputs[i]} index={index} onIndexChange={setIndex} onClose={() => {}} linked={annotation}/>;
 };
 const open = async (inputs, annotations, labels, more) => {
   const server = serve(inputs, annotations, labels, more);

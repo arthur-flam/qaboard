@@ -101,12 +101,13 @@ const key = 'annotations-browse';
 export const browse_key = project => [key, project];
 
 export const annotationsQuery = (project, filters, { sort, group }) => infiniteQueryOptions({
+  // counted with the first page only
   queryKey: [key, project, 'pages', params_of(project, filters), sort, group],
-  queryFn: async ({ pageParam, signal }) => from_page(await get('/api/v1/annotations', { ...params_of(project, filters), sort, group_by: group || undefined, limit: page_size, offset: pageParam }, signal)),
+  queryFn: async ({ pageParam, signal }) => from_page(await get('/api/v1/annotations', { ...params_of(project, filters), sort, group_by: group || undefined, limit: page_size, offset: pageParam, total: pageParam > 0 ? 0 : undefined }, signal)),
   initialPageParam: 0,
   getNextPageParam: (last, pages) => {
     const loaded = pages.reduce((sum, page) => sum + page.annotations.length, 0);
-    return last.annotations.length > 0 && loaded < last.total ? loaded : undefined;
+    return last.annotations.length > 0 && loaded < pages[0].total ? loaded : undefined;
   },
   enabled: !!project,
   placeholderData: keepPreviousData,

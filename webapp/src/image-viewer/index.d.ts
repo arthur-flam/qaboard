@@ -699,6 +699,11 @@ export interface ImageViewerProps {
 
   /** The highest the images can be, in CSS pixels, or a function of the window's height. Default: h => h - 160 */
   maxHeight?: number | ((windowHeight: number) => number);
+  /**
+   * In full screen, what the page shows above and below it, in CSS pixels. Only when something around the viewer goes full screen with it: the
+   * element marked data-fullscreen-holder, that stays when the image changes. Default: 0
+   */
+  fullscreenRest?: number;
   /** By default, the system's. Or theme with the CSS variables, see README.md. */
   theme?: 'light' | 'dark';
   /** Shown in the toolbar, after the comparison controls */

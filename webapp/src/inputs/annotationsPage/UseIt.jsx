@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { CodeBlock } from "../../components/CodeBlock";
 import { copyWithToast } from "../../utils/clipboard";
-import { batch_name, exampleInputQuery, inputs_like } from "../api";
+import { useProjectData } from "../../hooks/projects";
+import { batch_name, exampleInputQuery, inputs_like, is_default_database } from "../api";
 import styles from "./page.module.css";
 
 const example_set = 'labels/road-users';
@@ -15,25 +16,31 @@ export const import_command = (project, name = example_set, { outlines = false }
 // a day that's over, in UTC, as the server reads it
 const yesterday = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
 
-const batch_snippet = (name, inputs) => [
+// a text in YAML, in quotes when it could be read as something else
+const in_yaml = text => /^[A-Za-z/][\w./@ -]*$/.test(text) && !/\s$|^(true|false|yes|no|on|off|null|y|n)$/i.test(text) ? text : JSON.stringify(text);
+
+const batch_snippet = ({ name, labels, inputs, database }) => [
   `${batch_name(name)}:`,
+  ...(database ? [`  database: ${in_yaml(database)}`] : []),
   `  inputs: [${inputs}]`,
   '  annotations:',
   `    # to keep those of a day: ${name}@${yesterday()}`,
-  `    sets: ${name}`,
+  `    sets: ${in_yaml(name)}`,
+  ...(labels.length > 0 ? [`    labels: [${labels.map(in_yaml).join(', ')}]`] : []),
   '  # for a run per annotation, instead of a run per input:',
   '  # one_run_per: annotation',
 ].join('\n');
 
-const find_snippet = (project, name) => [
+const find_snippet = (project, name, labels) => [
   'import qaboard',
   '',
   'found = qaboard.annotations.find(',
   `    "${name}",`,
+  ...(labels.length > 0 ? [`    labels=[${labels.map(label => JSON.stringify(label)).join(', ')}],`] : []),
   `    project="${project}",`,
   ')',
   'for item in found:',
-  '    print(item.absolute_path, item.region)',
+  '    print(item.absolute_path, item.annotation["labels"], item.region)',
 ].join('\n');
 
 const Snippet = ({ title, code, language }) => <div className={styles.snippet}>
@@ -41,11 +48,15 @@ const Snippet = ({ title, code, language }) => <div className={styles.snippet}>
   <CodeBlock language={language} code={code} aria-label={title}/>
 </div>;
 
-export const UseIt = ({ project, group, ...props }) => {
-  const { data: example } = useQuery(exampleInputQuery(project, group.count > 0 ? group.public_id ?? group.id : undefined));
+// `labels`: those filtered by. `more`: other filters are on, that batches and find() don't have
+export const UseIt = ({ project, group, labels = [], more = false, ...props }) => {
+  const { data: example } = useQuery(exampleInputQuery(project, group.count > 0 ? group.public_id ?? group.id : undefined, group.count > 0 ? labels[0] : undefined));
+  const { has_config, data } = useProjectData(project);
+  const database = example && has_config && !is_default_database(data.qatools_config, example.database) ? example.database : null;
   return <div className={styles.snippets} {...props}>
-    <Snippet title="In a batch" language="yaml" code={batch_snippet(group.name, example ? inputs_like(example) : 'street/*.jpg')}/>
-    <Snippet title="In a script" language="python" code={find_snippet(project, group.name)}/>
+    <Snippet title="In a batch" language="yaml" code={batch_snippet({ name: group.name, labels, inputs: example ? inputs_like(example.path) : 'street/*.jpg', database })}/>
+    <Snippet title="In a script" language="python" code={find_snippet(project, group.name, labels)}/>
+    {more && <p className={Classes.TEXT_MUTED}>They use the set{labels.length > 0 && ' and the labels'}, not the other filters.</p>}
   </div>;
 };
 

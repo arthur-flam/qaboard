@@ -3,16 +3,19 @@ The SQL of the Annotations page (api/annotations_browse.py): the annotations see
 (counts by set, label, type, person and week). Who sees what is decided as for POST /annotations/find: the sets are the caller's, the inputs those of
 annotation_catalog.seen_sql. Contract: docs/design/data-pages.md, "Browsing annotations: the API".
 
-Both read every annotation of the sets, once (found_sql), then count or sort them.
+The page people open first, the latest of some sets, is read in the order of an index (latest_ids). The others read every annotation of the sets once, then sort
+them (found_sql) or count them (cells_sql). Figures: docs/todo/annotations.md, "Known limits".
 """
 import datetime
+import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from . import catalog
 from .annotation_catalog import ANNOTATION_COLUMNS, ANNOTATION_FROM, seen_sql
 from .annotations import AnnotationError
 from .collection_contents import VERSION_SCOPE, kind_sql
+from ..hybrid_cache import get_many, set_many
 from ..search import escape_like
 
 # what a region is: its type, and `whole`, an annotation about the whole input (no region)
@@ -23,6 +26,9 @@ NOBODY = 'none'
 
 MAX_LABELS = 200
 WEEKS = 26
+# what took longer to count is kept (seconds), for this long at most
+SLOW = 0.5
+KEPT_FOR = 5 * 60
 
 SORTS = ('recent', 'oldest', 'largest', 'smallest', 'label', 'input')
 GROUPS = ('label', 'set', 'input')
@@ -39,7 +45,7 @@ DISAGREEING = """
   ),
   disagreeing AS MATERIALIZED (SELECT set_id, input_id FROM opinions GROUP BY 1, 2 HAVING min(labels) <> max(labels))
 """
-DISAGREES = "a.region IS NULL AND cardinality(a.labels) > 0 AND (a.set_id, a.input_id) IN (SELECT d.set_id, d.input_id FROM disagreeing d)"
+DISAGREES = "{type} = 'whole' AND cardinality(a.labels) > 0 AND (a.set_id, a.input_id) IN (SELECT d.set_id, d.input_id FROM disagreeing d)"
 
 
 @dataclass
@@ -71,8 +77,8 @@ class AnnotationFilters:
       **{f"token_{i}": f"%{escape_like(token)}%" for i, token in enumerate(self.tokens)},
     }
 
-  def conditions(self) -> Dict[str, str]:
-    """The filters that the page lists choices for. Each list counts without its own: they're columns of `found`, combined by `but`"""
+  def conditions(self, type: str = TYPE, made: str = 'a.created_at') -> Dict[str, str]:
+    """The filters that the page lists choices for, on annotations or on cells_sql's `cells`, whose columns `type` and `made` are"""
     answer = {}
     if self.chosen is not None:
       answer['set'] = "a.set_id = ANY(CAST(:chosen AS integer[]))"
@@ -81,14 +87,14 @@ class AnnotationFilters:
         *(["a.labels && CAST(:labels AS text[])"] if any(self.labels) else []), *(["cardinality(a.labels) = 0"] if '' in self.labels else []),
       ])
     if self.types:
-      answer['type'] = f"{TYPE} = ANY(CAST(:types AS text[]))"
+      answer['type'] = f"{type} = ANY(CAST(:types AS text[]))"
     if self.by is not None:
       # never null: null AND ... would leave out what the other lists count
       answer['by'] = ' OR '.join(["coalesce(a.created_by = ANY(CAST(:by AS integer[])), false)", *(["a.created_by IS NULL"] if None in self.by else [])])
     if self.week is not None:
-      answer['week'] = "a.created_at >= CAST(:week AS timestamp) AND a.created_at < CAST(:next_week AS timestamp)"
+      answer['week'] = f"{made} >= CAST(:week AS timestamp) AND {made} < CAST(:next_week AS timestamp)"
     if self.disagree:
-      answer['disagree'] = DISAGREES
+      answer['disagree'] = DISAGREES.format(type=type)
     return answer
 
   def about(self) -> List[str]:
@@ -133,33 +139,54 @@ def clean_choice(value: Optional[str], name: str, allowed: Sequence[str]) -> Opt
   return value or None
 
 
-def found_sql(filters: AnnotationFilters, columns: str = '') -> str:
-  """WITH found: the annotations of the sets on the inputs that the project sees, each with whether it passes each of the `conditions`"""
-  inputs = filters.inputs()
+def found_sql(filters: AnnotationFilters, columns: str = 'a.input_id') -> str:
+  """WITH found: these columns of the annotations that pass the filters, on the inputs that the project sees"""
+  conditions = [f"({condition})" for condition in filters.conditions().values()]
   return f"""
-    WITH {DISAGREEING.format(inputs='') + ',' if filters.disagree or DISAGREES in columns else ''}
-    seen AS MATERIALIZED (
-      -- asked once per input, not per annotation
-      SELECT here.input_id AS id
-      FROM (
-        SELECT DISTINCT a.input_id FROM annotations a
-        WHERE a.deleted_at IS NULL AND a.set_id = ANY(CAST(:set_ids AS integer[])) {'AND a.id = CAST(:annotation AS bigint)' if filters.annotation is not None else ''}
-        OFFSET 0
-      ) here {'JOIN test_inputs ti ON ti.id = here.input_id' if inputs else ''}
-      {catalog.where([*inputs, seen_sql('here.input_id')])}
-    ),
-    found AS MATERIALIZED (
-      SELECT a.id, a.input_id, a.set_id, a.labels, a.created_by, a.created_at, {TYPE} AS type
-             {''.join(f', ({condition}) AS in_{name}' for name, condition in filters.conditions().items())} {columns}
-      FROM annotations a JOIN seen ON seen.id = a.input_id {'JOIN test_inputs ti ON ti.id = a.input_id' if filters.tokens or 'ti.' in columns else ''}
-      {catalog.where(filters.about())}
+    WITH {DISAGREEING.format(inputs='') + ',' if filters.disagree else ''}
+    {seen_ctes(filters)},
+    found AS (
+      SELECT {columns} FROM annotations a JOIN seen ON seen.id = a.input_id {'JOIN test_inputs ti ON ti.id = a.input_id' if filters.tokens or 'ti.' in columns else ''}
+      {catalog.where(filters.about() + conditions)}
     )
   """
 
 
+def seen_ctes(filters: AnnotationFilters, input_ids: Optional[str] = None) -> str:
+  """seen: those of `input_ids` (a query, else the inputs that have annotations in the sets) that the project sees. Asked once per input, not per annotation"""
+  inputs = filters.inputs()
+  input_ids = input_ids or f"""
+    SELECT DISTINCT a.input_id FROM annotations a
+    WHERE a.deleted_at IS NULL AND a.set_id = ANY(CAST(:set_ids AS integer[])) {'AND a.id = CAST(:annotation AS bigint)' if filters.annotation is not None else ''}
+  """
+  return f"""
+    seen AS MATERIALIZED (
+      SELECT here.input_id AS id FROM ({input_ids} OFFSET 0) here {'JOIN test_inputs ti ON ti.id = here.input_id' if inputs else ''}
+      {catalog.where([*inputs, seen_sql('here.input_id')])}
+    )
+  """
+
+
+def cells_sql(filters: AnnotationFilters) -> str:
+  """
+  WITH cells: how many annotations (`n`, the last made at `last`) each input has that all the lists of the summary count the same, whether they pass each of the
+  `conditions` (`in_...`), and whether people disagree on them. There are fewer than annotations, and each list reads them all
+  """
+  conditions = {**filters.conditions(type='a.type', made='a.day'), 'disagreeing': DISAGREES.format(type='a.type')}
+  return f"""
+    WITH {DISAGREEING.format(inputs='')},
+    alike AS MATERIALIZED (
+      SELECT a.input_id, a.set_id, a.labels, a.created_by, {TYPE} AS type, CAST(a.created_at AS date) AS day, count(*) AS n, max(a.created_at) AS last
+      FROM annotations a {'JOIN test_inputs ti ON ti.id = a.input_id' if filters.tokens else ''} {catalog.where(filters.about())} GROUP BY 1, 2, 3, 4, 5, 6
+    ),
+    {seen_ctes(filters, 'SELECT DISTINCT alike.input_id FROM alike')},
+    cells AS MATERIALIZED (SELECT a.* {''.join(f', ({condition}) AS in_{name}' for name, condition in conditions.items())} FROM alike a JOIN seen ON seen.id = a.input_id)
+  """
+
+
 def but(filters: AnnotationFilters, name: Optional[str] = None) -> str:
-  """The filters on `found`, without the one named"""
-  return " AND ".join([f"found.in_{other}" for other in filters.conditions() if other != name]) or "true"
+  """The filters on `cells`, without the one named: each list counts without its own"""
+  return " AND ".join([f"cells.in_{other}" for other in filters.conditions() if other != name]) or "true"
 
 
 def who_looks(scope: Sequence[str], projects: Sequence[str], user_id: Optional[int]) -> dict:
@@ -168,11 +195,11 @@ def who_looks(scope: Sequence[str], projects: Sequence[str], user_id: Optional[i
 
 # How large a region is, compared with its kind only: boxes and outlines first (pixels), then times (seconds), lines, and what has no size
 SIZE_KIND = "CASE found.type WHEN 'bbox' THEN 0 WHEN 'polygon' THEN 0 WHEN 'interval' THEN 1 WHEN 'lines' THEN 2 ELSE 3 END"
-SIZE = """, CASE a.region ->> 'type'
+SIZE = """CASE a.region ->> 'type'
     WHEN 'interval' THEN CAST(a.region ->> 'end' AS float) - CAST(a.region ->> 'start' AS float)
     WHEN 'lines' THEN CAST(a.region ->> 'last_line' AS float) - CAST(a.region ->> 'first_line' AS float)
     ELSE CAST(a.region ->> 'w' AS float) * CAST(a.region ->> 'h' AS float) END AS size"""
-FULL_PATH = ', ti.full_path COLLATE "C" AS path'
+FULL_PATH = 'ti.full_path COLLATE "C" AS path'
 RECENT = "found.created_at DESC, found.id DESC"
 ORDERS = {
   'recent': RECENT,
@@ -180,43 +207,86 @@ ORDERS = {
   'largest': f"{SIZE_KIND}, found.size DESC NULLS LAST, found.id",
   'smallest': f"{SIZE_KIND}, found.size NULLS LAST, found.id",
   # its first label is its main one (webapp/src/inputs/picked.js, relabel)
-  'label': f"found.labels[1] NULLS LAST, {RECENT}",
+  'label': f"found.label NULLS LAST, {RECENT}",
   'input': "found.path, found.input_id, found.id",
 }
 # what tells groups apart, and their order: the most used labels first, sets and inputs by name
 GROUPED = {
-  'label': ("found.labels[1]", "found.labels[1] IS NULL, found.group_count DESC, found.labels[1]"),
+  'label': ("found.label", "found.label IS NULL, group_count DESC, found.label"),
   'set': ("found.set_id", "(SELECT s.name FROM annotation_sets s WHERE s.id = found.set_id), found.set_id"),
   'input': ("found.input_id", "found.path, found.input_id"),
 }
 
 
+def latest_ids(filters: AnnotationFilters, looking: dict, oldest: bool, limit: int, offset: int) -> List[int]:
+  """A page of the latest annotations of the sets, or of the oldest: the first ones of each set, in the order of ix_annotations_live_set_id_created_at"""
+  order = lambda alias: f"{alias}.created_at, {alias}.id" if oldest else f"{alias}.created_at DESC, {alias}.id DESC"  # noqa: E731
+  row = catalog.one_of(f"""
+    SELECT ARRAY(
+      SELECT first.id FROM unnest(CAST(:in_sets AS integer[])) AS s(id) CROSS JOIN LATERAL (
+        SELECT a.id, a.created_at FROM annotations a
+        {catalog.where(["a.set_id = s.id", "a.deleted_at IS NULL", *week_of(filters), seen_sql('a.input_id')])} ORDER BY {order('a')} LIMIT :upto
+      ) first
+      ORDER BY {order('first')} LIMIT :limit OFFSET :offset
+    ) AS ids
+  """, {**looking, "limit": limit, "offset": offset, "upto": limit + offset}) or {}
+  return row.get('ids') or []
+
+
+def count_latest(filters: AnnotationFilters, looking: dict) -> int:
+  """How many annotations latest_ids goes through. It only reads its index"""
+  row = catalog.one_of(f"""
+    SELECT sum(here.n) AS total FROM (
+      SELECT a.input_id, count(*) AS n FROM annotations a
+      {catalog.where(["a.set_id = ANY(CAST(:in_sets AS integer[]))", "a.deleted_at IS NULL", *week_of(filters)])} GROUP BY a.input_id OFFSET 0
+    ) here WHERE {seen_sql('here.input_id')}
+  """, looking) or {}
+  return int(row.get('total') or 0)
+
+
+def week_of(filters: AnnotationFilters) -> List[str]:
+  return [condition for name, condition in filters.conditions().items() if name == 'week']
+
+
 def page_of_annotations(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence[str], user_id: Optional[int], sort: str = 'recent', group: Optional[str] = None,
-                        limit: int = 60, offset: int = 0) -> dict:
+                        limit: int = 60, offset: int = 0, with_total: bool = True) -> dict:
   """
   {annotations, total}: a page of rows of ANNOTATION_COLUMNS, each with its input's columns (`ti_...`) and `group_count`, how many its group has. Ties are
-  ordered by id: pages follow each other. `recent` is when they were made, not changed: what people fix stays where it was
+  ordered by id: pages follow each other. `recent` is when they were made, not changed: what people fix stays where it was. `total`: None without `with_total`
   """
   if not filters.set_ids:
-    return {"annotations": [], "total": 0}
-  # the opinions on one input side by side, then those of another set
-  apart = "found.set_id, " if filters.disagree and group == 'input' else ""
-  columns = (FULL_PATH if 'input' in (sort, group) else '') + (SIZE if sort in ('largest', 'smallest') else '')
-  count, order = (f"count(*) OVER (PARTITION BY {GROUPED[group][0]})", f"{GROUPED[group][1]}, {apart}") if group else ("CAST(NULL AS bigint)", "")
+    return {"annotations": [], "total": 0 if with_total else None}
   catalog.no_jit()
-  row = catalog.one_of(f"""{found_sql(filters, columns)},
-    shown AS MATERIALIZED (SELECT found.*, {count} AS group_count FROM found WHERE {but(filters)}),
-    page AS (SELECT found.id, found.group_count, row_number() OVER (ORDER BY {order}{ORDERS[sort]}) AS n FROM shown found ORDER BY n LIMIT :limit OFFSET :offset)
-    SELECT (SELECT count(*) FROM shown) AS total, (SELECT json_agg(json_build_array(page.id, page.group_count) ORDER BY page.n) FROM page) AS page
-  """, {**who_looks(scope, projects, user_id), **filters.params, "limit": limit, "offset": offset}) or {}
-  page = row.get('page') or []
+  params = {**who_looks(scope, projects, user_id), **filters.params}
+  total: Optional[int] = None
+  if sort in ('recent', 'oldest') and not group and not filters.conditions().keys() - {'set', 'week'} and not filters.tokens and not filters.inputs() and filters.annotation is None:
+    looking = {**params, "in_sets": [set_id for set_id in filters.set_ids if filters.chosen is None or set_id in filters.chosen]}
+    page = [(annotation_id, None) for annotation_id in latest_ids(filters, looking, sort == 'oldest', limit, offset)]
+    if with_total:
+      total = count_latest(filters, looking)
+  else:
+    columns = ["a.id", "a.input_id", "a.set_id", "a.created_at", *([FULL_PATH] if 'input' in (sort, group) else []), *(["a.labels[1] AS label"] if 'label' in (sort, group) else []),
+               *([f"{TYPE} AS type", SIZE] if sort in ('largest', 'smallest') else [])]
+    # the opinions on one input side by side, then those of another set
+    apart = "found.set_id, " if filters.disagree and group == 'input' else ""
+    # those without a label are a group: null equals nothing, not even null
+    groups = f", groups AS MATERIALIZED (SELECT {GROUPED[group][0]} AS key, count(*) AS n FROM found GROUP BY 1)" if group else ""
+    group_count = "coalesce(groups.n, (SELECT unnamed.n FROM groups unnamed WHERE unnamed.key IS NULL))" if group else "CAST(NULL AS bigint)"
+    row = catalog.one_of(f"""{found_sql(filters, ', '.join(columns))} {groups}
+      SELECT {'(SELECT count(*) FROM found)' if with_total else 'NULL'} AS total, ARRAY(
+        SELECT ARRAY[found.id, found.group_count] FROM (SELECT found.*, {group_count} AS group_count FROM found {f'LEFT JOIN groups ON groups.key = {GROUPED[group][0]}' if group else ''}) found
+        ORDER BY {f'{GROUPED[group][1]}, {apart}' if group else ''}{ORDERS[sort]} LIMIT :limit OFFSET :offset
+      ) AS page
+    """, {**params, "limit": limit, "offset": offset}) or {}
+    page = [tuple(pair) for pair in row.get('page') or []]
+    total = int(row.get('total') or 0) if with_total else None
   # apart, for those of the page only: what takes joins
   by_id = {} if not page else {r['id']: r for r in catalog.rows_of(f"""
     SELECT {ANNOTATION_COLUMNS}, ti.database AS ti_database, ti.path AS ti_path, ti.image_width AS ti_image_width, ti.image_height AS ti_image_height,
            ti.file_missing_since AS ti_file_missing_since
     {ANNOTATION_FROM} WHERE a.id = ANY(CAST(:ids AS bigint[]))
   """, {"ids": [annotation_id for annotation_id, _ in page]})}
-  return {"annotations": [{**by_id[annotation_id], "group_count": count} for annotation_id, count in page if annotation_id in by_id], "total": int(row.get('total') or 0)}
+  return {"annotations": [{**by_id[annotation_id], "group_count": count} for annotation_id, count in page if annotation_id in by_id], "total": total}
 
 
 def summary(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence[str], user_id: Optional[int], today: Optional[datetime.date] = None,
@@ -231,28 +301,44 @@ def summary(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence
   if filters.set_ids:
     catalog.no_jit()
     rows = lambda query: f"(SELECT coalesce(json_agg(r), '[]') FROM ({query}) r)"  # noqa: E731
-    row = catalog.one_of(f"""{found_sql(filters, f", ({DISAGREES}) AS disagrees")},
+    counted = "CAST(sum(cells.n) AS bigint) AS count"
+    row = catalog.one_of(f"""{cells_sql(filters)},
       labeled AS MATERIALIZED (
-        SELECT l.label, count(*) AS count, count(DISTINCT found.input_id) AS inputs FROM found CROSS JOIN LATERAL unnest(found.labels) AS l(label)
+        SELECT l.label, {counted}, count(DISTINCT cells.input_id) AS inputs FROM cells CROSS JOIN LATERAL unnest(cells.labels) AS l(label)
         WHERE {but(filters, 'label')} {"AND l.label ILIKE :label_like ESCAPE '" + chr(92) + "'" if label_query else ''} GROUP BY l.label
-      )
+      ),
+      matching AS (SELECT {counted}, count(DISTINCT cells.input_id) AS inputs, max(cells.last) AS last_at FROM cells WHERE {but(filters)})
       SELECT
-        (SELECT count(*) FROM found WHERE {but(filters)}) AS total,
-        (SELECT count(DISTINCT found.input_id) FROM found WHERE {but(filters)}) AS inputs,
-        (SELECT max(found.created_at) FROM found WHERE {but(filters)}) AS last_at,
-        {rows(f"SELECT found.set_id AS id, count(*) AS count, count(DISTINCT found.input_id) AS inputs FROM found WHERE {but(filters, 'set')} GROUP BY found.set_id")} AS sets,
+        matching.count AS total, matching.inputs, matching.last_at,
+        {rows(f"SELECT cells.set_id AS id, {counted}, count(DISTINCT cells.input_id) AS inputs FROM cells WHERE {but(filters, 'set')} GROUP BY cells.set_id")} AS sets,
         {rows(f"SELECT label, count, inputs FROM labeled ORDER BY count {'' if rare_first else 'DESC'}, label LIMIT {MAX_LABELS}")} AS labels,
         (SELECT count(*) FROM labeled) AS labels_total,
-        (SELECT count(*) FROM found WHERE cardinality(found.labels) = 0 AND {but(filters, 'label')}) AS unlabeled,
-        (SELECT json_build_object('count', count(*), 'inputs', count(DISTINCT found.input_id)) FROM found WHERE found.disagrees AND {but(filters, 'disagree')}) AS disagreements,
-        {rows(f"SELECT found.type, count(*) AS count FROM found WHERE {but(filters, 'type')} GROUP BY found.type ORDER BY count(*) DESC, found.type")} AS types,
-        {rows(f"SELECT found.created_by AS user_id, count(*) AS count FROM found WHERE {but(filters, 'by')} GROUP BY found.created_by ORDER BY count(*) DESC, found.created_by")} AS people,
-        {rows(f"SELECT CAST(date_trunc('week', found.created_at) AS date) AS week, count(*) AS count FROM found WHERE found.created_at >= CAST(:first_week AS timestamp) AND {but(filters, 'week')} GROUP BY 1")} AS weeks
+        (SELECT CAST(sum(cells.n) AS bigint) FROM cells WHERE cardinality(cells.labels) = 0 AND {but(filters, 'label')}) AS unlabeled,
+        (SELECT json_build_object('count', coalesce(CAST(sum(cells.n) AS bigint), 0), 'inputs', count(DISTINCT cells.input_id)) FROM cells WHERE cells.in_disagreeing AND {but(filters, 'disagree')}) AS disagreements,
+        {rows(f"SELECT cells.type, {counted} FROM cells WHERE {but(filters, 'type')} GROUP BY cells.type ORDER BY 2 DESC, cells.type")} AS types,
+        {rows(f"SELECT cells.created_by AS user_id, {counted} FROM cells WHERE {but(filters, 'by')} GROUP BY cells.created_by ORDER BY 2 DESC, cells.created_by")} AS people,
+        {rows(f"SELECT CAST(date_trunc('week', cells.day) AS date) AS week, {counted} FROM cells WHERE cells.day >= CAST(:first_week AS date) AND {but(filters, 'week')} GROUP BY 1")} AS weeks
+      FROM matching
     """, {**who_looks(scope, projects, user_id), **filters.params, "first_week": first, "label_like": f"%{escape_like(label_query)}%"}) or {}
     answer.update({key: value for key, value in row.items() if value is not None})
   by_week = {week['week']: week['count'] for week in answer['weeks']}
   mondays = [(first + datetime.timedelta(days=7 * i)).isoformat() for i in range(WEEKS)]
   return {**answer, "weeks": [[monday, by_week.get(monday, 0)] for monday in mondays]}
+
+
+def kept_when_slow(count: Callable[[], dict], scope: Sequence[str], *asked) -> dict:
+  """
+  count(), or what it answered to the same question (`asked`) while no annotation, set nor input of the scope changed: catalog.facets_version and
+  annotations_generation say so. What they don't see (who sees a collection) shows within KEPT_FOR. Only what's slow: elsewhere, nothing can be stale
+  """
+  key = f"annotations-summary:{list(scope)}:{asked}:{catalog.utcnow().date()}:{catalog.facets_version(scope) + catalog.annotations_generation()}"
+  if key in (kept := get_many([key])):
+    return kept[key]
+  started = time.monotonic()
+  answer = count()
+  if time.monotonic() - started > SLOW:
+    set_many({key: answer}, KEPT_FOR)
+  return answer
 
 
 def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequence[int], version: Optional[int] = None, by_kind: bool = False) -> dict:
@@ -282,7 +368,7 @@ def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequen
 def missing_files(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence[str], user_id: Optional[int]) -> int:
   """How many of the inputs that these annotations are on have a file that the server found missing"""
   row = catalog.one_of(f"""{found_sql(filters)}
-    SELECT count(*) AS missing FROM test_inputs ti WHERE ti.file_missing_since IS NOT NULL AND ti.id IN (SELECT found.input_id FROM found WHERE {but(filters)})
+    SELECT count(*) AS missing FROM test_inputs ti WHERE ti.file_missing_since IS NOT NULL AND ti.id IN (SELECT found.input_id FROM found)
   """, {**who_looks(scope, projects, user_id), **filters.params}) or {}
   return int(row.get('missing') or 0)
 

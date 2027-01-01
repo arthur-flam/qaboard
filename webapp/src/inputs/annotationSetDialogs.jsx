@@ -221,8 +221,16 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
     }
   };
 
+  // from any of its fields: Enter makes a line in some
+  const onKeyDown = event => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || saving) return;
+    event.preventDefault();
+    event.currentTarget.requestSubmit();
+  };
+
   return <Dialog isOpen={isOpen} onClose={onClose} onClosed={onClosed} title={editing ? `Set ${group.name}` : 'New set of annotations'} icon={editing ? 'cog' : 'new-object'} className={dark ? Classes.DARK : undefined} style={{ width: 520, maxWidth: 'calc(100vw - 32px)' }}>
-    <form onSubmit={save}>
+    {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys of its fields */}
+    <form onSubmit={save} onKeyDown={onKeyDown}>
       <DialogBody>
         {!editing && <p className={Classes.TEXT_MUTED}>A set has annotations: labels, boxes, notes on inputs. To choose which inputs to run on, save them as a collection.</p>}
         <FormGroup

@@ -107,10 +107,12 @@ The regions of a recording are on the track under the waveform, or under the vid
 Times are in seconds from the start of the file, e.g. `0:12.4–0:15`. Type them in the panel to be exact.
 
 ### Annotate many, fast {/* #fast */}
-- **Labels are on the keys <kbd>1</kbd> to <kbd>9</kbd>**, as the panel shows. Draw, press <kbd>2</kbd>, draw again. Or press <kbd>2</kbd> before you draw: all
-  the next regions have this label, until you press another number. The pencil next to the labels changes which are on the keys.
+- **Labels are on the keys <kbd>1</kbd> to <kbd>9</kbd>**, as the panel shows. Draw, press <kbd>2</kbd>, draw again. Or press <kbd>2</kbd> before you draw: the line under
+  the image says *Drawing flare: drag on the image*, and all the next regions have this label, until you press another number. The pencil next to the labels changes which are on the keys.
 - **To give everyone the same keys**, when you own the set, click that pencil, then **Same keys for everyone**. Or fill in **Labels, in order** when you make or edit the set. The first 9 are on the keys, and
   people can still type others.
+- **To see only the image**, press <kbd>f</kbd>. Full screen stays from one input to the next. The line at the bottom has the file's name, what you just did with **Undo**, and the labels on the keys.
+- **To annotate the inputs you choose**, select them on the Inputs page and click **Annotate**: the viewer goes through those only.
 - **To annotate what isn't yet**, click **Annotate the next one** on the [Annotations page](#gallery), or **Annotate** on a
   [collection's](/docs/user-guide/inputs-and-collections#use-a-collection).
 - **To see what's missing**, choose **Color by**: **Label**, in the panel. Each label has its color.
@@ -131,6 +133,7 @@ On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>. The line under the input shows
 | <kbd>Page Down</kbd>, <kbd>Page Up</kbd> | Next, previous input. On images and texts, <kbd>j</kbd> and <kbd>k</kbd> too |
 | <kbd>Enter</kbd> | Change the label of the region selected |
 | <kbd>Del</kbd> | Delete it |
+| <kbd>f</kbd> | Full screen, and back |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo, redo |
 | <kbd>[</kbd> <kbd>]</kbd> | Previous, next region |
 | <kbd>Esc</kbd> | Unselect, then stop drawing, then close the input |
@@ -142,7 +145,7 @@ On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>. The line under the input shows
 | <kbd>Ctrl</kbd>+<kbd>D</kbd>, or <kbd>Alt</kbd>+drag | Make a copy |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy it, or those ticked if it's one of them, and paste, also on another input |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Copy the regions of the previous input |
-| <kbd>z</kbd>, <kbd>o</kbd>, <kbd>f</kbd> | Zoom on the region selected and back, hide the regions, full screen |
+| <kbd>z</kbd>, <kbd>o</kbd> | Zoom on the region selected and back, hide the regions |
 | While you draw a box | <kbd>Shift</kbd>: a square, or the same proportions. <kbd>Alt</kbd>: from the center. <kbd>Space</kbd>: move what you're drawing |
 | **Sounds and videos** | |
 | <kbd>I</kbd> <kbd>O</kbd> | Mark the start, the end |
@@ -178,14 +181,19 @@ The page's address keeps your filters: copy it to show someone the same annotati
 
 **How many are annotated** follows the filters. For a set, only the kinds of files it already has count: *8 of 23 texts annotated*. **Count all 41 inputs** counts the others too. For a collection or a folder, it's
 about its inputs. **Annotate the next one** opens one of those left.
+When you pick a set that you annotated from a search of the Inputs page, **Continue in** takes you back to that search, at the next input without annotations in the set. Only the browser you used remembers it.
 
-**To act on several**, tick them, with <kbd>Shift</kbd> for a range, or go through them with the arrows and <kbd>Space</kbd>. The bar at the bottom offers:
+**To act on several**, tick them, with <kbd>Shift</kbd> for a range, or go through them with the arrows and <kbd>Space</kbd>. <kbd>Ctrl</kbd>+<kbd>A</kbd> selects all that match your filters, up to 1,000,
+and <kbd>Esc</kbd> none. The bar at the bottom offers:
 - **Labels…** and **Delete**, for those you can edit. What you corrected stays there until you click **refresh the list**, even when it doesn't match your filters anymore.
 - **Copy to…**, to keep some of what others marked in a set of yours. The originals don't change, and each copy says where it's from.
-- **Save as collection**, to [run tests on them](#crops).
+- **Collection…**, to save them as a collection or add them to one, and [run tests on them](#crops).
+
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes your last change to those you selected, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> does it again.
 
 **To manage the sets**, click **Manage**, next to **Sets**. The table lists yours, then those of others: how many annotations each has, when it changed, and who sees and edits it. For yours, you
 change that there, and rename, describe or archive them. To draw in one, or see how a batch or a script uses it, click it in the list on the left: **Annotate in it**, **Use it**.
+What **Use it** gives to copy keeps the labels you filter by, not your other filters. **New set…**, at the top of the page, makes a set and opens it.
 
 ## Share it, or keep it to your project {/* #sets */}
 Every annotation is in a **set**. In the panel, **Save in** says which one yours go in: the one you chose or used last. At first, it's one of yours that fits the file, or one named after
@@ -202,6 +210,8 @@ Everyone who can open the input sees your set, and only you edit it. The button 
 Your annotations are visible to everyone from the start. The [collections](#crops) you save from them are only yours, until you share them.
 :::
 
+- **To show someone a region**, select it and click **Copy link**: the link opens the input with the region selected and in view. If its set is only yours, QA-Board says so, and offers to
+  share it with the project. With nothing selected, **Copy link** above the input gives a link to the input.
 - **In a set you can't edit**, **Copy to** your set makes a copy that you can change, and that says where it comes from. To have a mistake
   fixed, ask the author, whose name is next to the set.
 - **When you restrict a set** that others drew in, QA-Board first says who won't see their regions anymore. Runs and
@@ -286,7 +296,7 @@ A test can be about a region: a defect, a face, a flat area, the seconds with wi
 | **The regions you pick**, which stay as they are | `collections: [street/missed@1]`: a collection, made like this |
 
 1. **Tick the regions** on the [Annotations page](#gallery), or in the panel of the images you open. Leave some context around small objects: the run gets nothing else.
-2. Click **Save as collection**, or **Add to collection…** if you have one. For a whole set, or a label, [filter the Inputs page](#find) by it, select the images, **Save as
+2. Click **Save as collection**, or **Add to collection…** if you have one. On the Annotations page, they're under **Collection…**. For a whole set, or a label, [filter the Inputs page](#find) by it, select the images, **Save as
    collection**, and keep **Their regions**.
 
    <Shot

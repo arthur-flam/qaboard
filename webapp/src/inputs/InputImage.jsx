@@ -3,9 +3,12 @@ import { ImageViewer } from '../image-viewer';
 import { usePrefsStore } from '../stores/prefs';
 import '../viewers/images/image-viewer-theme.css';
 
+// the line under it in full screen (InputViewer.jsx)
+const FULLSCREEN_BAR = 40;
 
 // editing: the props of the viewer's editable regions (useAnnotationEditor's `viewer`)
-const InputImage = ({ image, notice, syncKey, editing, onImageError }) => {
+// `above`: what's above it in full screen, in pixels
+const InputImage = ({ image, notice, syncKey, editing, onImageError, above = 0 }) => {
   const pixel_values = usePrefsStore(state => state.imagePixelValues);
   const setPixelValues = usePrefsStore(state => state.setImagePixelValues);
   return <ImageViewer
@@ -19,6 +22,7 @@ const InputImage = ({ image, notice, syncKey, editing, onImageError }) => {
     syncKey={syncKey}
     theme="dark"
     maxHeight={height => height - 190}
+    fullscreenRest={above + FULLSCREEN_BAR}
     notice={notice}
     onImageError={onImageError}
     {...editing}

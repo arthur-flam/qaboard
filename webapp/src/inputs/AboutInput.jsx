@@ -11,6 +11,7 @@ import { without_marks } from "./annotationsPage/Tile";
 import { full_date, relative } from "./dates";
 import { plural_number } from "../utils/plural";
 import label_styles from "./RegionLabel.module.css";
+import { scrollInPanel } from "./scrollInPanel";
 import styles from "./AboutInput.module.css";
 
 const cx = (...names) => names.filter(Boolean).join(' ');
@@ -138,7 +139,7 @@ const Other = ({ editor, annotation }) => {
   const group = editor.group_of(annotation.group);
   const row = useRef(null);
   const selected = editor.selected === annotation.id;
-  useEffect(() => { if (selected) row.current?.scrollIntoView?.({ block: 'nearest' }); }, [selected]);
+  useEffect(() => { if (selected) scrollInPanel(row.current); }, [selected]);
   const is_me = String(annotation.created_by?.id) === String(editor.user?.user_id);
   return <li ref={row}>
     <button type="button" className={styles.other} aria-current={selected} title={`In ${group?.name ?? 'a set'}, ${relative(annotation.updated_at ?? annotation.created_at)}`} onClick={() => editor.setSelected(selected ? null : annotation.id)}>

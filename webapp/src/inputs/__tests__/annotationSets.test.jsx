@@ -158,7 +158,8 @@ test('a set just made is the one drawn into; so is an empty one, from the list',
   const dialog = await screen.findByRole('dialog');
   fireEvent.change(within(dialog).getByRole('textbox', { name: /^Name/ }), { target: { value: 'noise/flat' } });
   fireEvent.change(within(dialog).getByRole('textbox', { name: /^Labels, in order/ }), { target: { value: 'good\n bad \n\ngood' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
+  // Enter makes a line there
+  fireEvent.keyDown(within(dialog).getByRole('textbox', { name: /^Labels, in order/ }), { key: 'Enter', ctrlKey: true });
   await waitFor(() => expect(last_toast()?.action?.text).toBe('Pick an input'));
   const sent = JSON.parse(fetch.mock.calls.find(([, options]) => options?.method === 'POST')[1].body);
   expect(sent.labels).toEqual(['good', 'bad']);

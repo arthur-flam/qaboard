@@ -79,6 +79,8 @@ const NoPreview = ({ input, url, attempt, onRetry, refusal }) => {
 // The images that come with it (a raw's .bmp or .png, by the site's sidecar rules): the viewer switches to them
 export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
 const the_input = '';
+// the height of what switches, with its margin
+const SWITCHER = 40;
 
 // Under the viewer's header, above its keys, with the video's own controls
 const video_height = window_height => window_height - 220;
@@ -139,9 +141,9 @@ const InputImageOrSidecars = ({ project, input, data, pending, editing, onPictur
   const sidecar = images.find(file => file.name === shown);
   const picture = sidecar
     ? <Suspense fallback={<Spinner size={32}/>}>
-      <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
+      <InputImage key={sidecar.url} syncKey={`input-${input.id}`} above={SWITCHER} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
     </Suspense>
-    : <InputFile project={project} input={input} data={data} pending={pending} not_read={data?.not_read} editing={editing} onPicture={onPicture}/>;
+    : <InputFile project={project} input={input} data={data} pending={pending} not_read={data?.not_read} editing={editing} onPicture={onPicture} above={images.length > 0 ? SWITCHER : 0}/>;
   if (images.length === 0) return picture;
   return <div className="qa-viewer-pictures">
     <SegmentedControl
@@ -163,7 +165,7 @@ const Opening = ({ placeholder: { url, width = 4, height = 3 } }) => <div classN
 
 // onPicture({preview, rendered, nothing}): whether the image shown is the server's preview, or an image server's, rather than the file
 // (annotations are in the file's pixels: they're converted), and whether there's no image at all
-const InputFile = ({ project, input, data, pending, not_read, editing, onPicture }) => {
+const InputFile = ({ project, input, data, pending, not_read, editing, onPicture, above }) => {
   const { image_servers } = useSiteConfig();
   const pictures = input_pictures({ project, input, data, image_servers });
   // the one shown: those before it failed
@@ -197,6 +199,7 @@ const InputFile = ({ project, input, data, pending, not_read, editing, onPicture
   return <Suspense fallback={<Opening placeholder={placeholder}/>}>
     <InputImage
       syncKey={`input-${input.id}`}
+      above={above}
       image={waiting ? { loading: true, label: image.label, placeholder } : { ...image, ...(use_preview ? { url: preview } : {}), placeholder }}
       onImageError={use_preview ? undefined : error => {
         if (rendered) setRefusal(error);

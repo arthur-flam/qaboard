@@ -307,6 +307,14 @@ export const folder_children = (folder, data) => {
   if (inside.length > 0) return inside.map(f => ({ folder: f.folder, name: from ? relative(f.folder) : location ? f.name : f.folder, count: f.count }));
   return location && location !== from && location.startsWith(`${from}/`) ? [{ folder: location, name: relative(location), count: data.total ?? 0 }] : [];
 };
+// What the names of a folder's folders all start with, "user/results/": said once, above them. '' for a single one
+export const shared_folder = names => {
+  const [first = [], ...others] = names.map(name => name.split('/').slice(0, -1));
+  if (others.length === 0) return '';
+  let length = 0;
+  while (length < first.length && others.every(parts => parts[length] === first[length])) length++;
+  return length ? `${first.slice(0, length).join('/')}/` : '';
+};
 // Whether `folder` is `ancestor` or in it
 export const in_folder = (folder, ancestor) => !!folder && (folder === ancestor || folder.startsWith(`${ancestor}/`));
 
@@ -622,13 +630,21 @@ export const inputs_like = path => {
   // YAML: *.jpg would be an alias
   return /^[A-Za-z0-9_][\w./*-]*$/.test(glob) ? glob : JSON.stringify(glob);
 };
-// The path of one of the project's inputs, with annotations of the set when there's one: for examples
-export const exampleInputQuery = (project, annotation_set) => queryOptions({
-  queryKey: ['inputs', project, 'example', annotation_set],
-  queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params: { ...inputs_params(project, { annotation_set }), facets: 0, limit: 1 }, signal })).data?.inputs?.[0]?.path ?? null,
+// One of the project's inputs, with annotations of the set (that have the label) when there's one: for examples
+export const exampleInputQuery = (project, annotation_set, label) => queryOptions({
+  queryKey: ['inputs', project, 'example', annotation_set, label],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params: { ...inputs_params(project, { annotation_set, label }), facets: 0, limit: 1 }, signal })).data?.inputs?.[0] ?? null,
   enabled: !!project,
   staleTime: 5 * 60 * 1000,
 });
+
+// Whether batches look for their inputs in this database without saying it: qaboard.yaml's inputs.database (qaboard/config.py get_default_database)
+export const is_default_database = (config, database) => {
+  const { type, ...inputs } = config?.inputs ?? {};
+  const said = inputs[type]?.database ?? inputs.database ?? '/';
+  const without_slash = path => String(path ?? '').replace(/(.)[/\\]+$/, '$1');
+  return (typeof said === 'object' ? Object.values(said) : [said]).some(path => without_slash(path) === without_slash(database));
+};
 
 // A batch name from a collection's: "night/hard-cases" => "hard-cases"
 export const batch_name = name => (short_name(name) || 'collection').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'collection';

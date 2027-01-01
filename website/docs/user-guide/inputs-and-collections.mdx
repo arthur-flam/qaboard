@@ -40,6 +40,7 @@ value to keep the inputs that have it. Every word must match, in any order:
 The box also lists the values it found. Tick some to keep only those.
 
 Filters on several keys keep the inputs that match them all. The page's link keeps your filters: copy it to share what you see.
+In a narrow window, **Filters**, above the grid, shows them.
 
 **An input is missing?** The page hides those whose [file is gone](#missing-files), or that are
 [not on the server](#not-on-the-server): above the grid, click how many are hidden to show them. It also hides those whose runs were
@@ -47,9 +48,12 @@ deleted, until you turn off **Hide inputs whose runs were deleted**.
 The search box looks in the paths: when none has your text but an [annotation's](/docs/user-guide/annotations) label does, it offers the inputs with that label.
 
 ### Open an input {/* #open-an-input */}
-Click an input's name, or double-click its picture, to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and
+Click an input's name, or double-click its picture, to open it next to what uses it: the collections that have it, the batches that ran it, and
 its recent runs. The page's address says its path, like `?input=night/street.png`: you can write such links by hand. **Files with it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your
 site configured ([sidecar files](/docs/backend-admin/thumbnails#sidecars)).
+
+With the keyboard, press <kbd>↓</kbd> in the search box to go to the first result, then <kbd>Enter</kbd> to open it. To go through a few inputs only, select them and click
+**Annotate**: the viewer says *Selected · 1 of 3*.
 
 ### Smart search {/* #smart-search */}
 When your administrators [set it up](/docs/backend-admin/smart-search), the main search box finds images by **what they show**:
@@ -182,7 +186,7 @@ Hover the placeholder for the reason. What to do about it:
 - **Folder not readable**: administrators add your data's folder in **Admin → Storage → Data folders**
   ([data folders](/docs/backend-admin/storage#data-folders)).
 - **File not found**: the file moved, or its folder isn't mounted on the server.
-- **Not a file path**: the input is [in the project's repository](#inputs-in-the-repository).
+- **In the repository**: the input is [in the project's repository](#inputs-in-the-repository).
 
 </details>
 
@@ -190,7 +194,7 @@ Hover the placeholder for the reason. What to do about it:
 ### Audio, text, folders: inputs that aren't images {/* #kinds-of-inputs */}
 Inputs open in the viewer of their kind:
 
-| Input | Its tile | Full screen |
+| Input | Its tile | When you open it |
 |---|---|---|
 | An image | Its thumbnail; raw formats need your site's [image reader](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms. [At its full size](#full-size) |
 | A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |

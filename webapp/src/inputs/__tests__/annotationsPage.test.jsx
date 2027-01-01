@@ -8,7 +8,10 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 import { RouteMatch, history } from '../../routing/router';
 import { toaster } from '../../toaster';
 import { route_paths } from '../../routing/route_paths';
-import { code, renderWithProviders } from '../../test-utils';
+import { code, makeQueryClient, renderWithProviders } from '../../test-utils';
+import { inputAnnotationsKey } from '../annotations';
+import { note_annotated_from, useAnnotatedFrom } from '../annotatedFrom';
+import { is_default_database } from '../api';
 import AnnotationSetsPage from '../AnnotationSetsPage';
 import { annotations_path, count_filters, filters_from_query, toggled } from '../annotationsPage/browse';
 import { gallery_layout, gallery_rows, move_in_rows } from '../annotationsPage/layout';
@@ -44,7 +47,7 @@ const summary = {
 };
 const nothing = { ...summary, total: 0, inputs: 0, annotated: 0, sets: [], labels: [], labels_total: 0, unlabeled: 0, types: [], people: [], weeks: [] };
 
-const renderPage = (search = '', overrides = {}, user = alice) => {
+const renderPage = (search = '', overrides = {}, user = alice, options = {}) => {
   const served = {
     '/api/v1/annotations/summary': summary, '/api/v1/annotations?': { annotations: three, sets: [truth], total: 3 }, '/api/v1/annotation-sets': { sets: [truth], can_create: true }, ...overrides,
   };
@@ -59,7 +62,7 @@ const renderPage = (search = '', overrides = {}, user = alice) => {
   history.replace(`/p/annotations${search}`);
   renderWithProviders(
     <HistoryRouter history={history}><RouteMatch match={{ path: route_paths.annotations, url: '/p/annotations', params: { project_id: 'p' } }}><AnnotationSetsPage/></RouteMatch></HistoryRouter>,
-    { user, siteConfig: {} },
+    { user, siteConfig: {}, ...options },
   );
   return calls;
 };
@@ -146,10 +149,11 @@ test('the keyboard goes through the tiles, and selects them', async () => {
   await waitFor(() => expect(screen.getByRole('gridcell', { name: named('overheating, lines on a.log') })).toHaveFocus());
   fireEvent.keyDown(document.activeElement, { key: ' ' });
   const bar = screen.getByRole('group', { name: 'Selected regions' });
-  expect(within(bar).getByRole('button', { name: 'Save as collection' })).toBeEnabled();
+  fireEvent.click(within(bar).getByRole('button', { name: 'Collection…' }));
+  expect((await within(await screen.findByRole('menu', { name: 'Collection' })).findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Save as collection…', 'Add to collection…']);
   // they are on two inputs
   expect(within(bar).queryByRole('link', { name: 'Open in Inputs' })).not.toBeInTheDocument();
-  fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+  fireEvent.keyDown(first, { key: 'Escape' });
   expect(screen.queryByRole('group', { name: 'Selected regions' })).not.toBeInTheDocument();
 });
 
@@ -161,7 +165,7 @@ describe('copied to a set', () => {
   // from bob's set, that alice doesn't edit
   const from_theirs = [three[0], three[2], whole].map(a => ({ ...a, set_id: 7, can_edit: false, created_by: bob }));
   // `refuses(body)`: the copies that the server refuses
-  const serve = ({ refuses = () => false, sets = [theirs, shared, mine] } = {}) => {
+  const serve = ({ refuses = () => false, sets = [theirs, shared, mine], queryClient } = {}) => {
     const made = [], deleted = [];
     renderPage('', {
       '/api/v1/annotations?': { annotations: from_theirs, sets: [theirs], total: 3 },
@@ -183,8 +187,15 @@ describe('copied to a set', () => {
         return [200, { ...annotation(101), deleted_at: '2026-01-28T10:00:00Z' }];
       },
       '/api/v1/annotations/summary': summary,
-    });
+    }, alice, { queryClient });
     return { made, deleted };
+  };
+  // {input id: the annotations that the viewer listed an hour ago}
+  const serve_with_cache = known => {
+    const queryClient = makeQueryClient();
+    for (const [id, annotations] of Object.entries(known)) queryClient.setQueryData(inputAnnotationsKey(id, 'p'), { annotations, groups: [] }, { updatedAt: Date.now() - 3600 * 1000 });
+    serve({ queryClient });
+    return queryClient;
   };
   const select = async (...names) => {
     for (const name of names) fireEvent.click(within(await tile(name)).getByRole('checkbox'));
@@ -218,6 +229,17 @@ describe('copied to a set', () => {
     expect(said.link).toHaveAttribute('href', `/p/annotations?set=${mine.public_id}`);
     fireEvent.click(said.link);
     await waitFor(() => expect(params().get('set')).toBe(mine.public_id));
+  });
+
+  test('the originals stay, also when the image was opened before they were made', async () => {
+    const queryClient = serve_with_cache({ 10: [] });
+    const menu = await select('car, box on 1.jpg');
+    fireEvent.click(menu.getByRole('menuitem', { name: /alice\/keep/ }));
+    await toast('Copied 1 region to alice/keep');
+    // bug: the copy, added to what the viewer knew of the image, made that list look newer than the gallery's
+    expect(queryClient.getQueryData(inputAnnotationsKey(10, 'p')).annotations).toHaveLength(1);
+    expect(screen.queryByText('deleted')).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Selected regions' })).toBeInTheDocument();
   });
 
   test('those that could not be are said', async () => {
@@ -340,6 +362,144 @@ test('what people corrected stays with its counts, until they refresh the list',
   expect(screen.queryByText(/No annotation matches/)).not.toBeInTheDocument();
   fireEvent.click(refresh);
   expect(await screen.findByRole('heading', { name: 'No annotation matches' })).toBeInTheDocument();
+});
+
+describe('selecting them all', () => {
+  const many = Array.from({ length: 70 }, (_, i) => annotation(100 + i, { labels: [`car ${i}`] }));
+  const pages = {
+    '/api/v1/annotations/summary': { ...summary, total: 70 },
+    '/api/v1/annotations?': url => {
+      const from = Number(new URLSearchParams(url.split('?')[1]).get('offset') ?? 0);
+      return [200, { annotations: many.slice(from, from + 60), sets: [truth], total: from ? null : 70 }];
+    },
+  };
+  const checkbox = async () => within(await tile('car 0, box on 1.jpg')).getByRole('checkbox');
+
+  test('those not loaded yet too, from the bar', async () => {
+    const calls = renderPage('', pages);
+    fireEvent.click(await checkbox());
+    fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
+    expect(await screen.findByText('70 regions of 1 input selected')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Select all 70' })).not.toBeInTheDocument();
+    // counted once
+    expect(calls.filter(url => url.includes('offset=60') && url.includes('total=0'))).toHaveLength(1);
+  });
+
+  test('with the keyboard, when the focus is on a checkbox', async () => {
+    renderPage('', pages);
+    const box = await checkbox();
+    fireEvent.click(box);
+    fireEvent.keyDown(box, { key: 'a', ctrlKey: true });
+    expect(await screen.findByText('70 regions of 1 input selected')).toBeInTheDocument();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: 'Selected regions' })).not.toBeInTheDocument();
+  });
+});
+
+test('Ctrl+Z undoes what was done to those selected, Ctrl+Shift+Z does it again', async () => {
+  const done = [];
+  renderPage('', { '/api/v1/annotations/1': (url, options) => {
+    done.push(options.method === 'DELETE' ? 'deleted' : 'restored');
+    return [200, { ...three[0], version: 1 + done.length }];
+  } });
+  fireEvent.click(within(await tile('car, box on 1.jpg')).getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Deleted 1 region' }), expect.anything()));
+  expect(screen.getByText('deleted')).toBeInTheDocument();
+  // text people type has its own
+  fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search annotations' }), { key: 'z', ctrlKey: true });
+  expect(done).toEqual(['deleted']);
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+  await waitFor(() => expect(screen.queryByText('deleted')).not.toBeInTheDocument());
+  await waitFor(() => expect(done).toEqual(['deleted', 'restored']));
+  fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(done).toEqual(['deleted', 'restored', 'deleted']));
+});
+
+describe('sets that have nothing yet', () => {
+  const empty = { ...truth, id: 8, public_id: 'emptyemptyemptye', name: 'alice/coins', description: '', count: undefined };
+  const of_bob = { ...empty, id: 9, public_id: 'bobsbobsbobsbobs', name: 'bob/coins', mine: false, created_by: bob };
+  const sets = { '/api/v1/annotation-sets': { sets: [truth, empty, of_bob], can_create: true } };
+
+  test('are listed when they are people\'s own, until something else is filtered by', async () => {
+    renderPage('', sets);
+    const listed = await screen.findByRole('region', { name: 'Sets' });
+    expect(await within(listed).findByRole('button', { name: 'alice/coins 0' })).toBeInTheDocument();
+    expect(within(listed).queryByRole('button', { name: /bob\/coins/ })).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('region', { name: 'Labels' })).getByRole('button', { name: 'car 1' }));
+    await waitFor(() => expect(within(listed).queryByRole('button', { name: /alice\/coins/ })).not.toBeInTheDocument());
+  });
+
+  test('a new one opens', async () => {
+    const known = [truth];
+    renderPage('', { ...sets, '/api/v1/annotation-sets': (url, options) => {
+      if (options?.method === 'POST') known.push(empty);
+      return [200, options?.method === 'POST' ? empty : { sets: known, can_create: true }];
+    },
+      '/api/v1/annotations?': url => [200, url.includes('set=') ? { annotations: [], sets: [], total: 0 } : { annotations: three, sets: [truth], total: 3 }],
+      '/api/v1/annotations/summary': url => [200, url.includes('set=') ? { ...nothing, sets: [truth] } : summary] });
+    fireEvent.click(await screen.findByRole('button', { name: 'New set…' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New set of annotations' }));
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'alice/coins' } });
+    fireEvent.click(dialog.getByRole('button', { name: /Create/ }));
+    await waitFor(() => expect(params().get('set')).toBe(empty.public_id));
+    expect(await screen.findByText('Nothing in alice/coins yet')).toBeInTheDocument();
+  });
+});
+
+describe('where people were annotating', () => {
+  const left = { '/api/v1/inputs?': url => [200, url.includes('facets=folders') ? { inputs: [], total: url.includes('q=belt') ? 13 : 6 } : { inputs: [{ ...street, id: 12, public_id: 'nextnextnextnext' }], total: null }] };
+  const annotate_from = path => {
+    history.replace(path);
+    note_annotated_from('p', truth);
+  };
+  afterEach(() => useAnnotatedFrom.setState({ sets: {} }));
+
+  test('they go on with these, in their order', async () => {
+    annotate_from('/p/inputs?q=belt&sort=path&input=xxx&annotation=yyy&without_annotations=1');
+    const calls = renderPage(`?set=${truth.public_id}`, left);
+    expect(screen.queryByRole('button', { name: /^Continue in/ })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue in belt (13 left)' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/p/inputs'));
+    expect(Object.fromEntries(params())).toMatchObject({ q: 'belt', sort: 'path', annotation_set: truth.public_id, without_annotations: '1', input: 'street/1.jpg' });
+    expect(params().has('annotation')).toBe(false);
+    expect(calls.some(url => url.startsWith('/api/v1/inputs?') && ['q=belt', 'sort=path', 'without_annotations=1', `annotation_set=${truth.public_id}`].every(part => url.includes(part)))).toBe(true);
+  });
+
+  test('all the inputs, in an order: the next one is in this order', async () => {
+    annotate_from('/p/inputs?sort=path');
+    const calls = renderPage(`?set=${truth.public_id}`, left);
+    fireEvent.click(await screen.findByRole('button', { name: 'Annotate the next one' }));
+    await waitFor(() => expect(params().get('sort')).toBe('path'));
+    expect(calls.some(url => url.startsWith('/api/v1/inputs?') && url.includes('sort=path') && url.includes('without_annotations=1'))).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Continue in/ })).not.toBeInTheDocument();
+  });
+
+  test('not from other pages', () => {
+    annotate_from('/p/collections/1?q=belt');
+    expect(useAnnotatedFrom.getState().sets).toEqual({});
+  });
+});
+
+test('Use it has the labels filtered by, and where the inputs are when batches look elsewhere', async () => {
+  const served = database => ({
+    '/api/v1/inputs?': { inputs: [street], total: null },
+    '/api/v1/project?': { qatools_config: { inputs: { database: { linux: database, windows: 'D:\\data' } } } },
+  });
+  const calls = renderPage(`?set=${truth.public_id}&label=car&label=${encodeURIComponent('no: 1')}&type=bbox`, served('/mnt/others'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Use it' }));
+  expect(await screen.findByText(code(/road-users:\n {2}database: \/data\n {2}inputs: \[street\/\*\.jpg\]\n[^]* {4}sets: labels\/road-users\n {4}labels: \[car, "no: 1"\]/))).toBeInTheDocument();
+  expect(screen.getByText(code(/labels=\["car", "no: 1"\],\n[^]*item\.annotation\["labels"\]/))).toBeInTheDocument();
+  expect(screen.getByText('They use the set and the labels, not the other filters.')).toBeInTheDocument();
+  expect(calls.some(url => url.startsWith('/api/v1/inputs?') && url.includes('label=car'))).toBe(true);
+});
+
+test('where batches look for their inputs without saying it', () => {
+  const config = database => ({ inputs: { database } });
+  expect(is_default_database(config({ linux: '/data/', windows: 'D:\\data' }), '/data')).toBe(true);
+  expect(is_default_database(config('/data'), '/other')).toBe(false);
+  expect(is_default_database({ inputs: { type: 'raw', raw: { database: '/raw' }, database: '/data' } }, '/raw')).toBe(true);
+  expect(is_default_database({}, '/')).toBe(true);
 });
 
 test('Shift and a click on a checkbox select up to it', async () => {

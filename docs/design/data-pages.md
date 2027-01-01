@@ -61,14 +61,16 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 
 | Path | What |
 |---|---|
-| `GET /annotations?...&sort=&group_by=&limit=60&offset=0` | `{annotations: [Annotation + input: {id, public_id, name, path, database, folder, full_path, image_width, image_height, thumbnail_url, file_missing_since}], sets: [Set], total}`. `sort`: `recent`, `oldest`, `largest`, `smallest`, `label`, `input`. `group_by` (`label`, `set`, `input`): those of a group follow each other, and say how many it has, `group_count`. `limit` ≤ 200 |
+| `GET /annotations?...&sort=&group_by=&limit=60&offset=0&total=0` | `{annotations: [Annotation + input: {id, public_id, name, path, database, folder, full_path, image_width, image_height, thumbnail_url, file_missing_since}], sets: [Set], total}`. `sort`: `recent`, `oldest`, `largest`, `smallest`, `label`, `input`. `group_by` (`label`, `set`, `input`): those of a group follow each other, and say how many it has, `group_count`. `limit` ≤ 200 |
 | `GET /annotations/summary?...&labels_q=&labels_sort=rare&coverage=all` | `{total, inputs, project_inputs, annotated, all_inputs, kinds, unlisted: {count, missing}, disagreements: {count, inputs}, sets: [Set + count, inputs], labels: [{label, count, inputs}] (200 most used, or least with `labels_sort=rare`), labels_total, unlabeled, types: [{type, count}], people: [{user, count}], weeks: [[monday, count]] (26 last), last_at}`. Each list ignores its own filter. `annotated`: the project's inputs with annotations in the sets filtered by, whatever the label, type, person... filtered by. With `set`, of the kinds of files these sets have annotations on (`kinds`, empty when that's all of them), unless `coverage=all`; with `collection`, that collection's inputs. `unlisted`: annotated, but not among them (their file is missing...) |
 
 `GET /inputs?without_annotations=1`: the inputs with none, in the `annotation_set` and with the `label` asked if any: what's left to annotate. Not with `has_annotations`. `kind=text,audio`: only these kinds of files. Its inputs, and a collection's, have `disagreements: [{set_id, said: [{by, labels}]}]` where people disagree.
 
 The page's address has the same names, with `unlabeled=1` for `label=`, `group=` for `group_by=`, and how it looks: `tiles=s|m|l`, `whole=1`, `annotation=<the one opened>`, `view=sets`. `coverage=all`: any kind of file is left to annotate. With `disagree=1` it's grouped by input.
 
-Not a materialized view: on 50,000 annotations of 20,000 inputs, a page takes 0.1 to 0.3 s and a summary 0.2 to 0.4 s.
+Not a materialized view. The page people open first (the latest or the oldest, filtered by sets or a week only) is read in the order of an index, a few ms whatever the size; the other orders and filters read every
+annotation of the sets once per page. `total=0`: not counted (null), what the web app asks for the pages after the first. A summary first groups the annotations that all its lists count the same (`cells_sql`), and what took
+over 0.5 s is kept in Redis until an annotation, a set or an input of the project changes, 5 minutes at most (`kept_when_slow`). Figures: `docs/todo/annotations.md`, *Known limits*.
 
 ## Collections: the API
 `backend/backend/api/collections.py`, SQL in `backend/backend/inputs/collection_contents.py`.

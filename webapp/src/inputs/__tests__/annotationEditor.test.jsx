@@ -709,11 +709,35 @@ it("a label's key after drawing with another: for the next ones, and one click f
   draw(1);
   await saved();
   act(() => { viewer().onRegionLabelKey(2); });
-  expect(editor.current.said).toMatchObject({ message: 'The next regions are truck', action: { text: 'The last one too' } });
+  expect(editor.current.said).toMatchObject({ message: 'Drawing truck: drag on the image', action: { text: 'The last one too' } });
   expect(labels_of(annotations[5])).toEqual(['car']);
   act(() => { editor.current.said.action.onClick(); });
   await saved();
   expect(labels_of(annotations[5])).toEqual(['truck']);
+});
+
+it("R right after a label's key goes on drawing, with it; again stops", async () => {
+  await open(serve({}, { labels: ['car', 'truck'] }));
+  await waitFor(() => expect(editor.current.label_keys.keys).toEqual(['car', 'truck']));
+  expect(editor.current.keepsDrawing()).toBe(false);
+  act(() => { viewer().onRegionLabelKey(1); });
+  expect(editor.current.said.message).toBe('Drawing car: drag on the image');
+  let kept;
+  // another tool is another tool
+  act(() => { kept = editor.current.keepsDrawing('point'); });
+  expect(kept).toBe(false);
+  act(() => { kept = editor.current.keepsDrawing('box'); });
+  expect([kept, viewer().drawing, editor.current.active_label]).toEqual([true, true, 'car']);
+  act(() => { kept = editor.current.keepsDrawing('box'); });
+  expect(kept).toBe(false);
+  act(() => { viewer().onDrawingChange(false); });
+  expect(editor.current.said.message).toBe('Not drawing anymore');
+  // once one is drawn, R stops
+  act(() => { viewer().onRegionLabelKey(1); });
+  draw(1);
+  await saved();
+  act(() => { kept = editor.current.keepsDrawing('box'); });
+  expect(kept).toBe(false);
 });
 
 it('opened as a region of its image, e.g. from a collection: it stands out, though clicks go through it', async () => {

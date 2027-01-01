@@ -23,12 +23,13 @@ export const without_marks = text => text
   .replace(/(\*\*|__|~~|`)(?=\S)(.+?)(?<=\S)\1/g, '$2')
   .replace(/(?<![\w*_])([*_])(?=[^\s*_])([^*_\n]+)(?<=\S)\1(?![\w*_])/g, '$2');
 
-export const Tile = ({ project, annotation, set, color, group, picture, width, whole, selected, deleted, onToggle, ...props }) => {
+// `one_set`: the page has the annotations of one set: its name isn't repeated
+export const Tile = ({ project, annotation, set, one_set, color, group, picture, width, whole, selected, deleted, onToggle, ...props }) => {
   const { input } = annotation;
   const type = type_of(annotation);
   const file = input_name(input);
   // in the group of a set or an input, all of them have it
-  const where = [group !== 'input' && <span key="input" title={full_path(input)}>{file}</span>, group !== 'set' && !!set && <span key="set" className={styles.of_set} title={`In the set ${set.name}`}><span className={styles.swatch} style={{ background: color }}/>{set.name}</span>].filter(Boolean);
+  const where = [group !== 'input' && <span key="input" title={full_path(input)}>{file}</span>, group !== 'set' && !one_set && !!set && <span key="set" className={styles.of_set} title={`In the set ${set.name}`}><span className={styles.swatch} style={{ background: color }}/>{set.name}</span>].filter(Boolean);
   return <div
     role="gridcell"
     aria-selected={selected}

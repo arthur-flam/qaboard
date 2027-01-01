@@ -2,7 +2,7 @@
 What the Annotations page shows (webapp/src/inputs/annotationsPage/): the annotations that a project sees, filtered, by pages, and how many there are of each kind.
 The SQL is in backend/inputs/annotation_browse.py, the contract in docs/design/data-pages.md.
 
-GET /api/v1/annotations?project=&<filters>&sort=recent|oldest|largest|smallest|label|input&group_by=label|set|input&limit=60&offset=0
+GET /api/v1/annotations?project=&<filters>&sort=recent|oldest|largest|smallest|label|input&group_by=label|set|input&limit=60&offset=0&total=0
 GET /api/v1/annotations/summary?project=&<filters>&labels_q=&labels_sort=rare&coverage=all
 <filters>: set=<ids or names>&label=&label=&type=&type=&by=<ids or user names>&week=<a day of it>&q=&folder=&collection=<id>&disagree=1&annotation=<id>
 
@@ -135,7 +135,7 @@ def with_image_sizes(rows: List[dict]) -> List[dict]:
 def browse_annotations():
   """
   {annotations: [Annotation, with its `input`, and with `group_by` its `group_count`], sets: [the Sets of the page], total}. `group_by`: those with the same first label,
-  set or input follow each other, the most used labels first
+  set or input follow each other, the most used labels first. `total=0`: don't count them, for the pages after the first: it's null
   """
   try:
     project_id, scope, viewer, filters, sets, refused = annotations_asked()
@@ -143,10 +143,11 @@ def browse_annotations():
       return refused
     limit, offset = clean_page(request.args.get('limit'), request.args.get('offset'), DEFAULT_PAGE, MAX_PAGE)
     sort, group = clean_choice(request.args.get('sort'), 'sort', SORTS) or 'recent', clean_choice(request.args.get('group_by'), 'group_by', GROUPS)
+    with_total = flag(request.args.get('total'), True)
   except CollectionError as e:
     return error_response(e)
   with timed('page'):
-    page = browse.page_of_annotations(filters, scope, prefixes(project_id), viewer.user_id, sort, group, limit, offset)
+    page = browse.page_of_annotations(filters, scope, prefixes(project_id), viewer.user_id, sort, group, limit, offset, with_total)
   editable = {set_id: viewer.can_edit(row) for set_id, row in sets.items()}
   return jsonify({
     "annotations": [{
@@ -172,26 +173,30 @@ def summarize_annotations():
     every_kind = clean_choice(request.args.get('coverage'), 'coverage', ('all',)) == 'all'
   except CollectionError as e:
     return error_response(e)
-  with timed('summary'):
-    found = browse.summary(filters, scope, prefixes(project_id), viewer.user_id, label_query=label_query, rare_first=rare_first)
   # as the Inputs page lists them, or the collection's: the inputs not annotated are a link to it
   version = filters.collection_version
   inputs = catalog.InputFilters(folder=filters.folder, missing='show', live=False) if version is not None else catalog.InputFilters(
     folder=filters.folder, reach='hide' if storage.shared_paths() else 'show', readable=input_files.readable_folders(), unreachable=input_files.unreachable_folders(), own=own_folders(),
   )
   only_sets = not filters.conditions().keys() - {'set'} and not filters.tokens and filters.annotation is None
-  with timed('coverage'):
-    # a set of texts doesn't want photos: only the kinds of files it has. What's in a collection, people chose
-    covered = browse.coverage(scope, inputs, filters.chosen if filters.chosen is not None else filters.set_ids, version, by_kind=filters.chosen is not None and version is None and not every_kind)
-    # annotations are also on inputs that those pages don't list: people see why the numbers differ
-    unlisted = max(0, found['inputs'] - covered['annotated']) if only_sets else 0
-    missing = min(unlisted, browse.missing_files(filters, scope, prefixes(project_id), viewer.user_id)) if unlisted else 0
+  def count() -> dict:
+    with timed('summary'):
+      found = browse.summary(filters, scope, prefixes(project_id), viewer.user_id, label_query=label_query, rare_first=rare_first)
+    with timed('coverage'):
+      # a set of texts doesn't want photos: only the kinds of files it has. What's in a collection, people chose
+      by_kind = filters.chosen is not None and version is None and not every_kind
+      covered = browse.coverage(scope, inputs, filters.chosen if filters.chosen is not None else filters.set_ids, version, by_kind=by_kind)
+      # annotations are also on inputs that those pages don't list: people see why the numbers differ
+      unlisted = max(0, found['inputs'] - covered['annotated']) if only_sets else 0
+      missing = min(unlisted, browse.missing_files(filters, scope, prefixes(project_id), viewer.user_id)) if unlisted else 0
+    return {**found, **covered, "unlisted": {"count": unlisted, "missing": missing}}
+  found = browse.kept_when_slow(count, scope, filters, inputs.key(), viewer.user_id, prefixes(project_id), label_query, rare_first, every_kind)
   # those filtered by also when nothing in them matches: people see what they chose
   by_set = {**{set_id: {"count": 0, "inputs": 0} for set_id in filters.chosen or []},
             **{s['id']: {"count": s['count'], "inputs": s['inputs']} for s in sorted(found['sets'], key=lambda s: -s['count'])}}
   users = browse.users_by_ids([person['user_id'] for person in found['people'] if person['user_id'] is not None])
   return jsonify({
-    **found, **covered, "unlisted": {"count": unlisted, "missing": missing}, "last_at": iso(found['last_at']),
+    **found, "last_at": iso(found['last_at']),
     "sets": [{**viewer.set(sets[set_id], project_id), **counts} for set_id, counts in by_set.items()],
     "people": [{"user": user_of(users[p['user_id']]) if p['user_id'] in users else None, "count": p['count']} for p in found['people']],
   })

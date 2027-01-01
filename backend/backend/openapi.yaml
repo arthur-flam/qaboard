@@ -2958,6 +2958,7 @@ paths:
         - {name: group_by, in: query, description: "Those with the same first label (the most used labels first), set or input follow each other, then `sort`. Each has `group_count`.", schema: {type: string, enum: [label, set, input]}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 60}}
         - $ref: "#/components/parameters/offset"
+        - {name: total, in: query, description: "`0`: don't count how many match, for the pages after the first one: `total` is null. It's faster on hundreds of thousands of annotations.", schema: {type: string, enum: ["0", "1"], default: "1"}}
       responses:
         "200":
           description: A page of annotations, with their inputs and sets.
@@ -2976,7 +2977,7 @@ paths:
                             input: {$ref: "#/components/schemas/Input", description: "Without its metadata, runs and dates."}
                             group_count: {type: integer, description: "With `group_by`: how many of those that match are in its group."}
                   sets: {type: array, description: The sets of the page's annotations., items: {$ref: "#/components/schemas/AnnotationSet"}}
-                  total: {type: integer, description: How many match.}
+                  total: {type: [integer, 'null'], description: "How many match. Null with `total=0`."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}

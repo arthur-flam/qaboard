@@ -87,7 +87,9 @@ const make_pending = (queryClient, project) => {
     const listed = answer(input_id)?.annotations.find(a => a.id === id), saved = get().saved[id]?.annotation;
     return saved && !(listed?.version > saved.version) ? saved : listed;
   };
-  const in_cache = (input_id, change) => queryClient.setQueryData(inputAnnotationsKey(input_id, project), data => data ? { ...data, annotations: change(data.annotations) } : data);
+  // the list is still as old as the server's answer: who compares it with another list (the gallery) goes by its age
+  const in_cache = (input_id, change) => queryClient.setQueryData(inputAnnotationsKey(input_id, project), data => data ? { ...data, annotations: change(data.annotations) } : data,
+    { updatedAt: queryClient.getQueryState(inputAnnotationsKey(input_id, project))?.dataUpdatedAt });
   // what the server answered. The cache has it too, for who reads it alone (the runs' viewers)
   const keep = (input_id, annotation) => {
     in_cache(input_id, list => list.some(a => a.id === annotation.id) ? list.map(a => a.id === annotation.id ? annotation : a) : [...list, annotation]);

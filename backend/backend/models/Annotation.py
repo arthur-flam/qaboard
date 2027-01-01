@@ -17,7 +17,7 @@ What's a property of the input (its metadata: iso, camera, date...) isn't here: 
 Sets and annotations have public ids (backend/public_ids.py); changes don't (never in a route).
 
 The API reads and writes them with SQL (backend/inputs/annotation_catalog.py). The migrations a6c8e0f2b4d6, b8d0f2a4c6e8, d2f4b6c8e0a3 (as "facts"),
-e4a6c8d0f2b5 f6b8d0e2a4c7, a9c1e3f5b7d8 and f7b9d1e3a5c8 create them: keep both the same, since new databases get the tables from these models (Base.metadata.create_all).
+e4a6c8d0f2b5 f6b8d0e2a4c7, a9c1e3f5b7d8, f7b9d1e3a5c8 and a8c0e2f4b6d9 create them: keep both the same, since new databases get the tables from these models (Base.metadata.create_all).
 Annotations of other apps, read-only, are backend/annotations.py's sources.
 """
 import datetime
@@ -139,6 +139,8 @@ class Annotation(Base):
     Index('ix_annotations_live_input_id', 'input_id', postgresql_where=text('deleted_at IS NULL')),
     # a set's annotations, by input: counts, and its labels (autocomplete)
     Index('ix_annotations_set_id_input_id', 'set_id', 'input_id'),
+    # the latest of a set, first (the Annotations page), and counting them without reading the table
+    Index('ix_annotations_live_set_id_created_at', 'set_id', text('created_at DESC'), text('id DESC'), postgresql_include=['input_id'], postgresql_where=text('deleted_at IS NULL')),
     Index('uq_annotations_external_id', 'set_id', 'input_id', 'external_id', unique=True, postgresql_where=text('external_id IS NOT NULL')),
     # deleting runs (the foreign key's check): few annotations have one
     Index('ix_annotations_output_id', 'output_id', postgresql_where=text('output_id IS NOT NULL')),

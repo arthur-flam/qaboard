@@ -423,20 +423,13 @@ export const Metadata = ({ metadata, project, filters, setFilters, loading, docs
   // like the page's search, typing doesn't fill the browser's history
   const setText = (key, words) => setFilters({ meta: stringify_meta(set_meta_text(meta, key, words)) }, { replace: true });
   const invert = key => setFilters({ meta: stringify_meta(invert_meta(meta, key)) });
-  const [open, setOpen] = useState(false);
-  const meta_count = Object.keys(meta).length;
   if (loading) return null;
   // by name: keys don't move when users filter. Those with one value (every input has it, or none) say so on one line
   const sorted = [...metadata].sort((a, b) => a.key.localeCompare(b.key));
   const useful = sorted.filter(f => f.distinct > 1 || meta[f.key]);
   const constant = sorted.filter(f => f.distinct === 1 && !meta[f.key]);
-  return <Section aria-label="Metadata" className={open ? 'qa-meta-open' : undefined}>
-    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>
-      Metadata
-      {useful.length > 0 && <button type="button" className="qa-meta-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? 'hide' : `${useful.length} key${useful.length === 1 ? '' : 's'}${meta_count ? `, ${meta_count} filtered` : ''}`}
-      </button>}
-    </h2>
+  return <Section aria-label="Metadata">
+    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Metadata</h2>
     {metadata.length === 0
       ? <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
           These inputs have no metadata. Give them some with <code>qa inputs add</code> or in <code>qaboard.yaml</code>, to filter by it here.{' '}

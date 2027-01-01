@@ -13,7 +13,7 @@ import { makeQueryClient, renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  is_text, set_meta_text, checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
+  is_text, set_meta_text, checkFiles, add_checks, folder_children, shared_folder, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, region_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
@@ -284,6 +284,14 @@ describe('helpers', () => {
     // in the repository: relative, as they are
     expect(folder_from('tests/data/1.png', '')).toBe('tests/data');
     expect(folder_from('1.png', '')).toBe('');
+  });
+
+  test('what the names of folders all start with is said once', () => {
+    expect(shared_folder(['user/results/night', 'user/results/street', 'user/results/a/b'])).toBe('user/results/');
+    expect(shared_folder(['a/b', 'a/b/c'])).toBe('a/');
+    expect(shared_folder(['night', 'night/cam0'])).toBe('');
+    expect(shared_folder(['user/results/night'])).toBe('');
+    expect(shared_folder([])).toBe('');
   });
 
   test('metadata filters', () => {
@@ -738,6 +746,62 @@ describe('the Inputs page', () => {
     renderAt('inputs', '/p/inputs?kind=text,audio,sculpture', <InputsPage/>);
     expect(await screen.findByText('texts and sounds')).toBeInTheDocument();
     expect(calls.some(call => String(call.url ?? call.path).includes('kind=text%2Caudio') || call.params?.kind === 'text,audio')).toBe(true);
+  });
+
+  const shown_place = () => within(screen.getByRole('dialog')).getAllByText(/ of \d+$/)[0].textContent;
+  test('selected: Open for one, Annotate goes through several', async () => {
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(), ...Object.fromEntries(inputs.map(i => [`GET /api/v1/inputs/${i.id}`, { ...i, runs: [], same_path: [] }])), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('project-inputs', '/p/inputs', <InputsPage/>);
+    fireEvent.click(await screen.findByRole('gridcell', { name: /IMG_0002/ }));
+    const bar = within(screen.getByRole('region', { name: 'Selection' }));
+    // the first of what to do with it
+    expect(bar.getAllByRole('button').map(button => button.textContent)).toEqual(['Clear', 'Open', 'Copy path', 'Add to collection…', 'Save as collection']);
+    fireEvent.click(bar.getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(query_of().input).toBe(input(2).path));
+    expect(shown_place()).toBe('IMG_0002.raw, 2 of 6');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Close/ }));
+    await waitFor(() => expect(query_of().input).toBeUndefined());
+    // in the order of the list, whatever was selected first
+    for (const name of [/IMG_0002/, /IMG_0005/, /IMG_0002/]) fireEvent.click(screen.getByRole('gridcell', { name }));
+    const bar_of_two = within(screen.getByRole('region', { name: 'Selection' }));
+    expect(bar_of_two.queryByRole('button', { name: 'Open' })).toBeNull();
+    fireEvent.click(bar_of_two.getByRole('button', { name: 'Annotate' }));
+    await waitFor(() => expect(query_of().input).toBe(input(2).path));
+    expect(shown_place()).toBe('IMG_0002.raw, 1 of 2');
+    fireEvent.keyDown(window, { key: 'PageDown' });
+    await waitFor(() => expect(query_of().input).toBe(input(5).path));
+    await waitFor(() => expect(shown_place()).toBe('IMG_0005.raw, 2 of 2'));
+  });
+
+  test('from the search to the results: ↓, or Enter once they came', async () => {
+    let answer;
+    const slow = new Promise(resolve => { answer = resolve; });
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
+    const fetched = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => { if (url.includes('q=night')) await slow; return fetched(url, init); });
+    renderAt('project-inputs', '/p/inputs', <InputsPage/>);
+    const first = await screen.findByRole('gridcell', { name: /IMG_0001/ });
+    const box = screen.getByRole('searchbox', { name: 'Search inputs' });
+    act(() => box.focus());
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    expect(first).toHaveFocus();
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: 'night' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(query_of().q).toBe('night'));
+    expect(box).toHaveFocus();
+    await act(async () => answer());
+    await waitFor(() => expect(screen.getByRole('gridcell', { name: /IMG_0001/ })).toHaveFocus());
+  });
+
+  test('where there is no room for the filters, a button shows them and says how many are on', async () => {
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('project-inputs', '/p/inputs?folder=/data/captures/night&meta={"weather":["rain"]}', <InputsPage/>);
+    const button = (await screen.findByText('Filters (2)')).closest('button');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('complementary', { name: 'Filters' })).not.toHaveAttribute('data-open');
+    fireEvent.click(button);
+    expect(screen.getByRole('complementary', { name: 'Filters' })).toHaveAttribute('data-open');
   });
 
   test('a ctrl+click after selecting all matching unselects one, Escape clears', async () => {
@@ -1737,7 +1801,7 @@ describe('thumbnails', () => {
     expect(fetch.mock.calls.filter(([url]) => /thumbnail/.test(url))).toEqual([]);
     first.unmount();
     const in_repository = renderWithProviders(<Thumbnail project="p" input={input(3, { database: 'tests/data', thumbnail_url: null })}/>);
-    expect(screen.getByText('Not a file path')).toHaveAttribute('title', expect.stringContaining('repository'));
+    expect(screen.getByText('In the repository')).toHaveAttribute('title', expect.stringContaining('repository'));
     in_repository.unmount();
     readable = false;
     const second = renderWithProviders(<Thumbnail project="p" input={text(2)}/>);

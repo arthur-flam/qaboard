@@ -1,4 +1,6 @@
-// The icon of collections wherever they're listed (the sidebar, their page): not a folder, they aren't the inputs' folders
+// The icon of inputs
+export const inputs_icon = "media";
+// ...of collections wherever they're listed (the sidebar, their page): not a folder, they aren't the inputs' folders
 export const collections_icon = "box";
 // ...of annotations, and their sets
 export const annotations_icon = "draw";

@@ -437,6 +437,17 @@ def test_list_sets(apis, dummy_app):
   assert (data['can_create'], data['own_set_name'], data['sets'][2]['can_edit']) == (False, None, False)
 
 
+def test_own_set_name_when_theirs_is_archived(apis, dummy_app):
+  # the one their first annotation makes, or goes in: said before it does
+  sets = {'bob/annotations': everyones(id=8, name='bob/annotations', created_by_id=2, archived_at=DATE)}
+  apis.annotations.sets_of.return_value = []
+  apis.annotations.set_named.side_effect = lambda name, scope: sets.get(name)
+  own_name = lambda: call(dummy_app, apis.api.list_annotation_sets, url='/api/v1/annotation-sets?project=a/b').get_json()['own_set_name']
+  assert own_name() == 'bob/annotations-2'
+  sets['bob/annotations-2'] = everyones(id=9, name='bob/annotations-2', created_by_id=2)
+  assert own_name() == 'bob/annotations-2'
+
+
 def create_set(dummy_app, apis, body):
   return call(dummy_app, apis.api.create_annotation_set, url='/api/v1/annotation-sets', method='POST', json=body)
 

@@ -16,7 +16,8 @@ import { InputPicture, format_bytes } from "./InputPicture";
 import { ref } from '../publicIds';
 import { is_point, is_polygon, NOTHING_TO_MARK, person } from "./annotations";
 import { useAnnotationEditor } from "./useAnnotationEditor";
-import { AnnotationsPanel } from "./AnnotationsPanel";
+import { useAnnotationLink } from "./annotationLink";
+import { AnnotationsPanel, LabelKeys } from "./AnnotationsPanel";
 import { RegionLabel } from "./RegionLabel";
 import { try_now, useUnsavedStore } from "./keepTrying";
 import { MissedTag } from "../components/MissedTags";
@@ -26,6 +27,7 @@ import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
 import { pretty_label } from "../utils/batchName";
 import { alt_key, ctrl_key } from "../utils/keyNames";
+import { useFullscreen } from "../image-viewer/fullscreen";
 
 
 const Shell = styled.div`
@@ -281,6 +283,68 @@ const Shell = styled.div`
     .qa-viewer-image:not([data-media='text']) {
       height: auto;
     }
+  }
+  /* in full screen: the picture, and one line under it (InputImage.jsx: FULLSCREEN_BAR) */
+  .qa-viewer-main[data-full] {
+    background: ${Colors.BLACK};
+    outline: none;
+  }
+  .qa-viewer-main[data-full] .qa-viewer-stage {
+    padding: 0;
+  }
+  .qa-viewer-main[data-full] .qa-viewer-image {
+    order: 0;
+    flex: 1;
+  }
+  .qa-viewer-main[data-full] .qa-viewer-image:is([data-media='text'], [data-media='audio']) {
+    padding: 12px;
+    box-sizing: border-box;
+  }
+  /* the video takes the room its controls leave: the height is known down to it */
+  .qa-viewer-main[data-full] .qa-viewer-image[data-media='video'] :has(.video-viewer.qiv-fullscreen) {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+  }
+  .qa-viewer-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    height: 40px;
+    padding: 0 12px;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  /* images and videos have theirs */
+  .qa-viewer-main:has(.qiv-fullscreen) .qa-viewer-exit {
+    display: none;
+  }
+  .qa-viewer-bar .qa-viewer-place {
+    flex: 0 1 auto;
+    min-width: 60px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .qa-viewer-bar .qa-viewer-said {
+    flex: 1 1 0;
+    margin-left: 12px;
+  }
+  .qa-viewer-bar .qa-label-keys {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .qa-viewer-bar .qa-label-keys kbd {
+    margin-right: 5px;
+    color: ${Colors.GRAY4};
+    font: inherit;
   }
   /* no keyboard: nothing to say about its keys */
   @media (pointer: coarse) {
@@ -559,8 +623,9 @@ const Keys = ({ editor, is_image, has_frames, browsing }) => {
 
 // `count`, `item_at(index)`, `loadMore`: the inputs users browse (see usePagedInputs). `index`: the one shown.
 // `selected` / `onToggleSelected`: to (un)select it from here.
-// `annotation`: people go through annotations rather than inputs, this one is selected and in view (its id). `noun`: what they go through.
-export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context, onFindSimilar, annotation, noun = 'input' }) => {
+// `linked`: the annotation the page's address names, selected and in view. `onLink`: writes the one people select there (annotationLink.js).
+// `noun`: what they go through: annotations, in the page of those.
+export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context, onFindSimilar, linked, onLink, noun = 'input' }) => {
   const input = item_at(index);
   const { data, isPending: is_asked } = useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input });
   const is_empty = data?.is_folder && data.files?.length === 0;
@@ -569,7 +634,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const is_image = !data?.is_folder && kind === 'image';
   const no_file = !!data && kind !== 'image' && !data.file_url;
   // the input's annotations: drawn and edited in the viewers, listed in the panel
-  const annotations = useAnnotationEditor({ project, input, is_folder: !!data?.is_folder, media: data?.is_folder || no_file ? 'other' : kind, came_for: annotation });
+  const annotations = useAnnotationEditor({ project, input, is_folder: !!data?.is_folder, media: data?.is_folder || no_file ? 'other' : kind, came_for: linked });
   const can_annotate = annotations.media !== 'other';
   // their arrows and letters are the player's
   const plays = ['audio', 'video'].includes(annotations.media);
@@ -578,6 +643,9 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const has_previous = index > 0;
   const has_next = index < count - 1;
   const shell = useRef(null);
+  // it stays from one input to the next, whatever shows them: image-viewer/fullscreen.js
+  const main = useRef(null);
+  const is_full = useFullscreen(main);
   usePreloadedInputs({ project, around: [has_next && item_at(index + 1), has_previous && item_at(index - 1)], further: index + 2 < count && item_at(index + 2) });
   // where people left from: the page shows the other input a bit later, and the keys pressed meanwhile are for that one
   const [left, setLeft] = useState(null);
@@ -606,15 +674,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     // the next inputs before users get there
     if (has_next && !item_at(Math.min(count - 1, index + 5))) loadMore?.();
   });
-  // Each annotation people go to is selected, once its input's are known: an effect, the image they are on may be the same
-  const focused = useRef(null);
-  const is_known = !!annotation && !annotations.isPending && annotations.annotations.some(a => a.id === annotation);
-  useEffect(() => {
-    if (!annotation) focused.current = null;
-    if (!is_known || focused.current === annotation) return;
-    focused.current = annotation;
-    annotations.focusOn(annotation);
-  });
+  const link = useAnnotationLink({ linked, onLink, editor: annotations, is_waiting: !input || is_asked });
   const moves = { PageDown: next, PageUp: previous, ...(plays ? {} : { j: next, k: previous, ArrowRight: next, ArrowLeft: previous }) };
   const kept = useWaitingKeys({
     shell, moves, media: annotations.media,
@@ -633,7 +693,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   });
   // Selected for them, its arrows go to the next one: they move it once people click in the image
   const [touched, setTouched] = useState(null);
-  const browsing = !!annotation && !plays && touched !== annotation && annotations.selected === annotation && !annotations.labeling;
+  const browsing = annotations.brought && !plays && touched !== annotations.selected && !annotations.labeling;
   useEffect(() => {
     if (!browsing) return undefined;
     const onKeyDown = event => {
@@ -655,9 +715,11 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey || !about.can_write) return;
       if (is_typing(event.target) || is_over(event, shell.current)) return;
       const key = event.key.toLowerCase(), pressed = digit_of(event);
+      const tool = { r: annotations.tool, b: 'box', l: 'outline', x: 'point' }[key];
       // (a text's lines first: its viewer says whether some are picked)
       if (pressed && (about.active || pressed.add || (annotations.whole_selected && annotations.media !== 'text'))) annotations.pickLabel(annotations.label_keys.keys[pressed.digit - 1], pressed);
       else if (event.shiftKey) return;
+      else if (tool && annotations.media !== 'text' && annotations.keepsDrawing(tool)) { /* said again */ }
       else if (key === 't') about.openField();
       else if (key === 'n') annotations.markNothing();
       else if (about.turned_on && key === 'escape') about.setOn(false);
@@ -674,6 +736,11 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       // in a dialog over the viewer: its own
       if (is_over(event, shell.current)) return;
       const plain = !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
+      // the image viewer's key, where there's no image: a text or a sound after one
+      if (is_full && plain && event.key === 'f' && !is_typing(event.target)) {
+        event.preventDefault();
+        return document.exitFullscreen?.();
+      }
       const go = plain && ({ PageDown: next, PageUp: previous, ...(plays ? {} : { j: next, k: previous }) })[event.key];
       // the page keys also work from a label being typed: it's saved, like when people click elsewhere
       if (go && (!is_typing(event.target) || (event.key.startsWith('Page') && event.target.closest?.('[data-label-field]')))) {
@@ -711,11 +778,14 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
 
   const editing = { ...annotations.viewer, renderSelectedRegion: () => <RegionLabel editor={annotations}/> };
   const name = input ? input_name(input) : '';
+  const place = `${(index + 1).toLocaleString('en')} of ${count.toLocaleString('en')}`;
   // The keys are always for the viewer: what had the focus may go away (a region deleted, a field saved), and leave it to the page
   const keep_focus = () => {
     const root = shell.current;
     if (!root || document.activeElement !== document.body) return;
-    if (!document.fullscreenElement || document.fullscreenElement.contains(root)) root.focus({ preventScroll: true });
+    const shown = document.fullscreenElement;
+    if (!shown || shown.contains(root)) root.focus({ preventScroll: true });
+    else if (root.contains(shown)) shown.focus({ preventScroll: true });
   };
   useLayoutEffect(keep_focus);
   useEffect(() => {
@@ -758,31 +828,40 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         <Button icon="cross" text={<>Close <Key>Esc</Key></>} onClick={onClose} aria-label="Close the viewer"/>
         <span className="qa-viewer-title" title={input ? full_path(input) : undefined}>{name || <span className={Classes.SKELETON}>loading</span>}</span>
         <span className={Classes.TEXT_MUTED} style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
-          {context ? `${context} · ` : ''}{noun === 'input' ? '' : `${noun[0].toUpperCase()}${noun.slice(1)} `}{(index + 1).toLocaleString('en')} of {count.toLocaleString('en')}
+          {context ? `${context} · ` : ''}{noun === 'input' ? '' : `${noun[0].toUpperCase()}${noun.slice(1)} `}{place}
         </span>
         {input && <LookedAt editor={annotations}/>}
         <span style={{ flex: 1 }}/>
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
         {input && onFindSimilar && <Button icon="predictive-analysis" text="Find similar" variant="minimal" onClick={() => onFindSimilar(input)} title="The inputs that look like this one, the most similar first (smart search)"/>}
+        {input && <Button icon="link" text="Copy link" variant="minimal" onClick={link.copy} title={link.selected ? 'Copy a link that opens this input with what’s selected' : 'Copy a link that opens this input'}/>}
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
         {input && shared_paths && !in_repository(input) && <FileButton project={project} input={input}/>}
       </header>
       <div className="qa-viewer-body" ref={body}>
-        <div className="qa-viewer-main">
-          <div className="qa-viewer-stage" onPointerDown={event => { if (annotation && !event.target.closest('.qa-viewer-arrow')) setTouched(annotation); }}>
-            <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label={`Previous ${noun}`} disabled={!has_previous} onClick={previous}/>
+        <div className="qa-viewer-main" ref={main} data-fullscreen-holder data-full={is_full || undefined} tabIndex={is_full ? -1 : undefined}>
+          <div className="qa-viewer-stage" onPointerDown={event => { if (annotations.brought && !event.target.closest('.qa-viewer-arrow')) setTouched(annotations.selected); }}>
+            {!is_full && <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label={`Previous ${noun}`} disabled={!has_previous} onClick={previous}/>}
             <div className="qa-viewer-image" data-media={annotations.media}>
               {input ? <InputPicture key={input.id} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={annotations.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
             </div>
-            <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>
+            {!is_full && <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>}
           </div>
-          <footer className={`qa-viewer-footer ${Classes.TEXT_MUTED}`}>
+          {is_full ? <footer className={`qa-viewer-bar ${Classes.TEXT_MUTED}`}>
+            <Button size="small" variant="minimal" icon="chevron-left" aria-label={`Previous ${noun}`} disabled={!has_previous} onClick={previous}/>
+            <span>{place}</span>
+            <Button size="small" variant="minimal" icon="chevron-right" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>
+            <span className="qa-viewer-place" title={input ? full_path(input) : undefined}>{name}</span>
+            <Said editor={annotations} kept={kept}/>
+            {annotations.label_keys.keys.length > 0 && (annotations.can_draw || annotations.about.can_write) && <LabelKeys editor={annotations} fixed/>}
+            <Button size="small" variant="minimal" className="qa-viewer-exit" icon="minimize" aria-label="Exit full screen" title="Exit full screen (Esc)" onClick={() => document.exitFullscreen?.()}/>
+          </footer> : <footer className={`qa-viewer-footer ${Classes.TEXT_MUTED}`}>
             <Said editor={annotations} kept={kept}/>
             <Keys editor={annotations} is_image={is_image && !!input && !is_empty} has_frames={data?.is_folder && data.files?.length > 1} browsing={browsing && noun}/>
-          </footer>
+          </footer>}
         </div>
         {input && <aside className="qa-viewer-aside" aria-label="About this input">
-          <AnnotationsPanel editor={annotations}/>
+          <AnnotationsPanel editor={annotations} onCopyLink={link.copy}/>
           <section>
             <h2>Details</h2>
             <dl>

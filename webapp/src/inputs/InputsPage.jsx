@@ -30,7 +30,7 @@ import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
-  inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
+  inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, shared_folder, in_folder, collections_index_path,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
   database_label, input_name, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
@@ -56,7 +56,8 @@ import { PickedRegions } from "./PickedRegions";
 import { useOpenedInput, SamePathDialog, NoSuchInput } from "./opened";
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
 import { CollectionsPanel } from "./CollectionsPanel";
-import { collections_icon } from "./icons";
+import { collections_icon, inputs_icon } from "./icons";
+import { FiltersButton } from "./FiltersButton";
 import { useCollections } from "./hooks";
 import { empty_selection, toggle_selection, select_matching, selected_inputs } from "./gridSelection";
 import { toaster } from "../toaster";
@@ -97,7 +98,7 @@ export const Page = styled.div`
 
 const Layout = styled.div`
   display: flex;
-  gap: 24px;
+  gap: 12px 24px;
   align-items: flex-start;
   flex-wrap: wrap;
   /* its width, not the window's: the sidebar may take half of a phone's */
@@ -193,6 +194,16 @@ const Layout = styled.div`
   .qa-tree-root {
     margin-left: 2px;
   }
+  /* cut at its start: its end says which folder it is */
+  .qa-tree-path {
+    direction: rtl;
+    text-align: left;
+  }
+  .qa-tree-shared {
+    display: block;
+    padding: 2px 6px;
+    font-size: 12px;
+  }
   .qa-tree-toggle:not(:disabled):hover, .qa-tree-toggle:focus-visible, .qa-tree-name:hover, .qa-tree-name:focus-visible {
     background: rgba(143, 153, 168, 0.15);
   }
@@ -246,18 +257,6 @@ const Layout = styled.div`
     display: flex;
     flex-direction: column;
   }
-  .qa-meta-toggle {
-    display: none;
-    margin-left: 6px;
-    border: 0;
-    padding: 0;
-    background: transparent;
-    color: ${Colors.BLUE3};
-    font: inherit;
-    text-transform: none;
-    letter-spacing: 0;
-    cursor: pointer;
-  }
   .qa-meta-values {
     list-style: none;
     margin: 0 0 6px;
@@ -307,39 +306,32 @@ const Layout = styled.div`
       display: none;
     }
   }
-  /* narrow: the filters are above the grid */
-  @container inputs (max-width: 640px) {
+  .qa-filters-toggle {
+    display: none;
+  }
+  /* no room for the filters and the grid side by side: behind a button, above the grid */
+  @container inputs (max-width: 819px) {
+    .qa-filters-toggle {
+      display: inline-flex;
+    }
     .qa-inputs-aside {
+      display: none;
       flex: 1 1 100%;
       min-width: 0;
       position: static;
       max-height: none;
-      gap: 8px;
+      columns: 2 260px;
+      column-gap: 24px;
     }
-    /* narrow: the metadata is behind its title, the grid stays in view */
-    .qa-meta-list {
-      display: none;
+    .qa-inputs-aside[data-open] {
+      display: block;
     }
-    .qa-meta-open .qa-meta-list {
-      display: flex;
+    .qa-inputs-aside > * {
+      break-inside: avoid;
+      margin-bottom: 20px;
     }
-    .qa-meta-toggle {
-      display: inline;
-    }
-    .qa-folder-tree {
-      max-height: 160px;
-    }
-    .qa-facet-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
-    .qa-facet-row {
-      width: auto;
-      max-width: 100%;
-      padding: 2px 8px;
-      border-radius: 12px;
-      box-shadow: inset 0 0 0 1px rgba(143, 153, 168, 0.35);
+    .qa-inputs-main {
+      flex: 1 1 100%;
     }
   }
 `;
@@ -446,6 +438,7 @@ export const annotations_badge = input => input?.annotations > 0
 // filters the inputs to it. Neither moves the tree: users stay where they are. Chains of single folders are skipped
 // by the server (a row can be "2024/night"): users don't click through /mnt, /mnt/data...
 const many_folders = 12;
+const FolderPath = ({ path }) => <span className={`qa-facet-name qa-tree-path ${Classes.MONOSPACE_TEXT}`}><bdi dir="ltr">{path}</bdi></span>;
 const FolderNode = ({ node, depth, project, filters, opened, setOpened }) => {
   const selected = filters.folder;
   const is_selected = selected === node.folder;
@@ -454,6 +447,7 @@ const FolderNode = ({ node, depth, project, filters, opened, setOpened }) => {
   const { data, isPending } = useQuery({ ...foldersQuery(project, filters, node.folder), enabled: open });
   const children = folder_children(node.folder, data);
   const empty = open && !isPending && children.length === 0;
+  const shared = shared_folder(children.map(child => child.name));
   return <li>
     <div className="qa-tree-row" style={{ paddingLeft: depth * 14 }}>
       <button
@@ -466,13 +460,14 @@ const FolderNode = ({ node, depth, project, filters, opened, setOpened }) => {
       </button>
       <button type="button" className="qa-tree-name" aria-pressed={is_selected} title={`Show the inputs in ${node.folder}`} onClick={() => node.onSelect(node.folder)}>
         <Icon icon={open ? 'folder-open' : 'folder-close'} size={12} className={Classes.TEXT_MUTED}/>
-        <span className={`qa-facet-name ${Classes.MONOSPACE_TEXT}`}>{node.name}</span>
+        <FolderPath path={node.name}/>
         <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{node.count.toLocaleString('en')}</span>
       </button>
     </div>
     {open && isPending && <p className={`qa-facet-note ${Classes.SKELETON}`} style={{ marginLeft: (depth + 1) * 14 + 18 }}>folders</p>}
     {open && children.length > 0 && <ul className="qa-tree-list">
-      {children.map(child => <FolderNode key={child.folder} node={{ ...child, onSelect: node.onSelect }} depth={depth + 1} project={project} filters={filters} opened={opened} setOpened={setOpened}/>)}
+      {!!shared && <li className={`qa-tree-shared qa-facet-name qa-tree-path ${Classes.MONOSPACE_TEXT} ${Classes.TEXT_MUTED}`} title={`All in ${node.folder}/${shared}`} style={{ marginLeft: (depth + 1) * 14 + 18 }}><bdi dir="ltr">{shared}</bdi></li>}
+      {children.map(child => <FolderNode key={child.folder} node={{ ...child, name: child.name.slice(shared.length), onSelect: node.onSelect }} depth={depth + 1} project={project} filters={filters} opened={opened} setOpened={setOpened}/>)}
     </ul>}
   </li>;
 };
@@ -480,9 +475,10 @@ const FolderNode = ({ node, depth, project, filters, opened, setOpened }) => {
 // Its first folders are those of the page's count when no folder is picked (the same request), and stay known when one is
 const Folders = ({ project, filters, setFilters }) => {
   const { data, isPending } = useQuery(foldersQuery(project, filters, ''));
-  const folders = folder_children('', data);
   // where every input is: the tree's first row, which shows them all
   const root = data?.location ?? '';
+  // (they're all right in it: it's not said twice)
+  const folders = folder_children('', data).filter(({ folder }) => folder !== root);
   // folder => open or closed, as users chose
   const [opened, setOpened] = useState({});
   // many folders: a filter, and a tree that scrolls, so the metadata stays in view below
@@ -510,7 +506,7 @@ const Folders = ({ project, filters, setFilters }) => {
             <div className="qa-tree-row">
               <button type="button" className="qa-tree-name qa-tree-root" aria-pressed={!filters.folder} title={root ? `Show the inputs of every folder of ${root}` : 'Show the inputs of every folder'} onClick={() => onSelect('')}>
                 <Icon icon="folder-open" size={12} className={Classes.TEXT_MUTED}/>
-                <span className={`qa-facet-name ${root ? Classes.MONOSPACE_TEXT : ''}`}>{root || 'All folders'}</span>
+                {root ? <FolderPath path={root}/> : <span className="qa-facet-name">All folders</span>}
                 <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{(data?.total ?? 0).toLocaleString('en')}</span>
               </button>
             </div>
@@ -640,6 +636,13 @@ const InputsPage = () => {
   };
   const findSimilar = input => setFilters({ similar: String(ref(input)), ask: '', ...no_input });
   const search_box = useRef(null);
+  const results = useRef(null);
+  // Enter was pressed before the results of what's typed came
+  const goes_to_results = useRef(false);
+  const go_to_results = () => {
+    goes_to_results.current = false;
+    if (document.activeElement === search_box.current) results.current?.querySelector('[role="gridcell"]')?.focus();
+  };
   useEffect(() => {
     const onKeyDown = event => {
       if (event.key !== '/' || is_typing(event.target) || event.metaKey || event.ctrlKey || document.body.classList.contains(Classes.OVERLAY_OPEN)) return;
@@ -656,6 +659,15 @@ const InputsPage = () => {
   const counted = counts.data && !counts.isPlaceholderData ? counts.data : null;
   const paged = usePagedInputs(inputsQuery(project, filters), { total: counted?.total ?? null });
   const { count, items, item_at, loadMore, isPending, error, refetch, isPlaceholderData } = paged;
+  const typed = asking ? asked : search, searched = asking ? filters.ask : filters.q;
+  const is_searched = !isPending && !isPlaceholderData && typed.trim() === searched.trim();
+  useEffect(() => { if (is_searched && goes_to_results.current) go_to_results(); }, [is_searched]);
+  const onSearchKeyDown = event => {
+    if (!['ArrowDown', 'Enter'].includes(event.key) || event.nativeEvent.isComposing) { goes_to_results.current = false; return; }
+    event.preventDefault();
+    if (is_searched || event.key === 'ArrowDown') go_to_results();
+    else goes_to_results.current = true;
+  };
   const metadata = facets.data?.metadata ?? [];
   // the folder shown: the server's, deeper than the filter when it skipped single folders
   const location = counted?.location ?? filters.folder;
@@ -732,17 +744,35 @@ const InputsPage = () => {
   }, [viewer_open, project, queryClient]);
   usePageTitle(join_title(opened.input && input_name(opened.input), 'Inputs', project_name(project)));
   const preload = usePreloadedViewer(project, count > 0);
+  const openInput = input => { if (input) open_viewer({ ...input_address(input), annotation: '' }, { is_open: opened.is_open, defaults }); };
+  // "Annotate": the viewer goes through the inputs that were selected, not through all of them
+  const [walked, setWalked] = useState([]);
+  const walked_index = opened.input ? walked.findIndex(input => input.id === opened.input.id) : -1;
   const openViewer = index => {
-    const input = item_at(index);
-    if (input) open_viewer(input_address(input), { is_open: opened.is_open, defaults });
+    setWalked([]);
+    openInput(item_at(index));
+  };
+  const annotateSelected = () => {
+    // (every match: it's the list, those not loaded too)
+    if (all_matching_selected) return openViewer(0);
+    // as they are in the list, then those selected with other filters
+    const listed = items.filter(input => selection.selected.has(input.id));
+    const inputs = [...listed, ...selected.filter(input => !listed.some(other => other.id === input.id))];
+    setWalked(inputs);
+    openInput(inputs[0]);
   };
   const closeViewer = () => close_viewer(no_input, { defaults });
+  // the annotation selected in it
+  const onLink = annotation => setFilters({ annotation }, { replace: true });
 
   const meta_filters = Object.entries(filters.meta);
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
   const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.annotation_set || filters.label || filters.has_annotations || filters.without_annotations || filters.kind || smart);
+  // those of the column at the left
+  const side_filters = [asking && filters.q, filters.folder, filters.recorded, filters.modified, filters.annotation_set, filters.label, filters.has_annotations, filters.without_annotations].filter(Boolean).length + meta_filters.length;
+  const [filters_open, setFiltersOpen] = useState(false);
   const clearFilters = () => setFilters({
     q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', annotation_set: '', label: '', has_annotations: '', without_annotations: '', kind: '', ask: '', similar: '',
     missing: filters.missing === 'only' ? 'hide' : filters.missing,
@@ -767,10 +797,10 @@ const InputsPage = () => {
     {!!from_run && <Link data-after-viewer="" to={from_run} style={{ alignSelf: 'flex-start' }}><Icon icon="arrow-left"/> Back to the run</Link>}
     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 420px', minWidth: 0 }}>
-        <h1 className={Classes.HEADING}>Inputs</h1>
+        <h1 className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Icon icon={inputs_icon} size={20}/>Inputs</h1>
         <p className={`qa-lede ${Classes.TEXT_MUTED}`}>
-          Every input the runs of <strong>{project}</strong> and its subprojects used. Find the ones you need, save them as a collection, and run on it from a batch file or Python.
-          Open one to label it, or to mark what's in it: <Link to={annotations_path(project)}>see what's annotated</Link>.
+          The files <strong>{project}</strong> works on: photos, sounds, texts… Open one to mark something in it, or save some as a <Link to={collections_index_path(project)}>collection</Link> to run on.{' '}
+          <Link to={annotations_path(project)}>See what's annotated</Link>.
         </p>
       </div>
       <PopoverNext
@@ -796,7 +826,8 @@ const InputsPage = () => {
     {show_guide && <HowItWorks onDismiss={() => setGuideHidden(true)}/>}
 
     <Layout>
-      <aside className="qa-inputs-aside" aria-label="Filters">
+      <FiltersButton className="qa-filters-toggle" count={side_filters} is_open={filters_open} onToggle={setFiltersOpen}/>
+      <aside className="qa-inputs-aside" aria-label="Filters" data-open={filters_open || undefined}>
         {asking && <InputGroup
           type="search"
           leftIcon="search"
@@ -814,7 +845,7 @@ const InputsPage = () => {
         <AnnotationFacets project={project} filters={filters} setFilters={setFilters} sets={annotation_sets} labels={labels} set_name={set_name}/>
       </aside>
 
-      <div className="qa-inputs-main">
+      <div className="qa-inputs-main" ref={results}>
         <div className="qa-toolbar">
           <InputGroup
             inputRef={search_box}
@@ -824,6 +855,7 @@ const InputsPage = () => {
             aria-label={asking ? 'Smart search: what the images show' : 'Search inputs'}
             value={asking ? asked : search}
             onChange={asking ? onAsk : onSearch}
+            onKeyDown={onSearchKeyDown}
             rightElement={<div className="qa-search-actions">
               {(asking ? asked : search)
                 ? <Button variant="minimal" icon="cross" aria-label="Clear the search" onClick={() => (asking ? onAsk : onSearch)('')}/>
@@ -962,6 +994,9 @@ const InputsPage = () => {
           <strong>{plural_number(selected_count, 'input')} selected</strong>
           <Button variant="minimal" text="Clear" onClick={() => setSelection(empty_selection)}/>
           <span style={{ flex: 1 }}/>
+          {selected_count === 1
+            ? selected.length === 1 && <Button icon="maximize" intent={add_to === null ? Intent.PRIMARY : undefined} text="Open" title="Look at it, and mark what's in it (Enter, or double-click it)" onClick={() => { setWalked([]); openInput(selected[0]); }}/>
+            : <Button icon="draw" text="Annotate" title="Opens them one after the other, to mark what's in each" onClick={annotateSelected}/>}
           {paths_known
             ? <CopyPathButtons paths={selected.map(full_path)} text={selected.length === 1 ? 'Copy path' : 'Copy paths'}/>
             : <Tooltip content="Only the paths of the inputs loaded are known here: save them as a collection, then copy its paths with qa collections show." placement="top">
@@ -974,7 +1009,7 @@ const InputsPage = () => {
               </>
             : <>
                 <WriteButton allowed={collections.can_create !== false} who={who_can_create} icon="add-to-folder" text="Add to collection…" onClick={() => setDialog('add')}/>
-                <WriteButton allowed={collections.can_create !== false} who={who_can_create} intent={Intent.PRIMARY} icon="floppy-disk" text="Save as collection" onClick={() => setDialog('save')}/>
+                <WriteButton allowed={collections.can_create !== false} who={who_can_create} intent={selected_count === 1 ? undefined : Intent.PRIMARY} icon="floppy-disk" text="Save as collection" onClick={() => setDialog('save')}/>
               </>}
         </SelectionBar>}
         {/* ticked in the viewer: they stay when it's closed */}
@@ -986,8 +1021,22 @@ const InputsPage = () => {
     {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} filters={matching_now.filters} isOpen initial={dialog === 'add-to' ? (add_to_collection.data?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
 
     {opened.choices && <SamePathDialog choices={opened.choices} onPick={input => setFilters(input_address(input, opened.choices.filter(other => other.id !== input.id)), { replace: true })} onClose={closeViewer}/>}
-    {opened.is_open && !opened.choices && !opened.missing && (viewed_index >= 0
+    {opened.is_open && !opened.choices && !opened.missing && (walked_index >= 0
       ? <InputViewer
+          project={project}
+          count={walked.length}
+          item_at={index => walked[index]}
+          index={walked_index}
+          onIndexChange={index => openInput(walked[index])}
+          onClose={closeViewer}
+          linked={query.annotation}
+          onLink={onLink}
+          selected={selection.selected.has(opened.input.id)}
+          onToggleSelected={index => changeSelection({ ...toggle_selection(selection, index, i => walked[i]), anchor: null })}
+          context="Selected"
+          onFindSimilar={smart_search ? findSimilar : undefined}
+        />
+      : viewed_index >= 0 ? <InputViewer
           project={project}
           count={count}
           item_at={item_at}
@@ -995,6 +1044,8 @@ const InputsPage = () => {
           index={viewed_index}
           onIndexChange={index => openViewer(index)}
           onClose={closeViewer}
+          linked={query.annotation}
+          onLink={onLink}
           selected={selection.selected.has(item_at(viewed_index)?.id)}
           onToggleSelected={index => changeSelection(toggle_selection(selection, index, item_at))}
           context={filters.folder || undefined}
@@ -1007,6 +1058,8 @@ const InputsPage = () => {
           index={0}
           onIndexChange={() => {}}
           onClose={closeViewer}
+          linked={query.annotation}
+          onLink={onLink}
         />)}
   </Page>;
 };

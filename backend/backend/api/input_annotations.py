@@ -196,7 +196,7 @@ def list_annotation_sets():
   """
   {sets: [Set], can_create, own_set_name}, by name: the user's own sets, those restricted to the project or a parent, and
   of those seen from everywhere, the ones with annotations about the project's inputs. ?archived=1 lists the archived ones too.
-  `own_set_name`: the set boxes go to when they don't name one (POST /inputs/<id>/annotations), made the first time.
+  `own_set_name`: the set boxes go to when they don't name one (POST /inputs/<id>/annotations), made the first time. alice/annotations-2 when they archived theirs.
   ?counts=1: each with `count`, its annotations on the project's inputs, `inputs`, how many of these, `elsewhere`, its annotations on other
   inputs, and `changed_at`, the last change of its annotations. It reads them all: for the page that manages sets. An input's are in GET /inputs/<id>/annotations.
   """
@@ -214,10 +214,14 @@ def list_annotation_sets():
     for row, answer in zip(rows, sets, strict=True):
       of_set = counts.get(row['id']) or {"count": 0, "inputs": 0, "elsewhere": 0, "changed_at": None}
       answer.update({**of_set, "changed_at": iso(of_set['changed_at'])})
+  try:
+    own_name = find_own_set(viewer, project_id)[0] if viewer.user_id else None
+  except AnnotationError:
+    own_name = None
   return jsonify({
     "sets": sets,
     "can_create": bool(viewer.user_id),
-    "own_set_name": own_set_name(viewer.user_info.get('user_name'), viewer.user_id) if viewer.user_id else None,
+    "own_set_name": own_name,
   })
 
 
@@ -283,22 +287,29 @@ def create_annotation_set():
   return jsonify(viewer.set(annotation_catalog.set_by_id(set_id), project_id)), 201
 
 
-def own_set(viewer: Viewer, project_id: str):
-  """The set someone's boxes go to when they don't name one: alice/annotations, seen by everyone. Made the first time."""
+def find_own_set(viewer: Viewer, project_id: str) -> tuple:
+  """(name, row) of the set someone's boxes go to when they don't name one. `row`: None until it's made"""
   base = own_set_name(viewer.user_info.get('user_name'), viewer.user_id)
   for attempt in range(1, 100):
     name = base if attempt == 1 else f"{base}-{attempt}"
     row = annotation_catalog.set_named(name, scope_of_sets(project_id))
-    if row is None:
-      try:
-        return annotation_catalog.set_by_id(save_new_set(viewer, project_id, name))
-      except IntegrityError:
-        # made meanwhile, e.g. by their other tab
-        db_session.rollback()
-        row = annotation_catalog.set_named(name, scope_of_sets(project_id))
     # as they left it: restricted or not. Not one they archived, nor one that isn't seen from here
-    if row is not None and row['created_by_id'] == viewer.user_id and row['archived_at'] is None and sees(row, project_id, viewer.user_id):
+    if row is None or (row['created_by_id'] == viewer.user_id and row['archived_at'] is None and sees(row, project_id, viewer.user_id)):
+      return name, row
+  raise AnnotationError("Pick a set to add it to: `set`", reason='set_required')
+
+
+def own_set(viewer: Viewer, project_id: str):
+  """The set someone's boxes go to when they don't name one: alice/annotations, seen by everyone. Made the first time."""
+  for _ in range(3):
+    name, row = find_own_set(viewer, project_id)
+    if row is not None:
       return row
+    try:
+      return annotation_catalog.set_by_id(save_new_set(viewer, project_id, name))
+    except IntegrityError:
+      # made meanwhile, e.g. by their other tab
+      db_session.rollback()
   raise AnnotationError("Pick a set to add it to: `set`", reason='set_required')
 
 

@@ -15,6 +15,7 @@ import { clipRegion, regionAsYaml } from './regions';
 import { NUDGE, copyShape, nudgeShape, regionFrame } from './regionEditing';
 import { sameShape } from './shapes';
 import { RegionEditor, useHeld } from './regionEditor';
+import { fullscreenTarget, toggleFullscreen as switchFullscreen, useFullscreen } from './fullscreen';
 import { imageSurface } from './surface';
 import { DEFAULT_MODE, MODES } from './modes';
 import { imageColors, imageKey, normalizeImage } from './sources';
@@ -60,7 +61,8 @@ const in_view = element => {
   return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
 };
 const keyboardViewer = () => {
-  if (viewers.has(document.fullscreenElement)) return document.fullscreenElement;
+  const on_screen = document.fullscreenElement && [...viewers].find(viewer => fullscreenTarget(viewer) === document.fullscreenElement);
+  if (on_screen) return on_screen;
   if (hovered_viewer) return hovered_viewer;
   const focused = [...viewers].find(viewer => viewer.contains(document.activeElement));
   if (focused) return focused;
@@ -249,6 +251,7 @@ export const ImageViewer = ({
   // zooming and panning, e.g. for apps that say or save where users look.
   onViewChange,
   maxHeight = DEFAULT_MAX_HEIGHT,
+  fullscreenRest = 0,
   theme,
   notice,
   toolbarExtra,
@@ -463,12 +466,7 @@ export const ImageViewer = ({
   const apart = side_by_side || diff_between;
   const columns = side_by_side ? 2 : diff_between ? 3 : 1;
   // Full screen: the images take all the room below the header
-  const [fullscreen, setFullscreen] = useState(false);
-  useEffect(() => {
-    const onChange = () => setFullscreen(!!root.current && document.fullscreenElement === root.current);
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, []);
+  const fullscreen = useFullscreen(root);
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
   // On touch screens, one finger scrolls the page, two move the images; in full screen, one moves them
   const [touch_first] = useState(touchFirst);
@@ -480,7 +478,7 @@ export const ImageViewer = ({
   const analysis_panel = useRef(null);
   const analysis_height = useHeight(analysis_panel, fullscreen && show_analysis);
   const max_height = Math.max(120, fullscreen
-    ? window_height - header_height - (show_analysis ? analysis_height : 0) - 24
+    ? window_height - fullscreenRest - header_height - (show_analysis ? analysis_height : 0) - 24
     : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
   const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen, reveal_analysis);
   const fit = (columns, rows) => Math.floor(Math.max(0, Math.min(
@@ -886,10 +884,7 @@ export const ImageViewer = ({
   const [levels_states, setLevelsStates] = useState({});
   const levels_state = summarizeStates(['a', 'b'].filter(levels).map(name => levels_states[name]));
 
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement === root.current) document.exitFullscreen?.();
-    else root.current?.requestFullscreen?.().catch(error => notify(`Can't go full screen: ${error.message}`));
-  };
+  const toggleFullscreen = () => switchFullscreen(root.current, error => notify(`Can't go full screen: ${error.message}`));
   // The values on the pixels: p hides them, and shows those shown before
   const setValues = value => {
     if (value !== 'off') last_values.current = value;

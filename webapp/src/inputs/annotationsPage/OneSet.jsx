@@ -11,7 +11,8 @@ import { draw_into } from "./useSetActions";
 import { UseIt } from "./UseIt";
 import styles from "./page.module.css";
 
-export const OneSet = ({ project, group, actions }) => {
+// `labels`, `more`: the other filters (UseIt.jsx)
+export const OneSet = ({ project, group, actions, labels, more }) => {
   const [using, setUsing] = useState(false);
   const id = useId();
   const seen_icon = SEEN_BY.find(s => s.visibility === group.visibility)?.icon;
@@ -40,6 +41,6 @@ export const OneSet = ({ project, group, actions }) => {
         </>}
       </div>
     </div>
-    {using && <UseIt id={id} project={project} group={group}/>}
+    {using && <UseIt id={id} project={project} group={group} labels={labels} more={more}/>}
   </section>;
 };

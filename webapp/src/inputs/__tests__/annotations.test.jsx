@@ -16,6 +16,7 @@ import { toaster } from '../../toaster';
 import { useAnnotationEditor } from '../useAnnotationEditor';
 import { usePrefsStore } from '../../stores/prefs';
 import { synced_keys } from '../../stores/prefsSync';
+import { scrollInPanel } from '../scrollInPanel';
 import { AnnotationsPanel } from '../AnnotationsPanel';
 import InputsPage from '../InputsPage';
 
@@ -122,21 +123,31 @@ describe('the Annotations panel', () => {
   });
 
   test('the list scrolls to the region selected in the viewer', async () => {
-    const scrolled = vi.fn();
-    const before = Element.prototype.scrollIntoView;
-    // like Chrome, that returns a promise: it isn't what the effect cleans up
-    Element.prototype.scrollIntoView = function (options) { scrolled(this.textContent, options); return Promise.resolve(); };
-    try {
-      renderPanel();
-      await screen.findByRole('button', { name: /^day/ });
-      expect(scrolled).not.toHaveBeenCalled();
-      act(() => editor.current.viewer.onRegionSelect(9));
-      expect(scrolled).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^day/), { block: 'nearest' });
-      fireEvent.click(screen.getByRole('button', { name: 'Unselect (Esc)' }));
-      expect(screen.queryByRole('region', { name: 'Selected annotation' })).not.toBeInTheDocument();
-    } finally {
-      Element.prototype.scrollIntoView = before;
-    }
+    // the row is under what's seen of the list, and of the page on small screens, that stays
+    renderPanel();
+    const row = (await screen.findByRole('button', { name: /^day/ })).closest('li');
+    const page = document.createElement('div'), aside = document.createElement('aside'), list = document.createElement('div'), item = document.createElement('div');
+    page.append(aside);
+    aside.append(list);
+    list.append(item);
+    aside.className = 'qa-viewer-aside';
+    const place = (box, top, bottom, content = 0) => {
+      box.style.overflowY = content ? 'auto' : '';
+      Object.defineProperties(box, { scrollHeight: { value: content }, clientHeight: { value: bottom - top } });
+      box.getBoundingClientRect = () => ({ top, bottom });
+    };
+    place(page, 0, 800, 3000);
+    place(aside, 700, 3000);
+    place(list, 900, 1300, 2000);
+    place(item, 1500, 1520);
+    document.body.append(page);
+    scrollInPanel(item);
+    expect([page.scrollTop, aside.scrollTop, list.scrollTop]).toEqual([0, 0, 220]);
+    page.remove();
+    act(() => editor.current.viewer.onRegionSelect(9));
+    expect(row).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Unselect (Esc)' }));
+    expect(screen.queryByRole('region', { name: 'Selected annotation' })).not.toBeInTheDocument();
   });
 
   test('hiding a set hides its annotations in the viewer', async () => {
@@ -323,8 +334,10 @@ describe('the Annotations panel', () => {
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
     await waitFor(() => expect(sent(calls, 'DELETE')).toHaveLength(1));
     expect(sent(calls, 'DELETE')[0].url).toBe('/api/v1/annotations/9?version=1&project=p');
-    await waitFor(() => expect(last_toast()?.action?.text).toBe('Undo'));
-    await act(async () => { await last_toast().action.onClick(); });
+    // said in the viewer, not over it
+    await waitFor(() => expect(editor.current.said?.message).toBe("Deleted day, in Bob B's set"));
+    expect(toaster.show).not.toHaveBeenCalled();
+    await act(async () => { await editor.current.said.undo(); });
     expect(sent(calls, 'POST').at(-1).url).toBe('/api/v1/annotations/9/restore');
     expect(await screen.findByRole('button', { name: /^day/ })).toBeInTheDocument();
   });
@@ -334,17 +347,17 @@ describe('the Annotations panel', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
     act(() => { editor.current.viewer.onRegionChange(9, { x: 1, y: 2, w: 30, h: 40 }, { reason: 'move' }); });
     // whose box it was
-    await waitFor(() => expect(last_toast()).toMatchObject({ message: "Moved day, in Bob B's set", action: { text: 'Undo' } }));
-    await act(async () => { await last_toast().action.onClick(); });
+    await waitFor(() => expect(editor.current.said?.message).toBe("Moved day, in Bob B's set"));
+    await act(async () => { await editor.current.said.undo(); });
     expect(sent(calls, 'PATCH').at(-1).body).toEqual({ region: { x: 10, y: 20, w: 30, h: 40 }, version: 2, project: 'p' });
     await waitFor(() => expect(editor.current.viewer.editableRegions[0]).toMatchObject({ x: 10, y: 20 }));
 
     act(() => { editor.current.viewer.onRegionChange(9, { x: 10, y: 20, w: 60, h: 40 }, { reason: 'resize' }); });
-    await waitFor(() => expect(last_toast()?.message).toMatch(/^Resized day/));
+    await waitFor(() => expect(editor.current.said?.message).toMatch(/^Resized day/));
     const labels = screen.getByRole('combobox', { name: 'Labels' });
     fireEvent.change(labels, { target: { value: 'night' } });
     fireEvent.keyDown(labels, { key: 'Enter' });
-    await waitFor(() => expect(last_toast()?.message).toMatch(/^Labels of day: \+night/));
+    await waitFor(() => expect(editor.current.said?.message).toMatch(/^Labels of day: \+night/));
     // the last one first, then the one before; the move was already undone
     await act(async () => { await editor.current.viewer.onUndo(); });
     expect(sent(calls, 'PATCH').at(-1).body).toMatchObject({ labels: ['day'] });
@@ -368,11 +381,10 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(editor.current.selected).toBe(11));
     await act(async () => { await editor.current.viewer.onUndo(); });
     expect(sent(calls, 'DELETE').at(-1).url).toBe('/api/v1/annotations/11?version=1&project=p');
-    // undone: once more doesn't bring it back, the message does
+    // undone: once more doesn't bring it back
     const count = calls.length;
     await act(async () => { await editor.current.viewer.onUndo(); });
     expect(calls.slice(count).filter(c => c.method !== 'GET')).toEqual([]);
-    expect(last_toast()).toMatchObject({ message: "Deleted day, in Bob B's set", action: { text: 'Undo' } });
     // Esc is the viewer's again: nothing is selected
     await waitFor(() => expect(editor.current.captures_escape).toBe(false));
   });
@@ -404,7 +416,7 @@ describe('the Annotations panel', () => {
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
     expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([10]);
     await act(async () => { deleted(); });
-    await waitFor(() => expect(last_toast()).toMatchObject({ message: expect.stringMatching(/^Deleted day/) }));
+    await waitFor(() => expect(editor.current.said?.message).toMatch(/^Deleted day/));
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
   });
 

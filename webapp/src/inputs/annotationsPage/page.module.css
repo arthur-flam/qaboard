@@ -73,7 +73,7 @@
   font-variant-numeric: tabular-nums;
 }
 .meter {
-  width: 180px;
+  width: 120px;
   height: 8px;
   overflow: hidden;
   border-radius: 4px;
@@ -299,6 +299,10 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 12px;
   margin-top: 12px;
+}
+.snippets > p {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .snippet pre,
 .empty pre {

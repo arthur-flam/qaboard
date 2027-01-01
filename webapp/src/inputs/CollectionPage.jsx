@@ -243,20 +243,22 @@ const CollectionPage = () => {
   const viewed_at = among ? index => among[index] : paged.item_at;
   const openViewer = index => {
     const input = viewed_at(index);
-    if (input) open_viewer(input_address(input), { is_open: opened.is_open, defaults: url_defaults });
+    if (input) open_viewer({ ...input_address(input), annotation: '' }, { is_open: opened.is_open, defaults: url_defaults });
   };
   const viewSelected = () => {
     setAmong(selected);
-    open_viewer(input_address(selected[0]), { is_open: opened.is_open, defaults: url_defaults });
+    open_viewer({ ...input_address(selected[0]), annotation: '' }, { is_open: opened.is_open, defaults: url_defaults });
   };
   const closeViewer = () => close_viewer(no_input, { defaults: url_defaults });
+  // the annotation selected in it
+  const onLink = annotation => set({ annotation }, { replace: true });
   // the version's inputs without annotations, from the first one: next goes to the next to annotate
   const annotate = async () => {
     setFinding(true);
     try {
       const { inputs } = (await http.get(`/api/v1/collections/${id}/inputs`, { params: { ...params, has_annotations: undefined, label: undefined, without_annotations: 1, version: version_param ?? undefined, project, limit: 1 } })).data;
       if (inputs.length === 0) toaster.show({ message: 'All of them have annotations.', intent: Intent.SUCCESS, icon: 'tick' });
-      else set({ without_annotations: '1', has_annotations: '', label: '', ...input_address(inputs[0]), region: '' });
+      else set({ without_annotations: '1', has_annotations: '', label: '', ...input_address(inputs[0]), region: '', annotation: '' });
     } catch (failure) {
       toaster.show({ message: `Could not find the next input: ${errorMessage(failure)}`, intent: Intent.DANGER, icon: 'error' });
     } finally {
@@ -500,10 +502,12 @@ const CollectionPage = () => {
       index={viewed_index}
       onIndexChange={openViewer}
       onClose={closeViewer}
+      linked={query.annotation}
+      onLink={onLink}
       context={`${name}@${version}${opened.input?.region ? ` · ${region_name(opened.input.region)}` : ''}`}
     />}
     {/* on a page of the list not loaded yet, or in another version */}
-    {viewed_index < 0 && opened.input && !opened.choices && <InputViewer project={project} count={1} item_at={() => opened.input} index={0} onIndexChange={() => {}} onClose={closeViewer}/>}
+    {viewed_index < 0 && opened.input && !opened.choices && <InputViewer project={project} count={1} item_at={() => opened.input} index={0} onIndexChange={() => {}} onClose={closeViewer} linked={query.annotation} onLink={onLink}/>}
     {dialog === 'save' && <SaveCollectionDialog project={project} ids={selected.map(member_of)} inputs={selected} notes={provenance} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
     {dialog === 'add' && <AddToCollectionDialog project={project} ids={selected.map(member_of)} inputs={selected} notes={provenance} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
     <LeaveAlert guard={guard} collection={collection} draft={editing}/>

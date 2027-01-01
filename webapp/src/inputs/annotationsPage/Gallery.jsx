@@ -6,7 +6,7 @@ import { Button, Classes, Icon } from "@blueprintjs/core";
 
 import { set_color } from "../../viewers/images/regionProviders";
 import { full_path } from "../api";
-import { click_selection, empty_selection, select_all, toggle_selection } from "../gridSelection";
+import { click_selection, empty_selection, toggle_selection } from "../gridSelection";
 import { gallery_layout, gallery_rows, header_height, move_in_rows, no_label, row_of } from "./layout";
 import { Tile } from "./Tile";
 import styles from "./page.module.css";
@@ -24,7 +24,7 @@ const GroupHeader = ({ row, group, item, set, onOnly }) => {
 
 // `items`: the annotations loaded, `count`: all those that match. `set_of(annotation)`. `viewed`: the index of the one open over the page: it's in view when people come back.
 // `onOnly(row, item)`: a group's button. `is_deleted(annotation)`: since it was listed
-export const Gallery = ({ project, items, count, loadMore, set_of, is_deleted, group, size, whole, selection, onSelectionChange, onOpen, onOnly, onHover, viewed = null, busy }) => {
+export const Gallery = ({ project, items, count, loadMore, set_of, one_set, is_deleted, group, size, whole, selection, onSelectionChange, onSelectAll, onOpen, onOnly, onHover, viewed = null, busy }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
   const container = useRef(null);
@@ -96,13 +96,14 @@ export const Gallery = ({ project, items, count, loadMore, set_of, is_deleted, g
     onOpen(index);
   };
   const onKeyDown = event => {
+    const handled = () => event.preventDefault();
+    // also from a tile's checkbox, that has the focus once clicked
+    if (event.key === 'Escape' && has_selection) { handled(); event.stopPropagation(); return onSelectionChange(empty_selection); }
+    if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey)) { handled(); return onSelectAll(); }
     if (event.target.closest?.('input, button')) return;
     const index = focus_index;
-    const handled = () => event.preventDefault();
     if (event.key === 'Enter') { handled(); return onOpen(index); }
     if (event.key === ' ') { handled(); return onSelectionChange(toggle_selection(selection, index, item_at)); }
-    if (event.key === 'Escape' && has_selection) { handled(); event.stopPropagation(); return onSelectionChange(empty_selection); }
-    if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey)) { handled(); return onSelectionChange(select_all(items.length, item_at)); }
     // in groups, only where those loaded are is known
     const next = move_in_rows(rows, index, event.key, group ? items.length : count);
     if (next === null) return;
@@ -142,7 +143,7 @@ export const Gallery = ({ project, items, count, loadMore, set_of, is_deleted, g
           if (!annotation) return skeleton(`loading-${index ?? column}`);
           const set = set_of(annotation);
           return <Tile
-            key={annotation.id} project={project} annotation={annotation} set={set} color={set ? set_color(set) : undefined} group={group} picture={picture} width={tile} whole={whole}
+            key={annotation.id} project={project} annotation={annotation} set={set} one_set={one_set} color={set ? set_color(set) : undefined} group={group} picture={picture} width={tile} whole={whole}
             selected={selection.selected.has(annotation.id)} deleted={is_deleted(annotation)} onToggle={event => { setFocused(index); onSelectionChange(click_selection(selection, index, item_at, { shift: event.nativeEvent.shiftKey, toggle: true })); }}
             data-index={index} aria-colindex={column + 1} tabIndex={index === focus_index ? 0 : -1}
             onClick={event => onClick(event, index)} onFocus={() => setFocused(index)}

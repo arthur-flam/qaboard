@@ -182,6 +182,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     entry.words = message;
     if (undos.last(input_id) === entry) say(message, entry);
   };
+  // of one: in the viewer, else (a gallery) in a message
+  const say_it = (message, entry, icon) => input_id === undefined ? said_undo(message, entry, icon) : say_done(message, entry);
   // "Undone: labeled car", at once. Nothing when there was nothing to undo
   const over = (act, entry, verb) => {
     if (!entry) return Promise.resolve(null);
@@ -314,11 +316,10 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     // the tiles have the labels of whole inputs
     if ('labels' in changes && is_whole(before)) recount();
     else if ('labels' in changes) refresh_inputs(queryClient);
-    // moved, resized, relabeled: said, as it's easy to do by mistake. Louder in someone else's set
+    // moved, resized, relabeled: said, as it's easy to do by mistake. In someone else's set, with whose it is
     const group = set_of?.(before);
     const words = entry && (entry === drawn ? `Added ${annotation_label({ ...before, ...changes }) || 'a region'}` : change_done(before, { ...before, ...changes }, group));
-    if (words && group && !group.mine) said_undo(words, entry);
-    else if (words) say_done(words, entry);
+    if (words) say_it(words, entry);
     return saved;
   };
 
@@ -359,7 +360,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     if (undoes) return gone;
     const group = set_of?.(before);
     const words = is_whole(before) ? whole_done('−', before) : `Deleted ${annotation_label(before) || 'the region'}`;
-    if (group && !group.mine) said_undo(`${words}, in ${whose_set(group)}`, entry, 'trash');
+    if (group && !group.mine) say_it(`${words}, in ${whose_set(group)}`, entry, 'trash');
     else say_done(words, entry);
     return gone;
   };

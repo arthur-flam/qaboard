@@ -3,6 +3,7 @@
 //   &in=/data/street                   its database, when the project has this path in several (not `database`: the page's filter)
 //   &region=2000,1000,800,800          a collection's page: the member about this region (x,y,w,h in the input's pixels),
 //   &region=12.4-15s                   or about some time of it (region_text)
+//   &annotation=abcdefgh234567xy      the annotation selected there: its public id, or its integer one (InputViewer.jsx writes it: `linked`, `onLink`)
 //   ?input=/data/street/night/1.png    a path people pasted, whole, e.g. from "Copy path": the page then writes the shorter one
 //   ?input=12, ?input=abcdefgh234567xy the ids of older links: they work forever, and the page then writes the path
 // Never wrong about which is which: what looks like an id is an id. A path that does ("0042"), an empty one, or one that
@@ -36,6 +37,6 @@ export const parse_address = query => {
   return { path: server_path_of(read(text('input'))), database: text('in') ? read(text('in')) : undefined, region };
 };
 
-export const no_input = { input: '', in: '', region: '' };
+export const no_input = { input: '', in: '', region: '', annotation: '' };
 
 export const input_link = (project, input, same_path) => inputs_path(project, input_address(input, same_path));

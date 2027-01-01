@@ -77,6 +77,10 @@ const Section = styled.section`
     margin: 2px 0 6px;
     font-size: 11px;
   }
+  .qa-the-day {
+    margin: 0 6px;
+    font-size: 13px;
+  }
   .qa-dates-range {
     display: flex;
     align-items: center;
@@ -217,8 +221,11 @@ export const Dates = ({ dates, filters, setFilters }) => {
     {none
       ? <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>No dates yet: QA-Board reads them in the background, from the files on the server and the inputs’ metadata.</p>
       : <>
-        <Timeline days={days} range={range} words={words} onPick={onPick}/>
-        <RangePicker key={kind} range={range} days={days} words={words} onPick={onPick}/>
+        {/* all on one day: nothing to choose */}
+        {days.length === 1 && !range ? <p className="qa-the-day">{describe_days(days[0][0])}</p> : <>
+          <Timeline days={days} range={range} words={words} onPick={onPick}/>
+          <RangePicker key={kind} range={range} days={days} words={words} onPick={onPick}/>
+        </>}
         {!!estimates && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`} title="They don't say when they were recorded, in their metadata or EXIF: this is when their file was created, or their first run">{estimates}</p>}
         {unknown > 0 && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
           {count === 0 ? `No input here has a ${words} date` : `${inputs_count(unknown)} with no ${words} date${range ? ': left out' : ''}`}

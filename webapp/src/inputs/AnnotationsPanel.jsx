@@ -31,6 +31,8 @@ import { without_marks } from "./annotationsPage/Tile";
 import { DescriptionField, LabelsField, leave_field, LinesFields, PointFields, RectFields, TimeFields } from "./annotationFields";
 import { has_changed, in_file, in_part, moved_to, quote_of } from "./textLines";
 import { max_keys } from "./labelKeys";
+import { how_to_draw } from "./useAnnotationEditor";
+import { scrollInPanel } from "./scrollInPanel";
 
 
 const Panel = styled.section`
@@ -50,9 +52,14 @@ const Panel = styled.section`
     color: ${Colors.GRAY4};
     font-size: 12px;
   }
-  .qa-annotations-tools .${Classes.HTML_SELECT} {
-    flex: 1 1 140px;
+  /* on its own line: "lena/ratings (by Dana Levi)" */
+  .qa-annotations-tools .qa-save-in {
+    flex: 1 1 100%;
     min-width: 0;
+    order: 1;
+  }
+  .qa-annotations-tools .qa-label-keys {
+    order: 2;
   }
   .qa-group {
     border-radius: 3px;
@@ -383,7 +390,7 @@ const ChangedSince = ({ text, annotation, onChange }) => {
   </Callout>;
 };
 
-const AnnotationDetails = ({ editor, annotation }) => {
+const AnnotationDetails = ({ editor, annotation, onCopyLink }) => {
   const group = editor.group_of(annotation.group);
   const can_edit = !!group?.can_edit && annotation.can_edit !== false;
   const update = changes => editor.update(annotation.id, changes);
@@ -395,6 +402,7 @@ const AnnotationDetails = ({ editor, annotation }) => {
         {annotation.saving && <Tag minimal>saving…</Tag>}
         {!can_edit && <Tag minimal icon="lock">read-only</Tag>}
       </div>
+      {!!onCopyLink && is_saved_id(annotation.id) && <Button size="small" variant="minimal" icon="link" text="Copy link" title="Copy a link that opens the viewer with it selected" onClick={onCopyLink}/>}
       <Button size="small" variant="minimal" icon="cross" aria-label="Unselect (Esc)" title="Unselect (Esc)" onClick={() => editor.setSelected(null)}/>
     </div>
     {!can_edit && <ReadOnlyNote editor={editor} group={group} annotation={annotation}/>}
@@ -451,7 +459,7 @@ const AnnotationItem = ({ editor, id, label, detail, place, description, color, 
   const selected = editor.selected === id;
   const shown_first = selected || editor.spotlit === id;
   // selected in the viewer: seen in a long list
-  useEffect(() => { if (shown_first) row.current?.scrollIntoView?.({ block: 'nearest' }); }, [shown_first]);
+  useEffect(() => { if (shown_first) scrollInPanel(row.current); }, [shown_first]);
   return <li ref={row} className="qa-annotation-row">
   {picking && is_saved_id(id) && <Checkbox
     className="qa-pick"
@@ -645,8 +653,8 @@ const LabelKeysForm = ({ editor }) => {
   </div>;
 };
 
-// The labels on the keys 1-9: a click does what the key does (editor.pickLabel)
-const LabelKeys = ({ editor }) => {
+// The labels on the keys 1-9: a click does what the key does (editor.pickLabel). `fixed`: not to choose them there
+export const LabelKeys = ({ editor, fixed = false }) => {
   const { keys, declared } = editor.label_keys;
   const { annotation, active_label, about } = editor;
   const for_selected = editor.keys_for === 'selected', for_file = editor.keys_for === 'file';
@@ -661,16 +669,14 @@ const LabelKeys = ({ editor }) => {
         onClick={event => editor.pickLabel(label, { toggle: true, add: event.shiftKey })}
       />;
     })}
-    <PopoverNext placement="bottom-end" popoverClassName={Classes.DARK} onOpened={() => document.getElementById(LABEL_KEYS_INPUT)?.focus()} content={<LabelKeysForm key={editor.keys_group?.id} editor={editor}/>}>
+    {!fixed && <PopoverNext placement="bottom-end" popoverClassName={Classes.DARK} onOpened={() => document.getElementById(LABEL_KEYS_INPUT)?.focus()} content={<LabelKeysForm key={editor.keys_group?.id} editor={editor}/>}>
       <Button
         size="small" variant="minimal" icon={declared && !editor.keys_group?.can_share ? 'people' : keys.length ? 'edit' : 'tag'} text={keys.length ? undefined : 'Put labels on the keys 1–9…'}
         aria-label="Choose the labels on the keys 1 to 9" title={declared ? `The labels of ${editor.keys_group.name}: the same keys for everyone` : 'Choose the labels on the keys 1 to 9'}
       />
-    </PopoverNext>
+    </PopoverNext>}
   </div>;
 };
-
-const how_to_draw = { image: 'drag on the image', audio: 'drag on the waveform', video: 'drag on the picture, or on the track for a time' };
 
 // Save in: <set> (or New set…), and who sees it. For the regions and what's said of the whole input
 const SaveIn = ({ editor }) => {
@@ -684,8 +690,9 @@ const SaveIn = ({ editor }) => {
     ...(editor.can_create_groups ? [{ value: NEW_GROUP, label: 'New set…' }] : []),
   ];
   return <div className="qa-annotations-tools">
-    <label htmlFor={`${id}-group`}>Save in</label>
+    <label htmlFor={`${id}-group`} style={{ flex: 1 }}>Save in</label>
     <HTMLSelect
+      className="qa-save-in"
       id={`${id}-group`}
       size="small"
       title={editor.draw_group.id === OWN_GROUP ? 'Your first annotation makes this set' : editor.draw_group.description || 'The set your annotations go in'}
@@ -712,7 +719,7 @@ const RegionsTitle = ({ editor, count }) => <h3 className="qa-regions-title">
       aria-pressed={editor.drawing}
       aria-keyshortcuts="r"
       intent={editor.drawing ? Intent.PRIMARY : undefined}
-      title={editor.drawing ? 'Stop drawing (R or Esc)' : `Draw regions: ${how_to_draw[editor.media]} (R)`}
+      title={editor.drawing ? 'Stop drawing (R or Esc)' : `Draw regions: ${how_to_draw(editor.media, editor.tool)} (R)`}
       onClick={() => editor.setDrawing(!editor.drawing)}
     />
   </>}
@@ -737,10 +744,11 @@ const Empty = ({ editor }) => <p className="qa-muted" style={{ margin: 0 }}>
   {editor.media === 'text' && editor.text?.lines.length === 0 ? 'The file is empty: it has no lines to mark. You can still label it.'
     : !editor.can_draw ? 'Nothing marked yet.'
     : editor.media === 'text' ? <>Select lines (drag over them, or <Key>Shift</Key>+<Key>↓</Key>) and press <Key>R</Key>.</>
-    : <>Press <Key>R</Key> and {how_to_draw[editor.media]}.{editor.media !== 'image' && <> While it plays, <Key>I</Key> and <Key>O</Key> mark the start and the end.</>}</>}
+    : <>Press <Key>R</Key> and {how_to_draw(editor.media, editor.tool)}.{editor.media !== 'image' && <> While it plays, <Key>I</Key> and <Key>O</Key> mark the start and the end.</>}</>}
 </p>;
 
-export const AnnotationsPanel = ({ editor }) => {
+// `onCopyLink`: copies a link to the annotation selected
+export const AnnotationsPanel = ({ editor, onCopyLink }) => {
   const kept = useKeptDialog(editor.dialog);
   const title = useRef(null);
   // opened from a menu, that is gone: the keys are the viewer's again
@@ -753,7 +761,7 @@ export const AnnotationsPanel = ({ editor }) => {
   const has_regions = media !== 'other';
   // where there are none to list, the sets are only there to show those hidden
   const lists_sets = has_regions || regions > 0 || sets_shown(editor).some(group => !editor.visible(group));
-  const details = annotation && <AnnotationDetails key={editor.selected_key} editor={editor} annotation={annotation}/>;
+  const details = annotation && <AnnotationDetails key={editor.selected_key} editor={editor} annotation={annotation} onCopyLink={onCopyLink}/>;
   return <Panel aria-labelledby="qa-annotations-title">
     <h2 ref={title} id="qa-annotations-title" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
       Annotations {!editor.isPending && <span className="qa-count">{total}</span>}
