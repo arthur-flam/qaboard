@@ -491,15 +491,26 @@ item = CollectionInput(id=1, database='/data', path='street/a.jpg', region=box, 
 whole = {'labels': ['blurry'], 'region': None}
 for given in (iter([item, {'labels': ['mine'], 'region': box}, whole]), [], None):
   with qaboard.start_run('street/a.jpg', database='/data', annotations=given, capture_output=False) as run: pass
-  print(json.dumps([run.annotations, dict(run.params), run.input_labels]))
-try:
-  qaboard.start_run('street/a.jpg', annotations=['car'])
-except TypeError as e:
-  print(json.dumps(str(e)))
+  print(json.dumps([run.annotations, dict(run.params), run.whole_input_annotations]))
+import dataclasses, pathlib
+from qaboard.active_run import plan_run
+other = dataclasses.replace(item, path='street/b.jpg')
+pathlib.Path('here.jpg').touch()
+for input, given in (('street/a.jpg', ['car']), ('street/a.jpg', [item, other]), ('here.jpg', [other])):
+  try:
+    qaboard.start_run(input, database=pathlib.Path.cwd(), annotations=given)
+  except TypeError as e:
+    print(json.dumps(str(e)))
+# a run about a dataset: of all its files. Or as the code says
+for input, given in (('street', [item, other]), ('street/a.jpg', [item.annotation, other.annotation])):
+  print(json.dumps(len(plan_run(input, annotations=given).annotations)))
 """
     result = self.python(code=code, server=server, QA_STORAGE='upload')
     self.assertEqual(result.returncode, 0, result.stderr)
-    *runs, refused = [json.loads(line) for line in result.stdout.splitlines()]
+    *runs, refused, mixed, elsewhere, dataset, told = [json.loads(line) for line in result.stdout.splitlines()]
+    self.assertIn("has 1 of other files than street/a.jpg, e.g. street/b.jpg. Ask for those of the run's: list(qaboard.annotations.find(..., inputs=[", mixed)
+    self.assertIn("has 1 of other files than here.jpg, e.g. street/b.jpg", elsewhere)
+    self.assertEqual((dataset, told), (2, 2))
     self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, *_ in runs], [[['car'], ['mine']], [], None])
     # the same run whatever they are
     self.assertEqual([params for _, params, _ in runs], [{}, {}, {}])

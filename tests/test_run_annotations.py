@@ -211,10 +211,10 @@ class TestBatches(unittest.TestCase):
     batch = {'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}}
     first, second, third = self.given(batch)
     self.assertTrue(self.server.asked[-1]['whole_inputs'])
-    self.assertEqual(([len(r.annotations) for r in (first, second, third)], [a['labels'] for a in first.input_labels], second.input_labels, third.input_labels), ([2, 1, 0], [['blurry']], [], []))
+    self.assertEqual(([len(r.annotations) for r in (first, second, third)], [a['labels'] for a in first.whole_input_annotations], second.whole_input_annotations, third.whole_input_annotations), ([2, 1, 0], [['blurry']], [], []))
     # no run is about it, those of its input have it
     runs = self.given({**batch, 'one_run_per': 'annotation'})
-    self.assertEqual([(r.input, r.annotation['labels'], len(r.input_labels)) for r in runs], [('a.png', ['car'], 1), ('a.png', ['van'], 1), ('b.png', ['car'], 0)])
+    self.assertEqual([(r.input, r.annotation['labels'], len(r.whole_input_annotations)) for r in runs], [('a.png', ['car'], 1), ('a.png', ['van'], 1), ('b.png', ['car'], 0)])
     self.server.annotations = [whole]
     with self.assertRaisesRegex(BatchError, 'one_run_per'):
       self.given({**batch, 'one_run_per': 'annotation'})

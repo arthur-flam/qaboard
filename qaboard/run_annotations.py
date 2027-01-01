@@ -12,7 +12,7 @@ The annotations a batch gives its runs (docs/design/annotations.md, "Annotations
   doesn't average results against two ground truths. The runs record it (`data.annotations`, `data.annotations_used`: payloads.py), so
   `--action-on-existing skip` does again those whose annotations changed, and comparisons leave out of their numbers the pairs that had others.
   They also say where those come from: the ids of their sets, and when the server gave them.
-- Annotations about the whole input have no region: they're apart, in `context.input_labels`, so that code that loops over boxes doesn't break when
+- Annotations about the whole input have no region: they're apart, in `context.whole_input_annotations`, so that code that loops over boxes doesn't break when
   someone says a photo is blurry. They count like the others in what the run records.
 - An annotation of a kind that this version doesn't know, e.g. a mask of a newer server, stops the batch: its scores would be wrong without a word.
 - `qa batch` asks the server once per batch, and gives each run its own with `qa --annotations`: all runs use the same, whatever changes meanwhile.
@@ -150,7 +150,7 @@ def without_who_made_it(said: Mapping) -> dict[str, Any]:
 
 
 def split(annotations: Iterable[Mapping] | None) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
-  """(those with a region, those about the whole input): context.annotations and context.input_labels. (None, None) when nobody asked for any"""
+  """(those with a region, those about the whole input): context.annotations and context.whole_input_annotations. (None, None) when nobody asked for any"""
   if annotations is None:
     return None, None
   given = [dict(a) for a in annotations]
@@ -159,9 +159,9 @@ def split(annotations: Iterable[Mapping] | None) -> tuple[list[dict[str, Any]] |
 
 def all_of(run_context: 'RunContext | ActiveRun') -> list[dict[str, Any]] | None:
   """All the annotations a run got: what digest_of() and told() read. Those about the whole input first: they're few, and QA-Board keeps the first ones"""
-  if run_context.annotations is None and run_context.input_labels is None:
+  if run_context.annotations is None and run_context.whole_input_annotations is None:
     return None
-  return [*(run_context.input_labels or []), *(run_context.annotations or [])]
+  return [*(run_context.whole_input_annotations or []), *(run_context.annotations or [])]
 
 
 def digest_of(annotation: Mapping | None, annotations: Sequence[Mapping] | None) -> str | None:
@@ -254,8 +254,8 @@ def with_annotations(asked: Asked | None, contexts: Iterable['RunContext'], qato
   made = 0
   for context in contexts:
     on_input = found.get(name_of(context), [])
-    regions, input_labels = split(on_input if asked.gives else None)
-    given = replace(context, extra_parameters={**context.extra_parameters, **parameter}, annotations=regions, input_labels=input_labels, annotations_at=given_at)
+    regions, whole_input_annotations = split(on_input if asked.gives else None)
+    given = replace(context, extra_parameters={**context.extra_parameters, **parameter}, annotations=regions, whole_input_annotations=whole_input_annotations, annotations_at=given_at)
     if asked.one_run_per == 'input' or INPUT_REGION in context.extra_parameters:
       made += 1
       yield given
@@ -269,7 +269,7 @@ def with_annotations(asked: Asked | None, contexts: Iterable['RunContext'], qato
   if not made and any(found.values()):
     from .iterators import BatchError
     raise BatchError(f'The batch "{contexts[0].batch}" has `one_run_per: annotation`, and {", ".join(asked.sets or ())} only {"has" if len(asked.sets or ()) == 1 else "have"} annotations about whole inputs: '
-                     'there are no regions to run on. Leave `one_run_per` out, for a run per input: `context.input_labels` has them.', contexts[0].batch, key='one_run_per')
+                     'there are no regions to run on. Leave `one_run_per` out, for a run per input: `context.whole_input_annotations` has them.', contexts[0].batch, key='one_run_per')
   if contexts and (not made or (asked.gives and not any(found.values()))):
     from .ui import warning
     from .words import plural
@@ -365,7 +365,7 @@ def of_redone(contexts: Iterable['RunContext'], qatools_config) -> Iterator['Run
     question = json.loads(text)
     at, found = annotations_on(asking_it, Asked(gives=True, sets=tuple(question.get('sets') or ()) or None, labels=tuple(question.get('labels') or ()) or None), qatools_config)
     for context in asking_it:
-      (context.annotations, context.input_labels), context.annotations_at = split(found.get(name_of(context), [])), at
+      (context.annotations, context.whole_input_annotations), context.annotations_at = split(found.get(name_of(context), [])), at
   yield from contexts
 
 

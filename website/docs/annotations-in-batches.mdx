@@ -25,7 +25,7 @@ noise:
 | **A score per input**, against all that's marked on it: missed objects, false alarms | [`annotations`](#per-input) | `context.annotations`, a list |
 | **A result per region**: the noise of each flat area, the sharpness of each face | [`annotations` and `one_run_per: annotation`](#per-annotation) | `context.annotation`, the one the run is about |
 | **A result per region, on a list you picked** region by region | [`collections`](#collection) | `context.annotation` too |
-| **To know what's said of the whole input**: *blurry*, *bad answer* | [`annotations`](#whole-inputs) | `context.input_labels`, a list |
+| **To know what's said of the whole input**: *blurry*, *bad answer* | [`annotations`](#whole-inputs) | `context.whole_input_annotations`, a list |
 
 No annotations yet? [Draw some](/docs/user-guide/annotations#draw), or [import the labels you have](/docs/data-lifecycle#import-labels). You need a `qa` newer than 2.2.0.
 
@@ -60,12 +60,12 @@ To start from something that runs, copy [`examples/annotations`](https://github.
 To see the boxes on the images, and not only count them, [save them](#compare).
 
 ### Labels of whole inputs {/* #whole-inputs */}
-People also [label or rate whole files](/docs/user-guide/annotations#files). `context.annotations` leaves those out, as they have no region. They're in `context.input_labels`,
+People also [label or rate whole files](/docs/user-guide/annotations#files). `context.annotations` leaves those out, as they have no region. They're in `context.whole_input_annotations`,
 e.g. to compare a model's verdict with what people said:
 
 ```python title="qa/main.py" {2}
 def run(context):
-    said = {label for a in context.input_labels or [] for label in a["labels"]}
+    said = {label for a in context.whole_input_annotations or [] for label in a["labels"]}
     verdict = judge(context.input_path)    # yours: "good" or "bad"
     return {"agrees": verdict in said} if said else {}
 ```
@@ -329,7 +329,7 @@ Add `--offline` before `--annotations` to send nothing to QA-Board.
 | You see | Why |
 |---|---|
 | `has no annotations labeled cyclits ...: no runs` | A typo in a label, most often. The hint lists the labels there are. |
-| `only has annotations about whole inputs` | There are no regions to run on. Remove `one_run_per`, for a run per input: `context.input_labels` [has them](#whole-inputs). |
+| `only has annotations about whole inputs` | There are no regions to run on. Remove `one_run_per`, for a run per input: `context.whole_input_annotations` [has them](#whole-inputs). |
 | `nothing there on its inputs` | The set is empty on these inputs, or marked on another copy of the files: an input is a path, two copies are two inputs. |
 | `has annotations without sets` | Say which sets, or your scores would change with anyone's new set. |
 | An error about a set that a colleague can use | It's personal to them. Ask them to [share it](/docs/user-guide/annotations#sets). |

@@ -104,7 +104,7 @@ class RunContext:
     # (qaboard/run_annotations.py)
     annotations: list[dict[str, Any]] | None = None
     # ...and those about the whole input, `region: None`: "blurry", an answer's rating. Apart, as code loops over the regions of `annotations`
-    input_labels: list[dict[str, Any]] | None = None
+    whole_input_annotations: list[dict[str, Any]] | None = None
     # when QA-Board gave them, by its clock
     annotations_at: str | None = None
 
@@ -271,7 +271,7 @@ class RunContext:
         if given := ctx.meta.get('annotations'):
             from .run_annotations import all_of, split, told
             annotation, annotations, run_context.annotations_at = given
-            run_context.annotations, run_context.input_labels = split(annotations)
+            run_context.annotations, run_context.whole_input_annotations = split(annotations)
             run_context.annotation = annotation or run_context.annotation
             # what `qa batch` said when it created the run
             ctx.obj.update(told(run_context.annotation, all_of(run_context), run_context.annotations_at))
@@ -336,7 +336,7 @@ class RunContext:
         else:
             from .run_annotations import all_of, told
             return {
-                **{key: value for key, value in self.asdict().items() if key not in ('annotation', 'input_labels', 'annotations_at')},
+                **{key: value for key, value in self.asdict().items() if key not in ('annotation', 'whole_input_annotations', 'annotations_at')},
                 **told(self.annotation, all_of(self), self.annotations_at),
                 "batch": self.batch,
                 "rel_input_path": self.rel_input_path,
