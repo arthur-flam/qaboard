@@ -2,6 +2,7 @@
 import { Fragment } from "react";
 import { Button, Classes, Colors, Icon, Intent, Menu, MenuDivider, MenuItem, PopoverNext, Tag } from "@blueprintjs/core";
 
+import { MenuButton } from "../../components/MenuButton";
 import { Link } from "../../routing/router";
 import { useUser } from "../../hooks/server";
 import { copyLink, copyWithToast } from "../../utils/clipboard";
@@ -149,9 +150,7 @@ export const Header = ({ project, collection, versions, version, shown, checks, 
         aria-pressed={!!collection.favorite}
         onClick={() => actions.toggleFavorite(collection).catch(() => {})}
       />}
-      <PopoverNext placement="bottom-end" content={<MoreMenu project={project} collection={collection} version={version} filters={filters} params={params} can_write={can_write} can_share={can_share} actions={actions} onRename={onRename}/>}>
-        <Button icon="more" aria-label="More actions"/>
-      </PopoverNext>
+      <MenuButton placement="bottom-end" icon="more" aria-label="More actions" menu={<MoreMenu project={project} collection={collection} version={version} filters={filters} params={params} can_write={can_write} can_share={can_share} actions={actions} onRename={onRename}/>}/>
     </div>
   </header>;
 };

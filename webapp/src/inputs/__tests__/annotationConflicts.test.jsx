@@ -272,10 +272,10 @@ it('a region whose answer got lost is not sent again as the next person', async 
 
 it('the label field open, their description comes: Enter does not erase it', async () => {
   const label = vi.fn();
-  const editor = annotation => ({ annotation, labeling: { id: 1, key: 1 }, label, stopLabeling: () => {}, label_keys: { keys: [], recent: [], declared: null }, project: 'p', media: 'image' });
+  const editor = annotation => ({ selection: { annotation, labeling: { id: 1, key: 1 }, stopLabeling: () => {} }, edit: { label }, labels: { label_keys: { keys: [], recent: [], declared: null } }, file: { media: 'image' } });
   const a = { id: 1, group: 2, labels: ['car'], description: '' };
-  const view = render(<RegionLabel editor={editor(a)}/>, { wrapper });
-  view.rerender(<RegionLabel editor={editor({ ...a, description: 'theirs', version: 2 })}/>);
+  const view = render(<RegionLabel project="p" {...editor(a)}/>, { wrapper });
+  view.rerender(<RegionLabel project="p" {...editor({ ...a, description: 'theirs', version: 2 })}/>);
   fireEvent.keyDown(screen.getByRole('combobox', { name: 'Label' }), { key: 'Enter' });
   expect(label.mock.calls[0][1].description).toBeUndefined();
 });

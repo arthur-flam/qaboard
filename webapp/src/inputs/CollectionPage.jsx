@@ -275,7 +275,7 @@ const CollectionPage = () => {
     {dialog === 'add' && <AddToCollectionDialog project={project} ids={selected.map(member_of)} inputs={selected} notes={provenance} isOpen onClose={() => setDialog(null)} onSaved={deselect}/>}
     <ConflictAlert edits={edits} latest={latest}/>
     <LeaveAlert guard={edits.guard} collection={collection} draft={editing}/>
-    <ListViewer project={project} query={query} viewer={viewer} loading={paged.isPending} context={`${name}@${version}${viewer.input?.region ? ` · ${region_name(viewer.input.region)}` : ''}`}/>
+    <ListViewer project={project} query={query} viewer={viewer} loading={paged.isPending} set={filters.annotation_set} context={`${name}@${version}${viewer.input?.region ? ` · ${region_name(viewer.input.region)}` : ''}`}/>
   </Page>;
 };
 

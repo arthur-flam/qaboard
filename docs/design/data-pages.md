@@ -22,8 +22,9 @@ or videos had no annotations at all. Collections were names in a list, and a col
 - **Filters are in the address**: any view can be sent.
 - Managing (who sees, renaming, archiving) stays one click away, not in the way.
 - **A click opens, everywhere.** Selecting is rarer: a tile's checkbox does it, also while something is selected or a collection is edited (`useTileGrid.js`).
-- **People draw in the set they look at, or are told.** From a set that only its owner edits, the button is "Annotate in a set of mine".
-- **Two sets shown together never have the same color**, while there are enough of them: one that clashes has another on this page (`distinct_colors`). A set's own color doesn't change.
+- **People draw in the set they look at, or are told.** On a page that one set filters (`annotation_set=`, `set=`), the viewer writes in this set, until people pick another (`useSets.js`). When only its owner edits it, the button
+  names where it goes, "Annotate in alice/annotations", made with the first annotation. From any other link, the viewer says it: "Only Bob edits labels/objects: what you mark goes in...".
+- **Two sets shown together never have the same color**, while there are enough of them: one that clashes has another on this page, and in the viewer over it (`pageSets.jsx`, `distinct_colors`). A set's own color doesn't change.
 - **Lists load where people are** (`usePaged.js`): who drags the scrollbar to the end of 10,000 annotations asks for the last ones, not all those before.
 
 ## Kinds of annotations
@@ -49,12 +50,11 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 
 ### What runs get
 - `find()` gives all the types of regions, and what's said of whole inputs with `whole_inputs=True`. **Requests say `whole_inputs: true` to get those about whole inputs**: `qa` versions that don't know them don't send it, and don't get them, so that someone tagging a
-  photo doesn't stop their batches. The answer says how many were left out (`whole_inputs_left_out`), and `find()` prints it: `save()` deletes what isn't given.
-  `save()` also protects them by itself: see *Saving what `find()` gave*.
+  photo doesn't stop their batches. The answer says how many were left out (`whole_inputs_left_out`), and `find()` prints it. Saving the others back doesn't delete them: see *Saving what `find()` gave*.
 - **In `run()`, `context.annotations` has regions only**, as before: code that loops over boxes doesn't break when someone rates the photo. Those about the whole input are in
   **`context.whole_input_annotations`**: the same objects, `region: None`. Both count in `annotations_used`' digest.
-- **Saving what `find()` gave**: for each input, `save()` deletes those an earlier `save()` made that aren't given anymore, and items of `find()` don't have those about the whole input. So for an input whose items all come from
-  `find()` without `whole_inputs=True`, the SDK sends `whole_input: false`: what's said of the whole of it stays (`whole_inputs_kept`), and `save()` says so. Lists that scripts make are complete, an empty one too: they delete as they always did.
+- **Saving what `find()` gave**: each item says which annotation it is and the version that was read, so the server knows what the script changed, and doesn't delete what isn't given. `docs/design/annotations.md`, *Imports*.
+  Lists that scripts make are complete, an empty one too: they delete as they always did.
 - `one_run_per: annotation` makes a run per region. When the chosen sets have only annotations about whole inputs, `qa batch` stops and says to leave `one_run_per` out.
 - A run about a `polygon` or a `point` or `lines`: `input_region` has the region, without `quote`. Matching with the reference's run: the annotation's id, else the same region (`area_rank`).
 - Collections: members about any region type. An annotation about the whole input is saved as its input.
@@ -63,7 +63,7 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 `backend/backend/api/annotations_browse.py`, SQL in `backend/backend/inputs/annotation_browse.py`. Who sees what: exactly as `POST /annotations/find`.
 
 Every endpoint of this page reads what it's asked the same way (`backend/backend/inputs/asked.py`): lists of names or ids are `a,b` or repeated, labels only repeated (they can have commas), a set is its name (in any capitals) or its id, a
-collection its name or its id with maybe `@version`. `400 unknown_parameter` for a parameter that doesn't exist, as a mistyped filter would answer everything: endpoints older than these pages ignore them, scripts may send some. `limit` and `offset`
+collection its name or its id with maybe `@version`. `400 unknown_parameter` for a parameter that doesn't exist, as a mistyped filter would answer everything. `POST /annotations/find` is older and refuses them too: its filters choose what runs are compared with. The other endpoints older than these pages ignore them, scripts may send some. `limit` and `offset`
 out of range are refused, never clamped, and answered.
 
 **Filters**, on both: `project` (required), `sets`, `label` (one of them; `label=` empty: without any label), `type` (`bbox`, `polygon`, `point`, `interval`, `lines`, `whole`),

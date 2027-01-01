@@ -586,18 +586,38 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
 def _annotations_used(annotations: Iterable[Any], database: Path, input_path: Path) -> list[dict[str, Any]]:
   """
   Those of start_run(annotations=...). Items of find() know their file: those of other ones, e.g. of a find() without `inputs=`, would count as this run's truth.
-  Only when the run is about a file: one about a dataset has the annotations of all its files
+  A run about a folder has the annotations of its files, and one about a dataset, a name, those of any
   """
-  given, run_file = list(annotations), database / input_path
-  def of_the_run(item: CollectionInput) -> bool:
-    # (a file has several names: its database and its path are split elsewhere)
-    return item.path == input_path.as_posix() or os.path.normpath(item.absolute_path) == os.path.normpath(run_file)
+  given = list(annotations)
   items = [a for a in given if isinstance(a, CollectionInput)]
-  others = [item for item in items if not of_the_run(item)]
+  run_file = _file_of(CollectionInput(id=None, database=str(database), path=input_path.as_posix()))
+  others = _of_other_files(items, run_file, input_path.as_posix()) if items else []
   if others and (len(others) < len(items) or run_file.is_file()):
     raise TypeError(f"start_run(annotations=...) has {len(others):,} of other files than {run_file}, e.g. {others[0].absolute_path}. Ask for those of the run's: list(qaboard.annotations.find(..., inputs=[{str(run_file)!r}])). "
                     "If the run does use them all, give their `annotation`s: [item.annotation for item in ...]")
   return [_annotation_used(a) for a in given]
+
+
+def _of_other_files(items: list[CollectionInput], run_file: Path, run_path: str) -> list[CollectionInput]:
+  """Those that are neither about the run's file, whatever the names of its database and the links to its folder, nor about files in it when it's a folder"""
+  # the links of each folder, once
+  real = functools.cache(os.path.realpath)
+  def same_or_in(path: Path) -> bool:
+    return path.is_relative_to(run_file) or Path(real(path.parent), path.name).is_relative_to(Path(real(run_file.parent), run_file.name))
+  files = {item: _file_of(item) for item in items}
+  others = [item for item in items if not same_or_in(files[item])]
+  if len(others) == len(items):
+    # their database can be elsewhere on this machine: only their path in it says which file they're about. Not when it's here, or when it could be one of several
+    same_path = {item for item in items if item.path == run_path and not files[item].exists()}
+    if len({item.database for item in same_path}) == 1:
+      return [item for item in items if item not in same_path]
+  return others
+
+
+def _file_of(item: CollectionInput) -> Path:
+  """Where an input is on this machine, absolute: a relative database is in the repository, or without one in the current folder"""
+  folder = bucket_inputs.location(item.database)
+  return Path(os.path.abspath(folder / item.path if folder else item.absolute_path))
 
 
 def _annotation_used(annotation: Any) -> dict[str, Any]:

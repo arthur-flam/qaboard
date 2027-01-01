@@ -1,13 +1,14 @@
 // Copies the annotations selected in the gallery to a set: people review others', and keep some in a set of theirs
-import { Button, Classes, Menu, MenuDivider, MenuItem, PopoverNext } from "@blueprintjs/core";
+import { Classes, Menu, MenuDivider, MenuItem } from "@blueprintjs/core";
 
+import { MenuButton } from "../../components/MenuButton";
 import { ref } from "../../publicIds";
 import { history } from "../../routing/router";
 import { usePrefsStore } from "../../stores/prefs";
 import { copy_fields, default_draw_group, drawable_groups, group_owner, own_group, OWN_GROUP } from "../annotations";
 import { Swatch } from "../facets";
 import { annotations_path } from "./browse";
-import { useSetColor } from "./SetColors";
+import { useSetColor } from "../pageSets";
 import { draw_into } from "./useSetActions";
 import styles from "./page.module.css";
 
@@ -52,13 +53,11 @@ export const CopyTo = ({ project, picked, set_of, store, actions, user }) => {
       title={count === 0 ? undefined : count < picked.length ? 'The others are in it' : set.id === OWN_GROUP ? 'A set of your own, made with these copies' : set.description || undefined}
     />;
   };
-  return <PopoverNext placement="top" content={<Menu aria-label="Copy to" className={`${Classes.DARK} ${styles.copy_to}`}>
+  return <MenuButton placement="top" icon="duplicate" endIcon="caret-up" text="Copy to" menu={<Menu aria-label="Copy to" className={`${Classes.DARK} ${styles.copy_to}`}>
     {targets.map(item)}
     {!!actions.create && <>
       {targets.length > 0 && <MenuDivider/>}
       <MenuItem icon="folder-new" text="New set…" onClick={() => actions.create_for(copy, 'Copy to')}/>
     </>}
-  </Menu>}>
-    <Button icon="duplicate" endIcon="caret-up" text="Copy to"/>
-  </PopoverNext>;
+  </Menu>}/>;
 };

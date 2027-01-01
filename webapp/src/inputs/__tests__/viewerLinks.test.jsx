@@ -8,6 +8,7 @@ import { screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { renderWithProviders } from '../../test-utils';
 import { copyLink } from '../../utils/clipboard';
 import { InputViewer } from '../InputViewer';
+import './viewerCode';
 
 vi.mock('../../utils/clipboard', async original => ({ ...await original(), copyLink: vi.fn() }));
 

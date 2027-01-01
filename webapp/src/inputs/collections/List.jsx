@@ -1,7 +1,8 @@
 // The collections of the page: their covers, or a table. In sections (order.js)
 import { useState } from "react";
-import { Button, Checkbox, Classes, Colors, HTMLTable, Icon, Menu, MenuDivider, MenuItem, PopoverNext, Tag } from "@blueprintjs/core";
+import { Button, Checkbox, Classes, Colors, HTMLTable, Icon, Menu, MenuDivider, MenuItem, Tag } from "@blueprintjs/core";
 
+import { MenuButton } from "../../components/MenuButton";
 import { Link } from "../../routing/router";
 import { usePrefsStore } from "../../stores/prefs";
 import { copyWithToast } from "../../utils/clipboard";
@@ -33,7 +34,7 @@ const Tags = ({ collection: c, project, own_section }) => <>
 </>;
 
 const Actions = ({ collection: c, actions, onRename, is_logged }) => <>
-  {is_logged && <PopoverNext placement="bottom-end" content={<Menu aria-label={`Actions on ${pretty_name(c.name)}`}>
+  {is_logged && <MenuButton placement="bottom-end" size="small" icon="more" aria-label={`Actions on ${pretty_name(c.name)}`} menu={<Menu aria-label={`Actions on ${pretty_name(c.name)}`}>
     <MenuItem icon="duplicate" text="Copy its name" label={collection_ref(c)} onClick={() => copyWithToast(collection_ref(c), { what: 'the name' })}/>
     {c.can_edit !== false && <>
       <MenuDivider/>
@@ -44,9 +45,7 @@ const Actions = ({ collection: c, actions, onRename, is_logged }) => <>
         onClick={() => actions.setArchived(c, !c.archived).catch(() => {})}
       />
     </>}
-  </Menu>}>
-    <Button size="small" icon="more" aria-label={`Actions on ${pretty_name(c.name)}`}/>
-  </PopoverNext>}
+  </Menu>}/>}
   {is_logged && <Button
     size="small" className={c.favorite ? styles.shown : undefined} aria-pressed={!!c.favorite}
     icon={<Icon icon="heart" color={c.favorite ? Colors.RED4 : undefined}/>}

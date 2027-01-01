@@ -65,19 +65,19 @@ const serve = (annotations, { labels = [] } = {}) => {
   return { calls, annotations };
 };
 
-const editor = { current: null };
+const editor = { current: null, input: null };
 // what the test's pages have to save
 let pending = null;
 const Harness = ({ input, media }) => {
   const state = useAnnotationEditor({ project: 'p', input, media });
-  useEffect(() => { editor.current = state; });
+  useEffect(() => { editor.current = state; editor.input = input; });
   // like the viewers do: next to the region selected
-  return <div role="dialog" tabIndex={-1}><AnnotationsPanel editor={state}/>{state.annotation && <RegionLabel editor={state}/>}</div>;
+  return <div role="dialog" tabIndex={-1}><AnnotationsPanel project="p" input={input} {...state}/><RegionLabel project="p" {...state}/></div>;
 };
 const open = async (server, { input = photo(5), media } = {}) => {
   const view = renderWithProviders(<Harness input={input} media={media}/>, { user: alice, siteConfig: {} });
   pending = pending_annotations(view.queryClient, 'p');
-  await waitFor(() => expect(editor.current.can_draw && !editor.current.isPending).toBe(true));
+  await waitFor(() => expect(editor.current.drawing.can_draw && !editor.current.annotations.isPending).toBe(true));
   return { ...server, ...view, show: other => view.rerender(<Harness input={other} media={media}/>) };
 };
 const viewer = () => editor.current.viewer;
@@ -91,7 +91,7 @@ const type = (text, key = 'Enter') => {
   fireEvent.change(field(), { target: { value: text } });
   if (key) fireEvent.keyDown(field(), { key });
 };
-const saved = () => waitFor(() => expect(editor.current.saving).toBe(false));
+const saved = () => waitFor(() => expect(editor.current.said.saving).toBe(false));
 // also once the page is closed
 const all_sent = () => waitFor(() => expect(pending?.store.getState().saving ?? 0).toBe(0));
 const labels_of = annotations => annotations.map(f => f.labels.join());
@@ -143,7 +143,7 @@ describe('the label field, next to the region just drawn', () => {
     await open(serve({}));
     const temporary = draw(1);
     type('ca', null);
-    await waitFor(() => expect(editor.current.selected).not.toBe(temporary));
+    await waitFor(() => expect(editor.current.selection.id).not.toBe(temporary));
     expect(field()).toHaveValue('ca');
     expect(field()).toHaveFocus();
     fireEvent.keyDown(field(), { key: 'Escape' });
@@ -280,19 +280,19 @@ describe('the keys 1-9', () => {
     act(() => { viewer().onRegionLabelKey(1); });
     await waitFor(() => expect(labels_of(annotations[5])).toEqual(['car', 'car', 'day']));
     expect(viewer().drawing).toBe(false);
-    act(() => { editor.current.removeTicked(); });
+    act(() => { editor.current.ticks.removeHere(); });
     await waitFor(() => expect(annotations[5].map(f => f.id)).toEqual([11]));
-    expect(editor.current.removeTicked()).toBe(false);
+    expect(editor.current.ticks.removeHere()).toBe(false);
   });
 
   test("a box of an image whose size isn't known isn't ticked, from the image nor from the list: nothing could be done with it", async () => {
     const box = annotation(9, { region: { type: 'bbox', x: 10, y: 20, w: 30, h: 40 } });
     serve({ 5: [box, annotation(10)] });
     renderWithProviders(<Harness input={photo(5, { image_width: null, image_height: null })}/>, { user: alice, siteConfig: {} });
-    await waitFor(() => expect(editor.current.annotations).toHaveLength(2));
+    await waitFor(() => expect(editor.current.annotations.all).toHaveLength(2));
     act(() => { viewer().onRegionToggle(9); viewer().onRegionToggle(10); });
     expect(editor.current.ticks.picked.map(pick => pick.annotation.id)).toEqual([10]);
-    expect(editor.current.annotations.map(editor.current.can_tick)).toEqual([false, true]);
+    expect(editor.current.annotations.all.map(editor.current.ticks.can_tick)).toEqual([false, true]);
   });
 
   test('of those ticked, twice before the server answers, then Delete twice: each is done, once', async () => {
@@ -301,20 +301,20 @@ describe('the keys 1-9', () => {
     act(() => { viewer().onRegionToggle(9); });
     act(() => { viewer().onRegionToggle(10); });
     act(() => { viewer().onRegionLabelKey(1); });
-    expect(editor.current.annotations.map(a => a.labels)).toEqual([['car'], ['car']]);
+    expect(editor.current.annotations.all.map(a => a.labels)).toEqual([['car'], ['car']]);
     act(() => { viewer().onRegionLabelKey(2); });
     await saved();
     expect(labels_of(annotations[5])).toEqual(['truck', 'truck']);
-    act(() => { editor.current.removeTicked(); });
-    expect(editor.current.annotations).toEqual([]);
-    expect(editor.current.removeTicked()).toBe(false);
+    act(() => { editor.current.ticks.removeHere(); });
+    expect(editor.current.annotations.all).toEqual([]);
+    expect(editor.current.ticks.removeHere()).toBe(false);
     await saved();
     expect(calls.filter(c => c.method === 'DELETE')).toHaveLength(2);
     // the last three things, one by one
-    act(() => { editor.current.undoLast(); });
+    act(() => { editor.current.edit.undoLast(); });
     await saved();
-    expect(editor.current.annotations.map(a => a.labels)).toEqual([['truck'], ['truck']]);
-    act(() => { editor.current.undoLast(); });
+    expect(editor.current.annotations.all.map(a => a.labels)).toEqual([['truck'], ['truck']]);
+    act(() => { editor.current.edit.undoLast(); });
     await saved();
     expect(labels_of(annotations[5])).toEqual(['car', 'car']);
   });
@@ -399,7 +399,7 @@ describe('the keys 1-9', () => {
     await screen.findByRole('button', { name: /1\s*car/ });
     draw(1);
     type('bus');
-    expect(editor.current.label_keys.keys).toEqual(['car', 'truck', 'bus']);
+    expect(editor.current.labels.label_keys.keys).toEqual(['car', 'truck', 'bus']);
     draw(50);
     // on an empty field, a key is its label
     fireEvent.keyDown(field(), { key: '2' });
@@ -407,12 +407,12 @@ describe('the keys 1-9', () => {
     fireEvent.keyDown(field(), { key: 'Enter' });
     await saved();
     expect(labels_of(annotations[5])).toEqual(['bus', 'truck']);
-    expect(editor.current.label_keys.keys).toEqual(['car', 'truck', 'bus']);
+    expect(editor.current.labels.label_keys.keys).toEqual(['car', 'truck', 'bus']);
     expect(usePrefsStore.getState().annotationLabels).toEqual({ 2: ['car', 'truck', 'bus'] });
     fireEvent.click(screen.getByRole('button', { name: 'Choose the labels on the keys 1 to 9' }));
     const chosen = (await screen.findByRole('textbox', { name: /^Labels on the keys/ })).closest('.bp6-tag-input');
     fireEvent.click(within(chosen).getAllByRole('button', { name: /Remove/ })[0]);
-    expect(editor.current.label_keys.keys).toEqual(['truck', 'bus']);
+    expect(editor.current.labels.label_keys.keys).toEqual(['truck', 'bus']);
   });
 });
 
@@ -437,19 +437,19 @@ describe('drawing goes on, copies, undo and redo', () => {
     await saved();
     expect(annotations[5].at(-1)).toMatchObject({ labels: ['day'], region: { x: 900, y: 37, w: 100 } });
     act(() => show(photo(6, { image_width: 800 })));
-    await waitFor(() => expect(editor.current.input.id === 6 && editor.current.can_draw && !editor.current.isPending).toBe(true));
+    await waitFor(() => expect(editor.input.id === 6 && editor.current.drawing.can_draw && !editor.current.annotations.isPending).toBe(true));
     act(() => { viewer().onRegionPaste({}); });
     await saved();
     expect(annotations[6][0]).toMatchObject({ labels: ['day'], region: { x: 700, y: 20, w: 100, image_width: 800 } });
-    expect(editor.current.selected).toBe(annotations[6][0].id);
+    expect(editor.current.selection.id).toBe(annotations[6][0].id);
   });
 
   test('the regions of the previous input, once, undone together', async () => {
     const { annotations } = await open(serve({ 4: [annotation(1), annotation(2, { labels: ['night'], region: { type: 'bbox', x: 0, y: 0, w: 5, h: 5 } })] }));
-    await act(() => editor.current.copyFrom(photo(4)));
+    await act(() => editor.current.copies.copyFrom(photo(4)));
     await saved();
     expect(labels_of(annotations[5])).toEqual(['day', 'night']);
-    await act(() => editor.current.copyFrom(photo(4)));
+    await act(() => editor.current.copies.copyFrom(photo(4)));
     expect(annotations[5]).toHaveLength(2);
     expect(screen.queryByRole('status', { name: /already/ })).toBeNull();
     await act(async () => { await viewer().onUndo(); });
@@ -478,7 +478,7 @@ describe('drawing goes on, copies, undo and redo', () => {
     }
     // a region and the label typed when it's drawn are one thing
     expect(seen).toEqual([[], [['car', 70]], [['car', 1]], []]);
-    expect(editor.current.said.message).toBe('Undone: added car');
+    expect(editor.current.said.last.message).toBe('Undone: added car');
     for (let i = 0; i < 3; i++) {
       await act(async () => { await viewer().onRedo(); });
       await saved();
@@ -502,7 +502,7 @@ describe('drawing goes on, copies, undo and redo', () => {
   test('pointed at in the list: in the viewer too, and the other way round', async () => {
     const { show } = await open(serve({ 5: [annotation(9)] }));
     const item = screen.getByRole('button', { name: /^day/ });
-    const pointed_at = () => editor.current.hovering.store.getState().id;
+    const pointed_at = () => editor.current.selection.hovering.store.getState().id;
     fireEvent.mouseEnter(item);
     expect(pointed_at()).toBe(9);
     fireEvent.mouseLeave(item);
@@ -581,9 +581,9 @@ describe('in time: sounds and videos', () => {
     await open(serve({}), { input: sound, media: 'audio' });
     act(() => { viewer().onRegionCreate({ start: 1, end: 2, by: 'keys', playing: true }); });
     expect(field()).toBeNull();
-    expect(editor.current.selected).not.toBeNull();
+    expect(editor.current.selection.id).not.toBeNull();
     await saved();
-    expect(editor.current.said.message).toBe('Added a region. Enter to label it');
+    expect(editor.current.said.last.message).toBe('Added a region. Enter to label it');
     act(() => { viewer().onRegionCreate({ start: 3, end: 4, by: 'keys', playing: false }); });
     expect(field()).not.toBeNull();
     await saved();
@@ -613,16 +613,16 @@ describe('going fast', () => {
     act(() => { viewer().onRegionChange(1, { x: 50, y: 20, w: 30, h: 40 }); });
     act(() => { viewer().onRegionDelete(1); });
     await saved();
-    act(() => { editor.current.undoLast(); editor.current.undoLast(); });
+    act(() => { editor.current.edit.undoLast(); editor.current.edit.undoLast(); });
     await saved();
     expect(annotations[5].map(f => [f.id, f.region.x])).toEqual([[1, 10]]);
-    expect(editor.current.annotations.map(a => a.x)).toEqual([10]);
+    expect(editor.current.annotations.all.map(a => a.x)).toEqual([10]);
     expect(toaster.show).not.toHaveBeenCalled();
   });
 
   it('Ctrl+Shift+V twice: the regions of the previous input are there once', async () => {
     const { annotations } = await open(serve({ 4: [annotation(1, { input_id: 4 })], 5: [] }));
-    await act(async () => { await Promise.all([editor.current.copyFrom(photo(4)), editor.current.copyFrom(photo(4))]); });
+    await act(async () => { await Promise.all([editor.current.copies.copyFrom(photo(4)), editor.current.copies.copyFrom(photo(4))]); });
     await saved();
     expect(annotations[5]).toHaveLength(1);
   });
@@ -633,8 +633,8 @@ describe('going fast', () => {
     act(() => { viewer().onRegionChange(1, { x: 77, y: 20, w: 30, h: 40 }); });
     act(() => { viewer().onRegionDelete(2); });
     show(photo(5));
-    await waitFor(() => expect(editor.current.can_draw).toBe(true));
-    await act(async () => { await editor.current.copyFrom(photo(4)); });
+    await waitFor(() => expect(editor.current.drawing.can_draw).toBe(true));
+    await act(async () => { await editor.current.copies.copyFrom(photo(4)); });
     go();
     await saved();
     expect(server.annotations[5].map(f => [f.labels.join(), f.region.x])).toEqual([['day', 77]]);
@@ -644,17 +644,17 @@ describe('going fast', () => {
     const server = serve({ 5: [annotation(9), annotation(10)] }, { labels: ['car', 'truck'] });
     const { annotations, go } = await held(server);
     await screen.findByRole('button', { name: /2\s*truck/ });
-    const shown = () => editor.current.annotations.map(a => a.labels.join());
-    act(() => { editor.current.label(9, { labels: ['bus'] }); });
+    const shown = () => editor.current.annotations.all.map(a => a.labels.join());
+    act(() => { editor.current.edit.label(9, { labels: ['bus'] }); });
     act(() => { viewer().onRegionToggle(9); viewer().onRegionToggle(10); });
     act(() => { viewer().onRegionLabelKey(1); });
     expect(shown()).toEqual(['car', 'car']);
-    act(() => { editor.current.undoLast(); });
+    act(() => { editor.current.edit.undoLast(); });
     expect(shown()).toEqual(['bus', 'day']);
-    act(() => { editor.current.redoLast(); });
+    act(() => { editor.current.viewer.onRedo(); });
     expect(shown()).toEqual(['car', 'car']);
-    act(() => { editor.current.undoLast(); });
-    act(() => { editor.current.undoLast(); });
+    act(() => { editor.current.edit.undoLast(); });
+    act(() => { editor.current.edit.undoLast(); });
     expect(shown()).toEqual(['day', 'day']);
     go();
     await saved();
@@ -662,7 +662,7 @@ describe('going fast', () => {
     // something new on both: what was undone is forgotten
     act(() => { viewer().onRegionLabelKey(2); });
     await saved();
-    await act(async () => { await editor.current.redoLast(); });
+    await act(async () => { await editor.current.viewer.onRedo(); });
     await saved();
     expect(labels_of(annotations[5])).toEqual(['truck', 'truck']);
   });
@@ -673,12 +673,12 @@ describe('going fast', () => {
     const id = draw(0);
     unmount();
     renderWithProviders(<Harness input={photo(5)}/>, { user: alice, siteConfig: {}, queryClient });
-    await waitFor(() => expect(editor.current.annotations.map(a => a.id)).toEqual([id]));
-    act(() => { editor.current.label(id, { labels: ['car'] }); });
+    await waitFor(() => expect(editor.current.annotations.all.map(a => a.id)).toEqual([id]));
+    act(() => { editor.current.edit.label(id, { labels: ['car'] }); });
     go();
     await saved();
     await waitFor(() => expect(labels_of(server.annotations[5])).toEqual(['car']));
-    expect(editor.current.annotations.map(a => a.labels)).toEqual([['car']]);
+    expect(editor.current.annotations.all.map(a => a.labels)).toEqual([['car']]);
   });
 
   it('another field clicked while a label is typed: the label is saved, and the field keeps the focus', async () => {
@@ -704,9 +704,9 @@ describe('outlines and points', () => {
     await open(serve({}));
     expect(viewer()).toMatchObject({ regionTool: 'box', regionTools: ['box', 'outline', 'point'] });
     act(() => { viewer().onRegionToolChange('outline'); viewer().onDrawingChange(true); });
-    expect(editor.current.said.message).toBe('Drawing: click each corner, or draw around it');
+    expect(editor.current.said.last.message).toBe('Drawing: click each corner, or draw around it');
     act(() => { viewer().onRegionToolChange('point'); });
-    expect(editor.current.said.message).toBe('Drawing: click where it is');
+    expect(editor.current.said.last.message).toBe('Drawing: click where it is');
     expect(usePrefsStore.getState().annotationTool).toBe('point');
   });
 
@@ -716,18 +716,18 @@ describe('outlines and points', () => {
     type('leaf');
     await saved();
     expect(calls[0].body).toMatchObject({ region: { type: 'polygon', points: leaf.points } });
-    const [{ id }] = editor.current.annotations;
+    const [{ id }] = editor.current.annotations.all;
     act(() => { viewer().onRegionChange(id, { ...leaf, points: [[100, 100], [200, 100], [220, 190]], w: 120, h: 90 }, { reason: 'resize' }); });
     await saved();
     // the server computes its bounds
     expect(calls.at(-1).body.region).toEqual({ points: [[100, 100], [200, 100], [220, 190]] });
-    expect(editor.current.said.message).toBe('Reshaped leaf');
+    expect(editor.current.said.last.message).toBe('Reshaped leaf');
     act(() => { viewer().onRegionDuplicate(id, { type: 'polygon', points: [[0, 0], [100, 0], [100, 80]], x: 0, y: 0, w: 100, h: 80 }); });
     await saved();
     expect(calls.at(-1).body).toMatchObject({ labels: ['leaf'], region: { type: 'polygon', points: [[0, 0], [100, 0], [100, 80]] } });
     act(() => { viewer().onRegionCopy(id); });
     act(() => show(photo(6, { image_width: 150, image_height: 150 })));
-    await waitFor(() => expect(editor.current.input.id === 6 && editor.current.can_draw && !editor.current.isPending).toBe(true));
+    await waitFor(() => expect(editor.input.id === 6 && editor.current.drawing.can_draw && !editor.current.annotations.isPending).toBe(true));
     act(() => { viewer().onRegionPaste({}); });
     await saved();
     // whole, inside it
@@ -740,7 +740,7 @@ describe('outlines and points', () => {
     type('eye');
     await saved();
     expect(calls[0].body.region).toEqual({ type: 'point', x: 10.5, y: 20, image_width: 1000, image_height: 500 });
-    const [{ id }] = editor.current.annotations;
+    const [{ id }] = editor.current.annotations.all;
     act(() => { viewer().onRegionChange(id, { type: 'point', x: 12, y: 21 }, { reason: 'move' }); });
     await saved();
     expect(calls.at(-1).body.region).toEqual({ x: 12, y: 21 });
@@ -754,40 +754,40 @@ describe('outlines and points', () => {
 
 it("a label's key after drawing with another: for the next ones, and one click for the last one too", async () => {
   const { annotations } = await open(serve({}, { labels: ['car', 'truck'] }));
-  await waitFor(() => expect(editor.current.label_keys.keys).toEqual(['car', 'truck']));
+  await waitFor(() => expect(editor.current.labels.label_keys.keys).toEqual(['car', 'truck']));
   act(() => { viewer().onDrawingChange(true); });
   act(() => { viewer().onRegionLabelKey(1); });
   draw(1);
   await saved();
   act(() => { viewer().onRegionLabelKey(2); });
-  expect(editor.current.said).toMatchObject({ message: 'Drawing truck: drag on the image', action: { text: 'The last one too' } });
+  expect(editor.current.said.last).toMatchObject({ message: 'Drawing truck: drag on the image', action: { text: 'The last one too' } });
   expect(labels_of(annotations[5])).toEqual(['car']);
-  act(() => { editor.current.said.action.onClick(); });
+  act(() => { editor.current.said.last.action.onClick(); });
   await saved();
   expect(labels_of(annotations[5])).toEqual(['truck']);
 });
 
 it("R right after a label's key goes on drawing, with it; again stops", async () => {
   await open(serve({}, { labels: ['car', 'truck'] }));
-  await waitFor(() => expect(editor.current.label_keys.keys).toEqual(['car', 'truck']));
-  expect(editor.current.keepsDrawing()).toBe(false);
+  await waitFor(() => expect(editor.current.labels.label_keys.keys).toEqual(['car', 'truck']));
+  expect(editor.current.drawing.keepsDrawing()).toBe(false);
   act(() => { viewer().onRegionLabelKey(1); });
-  expect(editor.current.said.message).toBe('Drawing car: drag on the image');
+  expect(editor.current.said.last.message).toBe('Drawing car: drag on the image');
   let kept;
   // another tool is another tool
-  act(() => { kept = editor.current.keepsDrawing('point'); });
+  act(() => { kept = editor.current.drawing.keepsDrawing('point'); });
   expect(kept).toBe(false);
-  act(() => { kept = editor.current.keepsDrawing('box'); });
-  expect([kept, viewer().drawing, editor.current.active_label]).toEqual([true, true, 'car']);
-  act(() => { kept = editor.current.keepsDrawing('box'); });
+  act(() => { kept = editor.current.drawing.keepsDrawing('box'); });
+  expect([kept, viewer().drawing, editor.current.labels.active_label]).toEqual([true, true, 'car']);
+  act(() => { kept = editor.current.drawing.keepsDrawing('box'); });
   expect(kept).toBe(false);
   act(() => { viewer().onDrawingChange(false); });
-  expect(editor.current.said.message).toBe('Not drawing anymore');
+  expect(editor.current.said.last.message).toBe('Not drawing anymore');
   // once one is drawn, R stops
   act(() => { viewer().onRegionLabelKey(1); });
   draw(1);
   await saved();
-  act(() => { kept = editor.current.keepsDrawing('box'); });
+  act(() => { kept = editor.current.drawing.keepsDrawing('box'); });
   expect(kept).toBe(false);
 });
 

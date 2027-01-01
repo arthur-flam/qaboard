@@ -480,6 +480,45 @@ for i, region in ((item, None), ('street/a.wav', {'start': 12.4, 'end': 15}), ('
     ended = [body for body in server.outputs() if not body['is_pending']]
     self.assertEqual(ended[0]['data']['annotations'], [{'id': 'abcdefghijklmnop', 'set': 'alice/horns', 'labels': ['horn'], 'version': 2, 'region': time}])
 
+  def test_the_files_of_the_annotations_a_script_uses(self):
+    """Bug: /night/0001.png's were taken for /street/0001.png's, and those of the run's file refused when its database had another name, or when the run is about its folder"""
+    code = """
+import os, pathlib
+from qaboard.input_collections import CollectionInput
+from qaboard.active_run import plan_run
+here = pathlib.Path.cwd().resolve()
+for name in ('street', 'night'):
+  (here / 'data' / name).mkdir(parents=True, exist_ok=True)
+  (here / 'data' / name / '1.png').touch()
+if not (here / 'link').exists():
+  os.symlink(here / 'data/street', here / 'link')
+def takes(run, *files):
+  database, input = run
+  items = [CollectionInput(id=1, database=str(of), path=path, annotation={'id': i, 'labels': [], 'region': None}) for i, (of, path) in enumerate(files)]
+  try:
+    plan_run(input, project='kitefin/detector', database=database, share=False, annotations=items)
+    return True
+  except TypeError:
+    return False
+street = [(here / 'data', 'street/1.png'), (here, 'data/street/1.png'), ('/', f'{here}/data/street/1.png'[1:]), (here / 'link', '1.png'), ('data', 'street/1.png')]
+night = (here / 'data/night', '1.png')
+for run in (('.', 'data/street/1.png'), ('data', 'street/1.png'), (None, str(here / 'data/street/1.png')), ('.', 'link/1.png'), (here / 'data/street', '1.png')):
+  print(all(takes(run, file) for file in street), takes(run, night), takes(run, street[0], night))
+# a folder's own, and those of its files
+print(takes(('.', 'data/street'), ('data', 'street'), *street), takes(('.', 'data/street'), *street, night))
+# their database isn't on this machine: their path in it says it, unless it's one of two
+run, elsewhere = (here / 'data/street', '1.png'), ('/not/here', '1.png')
+print(takes(run, elsewhere), takes(run, elsewhere, ('/nor/here', '1.png')), takes(run, street[0], elsewhere), takes(run, ('/not/here', '2.png')))
+"""
+    for has_a_project in (True, False):
+      if not has_a_project:
+        (self.project / 'qaboard.yaml').unlink()
+      result = self.python(code=code)
+      self.assertEqual(result.returncode, 0, result.stderr)
+      *files, folder, elsewhere = result.stdout.splitlines()
+      self.assertEqual(files, ["True False False"] * 5)
+      self.assertEqual((folder, elsewhere), ("True False", "True False False False"))
+
   def test_the_annotations_a_script_uses(self):
     """start_run(annotations=...): on the run like those a batch gives, to know when a score changed because they did"""
     server = self.server()

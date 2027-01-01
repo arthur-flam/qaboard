@@ -1,6 +1,6 @@
 /**
  * A collection's page: what isn't saved when people leave, its links, what its panels count while it's filtered, what ran on it, and selecting
- * from it. The rest of the page: ../../__tests__/inputs.test.jsx and collectionRegions.test.jsx.
+ * from it. The rest of the page: ../../__tests__/collectionPages.test.jsx and collectionRegions.test.jsx.
  * Run with: cd webapp && npm test -- collectionPage
  */
 import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
@@ -18,6 +18,7 @@ import CollectionsPage from '../../CollectionsPage';
 import { draftOf } from '../draft';
 import { AddingTo } from '../Unsaved';
 import { summary } from './answers';
+import '../../__tests__/viewerCode';
 
 vi.mock('../../../utils/clipboard', async original => ({ ...await original(), copyLink: vi.fn() }));
 vi.mock('../../InputImage', () => ({ default: () => null }));

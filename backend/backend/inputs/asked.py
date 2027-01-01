@@ -10,8 +10,8 @@ from .collections import CollectionError, MAX_OFFSET
 
 def refuse_unknown(sent: Iterable[str], known: Sequence[str]):
   """
-  400 for a parameter that we'd ignore: a filter with a typo would answer everything. For what nobody sends junk to yet: on older endpoints, scripts' extra
-  parameters stay ignored
+  400 for a parameter that we'd ignore: a filter with a typo would answer everything. Where nobody sends junk yet, and on POST /annotations/find, older, whose filters
+  decide what runs are compared with. On other older endpoints, scripts' extra parameters stay ignored
   """
   for name in sent:
     if name not in known:

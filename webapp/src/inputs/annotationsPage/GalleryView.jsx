@@ -31,7 +31,7 @@ import { Header } from "./Header";
 import { OneSet, OneSetLoading } from "./OneSet";
 import { Rail } from "./Rail";
 import { image_size, is_drawn } from "./regionView";
-import { SetColors } from "./SetColors";
+import { AskedSet, SetColors } from "../pageSets";
 import { Chips, Toolbar } from "./Toolbar";
 import { ImportDialog } from "./UseIt";
 import { max_selected, useGallerySelection } from "./useGallerySelection";
@@ -101,7 +101,7 @@ export const GalleryView = ({ project, query }) => {
   const has_drawn = items.some(a => a && is_drawn(a)) || !!summary?.types.some(({ type }) => ['bbox', 'polygon', 'point'].includes(type) && (filters.types.length === 0 || filters.types.includes(type)));
 
   const { selection, setSelection, selected, ...select } = useGallerySelection({ list_key, paged, items, is_deleted });
-  const { viewer, ...viewing } = useGalleryViewer({ project, query, list_key, paged, items, set: only_set, write });
+  const { viewer, ...viewing } = useGalleryViewer({ project, query, list_key, paged, items, write });
   const onHover = usePreloadedViewer(project, count > 0);
 
   const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
@@ -178,7 +178,7 @@ export const GalleryView = ({ project, query }) => {
         </PickedRegions>}
       </div>
     </div>
-    {viewer && <InputViewer project={project} {...viewer} noun="annotation" onClose={viewing.close}/>}
+    {viewer && <AskedSet value={filters.sets.length === 1 ? filters.sets[0] : ''}><InputViewer project={project} {...viewer} noun="annotation" onClose={viewing.close}/></AskedSet>}
     <ImportDialog project={project} name={only_set?.name} isOpen={importing} onClose={() => setImporting(false)}/>
     {actions.dialogs}
   </Page></SetColors>;

@@ -50,17 +50,17 @@
 }
 .pick :global(.bp6-control .bp6-control-indicator) {
   position: absolute;
-  top: 10px;
-  left: 10px;
-  margin: 0;
-}
-/* under the box, on any picture */
-.pick::before {
-  position: absolute;
   top: 6px;
   left: 6px;
-  width: 24px;
-  height: 24px;
+  margin: 0;
+}
+/* under the box, on any picture. As high as the first line of a text, whose number it hides: not the next one's (FilePreview.module.css) */
+.pick::before {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 20px;
+  height: 20px;
   border-radius: 4px;
   background: var(--qa-surface);
   box-shadow: 0 0 0 1px var(--qa-border);

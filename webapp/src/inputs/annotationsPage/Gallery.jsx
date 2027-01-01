@@ -6,7 +6,7 @@ import { full_path } from "../api";
 import { Swatch } from "../facets";
 import tiles from "../tiles.module.css";
 import { useTileGrid } from "../useTileGrid";
-import { useSetColor } from "./SetColors";
+import { useSetColor } from "../pageSets";
 import { caption_height, gallery_layout, gallery_rows, header_height, move_in_rows, no_label, row_of } from "./layout";
 import { Tile } from "./Tile";
 import styles from "./page.module.css";
