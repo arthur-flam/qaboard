@@ -56,6 +56,13 @@
       "webapp/src/runs/state.js: MAX_DAYS_WITH_CI"
     ]
   },
+  "annotations_page_max": {
+    "value": 200,
+    "where": [
+      "backend/backend/api/annotations_browse.py: MAX_PAGE, it refuses to give more",
+      "webapp/src/inputs/annotationsPage/browse.js: most_at_once"
+    ]
+  },
   "file_kinds": {
     "value": [
       "image",

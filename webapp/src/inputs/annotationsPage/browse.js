@@ -26,6 +26,8 @@ export const sorts = {
 };
 export const groupings = { '': 'Not grouped', label: 'By label', set: 'By set', input: 'By input' };
 export const page_size = 60;
+// the server refuses to give more
+export const most_at_once = 200;
 
 const list = value => (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]).map(String).filter(Boolean);
 const ids = value => list(value).flatMap(text => text.split(',')).filter(Boolean);
@@ -104,7 +106,7 @@ export const annotationsQuery = (project, filters, { sort, group }) => infiniteQ
   // counted with the first page only
   queryKey: [key, project, 'pages', params_of(project, filters), sort, group],
   ...pages_of_changing({
-    rows: 'annotations', page_size, most: 200,
+    rows: 'annotations', page_size, most: most_at_once,
     ask: async (offset, limit, { is_first, signal }) => from_page(await get('/api/v1/annotations', { ...params_of(project, filters), sort, group_by: group || undefined, limit, offset, total: is_first ? undefined : 0 }, signal)),
     is_same: (row, before) => row.version === before.version,
     // the most used labels come first

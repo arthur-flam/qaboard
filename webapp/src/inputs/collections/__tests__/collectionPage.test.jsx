@@ -89,6 +89,29 @@ describe('what was removed and not saved', () => {
     await waitFor(() => expect(history.location.pathname).toBe('/p/trends'));
   });
 
+  test('removed in two times: both are, and the page shows the new version', async () => {
+    const calls = stub();
+    render();
+    await remove_second();
+    fireEvent.click(within(screen.getByRole('gridcell', { name: '3.png' })).getByRole('checkbox'));
+    fireEvent.click(await within(editing()).findByRole('button', { name: 'Remove 1' }));
+    expect(editing()).toHaveTextContent('2 to remove');
+    fireEvent.click(within(editing()).getByRole('button', { name: 'Save version 3' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Editing' })).toBeNull());
+    expect(calls.filter(c => c.method === 'POST').map(c => c.body)).toEqual([expect.objectContaining({ inputs: [1], base_version: 2, notes: 'Removed 2 inputs' })]);
+  });
+
+  test('someone removed them meanwhile: nothing to save', async () => {
+    let theirs = false;
+    const calls = stub({ 'GET /api/v1/collections/7/inputs': () => theirs ? { inputs: [inputs[0], inputs[2]], total: 2 } : { inputs, total: 3 } });
+    render();
+    await remove_second();
+    theirs = true;
+    fireEvent.click(within(editing()).getByRole('button', { name: 'Save version 3' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Editing' })).toBeNull());
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
+  });
+
   test('Add inputs takes it along: one new version removes and adds', async () => {
     const calls = stub();
     const { unmount } = render();
@@ -173,6 +196,14 @@ describe('what was removed and not saved', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Save version 3' }));
       await waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(calls.find(c => c.method === 'POST').body).toMatchObject({ inputs: [1, 9], base_version: 2 });
+    });
+
+    test('saving removes from that one, as a version after the latest', async () => {
+      const calls = stub(older);
+      render(<CollectionPage/>, '/p/collections/7?version=1');
+      await remove_second();
+      fireEvent.click(within(editing()).getByRole('button', { name: /^Save version 3/ }));
+      await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ inputs: [1], base_version: 2 }));
     });
 
     test('going to the latest before removing anything edits the latest', async () => {
@@ -287,12 +318,26 @@ describe('its name and description', () => {
   });
 });
 
-test('What changed: makes the older version the latest again, asking why', async () => {
-  stub({ 'GET /api/v1/collections/7/compare': { from: 1, to: 2, counts: { added: 1, removed: 0, moved: 0, changed: 0 }, added: [{ input: inputs[2] }], removed: [], changed: [], moved: [] } });
+test('What changed: the first ones, and makes the older version the latest again, asking why', async () => {
+  const calls = stub({ 'GET /api/v1/collections/7/compare': { from: 1, to: 2, counts: { added: 1201, removed: 0, moved: 0, changed: 0 }, added: [{ input: inputs[2] }], removed: [], changed: [], moved: [] } });
   render();
   fireEvent.click(await screen.findByRole('button', { name: '+1: what @2 changed' }));
-  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Make @1 the latest again…' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(await within(dialog).findByRole('region', { name: 'Added' })).toHaveTextContent(/and 1,200 more$/);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Make @1 the latest again…' }));
   await waitFor(() => expect(screen.getByLabelText(/Why/)).toHaveFocus());
+  fireEvent.click(screen.getByRole('button', { name: 'Save as @3' }));
+  // (the server refuses it when there's a newer one than @2)
+  await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body).toEqual({ restore: 1, base_version: 2 }));
+});
+
+test('compared with another version: the older one first', async () => {
+  const three = [{ version: 3, size: 3 }, ...versions];
+  stub({ 'GET /api/v1/collections/7': { ...collection({ latest_version: 3 }), version: three[1], versions: three } });
+  render(<CollectionPage/>, '/p/collections/7?version=2');
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions on version 1' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Compare with @2' }));
+  expect(await screen.findByRole('dialog', { name: 'What changed from @1 to @2' })).toBeInTheDocument();
 });
 
 test('Add to a collection: the arrows choose from the search', async () => {

@@ -140,6 +140,9 @@ test('filters are in the address, several at once, and are asked to the server',
   await waitFor(() => expect(calls.some(url => url.startsWith('/api/v1/annotations?') && new URLSearchParams(url.split('?')[1]).getAll('label').join() === 'car,overheating,')).toBe(true));
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   await waitFor(() => expect(window.location.search).toBe(''));
+  // grouped, it's another order
+  act(() => history.push('/p/annotations?group=label'));
+  await waitFor(() => expect(calls.at(-1)).toContain('group_by=label'));
 });
 
 test('one set filtered says what it is for, and how to use it', async () => {
@@ -482,6 +485,7 @@ describe('the next pages', () => {
     vi.stubGlobal('fetch', vi.fn(async url => {
       const asked = new URLSearchParams(url.split('?')[1]), from = Number(asked.get('offset')), rows = matching();
       calls.push([from, Number(asked.get('limit'))]);
+      if (calls.length > 50) throw new Error('It asks without end');
       return new Response(JSON.stringify({ annotations: rows.slice(from, from + Number(asked.get('limit'))), sets: [], total: asked.get('total') === '0' ? null : rows.length }), { headers: { 'Content-Type': 'application/json' } });
     }));
     const pages = new InfiniteQueryObserver(makeQueryClient(), annotationsQuery('p', filters_from_query(query), view_from_query(query)));
@@ -489,7 +493,7 @@ describe('the next pages', () => {
     return {
       calls,
       next: () => pages.fetchNextPage(),
-      all: async () => { while (pages.getCurrentResult().hasNextPage) await pages.fetchNextPage(); },
+      all: async () => { while (pages.getCurrentResult().hasNextPage) await pages.fetchNextPage({ throwOnError: true }); },
       loaded: () => pages.getCurrentResult().data.pages.flatMap(page => page.annotations.map(a => a.id)),
     };
   };
@@ -531,6 +535,26 @@ describe('the next pages', () => {
     await next();
     await next();
     change(rows.slice(0, 60), ['c']);
+    await all();
+    expect(checked(loaded(), rows)).toEqual(all_once);
+  });
+
+  test('by label, when the last one loaded got another', async () => {
+    const rows = list(500, i => i < 300 ? 'a' : 'b');
+    const { all, next, loaded } = await load({ group: 'label' }, () => by_use(rows));
+    await next();
+    await next();
+    change([rows.find(a => a.id === loaded().at(-1))], ['b']);
+    await all();
+    expect(checked(loaded(), rows)).toEqual(all_once);
+  });
+
+  // the second: what comes before the last one loaded isn't the same, but it's in the same place
+  test.each([[100, [[0, 100, 'c']]], [50, [[0, 50, 'd'], [119, 120, 'c']]]])('in the order of labels, those loaded went after the next ones, %i (bug: it asked without end)', async (between, changes) => {
+    const rows = list(400, i => i < 120 ? 'a' : i < 120 + between ? 'b' : 'd');
+    const { all, next, loaded } = await load({ sort: 'label' }, () => rows.toSorted((a, b) => a.labels[0].localeCompare(b.labels[0]) || b.id - a.id));
+    await next();
+    for (const [from, to, label] of changes) change(rows.slice(from, to), [label]);
     await all();
     expect(checked(loaded(), rows)).toEqual(all_once);
   });
@@ -768,9 +792,9 @@ test('the server fails: it says so', async () => {
 
 describe('the address', () => {
   test('filters, from the query', () => {
-    const filters = filters_from_query({ set: 'a,b', label: ['x', 'y'], type: ['bbox', 'nope'], week: '2026-13', unlabeled: '1' });
+    const filters = filters_from_query({ set: 'a,b', label: ['x', 'y'], type: ['bbox', 'nope'], week: '2026-13', unlabeled: '1', collection: '7' });
     expect(filters).toMatchObject({ sets: ['a', 'b'], labels: ['x', 'y'], types: ['bbox'], week: '', unlabeled: true });
-    expect(count_filters(filters)).toBe(6);
+    expect(count_filters(filters)).toBe(7);
     expect(toggled(filters, 'set', 'a')).toEqual({ set: 'b' });
     expect(toggled(filters, 'type', 'bbox')).toEqual({ type: '' });
   });

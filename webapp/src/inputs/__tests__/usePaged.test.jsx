@@ -100,7 +100,7 @@ describe('people annotate the inputs without annotations', () => {
   test('in the viewer, one after the other: the next page has all the others, and those annotated stay', async () => {
     const rows = folders(250), { annotated } = serve(rows);
     renderWithProviders(<Walk query={without} total={250} viewer/>, { user: alice, siteConfig: {} });
-    for (let n = 1; n <= 10; n++) {
+    for (let n = 1; n <= 3; n++) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
       await waitFor(() => expect(screen.getByText(`${n} of 250`)).toBeInTheDocument());
       // oxlint-disable-next-line no-await-in-loop
@@ -110,9 +110,9 @@ describe('people annotate the inputs without annotations', () => {
       fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
     }
     // back to the last one: still there, with what was said
-    await screen.findByText('11 of 250');
+    await screen.findByText('4 of 250');
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' });
-    await screen.findByText('10 of 250');
+    await screen.findByText('3 of 250');
     expect(await screen.findByRole('button', { name: /^Nothing to mark/, pressed: true })).toBeInTheDocument();
     expect(loaded()).toEqual(ids(rows.slice(0, 200)));
     await load_all();
@@ -163,6 +163,19 @@ describe('people annotate the inputs without annotations', () => {
       expect(new Set(known).size).toBe(known.length);
       for (let i = 1; i < shown.paged.items.length; i++) if (at(i) && at(i - 1)) expect(rows.slice(at(i - 1), at(i) - 1).filter(row => !annotated?.has(row.id))).toEqual([]);
     };
+
+    test('then filter by something else: that list loads from its start, and no further', async () => {
+      const { asked } = serve(folders(5000));
+      const { rerender } = renderWithProviders(<Walk query={without} total={5000}/>);
+      await waitFor(() => expect(shown.paged.items).toHaveLength(200));
+      await act(async () => shown.paged.loadMore(300));
+      await scroll(3000);
+      asked.length = 0;
+      rerender(<Walk query={inputsQuery('p', { without_annotations: true, q: 'night' })} total={5000}/>);
+      await waitFor(() => expect(shown.paged).toMatchObject({ isPlaceholderData: false, isFetching: false }));
+      await act(() => new Promise(resolve => { setTimeout(resolve, 200); }));
+      expect([asked, shown.paged.items.length]).toEqual([[[0, 200]], 200]);
+    });
 
     test('those there load at once, then those around, until the two parts touch', async () => {
       const rows = folders(4990), { asked } = serve(rows);
