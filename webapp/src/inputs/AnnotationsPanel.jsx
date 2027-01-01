@@ -16,6 +16,7 @@ import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
 import { PickedRegions } from "./PickedRegions";
 import { color_styles, ColorField, GroupDialog, NarrowAlert, SharingMenu, useKeptDialog } from "./annotationSetDialogs";
+import { kinds_words } from "./api";
 import { full_date, relative } from "./dates";
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
@@ -23,7 +24,7 @@ import { without_marks } from "../utils/withoutMarks";
 import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
 import {
-  annotationHistoryQuery, describe_change, made_words, person, is_saved_id, annotation_label, OWN_GROUP, place_words, sharing_words, group_owner, whose_set,
+  annotationHistoryQuery, describe_change, made_words, person, is_saved_id, annotation_label, OWN_GROUP, place_words, sharing_summary, sharing_words, group_owner, whose_set,
   has_box, has_lines, has_time, is_point, is_polygon, is_whole, size_words, SEEN_BY, clean_labels,
 } from "./annotations";
 import { AboutInput } from "./AboutInput";
@@ -58,8 +59,13 @@ const Panel = styled.section`
     min-width: 0;
     order: 1;
   }
-  .qa-annotations-tools .qa-label-keys {
+  .qa-annotations-tools .qa-label-keys, .qa-unusual {
     order: 2;
+  }
+  .qa-unusual {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: 12px;
   }
   .qa-group {
     border-radius: 3px;
@@ -598,10 +604,9 @@ const ExternalSource = ({ editor, source }) => {
 const NEW_GROUP = '__new__';
 
 // The set people write in, and who sees it. Who made it changes both here, without leaving the drawing
-const seen_words = { everyone: 'Everyone', project: 'Project', personal: 'Only you' };
 const Sharing = ({ editor, group }) => {
   const words = sharing_words(group);
-  const seen = <><Icon icon={SEEN_BY.find(s => s.visibility === group.visibility)?.icon ?? 'globe'} size={12}/> {seen_words[group.visibility]}</>;
+  const seen = <><Icon icon={SEEN_BY.find(s => s.visibility === group.visibility)?.icon ?? 'globe'} size={12}/> {sharing_summary(group)}</>;
   if (!group.can_share) return <span className="qa-sharing" title={`By ${group_owner(group)}. ${words}`}>{seen}</span>;
   const is_made = group.id !== OWN_GROUP;
   return <span className="qa-sharing">
@@ -677,6 +682,17 @@ export const LabelKeys = ({ editor, fixed = false }) => {
   </div>;
 };
 
+// They wrote in it last, for something else, maybe in another tab: not without a word
+const UnusualSet = ({ editor }) => {
+  const { draw_group: group, unusual, noun } = editor;
+  const kinds = kinds_words(unusual.kinds.map(kind => kind ?? 'other'));
+  return <p className="qa-unusual" role="status">
+    <Icon icon="info-sign" size={12}/> You wrote in <b>{group.name}</b> last, on {kinds}: nothing of yours is in it on this kind of {noun}.
+    {unusual.usual && <> <Button size="small" variant="minimal" text={`Save in ${unusual.usual.name}`} onClick={() => editor.pickGroup(unusual.usual.id)}/></>}
+    <Button size="small" variant="minimal" text="Keep it" onClick={() => editor.pickGroup(group.id)}/>
+  </p>;
+};
+
 // Save in: <set> (or New set…), and who sees it. For the regions and what's said of the whole input
 const SaveIn = ({ editor }) => {
   const id = useId();
@@ -700,6 +716,7 @@ const SaveIn = ({ editor }) => {
       options={options}
     />
     <Sharing editor={editor} group={editor.draw_group}/>
+    {editor.unusual && <UnusualSet editor={editor}/>}
     <LabelKeys editor={editor}/>
   </div>;
 };

@@ -446,4 +446,23 @@ describe('whose labels the keys have', () => {
     await open([log], {}, undefined, { sets: [sounds, tickets], sets_here: [], last: [made(6, 'a.wav')] });
     expect(await screen.findByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('alice/annotations');
   });
+
+  test('the one they wrote in last is for other files: said, with the one that fits, until they choose', async () => {
+    const sounds = { ...mine, id: 6, name: 'audio/events' }, tickets = { ...mine, id: 7, name: 'tickets' };
+    const made = (set_id, path) => ({ id: set_id, set_id, input_id: 1, input: { id: 1, path }, region: null, labels: ['x'], version: 1 });
+    usePrefsStore.setState({ annotationDrawInto: { p: '6' } });
+    await open([log], {}, undefined, { sets: [sounds, tickets], sets_here: [], last: [made(6, 'a.wav'), made(7, 'b.log')] });
+    const save_in = await screen.findByRole('combobox', { name: 'Save in' });
+    expect(save_in).toHaveDisplayValue('audio/events');
+    expect(screen.getByText(/only you edit it/)).toBeInTheDocument();
+    const said = await screen.findByText(/nothing of yours is in it on this kind of file/);
+    expect(said).toHaveTextContent('You wrote in audio/events last, on sounds');
+    fireEvent.click(within(said).getByRole('button', { name: 'Save in tickets' }));
+    expect(save_in).toHaveDisplayValue('tickets');
+    expect(screen.queryByText(/nothing of yours/)).toBe(null);
+    // chosen: it's theirs for this too
+    fireEvent.change(save_in, { target: { value: '6' } });
+    expect(save_in).toHaveDisplayValue('audio/events');
+    expect(screen.queryByText(/nothing of yours/)).toBe(null);
+  });
 });

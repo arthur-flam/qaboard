@@ -1,7 +1,7 @@
 // The sets of annotations in the viewer of inputs ("groups" in the code: annotations.js): those with annotations here, which ones show, and the one
 // people write in. Their dialogs too: making one, its settings, who sees it.
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
 import { usePrefsStore } from "../stores/prefs";
@@ -44,20 +44,32 @@ export const useSets = ({ project, input, user, group_info, store, onHidden }) =
   const drawn_into = usePrefsStore(state => state.annotationDrawInto);
   const remember = usePrefsStore(state => state.setAnnotationDrawInto);
   const chose = !!(drawn_into?.[project] ?? drawn_into?.['']);
-  const last_sets = useQuery({ ...lastSetsQuery(user?.public_id ?? user?.id, project, file_kind), enabled: !!user && !!project && !!input && !chose });
+  const last_query = lastSetsQuery(user?.public_id ?? user?.id, project, file_kind);
+  const last_sets = useQuery({ ...last_query, enabled: !!user && !!project && !!input });
   const kind = file_kind(input?.path);
+  // theirs on this kind of file, the last one first
+  const fits = (last_sets.data ?? []).filter(last => last.kind === kind).map(last => last.set_id);
   // `groups`: those to choose from. `here`: with annotations of the input
-  const draw_into_first = (groups, here = groups) => default_draw_group(groups, [
-    drawn_into?.[project], drawn_into?.[''],
+  const draw_into_first = (groups, here = groups, chosen = [drawn_into?.[project], drawn_into?.['']]) => default_draw_group(groups, [
+    ...chosen,
     ...here.filter(group => group.mine).map(group => group.id),
-    ...(last_sets.data ?? []).filter(last => last.kind === kind && groups.some(group => group.mine && group.id === last.set_id)).map(last => last.set_id),
+    ...fits.filter(id => groups.some(group => group.mine && group.id === id)),
   ], group_info.own_set_name);
   const draw_group = draw_into_first(all, store.groups) ?? new_group;
+  // The one they wrote in last is for something else, as far as we know: said, with another one (the panel's)
+  const elsewhere = [...new Set((last_sets.data ?? []).filter(last => last.set_id === draw_group?.id).map(last => last.kind))];
+  const is_unusual = chose && elsewhere.length > 0 && !elsewhere.includes(kind) && !store.groups.some(group => group.id === draw_group.id);
+  const usual = is_unusual ? draw_into_first(all, store.groups, []) ?? new_group : null;
+  const queryClient = useQueryClient();
+  // ...until they use it here, or choose it
+  const fits_now = group => queryClient.setQueryData(last_query.queryKey, known => known && !fits.includes(group.id) ? [{ kind, set_id: group.id }, ...known] : known);
   const can_create_groups = !!group_info.can_create && !!user;
   const pickGroup = value => {
     const group = all.find(g => String(g.id) === String(value)) ?? null;
     remember(project, ref(group) ?? value);
-    if (group && !visible(group)) setAllVisible([group], true);
+    if (!group) return;
+    fits_now(group);
+    if (!visible(group)) setAllVisible([group], true);
   };
   // Draws into a set they can edit that the project doesn't list yet
   const drawInto = group => {
@@ -87,16 +99,20 @@ export const useSets = ({ project, input, user, group_info, store, onHidden }) =
     setVisible: (group, shown) => setAllVisible([group], shown),
     setAllVisible,
     draw_group,
+    // {kinds: those of the files it has annotations of theirs on, usual: the set that would fit this one, or null}, when it has none on this kind
+    unusual: is_unusual ? { kinds: elsewhere, usual: usual?.id === draw_group.id ? null : usual } : null,
     drawable: drawable_groups(all),
     can_create_groups,
     can_write: !!draw_group || can_create_groups,
     // which one they write in may not be known yet
-    are_loading: group_info.isPending || last_sets.isLoading,
+    are_loading: group_info.isPending || (!chose && last_sets.isLoading),
     pickGroup,
     drawInto,
     // written in without being picked: it's the last one too. The set the first box makes: once it's made (`made`)
     used: group => {
-      if (group.id !== OWN_GROUP && drawn_into?.[project] !== String(ref(group))) remember(project, ref(group));
+      if (group.id === OWN_GROUP) return;
+      fits_now(group);
+      if (drawn_into?.[project] !== String(ref(group))) remember(project, ref(group));
     },
     // unless they picked another one meanwhile
     made: group => {
