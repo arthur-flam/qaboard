@@ -21,15 +21,15 @@ const on_server = (id, fields) => ({
 });
 const box = { group: 2, x: 9, y: 0, ...size, labels: [] };
 
-// `requests`: those that change something, answered when a test says. `list`: what the server has, for who asks.
-let requests, client, session, list;
+// `requests`: those that change something, answered when a test says. `list`, `sets`: what the server has, for who asks.
+let requests, client, session, list, sets;
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  [requests, session, list] = [[], alice, [on_server(1)]];
+  [requests, session, list, sets] = [[], alice, [on_server(1)], []];
   vi.spyOn(toaster, 'show').mockImplementation(() => 't');
   vi.stubGlobal('fetch', vi.fn((url, { method = 'GET', body } = {}) => {
     if (url.includes('/user/me')) return Promise.resolve(json(session ? { ...session, is_authenticated: true } : { is_authenticated: false }));
-    if (method === 'GET') return Promise.resolve(json(url.includes('/inputs/') ? { annotations: structuredClone(list), sets: [] } : {}));
+    if (method === 'GET') return Promise.resolve(json(url.includes('/inputs/') ? { annotations: structuredClone(list), sets } : {}));
     return new Promise(resolve => {
       requests.push({ method, url, as: session?.full_name, body: body && JSON.parse(body), reply: (data, status) => resolve(json(data, status)) });
     });
@@ -79,16 +79,20 @@ it('deleted by someone else after we changed it: gone once asked again', async (
   expect(store.current.annotations).toEqual([]);
 });
 
-it('undo does not write over what someone else did since', async () => {
+it.each([
+  ['someone else', { labels: ['van'], updated_by: { id: 2 } }, []],
+  ['someone else, only their description', { labels: ['car'], description: 'far', updated_by: { id: 2 } }, [['PATCH', { version: 3, labels: [], project: 'p' }]]],
+  ['they, in another tab', { labels: ['van'], updated_by: { id: 1 } }, [['PATCH', { version: 3, labels: [], project: 'p' }]]],
+])('undo does not write over what someone else did since. Changed since by: %s', async (_, since, sent_then) => {
   const store = await open();
   go(() => store.current.update(1, { labels: ['car'] }));
   await reply(await sent(1), on_server(1, { labels: ['car'], version: 2 }));
-  list = [on_server(1, { labels: ['van'], version: 3, updated_by: { id: 2 } })];
+  list = [on_server(1, { version: 3, ...since })];
   await refetch();
-  expect(store.current.annotations[0].labels).toEqual(['van']);
+  expect(store.current.annotations[0].labels).toEqual(since.labels);
   go(() => store.current.undoLast());
   await quiet();
-  expect(requests.slice(1).map(r => [r.method, r.body])).toEqual([]);
+  expect(requests.slice(1).map(r => [r.method, r.body])).toEqual(sent_then);
 });
 
 it('a change waiting, theirs listed meanwhile: not sent from a version people did not see', async () => {
@@ -151,17 +155,20 @@ it('refused, and deleted meanwhile: nobody misses it', async () => {
 });
 
 it('Bob signs in while Alice POST is in flight: her region is not in his list, nor her set in his', async () => {
-  const onSaved = vi.fn(), sets = annotationGroupsQuery('p').queryKey;
+  const onSaved = vi.fn(), known_sets = annotationGroupsQuery('p').queryKey;
   const store = await open({ onSaved });
   go(() => store.current.create({ ...box, group: OWN_GROUP, labels: ['secret'] }));
   const post = await sent(1);
   session = bob; list = [];
   await act(async () => { await setUser(client, bob); });
   await waitFor(() => expect(store.current.annotations).toEqual([]));
-  client.setQueryData(sets, { groups: [] });
+  client.setQueryData(known_sets, { groups: [] });
+  // the grid of inputs, with his counts
+  client.setQueryData(['inputs', 'p', {}], { pages: [{ inputs: [{ id: 5, annotations: 7 }] }] });
   await reply(post, on_server(100, { labels: ['secret'], created_by: { id: 1 } }));
   expect(store.current.annotations.map(a => a.labels)).toEqual([]);
-  expect([client.getQueryData(sets).groups, onSaved.mock.calls]).toEqual([[], []]);
+  expect([client.getQueryData(known_sets).groups, onSaved.mock.calls]).toEqual([[], []]);
+  expect(client.getQueryData(['inputs', 'p', {}]).pages[0].inputs[0].annotations).toBe(7);
 });
 
 it('Ctrl+Z of Bob is not for what Alice did', async () => {
@@ -208,6 +215,37 @@ it('what was done on the next input is still said when the one before is saved',
   go(() => store.current.say('Pasted 2 regions'));
   await reply(await sent(1), on_server(100, { labels: ['first'] }));
   expect(store.current.said?.message).toBe('Pasted 2 regions');
+});
+
+it('two changes, the first one is saved: only the last is said, that Ctrl+Z undoes', async () => {
+  const store = await open();
+  go(() => store.current.update(1, { labels: ['car'] }));
+  go(() => store.current.update(1, { x: 5, y: 0, w: 20, h: 20 }));
+  await reply(await sent(1), on_server(1, { labels: ['car'], version: 2 }));
+  expect(store.current.said).toBeNull();
+  await reply(await sent(2), on_server(1, { labels: ['car'], region: { type: 'bbox', x: 5, y: 0, ...size }, version: 3 }));
+  await waitFor(() => expect(store.current.said?.message).toMatch(/^Moved/));
+});
+
+it('a region drawn, another one, then the label of the first: Ctrl+Z takes the label back, not a region', async () => {
+  const store = await open();
+  let id;
+  go(() => { ({ id } = store.current.create(box)); });
+  go(() => store.current.create({ ...box, x: 50 }));
+  go(() => store.current.update(id, { labels: ['car'] }, { finishes: true }));
+  go(() => store.current.undoLast());
+  expect(store.current.annotations.map(a => [a.x, a.labels])).toEqual([[1, []], [9, []], [50, []]]);
+});
+
+it('the grid of inputs counts them like the server: those of the set filtered by, else of the sets that are not archived', async () => {
+  const set = (id, archived) => ({ id, name: `s${id}`, visibility: 'everyone', archived });
+  [list, sets] = [[on_server(1), on_server(2), on_server(3), on_server(4, { set_id: 3 })], [set(2, false), set(3, true)]];
+  const grids = [{}, { annotation_set: '3' }, { annotation_set: '2' }].map(filters => ['inputs', 'p', filters]);
+  for (const grid of grids) client.setQueryData(grid, { pages: [{ inputs: [{ id: 5, annotations: 9 }, { id: 6, annotations: 9 }] }] });
+  const store = await open();
+  go(() => store.current.remove(1));
+  await reply(await sent(1), on_server(1, { version: 2 }));
+  expect(grids.map(grid => client.getQueryData(grid).pages[0].inputs.map(i => i.annotations))).toEqual([[2, 9], [1, 9], [2, 9]]);
 });
 
 it('undo of a region that is gone does not say Undone', async () => {
