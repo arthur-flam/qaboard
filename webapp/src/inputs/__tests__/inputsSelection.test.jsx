@@ -118,14 +118,16 @@ describe('selecting on the Inputs page', () => {
   });
 
   // (Ctrl+click on a tile's name opens a tab, and the link keeps the focus)
-  test('the arrows also move from the name of a tile', async () => {
+  test.each(['link', 'checkbox'])('the arrows also move from the %s of a tile', async role => {
     stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     const first = await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    const name = within(first).getByRole('link');
+    const name = within(first).getByRole(role);
     act(() => name.focus());
     fireEvent.keyDown(name, { key: 'ArrowRight' });
     await waitFor(() => expect(screen.getByRole('gridcell', { name: 'IMG_0002.raw' })).toHaveFocus());
+    // Space is the checkbox's own: the browser ticks it, once
+    expect(fireEvent.keyDown(name, { key: ' ' })).toBe(role === 'checkbox');
   });
 
   test('a ctrl+click after selecting all matching unselects one, Escape clears', async () => {
@@ -137,6 +139,9 @@ describe('selecting on the Inputs page', () => {
     await waitFor(() => expect(within(bar).getByText('450 inputs selected')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('gridcell', { name: 'IMG_0002.raw' }), { ctrlKey: true });
     expect(within(bar).getByText('449 inputs selected')).toBeInTheDocument();
+    // on a Mac
+    fireEvent.click(screen.getByRole('gridcell', { name: 'IMG_0001.raw' }), { metaKey: true });
+    expect(within(bar).getByText('448 inputs selected')).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole('grid'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument());
   });

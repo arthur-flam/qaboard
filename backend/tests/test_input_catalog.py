@@ -303,6 +303,19 @@ def test_regions_that_moved_between_versions(db, inputs, people):
   assert few['counts'] == found['counts'] and [len(few[name]) for name in collection_contents.DIFFERENCES] == [1, 1, 1, 1]
 
 
+def test_an_annotation_at_several_places_of_an_input(db, inputs, people):
+  def region(x, id, said='', **kind):
+    return {**kind, 'x': x, 'y': 0, 'w': 9, 'h': 9, 'annotation': {'id': id, 'labels': ['car'], 'description': said}}
+  a, b, box = inputs.street, inputs.rain1, {'type': 'bbox'}
+  # (boxes had no type before)
+  collection = catalog.create_collection('a', 'x', '', [(a, region(1, 'kept')), (a, region(2, 'both')), (a, region(3, 'both')), (b, region(1, 'said', 'far'))], '', 1)
+  catalog.add_version(collection, 1, [(a, region(1, 'kept', **box)), (a, region(5, 'kept', **box)), (a, region(6, 'both', **box)), (a, region(7, 'both', **box)), (b, region(1, 'said', 'near', **box))], '', 1)
+  found = collection_contents.compare_versions(*(catalog.version_of(collection, version)['id'] for version in (1, 2)))
+  # one that stayed has a second place: it's added, it didn't move. Two that moved come from two places
+  assert found['counts'] == {'added': 1, 'removed': 0, 'moved': 2, 'changed': 1}
+  assert (found['added'][0]['region']['x'], {item['was']['x'] for item in found['moved']}, {item['region']['x'] for item in found['moved']}) == (5, {2, 3}, {6, 7})
+
+
 def test_comparing_versions_reads_only_the_regions_listed(db, inputs, people, monkeypatch):
   """Outlines have up to 1,000 points, collections 50,000 members: two versions of them took more than 1 GB"""
   def outline(x, id):
@@ -384,6 +397,7 @@ def test_filters_of_a_version_leave_their_own_fact(contents, inputs):
   assert [row['label'] for row in labeled['annotations']['labels']] == ['car', 'horn', 'moon']
   regions = contents.summary(region_label='flare')
   assert (regions['inputs'], regions['members'], regions['regions']) == (1, 1, 1) and [row['label'] for row in regions['region_labels']] == ['flare', 'moon']
+  assert [row['label'] for row in contents.summary(region_label='no-such-label')['region_labels']] == ['flare', 'moon']
 
 
 def test_filters_keep_the_bins_of_a_version(contents):

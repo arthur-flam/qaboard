@@ -5,6 +5,7 @@ import path from 'path';
 
 import { AGGREGATIONS, summary_aggregation } from '../utils/compare';
 import { AGGREGATIONS as TRENDS_AGGREGATIONS } from '../trends/model';
+import { most_at_once } from '../inputs/annotationsPage/browse';
 import { STATUSES, MAX_DAYS, MAX_DAYS_WITH_CI } from '../runs/state';
 import { signed_in_as_another, signed_in_as_header } from '../inputs/annotations';
 import { file_kinds } from '../inputs/api';
@@ -37,6 +38,10 @@ it('the Runs page', () => {
   expect(differs(STATUSES, 'runs_statuses')).toBe('');
   expect(differs(MAX_DAYS, 'runs_max_days')).toBe('');
   expect(differs(MAX_DAYS_WITH_CI, 'runs_max_days_with_ci')).toBe('');
+});
+
+it('the Annotations page', () => {
+  expect(differs(most_at_once, 'annotations_page_max')).toBe('');
 });
 
 it('regions of inputs', () => {

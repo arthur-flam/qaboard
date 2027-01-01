@@ -500,7 +500,7 @@ describe('drawing goes on, copies, undo and redo', () => {
   });
 
   test('pointed at in the list: in the viewer too, and the other way round', async () => {
-    await open(serve({ 5: [annotation(9)] }));
+    const { show } = await open(serve({ 5: [annotation(9)] }));
     const item = screen.getByRole('button', { name: /^day/ });
     const pointed_at = () => editor.current.selection.hovering.store.getState().id;
     fireEvent.mouseEnter(item);
@@ -509,6 +509,15 @@ describe('drawing goes on, copies, undo and redo', () => {
     expect(pointed_at()).toBeNull();
     act(() => { viewer().onRegionHover(9); });
     expect(item).toHaveClass('qa-hovered');
+    // pointed at before it was saved: still is once it's saved
+    const id = draw(1, { labels: ['new'] });
+    act(() => { viewer().onRegionHover(id); });
+    await saved();
+    expect(document.querySelectorAll('.qa-hovered')).toHaveLength(1);
+    expect(item).not.toHaveClass('qa-hovered');
+    // on another input nothing is, until they point at it
+    act(() => show(photo(6)));
+    expect(pointed_at()).toBeNull();
   });
 
   test.each(['set', 'label'])('pointing at regions, selecting one, drawing: the viewer gets the same regions, and does not draw them all again. Colored by %s', async color_by => {

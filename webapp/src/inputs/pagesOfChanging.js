@@ -41,13 +41,14 @@ export const pages_of_changing = ({ ask, rows, page_size, most, key_of = row => 
   const next_page = async ({ start, reached, last, loaded }, signal) => {
     const { has, is_known } = knows(loaded);
     // more each time: few requests for who goes far, or selects them all
-    let offset = reached - 1, limit = Math.min(most, Math.max(page_size, reached - start) + 1), from_start = false;
+    let offset = reached - 1, limit = Math.min(most, Math.max(page_size, reached - start) + 1), seen = last;
+    // (`seen` is as the server listed it last: when it changed since we loaded it, `is_known` says no each time)
+    const is_where_it_was = row => !!row && key_of(row) === key_of(seen) && is_same(row, seen);
     for (;;) {
       const page = await ask(offset, limit, { is_first: false, signal });
       const listed = page[rows];
-      const follows = offset <= start || from_start || (regroups ? listed.length > 0 && key_of(listed[0]) === key_of(last) && is_known(listed[0]) : listed.some(is_known));
+      const follows = offset <= start || is_where_it_was(listed[0]) || (!regroups && listed.some(is_known));
       if (!follows) {
-        from_start = regroups;
         offset = regroups ? start : Math.max(start, offset - most + 1);
         limit = most;
         continue;
@@ -56,6 +57,7 @@ export const pages_of_changing = ({ ask, rows, page_size, most, key_of = row => 
       const is_last = ends(page, offset, limit) || (more.length === 0 && listed.length < limit);
       if (more.length > 0 || is_last) return { ...page, [rows]: more, start: offset, reached: offset + listed.length, last: listed.at(-1) ?? last, is_last };
       offset += listed.length - 1;
+      seen = listed.at(-1);
     }
   };
   // Those before, with the first we have. It's further when some were added before it

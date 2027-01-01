@@ -1,14 +1,15 @@
 // The Collections page's order, and what a collection's page filters by
 import { sections_of } from '../order';
-import { active_filters, filters_from_query, filters_params, no_filters, toggled_range, toggled_value } from '../filters';
+import { active_filters, filters_from_query, filters_params, in_the_gallery, no_filters, toggled_range, toggled_value } from '../filters';
 import { parse_compare } from '../Compare';
 
 const named = (...names) => names.map((name, id) => ({ id, name, project: 'p', updated_at: `2026-01-0${id + 1}T00:00:00Z`, size: id }));
 const words = sections => sections.map(({ title, collections }) => [title, collections.map(c => c.name)]);
 
 describe('sections', () => {
-  test('folders of three or more have theirs, the others are together', () => {
-    expect(words(sections_of(named('n/a', 'n/b', 'n/c', 'z', 'm/a', 'm/b'), 'p'))).toEqual([['n', ['n/a', 'n/b', 'n/c']], ['Others', ['m/a', 'm/b', 'z']]]);
+  test('folders of three have theirs, of two when they are a word; the others are together', () => {
+    expect(words(sections_of(named('n/a', 'n/b', 'n/c', 'z', 'v2/a', 'v2/b', 'release/a', 'release/b', 'night/a'), 'p')))
+      .toEqual([['n', ['n/a', 'n/b', 'n/c']], ['release', ['release/a', 'release/b']], ['Others', ['night/a', 'v2/a', 'v2/b', 'z']]]);
     // no folders: no titles
     expect(words(sections_of(named('b', 'a/x'), 'p'))).toEqual([[null, ['a/x', 'b']]]);
     expect(sections_of([], 'p')).toEqual([]);
@@ -55,6 +56,14 @@ describe('filters', () => {
     const range = filters_from_query(toggled_range(none, 'iso', { min: 100, max: 200 }));
     expect(range.meta.iso).toMatchObject({ min: 100, max: 200 });
     expect(toggled_range(range, 'iso', { min: 100, max: 200 })).toEqual({ meta: '' });
+    // another one
+    for (const other of [{ min: 100, max: 300 }, { min: 50, max: 200 }]) expect(filters_from_query(toggled_range(range, 'iso', other)).meta.iso).toMatchObject(other);
+  });
+
+  test('on the Annotations page: those it has, and what it leaves out in words', () => {
+    const of = query => in_the_gallery(filters_from_query(query));
+    expect(of({ q: ' cat ', folder: '/data/night', label: 'car', annotation_set: 's', has_annotations: '1' })).toEqual({ query: { q: 'cat', folder: '/data/night', label: 'car', set: 's' }, left_out: [] });
+    expect(of({ kind: 'image', never_run: '1' }).left_out).toEqual(['images', 'never run']);
   });
 });
 

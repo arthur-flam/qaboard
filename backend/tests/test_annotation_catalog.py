@@ -304,8 +304,9 @@ def test_what_is_said_of_whole_inputs(db, inputs, annotated):
   shown = [annotated.cars, annotated.night]
   # (theirs are about regions)
   assert annotations.whole_input_labels([inputs.street, inputs.rain1], shown) == {}
-  for set_id, *labels in ((annotated.cars, 'good', 'night'), (annotated.night, 'night', 'rain'), (annotated.bobs, 'mine')):
-    annotations.create_annotation(set_id, inputs.street, {**labelled(*labels), 'region': None}, 1, NOW)
+  for set_id, *labels in ((annotated.cars, 'good', 'night'), (annotated.night, 'night', 'rain'), (annotated.bobs, 'mine'), (annotated.cars, 'taken back')):
+    last = annotations.create_annotation(set_id, inputs.street, {**labelled(*labels), 'region': None}, 1, NOW)
+  annotations.change_annotation(annotations.annotation_by_id(last), 'delete', {}, 1, NOW)
   assert annotations.whole_input_labels([inputs.street, inputs.rain1], shown) == {inputs.street: ['good', 'night', 'rain']}
   assert annotations.annotation_counts([inputs.street], shown) == {inputs.street: 5}
 

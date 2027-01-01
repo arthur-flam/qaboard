@@ -89,6 +89,16 @@ def test_as_it_is_now(add, world):  # noqa: F811
   assert add(set=made['set_id'], public_id=OTHER).get_json()['reason'] == 'archived_set'
 
 
+def test_in_a_set_they_dont_see_anymore(add, world):  # noqa: F811
+  alice, bob, project = world['alice'], world['bob'], {"project": "optics/denoise"}
+  set_id = add(public_id=None).get_json()['set_id']
+  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={**project, "editors": "everyone"}).status_code == 200
+  again = lambda: add(bob, project='mobile/night', set=set_id, public_id=OTHER)
+  assert [again().status_code for _ in range(2)] == [201, 200]
+  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={**project, "visibility": "personal"}).status_code == 200
+  assert (again().status_code, again().get_json()['reason']) == (404, 'annotation_not_found')
+
+
 def test_public_ids_we_dont_take_get_one_answer(add, world):  # noqa: F811
   add()
   refused = [

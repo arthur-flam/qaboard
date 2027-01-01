@@ -13,7 +13,7 @@ import { useGallerySelection } from '../annotationsPage/useGallerySelection';
 import { useLatest } from '../annotationsPage/useLatest';
 import { collectionInputsQuery, filters_key, inputs_filters_from_query, inputsQuery } from '../api';
 import { useInputsSelection } from '../inputsPage/useInputsSelection';
-import { pick_in_selection } from '../gridSelection';
+import { empty_selection, pick_in_selection } from '../gridSelection';
 import { useGridSelection } from '../useGridSelection';
 import { usePaged, usePagedInputs } from '../usePaged';
 
@@ -44,6 +44,8 @@ const serve = server => vi.stubGlobal('fetch', vi.fn(async url => {
   const params = new URL(url, 'http://x').searchParams;
   await server.hold?.(params, url);
   if (server.failing) return new Response(JSON.stringify({ error: 'boom' }), { status: 400 });
+  // like the server, which has a limit for each
+  if (Number(params.get('limit')) > (url.includes('/annotations') ? 200 : 1000)) return new Response(JSON.stringify({ error: 'limit is too high' }), { status: 400 });
   const total = params.get('q') ? 5 : server.size, added = server.added ?? 0;
   const row = index => ({ id: index < added ? 90000 + index : index - added + 1, path: `${index}.png`, name: `${index}.png`, database: '/data', version: 1, set_id: 1, labels: [], region: { type: 'point', x: 1, y: 1 }, input_id: 7 });
   const from = Number(params.get('offset') ?? 0);
@@ -99,14 +101,16 @@ describe.each(Object.keys(pages))('%s', page => {
     expect(now().picked.more_words).toBe('');
     const ids = [...now().picked.selection.selected.values()].map(({ id }) => id);
     expect([Math.min(...ids), Math.max(...ids)]).toEqual([2, 901]);
+    // the next one starts from the same
+    expect(now().picked.selection.anchor).toBe(1);
   });
 
-  test('...from its first to its last, also when others were added before them', async () => {
+  test.each([3, 30])('...from its first to its last, also when %i others were added before them', async added => {
     const server = { size: 2000 };
     const { now, scroll, tick, range } = await open(page, server);
     tick(1);
     await scroll(900);
-    server.added = 3;
+    server.added = added;
     range(900);
     await waitFor(() => expect(now().picked.count).toBe(900));
     const ids = [...now().picked.selection.selected.values()].map(({ id }) => id);
@@ -141,6 +145,33 @@ describe.each(Object.keys(pages))('%s', page => {
     expect(now().picked.count).toBe(0);
   });
 
+  test('all, and they filter by something else before the answer: nothing is selected', async () => {
+    const server = { size: 2000 };
+    const { now, go, all } = await open(page, server);
+    const { promise, release } = gate();
+    server.hold = params => params.get('q') ? null : promise;
+    all();
+    expect(now().picked.selecting).toBe(page === 'Annotations' ? 1000 : 2000);
+    go({ q: 'coffee' });
+    expect(now().picked.selecting).toBe(0);
+    await release();
+    await waitFor(() => expect(now().paged.isPlaceholderData).toBe(false));
+    expect(now().picked.count).toBe(0);
+  });
+
+  test.each([
+    ['Clear', picked => picked.clear()], ['Escape', picked => picked.grid.onSelectionChange(empty_selection)],
+  ])('all, and %s before the answer: nothing is selected', async (_, clear) => {
+    const server = { size: 2000 };
+    const { now, all } = await open(page, server);
+    const { promise, release } = gate();
+    server.hold = () => promise;
+    all();
+    act(() => clear(now().picked));
+    await release();
+    expect([now().picked.count, now().picked.selecting]).toEqual([0, 0]);
+  });
+
   // bug: "24 inputs selected" when the search found one
   test('all, while the list of the other filters still shows: not those', async () => {
     const server = { size: 30 };
@@ -172,15 +203,37 @@ test('Annotations: at most 1,000 at once, said', async () => {
   range(1500);
   expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'These are 1,500 annotations: at most 1,000 can be selected at once.' }));
   expect(now().picked.count).toBe(1);
+  // with those selected before
+  range(900);
+  await waitFor(() => expect(now().picked.count).toBe(900));
+  tick(1500);
+  range(1600);
+  await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'At most 1,000 annotations can be selected at once.' })));
+  expect(now().picked.count).toBe(901);
   all();
   await waitFor(() => expect(now().picked.count).toBe(1000));
   expect(now().picked.is_all).toBe(true);
 });
 
 test('Inputs: those selected with other filters stay', async () => {
-  const { now, go, tick } = await open('Inputs', { size: 30 });
+  const { now, go, tick, range } = await open('Inputs', { size: 30 });
   tick(20);
   go({ q: 'coffee' });
   await waitFor(() => expect(now().paged.isPlaceholderData).toBe(false));
   expect(now().picked.ids).toEqual([21]);
+  // and all those that match now
+  tick(0);
+  range(4);
+  expect([now().picked.count, now().picked.is_all, now().picked.selection.matching]).toEqual([6, false, undefined]);
+});
+
+test('Inputs: all those that match are not all those of other filters', async () => {
+  const { now, go, all } = await open('Inputs', { size: 30 });
+  go({ q: 'coffee' });
+  await waitFor(() => expect(now().paged.isPlaceholderData).toBe(false));
+  all();
+  expect([now().picked.count, now().picked.is_all]).toEqual([5, true]);
+  go({ q: 'tea' });
+  await waitFor(() => expect(now().paged.isPlaceholderData).toBe(false));
+  expect([now().picked.count, now().picked.is_all]).toEqual([5, false]);
 });

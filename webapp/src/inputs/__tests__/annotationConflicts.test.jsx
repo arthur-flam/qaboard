@@ -5,7 +5,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { inputAnnotationsKey } from '../annotations';
+import { annotationGroupsQuery, inputAnnotationsKey, OWN_GROUP } from '../annotations';
 import { useInputAnnotations } from '../useAnnotations';
 import { RegionLabel } from '../RegionLabel';
 import { try_now, useUnsavedStore } from '../keepTrying';
@@ -21,15 +21,15 @@ const on_server = (id, fields) => ({
 });
 const box = { group: 2, x: 9, y: 0, ...size, labels: [] };
 
-// `requests`: those that change something, answered when a test says. `list`: what the server has, for who asks.
-let requests, client, session, list;
+// `requests`: those that change something, answered when a test says. `list`, `sets`: what the server has, for who asks.
+let requests, client, session, list, sets;
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  [requests, session, list] = [[], alice, [on_server(1)]];
+  [requests, session, list, sets] = [[], alice, [on_server(1)], []];
   vi.spyOn(toaster, 'show').mockImplementation(() => 't');
   vi.stubGlobal('fetch', vi.fn((url, { method = 'GET', body } = {}) => {
     if (url.includes('/user/me')) return Promise.resolve(json(session ? { ...session, is_authenticated: true } : { is_authenticated: false }));
-    if (method === 'GET') return Promise.resolve(json(url.includes('/inputs/') ? { annotations: structuredClone(list), sets: [] } : {}));
+    if (method === 'GET') return Promise.resolve(json(url.includes('/inputs/') ? { annotations: structuredClone(list), sets } : {}));
     return new Promise(resolve => {
       requests.push({ method, url, as: session?.full_name, body: body && JSON.parse(body), reply: (data, status) => resolve(json(data, status)) });
     });
@@ -41,8 +41,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 // nothing more comes
 const quiet = () => act(() => vi.advanceTimersByTimeAsync(50));
 const wrapper = ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-const open = async () => {
-  const { result } = renderHook(() => useInputAnnotations('p', 5, { user: { id: 1 } }), { wrapper });
+const open = async options => {
+  const { result } = renderHook(() => useInputAnnotations('p', 5, { user: { id: 1 }, ...options }), { wrapper });
   await waitFor(() => expect(result.current.isPending).toBe(false));
   return result;
 };
@@ -79,16 +79,20 @@ it('deleted by someone else after we changed it: gone once asked again', async (
   expect(store.current.annotations).toEqual([]);
 });
 
-it('undo does not write over what someone else did since', async () => {
+it.each([
+  ['someone else', { labels: ['van'], updated_by: { id: 2 } }, []],
+  ['someone else, only their description', { labels: ['car'], description: 'far', updated_by: { id: 2 } }, [['PATCH', { version: 3, labels: [], project: 'p' }]]],
+  ['they, in another tab', { labels: ['van'], updated_by: { id: 1 } }, [['PATCH', { version: 3, labels: [], project: 'p' }]]],
+])('undo does not write over what someone else did since. Changed since by: %s', async (_, since, sent_then) => {
   const store = await open();
   go(() => store.current.update(1, { labels: ['car'] }));
   await reply(await sent(1), on_server(1, { labels: ['car'], version: 2 }));
-  list = [on_server(1, { labels: ['van'], version: 3, updated_by: { id: 2 } })];
+  list = [on_server(1, { version: 3, ...since })];
   await refetch();
-  expect(store.current.annotations[0].labels).toEqual(['van']);
+  expect(store.current.annotations[0].labels).toEqual(since.labels);
   go(() => store.current.undoLast());
   await quiet();
-  expect(requests.slice(1).map(r => [r.method, r.body])).toEqual([]);
+  expect(requests.slice(1).map(r => [r.method, r.body])).toEqual(sent_then);
 });
 
 it('a change waiting, theirs listed meanwhile: not sent from a version people did not see', async () => {
@@ -137,17 +141,109 @@ it('refused, then saved in another set: with what was said since', async () => {
   const { action } = toaster.show.mock.calls.at(-1)[0];
   go(() => action.onClick());
   expect((await sent(2)).body.labels).toEqual(['car']);
+  // refused there too: it's one region, not the two tries
+  await reply(requests[1], { error: 'archived too' }, 403);
+  await waitFor(() => expect(says().at(-1)).toBe('Could not save the region: archived too'));
 });
 
-it('Bob signs in while Alice POST is in flight: her region is not in his list', async () => {
+it('refused, and deleted meanwhile: nobody misses it', async () => {
   const store = await open();
-  go(() => store.current.create({ ...box, labels: ['secret'] }));
+  let id;
+  go(() => { ({ id } = store.current.create(box)); });
+  go(() => store.current.remove(id));
+  await reply(await sent(1), { error: 'archived' }, 403);
+  await waitFor(() => expect(store.current.saving).toBe(false));
+  await quiet();
+  expect([says(), store.current.said, store.current.can_undo]).toEqual([[], null, false]);
+});
+
+it('Bob signs in while Alice POST is in flight: her region is not in his list, nor her set in his', async () => {
+  const onSaved = vi.fn(), known_sets = annotationGroupsQuery('p').queryKey;
+  const store = await open({ onSaved });
+  go(() => store.current.create({ ...box, group: OWN_GROUP, labels: ['secret'] }));
   const post = await sent(1);
   session = bob; list = [];
   await act(async () => { await setUser(client, bob); });
   await waitFor(() => expect(store.current.annotations).toEqual([]));
+  client.setQueryData(known_sets, { groups: [] });
+  // the grid of inputs, with his counts
+  client.setQueryData(['inputs', 'p', {}], { pages: [{ inputs: [{ id: 5, annotations: 7 }] }] });
   await reply(post, on_server(100, { labels: ['secret'], created_by: { id: 1 } }));
   expect(store.current.annotations.map(a => a.labels)).toEqual([]);
+  expect([client.getQueryData(known_sets).groups, onSaved.mock.calls]).toEqual([[], []]);
+  expect(client.getQueryData(['inputs', 'p', {}]).pages[0].inputs[0].annotations).toBe(7);
+});
+
+it('someone deleted a region we drew before we knew it was saved: it is not said to be added, nor undone', async () => {
+  const store = await open();
+  go(() => store.current.create(box));
+  await reply(await sent(1), on_server(100, { version: 2, deleted_at: '2026-12-31T10:00:00' }), 200);
+  await waitFor(() => expect(store.current.saving).toBe(false));
+  expect([store.current.annotations.map(a => a.id), store.current.said, store.current.can_undo]).toEqual([[1], null, false]);
+});
+
+// drawn, and its first label: one thing to undo
+it.each([
+  ['nobody', { labels: ['car'] }, [['DELETE', 'version=2']]],
+  ['someone else', { labels: ['van'], version: 3, updated_by: { id: 2 } }, []],
+  ['someone else, who says why (bug: their words went with it)', { labels: ['car'], description: 'far', version: 3, updated_by: { id: 2 } }, []],
+  ['someone else, and it is as it was again', { labels: ['car'], version: 4, updated_by: { id: 2 } }, [['DELETE', 'version=4']]],
+])('undoing a drawing deletes it, unless someone changed it since. Changed by: %s', async (_, since, then) => {
+  const store = await open();
+  let id;
+  go(() => { ({ id } = store.current.create(box)); });
+  go(() => store.current.update(id, { labels: ['car'] }, { finishes: true }));
+  await reply(await sent(1), on_server(100, { region: { type: 'bbox', ...box } }), 201);
+  await reply(await sent(2), on_server(100, { labels: ['car'], version: 2, updated_by: { id: 1 } }));
+  list = [on_server(1), on_server(100, { region: { type: 'bbox', ...box }, version: 2, updated_by: { id: 1 }, ...since })];
+  await refetch();
+  go(() => store.current.undoLast());
+  await quiet();
+  expect(requests.slice(2).map(r => [r.method, new URL(r.url, 'http://x').search.match(/version=\d+/)[0]])).toEqual(then);
+});
+
+it('deleted, undone, then someone else changed it: doing it again leaves it', async () => {
+  const store = await open();
+  go(() => store.current.remove(1));
+  await reply(await sent(1), on_server(1, { version: 2 }));
+  go(() => store.current.undoLast());
+  await reply(await sent(2), on_server(1, { version: 3 }));
+  list = [on_server(1, { labels: ['van'], version: 4, updated_by: { id: 2 } })];
+  await refetch();
+  go(() => store.current.redoLast());
+  await quiet();
+  expect(requests).toHaveLength(2);
+  expect(store.current.annotations[0].labels).toEqual(['van']);
+});
+
+it('a delete refused: there is nothing to undo', async () => {
+  const store = await open();
+  go(() => store.current.remove(1));
+  await reply(await sent(1), { error: 'no' }, 400);
+  await waitFor(() => expect(says()).toEqual(['Could not delete the annotation: no']));
+  expect([store.current.annotations.length, store.current.can_undo]).toEqual([1, false]);
+});
+
+it('copies undone, then done again: brought back, not made again. Where they are is said when it is not here', async () => {
+  const store = await open();
+  const theirs = { id: 50, group: 3, input: 7, x: 1, y: 2, w: 3, h: 4, labels: ['car'], description: '', version: 1 };
+  go(() => { store.current.copyMany([{ input: { id: 7 }, annotation: theirs }, { input: { id: 8 }, annotation: { ...theirs, id: 51, input: 8 } }], { id: 2 }, () => box); });
+  await sent(2);
+  await reply(requests[0], on_server(100, { input_id: 7 }), 201);
+  await reply(requests[1], on_server(101, { input_id: 8 }), 201);
+  await waitFor(() => expect(says()).toEqual(['Copied 2 regions, on other inputs']));
+  go(() => store.current.undoLast());
+  expect(requests).toHaveLength(2);
+  toaster.show.mock.calls[0][0].action.onClick();
+  await sent(4);
+  await reply(requests[2], on_server(100, { input_id: 7, version: 2 }));
+  await reply(requests[3], on_server(101, { input_id: 8, version: 2 }));
+  await waitFor(() => expect(says().at(-1)).toBe('Undone'));
+  go(() => store.current.undos.redo(store.current.undos.last_undone(7)));
+  await sent(6);
+  expect(requests.slice(2).map(r => `${r.method} ${r.url.split('?')[0]}`)).toEqual([
+    'DELETE /api/v1/annotations/100', 'DELETE /api/v1/annotations/101', 'POST /api/v1/annotations/100/restore', 'POST /api/v1/annotations/101/restore',
+  ]);
 });
 
 it('Ctrl+Z of Bob is not for what Alice did', async () => {
@@ -194,6 +290,37 @@ it('what was done on the next input is still said when the one before is saved',
   go(() => store.current.say('Pasted 2 regions'));
   await reply(await sent(1), on_server(100, { labels: ['first'] }));
   expect(store.current.said?.message).toBe('Pasted 2 regions');
+});
+
+it('two changes, the first one is saved: only the last is said, that Ctrl+Z undoes', async () => {
+  const store = await open();
+  go(() => store.current.update(1, { labels: ['car'] }));
+  go(() => store.current.update(1, { x: 5, y: 0, w: 20, h: 20 }));
+  await reply(await sent(1), on_server(1, { labels: ['car'], version: 2 }));
+  expect(store.current.said).toBeNull();
+  await reply(await sent(2), on_server(1, { labels: ['car'], region: { type: 'bbox', x: 5, y: 0, ...size }, version: 3 }));
+  await waitFor(() => expect(store.current.said?.message).toMatch(/^Moved/));
+});
+
+it('a region drawn, another one, then the label of the first: Ctrl+Z takes the label back, not a region', async () => {
+  const store = await open();
+  let id;
+  go(() => { ({ id } = store.current.create(box)); });
+  go(() => store.current.create({ ...box, x: 50 }));
+  go(() => store.current.update(id, { labels: ['car'] }, { finishes: true }));
+  go(() => store.current.undoLast());
+  expect(store.current.annotations.map(a => [a.x, a.labels])).toEqual([[1, []], [9, []], [50, []]]);
+});
+
+it('the grid of inputs counts them like the server: those of the set filtered by, else of the sets that are not archived', async () => {
+  const set = (id, archived) => ({ id, name: `s${id}`, visibility: 'everyone', archived });
+  [list, sets] = [[on_server(1), on_server(2), on_server(3), on_server(4, { set_id: 3 })], [set(2, false), set(3, true)]];
+  const grids = [{}, { annotation_set: '3' }, { annotation_set: '2' }].map(filters => ['inputs', 'p', filters]);
+  for (const grid of grids) client.setQueryData(grid, { pages: [{ inputs: [{ id: 5, annotations: 9 }, { id: 6, annotations: 9 }] }] });
+  const store = await open();
+  go(() => store.current.remove(1));
+  await reply(await sent(1), on_server(1, { version: 2 }));
+  expect(grids.map(grid => client.getQueryData(grid).pages[0].inputs.map(i => i.annotations))).toEqual([[2, 9], [1, 9], [2, 9]]);
 });
 
 it('undo of a region that is gone does not say Undone', async () => {
@@ -252,6 +379,34 @@ it('several relabeled, one changed by someone else since: undoing leaves that on
   await quiet();
   expect(requests.slice(2).map(({ url, body }) => [url, body.labels])).toEqual([['/api/v1/annotations/1', []]]);
   expect(says().at(-1)).toContain('someone changed them meanwhile');
+});
+
+it('several relabeled, undone before they are saved: only Undone is said', async () => {
+  const store = await open();
+  go(() => store.current.relabelMany([{ input: { id: 5 }, annotation: { ...on_server(1), group: 2 } }], () => ['car']));
+  const first = await sent(1);
+  go(() => store.current.undoLast());
+  await reply(first, on_server(1, { labels: ['car'], version: 2 }));
+  await reply(await sent(2), on_server(1, { version: 3 }));
+  await waitFor(() => expect(store.current.saving).toBe(false));
+  await quiet();
+  expect(says()).toEqual(['Undone']);
+});
+
+it('several deleted, one changed by someone else: says why that one is still there', async () => {
+  list = [on_server(1), on_server(2)];
+  const store = await open();
+  go(() => { store.current.removeMany(list.map(a => ({ input: { id: 5 }, annotation: { ...a, group: 2 } }))); });
+  await sent(2);
+  list = [on_server(1, { version: 2, updated_by: { id: 2 } })];
+  await reply(requests[0], { reason: 'stale_version', annotation: list[0] }, 409);
+  await reply(requests[1], on_server(2, { version: 2 }));
+  await waitFor(() => expect(says()).toEqual(['Deleted 1 region. Not the other 1: someone changed them meanwhile']));
+  // only what was done is undone
+  go(() => store.current.undoLast());
+  await reply(await sent(3), on_server(2, { version: 3 }));
+  await waitFor(() => expect(says().at(-1)).toBe('Undone'));
+  expect(requests[2].url).toContain('/annotations/2/restore');
 });
 
 it('deleted then brought back: a list asked before shows neither without it, nor as it was before', async () => {

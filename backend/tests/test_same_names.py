@@ -36,6 +36,10 @@ def test_the_runs_page():
   same(re.findall(r"'(\w+)'", re.search(r'^STATUSES = \((.*)\)', runs_list, re.M)[1]), 'runs_statuses')
 
 
+def test_the_annotations_page():
+  same(int(re.search(r'^MAX_PAGE = (\d+)', (BACKEND / 'api' / 'annotations_browse.py').read_text(), re.M)[1]), 'annotations_page_max')
+
+
 def test_inputs():
   from backend.bucket_inputs import VIRTUAL_ROOT
   same(VIRTUAL_ROOT, 'bucket_inputs_root')
