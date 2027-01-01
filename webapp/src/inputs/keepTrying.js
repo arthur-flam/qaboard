@@ -3,10 +3,11 @@
 import { create } from "zustand";
 import { Intent } from "@blueprintjs/core";
 
-import { errorMessage, errorStatus, isRetryable } from "../api/http";
+import { errorMessage, errorReason, errorStatus, isRetryable } from "../api/http";
 import { resetAfterEachTest } from "../testState";
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
+import { signed_in_as_another } from "./annotations";
 
 // between two tries, the last one from then on
 const delays = [1000, 2000, 4000, 8000, 15000, 30000];
@@ -71,24 +72,25 @@ resetAfterEachTest(() => {
   told = 0;
 });
 
-// `task(again)`: `again` when a try failed before: the server may have done it, and its answer got lost
-// `ready(signed_out)`: before each try, throws when it can't be sent, e.g. NotTheirs. `signed_out`: the server said so at the last one
+// The server takes it for nobody's, or someone else's
+const is_not_as_them = error => errorStatus(error) === 401 || errorReason(error) === signed_in_as_another;
+
+// `task`: it may be done twice, when only the answer of a try got lost
+// `ready(ask)`: before each try, throws when it can't be sent, e.g. NotTheirs. `ask`: the server said that they aren't signed in
 export const keep_trying = async (task, ready) => {
   const wait = {};
-  let failed = 0, tried = false, signed_out = false;
+  let failed = 0, ask = false;
   try {
     for (;;) {
       try {
-        await ready?.(signed_out);
-        signed_out = false;
-        const again = tried;
-        tried = true;
-        return await task(again);
+        await ready?.(ask);
+        ask = false;
+        return await task();
       } catch (error) {
         const is_held = error instanceof NotTheirs;
-        // signed out meanwhile: once they sign in again
-        if (!is_held && !isRetryable(error) && errorStatus(error) !== 401) throw error;
-        signed_out ||= !is_held && errorStatus(error) === 401;
+        // not signed in anymore: once they are again
+        if (!is_held && !isRetryable(error) && !is_not_as_them(error)) throw error;
+        ask ||= !is_held && is_not_as_them(error);
         Object.assign(wait, { held: is_held ? error : null, why: is_held ? '' : errorStatus(error) === null ? "QA-Board doesn't answer." : errorMessage(error) });
         waits.add(wait);
         say();

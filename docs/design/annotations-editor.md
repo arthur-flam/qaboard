@@ -40,6 +40,10 @@ on `1`–`9`: of the region selected, or, when none is, of the next regions (the
 When the server can't be reached, changes stay on the screen, are sent again (`keepTrying.js`), and the line says how many wait. The page warns before it's closed.
 **What isn't saved yet is kept apart from what the server said** (`pendingAnnotations.js`), and laid over it when shown: an answer that left the server before a change can't undo it on the screen. It's by project and
 outlives the viewer. Changes to a region are sent one after the other, each from the version people saw when they made it: what we saved since counts, what someone else saved doesn't.
+**Each change is done once.** A proxy can give up on a request that the server then does. So the browser chooses the public id of each region it makes, and sends it again with the same one: the server answers the one
+it made, as it is now ([public-ids.md](public-ids.md)). Changed since: theirs shows, and what was done here meanwhile conflicts as usual. Deleted since: it goes away. Other changes say the version they start from, also bringing back.
+**As who made it.** Someone else can sign in in another tab, and this one doesn't know. Each change says whose it is (`X-QABoard-Signed-In-As`), and the server refuses it when that's not who is signed in
+(`409`, `signed_in_as_another`: not a `403`, they may well have the right). This tab then asks who is, tells them, and keeps the change until the first person is back. Scripts don't send it. Sets' own changes don't either.
 **Nobody writes over what they didn't see.** When someone else changed a region first, theirs stays, all that waited for that region is dropped, and the message says what. Undo and redo too leave
 alone what someone else changed since, also among several regions. Undo is each person's: the next one to sign in in this tab can't undo what the one before did, nor sees what of theirs isn't saved.
 What's rendered comes from stores and the query's cache only, never from a module's variables nor a ref: the React Compiler keeps what was computed

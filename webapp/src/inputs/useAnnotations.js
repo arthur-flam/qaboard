@@ -299,8 +299,10 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     const saved_one = saving.then(({ saved, made }) => {
       drawings.current.set(saved.id, drawn);
       if (pending.is_signed_in()) onSaved?.(id, saved, made);
+      // (someone deleted it before we had the server's answer)
+      if (saved.deleted_at) undos.forget(drawn);
       // who sees their set: the panel always says it, next to "Save in"
-      if (!quiet) say_done(`${is_whole(fields) ? whole_done('+', fields) : `Added ${annotation_label(fields) || 'a region'}`}${made ? ` to your own set, ${made.name}` : ''}${hint}`, drawn);
+      else if (!quiet) say_done(`${is_whole(fields) ? whole_done('+', fields) : `Added ${annotation_label(fields) || 'a region'}`}${made ? ` to your own set, ${made.name}` : ''}${hint}`, drawn);
       track('annotation_create', { method: fields.method ?? 'manual', labels: fields.labels?.length ?? 0 }, { project_id: project });
       recount();
       return saved;

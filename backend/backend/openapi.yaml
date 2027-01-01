@@ -2691,8 +2691,12 @@ paths:
         sent explicitly, it's about the whole input, of any format: then it needs a label or a description (`nothing_said`). You write in the sets you created, and in those whose creator lets others edit them.
         Without `set`, the box goes to a set of your own (`own_set_name` in `GET /annotation-sets`), made the first time and
         seen by everyone who can open the input: the answer's `set_id` says which. At most 10,000 boxes per input and set (`413`). `409` (`archived_set`) in an archived set.
+
+        **To send it again without making two**, when no answer came, choose its `public_id`: once it's made, the same request answers `200` with the
+        annotation as it is now, maybe changed or deleted (`deleted_at`) since.
       parameters:
         - $ref: "#/components/parameters/inputId"
+        - $ref: "#/components/parameters/signedInAs"
       requestBody:
         required: true
         content:
@@ -2709,7 +2713,13 @@ paths:
                 color: {$ref: "#/components/schemas/AnnotationColor"}
                 attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
                 method: {type: string, default: manual, description: "`manual`, `script`, `import` or `model:<name>`."}
+                public_id: {type: string, pattern: "^[a-z2-7]{16}$", description: "The annotation's public id, chosen at random: 16 characters of `a-z` and `2-7`, not only digits. Default: the server's choice. Refused (`400`, `invalid_public_id`, whatever the cause) when it's malformed, or the one of an annotation someone else made, or of another input."}
       responses:
+        "200":
+          description: You had added it already, with this `public_id`. The annotation, as it is now.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Annotation"}
         "201":
           description: The annotation.
           content:
@@ -2719,7 +2729,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {description: "The set is archived (`archived_set`)."}
+        "409": {description: "The set is archived (`archived_set`). Or someone else is signed in (`signed_in_as_another`)."}
         "413": {description: "Too many boxes on this input in this set (`too_many_annotations`), or a description too long (`too_long`)."}
 
   /inputs/annotated:
@@ -3198,6 +3208,7 @@ paths:
         box, it replaces one whose width and height are swapped. What isn't sent stays as it is. `POST` does the same, for proxies that drop the body of `PATCH`.
       parameters:
         - $ref: "#/components/parameters/annotationId"
+        - $ref: "#/components/parameters/signedInAs"
       requestBody:
         required: true
         content:
@@ -3231,6 +3242,7 @@ paths:
       description: Hides it, with its history. `POST /annotations/{annotation_id}/restore` undoes it.
       parameters:
         - $ref: "#/components/parameters/annotationId"
+        - $ref: "#/components/parameters/signedInAs"
         - {name: version, in: query, required: true, description: The version you saw., schema: {type: integer}}
         - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
       responses:
@@ -3252,6 +3264,7 @@ paths:
       summary: Restore a deleted annotation
       parameters:
         - $ref: "#/components/parameters/annotationId"
+        - $ref: "#/components/parameters/signedInAs"
       requestBody:
         content:
           application/json:
@@ -9815,6 +9828,13 @@ components:
         oneOf:
           - {type: string, pattern: '^[a-z2-7]{16}$'}
           - {type: integer}
+    signedInAs:
+      name: X-QABoard-Signed-In-As
+      in: header
+      description: >-
+        For pages people leave open: the id of who they show as signed in. When someone else is, because they signed in in another tab, nothing is
+        saved: `409`, `signed_in_as_another`. Scripts don't need it.
+      schema: {type: string}
     browsedSets:
       name: sets
       in: query
@@ -10070,7 +10090,7 @@ components:
     StaleAnnotation:
       description: >-
         Someone changed the annotation meanwhile (`stale_version`, with the current `annotation` and its `version`),
-        it is deleted (`deleted`, `already_deleted`), or isn't (`not_deleted`).
+        it is deleted (`deleted`, `already_deleted`), or isn't (`not_deleted`). Or someone else is signed in (`signed_in_as_another`).
       content:
         application/json:
           schema:

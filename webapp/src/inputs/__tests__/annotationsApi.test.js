@@ -9,7 +9,7 @@ import {
   annotationGroupsQuery, inputAnnotationsQuery, annotationHistoryQuery, groupLabelsQuery, createAnnotation, updateAnnotation, region_of, place_words, size_words, change_done,
   deleteAnnotation, restoreAnnotation, createAnnotationGroup, stale_annotation, group_name_problem, normalize_group_name,
   default_draw_group, drawable_groups, listed_groups, sharing_words, is_narrower, other_annotators, OWN_GROUP, annotation_region, to_input_pixels, clean_labels, said_fields, annotation_changes, from_annotation,
-  describe_change, same_aspect, method_label, input_size, is_saved_id, temporary_id, is_group_visible, disagreements_of,
+  describe_change, same_aspect, method_label, input_size, is_saved_id, new_public_id, temporary_id, is_group_visible, disagreements_of,
 } from '../annotations';
 import { annotation_frame } from '../useShownFile';
 import { relabel } from '../picked';
@@ -134,8 +134,8 @@ describe('the API', () => {
     expect(calls[1]).toMatchObject({ method: 'PATCH', url: '/api/v1/annotations/9', body: { region: { x: 5 }, labels: ['a'], version: 3 } });
     await deleteAnnotation(9, 4);
     expect(calls[2]).toMatchObject({ method: 'DELETE', url: '/api/v1/annotations/9?version=4' });
-    await restoreAnnotation(9);
-    expect(calls[3]).toMatchObject({ method: 'POST', url: '/api/v1/annotations/9/restore' });
+    await restoreAnnotation(9, 5);
+    expect(calls[3]).toMatchObject({ method: 'POST', url: '/api/v1/annotations/9/restore', body: { version: 5 } });
     expect((await createAnnotationGroup({ project: 'p', name: ' review / flare ', visibility: 'personal' })).personal).toBe(true);
     expect(calls[4].body).toEqual({ project: 'p', name: 'review/flare', visibility: 'personal' });
     // the user's own set, that the server makes: not named
@@ -296,8 +296,9 @@ describe('helpers', () => {
   });
 
   test('ids of annotations being saved', () => {
-    const id = temporary_id();
-    expect(is_saved_id(id)).toBe(false);
+    const public_id = new_public_id();
+    expect(is_saved_id(public_id)).toBe(true);
+    expect(is_saved_id(temporary_id(public_id))).toBe(false);
     expect(is_saved_id(12)).toBe(true);
     expect(is_saved_id('12')).toBe(true);
   });

@@ -47,6 +47,15 @@ def test_inputs():
   same(re.search(r"^    InputKind: \{type: string, enum: \[([^\]]+)\]", (BACKEND / 'openapi.yaml').read_text(), re.M)[1].split(', '), 'file_kinds')
 
 
+def test_who_is_signed_in():
+  from backend.api.input_annotations import SIGNED_IN_AS_HEADER
+  from qaboard.conventions import Reason
+  same([SIGNED_IN_AS_HEADER, Reason.SIGNED_IN_AS_ANOTHER], 'signed_in_as')
+  spec = (BACKEND / 'openapi.yaml').read_text()
+  for name in NAMES['signed_in_as']['value']:
+    assert name in spec
+
+
 def test_regions():
   spec = (BACKEND / 'openapi.yaml').read_text()
   schemas = [re.search(rf"^    {name}:\n(.*?)\n\n", spec, re.S | re.M)[1] for name in ('BoxRegion', 'OutlineRegion', 'PointRegion', 'IntervalRegion', 'LinesRegion')]

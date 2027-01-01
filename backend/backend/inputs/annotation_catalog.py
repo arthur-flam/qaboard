@@ -486,23 +486,27 @@ def record_change(annotation_id: int, version: int, action: str, before: Optiona
         "before": jsonb(before), "after": jsonb(after)})
 
 
-def create_annotation(set_id: int, input_id: int, values: dict, user_id: Optional[int], now: Optional[datetime.datetime] = None) -> int:
+def create_annotation(set_id: int, input_id: int, values: dict, user_id: Optional[int], now: Optional[datetime.datetime] = None, public_id: Optional[str] = None) -> Optional[int]:
   """
   `values`: region, labels, description, color, attributes, method, output_id (cleaned). Its id, with its version 1 in the history.
+  `public_id`: the one the client chose. None when an annotation has it: who makes it at the same time is waited for
   """
   now = now or utcnow()
-  row = catalog.inserted("""
+  row = catalog.one_of("""
     INSERT INTO annotations (public_id, set_id, input_id, region, labels, description, color, attributes, method, output_id,
                        created_by, created_at, updated_by, updated_at, version)
     VALUES (:public_id, :set_id, :input_id, CAST(:region AS jsonb), CAST(:labels AS text[]), :description, :color, CAST(:attributes AS jsonb), :method, CAST(:output_id AS integer),
             CAST(:user_id AS integer), :now, CAST(:user_id AS integer), :now, 1)
+    ON CONFLICT (public_id) DO NOTHING
     RETURNING id
   """, {
-    "public_id": new_public_id(), "set_id": set_id, "input_id": input_id, "region": jsonb(values.get('region')),
+    "public_id": public_id or new_public_id(), "set_id": set_id, "input_id": input_id, "region": jsonb(values.get('region')),
     "labels": values.get('labels') or [], "description": values.get('description') or '', "color": values.get('color'),
     "attributes": jsonb(values.get('attributes')), "method": values.get('method') or 'manual',
     "output_id": values.get('output_id'), "user_id": user_id, "now": now,
   })
+  if row is None:
+    return None
   after = {key: values.get(key) for key in SNAPSHOT}
   after.update(labels=values.get('labels') or [], description=values.get('description') or '', method=values.get('method') or 'manual')
   record_change(row['id'], 1, 'create', None, after, user_id, now)
