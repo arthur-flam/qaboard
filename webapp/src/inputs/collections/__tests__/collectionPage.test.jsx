@@ -334,3 +334,43 @@ describe('searching collections', () => {
     await waitFor(() => expect(history.location.search).toContain('archived'));
   });
 });
+
+describe('over the inputs: what ran on it, in a few words', () => {
+  const line = () => screen.findByRole('button', { name: /· 2 versions$/ });
+  const at = new Date(Date.now() - 50 * 60e3).toISOString();
+  const batch = { id: 4, label: 'hard', commit: 'abcdef12', branch: 'main', message: 'm', project: 'p', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [2], user_name: null, committer_name: 'alice', last_run_at: at };
+
+  // bug: "Last run", without a date
+  test('the last time', async () => {
+    stub({ 'GET /api/v1/collections/7/batches': { batches: [batch], next: null } });
+    render();
+    await waitFor(async () => expect(await line()).toHaveTextContent('Last run 50 minutes ago · 2 versions'));
+  });
+
+  test('none', async () => {
+    stub();
+    render();
+    await waitFor(async () => expect(await line()).toHaveTextContent('No batch ran on it · 2 versions'));
+  });
+
+  // bug: "No batch ran on it" when the server didn't answer
+  test.each([
+    ['the server fails', { error: 'boom' }, 400, 'boom'],
+    ['it has others to look through', { batches: [], next: 'ponmlkjihgfedcba' }, 200, 'None lately from p'],
+  ])('we cannot tell: %s', async (_, answer, status, said) => {
+    stub({ 'GET /api/v1/collections/7/batches': answer }, { 'GET /api/v1/collections/7/batches': status });
+    render();
+    await screen.findByText(new RegExp(said));
+    expect(await line()).toHaveTextContent(/^Batches · 2 versions$/);
+  });
+});
+
+// bug: disabled, without saying why. The server finds the next one, whatever the counts
+test('Annotate works when the counts fail', async () => {
+  stub({ 'GET /api/v1/collections/7/summary': { error: 'boom' } }, { 'GET /api/v1/collections/7/summary': 400 });
+  render();
+  await screen.findAllByText(/boom/);
+  const annotate = screen.getByRole('button', { name: 'Annotate' });
+  expect(annotate).toBeEnabled();
+  expect(annotate).toHaveAttribute('title', 'Opens the first input without annotations');
+});

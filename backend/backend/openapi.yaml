@@ -3099,45 +3099,7 @@ paths:
           description: The counts.
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  total: {type: integer, description: The annotations that match.}
-                  inputs: {type: integer, description: The inputs they are on.}
-                  coverage:
-                    type: object
-                    description: "How many inputs are annotated, among those there are to annotate. The others: `GET /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`."
-                    properties:
-                      annotated: {type: integer, description: "How many of `of` have annotations in the sets filtered by, whatever the other filters."}
-                      of: {type: integer, description: "What there is to annotate: the project's inputs (under `folder`), as the Inputs page lists them, of the `kinds` below. With `collection`: that collection's inputs."}
-                      all_inputs: {type: integer, description: "`of`, of any kind."}
-                      kinds: {type: array, description: "The kinds of files that `of` is limited to: those that the sets filtered by have annotations on. Empty: not limited.", items: {$ref: "#/components/schemas/InputKind"}}
-                  unlisted:
-                    type: object
-                    description: "Why `inputs` can be more than `coverage.annotated`, when sets, a folder or a collection are the only filters: annotated inputs that aren't in `coverage.of`."
-                    properties: {count: {type: integer}, missing_files: {type: integer, description: "Those whose file the server found missing."}}
-                  disagreements:
-                    type: object
-                    description: "What `disagree=1` keeps of those that match."
-                    properties: {count: {type: integer, description: The annotations.}, inputs: {type: integer, description: The inputs they are on.}}
-                  sets: {type: array, description: "The sets of the annotations that match, with their `count` and `inputs`. Those filtered by are there even with none.", items: {$ref: "#/components/schemas/AnnotationSet"}}
-                  labels:
-                    type: array
-                    description: At most 200.
-                    items: {type: object, properties: {label: {type: string}, count: {type: integer}, inputs: {type: integer}}}
-                  labels_total: {type: integer, description: "How many labels there are (that contain `labels_q`)."}
-                  unlabeled: {type: integer, description: The annotations without any label.}
-                  types:
-                    type: array
-                    items: {type: object, properties: {type: {type: string, enum: [bbox, polygon, point, interval, lines, whole]}, count: {type: integer}}}
-                  people:
-                    type: array
-                    items: {type: object, properties: {user: {description: "Null: people whose account was deleted.", oneOf: [{$ref: "#/components/schemas/UserRef"}, {type: "null"}]}, count: {type: integer}}}
-                  weeks:
-                    type: array
-                    description: "The last 26 weeks, those without any too."
-                    items: {type: object, properties: {week: {type: string, format: date, description: Its Monday.}, count: {type: integer, description: How many were made.}}}
-                  last_at: {type: [string, "null"], format: date-time, description: When the last of those that match was made.}
+              schema: {$ref: "#/components/schemas/AnnotationsSummary"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -11497,6 +11459,47 @@ components:
       maxProperties: 50
       additionalProperties: true
       description: "What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most. The web app keeps them."
+
+    AnnotationsSummary:
+      description: A project's annotations that match some filters, counted.
+      type: object
+      properties:
+        total: {type: integer, description: The annotations that match.}
+        inputs: {type: integer, description: The inputs they are on.}
+        coverage:
+          type: object
+          description: "How many inputs are annotated, among those there are to annotate. The others: `GET /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`."
+          properties:
+            annotated: {type: integer, description: "How many of `of` have annotations in the sets filtered by, whatever the other filters."}
+            of: {type: integer, description: "What there is to annotate: the project's inputs (under `folder`), as the Inputs page lists them, of the `kinds` below. With `collection`: that collection's inputs."}
+            all_inputs: {type: integer, description: "`of`, of any kind."}
+            kinds: {type: array, description: "The kinds of files that `of` is limited to: those that the sets filtered by have annotations on. Empty: not limited.", items: {$ref: "#/components/schemas/InputKind"}}
+        unlisted:
+          type: object
+          description: "Why `inputs` can be more than `coverage.annotated`, when sets, a folder or a collection are the only filters: annotated inputs that aren't in `coverage.of`."
+          properties: {count: {type: integer}, missing_files: {type: integer, description: "Those whose file the server found missing."}}
+        disagreements:
+          type: object
+          description: "What `disagree=1` keeps of those that match."
+          properties: {count: {type: integer, description: The annotations.}, inputs: {type: integer, description: The inputs they are on.}}
+        sets: {type: array, description: "The sets of the annotations that match, with their `count` and `inputs`. Those filtered by are there even with none.", items: {$ref: "#/components/schemas/AnnotationSet"}}
+        labels:
+          type: array
+          description: At most 200.
+          items: {type: object, properties: {label: {type: string}, count: {type: integer}, inputs: {type: integer}}}
+        labels_total: {type: integer, description: "How many labels there are (that contain `labels_q`)."}
+        unlabeled: {type: integer, description: The annotations without any label.}
+        types:
+          type: array
+          items: {type: object, properties: {type: {type: string, enum: [bbox, polygon, point, interval, lines, whole]}, count: {type: integer}}}
+        people:
+          type: array
+          items: {type: object, properties: {user: {description: "Null: people whose account was deleted.", oneOf: [{$ref: "#/components/schemas/UserRef"}, {type: "null"}]}, count: {type: integer}}}
+        weeks:
+          type: array
+          description: "The last 26 weeks, those without any too."
+          items: {type: object, properties: {week: {type: string, format: date, description: Its Monday.}, count: {type: integer, description: How many were made.}}}
+        last_at: {type: [string, "null"], format: date-time, description: When the last of those that match was made.}
 
     AnnotationChange:
       type: object

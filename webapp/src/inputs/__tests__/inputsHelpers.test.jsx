@@ -13,7 +13,7 @@ import {
   selection_provenance, filters_key, fetchMatchingIds,
   is_smart,
 } from '../api';
-import { pick_in_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
+import { pick_in_selection, move_focus, empty_selection, selected_inputs } from '../gridSelection';
 import { grid_layout, default_input_meta } from '../InputGrid';
 import { check_summary } from '../CheckFiles';
 import { facet_kind } from '../Metadata';
@@ -361,8 +361,8 @@ describe('selecting in the grid', () => {
   const item_at = i => loaded[i];
   const ids = state => [...state.selected.keys()];
 
-  test('one by one, and up to another', () => {
-    const pick = (state, index, options) => pick_in_selection(state, index, item_at, options);
+  test('one by one', () => {
+    const pick = (state, index) => pick_in_selection(state, index, item_at);
     let state = pick(empty_selection, 0);
     expect(ids(state)).toEqual([1]);
     state = pick(state, 1);
@@ -370,31 +370,16 @@ describe('selecting in the grid', () => {
     state = pick(state, 1);
     expect(ids(state)).toEqual([1]);
     expect(state.anchor).toBe(1);
-    // the range skips what isn't loaded
-    state = pick(pick(empty_selection, 0), 4, { shift: true });
-    expect(ids(state)).toEqual([1, 2, 4, 5]);
-    // its start stays, for another range
-    state = pick(state, 1, { shift: true });
-    expect(ids(state)).toEqual([1, 2, 4, 5]);
-    expect(state.anchor).toBe(0);
-    // a range adds to what was selected
-    state = pick({ ...pick(pick(empty_selection, 4), 3), anchor: 0 }, 1, { shift: true });
-    expect(ids(state).sort()).toEqual([1, 2, 4, 5]);
     expect(pick(state, 2)).toBe(state);
-    expect(ids(select_all(5, item_at))).toEqual([1, 2, 4, 5]);
   });
 
-  test('every matching input, loaded or not', () => {
-    const matching = { key: 'k', filters: { q: 'night', live: true } };
-    const state = select_matching([9, 1, 2, 7], new Map([[1, input(1)]]), matching);
-    // the server's order; those not loaded are known by their id
-    expect(ids(state)).toEqual([9, 1, 2, 7]);
-    expect(state.matching).toEqual({ ...matching, count: 4 });
+  test('those of every match that are loaded; without one of them, it is still said where they came from', () => {
+    const matching = { key: 'k', filters: { q: 'night', live: true }, count: 4 };
+    const state = { selected: new Map([[9, null], [1, input(1)], [2, null], [7, null]]), anchor: null, matching };
     expect(selected_inputs(state, new Map([[2, input(2)]])).map(i => i.id)).toEqual([1, 2]);
-    // without one of them, it's still said where the selection came from
     const toggled = pick_in_selection(state, 0, item_at);
     expect(ids(toggled)).toEqual([9, 2, 7]);
-    expect(toggled.matching.count).toBe(4);
+    expect(toggled.matching).toBe(matching);
   });
 
   test('arrows move in rows and columns', () => {

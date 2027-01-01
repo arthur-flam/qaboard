@@ -13,8 +13,8 @@ const overscan = 4;
 // `count`: how many items, some may not be loaded yet, `item_at(index)`: one, undefined until it is.
 // `layout_of(width)`: {columns, rows: how many, height_of(row), row_of(index), range_of(first row, last row) => [first index, last], move(index, key) => index or null}
 // `loadMore(last, first)`: those in view and a few more. `viewed`: the index of the one open over the page. `grid_ref`: for focus_grid.
-// Without `onSelectionChange`, they only open
-export const useTileGrid = ({ count, item_at, layout_of, loadMore, viewed, selection, onSelectionChange, onSelectAll, onOpen, grid_ref }) => {
+// `onSelectionChange(selection)`, `onSelectRange(from, to)` (with Shift), `onSelectAll()`: useGridSelection.js `grid`. Without them, they only open
+export const useTileGrid = ({ count, item_at, layout_of, loadMore, viewed, selection, onSelectionChange, onSelectRange, onSelectAll, onOpen, grid_ref }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
   const own_ref = useRef(null), container = grid_ref ?? own_ref;
@@ -80,22 +80,21 @@ export const useTileGrid = ({ count, item_at, layout_of, loadMore, viewed, selec
   // the checkbox's change, or the tile's click
   const pick = (event, index) => {
     setFocused(index);
-    onSelectionChange(pick_in_selection(selection, index, item_at, { shift: (event.nativeEvent ?? event).shiftKey }));
+    if ((event.nativeEvent ?? event).shiftKey && selection.anchor !== null) return onSelectRange(selection.anchor, index);
+    return onSelectionChange(pick_in_selection(selection, index, item_at));
   };
   const onKeyDown = event => {
     const handled = () => event.preventDefault();
     if (selectable && event.key === 'Escape' && has_selection) { handled(); event.stopPropagation(); return onSelectionChange(empty_selection); }
     if (selectable && event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey)) { handled(); return onSelectAll(); }
     // a tile's checkbox has the focus once clicked: only Space is for it. Buttons have their own keys
-    if (event.target.closest?.('button, a, audio') || (event.key === ' ' && event.target.closest?.('input'))) return undefined;
+    if (event.target.closest?.('button, audio') || (event.key === ' ' && event.target.closest?.('input'))) return undefined;
     if (event.key === 'Enter') { handled(); return onOpen?.(focus_index); }
     if (selectable && event.key === ' ') { handled(); return onSelectionChange(pick_in_selection(selection, focus_index, item_at)); }
     const next = move(focus_index, event.key);
     if (next === null) return undefined;
     handled();
-    if (selectable && event.shiftKey) {
-      onSelectionChange(pick_in_selection({ ...selection, anchor: focus_index }, next, item_at, { shift: true }));
-    }
+    if (selectable && event.shiftKey) onSelectRange(focus_index, next);
     setFocused(next);
     pending_focus.current = next;
     reveal(next);

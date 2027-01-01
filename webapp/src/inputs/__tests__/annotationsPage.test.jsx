@@ -3,7 +3,7 @@
  * Run with: cd webapp && npm test -- annotationsPage
  */
 import { InfiniteQueryObserver } from '@tanstack/react-query';
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { cleanup, act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { RouteMatch, history } from '../../routing/router';
@@ -346,6 +346,27 @@ test('people who disagree on a file: whose opinion each is, side by side', async
   await waitFor(() => expect(params().get('disagree')).toBe(null));
 });
 
+test('whole images: the switch is in the address, and the tiles show more than the region', async () => {
+  renderPage();
+  // what of the image shows
+  const picture = async () => (await tile('car, box on 1.jpg')).querySelector('svg[viewBox] image').closest('svg').getAttribute('viewBox');
+  const region = await picture();
+  const whole = screen.getByRole('switch', { name: 'Whole image' });
+  fireEvent.click(whole);
+  expect(params().get('uncropped')).toBe('1');
+  expect(whole).toBeChecked();
+  const image = await picture();
+  expect(image).toBe('0 0 1000 800');
+  expect(image).not.toBe(region);
+  fireEvent.click(whole);
+  expect(params().get('uncropped')).toBeNull();
+  expect(await picture()).toBe(region);
+  // a link that says it
+  cleanup();
+  renderPage('?uncropped=1');
+  expect(await picture()).toBe(image);
+});
+
 test('texts are not cut out of anything: no whole image to show', async () => {
   renderPage('', { '/api/v1/annotations/summary': { ...summary, types: [{ type: 'lines', count: 1 }] }, '/api/v1/annotations?': { annotations: [three[2]], sets: [truth], total: 3 } });
   await tile('overheating, lines on a.log');
@@ -540,25 +561,6 @@ describe('the next pages', () => {
     expect(checked(loaded(), rows)).toEqual(all_once);
   });
 
-  test('more were added since they were counted: the list goes on after that many, as people go', async () => {
-    let rows = list(70);
-    const asked = [];
-    renderPage('', {
-      '/api/v1/annotations/summary': { ...summary, total: 70 },
-      '/api/v1/annotations?': url => {
-        const params = new URLSearchParams(url.split('?')[1]), from = Number(params.get('offset')), limit = Number(params.get('limit'));
-        asked.push([from, limit]);
-        return [200, { annotations: rows.slice(from, from + limit), sets: [truth], total: from ? null : rows.length }];
-      },
-    });
-    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /^car/ }))[0]).getByRole('checkbox'));
-    rows = list(200);
-    fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
-    // those loaded, and at least another: it loads when people get there, not before
-    await waitFor(() => expect(screen.getByRole('grid', { name: 'Annotations' })).toHaveAttribute('aria-rowcount', '121'));
-    expect(asked).toEqual([[0, 60], [59, 61]]);
-  });
-
   test('one that fails is not asked again until people say so', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let fails = true;
@@ -569,11 +571,10 @@ describe('the next pages', () => {
       '/api/v1/annotations?': url => {
         const params = new URLSearchParams(url.split('?')[1]), from = Number(params.get('offset'));
         asked[from ? 'next' : 'first']++;
-        return from && fails ? [404, { error: 'This set is gone' }] : [200, { annotations: many.slice(from, from + 61), sets: [truth], total: from ? null : 70 }];
+        return from && fails ? [404, { error: 'This set is gone' }] : [200, { annotations: many.slice(from, from ? from + 61 : 3), sets: [truth], total: from ? null : 70 }];
       },
     });
-    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /^car/ }))[0]).getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
+    // (the first ones don't fill the screen)
     expect(await screen.findByText(/Could not load the next annotations: This set is gone/)).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(asked.next).toBe(1);
