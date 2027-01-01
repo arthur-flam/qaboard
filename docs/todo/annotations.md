@@ -103,6 +103,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Imports read COCO's boxes, and its outlines with `--outlines`** (one polygon, up to 1,000 points: the others keep their box), not its masks nor keypoints, and no other format (YOLO, Pascal VOC, CVAT's XML): `qaboard.annotations.save()` takes what a few lines of Python read.
 - **Batches with `one_run_per: annotation` that the server lists with the project's code** (*Available Tests*, when the code computes the batches) show a run per input, with a warning: that code has no token to read
   the annotations. The batch itself is right.
+- **Scripts with a `qa` from before September 2027 that save what `find()` gave** in its set look like its source: people's corrections in it are lost at the next import, the set's color becomes each one's, and the imported labels of whole
+  files are deleted, as that `find()` doesn't give them. The server can't tell. It refuses those that were drawn, that would be copied. The history has what changed.
+- **What a script removes from a set with `save(..., complete=True)` comes back** with the next import of a file that still has it. Deleted in the web app, it doesn't.
 - **Comparisons count the annotations that changed only up to 100 per run**: beyond, they say that they differ.
 - **More than about 120 KB of annotations, once compressed, for one run on a runner that shares no folder** (Kubernetes with uploads): `qa batch` refuses, and says to choose fewer.
 - **The warning that `run()` never read its region stays silent when unsure**, e.g. for code that passes all its parameters on (`qaboard/region_use.py`). A false alarm would be worse.

@@ -75,7 +75,7 @@ def apis(monkeypatch):
     monkeypatch.setattr(catalog, name, mock)
     setattr(fake, name, mock)
   annotations = SimpleNamespace()
-  for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
+  for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'annotations_read', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
                'annotation_counts', 'whole_input_labels', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'whole_inputs_among', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(annotation_catalog, name, mock)
@@ -950,8 +950,8 @@ def test_the_first_box_needs_no_set(apis, dummy_app):
 # ==========================================
 
 def imported_row(external_id, version=1, imported_version=1, **kwargs):
-  row = annotation_row(external_id=external_id, version=version, imported_version=imported_version, **kwargs)
-  return {k: row[k] for k in ('id', 'input_id', 'external_id', 'version', 'imported_version', 'deleted_at', 'region', 'labels', 'description', 'color', 'attributes', 'method')}
+  row = annotation_row(public_id=None, external_id=external_id, version=version, imported_version=imported_version, **kwargs)
+  return {k: row[k] for k in ('id', 'public_id', 'input_id', 'external_id', 'version', 'imported_version', 'deleted_at', 'region', 'labels', 'description', 'color', 'attributes', 'method')}
 
 
 def said(label='car', x=10, **kwargs):
@@ -1170,6 +1170,7 @@ def importing(apis, monkeypatch):
   monkeypatch.setattr(apis.api.catalog, 'image_sizes_of', lambda ids: [{'id': i, 'image_width': w, 'image_height': h} for i, (w, h) in apis.sizes.items()])
   apis.annotations.inputs_seen.side_effect = lambda ids, *args: list(ids)
   apis.annotations.imported_annotations.return_value = []
+  apis.annotations.annotations_read.return_value = {}
   apis.annotations.live_counts.return_value = {}
   apis.annotations.set_named.return_value = apis.annotations.set_by_id.return_value = everyones(editors='everyone')
   return apis
@@ -1198,17 +1199,87 @@ def test_import(importing, dummy_app):
   assert len(apis.audited) == 1
 
 
-def test_imports_of_regions_only_keep_what_is_said_of_whole_inputs(importing, dummy_app):
-  """Bug: save(a_set, find(a_set)) deleted them, as find() doesn't give them"""
+def read_row(row, version=None, set_color=None, **then):
+  """An annotation as imports read it when it's given back (annotations_read): what it said at this version"""
+  return {**{key: row[key] for key in ('id', 'public_id', 'input_id')}, 'set_color': set_color, 'read': {**{key: row[key] for key in ('region', 'labels', 'description', 'color', 'attributes')}, **then}}
+
+
+def given_back(row, **kwargs):
+  return {'annotation': row['id'], 'version': row['version'], **{key: row[key] for key in ('region', 'labels', 'color')}, **kwargs}
+
+
+def planned_edits(edits, there, complete=False, **read):
+  from backend.inputs.annotation_imports import clean_import, plan_import
+  (of_input,), _ = clean_import({'inputs': [{'input': 5, 'edits': edits, 'complete': complete}]})
+  plan = plan_import({5: of_input}, there, {row['id']: read_row(row, **read) for row in there})
+  return plan, of_input
+
+
+def test_what_was_read_is_compared_with_what_it_said():
+  """Of the set, what a script changed is an edit: backend/integration_tests/test_annotations_round_trip.py has all the cases, with the SDK and the database"""
+  from backend.inputs.annotation_imports import clean_import, plan_import
+  imported, drawn = imported_row('1'), imported_row(None, id=41, imported_version=None)
+  plan, _ = planned_edits([given_back(imported), given_back(drawn, labels=['bus'])], [imported, drawn])
+  assert plan.unchanged == 1 and [(a['id'], values['labels']) for a, values in plan.edit] == [(41, ['bus'])] and not (plan.update or plan.add or plan.delete or plan.kept or plan.new_ids)
+  # the color that find() says is its set's
+  plan, _ = planned_edits([given_back(imported, color='red')], [imported], set_color='red')
+  assert plan.unchanged == 1
+  plan, _ = planned_edits([given_back(imported, color='red')], [imported], set_color='blue')
+  assert plan.edit[0][1]['color'] == 'red'
+  # the size of its input that we learned since is no change, and an edit keeps it
+  plan, _ = planned_edits([given_back(imported, region={'x': 10, 'y': 20, 'w': 30, 'h': 40}, labels=['bus'])], [imported])
+  assert plan.edit[0][1]['region'] == imported['region']
+  # boxes saved before regions had a type
+  box = imported_row('1', region={'x': 10, 'y': 20, 'w': 30, 'h': 40})
+  assert planned_edits([given_back(box)], [box])[0].unchanged == 1
+  plan, of_input = planned_edits([given_back(box, region={'type': 'bbox', 'x': 11, 'y': 20, 'w': 30, 'h': 40})], [box])
+  assert len(plan.edit) == 1 and not of_input.refused
+  # someone changed it since
+  now = {**imported, 'version': 3, 'labels': ['truck']}
+  for labels, unchanged, kept in ((['car'], 1, 0), (['truck'], 1, 0), (['bus'], 0, 1)):
+    plan, _ = planned_edits([{**given_back(imported), 'labels': labels}], [now], labels=['car'])
+    assert (plan.unchanged, len(plan.kept), len(plan.edit)) == (unchanged, kept, 0), labels
+  # we never had this version: nothing says what the script changed
+  (of_input,), _ = clean_import({'inputs': [{'input': 5, 'edits': [{**given_back(imported), 'version': 9}, {**given_back(drawn), 'version': 9, 'labels': ['bus']}]}]})
+  plan = plan_import({5: of_input}, [imported, drawn], {row['id']: {**read_row(row), 'read': None} for row in (imported, drawn)})
+  assert (plan.unchanged, [a['id'] for a in plan.kept]) == (1, [41])
+
+
+def test_lines_that_move_lose_their_text():
+  """It's the text of where they were"""
+  lines = imported_row('1', region={'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'ERROR'})
+  region = lambda **values: [given_back(lines, region={**lines['region'], **values})]  # noqa: E731
+  assert planned_edits(region(first_line=2), [lines])[0].edit[0][1]['region'] == {'type': 'lines', 'first_line': 2, 'last_line': 4}
+  assert planned_edits(region(first_line=2, quote='WARNING'), [lines])[0].edit[0][1]['region']['quote'] == 'WARNING'
+  # read again in the file, which changed
+  assert planned_edits(region(quote='WARNING'), [lines])[0].unchanged == 1
+
+
+def test_only_complete_edits_delete():
+  there = [imported_row('1'), imported_row('2', id=41, region=None, labels=['blurry']), imported_row('3', id=42, version=2), imported_row('4', id=43, deleted_at=DATE)]
+  plan, _ = planned_edits([given_back(there[0])], there)
+  assert (plan.unchanged, plan.not_given, plan.delete, plan.kept) == (1, 2, [], [])
+  plan, _ = planned_edits([given_back(there[0])], there, complete=True)
+  assert (plan.unchanged, plan.not_given, [a['id'] for a in plan.delete], [a['id'] for a in plan.kept]) == (1, 0, [41], [42])
+  # one that's refused stays
+  plan, of_input = planned_edits([given_back(there[0]), {**given_back(there[1]), 'labels': []}], there, complete=True)
+  assert ([a['id'] for a in plan.delete], [a['id'] for a in plan.kept]) == ([], [41, 42]) and of_input.refused[0]['annotation'] == 41
+
+
+def test_what_edits_are(importing, dummy_app):
   apis = importing
-  apis.annotations.imported_annotations.return_value = [imported_row('1'), imported_row('2', id=41, region=None, labels=['blurry']), imported_row('3', id=42, region=None, labels=['dark'], deleted_at=DATE)]
-  answer = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [said(id=1)], 'whole_input': False}]).get_json()
-  assert (answer['unchanged'], answer['deleted'], answer['kept'], answer['whole_inputs_kept']) == (1, 0, 0, 1)
-  # all that there is to say of it
-  answer = do_import(dummy_app, apis).get_json()
-  assert (answer['deleted'], answer['whole_inputs_kept']) == (1, 0)
-  for item in ({'annotations': [], 'whole_input': 'no'}, {'annotations': [said(id=2, region=None)], 'whole_input': False}):
-    assert do_import(dummy_app, apis, inputs=[{'input': 5, **item}]).get_json()['reason'] == 'invalid_inputs'
+  row = imported_row('1')
+  apis.annotations.imported_annotations.return_value = [row, imported_row('2', id=41, region=None, labels=['blurry'])]
+  apis.annotations.annotations_read.return_value = {40: read_row(row)}
+  answer = do_import(dummy_app, apis, inputs=[{'input': 5, 'edits': [given_back(row, labels=['bus'])]}]).get_json()
+  assert (answer['updated'], answer['deleted'], answer['not_given'], answer['refused']) == (1, 0, 1, [])
+  # like a person's: no method
+  assert [call.args[:3] for call in apis.annotations.change_imported.call_args_list if call.args[1]] == [('update', [(row, {**read_row(row)['read'], 'description': '', 'labels': ['bus']})], None)]
+  for item in ({'annotations': [], 'edits': []}, {}, {'edits': 'x'}, {'edits': [], 'complete': 'no'}, {'annotations': [], 'complete': True}):
+    assert do_import(dummy_app, apis, inputs=[{'input': 5, **item}]).get_json()['reason'] == 'invalid_inputs', item
+  # `annotation` is only for edits: a source's list deletes what it doesn't have
+  refused = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [given_back(row)]}]).get_json()
+  assert refused['refused'][0]['error'].startswith("Unknown keys: annotation, version") and refused['deleted'] == 0
 
 
 def test_imports_learn_the_sizes_of_images_nobody_looked_at(importing, dummy_app, monkeypatch):
@@ -1305,6 +1376,19 @@ def test_edit_boxes(apis, dummy_app):
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 10}}).status_code == 200
   apis.annotations.change_annotation.assert_not_called()
   assert len(apis.audited) == 2
+
+
+def test_edits_that_change_what_pages_count_and_search(apis, dummy_app):
+  """Bug: the slow summaries that are kept didn't see a new description. Nor are they counted again for nothing, e.g. each time a box moves"""
+  lines = {'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'ERROR'}
+  for current, values, changes in (
+    ({}, {'labels': ['bus']}, True), ({}, {'description': 'a tram'}, True), ({'region': lines}, {'region': {'first_line': 2, 'quote': 'WARNING'}}, True),
+    ({}, {'region': {'x': 12}}, False), ({}, {'color': 'red'}, False), ({}, {'attributes': {'score': 1}}, False), ({}, {'labels': ['car'], 'description': '', 'region': {'x': 10}}, False),
+  ):
+    apis.sql.annotations_changed.reset_mock()
+    apis.annotations.annotation_by_id.return_value = annotation_row(**current)
+    assert edit(dummy_app, apis, {'version': 3, **values}).status_code == 200, values
+    assert apis.sql.annotations_changed.call_count == changes, values
 
 
 def test_moved_boxes_are_checked_against_the_inputs_size(apis, dummy_app):

@@ -13,12 +13,13 @@ import { without_marks } from "../utils/withoutMarks";
 import label_styles from "./RegionLabel.module.css";
 import { scrollInPanel } from "./scrollInPanel";
 import styles from "./AboutInput.module.css";
+/** @import { Editor } from "./useAnnotationEditor" */
 
 const cx = (...names) => names.filter(Boolean).join(' ');
 
 // Type, Enter: said. The suggestions are the set's labels. Several, separated by commas
-const LabelInput = ({ editor, onDone }) => {
-  const { about, draw_group, file_keys } = editor;
+/** @param {Pick<Editor, 'about'> & { project: string, noun: string, group: any, keys: Editor['labels']['draw_keys'] }} props  `group`: the set they write in, `keys`: its labels */
+const LabelInput = ({ project, noun, about, group, keys }) => {
   const id = useId();
   const [text, setText] = useState('');
   const [chosen, setChosen] = useState(null);
@@ -27,8 +28,8 @@ const LabelInput = ({ editor, onDone }) => {
   // Enter or Esc is leaving the field: what it says is already saved, or forgotten
   const over = useRef(false);
   const parts = text.split(','), typed = parts.at(-1), before = parts.slice(0, -1);
-  const known = useKnownLabels(draw_group?.id, typed, editor.project);
-  const { options, completes } = suggest(typed, { ...file_keys, known, taken: [...about.labels, ...before.map(part => part.trim())], max: 7 });
+  const known = useKnownLabels(group?.id, typed, project);
+  const { options, completes } = suggest(typed, { ...keys, known, taken: [...about.labels, ...before.map(part => part.trim())], max: 7 });
   const shown = open && options.length > 0;
   // nothing typed: Enter says nothing by itself
   const marked = chosen !== null && options[chosen] ? chosen : typed.trim() && options.length ? 0 : null;
@@ -66,7 +67,6 @@ const LabelInput = ({ editor, onDone }) => {
     over.current = true;
     leave_field(input.current);
     over.current = false;
-    onDone?.();
   };
   const onKeyDown = event => {
     const { key } = event;
@@ -111,8 +111,8 @@ const LabelInput = ({ editor, onDone }) => {
         if (text.trim() && document.hasFocus() && !over.current) save(parts);
       }}
       onKeyDown={onKeyDown}
-      placeholder={about.labels.length ? 'Add…' : `Label the ${editor.noun}…`}
-      aria-label={`Label the ${editor.noun}`}
+      placeholder={about.labels.length ? 'Add…' : `Label the ${noun}…`}
+      aria-label={`Label the ${noun}`}
       aria-keyshortcuts="t"
       role="combobox"
       aria-expanded={shown}
@@ -130,14 +130,15 @@ const LabelInput = ({ editor, onDone }) => {
   </div>;
 };
 
-const Other = ({ editor, annotation }) => {
-  const group = editor.group_of(annotation.group);
+/** @param {Pick<Editor, 'user' | 'sets' | 'selection'> & { annotation: any }} props */
+const Other = ({ user, sets, selection, annotation }) => {
+  const group = sets.group_of(annotation.group);
   const row = useRef(null);
-  const selected = editor.selected === annotation.id;
+  const selected = selection.id === annotation.id;
   useEffect(() => { if (selected) scrollInPanel(row.current); }, [selected]);
-  const is_me = String(annotation.created_by?.id) === String(editor.user?.user_id);
+  const is_me = String(annotation.created_by?.id) === String(user?.user_id);
   return <li ref={row}>
-    <button type="button" className={styles.other} aria-current={selected} title={`In ${group?.name ?? 'a set'}, ${relative(annotation.updated_at ?? annotation.created_at)}`} onClick={() => editor.setSelected(selected ? null : annotation.id)}>
+    <button type="button" className={styles.other} aria-current={selected} title={`In ${group?.name ?? 'a set'}, ${relative(annotation.updated_at ?? annotation.created_at)}`} onClick={() => selection.select(selected ? null : annotation.id)}>
       <span className={styles.said}>
         {annotation.labels.map(label => <Tag key={label} minimal>{label}</Tag>)}
         {annotation.description && <span className={styles.why}>{without_marks(annotation.description)}</span>}
@@ -149,19 +150,21 @@ const Other = ({ editor, annotation }) => {
 
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 
-export const AboutInput = ({ editor, details }) => {
-  const { about, noun } = editor;
-  const { mine, labels, others } = about;
+// `details`: those of what's selected, when it's said of the whole input
+/** @param {Pick<Editor, 'user' | 'file' | 'annotations' | 'sets' | 'about' | 'selection' | 'labels'> & { project: string, details: React.ReactNode }} props */
+export const AboutInput = ({ project, user, file, annotations, sets, about, selection, labels, details }) => {
+  const { noun } = file;
+  const { mine, others } = about;
   const [describing, setDescribing] = useState(false);
   const field = useRef(null);
   useEffect(() => {
     if (describing) field.current?.querySelector('textarea')?.focus();
   }, [describing]);
   if (!about.can_write && others.length === 0 && !mine) return null;
-  const nothing = labels.includes(NOTHING_TO_MARK);
-  const said = labels.filter(label => label !== NOTHING_TO_MARK);
+  const nothing = about.labels.includes(NOTHING_TO_MARK);
+  const said = about.labels.filter(label => label !== NOTHING_TO_MARK);
   // marked since, in the same set
-  const regions = editor.annotations.filter(a => a.group === mine?.group && a.id !== mine.id && a.type !== 'whole').length;
+  const regions = annotations.all.filter(a => a.group === mine?.group && a.id !== mine.id && a.type !== 'whole').length;
   return <section aria-label={`About this ${noun}`} className={cx(styles.about, about.turned_on && styles.on)}>
     <h3 className={styles.title}>
       About this {noun}
@@ -174,17 +177,17 @@ export const AboutInput = ({ editor, details }) => {
     {about.can_write && <>
       <div className={styles.field}>
         {said.map(label => <Tag key={label} minimal onRemove={() => about.toggle(label)}>{label}</Tag>)}
-        <LabelInput editor={editor}/>
+        <LabelInput project={project} noun={noun} about={about} group={sets.draw_group} keys={labels.draw_keys}/>
       </div>
       <div className={styles.actions}>
         <Button
           size="small" variant={nothing ? 'solid' : 'minimal'} active={nothing} aria-pressed={nothing} aria-keyshortcuts="n" icon={nothing ? 'tick-circle' : 'circle'}
-          text={<>Nothing to mark {!editor.whole_selected && <Key>N</Key>}</>}
+          text={<>Nothing to mark {!labels.whole_selected && <Key>N</Key>}</>}
           title={nothing ? 'You looked, and found nothing to mark. Click to take it back' : `Say that you looked and found nothing: the ${noun} gets the label “${NOTHING_TO_MARK}”, that the Inputs page can filter by`}
           onClick={about.toggleNothing}
         />
         {!mine?.description && !describing && <Button size="small" variant="minimal" icon="align-left" text="Describe" title="Say more than a label" onClick={() => setDescribing(true)}/>}
-        {!!mine && <Button size="small" variant="minimal" icon="history" title="Its history, and who said it" aria-label={`What you said of the ${noun}: details`} active={editor.selected === mine.id} onClick={() => editor.setSelected(editor.selected === mine.id ? null : mine.id)}/>}
+        {!!mine && <Button size="small" variant="minimal" icon="history" title="Its history, and who said it" aria-label={`What you said of the ${noun}: details`} active={selection.id === mine.id} onClick={() => selection.select(selection.id === mine.id ? null : mine.id)}/>}
       </div>
       {nothing && regions > 0 && <p className={styles.note} role="status">
         <Icon icon="info-sign" size={12}/> It has {plural_number(regions, 'annotation')} since. <Button size="small" variant="minimal" text="Remove “nothing to mark”" onClick={about.toggleNothing}/>
@@ -193,9 +196,9 @@ export const AboutInput = ({ editor, details }) => {
         <DescriptionField description={mine?.description} onChange={about.describe}/>
       </div>}
     </>}
-    {!about.can_write && mine && <ul className={styles.others}><Other editor={editor} annotation={mine}/></ul>}
+    {!about.can_write && mine && <ul className={styles.others}><Other user={user} sets={sets} selection={selection} annotation={mine}/></ul>}
     {others.length > 0 && <ul className={styles.others} aria-label={`What others say of the ${noun}`}>
-      {others.map(annotation => <Other key={annotation.id} editor={editor} annotation={annotation}/>)}
+      {others.map(annotation => <Other key={annotation.id} user={user} sets={sets} selection={selection} annotation={annotation}/>)}
     </ul>}
     {details}
   </section>;

@@ -43,6 +43,8 @@ class FakeServer:
     self.imported = {}
     self.requests = []
     self.stale = False
+    # from before annotations that find() gave could be given back
+    self.older = False
     # a server from before only/exclude: it ignores them
     self.old = False
     # a server from before public ids (docs/design/public-ids.md): collections only have their integer id
@@ -123,23 +125,27 @@ class FakeServer:
     return response(200, {"inputs": answer, "known": sum(i['id'] is not None for i in answer)})
 
   def import_annotations(self, body):
-    """Like the server (backend/api/input_annotations.py import_annotations): what each input has is replaced. Refuses those with a negative x"""
-    done = dict.fromkeys(('added', 'updated', 'deleted', 'unchanged', 'kept', 'whole_inputs_kept'), 0)
+    """
+    Like the server (backend/api/input_annotations.py import_annotations): what each input has is replaced, but by `edits`. Refuses those with a negative x.
+    What it makes of `edits` in full: backend/integration_tests/test_annotations_round_trip.py
+    """
+    if self.older and not all('annotations' in of_input for of_input in body['inputs']):
+      return response(400, {"error": "`inputs` must be a list of {input, annotations: [...]}, with all the annotations of each input", "reason": "invalid_inputs"})
+    done = dict.fromkeys(('added', 'updated', 'deleted', 'unchanged', 'kept', 'not_given'), 0)
     refused, created = [], body['set'] not in self.imported
     saved = self.imported.setdefault(body['set'], {})
     for of_input in body['inputs']:
       before, now = saved.get(of_input['input'], {}), {}
-      for index, annotation in enumerate(of_input['annotations']):
-        key = str(annotation.get('id') or f"auto:{index}")
+      for index, annotation in enumerate(of_input.get('annotations', of_input.get('edits'))):
+        key = str(annotation.get('annotation') or annotation.get('id') or f"auto:{index}")
         if ((annotation['region'] or {}).get('x') or 0) < 0:
           refused.append({"input": of_input['input'], "id": annotation.get('id') and key, "index": index, "error": "`x` must be from 0"})
           continue
         now[key] = annotation
         done['added' if key not in before else 'unchanged' if before[key] == annotation else 'updated'] += 1
-      if not of_input.get('whole_input', True):
-        kept = {key: annotation for key, annotation in before.items() if annotation['region'] is None}
-        now.update(kept)
-        done['whole_inputs_kept'] += len(kept)
+      if 'edits' in of_input and not of_input.get('complete'):
+        done['not_given'] += len(set(before) - set(now))
+        now = {**before, **now}
       done['deleted'] += len(set(before) - set(now))
       saved[of_input['input']] = now
     return response(200, {"set": {"id": 1, "name": body['set']}, "created": created, **done, "refused": refused})
@@ -322,29 +328,43 @@ class TestSaveAnnotations(DataTestCase):
         self.assertEqual((one(segmentation)['w'], 'points' in one(segmentation)), (30, False))
       self.assertIn("1 of the 1", echo.call_args.args[0])
 
-  def test_what_find_gives_again(self):
-    """Its annotations, in another set or in the one they were imported in"""
-    from qaboard.input_collections import CollectionError
-    found = {"id": "uri77krxte74puod", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "created_by": "alice", "created_at": "2026-11-26T10:30:00Z", "method": "manual", "labels": ["car"], "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
-    self.save({"/mnt/data/a.raw": [found]}, name='copy')
-    self.save({"/mnt/data/a.raw": [{**found, "external_id": "17"}]})
-    self.assertEqual([[a['id'] for i in request['inputs'] for a in i['annotations']] for request in self.sent()], [["uri77krxte74puod"], ["17"]])
-    with self.assertRaisesRegex(CollectionError, "was drawn in labels/cars, not imported"):
-      self.save({"/mnt/data/a.raw": [found]})
+  FOUND = {"id": "uri77krxte74puod", "external_id": "17", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "created_by": "alice", "created_at": "2026-11-26T10:30:00Z", "method": "manual",
+           "labels": ["car"], "color": "red", "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
 
-  def test_what_find_left_out_is_not_deleted(self):
+  def test_what_find_gives_again(self):
+    """It says which annotations they are, whatever the set and how they were made. The server decides what changes"""
+    drawn = {key: value for key, value in self.FOUND.items() if key != 'external_id'}
+    new = {"id": 9, "x": 5, "y": 6, "w": 7, "h": 8, "label": "bus"}
+    sent = {"annotation": "uri77krxte74puod", "version": 3, "region": self.FOUND['region'], "labels": ["car"], "color": "red"}
+    for name, found in (('labels/cars', self.FOUND), ('labels/cars', drawn), ('copy', self.FOUND), ('abcdefghijklmnop', drawn)):
+      self.save({"/mnt/data/a.raw": [found, new], "/mnt/data/night/b.raw": [new]}, name=name)
+      (_, edits), (_, annotations) = [tuple(of_input.values()) for of_input in self.sent()[-1]['inputs']]
+      self.assertEqual(edits, [sent, {"id": 9, "region": {"type": "bbox", "x": 5, "y": 6, "w": 7, "h": 8}, "labels": ["bus"]}])
+      self.assertEqual([list(of_input) for of_input in self.sent()[-1]['inputs']], [['input', 'edits'], ['input', 'annotations']])
+      self.assertEqual(annotations, edits[1:])
+
+  def test_what_isnt_given_back_stays(self):
     """Bug: saving the regions that find() gave, in their set, deleted what it says of whole inputs"""
     image = "/mnt/data/a.raw"
     self.save({image: [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "car"}, {"id": 2, "region": None, "label": "blurry"}]})
-    found = {"id": "uri77krxte74puod", "external_id": "1", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "labels": ["bus"], "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
-    whole = {**found, "external_id": "2", "labels": ["blurry"], "region": None}
     with mock.patch('click.secho') as said:
-      saved = self.save({image: [found], "/mnt/data/night/b.raw": [{"x": 1, "y": 2}]})
-    self.assertEqual((saved.updated, saved.deleted, saved.whole_inputs_kept, str(saved)), (1, 0, 1, "labels/cars: 1 added, 1 updated, 1 about whole inputs kept"))
-    self.assertIn("1 annotation about whole inputs of labels/cars stays as it is", said.call_args.args[0])
-    self.assertEqual([i.get('whole_input') for i in self.sent()[-1]['inputs']], [False, None])
-    # with what it says of the whole input, or from a script's own list, or when one says so: it's all there is
-    self.assertEqual([self.save({image: given}, **options).deleted for given, options in (([found, whole], {}), ([found], {"whole_inputs": True}), ([whole], {}), ([], {}))], [0, 1, 1, 1])
+      saved = self.save({image: [self.FOUND]})
+    self.assertEqual((saved.deleted, saved.not_given, str(saved)), (0, 2, "labels/cars: 1 added, 2 not given, kept"))
+    self.assertIn("2 other annotations of these inputs in labels/cars stay as they are. To delete what isn't given: save(..., complete=True)", said.call_args.args[0])
+    # all there is: when one says so, and as always from a script's own list
+    self.assertEqual(self.save({image: [self.FOUND]}, complete=True).deleted, 2)
+    self.assertEqual(self.sent()[-1]['inputs'][0]['complete'], True)
+    self.assertEqual(self.save({image: []}, complete=True).deleted, 1)
+    self.assertEqual(self.sent()[-1]['inputs'][0].keys(), {'input', 'annotations'})
+
+  def test_an_older_server_doesnt_get_what_find_gave(self):
+    """It would delete what isn't given, and wouldn't know those that are"""
+    from qaboard.input_collections import CollectionError
+    self.server.older = True
+    self.save({"/mnt/data/a.raw": [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4}]})
+    with self.assertRaisesRegex(CollectionError, "server is older than your `qa`: it can't save what find.. gave. Nothing of it was saved in labels/cars"):
+      self.save({"/mnt/data/a.raw": [self.FOUND]})
+    self.assertEqual([len(of_input) for of_input in self.server.imported['labels/cars'].values()], [1])
 
   def test_what_pandas_and_numpy_give(self):
     from qaboard.input_collections import CollectionError

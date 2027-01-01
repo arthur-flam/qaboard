@@ -12,6 +12,7 @@ import { annotation_label, clean_labels, group_owner } from "./annotations";
 import { suggest, with_main_label } from "./labelKeys";
 import { LabelOptions, next_option, useKnownLabels } from "./labelOptions";
 import styles from "./RegionLabel.module.css";
+/** @import { Editor } from "./useAnnotationEditor" */
 
 // how long a digit waits: then it was a label's key
 const digit_delay = 500;
@@ -20,29 +21,31 @@ const goes_on = /^[\d .,%:/_-]$/;
 
 const cx = (...names) => names.filter(Boolean).join(' ');
 
-export const RegionLabel = ({ editor }) => {
-  const { annotation, labeling } = editor;
-  if (!annotation) return null;
-  if (editor.quiet) return null;
-  if (labeling && labeling.id === annotation.id) return <LabelField key={labeling.key} editor={editor} annotation={annotation}/>;
-  return <Bar editor={editor} annotation={annotation}/>;
+/** @param {Pick<Editor, 'file' | 'sets' | 'selection' | 'edit' | 'labels' | 'copies'> & { project: string }} props */
+export const RegionLabel = ({ project, file, sets, selection, edit, labels, copies }) => {
+  const { annotation, labeling, quiet } = selection;
+  if (!annotation || quiet) return null;
+  if (labeling && labeling.id === annotation.id) return <LabelField key={labeling.key} project={project} annotation={annotation} media={file.media} selection={selection} edit={edit} label_keys={labels.label_keys}/>;
+  return <Bar annotation={annotation} sets={sets} selection={selection} edit={edit} copies={copies}/>;
 };
 
-const Bar = ({ editor, annotation }) => {
+/** @param {Pick<Editor, 'sets' | 'selection' | 'edit' | 'copies'> & { annotation: any }} props */
+const Bar = ({ annotation, sets, selection, edit, copies }) => {
   const label = annotation_label(annotation);
-  const group = editor.group_of(annotation.group);
-  if (!editor.selected_editable) return <div className={styles.bar}>
+  const group = sets.group_of(annotation.group);
+  if (!selection.can_edit) return <div className={styles.bar}>
     <span className={styles.label} title={`Only ${group_owner(group)} edits ${group?.name}`}><Icon icon="lock" size={12}/> {label || 'No label'}</span>
-    {!!editor.draw_group && editor.can_draw && <Button size="small" variant="minimal" icon="duplicate" text="Copy to my set" title={`Copy to ${editor.draw_group.name}, to change it`} onClick={() => editor.copy(annotation)}/>}
+    {copies.can_copy(annotation) && <Button size="small" variant="minimal" icon="duplicate" text="Copy to my set" title={`Copy to ${sets.draw_group.name}, to change it`} onClick={() => copies.copy(annotation)}/>}
   </div>;
   return <div className={styles.bar}>
-    <Button size="small" variant="minimal" className={styles.label} icon="tag" text={label || <span className={Classes.TEXT_MUTED}>Label…</span>} title="Change its label (Enter)" aria-label={label ? `Change the label ${label}` : 'Label it'} onClick={() => editor.editLabel(annotation.id)}/>
+    <Button size="small" variant="minimal" className={styles.label} icon="tag" text={label || <span className={Classes.TEXT_MUTED}>Label…</span>} title="Change its label (Enter)" aria-label={label ? `Change the label ${label}` : 'Label it'} onClick={() => selection.editLabel(annotation.id)}/>
     {!!annotation.description && <Icon icon="align-left" size={12} title={annotation.description} className={Classes.TEXT_MUTED}/>}
-    <Button size="small" variant="minimal" icon="trash" title="Delete (Del)" aria-label="Delete the region" onClick={() => editor.remove(annotation.id)}/>
+    <Button size="small" variant="minimal" icon="trash" title="Delete (Del)" aria-label="Delete the region" onClick={() => edit.remove(annotation.id)}/>
   </div>;
 };
 
-const LabelField = ({ editor, annotation }) => {
+/** @param {Pick<Editor, 'selection' | 'edit'> & { project: string, annotation: any, media: string, label_keys: Editor['labels']['label_keys'] }} props */
+const LabelField = ({ project, annotation, media, selection, edit, label_keys }) => {
   const id = useId();
   const root = useRef(null);
   const input = useRef(null);
@@ -60,8 +63,8 @@ const LabelField = ({ editor, annotation }) => {
   const parts = text.split(',');
   const typed = touched ? parts.at(-1) : '';
   const before = touched ? clean_labels(parts.slice(0, -1)) : [];
-  const known = useKnownLabels(annotation.group, typed, editor.project);
-  const suggested = suggest(typed, { ...editor.label_keys, known, taken: touched ? before : annotation.labels, max: window.innerHeight < 600 ? 4 : 8 });
+  const known = useKnownLabels(annotation.group, typed, project);
+  const suggested = suggest(typed, { ...label_keys, known, taken: touched ? before : annotation.labels, max: window.innerHeight < 600 ? 4 : 8 });
   const { completes } = suggested;
   const options = digit ? [{ label: digit.label, key: digit.key }] : suggested.options;
   // nothing is changed yet: Enter leaves the label it has. After a comma, it doesn't add one that people didn't ask for
@@ -72,7 +75,7 @@ const LabelField = ({ editor, annotation }) => {
   const latest = useRef(null);
   const over = useRef(false);
   // the field has one line: a longer description is only replaced when people change it here
-  const save = labels => editor.label(annotation.id, { labels, description: written_why?.trim() }, { finishes: !!editor.labeling?.drawn });
+  const save = labels => edit.label(annotation.id, { labels, description: written_why?.trim() }, { finishes: !!selection.labeling?.drawn });
   const as_typed = touched ? parts : annotation.labels;
   const take = option => digit ? with_main_label(annotation.labels, option.label) : [...before, option.label];
   // Enter in the field: also the last label used, on a region that has none yet. Leaving: only what people typed, or went to
@@ -85,7 +88,7 @@ const LabelField = ({ editor, annotation }) => {
   const close = ({ to_viewer = true } = {}) => {
     over.current = true;
     if (to_viewer) root.current?.closest('[role="dialog"]')?.focus({ preventScroll: true });
-    editor.stopLabeling();
+    selection.stopLabeling();
   };
   // `event`: a key that goes on to the viewer
   const done = (labels, event) => {
@@ -132,17 +135,17 @@ const LabelField = ({ editor, annotation }) => {
     if (!touched && !why && (event.ctrlKey || event.metaKey) && !event.shiftKey && key.toLowerCase() === 'z') {
       event.preventDefault();
       close();
-      return editor.undoLast();
+      return edit.undoLast();
     }
     // listened to before it has a name, or while people write it
-    if (key === ' ' && editor.media !== 'image' && (event.shiftKey || !text)) {
+    if (key === ' ' && media !== 'image' && (event.shiftKey || !text)) {
       event.preventDefault();
-      return editor.focusOn(annotation.id);
+      return selection.focusOn(annotation.id);
     }
     if (!touched && !text && !why && key === 'Delete') {
       event.preventDefault();
       close();
-      return editor.remove(annotation.id);
+      return edit.remove(annotation.id);
     }
     if ((key === 'ArrowDown' || key === 'ArrowUp') && options.length > 0) {
       event.preventDefault();
@@ -157,7 +160,7 @@ const LabelField = ({ editor, annotation }) => {
       return;
     }
     // the labels' keys, before anything is typed
-    const on_key = /^[1-9]$/.test(key) && (!edited || !text) && !event.ctrlKey && !event.metaKey && !event.altKey && editor.label_keys.keys[Number(key) - 1];
+    const on_key = /^[1-9]$/.test(key) && (!edited || !text) && !event.ctrlKey && !event.metaKey && !event.altKey && label_keys.keys[Number(key) - 1];
     // typed too: its text stays if it goes on
     if (on_key) setDigit({ key, label: on_key });
   };

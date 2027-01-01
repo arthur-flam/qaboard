@@ -43,8 +43,10 @@ RENAMED = {'kind': '`visibility`: ' + ', '.join(VISIBILITIES), 'others_can_edit'
 DEFAULT_LABELS = 20
 MAX_LABELS_LISTED = 200
 MAX_LABEL_QUERY = 100
+# what people and imports write
+EDITED = ('region', 'labels', 'description', 'color', 'attributes')
 # what the history keeps, before and after each change
-SNAPSHOT = ('region', 'labels', 'description', 'color', 'attributes', 'method')
+SNAPSHOT = (*EDITED, 'method')
 # What a region is: qaboard/regions.py. An annotation about the whole input has no region: null (docs/design/data-pages.md)
 # annotations of tools and scripts can say more: {occluded: true, score: 0.9}
 MAX_ATTRIBUTES = 50

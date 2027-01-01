@@ -216,7 +216,7 @@ Ids are integer or public ids.
 | GET | `/inputs/<id>/annotations?project=&sets=` | `{annotations, sets (those with annotations, and their count, on this input), image_width, image_height}` |
 | POST | `/annotations/find` `{project, sets?, labels?, inputs?, after?, limit?}` | `{annotations, sets, inputs, missing, renamed, at, next}`: those of many inputs, by page. Reads only |
 | POST | `/inputs/<id>/annotations` `{set?, region, labels?, description?, color?, attributes?, method?, project?, public_id?}` | 201 `Annotation`. Sent again with the same `public_id`: 200, the one it made |
-| POST | `/annotations/import` `{project, set, inputs: [{input, annotations}], method?, and a new set's visibility, color...}` | `{set, created, added, updated, deleted, unchanged, kept, kept_annotations, refused}`: see Imports |
+| POST | `/annotations/import` `{project, set, inputs: [{input, annotations} or {input, edits, complete?}], method?, and a new set's visibility, color...}` | `{set, created, added, updated, deleted, unchanged, kept, kept_annotations, not_given, refused}`: see Imports |
 | PATCH | `/annotations/<id>` `{version, region?, labels?, description?, color?, attributes?, project?}` | what isn't sent stays as it was. 409 `stale_version` with the current `annotation` |
 | DELETE | `/annotations/<id>?version=&project=` | soft delete; `POST /annotations/<id>/restore` undoes it |
 | GET | `/annotations/<id>/history?project=` | `{changes: [{version, action, changed_by, changed_at, before, after}]}` |
@@ -231,7 +231,7 @@ attributes, method, output_id, created_by, created_at, updated_by, updated_at, v
 Limits: 10,000 annotations per input and set, 50 labels of ≤ 100 characters, descriptions of ≤ 10,000
 characters, names ≤ 200. Colors: `#rgb`, `#rrggbb` or a CSS name.
 Facets: the annotations' facets (`annotation_sets`, `labels`) are counted apart from the metadata's, each ignoring its own filter,
-and cached by the annotations' generation (`annotations_changed`, one for the server: sets are seen from every project): a box drawn recounts
+and cached by the annotations' generation (`annotations_changed`, one for the server: sets are seen from every project): a box drawn, or one whose labels, description or quote change (not one that moves), recounts
 them when a project's page is opened next (55 ms for 30,000 inputs and 5,000 annotations), not the metadata facets. The metadata facets' cache key and version name the sets only when an annotations filter is
 active (the sets seen are per user).
 
@@ -239,7 +239,7 @@ active (the sets seen are per user).
 Labels made elsewhere follow their file: `qaboard.annotations.save()`, `from_coco()` and `qa annotations import` (`qaboard/annotations.py`), on `POST /annotations/import`
 (`plan_import` in `backend/inputs/annotation_imports.py` decides, without a database).
 - **By input, whole**: each input comes with all its annotations. Those imported before and not there anymore are deleted, an empty list deletes them all; inputs that aren't sent aren't touched, so
-  a dataset goes in parts.
+  a dataset goes in parts. But `edits`, below.
 - **What people did wins.** Each imported annotation remembers the version the import left (`imported_version`). When its version is another one, someone changed or deleted it: it's left alone and
   counted in `kept`. If they put back what the file says, it follows the file again. What people drew has no `external_id`: never touched.
 - **Which is which: what an annotation says comes before its id** (`pair`). Tools number their boxes again at each export (CVAT's COCO files, from 1): one more box in the first image shifts all the next ones, and with ids first
@@ -247,6 +247,14 @@ Labels made elsewhere follow their file: `qaboard.annotations.save()`, `from_coc
   were seen on other boxes. The new ids are saved without a new version. One that's kept, not in the file anymore, whose id another took is renamed `was:<id>`.
 - **`external_id`** is the source's id. Without one, it's made of what the annotation says, so importing twice changes nothing, and one that moves is another one. A column rather than a key in
   `attributes`, that people can write: the unique index is what makes two imports at once safe, with a lock on the set.
+- **What was read isn't what a source says** (`edits`, `plan_edits`). A script that gives back what `find()` gave, maybe changed, says for each which annotation it is and the version it read: `{annotation, version, region, labels...}`.
+  Without that, the server took what people had corrected for what the source says now, and the next import undid it. With it, each is compared with what it said at this version (the history has it):
+  the same is unchanged, even when `find()` gave it the color of its set; a change is an edit like a person's (`imported_version` stays), so the next imports keep it; one that someone else changed since isn't overwritten (`kept`).
+  It's the same for those that people drew. Those of another set or input are copied, as a source's whose ids are QA-Board's.
+  - What isn't given stays (`not_given`): scripts read some, by label or without those about whole inputs. `complete: true` deletes what imports made and isn't there, as if the source didn't have it anymore: one that it
+    still has comes back with the next import. To delete one for good: `DELETE /annotations/<id>`.
+  - New ones can be next to them. In such a list, only an id makes one the same as one that's there: what's at the same place stays, so it's another one.
+  - Another key than `annotations`, not a flag next to it: a server from before it refuses the request, where it would have deleted what it didn't find. `qa` says to upgrade it.
 - **Annotations that aren't valid are refused one by one**, the others are saved: one box out of its image shouldn't block 20,000.
 - 10,000 annotations and 5,000 inputs per request: `save()` cuts what it's given, between inputs. An input's annotations go in one request, as those missing from it are deleted: `save()` refuses over 10 MB of JSON, what nginx takes. One audit event per request, not per annotation: each has its history.
 - **By the set's name**, made if there's none (not when all the annotations are refused): a script needs no first step. Only who can edit the set imports into it.

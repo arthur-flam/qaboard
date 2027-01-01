@@ -105,6 +105,13 @@ export const useAnnotationGroups = (project, options) => {
 };
 
 
+// Who's signed in (useUser's), as annotations' authors are: useInputAnnotations' `user`. null for nobody. The same object while they're the same
+// person, for what's computed from it
+export const useMe = user => {
+  const { is_logged, user_id, user_public_id, user_name, full_name } = user ?? {};
+  return useMemo(() => is_logged ? { id: user_id, public_id: user_public_id, user_name, full_name } : null, [is_logged, user_id, user_public_id, user_name, full_name]);
+};
+
 // What people did in the viewer, the last one last: {input_id, undo(), redo()}, or `inputs`, their ids, when it's on several. Each is done or undone, once at a time: the message's
 // Undo and Ctrl+Z don't undo it twice. Doing something new forgets what was undone, on the same input. `whose`: each person has theirs
 export const useUndos = (whose = '') => {

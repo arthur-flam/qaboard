@@ -82,7 +82,7 @@ const editor = { current: null };
 const Harness = ({ input }) => {
   const state = useAnnotationEditor({ project: 'p', input });
   useEffect(() => { editor.current = state; });
-  return <AnnotationsPanel editor={state}/>;
+  return <AnnotationsPanel project="p" input={input} {...state}/>;
 };
 const renderPanel = (answers = server(), input = the_input, user = alice) => {
   const calls = stubApi(answers);
@@ -200,7 +200,7 @@ describe('the Annotations panel', () => {
     const { calls } = renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
     fireEvent.change(screen.getByRole('textbox', { name: 'y (pixels)' }), { target: { value: '21' } });
-    act(() => { editor.current.setSelected(null); });
+    act(() => { editor.current.selection.select(null); });
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0].body).toEqual({ region: { y: 21 }, version: 1, project: 'p' });
   });
@@ -260,7 +260,7 @@ describe('the Annotations panel', () => {
     fireEvent.keyDown(labels, { key: 'Escape' });
     expect(labels).not.toHaveFocus();
     // Esc doesn't unselect the box: that's the next one
-    expect(editor.current.selected).toBe(9);
+    expect(editor.current.selection.id).toBe(9);
   });
 
   test("someone else's box that one may edit: whose it is, and who the changes are for", async () => {
@@ -336,9 +336,9 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(sent(calls, 'DELETE')).toHaveLength(1));
     expect(sent(calls, 'DELETE')[0].url).toBe('/api/v1/annotations/9?version=1&project=p');
     // said in the viewer, not over it
-    await waitFor(() => expect(editor.current.said?.message).toBe("Deleted day, in Bob B's set"));
+    await waitFor(() => expect(editor.current.said.last?.message).toBe("Deleted day, in Bob B's set"));
     expect(toaster.show).not.toHaveBeenCalled();
-    await act(async () => { await editor.current.said.undo(); });
+    await act(async () => { await editor.current.said.last.undo(); });
     expect(sent(calls, 'POST').at(-1).url).toBe('/api/v1/annotations/9/restore');
     expect(await screen.findByRole('button', { name: /^day/ })).toBeInTheDocument();
   });
@@ -348,17 +348,17 @@ describe('the Annotations panel', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^day/ }));
     act(() => { editor.current.viewer.onRegionChange(9, { x: 1, y: 2, w: 30, h: 40 }, { reason: 'move' }); });
     // whose box it was
-    await waitFor(() => expect(editor.current.said?.message).toBe("Moved day, in Bob B's set"));
-    await act(async () => { await editor.current.said.undo(); });
+    await waitFor(() => expect(editor.current.said.last?.message).toBe("Moved day, in Bob B's set"));
+    await act(async () => { await editor.current.said.last.undo(); });
     expect(sent(calls, 'PATCH').at(-1).body).toEqual({ region: { x: 10, y: 20, w: 30, h: 40 }, version: 2, project: 'p' });
     await waitFor(() => expect(editor.current.viewer.editableRegions[0]).toMatchObject({ x: 10, y: 20 }));
 
     act(() => { editor.current.viewer.onRegionChange(9, { x: 10, y: 20, w: 60, h: 40 }, { reason: 'resize' }); });
-    await waitFor(() => expect(editor.current.said?.message).toMatch(/^Resized day/));
+    await waitFor(() => expect(editor.current.said.last?.message).toMatch(/^Resized day/));
     const labels = screen.getByRole('combobox', { name: 'Labels' });
     fireEvent.change(labels, { target: { value: 'night' } });
     fireEvent.keyDown(labels, { key: 'Enter' });
-    await waitFor(() => expect(editor.current.said?.message).toMatch(/^Labels of day: \+night/));
+    await waitFor(() => expect(editor.current.said.last?.message).toMatch(/^Labels of day: \+night/));
     // the last one first, then the one before; the move was already undone
     await act(async () => { await editor.current.viewer.onUndo(); });
     expect(sent(calls, 'PATCH').at(-1).body).toMatchObject({ labels: ['day'] });
@@ -379,7 +379,7 @@ describe('the Annotations panel', () => {
     expect(await screen.findByRole('button', { name: /^day/ })).toBeInTheDocument();
 
     act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
-    await waitFor(() => expect(editor.current.selected).toBe(11));
+    await waitFor(() => expect(editor.current.selection.id).toBe(11));
     await act(async () => { await editor.current.viewer.onUndo(); });
     expect(sent(calls, 'DELETE').at(-1).url).toBe('/api/v1/annotations/11?version=1&project=p');
     // undone: once more doesn't bring it back
@@ -417,17 +417,17 @@ describe('the Annotations panel', () => {
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
     expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([10]);
     await act(async () => { deleted(); });
-    await waitFor(() => expect(editor.current.said?.message).toMatch(/^Deleted day/));
+    await waitFor(() => expect(editor.current.said.last?.message).toMatch(/^Deleted day/));
     expect(screen.queryByRole('button', { name: /^day/ })).toBeNull();
   });
 
   test('only an editable selection takes the arrows (bug: a read-only one stopped them from changing inputs)', async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /^theirs/ }));
-    await waitFor(() => expect(editor.current.selected).toBe(10));
-    expect(editor.current.selected_editable).toBe(false);
+    await waitFor(() => expect(editor.current.selection.id).toBe(10));
+    expect(editor.current.selection.can_edit).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: /^day/ }));
-    await waitFor(() => expect(editor.current.selected_editable).toBe(true));
+    await waitFor(() => expect(editor.current.selection.can_edit).toBe(true));
   });
 
   test("on a preview, without the input's size: nothing is drawn or moved, and the panel says why", async () => {
@@ -435,9 +435,9 @@ describe('the Annotations panel', () => {
     const raw = { ...the_input, path: 'night/a.raw', name: 'a.raw', image_width: null, image_height: null };
     renderPanel(server({ 'GET /api/v1/inputs/5/annotations': { annotations: [to_annotation(annotation(9, { image_width: null, image_height: null })), to_annotation(annotation(10, { group: 4, labels: ['theirs'], can_edit: false }))], sets: groups } }), raw);
     await screen.findByRole('button', { name: /^day/ });
-    act(() => { editor.current.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
+    act(() => { editor.current.file.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
     expect(await screen.findByText(/annotations can't be drawn on its preview/)).toBeInTheDocument();
-    expect(editor.current.can_draw).toBe(false);
+    expect(editor.current.drawing.can_draw).toBe(false);
     expect(editor.current.viewer.onRegionCreate).toBeUndefined();
     // the annotation without its size isn't placed in the preview's pixels; the other is read-only
     expect(editor.current.viewer.editableRegions.map(r => [r.id, r.readOnly])).toEqual([[10, true]]);
@@ -452,12 +452,12 @@ describe('the Annotations panel', () => {
       'GET /api/v1/inputs/5/annotations': () => [200, { annotations: [], sets: groups, ...(looked ? { image_width: 4096, image_height: 2048 } : {}) }],
       'GET /api/v1/inputs/5/thumbnail': () => { looked = true; return [200, {}]; },
     }), raw);
-    await waitFor(() => expect(editor.current.isPending).toBe(false));
+    await waitFor(() => expect(editor.current.annotations.isPending).toBe(false));
     // loading: neither why it can't be drawn on, nor that users can't
     expect(screen.queryByText(/can't/)).not.toBeInTheDocument();
-    act(() => { editor.current.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
-    await waitFor(() => expect(editor.current.can_draw).toBe(true));
-    expect(editor.current.frame).toEqual({ width: 4096, height: 2048 });
+    act(() => { editor.current.file.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
+    await waitFor(() => expect(editor.current.drawing.can_draw).toBe(true));
+    expect(editor.current.file.frame.size).toEqual({ width: 4096, height: 2048 });
     expect(calls.filter(c => c.url.includes('/thumbnail')).map(c => c.url)).toEqual(['/api/v1/inputs/5/thumbnail?project=p&size=1024']);
     expect(calls.filter(c => c.url.includes('/inputs/5/annotations'))).toHaveLength(3);
   });
@@ -466,7 +466,7 @@ describe('the Annotations panel', () => {
     const raw = { ...the_input, path: 'night/a.raw', name: 'a.raw', image_width: null, image_height: null };
     const { calls } = renderPanel(server({ 'GET /api/v1/inputs/5/annotations': { annotations: [to_annotation(annotation(9))], sets: groups, image_width: 4096, image_height: 2048 } }), raw);
     await screen.findByRole('button', { name: /^day/ });
-    act(() => { editor.current.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
+    act(() => { editor.current.file.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
     expect(await screen.findByTestId('annotations-frame')).toHaveTextContent("In the input's pixels, 4096×2048: shown on its 1024×512 preview, scaled.");
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Save in' })).toHaveValue('2'));
     act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1024, imageHeight: 512 }); });
@@ -576,7 +576,7 @@ describe('the Annotations panel', () => {
       await waitFor(() => expect(last_toast()).toMatchObject({ message: 'Copied 1 region' }));
       const copy = state[30];
       expect(copy).toMatchObject({ group: 2, input: 6, labels: ['car'], attributes: { copied_from: { id: 21, set: 'theirs', by: 'Bob B' } } });
-      act(() => { editor.current.setSelected(30); });
+      act(() => { editor.current.selection.select(30); });
       expect(await screen.findByText('Copied from theirs, by Bob B')).toBeInTheDocument();
       await act(async () => { await last_toast().action.onClick(); });
       expect(alive(state, 6).map(a => a.id)).toEqual([20, 21]);
@@ -606,7 +606,7 @@ describe('the Annotations panel', () => {
     fireEvent.click(within(details).getByRole('button', { name: 'Copy to sandbox' }));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0].body).toMatchObject({ set: 2, region: { x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300 }, labels: ['theirs'] });
-    await waitFor(() => expect(editor.current.selected).toBe(11));
+    await waitFor(() => expect(editor.current.selection.id).toBe(11));
   });
 
   test('drawn rectangles go to the set picked, in the input\'s pixels, and stay selected once saved', async () => {
@@ -622,7 +622,7 @@ describe('the Annotations panel', () => {
     expect(screen.getByRole('region', { name: 'Selected annotation' })).toHaveTextContent('saving…');
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
     expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/inputs/5/annotations', body: { set: 1, region: { x: 20, y: 20, w: 40, h: 40, image_width: 1000, image_height: 500 }, labels: [], method: 'manual' } });
-    await waitFor(() => expect(editor.current.selected).toBe(11));
+    await waitFor(() => expect(editor.current.selection.id).toBe(11));
     // remembered for the project
     expect(usePrefsStore.getState().annotationDrawInto.p).toBe('1');
   });
@@ -694,15 +694,15 @@ describe('the Annotations panel', () => {
     expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(screen.getByTitle('Your first annotation makes this set')).toBeInTheDocument();
     act(() => { editor.current.viewer.onDrawingChange(true); });
-    expect(editor.current.drawing).toBe(true);
+    expect(editor.current.drawing.is_on).toBe(true);
     // two, before the server answered
     act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
     act(() => { editor.current.viewer.onRegionCreate({ x: 50, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(2));
     expect(sent(calls, 'POST')[0].body).toMatchObject({ project: 'p', region: { x: 10 } });
     expect(sent(calls, 'POST')[0].body).not.toHaveProperty('set');
-    await waitFor(() => expect(editor.current.draw_group.id).toBe(7));
-    expect(editor.current.said.message).toMatch(/^Added a region( to your own set, alice\/annotations)?$/);
+    await waitFor(() => expect(editor.current.sets.draw_group.id).toBe(7));
+    expect(editor.current.said.last.message).toMatch(/^Added a region( to your own set, alice\/annotations)?$/);
     expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
   });
@@ -766,7 +766,7 @@ describe('the Annotations panel', () => {
     expect(await within(dialog).findByText(/Bob B already has a set named noise\/flat/)).toBeInTheDocument();
     expect(sent(calls, 'POST')[0].body).toEqual({ project: 'p', name: 'noise/flat', visibility: 'everyone', editors: 'creator', color: expect.stringMatching(/^#/) });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save in noise/flat' }));
-    await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
+    await waitFor(() => expect(editor.current.sets.draw_group.id).toBe(9));
   });
 
   test("an archived set isn't drawn nor counted until people show it", async () => {
@@ -800,7 +800,7 @@ describe('the Annotations panel', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: 'Bring it back, with its annotations' }));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/annotation-sets/9', body: { archived: false, project: 'p' } });
-    await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
+    await waitFor(() => expect(editor.current.sets.draw_group.id).toBe(9));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /New set/ })).toBeNull());
   });
 
@@ -839,7 +839,7 @@ describe('the Annotations panel', () => {
     renderPanel();
     await screen.findByRole('button', { name: /^day/ });
     expect(editor.current.captures_escape).toBe(false);
-    act(() => { editor.current.setDrawing(true); });
+    act(() => { editor.current.drawing.setOn(true); });
     expect(editor.current.captures_escape).toBe(true);
   });
 });
