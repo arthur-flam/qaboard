@@ -33,6 +33,7 @@ import { DescriptionField, LabelsField, leave_field, LinesFields, PointFields, R
 import { has_changed, in_file, in_part, moved_to, quote_of } from "./textLines";
 import { max_keys } from "./labelKeys";
 import { how_to_draw } from "./useAnnotationEditor";
+import { requestLogin } from "../components/authentication/login";
 import { useIsHovered } from "./hovering";
 import { scrollInPanel } from "./scrollInPanel";
 
@@ -698,9 +699,7 @@ const UnusualSet = ({ editor }) => {
 // Save in: <set> (or New set…), and who sees it. For the regions and what's said of the whole input
 const SaveIn = ({ editor }) => {
   const id = useId();
-  // (not another set while theirs load)
-  if (editor.isPending || editor.group_info.isPending || editor.is_settling) return null;
-  if (!editor.user?.is_logged) return <p className="qa-muted" style={{ margin: 0 }}>Sign in to annotate.</p>;
+  if (!editor.user?.is_logged) return <div><Button size="small" icon="log-in" text="Sign in to annotate" onClick={requestLogin}/></div>;
   if (!editor.draw_group) return null;
   const options = [
     ...editor.drawable.map(group => ({ value: String(group.id), label: `${group.name}${group.mine ? '' : ` (by ${group_owner(group)})`}` })),
@@ -723,13 +722,13 @@ const SaveIn = ({ editor }) => {
   </div>;
 };
 
-// Draw (r), Add region
+// Add region, and Draw (r) where the viewer has no button for it: images' has, with its tools
 const RegionsTitle = ({ editor, count }) => <h3 className="qa-regions-title">
   {editor.media === 'text' ? 'Lines' : 'Regions'} {!editor.isPending && <span className="qa-count">{count}</span>}
   <span style={{ flex: 1 }}/>
   {editor.can_draw && editor.media !== 'text' && !!editor.user?.is_logged && <>
     {editor.media === 'image' && <Button size="small" variant="minimal" icon="add" text="Add region" title="A region in the middle of the image: adjust it with its x, y, w, h, or the arrows" onClick={() => editor.addRectangle()}/>}
-    <Button
+    {editor.media !== 'image' && <Button
       size="small"
       icon="draw"
       text={<>Draw <Key>R</Key></>}
@@ -739,7 +738,7 @@ const RegionsTitle = ({ editor, count }) => <h3 className="qa-regions-title">
       intent={editor.drawing ? Intent.PRIMARY : undefined}
       title={editor.drawing ? 'Stop drawing (R or Esc)' : `Draw regions: ${how_to_draw(editor.media, editor.tool)} (R)`}
       onClick={() => editor.setDrawing(!editor.drawing)}
-    />
+    />}
   </>}
 </h3>;
 
@@ -756,6 +755,12 @@ const FrameNote = ({ editor }) => {
     {unplaced > 0 && <>{unplaced === 1 ? 'One annotation isn’t' : `${unplaced} annotations aren’t`} drawn: the input's size isn't known.</>}
   </p>;
 };
+
+// As high as the controls that come: what's under them doesn't move
+const Loading = () => <>
+  <p className={Classes.SKELETON} style={{ margin: 0, height: 84 }}>Loading the annotations</p>
+  <p className={Classes.SKELETON} style={{ margin: 0, height: 92 }} aria-hidden/>
+</>;
 
 // What to do on this kind of file, while nothing is marked on it
 const Empty = ({ editor }) => <p className="qa-muted" style={{ margin: 0 }}>
@@ -777,6 +782,8 @@ export const AnnotationsPanel = ({ editor, onCopyLink }) => {
   const { annotation, media } = editor;
   const regions = total - editor.annotations.filter(a => is_whole(a) && (editor.visible(editor.group_of(a.group)) || !editor.group_of(a.group)?.archived)).length;
   const has_regions = media !== 'other';
+  // (not another set while theirs load)
+  const is_loading = editor.isPending || editor.group_info.isPending || editor.is_settling;
   // where there are none to list, the sets are only there to show those hidden
   const lists_sets = has_regions || regions > 0 || sets_shown(editor).some(group => !editor.visible(group));
   const details = annotation && <AnnotationDetails key={editor.selected_key} editor={editor} annotation={annotation} onCopyLink={onCopyLink}/>;
@@ -784,12 +791,12 @@ export const AnnotationsPanel = ({ editor, onCopyLink }) => {
     <h2 ref={title} id="qa-annotations-title" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
       Annotations {!editor.isPending && <span className="qa-count">{total}</span>}
     </h2>
-    {editor.isPending && <p className={Classes.SKELETON}>Loading the annotations</p>}
+    {is_loading && <Loading/>}
     {editor.error && <Callout intent={Intent.DANGER} icon="error" compact>
       Could not load the annotations: {errorMessage(editor.error)} <Button size="small" variant="minimal" text="Retry" onClick={() => editor.refetch()}/>
     </Callout>}
-    <SaveIn editor={editor}/>
-    {!editor.isPending && !editor.error && <AboutInput key={editor.input?.id} editor={editor} details={annotation && is_whole(annotation) ? details : null}/>}
+    {!is_loading && <SaveIn editor={editor}/>}
+    {!is_loading && !editor.error && <AboutInput key={editor.input?.id} editor={editor} details={annotation && is_whole(annotation) ? details : null}/>}
     {has_regions && <RegionsTitle editor={editor} count={regions}/>}
     <FrameNote editor={editor}/>
     {regions > 1 && has_regions && <div className="qa-annotations-colors" role="group" aria-label="Color the regions by">

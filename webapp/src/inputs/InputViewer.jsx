@@ -20,10 +20,11 @@ import { useAnnotationEditor } from "./useAnnotationEditor";
 import { useAnnotationLink } from "./annotationLink";
 import { AnnotationsPanel, LabelKeys } from "./AnnotationsPanel";
 import { RegionLabel } from "./RegionLabel";
-import { try_now, useUnsavedStore } from "./keepTrying";
+import { useUnsavedStore } from "./keepTrying";
+import { UnsavedChanges } from "./UnsavedChanges";
 import { MissedTag } from "../components/MissedTags";
 import { usePreloadedInputs } from "./preload";
-import { digit_of, is_over, kept_words, useWaitingKeys } from "./waitingKeys";
+import { digit_of, is_over, kept_words, tool_of_letter, useWaitingKeys } from "./waitingKeys";
 import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
 import { format_bytes } from "../utils/bytes";
@@ -164,9 +165,6 @@ const Shell = styled.div`
     animation: qa-viewer-kept 0s 250ms both;
   }
   @keyframes qa-viewer-kept { from { visibility: hidden; } }
-  .qa-viewer-unsaved {
-    color: ${Colors.ORANGE5};
-  }
   .qa-viewer-saved {
     flex: none;
     color: ${Colors.GRAY4};
@@ -537,14 +535,11 @@ const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // What was just done, with Undo, and whether it's saved. Always there: nothing moves when it says something
 const Said = ({ editor, kept }) => {
   const { said, saving } = editor;
-  const { waiting, why } = useUnsavedStore();
+  const waits = useUnsavedStore(state => state.waiting > 0);
   if (kept.length > 0) return <div className="qa-viewer-said qa-viewer-kept">
     <span role="status">Loading. You typed <b>{kept_words(kept)}</b>, done once it’s there</span>
   </div>;
-  if (waiting > 0) return <div className="qa-viewer-said">
-    <span role="status" className="qa-viewer-unsaved"><Icon icon="warning-sign" size={12}/> {plural_number(waiting, 'change')} not saved yet: {why.replace(/\.$/, '')}. Trying again…</span>
-    <Button size="small" variant="minimal" icon="refresh" text="Now" title="Try to save again now" onClick={try_now}/>
-  </div>;
+  if (waits) return <div className="qa-viewer-said"><UnsavedChanges/></div>;
   return <div className="qa-viewer-said">
     <span role="status">{said?.message ?? ''}</span>
     {said?.action && <Button size="small" variant="minimal" text={said.action.text} title={said.action.title} onClick={said.action.onClick}/>}
@@ -699,7 +694,10 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       else if (!about.can_write) return;
       else if (key.kind === 'digit') annotations.pickLabel(annotations.label_keys.keys[key.digit - 1], { add: key.add });
       else if (key.kind === 'nothing') annotations.markNothing();
-      else if (key.kind === 'tool') annotations.takeTool({ B: 'box', L: 'outline', X: 'point' }[key.key]);
+      else if (key.kind === 'tool') {
+        const draws = tool_of_letter(key.key, annotations.media);
+        if (draws) annotations.takeTool(draws.tool);
+      }
       else if (key.done) about.enter(key.text);
       else about.openField(key.text);
     },
@@ -728,11 +726,11 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey || !about.can_write) return;
       if (is_typing(event.target) || is_over(event, shell.current)) return;
       const key = event.key.toLowerCase(), pressed = digit_of(event);
-      const tool = { r: annotations.tool, b: 'box', l: 'outline', x: 'point' }[key];
+      const draws = tool_of_letter(key, annotations.media);
       // (a text's lines first: its viewer says whether some are picked)
       if (pressed && (about.active || pressed.add || (annotations.whole_selected && annotations.media !== 'text'))) annotations.pickLabel(annotations.label_keys.keys[pressed.digit - 1], pressed);
       else if (event.shiftKey) return;
-      else if (tool && annotations.media !== 'text' && annotations.keepsDrawing(tool)) { /* said again */ }
+      else if (draws && annotations.keepsDrawing(draws.tool)) { /* said again */ }
       else if (key === 't') about.openField();
       else if (key === 'n') annotations.markNothing();
       else if (about.turned_on && key === 'escape') about.setOn(false);
