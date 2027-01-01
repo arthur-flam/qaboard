@@ -9,7 +9,7 @@ import { renderWithProviders } from '../../test-utils';
 import { collectionInputsQuery, inputsQuery } from '../api';
 import { InputViewer } from '../InputViewer';
 import { PageNotices } from '../PageNotices';
-import { usePagedInputs } from '../usePaged';
+import { join_parts, usePagedInputs } from '../usePaged';
 import './viewerCode';
 
 const queryFn = vi.fn();
@@ -43,6 +43,10 @@ test('the next page fails: it is asked again when people say so', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test("those loaded from the start went past where the others were asked from, without one in common: they're all there", () => {
+  expect(join_parts([1, 2, 3, 4, 5], [8, 9], 3, row => row).items).toEqual([1, 2, 3, 4, 5, 8, 9]);
 });
 
 test('at the end, a page that is not the last goes on, whatever the total says', async () => {
