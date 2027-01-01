@@ -44,7 +44,8 @@ class MemberFilters(InputFilters):
     if self.never_run:
       clauses.append(NEVER_RUN.format(alias=alias))
     if self.region_label:
-      clauses.append(f"EXISTS (SELECT 1 FROM collection_members labeled WHERE labeled.version_id = :version_id AND labeled.test_input_id = {alias}.id AND {has_region_label('labeled')})")
+      # IN ... IS TRUE: hashed, of this version. EXISTS read the input's rows of all the versions, for each input
+      clauses.append(f"({alias}.id IN (SELECT labeled.test_input_id FROM collection_members labeled WHERE labeled.version_id = :version_id AND {has_region_label('labeled')})) IS TRUE")
     return clauses
 
   def is_active(self) -> bool:
@@ -177,7 +178,7 @@ def filtered_members(version_id: int, projects: Sequence[str], filters: MemberFi
   params = {**params_of(version_id, projects, filters), "limit": limit, "offset": offset}
   # with a label of its region: these regions only, not the others of their input
   of_version = f"""FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
-    WHERE {' AND '.join(['m.version_id = :version_id', *filters.search(), *filters.narrow('ti'), *([has_region_label('m')] if filters.region_label else [])])}"""
+    WHERE {' AND '.join(['m.version_id = :version_id', *filters.search(), *filters.but(region_label=None).narrow('ti'), *([has_region_label('m')] if filters.region_label else [])])}"""
   rows = rows_of(f"""
     SELECT m.position, m.region, m.total, {catalog.INPUT_COLUMNS.replace('s.runs', 'coalesce(s.runs, 0) AS runs')}
     FROM (SELECT m.position, m.region, m.test_input_id, count(*) OVER () AS total {of_version} ORDER BY m.position LIMIT :limit OFFSET :offset) m
