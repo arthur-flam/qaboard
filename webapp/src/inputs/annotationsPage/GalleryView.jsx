@@ -20,7 +20,7 @@ import { PageNotices } from "../PageNotices";
 import { PickedRegions } from "../PickedRegions";
 import { usePreloadedViewer } from "../preload";
 import { SelectAll } from "../SelectAll";
-import { useInputAnnotations } from "../useAnnotations";
+import { useInputAnnotations, useMe } from "../useAnnotations";
 import { usePaged } from "../usePaged";
 import { focus_grid } from "../useTileGrid";
 import { annotationsQuery, browse_key, count_filters, defaults, filters_from_query, names_set, no_filters, ref_of, summaryQuery, toggled, view_from_query } from "./browse";
@@ -104,7 +104,7 @@ export const GalleryView = ({ project, query }) => {
   const { viewer, ...viewing } = useGalleryViewer({ project, query, list_key, paged, items, write });
   const onHover = usePreloadedViewer(project, count > 0);
 
-  const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
+  const me = useMe(user);
   const store = useInputAnnotations(project, undefined, {
     user: me, own_set_name: actions.group_info.own_set_name, set_of, onMany: () => queryClient.invalidateQueries({ queryKey: [...browse_key(project), 'summary'] }),
   });
