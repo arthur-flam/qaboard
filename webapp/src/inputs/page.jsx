@@ -10,6 +10,7 @@ export const Page = ({ className, ...props }) => <div className={[styles.page, c
 export const Lede = ({ children }) => <p className={`${styles.lede} ${Classes.TEXT_MUTED}`}>{children}</p>;
 
 // A word that does something where people are
+/** @param {Record<string, any>} props */
 export const Word = ({ className, ...props }) => <button type="button" className={[styles.word, className].filter(Boolean).join(' ')} {...props}/>;
 
 // For the keyboard: past the filters, to the tiles. `onSkip`: focuses them

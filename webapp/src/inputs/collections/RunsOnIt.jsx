@@ -1,3 +1,4 @@
+// @ts-check
 // Who uses a collection: the batches that ran on it, whatever the version, the newest first. Runs say which collection they ran on
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button, Classes, Icon, Intent, Tag } from "@blueprintjs/core";
@@ -12,13 +13,19 @@ import { experiment_of } from "../../runs/tree";
 import { collectionBatchesQuery } from "../api";
 import { full_date, relative } from "../dates";
 import { Word } from "../page";
+import { has_not_run, runs_words } from "./batches";
 import styles from "./page.module.css";
 
+/** @import { Collection, CollectionBatch } from "../../api/schema" */
+/** @typedef {Required<CollectionBatch>} BatchOfIt the server says everything of each */
+
+/** @param {BatchOfIt} batch */
 const results_path = batch => `/${path_segment(batch.project)}/commit/${path_segment(batch.commit)}?${stringify_query({ batch: batch.label === 'default' ? undefined : batch.label })}`;
 
+/** @param {{ batch: BatchOfIt, project: string, latest: number }} props */
 const Batch = ({ batch, project, latest }) => {
   const versions = [...batch.versions ?? []].sort((a, b) => a - b);
-  const old = versions.length > 0 && versions.at(-1) < latest;
+  const old = (versions.at(-1) ?? latest) < latest;
   // as people named it: who ran it is said below
   const name = experiment_of(batch.label);
   // runs of a script outside a git repository have a placeholder commit, without a branch
@@ -43,22 +50,22 @@ const Batch = ({ batch, project, latest }) => {
   </li>;
 };
 
+/** @param {string} project @param {Collection} collection */
 const useBatches = (project, collection) => {
   const answer = useInfiniteQuery(collectionBatchesQuery(ref(collection), project));
   return { ...answer, batches: answer.data?.pages.flatMap(page => page.batches ?? []) ?? [] };
 };
 
-// Runs from before they said their version: we can't tell
-const has_not_run = (version, batches) => batches.length > 0 && batches.every(batch => batch.versions?.length > 0 && !batch.versions.map(Number).includes(version));
-
 // Said over the inputs, when this is under them. `onShow`: goes there
+/** @param {{ project: string, collection: Collection, version: number, onShow: () => void }} props */
 export const RunsWords = ({ project, collection, version, onShow }) => {
-  const { batches, hasNextPage, isPending } = useBatches(project, collection);
-  const words = isPending ? 'Batches' : batches.length === 0 ? 'No batch ran on it' : has_not_run(version, batches) && !hasNextPage ? `@${version} has not run yet` : `Last run ${relative(batches[0].at)}`;
+  const { batches, hasNextPage, isPending, error } = useBatches(project, collection);
+  const words = runs_words({ version, batches, is_known: !isPending && !error, has_more: hasNextPage });
   return <p className={`${styles.aside_words} ${Classes.TEXT_MUTED}`}><Word onClick={onShow}>{words} · {plural_number(collection.latest_version, 'version')}</Word></p>;
 };
 
 // The numbers people look at may be about another version than the one on the page: "@5 has not run yet. Last: @4, 50 minutes ago"
+/** @param {{ version: number, batches: BatchOfIt[], more: boolean, onRun: () => void }} props */
 const NotRunYet = ({ version, batches, more, onRun }) => {
   if (!has_not_run(version, batches)) return null;
   const last = batches[0];
@@ -71,6 +78,7 @@ const NotRunYet = ({ version, batches, more, onRun }) => {
   </p>;
 };
 
+/** @param {{ project: string, collection: Collection, version: number, onRun: () => void }} props */
 export const RunsOnIt = ({ project, collection, version, onRun }) => {
   const { batches, error, refetch, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } = useBatches(project, collection);
   return <section aria-label="Batches that ran on it">
@@ -82,7 +90,7 @@ export const RunsOnIt = ({ project, collection, version, onRun }) => {
       : batches.length === 0 ? <p className={Classes.TEXT_MUTED}>None yet. <Word onClick={onRun}>How to run on it</Word></p>
       : <>
           <NotRunYet version={version} batches={batches} more={hasNextPage} onRun={onRun}/>
-          <ul className={styles.batches}>{batches.map(batch => <Batch key={batch.id} batch={batch} project={project} latest={collection.latest_version}/>)}</ul>
+          <ul className={styles.batches}>{batches.map(batch => <Batch key={batch.id} batch={batch} project={project} latest={collection.latest_version ?? version}/>)}</ul>
         </>}
     {hasNextPage && <Button size="small" variant="minimal" text="Earlier batches" loading={isFetchingNextPage} onClick={() => fetchNextPage()}/>}
   </section>;

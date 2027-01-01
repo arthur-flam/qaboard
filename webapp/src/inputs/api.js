@@ -12,6 +12,9 @@ import { ref, is_ref } from '../publicIds';
 import { is_audio } from "../viewers/fileTypes";
 import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
 import { is_number } from "../utils/types";
+
+// (this file isn't checked by TypeScript: these are the answers' types, for the files that are)
+/** @import { BriefInput, Collection, CollectionBatch, CollectionSummary } from "../api/schema" */
 import { plural_number } from "../utils/plural";
 import { server_path_of } from "../utils/paths";
 import { is_box } from "../utils/runArea";
@@ -254,10 +257,12 @@ export const inputsQuery = (project, filters) => {
 };
 
 // The next input to annotate: the first that has no annotations (in the set filtered by), or null
+/** @type {(project: string, filters: any) => Promise<BriefInput | null>} */
 export const fetchNextToAnnotate = async (project, filters) =>
   (await http.get('/api/v1/inputs', { params: { ...inputs_params(project, { ...filters, without_annotations: true }), facets: 0, limit: 1 } })).data?.inputs?.[0] ?? null;
 
 // ...of a collection's latest version, in its order. `filters`: as its page's address says them
+/** @type {(project: string, id: any, filters: any) => Promise<BriefInput | null>} */
 export const fetchNextInCollection = async (project, id, filters) =>
   (await http.get(`/api/v1/collections/${id}/inputs`, { params: { ...filters, without_annotations: 1, project, limit: 1 } })).data?.inputs?.[0] ?? null;
 
@@ -662,7 +667,7 @@ export const export_yaml_url = (collection, version) => `/api/v1/collections/${r
 // Optional, when the server says: `my_groups` ([{id, name}], the user's groups, to pin for) and `can_pin_everyone`.
 export const collectionsQuery = (project, { archived = false, covers = 0 } = {}) => queryOptions({
   queryKey: ['collections', project, { archived: !!archived, ...(covers ? { covers } : {}) }],
-  queryFn: async ({ signal }) => {
+  queryFn: /** @returns {Promise<{ collections: Collection[], my_groups?: { id: number, name: string }[], can_create?: boolean, can_pin_everyone?: boolean }>} */ async ({ signal }) => {
     const data = (await http.get('/api/v1/collections', { params: { project, archived: archived ? 1 : 0, covers: covers || undefined }, signal })).data;
     return { ...data, collections: data?.collections ?? [] };
   },
@@ -675,7 +680,7 @@ export const collectionsQuery = (project, { archived = false, covers = 0 } = {})
 // `id`: its public or integer id (the page's URL has either); cached by it, as a text (collection_keys)
 export const collectionQuery = (id, version, project) => queryOptions({
   queryKey: ['collection', String(id), version ? Number(version) : 'latest', project ?? null],
-  queryFn: async ({ signal }) => (await http.get(`/api/v1/collections/${id}`, { params: { version: version || undefined, project: project || undefined }, signal })).data,
+  queryFn: /** @returns {Promise<Collection>} */ async ({ signal }) => (await http.get(`/api/v1/collections/${id}`, { params: { version: version || undefined, project: project || undefined }, signal })).data,
   enabled: is_ref(id),
   retry: false,
   staleTime: 60 * 1000,
@@ -765,7 +770,7 @@ export const compareVersionsQuery = (id, from, to, project) => queryOptions({
 // What's in a version, among what the filters keep: counts, kinds of files, folders, metadata, annotations, regions' labels (openapi.yaml, CollectionSummary)
 export const collectionSummaryQuery = (id, version, { project, ...filters } = {}) => queryOptions({
   queryKey: ['collection-summary', String(id), version ? Number(version) : 'latest', { ...filters, project: project || undefined }],
-  queryFn: async ({ signal }) => (await http.get(`/api/v1/collections/${id}/summary`, { params: { ...filters, version: version || undefined, project: project || undefined }, signal })).data,
+  queryFn: /** @returns {Promise<CollectionSummary>} */ async ({ signal }) => (await http.get(`/api/v1/collections/${id}/summary`, { params: { ...filters, version: version || undefined, project: project || undefined }, signal })).data,
   enabled: is_ref(id),
   staleTime: 60 * 1000,
   // the previous filters' while the next ones' are counted: the page doesn't jump
@@ -775,7 +780,7 @@ export const collectionSummaryQuery = (id, version, { project, ...filters } = {}
 // The batches that ran on it, the newest first, whatever the version: {batches: [CollectionBatch], next}. A page can be empty and have a next one
 export const collectionBatchesQuery = (id, project) => infiniteQueryOptions({
   queryKey: ['collection-batches', String(id), project ?? null],
-  queryFn: async ({ pageParam, signal }) => (await http.get(`/api/v1/collections/${id}/batches`, { params: { project: project || undefined, limit: 6, before: pageParam }, signal })).data,
+  queryFn: /** @returns {Promise<{ batches?: Required<CollectionBatch>[], next?: string | null }>} */ async ({ pageParam, signal }) => (await http.get(`/api/v1/collections/${id}/batches`, { params: { project: project || undefined, limit: 6, before: pageParam }, signal })).data,
   initialPageParam: undefined,
   getNextPageParam: last => last?.next ?? undefined,
   enabled: is_ref(id),
