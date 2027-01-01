@@ -32,10 +32,14 @@ test('whether the file changed since, and where the lines are now', () => {
   // the nearest: they're there twice
   expect(moved_to(now, marked)).toEqual({ first_line: 4, last_line: 5 });
   expect(moved_to(['something else'], marked)).toBe(null);
+  // the last line, when there were two: the file ends before the second
+  expect(moved_to(['new', 'overheating'], { first_line: 1, last_line: 2, quote: 'overheating' })).toBe(null);
 });
 
 test('those that cross have a column each in the margin, that the next ones use again', () => {
   expect(columns_of([region('c', 5, 6), region('a', 1, 4), region('b', 3, 5)])).toEqual({ a: 0, b: 1, c: 0 });
+  // on the same line, even the last one of the other
+  expect(columns_of([region('a', 1, 4), region('b', 4, 5)])).toEqual({ a: 0, b: 1 });
 });
 
 test('a click selects the shortest at that line, then the others', () => {

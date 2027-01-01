@@ -43,6 +43,14 @@ test('tries again later, or now, and says why', async () => {
   expect(useUnsavedStore.getState()).toEqual({ waiting: 0, why: '', held: 0 });
 });
 
+test('waits longer each time', async () => {
+  vi.useFakeTimers();
+  const at = [], start = Date.now();
+  keep_trying(async () => { at.push((Date.now() - start) / 1000); throw failure(502); });
+  await vi.advanceTimersByTimeAsync(100_000);
+  expect(at).toEqual([0, 1, 3, 7, 15, 30, 60, 90]);
+});
+
 test("what's refused isn't tried again", async () => {
   const task = vi.fn(async () => { throw failure(403); });
   await expect(keep_trying(task)).rejects.toThrow('403');
@@ -157,6 +165,10 @@ describe('someone else signs in, in the same tab', () => {
     await sign_in(bob);
     await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.anything(), 'changes-held'));
     expect(made).toEqual([]);
+    // once, not at each try
+    toaster.show.mockClear();
+    await act(async () => try_now());
+    expect(toaster.show).not.toHaveBeenCalled();
   });
 
   test('those waiting for their turn behind others are not sent as the next person either', async () => {
