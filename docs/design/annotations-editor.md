@@ -104,15 +104,25 @@ pageKeys: bool                                                       // the view
   `{subscribe(listener) => unsubscribe, getTransform() => {origin: {x, y}, scale} | null, zoomAt(clientX, clientY, direction), panBy(dx, dy)}`, in CSS pixels of the editor's element.
 - **The track** (`viewers/timeline/`): intervals along a time axis, under a waveform or a video's controls. Standalone, like the viewers.
 
+## Where to add what
+The editor's state is in groups (`file`, `annotations`, `sets`, `about`, `selection`, `edit`, `labels`, `drawing`, `ticks`, `copies`...), listed once, in what
+`useAnnotationEditor` returns. Each is what a hook returns (`annotations`, `selection` and `edit` are made there), and has the same name in all the components.
+- **Something people do**: in the hook of its group. Of one annotation: `edit`. Something they're in the middle of (a mode, a field open): an action of `marking.js`.
+- **A component** takes the groups it uses, and says so in its `@param`, e.g. `Pick<Editor, 'sets' | 'labels'>`: never the whole editor. `editorFields.test.js` checks
+  the fields it reads, when it's in the files listed there.
+- **What a viewer is given**: a prop in `viewer`, that calls a group's function. Its contract is above. A key: the viewer's, or `InputViewer.jsx` when it's about the whole input.
+
 ## Where things are
 | | |
 |---|---|
-| `webapp/src/inputs/useAnnotationEditor.js` | puts the parts below together, and makes the viewers' props |
+| `webapp/src/inputs/useAnnotationEditor.js` | puts the parts below together, and returns them in groups: what's selected, the viewers' props, and a group for each part |
 | `webapp/src/inputs/marking.js` | what people are doing, as a reducer: what's selected, drawing, the label on what's drawn next, the field that's open |
 | `webapp/src/inputs/useSets.js` | the sets: which show, the one people write in, their dialogs |
 | `webapp/src/inputs/useRegions.js`, `useExternalAnnotations.js` | the regions the viewers show: QA-Board's, and those of the site's sources |
 | `webapp/src/inputs/useShownFile.js`, `useOpenedRegion.js` | the file shown and its size, in whose pixels regions are; what people opened it for |
-| `webapp/src/inputs/clipboard.js`, `hovering.js` | copy and paste; the region pointed at, in the list and in the viewer |
+| `webapp/src/inputs/useDrawing.js`, `useLabels.js` | drawing: the tools, and the region it makes; what the keys 1-9 are for now, the colors by label |
+| `webapp/src/inputs/useTicks.js`, `picked.js` | those ticked, and what people do with them together |
+| `webapp/src/inputs/useCopies.js`, `clipboard.js`, `hovering.js` | copy and paste; the region pointed at, in the list and in the viewer |
 | `webapp/src/inputs/pendingAnnotations.js`, `keepTrying.js` | what isn't saved yet, and sending it: once, in order, until it's saved |
 | `webapp/src/inputs/useAnnotations.js` | what's said of it, conflicts, undo and redo |
 | `webapp/src/inputs/__tests__/annotationsModel.test.jsx`, `annotationConflicts.test.jsx` | what can go wrong between people and the server, at random and case by case. Run more seeds when you change how things are saved: `ANNOTATION_SEEDS=1000 npx vitest run annotationsModel` |

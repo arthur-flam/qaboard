@@ -17,7 +17,8 @@ const images_of = picked => {
   return paths.length === 1 ? paths[0] : `${paths[0]} and ${plural_number(paths.length - 1, 'other')}`;
 };
 
-// `editor`: the viewer's (useAnnotationEditor), to change the regions: without it, on a page, only collections
+// `editor`: to change the regions, {can_change(pick), relabelMany, removeMany, label_keys} and in the viewer {copyMany, draw_group}: see useTicks.js.
+// Without it, on a page, only collections
 // `said`: how they were chosen
 // `in_bar`: in a page's bar (SelectionBar.jsx), else in the viewer's panel. In a bar, `more`: selects more of them, `children`: what else the page does with them, first
 export const PickedRegions = ({ project, ticks, editor, set_name, style, said = 'ticked', in_bar, more, children }) => {
