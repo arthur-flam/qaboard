@@ -1,0 +1,5 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": { "strict": false, "noImplicitAny": true, "checkJs": true },
+  "include": ["../../vite-env.d.ts", "../InputViewer.jsx"]
+}
