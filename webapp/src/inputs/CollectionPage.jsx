@@ -23,7 +23,6 @@ import { useCollections, useCollectionActions } from "./hooks";
 import { PageNotices } from "./PageNotices";
 import { usePagedInputs } from "./usePaged";
 import { InputGrid, missing_badge, crop_badge, region_name } from "./InputGrid";
-import { empty_selection } from "./gridSelection";
 import { usePreloadedViewer } from "./preload";
 import { input_address, no_input } from "./address";
 import { NoSuchInput } from "./opened";
@@ -35,6 +34,7 @@ import { SelectAll } from "./SelectAll";
 import { CollectionMenu, SelectionBar } from "./SelectionBar";
 import { ListViewer, useListViewer } from "./useListViewer";
 import { focus_grid } from "./useTileGrid";
+import { useGridSelection } from "./useGridSelection";
 import { CannotShow, ViewError, NonIdealState } from "../components/states";
 import { parse_ref } from '../publicIds';
 import { Callout } from "../components/headings";
@@ -51,7 +51,6 @@ import { Versions } from "./collections/Versions";
 import { LeaveAlert } from "./collections/Unsaved";
 import { ConflictAlert, EditBar } from "./collections/EditBar";
 import { useCollectionEditing } from "./collections/useCollectionEditing";
-import { useMembersSelection } from "./collections/useMembersSelection";
 import { filters_from_query, filters_params, filters_words, no_filters } from "./collections/filters";
 import styles from "./collections/page.module.css";
 
@@ -110,15 +109,17 @@ const CollectionPage = () => {
   const preload = usePreloadedViewer(project, paged.count > 0);
   usePageTitle(join_title(viewer.input && input_name(viewer.input), collection ? pretty_name(collection.name) : 'Collection', project_name(project)));
 
-  const picked = useMembersSelection({ project, id, version, params, loaded: paged.loaded, count: paged.count });
-  const { selection, setSelection, selected, selectAll } = picked;
+  // (other filters keep it: people gather some from several)
+  const picked = useGridSelection({ of: JSON.stringify([project, id, version]), list_key: JSON.stringify([project, id, version, params]), paged, noun: 'input' });
+  const { selection, selectAll } = picked;
+  const selected = [...selection.selected.values()];
   const [dialog, setDialog] = useState(null);
   const [renaming, setRenaming] = useState(false);
   const [finding, setFinding] = useState(false);
   const grid = useRef(null), edit_button = useRef(null), edit_bar = useRef(null), about = useRef(null);
   // regions as they were saved, while their annotations go on: only the latest version is updated
   const changed_regions = useChangedRegions(collection, project, { enabled: version === collection?.latest_version });
-  const edits = useCollectionEditing({ project, collection, version, version_param, selection, setSelection, actions, showLatest: () => set({ version: '' }) });
+  const edits = useCollectionEditing({ project, collection, version, version_param, selection, deselect: picked.clear, actions, showLatest: () => set({ version: '' }) });
   const { editing, removed, adding } = edits;
 
   if (id === null) return <Page><Problem status={404} project={project}/></Page>;
@@ -168,11 +169,11 @@ const CollectionPage = () => {
   const focus_next = ref => requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
   const startEditing = () => { edits.start(); focus_next(edit_bar); };
   const cancelEditing = () => { edits.cancel(); focus_next(edit_button); };
-  const deselect = () => { setSelection(empty_selection); focus_grid(grid); };
+  const deselect = () => { picked.clear(); focus_grid(grid); };
   const showVersion = v => set({ version: v === latest ? '' : String(v), ...no_input });
   const showHowToRun = () => set({ tab: 'yaml' }, { replace: true });
   const showAbout = () => { about.current?.scrollIntoView({ block: 'start' }); about.current?.focus({ preventScroll: true }); };
-  const select_all = selected.length < paged.count && !paged.isPending && !paged.isPlaceholderData && <SelectAll count={paged.count} onSelect={selectAll} loading={picked.selecting}/>;
+  const select_all = selected.length < paged.count && !paged.isPending && !paged.isPlaceholderData && <SelectAll count={paged.count} onSelect={selectAll} loading={picked.selecting > 0}/>;
 
   return <Page aria-labelledby="collection-title">
     <Breadcrumb project={project} name={collection.name}/>
@@ -230,9 +231,7 @@ const CollectionPage = () => {
                 count={paged.isPending ? 12 : paged.count}
                 item_at={paged.item_at}
                 loadMore={paged.loadMore}
-                selection={selection}
-                onSelectionChange={setSelection}
-                onSelectAll={selectAll}
+                {...picked.grid}
                 picking={!!editing}
                 onOpen={viewer.openAt}
                 viewed={viewer.viewed}
@@ -244,7 +243,7 @@ const CollectionPage = () => {
               />}
 
         <PageNotices error={paged.next_error} what="inputs" retry={paged.retryNext} busy={paged.isFetching} raised={!!editing || selected.length > 0} viewing={viewing}/>
-        {!editing && selected.length > 0 && <SelectionBar said={`${members_words(selected)} selected`} onClear={deselect} more={select_all}>
+        {!editing && selected.length > 0 && <SelectionBar said={`${members_words(selected)} selected${picked.more_words}`} onClear={deselect} more={select_all}>
           {user.is_logged && <Button icon="draw" text="Annotate" onClick={() => viewer.openAmong(selected)} title="Opens the first of them, then the next"/>}
           <CopyPathButtons paths={[...new Set(selected.map(full_path))]} text={selected.length === 1 ? 'Copy path' : 'Copy paths'}/>
           <CollectionMenu onOpen={setDialog} allowed={can_create !== false}/>

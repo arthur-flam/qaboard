@@ -133,10 +133,10 @@ export const Header = ({ project, collection, versions, version, shown, checks, 
     </div>
     <div className={styles.actions}>
       <Button intent={Intent.PRIMARY} icon="code" text="How to run on it" onClick={onUse} title="In a batch, from Python or the shell"/>
-      {/* there before we know how many, and with none left: the others stay where they are */}
+      {/* there before we know how many, or when we can't (the server finds the next one), and with none left: the others stay where they are */}
       {user.is_logged && <Button
-        icon="draw" text="Annotate" disabled={editing || !to_annotate} loading={finding} onClick={onAnnotate}
-        title={to_annotate === 0 ? 'All of these inputs have annotations' : to_annotate ? `Opens the first of the ${plural_number(to_annotate, 'input')} without annotations` : undefined}
+        icon="draw" text="Annotate" disabled={editing || to_annotate === 0} loading={finding} onClick={onAnnotate}
+        title={to_annotate === 0 ? 'All of these inputs have annotations' : to_annotate ? `Opens the first of the ${plural_number(to_annotate, 'input')} without annotations` : 'Opens the first input without annotations'}
       />}
       {/* they stay in place: a second click would open what slides under the pointer */}
       {can_write && <Button ref={edit_button} icon="edit" text="Edit" disabled={editing} onClick={onEdit} title="Remove or add inputs, then save a new version"/>}

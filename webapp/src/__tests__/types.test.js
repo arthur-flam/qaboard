@@ -6,7 +6,9 @@ const src = path.resolve(import.meta.dirname, '..');
 // from the types in comments: webapp/CLAUDE.md "Types". Components (.jsx) aren't
 const FOLDERS = ['api', 'commitLists', 'comparison', 'hooks', 'matching', 'metrics', 'routing', 'selectors', 'utils'];
 const files = FOLDERS.flatMap(folder => fs.readdirSync(path.join(src, folder)).filter(name => name.endsWith('.js')).map(name => `${folder}/${name}`))
-  .concat('defaults.js', 'publicIds.js', 'design/sideColors.js', 'runs/runStatus.js');
+  .concat('defaults.js', 'publicIds.js', 'design/sideColors.js', 'runs/runStatus.js')
+  // what reads the server's answers about annotations and collections
+  .concat('inputs/annotationsPage/browse.js', ...['batches.js', 'filters.js', 'order.js', 'RunsOnIt.jsx'].map(name => `inputs/collections/${name}`));
 
 describe('Types of the data', () => {
   it('are checked in these folders', () => {

@@ -44,11 +44,11 @@ const rows_of = (width, { items, count, group, size }) => {
 
 // `items`: the annotations loaded, by index, `count`: all those that match. `set_of(annotation)`. `viewed`: the index of the one open over the page: it's in view when people come back.
 // `onOnly(row, item)`: a group's button. `is_deleted(annotation)`: since it was listed
-export const Gallery = ({ project, items, count, loadMore, set_of, one_set, is_deleted, group, size, whole, selection, onSelectionChange, onSelectAll, onOpen, onOnly, onHover, viewed = null, busy, grid_ref }) => {
+export const Gallery = ({ project, items, count, loadMore, set_of, one_set, is_deleted, group, size, whole, selection, onSelectionChange, onSelectRange, onSelectAll, onOpen, onOnly, onHover, viewed = null, busy, grid_ref }) => {
   // like useTileGrid
   "use no memo";
   const { layout: { columns, tile, picture, gap, list }, visible, has_selection, grid_props, tile_props, pick } = useTileGrid({
-    count, item_at: index => items[index], layout_of: width => rows_of(width, { items, count, group, size }), loadMore, viewed, selection, onSelectionChange, onSelectAll, onOpen, grid_ref,
+    count, item_at: index => items[index], layout_of: width => rows_of(width, { items, count, group, size }), loadMore, viewed, selection, onSelectionChange, onSelectRange, onSelectAll, onOpen, grid_ref,
   });
   const leave = useRef(null);
   const set_color = useSetColor();

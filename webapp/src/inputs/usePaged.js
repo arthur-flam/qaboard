@@ -104,6 +104,8 @@ export const usePaged = (options, { rows, total = null }) => {
     loaded: hole ? items.filter(Boolean) : items,
     count,
     item_at,
+    // from the server, by their index, loaded or not
+    fetchRows: options.meta?.rows_between,
     loadMore,
     pages: has_part ? [...pages, ...part_pages] : pages ?? [],
     first,

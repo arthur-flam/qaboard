@@ -12,6 +12,13 @@ const most_at_once = 200;
 // `ask(offset, limit, {is_first})`: {[rows]: [...], total?}, `total` being how many match now, when the server counts them. `most`: how many it gives at once.
 // `key_of(row)`. `is_same(row, before)`: whether it's where it was among the others, `before` being as it was loaded.
 // `regroups`: a change can move many at once, e.g. groups by size. Unless the last row is where it was, the list is read from its start
+/**
+ * @param {{
+ *   ask: (offset: number, limit: number, options: { is_first: boolean, signal?: AbortSignal }) => Promise<any>, rows: string, page_size: number, most: number,
+ *   key_of?: (row: any) => any, is_same?: (row: any, before: any) => boolean, regroups?: boolean,
+ * }} options
+ * @returns {{ queryFn: (context: any) => Promise<any>, initialPageParam: any, getNextPageParam: (page: any, pages: any[]) => any, getPreviousPageParam: (page: any, pages: any[]) => any, meta: Record<string, any> }}
+ */
 export const pages_of_changing = ({ ask, rows, page_size, most, key_of = row => row.id, is_same = () => true, regroups = false }) => {
   const ends = (page, offset, limit) => page[rows].length === 0 || (typeof page.total === 'number' ? offset + page[rows].length >= page.total : page[rows].length < limit);
   const first_page = async signal => {
@@ -73,12 +80,24 @@ export const pages_of_changing = ({ ask, rows, page_size, most, key_of = row => 
       limit = start - offset + 1;
     }
   };
+  // those from `from` to `to`, whatever is loaded (useGridSelection.js)
+  const rows_between = async (from, to, signal) => {
+    const found = [];
+    for (let offset = from; offset <= to;) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      const page = await ask(offset, Math.min(most, to - offset + 1), { is_first: false, signal });
+      found.push(...page[rows]);
+      if (page[rows].length === 0) break;
+      offset += page[rows].length;
+    }
+    return found;
+  };
   return {
     queryFn: ({ pageParam, signal }) => !pageParam ? first_page(signal) : 'from' in pageParam ? page_from(pageParam.from, signal) : pageParam.is_before ? previous_page(pageParam, signal) : next_page(pageParam, signal),
     initialPageParam: null,
     getNextPageParam: ({ reached, last, is_last }, pages) => is_last || !last ? undefined : { start: pages[0].start, reached, last, loaded: () => pages.flatMap(page => page[rows]) },
     getPreviousPageParam: ({ start, first }, pages) => start > 0 && first ? { is_before: true, start, first, loaded: () => pages.flatMap(page => page[rows]) } : undefined,
     // for usePaged.js
-    meta: { page_size, key_of },
+    meta: { page_size, key_of, rows_between },
   };
 };

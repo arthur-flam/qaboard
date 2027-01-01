@@ -1386,6 +1386,83 @@ export type AnnotationColor = string | null;
  */
 export type AnnotationAttributes = Record<string, any> | null;
 
+/** A project's annotations that match some filters, counted. */
+export type AnnotationsSummary = {
+  /** The annotations that match. */
+  total?: number;
+  /** The inputs they are on. */
+  inputs?: number;
+  /**
+   * How many inputs are annotated, among those there are to annotate. The others: `GET
+   * /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`.
+   */
+  coverage?: {
+    /** How many of `of` have annotations in the sets filtered by, whatever the other filters. */
+    annotated?: number;
+    /**
+     * What there is to annotate: the project's inputs (under `folder`), as the Inputs page lists them, of the
+     * `kinds` below. With `collection`: that collection's inputs.
+     */
+    of?: number;
+    /** `of`, of any kind. */
+    all_inputs?: number;
+    /**
+     * The kinds of files that `of` is limited to: those that the sets filtered by have annotations on. Empty: not
+     * limited.
+     */
+    kinds?: Array<InputKind>;
+  };
+  /**
+   * Why `inputs` can be more than `coverage.annotated`, when sets, a folder or a collection are the only filters:
+   * annotated inputs that aren't in `coverage.of`.
+   */
+  unlisted?: {
+    count?: number;
+    /** Those whose file the server found missing. */
+    missing_files?: number;
+  };
+  /** What `disagree=1` keeps of those that match. */
+  disagreements?: {
+    /** The annotations. */
+    count?: number;
+    /** The inputs they are on. */
+    inputs?: number;
+  };
+  /**
+   * The sets of the annotations that match, with their `count` and `inputs`. Those filtered by are there even with
+   * none.
+   */
+  sets?: Array<AnnotationSet>;
+  /** At most 200. */
+  labels?: Array<{
+    label?: string;
+    count?: number;
+    inputs?: number;
+  }>;
+  /** How many labels there are (that contain `labels_q`). */
+  labels_total?: number;
+  /** The annotations without any label. */
+  unlabeled?: number;
+  types?: Array<{
+    type?: "bbox" | "polygon" | "point" | "interval" | "lines" | "whole";
+    count?: number;
+  }>;
+  people?: Array<{
+    /** Null: people whose account was deleted. */
+    user?: UserRef | null;
+    count?: number;
+  }>;
+  /** The last 26 weeks, those without any too. */
+  weeks?: Array<{
+    /** Its Monday. */
+    week?: string;
+    /** How many were made. */
+    count?: number;
+  }>;
+  /** When the last of those that match was made. */
+  last_at?: string | null;
+};
+
 export type AnnotationChange = {
   /** The annotation's version after the change. */
   version?: number;

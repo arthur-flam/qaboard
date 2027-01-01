@@ -91,6 +91,6 @@ export const Shown = ({ project, filters, setFilters, counted, count, failed, as
   <Filters project={project} filters={filters} setFilters={setFilters} asks={asks} set_name={set_name}/>
   <Hidden counted={counted} filters={filters} setFilters={setFilters} shared_paths={shared_paths}/>
   {!!onClear && <Button variant="minimal" size="small" icon="filter-remove" text="Clear filters" onClick={onClear}/>}
-  {!failed && count > 0 && !!counted && !selected.is_all && selected.count === 0 && <SelectAll size="small" count={count} onSelect={selected.selectAll} loading={selected.selecting} too_many={selected.too_many && select_too_many}/>}
+  {!failed && count > 0 && !!counted && !selected.is_all && selected.count === 0 && <SelectAll size="small" count={count} onSelect={selected.selectAll} loading={selected.selecting > 0} too_many={selected.too_many && select_too_many}/>}
   {is_smart(filters) ? <span className={`${styles.sort} ${Classes.TEXT_MUTED}`}>The most similar first</span> : <Sort sort={filters.sort} keys={sort_keys} onSort={sort => setFilters({ sort })}/>}
 </div>;
