@@ -119,6 +119,19 @@ describe('opening', () => {
     await waitFor(() => expect(search()).toBe(''));
   });
 
+  // bug: the address of the one on the way, made shorter, took them back to it
+  test('three times Page Down at once: three inputs further, and there', async () => {
+    const names = ['a', 'b', 'c', 'd', 'e'];
+    open('/p/inputs', { rows: names.map((name, i) => ({ ...street, id: i + 1, public_id: undefined, path: `night/${name}.png`, name: `${name}.png` })) });
+    fireEvent.click(await screen.findByRole('link', { name: 'a.png' }));
+    await screen.findByRole('dialog', { name: /^a\.png/ });
+    await waitFor(() => expect(calls.some(url => url.startsWith('/api/v1/inputs/2?'))).toBe(true));
+    await waitFor(() => expect(search()).toBe('?input=night/a.png'));
+    act(() => { for (let n = 0; n < 3; n++) fireEvent.keyDown(screen.getByRole('dialog'), { key: 'PageDown' }); });
+    await screen.findByRole('dialog', { name: /^d\.png/ });
+    await waitFor(() => expect(search()).toBe('?input=night/d.png'));
+  });
+
   // bug: opening replaced the address, Back left the page
   test('Back closes the viewer, whichever input people went to; the name opens it too', async () => {
     open('/p/inputs?q=night', { rows: [street, { ...street, id: 2, public_id: undefined, path: 'night/b.png', name: 'b.png' }] });

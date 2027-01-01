@@ -69,8 +69,8 @@ export const useLabels = ({ project, doing, does, store, file, sets, about, tick
     draw_keys,
     // for everyone who annotates in the set: for who has its settings
     declareLabels: labels => sets.group_info.update(keys_group, { labels: clean_labels(labels) }),
-    // the keys aren't what they'll be: their labels, and whether there's an image to draw on
-    is_waiting: is_settling || draw_keys.isPending || its_keys.isPending || (media === 'image' && sets.can_write && !frame.size && !frame.problem),
+    // the keys aren't what they'll be: their labels, and for regions, whether there's an image to draw on
+    is_waiting: is_settling || draw_keys.isPending || its_keys.isPending || (media === 'image' && !about.active && sets.can_write && !frame.size && !frame.problem),
     // 'file', the one 'selected', the 'next' ones
     keys_for: whole_selected ? 'selected' : about.active ? 'file' : for_selected ? 'selected' : media === 'text' ? 'file' : 'next',
     whole_selected,

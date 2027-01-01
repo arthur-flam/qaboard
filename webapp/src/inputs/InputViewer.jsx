@@ -18,7 +18,9 @@ import { ref } from '../publicIds';
 import { is_point, is_polygon, NOTHING_TO_MARK, person } from "./annotations";
 import { useAnnotationEditor } from "./useAnnotationEditor";
 import { useAnnotationLink } from "./annotationLink";
+import { useGoing } from "./useGoing";
 import { AnnotationsPanel, LabelKeys } from "./AnnotationsPanel";
+import { leave_field } from "./annotationFields";
 import { RegionLabel } from "./RegionLabel";
 import { useUnsavedStore } from "./keepTrying";
 import { UnsavedChanges } from "./UnsavedChanges";
@@ -646,33 +648,25 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const main = useRef(null);
   const is_full = useFullscreen(main);
   usePreloadedInputs({ project, around: [has_next && item_at(index + 1), has_previous && item_at(index - 1)], further: index + 2 < count && item_at(index + 2) });
-  // where people left from: the page shows the other input a bit later, and the keys pressed meanwhile are for that one
-  const [left, setLeft] = useState(null);
-  const is_leaving = left?.from === index;
-  // (it may not be loaded: once it is)
-  const goes_to = is_leaving && !!item_at(left.to);
-  useEffect(() => {
-    if (!goes_to) return undefined;
-    if (!left.was_loaded) onIndexChange(left.to);
-    // the page stays there: the keys are for this one
-    const timer = setTimeout(() => setLeft(null), 1000);
-    return () => clearTimeout(timer);
-    // oxlint-disable-next-line react/exhaustive-deps -- once for each
-  }, [left, goes_to]);
+  const last = count - 1;
+  // (the keys pressed until the page shows it are for the input they go to)
+  const { goal, here, goTo } = useGoing({ index, count, item_at, onIndexChange });
   const go = to => {
     drawing.finish();
-    setLeft({ from: index, to, was_loaded: !!item_at(to) });
-    onIndexChange(to);
+    // a label being typed is saved there, and doesn't hear the next keys
+    if (document.activeElement?.closest('[data-label-field]')) leave_field(document.activeElement);
+    goTo(to);
   };
   const close = () => {
     drawing.finish();
     onClose();
   };
-  const previous = () => has_previous && go(index - 1);
+  const previous = () => here() > 0 && go(here() - 1);
   const next = () => {
-    if (!has_next) return;
-    if (!item_at(index + 1)) loadMore?.();
-    go(index + 1);
+    const to = here() + 1;
+    if (to > last) return;
+    if (!item_at(to)) loadMore?.();
+    go(to);
   };
   useEffect(() => {
     // the next inputs before users get there
@@ -683,10 +677,10 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     annotation: selection.annotation, selected: selection.id, brought: selection.brought, focusOn: selection.focusOn,
   } });
   const moves = { PageDown: next, PageUp: previous, ...(plays ? {} : { j: next, k: previous, ArrowRight: next, ArrowLeft: previous }) };
-  const kept = useWaitingKeys({
+  const { kept, press } = useWaitingKeys({
     shell, moves, media,
     enabled: !!user?.is_logged,
-    waits: kind => is_leaving || (kind !== 'go' && (!input || is_asked || annotations.is_settling || (kind === 'digit' && labels.is_waiting && !about.active))),
+    waits: kind => here() !== index || (kind !== 'go' && (!input || is_asked || annotations.is_settling || (kind === 'digit' && labels.is_waiting))),
     play: key => {
       if (key.kind === 'go') moves[key.key]?.();
       else if (!about.can_write) return;
@@ -849,16 +843,16 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       <div className="qa-viewer-body" ref={body}>
         <div className="qa-viewer-main" ref={main} data-fullscreen-holder data-full={is_full || undefined} tabIndex={is_full ? -1 : undefined}>
           <div className="qa-viewer-stage" onPointerDown={event => { if (selection.brought && !event.target.closest('.qa-viewer-arrow')) setTouched(selection.id); }}>
-            {!is_full && <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label={`Previous ${noun}`} disabled={!has_previous} onClick={previous}/>}
+            {!is_full && <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label={`Previous ${noun}`} disabled={goal <= 0} onClick={() => press('PageUp')}/>}
             <div className="qa-viewer-image" data-media={media}>
               {input ? <Picture key={input.id} hovering={selection.hovering} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={file.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
             </div>
-            {!is_full && <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>}
+            {!is_full && <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label={`Next ${noun}`} disabled={goal >= last} onClick={() => press('PageDown')}/>}
           </div>
           {is_full ? <footer className={`qa-viewer-bar ${Classes.TEXT_MUTED}`}>
-            <Button size="small" variant="minimal" icon="chevron-left" aria-label={`Previous ${noun}`} disabled={!has_previous} onClick={previous}/>
+            <Button size="small" variant="minimal" icon="chevron-left" aria-label={`Previous ${noun}`} disabled={goal <= 0} onClick={() => press('PageUp')}/>
             <span>{place}</span>
-            <Button size="small" variant="minimal" icon="chevron-right" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>
+            <Button size="small" variant="minimal" icon="chevron-right" aria-label={`Next ${noun}`} disabled={goal >= last} onClick={() => press('PageDown')}/>
             <span className="qa-viewer-place" title={input ? full_path(input) : undefined}>{name}</span>
             <Said said={said} kept={kept}/>
             {keys.length > 0 && (drawing.can_draw || about.can_write) && <LabelKeys noun={file.noun} about={about} selection={selection} labels={labels} fixed/>}

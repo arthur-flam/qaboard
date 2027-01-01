@@ -417,6 +417,115 @@ describe('keys pressed before the answers', () => {
   });
 });
 
+describe('skimming: several keys before the page shows the next input', () => {
+  const inputs = [1, 2, 3, 4, 5, 6, 7, 8].map(folder);
+  // `asked`: what the page was. It follows when `follow` is called, or `late` ms after. `loaded`: how many are, 2 more around the one shown
+  const Page = ({ asked, late = 20, first = 0, loaded = inputs.length, follows = true }) => {
+    const [index, setIndex] = useState(first);
+    const [known, setKnown] = useState(loaded);
+    if (known < index + 3) setTimeout(() => setKnown(index + 3), late);
+    const item_at = i => i < known ? inputs[i] : undefined;
+    return <InputViewer project="p" count={inputs.length} item_at={item_at} index={index} onClose={() => {}} onIndexChange={to => {
+      asked.push(to);
+      if (follows && item_at(to)) setTimeout(() => setIndex(to), late);
+    }}/>;
+  };
+  const skim = async ({ user = alice, annotations, ...page } = {}) => {
+    const server = serve(inputs, annotations), asked = [];
+    renderWithProviders(<Page asked={asked} {...page}/>, { user, siteConfig: {} });
+    await screen.findByText(`${(page.first ?? 0) + 1} of 8`);
+    if (user.is_logged) await screen.findByRole('button', { name: /^Nothing to mark/ });
+    return { ...server, asked };
+  };
+  // in one go: nothing renders between them
+  const at_once = (...keys) => act(() => { for (const key of keys) press(key); });
+  const settled = async () => {
+    // (what's set during an `act` shows after it)
+    // oxlint-disable-next-line no-await-in-loop
+    for (let n = 0; n < 8; n++) await act(() => new Promise(resolve => { setTimeout(resolve, 25); }));
+  };
+  const signed_out = { is_logged: false };
+
+  test.each([
+    ['PageDown', 0, '4 of 8'], ['PageUp', 6, '4 of 8'], ['j', 0, '4 of 8'], ['k', 6, '4 of 8'], ['ArrowRight', 0, '4 of 8'], ['ArrowLeft', 6, '4 of 8'],
+  ])('%s three times: each counts, signed in or not', async (key, first, then) => {
+    for (const user of [alice, signed_out]) {
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await skim({ user, first });
+      at_once(key, key, key);
+      // oxlint-disable-next-line no-await-in-loop
+      await screen.findByText(then);
+      // oxlint-disable-next-line no-await-in-loop
+      await settled();
+      expect(screen.getByText(then)).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  test('the buttons too; back and forth; not past the last one', async () => {
+    await skim();
+    act(() => { for (let n = 0; n < 3; n++) screen.getByRole('button', { name: 'Next input' }).click(); });
+    await screen.findByText('4 of 8');
+    at_once('PageDown', 'PageDown', 'PageUp');
+    await screen.findByText('5 of 8');
+    await settled();
+    at_once('PageDown', 'PageUp');
+    await settled();
+    expect(screen.getByText('5 of 8')).toBeInTheDocument();
+    at_once(...Array(9).fill('PageDown'), 'PageUp');
+    await screen.findByText('7 of 8');
+  });
+
+  test('held, the page is asked for one at a time', async () => {
+    const { asked } = await skim({ follows: false });
+    for (let n = 0; n < 5; n++) at_once('PageDown');
+    expect(asked).toEqual([1]);
+  });
+
+  test("further than what's loaded: once it is", async () => {
+    const { asked } = await skim({ loaded: 3 });
+    at_once(...Array(6).fill('PageDown'));
+    await screen.findByText('7 of 8');
+    expect(asked.at(-1)).toBe(6);
+  });
+
+  test('what comes next is for the one they stop at, never for those on the way', async () => {
+    const { annotations } = await skim();
+    at_once('1', 'PageDown', 'PageDown', 'PageDown', '2');
+    await screen.findByText('4 of 8');
+    await waitFor(() => expect(said(annotations[4])).toEqual([[null, 'bad']]));
+    await waitFor(() => expect(said(annotations[1])).toEqual([[null, 'good']]));
+    expect([2, 3, 5].flatMap(id => annotations[id] ?? [])).toEqual([]);
+  });
+
+  test('a label being typed is saved where it was, and the next keys are for the next one', async () => {
+    const { annotations } = await skim();
+    press('t');
+    const field = await screen.findByRole('combobox', { name: 'Label the folder' });
+    fireEvent.change(field, { target: { value: 'blurry' } });
+    act(() => { for (const key of ['PageDown', 'PageDown', '2']) press(key); });
+    await screen.findByText('3 of 8');
+    await waitFor(() => expect(said(annotations[3])).toEqual([[null, 'bad']]));
+    expect(said(annotations[1])).toEqual([[null, 'blurry']]);
+    expect(annotations[2] ?? []).toEqual([]);
+  });
+
+  test('Next, clicked while keys wait: after them', async () => {
+    let come;
+    const slow = { 2: new Promise(resolve => { come = resolve; }) };
+    const { annotations } = await open(inputs, {}, undefined, { slow });
+    press('PageDown');
+    await screen.findByText('2 of 8');
+    press('2');
+    fireEvent.click(screen.getByRole('button', { name: 'Next input' }));
+    await act(async () => { come(); });
+    await screen.findByText('3 of 8');
+    await waitFor(() => expect(said(annotations[2])).toEqual([[null, 'bad']]));
+    await settled();
+    expect(annotations[3] ?? []).toEqual([]);
+  });
+});
+
 describe('whose labels the keys have', () => {
   const other = { ...mine, id: 4, name: 'severity' };
   const whole = { id: 9, set_id: 4, input_id: 5, region: null, type: 'whole', labels: ['minor'], version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' } };

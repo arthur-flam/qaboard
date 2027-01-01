@@ -2,7 +2,7 @@
 // what's said of it. The keys wait, in their order, then do what they'd have done. Nothing typed is lost, nor does something else:
 // - T, N, the digits (with Shift too), and the tools to draw (R, B, L, X)
 // - after a T, a label's letters, up to Enter: never the shortcuts they are. Without Enter yet, they're in the field, that has the focus
-// - those to go to another input, once some wait. The next keys are for that one
+// - those to go to another input, once some wait, or while going to one. The next keys are for that one
 // Esc forgets the label typed, else all that waits.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -44,7 +44,7 @@ const key_words = { ArrowRight: '→', ArrowLeft: '←', PageDown: 'Page Down', 
 export const kept_words = kept => kept.map(({ kind, key, text }) => kind === 'label' ? `T ${text}`.trim() : key_words[key] ?? key).join(' ');
 
 // `waits(kind)`: whether keys of this kind must wait now: 'go', 'digit', 'tool', 'label', 'nothing'. `moves`: {key: go()}, those that change the input.
-// `play(key)`: does it. `media`: of the input shown. => what waits: [{kind, key, digit?, add?, text?, done?}]
+// `play(key)`: does it. `media`: of the input shown. => {kept: what waits, [{kind, key, digit?, add?, text?, done?}], press(key): for the buttons that do what a key of `moves` does}
 export const useWaitingKeys = ({ shell, enabled, waits, moves, media, play }) => {
   const [kept, setKept] = useState([]);
   // as they are between two renders
@@ -100,11 +100,18 @@ export const useWaitingKeys = ({ shell, enabled, waits, moves, media, play }) =>
   // One at a time: each can change what the next one does
   useEffect(() => {
     const [first, ...others] = latest.current;
-    if (!first || waits(first.kind)) return;
+    // (going further doesn't wait to be there)
+    if (!first || (first.kind !== 'go' && waits(first.kind))) return;
     keep(others);
     // its field has the focus before the next key
     if (first.kind === 'label' && !first.done) queueMicrotask(() => flushSync(() => play(first)));
     else play(first);
   });
-  return kept;
+  // after what waits, that's for the input before
+  const press = key => {
+    const next = read({ key });
+    if (next) keep(next);
+    else moves[key]?.();
+  };
+  return { kept, press };
 };
