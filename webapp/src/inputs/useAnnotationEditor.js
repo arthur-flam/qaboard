@@ -1,14 +1,14 @@
 // The annotations of the input shown in the Inputs viewer: what the image, audio and video viewers edit (editableRegions and its
 // callbacks: the contract is docs/design/annotations-editor.md) and what the Annotations panel lists, in one place.
 // - QA-Board's sets ("groups" here, like the image viewer's) first: editable when users write in the set, else read-only
-// - then the site's external sources (backend/annotations.py), read-only, like in run viewers (regionProviders.js)
-// Region ids: QA-Board annotations keep theirs (a number, or "new-N" while being saved), external ones are "ext:<source>:<id>".
+// - then the site's external sources, read-only (useExternalAnnotations.js)
+// Region ids: QA-Board annotations keep theirs, a number, or "new-N" while being saved.
 import { useEffect, useReducer, useRef, useState } from "react";
 import { create as createStore } from "zustand";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
-import { useSiteConfig, useUser } from "../hooks/server";
+import { useUser } from "../hooks/server";
 import { usePerson } from "../hooks/person";
 import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
@@ -16,9 +16,9 @@ import { errorMessage } from "../api/http";
 import { ref } from "../publicIds";
 import { centeredShape, placeShape } from "../image-viewer/regionEditing";
 import { shapeOf } from "../image-viewer/shapes";
-import { annotationProvider, isGroupShown, set_color } from "../viewers/images/regionProviders";
-import { regionsQuery } from "../viewers/images/regionSearch";
+import { set_color } from "../viewers/images/regionProviders";
 import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
+import { is_external_id, useExternalAnnotations } from "./useExternalAnnotations";
 import { usePicked } from "./picked";
 import { LABEL_COLORS, labelColor } from "../viewers/media/media";
 import { plural_number } from "../utils/plural";
@@ -61,19 +61,6 @@ const unknown_picture = { preview: null, rendered: false, nothing: false };
 // What QA-Board's groups are called in the preferences that remember which groups users see (shared with run viewers)
 export const QABOARD_SOURCE = 'qaboard';
 
-export const external_id = (source, id) => `ext:${source}:${id}`;
-export const is_external_id = id => typeof id === 'string' && id.startsWith('ext:');
-
-// The run-like context the external sources' providers expect (regionProviders.js)
-const input_context = input => ({
-  output_new: {
-    test_input_database: input?.database,
-    test_input_path: input?.path,
-    test_input_metadata: input?.metadata ?? {},
-    deleted: false,
-  },
-});
-
 // What Ctrl+C copied, for Ctrl+V on this input or another: {items: [the fields to create], from: the input's id, pasted: how many times there,
 // person: who did, the next one to sign in doesn't paste it}
 const useClipboard = createStore()(() => ({ items: [], from: null, pasted: 0, person: '' }));
@@ -92,7 +79,6 @@ const is_shape = region => is_polygon(region) || is_point(region);
 // only what's said of the whole input (useAboutInput.js). `came_for`: the annotation people opened, if they opened one (its public id or its integer one)
 export const useAnnotationEditor = ({ project, input, media: expected = 'image', is_folder = false, came_for = null }) => {
   const user = useUser(), person = usePerson();
-  const { annotation_sources } = useSiteConfig();
   const [doing, does] = useReducer(marking, not_marking);
   const { drawing, active_label, just_picked, brought, focus } = doing;
   const [hovered_id, setHovered] = useState(null);
@@ -285,26 +271,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     if (value !== drawing) store.say(value ? drawing_words(null, tool_of(usePrefsStore.getState().annotationTool)) : 'Not drawing anymore');
   };
 
-  // The site's external sources, read-only: the same queries as run viewers, so they share their cache
-  const context = input_context(input);
-  const providers = (annotation_sources ?? []).map(annotationProvider).filter(provider => !!input && provider.available(context));
-  const found = useQueries({ queries: providers.map(provider => ({ ...regionsQuery(provider, context, 'high'), enabled: !!input })) });
-  const external_choices = usePrefsStore(state => state.annotationGroups);
-  const external = providers.map((provider, i) => {
-    const { data, error, isPending } = found[i];
-    const shown = new Set((data?.groups ?? []).filter(group => isGroupShown(group, external_choices?.[provider.source])).map(group => group.id));
-    return {
-      provider,
-      source: provider.source,
-      label: provider.label,
-      group_noun: provider.group_noun,
-      groups: data?.groups ?? [],
-      regions: (data?.regions ?? []).map(region => ({ ...region, color: region.color ?? data.groups.find(group => group.id === region.group)?.color, id: external_id(provider.source, region.id), source_id: region.id })),
-      shown,
-      loading: isPending,
-      error,
-    };
-  });
+  const external = useExternalAnnotations(input, selected);
 
   const can_edit = a => a.can_edit !== false && !!group_of(a.group)?.can_edit && (media !== 'image' || !!frame.size);
   // (viewers may still say the temporary id of a region just saved)
@@ -332,9 +299,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
         layer: group ? { label: group.name, owner: group.mine ? 'yours' : `by ${group_owner(group)}` } : undefined,
       };
     });
-  const external_regions = external.flatMap(source => source.regions
-    .filter(region => source.shown.has(region.group))
-    .map(region => ({ ...region, readOnly: true, label: region.label ?? source.label, layer: { label: source.groups.find(group => group.id === region.group)?.label ?? source.label, owner: source.label } })));
   // Opened as a region of its image, e.g. from a collection, that has it as it was then
   const opened = input?.region && (has_place(input.region) || has_time(input.region) || has_lines(input.region)) ? input.region : null;
   const opened_annotation = opened && qaboard_regions.find(region => (region.id === opened.annotation?.id || same_region(region, opened)) && same_region(region, opened));
@@ -358,16 +322,9 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const opened_key = opened_id === null || plays ? null : [input.id, opened_id, opened.x, opened.y, opened.w, opened.h, opened.first_line, reveal].join();
   const [opened_focus, setOpenedFocus] = useState(null);
   if ((opened_focus?.key ?? null) !== opened_key) setOpenedFocus(opened_key === null ? null : { id: opened_id, reveal, key: opened_key });
-  const regions = [...(opened_region ? [opened_region] : []), ...qaboard_regions, ...external_regions];
+  const regions = [...(opened_region ? [opened_region] : []), ...qaboard_regions, ...external.regions];
 
-  const annotation = !is_external_id(selected) ? store.annotations.find(a => a.id === selected) ?? null : null;
-  const external_selected = is_external_id(selected) ? (() => {
-    for (const source of external) {
-      const region = source.regions.find(r => r.id === selected);
-      if (region) return { source, region, group: source.groups.find(g => g.id === region.group) ?? null };
-    }
-    return null;
-  })() : null;
+  const annotation = store.annotations.find(a => a.id === selected) ?? null;
 
   // Selected by people. `type`: with what else
   const select = (id, type = 'select') => {
@@ -633,9 +590,9 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     isPending: store.isPending,
     error: store.error,
     refetch: store.refetch,
-    external,
+    external: external.sources,
+    external_selected: external.selected,
     annotation,
-    external_selected,
     // the same before and after the region selected gets its id: its fields keep what's typed, and the focus
     selected_key: Object.keys(store.ids).find(id => store.ids[id] === selected) ?? selected,
     selected,
