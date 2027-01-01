@@ -57,7 +57,7 @@ describe('people annotate the inputs without annotations', () => {
 
   // Lists those without annotations, like the server. `has_total`: a collection's pages say how many match
   const serve = (rows, { has_total = false } = {}) => {
-    const annotated = new Map(), asked = [];
+    const annotated = new Map(), asked = [], fails = { now: false };
     const matching = () => rows.filter(row => !annotated.has(row.id));
     vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
       const [path, search] = String(url).split('?'), params = new URLSearchParams(search), id = Number(path.split('/')[4]);
@@ -65,6 +65,7 @@ describe('people annotate the inputs without annotations', () => {
         if (params.has('offset')) {
           const from = Number(params.get('offset')), limit = Number(params.get('limit'));
           asked.push([from, limit]);
+          if (fails.now) return null;
           return { inputs: matching().slice(from, from + limit), total: has_total ? matching().length : null };
         }
         if (path === '/api/v1/annotation-sets') return { sets: [a_set], can_create: true, own_set_name: 'alice/annotations' };
@@ -76,9 +77,12 @@ describe('people annotate the inputs without annotations', () => {
         }
         return { ...rows.find(row => row.id === id), runs: [] };
       };
-      return new Response(JSON.stringify(answer()), { headers: { 'Content-Type': 'application/json' } });
+      const data = answer();
+      // (long enough for the page to show that it loads)
+      if (!data) await new Promise(resolve => { setTimeout(resolve, 20); });
+      return new Response(JSON.stringify(data ?? { error: 'Not now' }), { status: data ? 200 : 400, headers: { 'Content-Type': 'application/json' } });
     }));
-    return { annotated, asked, matching };
+    return { annotated, asked, matching, fails };
   };
 
   // `total`: counted apart
@@ -190,6 +194,8 @@ describe('people annotate the inputs without annotations', () => {
       // another place: what's between isn't asked for
       await scroll(1000);
       expect(asked.at(-1)).toEqual([900, 200]);
+      await scroll(1090, 1130);
+      expect(asked.at(-1)).toEqual([1099, 201]);
       await scroll(700);
       await scroll(500);
       expect(at(500)).toBe(501);
@@ -219,12 +225,54 @@ describe('people annotate the inputs without annotations', () => {
       await waitFor(() => expect(shown.paged.items).toHaveLength(200));
       await scroll(1100);
       annotated.clear();
-      await scroll(1000, 1020);
+      await scroll(950, 990);
+      check(rows);
       await scroll(1190, 1230);
       check(rows);
       for (const row of rows.slice(0, 120)) annotated.set(row.id, []);
       for (const first of [900, 750, 600, 450, 300, 180]) await scroll(first); // oxlint-disable-line no-await-in-loop -- one after the other
       check(rows, annotated);
+    });
+
+    test('fast: only where they stop is asked for; the list asked again starts from its start', async () => {
+      const { asked } = serve(folders(5000));
+      renderWithProviders(<Walk query={without} total={5000}/>);
+      await waitFor(() => expect(shown.paged.items).toHaveLength(200));
+      for (const first of [1000, 2000, 3000]) act(() => shown.paged.loadMore(first + 40, first)); // one after the other
+      await scroll(4000);
+      expect(asked).toEqual([[0, 200], [3900, 200]]);
+      await scroll(0);
+      asked.length = 0;
+      await act(() => shown.paged.refetch());
+      await waitFor(() => expect(shown.paged.isFetching).toBe(false));
+      expect([asked, shown.paged.items.length]).toEqual([[[0, 200]], 200]);
+    });
+
+    test.each([['there', 4000], ['after', 2190], ['before', 1950]])('those %s fail: they are asked for once, until people say so', async (_, first) => {
+      const { asked, fails } = serve(folders(5000));
+      renderWithProviders(<Walk query={without} total={5000}/>);
+      await waitFor(() => expect(shown.paged.items).toHaveLength(200));
+      await scroll(2100);
+      fails.now = true;
+      asked.length = 0;
+      await act(async () => shown.paged.loadMore(first + 40, first));
+      await waitFor(() => expect(shown.paged.next_error).toBeTruthy());
+      await act(() => new Promise(resolve => { setTimeout(resolve, 200); }));
+      expect(asked).toHaveLength(1);
+      expect([at(0), shown.paged.error]).toEqual([1, null]);
+      fails.now = false;
+      await act(async () => shown.paged.retryNext());
+      await waitFor(() => expect([at(first), at(first + 40), shown.paged.next_error]).toEqual([first + 1, first + 41, null]));
+    });
+
+    test('all of it loads, and it got shorter: what they scrolled to is not in it anymore', async () => {
+      const rows = folders(1000), { annotated } = serve(rows);
+      renderWithProviders(<Walk query={without} total={1000}/>);
+      await waitFor(() => expect(shown.paged.items).toHaveLength(200));
+      await scroll(800);
+      for (const row of rows.slice(300)) annotated.set(row.id, []);
+      await act(async () => shown.paged.loadMore(shown.paged.count - 1));
+      await waitFor(() => expect([loaded(), shown.paged.count]).toEqual([ids(rows.slice(0, 300)), 300]));
     });
 
     test('the list got shorter than where they are: its end', async () => {

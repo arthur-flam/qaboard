@@ -35,7 +35,7 @@ const load = async (...annotations) => {
   await answer('GET', 200, list(...annotations));
   await loaded;
 };
-const refetch = () => client.fetchQuery({ ...inputAnnotationsQuery(5, 'p'), staleTime: 0 });
+const refetch = (input_id = 5) => client.fetchQuery({ ...inputAnnotationsQuery(input_id, 'p'), staleTime: 0 });
 
 beforeEach(async () => {
   requests = [];
@@ -139,6 +139,23 @@ describe('answers that cross changes', () => {
     expect(pending.store.getState()).toMatchObject({ added: {}, changes: {}, saving: 0 });
   });
 
+  it('an answer that got lost, someone deleted the region, and we undid it then did it again: it shows, and comes back', async () => {
+    await load();
+    const { id, saving } = pending.make(5, box(10), { user: alice });
+    await answer('POST', null);
+    const was = pending.find(5, id);
+    const erased = pending.erase(5, id), back = pending.bring_back(5, was);
+    await vi.waitFor(() => { try_now(); expect(requests.length).toBeGreaterThan(0); });
+    await answer('POST', 200, annotation(100, 10, { version: 2, deleted_at: '2026-12-31T10:00:00' }));
+    await saving;
+    expect(ids()).toEqual([100]);
+    await answer('DELETE', 409, { reason: 'already_deleted', annotation: annotation(100, 10, { version: 2 }) });
+    await erased;
+    expect((await answer('POST', 200, annotation(100, 10, { version: 3 }))).body.version).toBe(2);
+    await back;
+    expect(ids()).toEqual([100]);
+  });
+
   it("someone else's version that people saw is what they change: no conflict", async () => {
     await load(annotation(1, 0));
     const first = pending.change(5, 1, { labels: ['car'] });
@@ -150,6 +167,20 @@ describe('answers that cross changes', () => {
     // the server keeps what isn't sent: their description
     expect(body).toEqual({ version: 5, labels: ['van'], project: 'p' });
     await second;
+  });
+
+  it("an older answer, after we saw someone else's version in another list: theirs stays", async () => {
+    await load(annotation(1, 0));
+    const before = client.getQueryState(inputAnnotationsKey(5, 'p')).dataUpdatedAt;
+    await new Promise(resolve => { setTimeout(resolve, 3); });
+    const first = pending.change(5, 1, { labels: ['car'] });
+    const patch = await asked('PATCH');
+    pending.adopt(5, { ...pending.find(5, 1), labels: ['theirs'], version: 3 });
+    patch.reply(new Response(JSON.stringify(annotation(1, 0, { labels: ['car'], version: 2 }))));
+    await first;
+    expect(pending.find(5, 1)).toMatchObject({ labels: ['theirs'], version: 3 });
+    // what was saved doesn't make the list more recent: the gallery says "deleted" of what a list more recent than its own doesn't have (useLatest.js)
+    expect(client.getQueryState(inputAnnotationsKey(5, 'p')).dataUpdatedAt).toBe(before);
   });
 
   it("a real conflict: theirs shows, and what waited behind ours isn't sent", async () => {
@@ -302,6 +333,20 @@ it('ticked on an input that nobody opened: relabeled twice at once, both are kep
   expect(pending.find(6, 9).labels).toEqual(['a', 'b', 'c']);
   // the list it wasn't in isn't made up
   expect(client.getQueryData(inputAnnotationsKey(6, 'p'))).toBeUndefined();
+});
+
+it('deleted, and still ticked in the gallery: it stays deleted once its input is opened', async () => {
+  const ticked = { id: 9, group: 2, labels: ['a'], description: '', color: null, version: 3, x: 0, y: 0, w: 1, h: 1 };
+  pending.adopt(6, ticked);
+  const erased = pending.erase(6, 9);
+  await answer('DELETE', 200, annotation(9, 0, { input_id: 6, version: 4 }));
+  await erased;
+  const opened = refetch(6);
+  const get = await asked('GET');
+  pending.adopt(6, ticked);
+  get.reply(new Response(JSON.stringify(list())));
+  await opened;
+  expect(pending.annotations(6)).toEqual([]);
 });
 
 it('a few requests at a time', async () => {

@@ -145,11 +145,14 @@ describe('someone else signs in, in the same tab', () => {
   });
 
   test('in another tab: this one asks who it is before it sends again', async () => {
+    client.setQueryData(['trends'], {});
     await draw();
     session = bob;
     act(() => try_now());
     await waitFor(() => expect(useUnsavedStore.getState().held).toBe(1));
     expect(made).toEqual([]);
+    // the rest of the page is theirs now
+    expect(client.getQueryState(['trends']).isInvalidated).toBe(true);
     session = alice;
     act(() => try_now());
     await waitFor(() => expect(made).toEqual([['Alice', ['secret']]]));
@@ -205,6 +208,19 @@ describe('someone else signs in, in the same tab', () => {
     act(() => try_now());
     await waitFor(() => expect(useUnsavedStore.getState().held).toBe(8));
     expect(made).toEqual([]);
+  });
+
+  test('signed in again: what waited is sent at once', async () => {
+    vi.useFakeTimers();
+    session = null;
+    pending_annotations(client, 'p', '1').change(5, 9, { labels: ['x'] });
+    // the second try asks who it is: nobody
+    await vi.advanceTimersByTimeAsync(1010);
+    expect(made).toEqual([]);
+    session = alice;
+    setUser(client, alice);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(made).toEqual([['Alice', ['x']]]);
   });
 
   test('queued before they signed in, and not tried yet: not sent either', async () => {

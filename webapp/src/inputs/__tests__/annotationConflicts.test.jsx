@@ -5,7 +5,7 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { inputAnnotationsKey } from '../annotations';
+import { annotationGroupsQuery, inputAnnotationsKey, OWN_GROUP } from '../annotations';
 import { useInputAnnotations } from '../useAnnotations';
 import { RegionLabel } from '../RegionLabel';
 import { try_now, useUnsavedStore } from '../keepTrying';
@@ -41,8 +41,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 // nothing more comes
 const quiet = () => act(() => vi.advanceTimersByTimeAsync(50));
 const wrapper = ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-const open = async () => {
-  const { result } = renderHook(() => useInputAnnotations('p', 5, { user: { id: 1 } }), { wrapper });
+const open = async options => {
+  const { result } = renderHook(() => useInputAnnotations('p', 5, { user: { id: 1 }, ...options }), { wrapper });
   await waitFor(() => expect(result.current.isPending).toBe(false));
   return result;
 };
@@ -139,15 +139,29 @@ it('refused, then saved in another set: with what was said since', async () => {
   expect((await sent(2)).body.labels).toEqual(['car']);
 });
 
-it('Bob signs in while Alice POST is in flight: her region is not in his list', async () => {
+it('refused, and deleted meanwhile: nobody misses it', async () => {
   const store = await open();
-  go(() => store.current.create({ ...box, labels: ['secret'] }));
+  let id;
+  go(() => { ({ id } = store.current.create(box)); });
+  go(() => store.current.remove(id));
+  await reply(await sent(1), { error: 'archived' }, 403);
+  await waitFor(() => expect(store.current.saving).toBe(false));
+  await quiet();
+  expect(says()).toEqual([]);
+});
+
+it('Bob signs in while Alice POST is in flight: her region is not in his list, nor her set in his', async () => {
+  const onSaved = vi.fn(), sets = annotationGroupsQuery('p').queryKey;
+  const store = await open({ onSaved });
+  go(() => store.current.create({ ...box, group: OWN_GROUP, labels: ['secret'] }));
   const post = await sent(1);
   session = bob; list = [];
   await act(async () => { await setUser(client, bob); });
   await waitFor(() => expect(store.current.annotations).toEqual([]));
+  client.setQueryData(sets, { groups: [] });
   await reply(post, on_server(100, { labels: ['secret'], created_by: { id: 1 } }));
   expect(store.current.annotations.map(a => a.labels)).toEqual([]);
+  expect([client.getQueryData(sets).groups, onSaved.mock.calls]).toEqual([[], []]);
 });
 
 it('Ctrl+Z of Bob is not for what Alice did', async () => {
@@ -252,6 +266,16 @@ it('several relabeled, one changed by someone else since: undoing leaves that on
   await quiet();
   expect(requests.slice(2).map(({ url, body }) => [url, body.labels])).toEqual([['/api/v1/annotations/1', []]]);
   expect(says().at(-1)).toContain('someone changed them meanwhile');
+});
+
+it('several deleted, one changed by someone else: says why that one is still there', async () => {
+  list = [on_server(1), on_server(2)];
+  const store = await open();
+  go(() => { store.current.removeMany(list.map(a => ({ input: { id: 5 }, annotation: { ...a, group: 2 } }))); });
+  await sent(2);
+  await reply(requests[0], { reason: 'stale_version', annotation: on_server(1, { version: 2, updated_by: { id: 2 } }) }, 409);
+  await reply(requests[1], on_server(2, { version: 2 }));
+  await waitFor(() => expect(says()).toEqual(['Deleted 1 region. Not the other 1: someone changed them meanwhile']));
 });
 
 it('deleted then brought back: a list asked before shows neither without it, nor as it was before', async () => {

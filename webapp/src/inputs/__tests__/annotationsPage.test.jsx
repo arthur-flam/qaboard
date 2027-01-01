@@ -450,6 +450,10 @@ describe('selecting them all', () => {
     expect(await screen.findByText('70 annotations selected')).toBeInTheDocument();
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
+    // nor with other filters
+    fireEvent.click(box);
+    act(() => history.push('/p/annotations?label=car'));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument());
   });
 });
 
@@ -469,8 +473,15 @@ test('Ctrl+Z undoes what was done to those selected, Ctrl+Shift+Z does it again'
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
   await waitFor(() => expect(screen.queryByText('deleted')).not.toBeInTheDocument());
   await waitFor(() => expect(done).toEqual(['deleted', 'restored']));
+  // back, and selected as it was
+  expect(screen.getByRole('region', { name: 'Selection' })).toHaveTextContent('1 annotation selected');
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true });
   await waitFor(() => expect(done).toEqual(['deleted', 'restored', 'deleted']));
+  // one that is deleted isn't selected
+  expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole('grid', { name: 'Annotations' }), { key: 'a', ctrlKey: true });
+  expect(await screen.findByText('2 annotations selected')).toBeInTheDocument();
+  expect(screen.getAllByRole('gridcell').map(cell => cell.getAttribute('aria-selected'))).toEqual(['false', 'true', 'true']);
 });
 
 describe('the next pages', () => {
@@ -480,7 +491,8 @@ describe('the next pages', () => {
     const count = label => rows.filter(a => a.labels[0] === label).length;
     return [...rows].sort((a, b) => count(b.labels[0]) - count(a.labels[0]) || a.labels[0].localeCompare(b.labels[0])).map(a => ({ ...a, group_count: count(a.labels[0]) }));
   };
-  const load = async (query, matching) => {
+  // `from`: where people scrolled to
+  const load = async (query, matching, from = null) => {
     const calls = [];
     vi.stubGlobal('fetch', vi.fn(async url => {
       const asked = new URLSearchParams(url.split('?')[1]), from = Number(asked.get('offset')), rows = matching();
@@ -488,11 +500,12 @@ describe('the next pages', () => {
       if (calls.length > 50) throw new Error('It asks without end');
       return new Response(JSON.stringify({ annotations: rows.slice(from, from + Number(asked.get('limit'))), sets: [], total: asked.get('total') === '0' ? null : rows.length }), { headers: { 'Content-Type': 'application/json' } });
     }));
-    const pages = new InfiniteQueryObserver(makeQueryClient(), annotationsQuery('p', filters_from_query(query), view_from_query(query)));
+    const pages = new InfiniteQueryObserver(makeQueryClient(), { ...annotationsQuery('p', filters_from_query(query), view_from_query(query)), ...(from === null ? {} : { initialPageParam: { from } }) });
     await pages.refetch();
     return {
       calls,
       next: () => pages.fetchNextPage(),
+      previous: () => pages.fetchPreviousPage(),
       all: async () => { while (pages.getCurrentResult().hasNextPage) await pages.fetchNextPage({ throwOnError: true }); },
       loaded: () => pages.getCurrentResult().data.pages.flatMap(page => page.annotations.map(a => a.id)),
     };
@@ -557,6 +570,14 @@ describe('the next pages', () => {
     for (const [from, to, label] of changes) change(rows.slice(from, to), [label]);
     await all();
     expect(checked(loaded(), rows)).toEqual(all_once);
+  });
+
+  test('those before where people scrolled to, when one of those loaded went there', async () => {
+    const rows = list(600, i => i < 250 ? 'a' : 'c');
+    const { previous, loaded } = await load({ sort: 'label' }, () => rows.toSorted((a, b) => a.labels[0].localeCompare(b.labels[0]) || b.id - a.id), 300);
+    change([rows[400]], ['b']);
+    await previous();
+    expect(loaded()).toEqual(rows.slice(240, 500).map(a => a.id));
   });
 
   test('more were added since they were counted: the list goes on after that many, as people go', async () => {
