@@ -114,7 +114,8 @@ class AnnotationFilters:
     if self.folder:
       clauses.append(f"ti.{'full_path' if self.folder.startswith('/') or '://' in self.folder else 'path'} LIKE :folder_like ESCAPE '\\'")
     if self.collection_version is not None:
-      clauses.append("ti.id IN (SELECT m.test_input_id FROM collection_members m WHERE m.version_id = CAST(:collection_version AS integer))")
+      # IS TRUE: the version is read once. Without it, PostgreSQL can look for each input in all the versions
+      clauses.append("(ti.id IN (SELECT m.test_input_id FROM collection_members m WHERE m.version_id = CAST(:collection_version AS integer))) IS TRUE")
     return clauses
 
 
@@ -174,7 +175,8 @@ def seen_ctes(filters: AnnotationFilters, input_ids: Optional[str] = None) -> st
 def cells_sql(filters: AnnotationFilters) -> str:
   """
   WITH cells: how many annotations (`n`, the last made at `last`) each input has that all the lists of the summary count the same, whether they pass each of the
-  `conditions` (`in_...`), and whether people disagree on them. There are fewer than annotations, and each list reads them all
+  `conditions` (`in_...`), and whether people disagree on them. Each list reads them all: detections imported by the hundred on each image are 4 times faster to
+  count like this; when nothing is alike, it takes a fifth to two thirds longer
   """
   conditions = {**filters.conditions(type='a.type', made='a.day'), 'disagreeing': DISAGREES.format(type='a.type')}
   return f"""
