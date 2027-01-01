@@ -3,7 +3,6 @@ Tests for what scripts do with the project's data (docs/data-plan.md): qaboard.i
 qaboard.collections.create(), .save() and .list(), with the server faked: it answers like GET /api/v1/inputs,
 POST /api/v1/collections, POST /api/v1/collections/<id>/versions and GET /api/v1/collections/resolve.
 """
-import dataclasses
 import json
 import json as json_module
 import os
@@ -371,8 +370,7 @@ class TestSaveAnnotations(DataTestCase):
     self.assertEqual(str(self.edit([])), "nothing to change")
     done = len(self.server.requests)
     run = {key: value for key, value in self.FOUND.items() if key not in ('created_by', 'created_at', 'method')}
-    for wrong, why in ((run, "find.. it again"), ({**self.FOUND, "label": "bus"}, "unknown label"), ({"x": 1, "y": 2, "w": 3, "h": 4}, "To add annotations"), (None, "To add annotations"),
-                       (dataclasses.replace(item, region={**item.region, "x": 4}), "two regions")):
+    for wrong, why in ((run, "find.. it again"), ({**self.FOUND, "label": "bus"}, "unknown label"), ({"x": 1, "y": 2, "w": 3, "h": 4}, "To add annotations"), (None, "To add annotations")):
       with self.subTest(wrong=wrong), self.assertRaisesRegex(CollectionError, why):
         self.edit([self.FOUND, wrong])
     with self.assertRaisesRegex(CollectionError, "takes a list"):
@@ -408,6 +406,15 @@ class TestSaveAnnotations(DataTestCase):
                        ({"/mnt/data/a.raw": [box], Path("/mnt/data/a.raw"): [box]}, "there twice")):
       with self.subTest(why), self.assertRaisesRegex(CollectionError, why):
         self.save(wrong)
+
+  def test_update_with_another_region(self):
+    """Assigned like the labels are, not only changed in place. None in it takes a value off: the server is told"""
+    from qaboard.input_collections import _input_from
+    item = _input_from({"id": 1, "path": "a.raw", "region": {**self.FOUND['region'], "annotation": self.FOUND}})
+    item.annotation['region'] = {**item.region, "x": 30}
+    interval = {"type": "interval", "start": 1, "end": 2, "x": None, "y": None, "w": None, "h": None}
+    self.edit([item, {**self.FOUND, "region": interval}])
+    self.assertEqual([edit['region'] for edit in self.edits()], [{**self.FOUND['region'], "x": 30}, interval])
 
   def test_a_region_that_misses_a_value(self):
     """An empty column isn't there. What's given in part is a mistake that the server refuses, not another kind of region"""

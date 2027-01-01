@@ -539,7 +539,7 @@ def update(items: Iterable[Found], *, project: Optional[str] = None, server: Opt
         item.annotation["attributes"] = {"blurry": is_blurry(item.absolute_path, item.region)}
       print(qaboard.annotations.update(cars))
 
-  `items`: find()'s, or their `annotation`, e.g. in a table. What can change is their `region` (`item.region` is the same), `labels`, `description`, `color` and `attributes`: to take
+  `items`: find()'s, or their `annotation`, e.g. in a table. What can change is their `region` (the annotation's, not `item.region`), `labels`, `description`, `color` and `attributes`: to take
   a value off, set it to None. Those you didn't change, or don't give, stay as they are.
   They're edits, like those that people make in the web app: they need the right to edit the set, are in the annotations' history, and the next save() of the labels' file keeps them.
   When someone changed or deleted one since find() gave it, it isn't overwritten: it's in `kept_annotations`. Those that aren't valid are in `refused`, the others are saved.
@@ -565,8 +565,6 @@ def _annotations_of(items: Iterable[Found], function: str) -> Iterator[Mapping[s
     annotation = item.annotation if isinstance(item, CollectionInput) else item
     if not isinstance(annotation, Mapping) or _is_missing(annotation.get('id')) or _is_missing(annotation.get('version')):
       raise CollectionError(f"qaboard.annotations.{function}() takes the items of qaboard.annotations.find(), or their `annotation`, not {repr(item)[:80]}. Nothing was changed. To add annotations: qaboard.annotations.save().")
-    if function == 'update' and isinstance(item, CollectionInput) and item.region != annotation.get('region'):
-      raise CollectionError(f"The annotation {annotation['id']} has two regions: change `item.annotation[\"region\"]`, the one that is saved. Nothing was changed.")
     yield annotation
 
 
@@ -585,8 +583,6 @@ def _to_update(annotation: Mapping[str, Any]) -> Dict[str, Any]:
   sent = {key: value for key, value in _plain(_without_set_color(annotation)).items() if key in EDITED}
   if isinstance(sent.get('labels'), str):
     sent['labels'] = [sent['labels']]
-  if isinstance(sent.get('region'), dict):
-    sent['region'] = {key: value for key, value in sent['region'].items() if value is not None}
   return {**_which(annotation), **sent, **({'labels': []} if sent.get('labels', []) is None else {}), **({'description': ''} if sent.get('description', '') is None else {})}
 
 

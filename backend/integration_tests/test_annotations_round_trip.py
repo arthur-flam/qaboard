@@ -296,6 +296,21 @@ def test_what_can_be_taken_off(sdk, world):  # noqa: F811
   assert update(sdk, [{**annotation, "color": "#0000ff"}]) == '1 updated' and said()['color'] == '#0000ff' and 'set_color' not in found(sdk)[0]
 
 
+def test_the_regions_of_items(sdk, world):  # noqa: F811
+  """Given another region, like the recipe gives other labels; and a box taken off a time"""
+  save(sdk, [CAR])
+  draw(world, region={"type": "interval", "start": 1, "end": 2, "x": 40, **BOX}, labels=["bus"])
+  for item in (items := list(sdk.find(SET, project=PROJECT))):
+    off = {"x": None, "y": None, "w": None, "h": None} if item.region['type'] == 'interval' else {"x": 30}
+    item.annotation['region'] = {**item.region, **off}
+  assert update(sdk, items) == '2 updated'
+  car, bus = (one(rows(world), label)['region'] for label in ('car', 'bus'))
+  assert (car['x'], car['w']) == (30, 30)
+  assert (bus['start'], bus['end'], bus.get('x')) == (1, 2, None)
+  assert save(sdk, [CAR]) == '1 kept as they were'
+  assert update(sdk, sdk.find(SET, project=PROJECT)) == '2 unchanged'
+
+
 def test_the_color_of_the_set_changes_meanwhile(sdk, world):  # noqa: F811
   """Bug: compared with the one the set has now, the color of before became the annotations' own"""
   save(sdk, [CAR, BUS], color='#e5484d')

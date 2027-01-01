@@ -130,6 +130,10 @@ change with it.
 ### Server
 - Gitea's avatar URL, the Bitbucket signature header and the Gitea/Bitbucket payload fields were written from their docs
   and tested on sample payloads only: check them against real servers. [S]
+- About one request in 60,000 is a 502 under load: CI's `docker` job, step "Zero-downtime rolling deploy", fails now and then with `1 failed requests during the deploy`. nginx says
+  `upstream prematurely closed connection while reading response header`. Seen twice, once 15 s before the deploy stopped any replica, so the deploy isn't the cause. Not proven: a worker
+  that `cheaper` stops in `backend/uwsgi.ini` (the job has `QABOARD_UWSGI_PROCESSES: 2`, `QABOARD_UWSGI_CHEAPER: 1`) while it accepts a connection, like what made us drop `max-requests`
+  (the comment there). Try the same load without `cheaper`, and with uWSGI's own log next to nginx's. Don't make the step tolerate it: a POST isn't sent again. [M] *behaviour*
 
 ## Waiting
 
