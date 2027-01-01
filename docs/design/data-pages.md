@@ -63,7 +63,7 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 `backend/backend/api/annotations_browse.py`, SQL in `backend/backend/inputs/annotation_browse.py`. Who sees what: exactly as `POST /annotations/find`.
 
 Every endpoint of this page reads what it's asked the same way (`backend/backend/inputs/asked.py`): lists of names or ids are `a,b` or repeated, labels only repeated (they can have commas), a set is its name (in any capitals) or its id, a
-collection its name or its id with maybe `@version`. `400 unknown_parameter` for a parameter that doesn't exist, as a mistyped filter would answer everything: endpoints older than these pages ignore them, scripts may send some. `limit` and `offset`
+collection its name or its id with maybe `@version`. `400 unknown_parameter` for a parameter that doesn't exist, as a mistyped filter would answer everything. `POST /annotations/find` is older and refuses them too: its filters choose what runs are compared with. The other endpoints older than these pages ignore them, scripts may send some. `limit` and `offset`
 out of range are refused, never clamped, and answered.
 
 **Filters**, on both: `project` (required), `sets`, `label` (one of them; `label=` empty: without any label), `type` (`bbox`, `polygon`, `point`, `interval`, `lines`, `whole`),

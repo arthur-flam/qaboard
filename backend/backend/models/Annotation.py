@@ -108,7 +108,7 @@ class Annotation(Base):
   # null: about the whole input. Else {type: 'bbox', x, y, w, h, image_width, image_height}: integers in the input's pixels, as the
   # image is shown (EXIF orientation applied), and the input's size when it was drawn. Or {type: 'interval', start, end}, in seconds,
   # with a box too or not. Or {type: 'polygon', points, x, y, w, h}, {type: 'point', x, y}, {type: 'lines', first_line, last_line, quote}
-  # (inputs/collections.py: clean_region)
+  # (inputs/regions.py: clean_region)
   region: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), nullable=True)
   # ["car", "occluded"], as they were given: their order doesn't mean anything. Empty for a region without labels
   labels: Mapped[list[str]] = mapped_column(ARRAY(Text()), nullable=False, default=list, server_default='{}')
