@@ -51,7 +51,7 @@ To start from something that runs, copy [`examples/annotations`](https://github.
 
    def run(context):
        found = detect(context.input_path)    # yours: [{"x": 187, "y": 308, "w": 103, "h": 191}, ...]
-       truth = [a["region"] for a in context.annotations or []]
+       truth = [a["region"] for a in context.annotations or [] if a["region"]["type"] in ("bbox", "polygon")]
        missed = [t for t in truth if not any(iou(t, box) > 0.5 for box in found)]
        return {"objects": len(truth), "missed": len(missed)}
    ```
@@ -86,7 +86,7 @@ An input checked with **Nothing to mark** has the label `nothing to mark` there,
    <Tabs>
    <TabItem value="image" label="Image" default>
 
-   ```python title="qa/main.py" {8-10}
+   ```python title="qa/main.py" {8-13}
    import numpy as np
    from PIL import Image, ImageOps
 
@@ -95,7 +95,10 @@ An input checked with **Nothing to mark** has the label `nothing to mark` there,
        image = ImageOps.exif_transpose(Image.open(context.input_path))
        # None in batches on whole inputs: the same code runs both
        if context.annotation:
-           x, y, w, h = (context.annotation["region"][key] for key in "xywh")
+           region = context.annotation["region"]
+           if region["type"] not in ("bbox", "polygon"):
+               raise ValueError(f"This test measures boxes and outlines, not a region of type {region['type']}")
+           x, y, w, h = (region[key] for key in "xywh")
            image = image.crop((x, y, x + w, y + h))
        result = denoise(image)    # yours
        result.save(context.output_dir / "result.png")
@@ -148,7 +151,7 @@ Inputs with nothing marked have no run, nor do annotations about whole inputs. `
 | `interval` | A part of a sound or a video | `start`, `end`, in seconds. In a video, maybe a box too |
 | `lines` | Lines of a text | `first_line`, `last_line`, from 1, both included, and `quote`: what they said |
 
-When your code expects boxes and a set may have points or times, check `region["type"]`, and stop on those it can't measure rather than skip them: a score on half of the annotations looks like a better one.
+When your code expects boxes, check `region["type"]`, as above: a set may have points too. Stop on those it can't measure when a score on half of the annotations would look like a better one.
 
 :::caution[Without step 2, results are the whole input's]
 They would show under the region's name. When `run()` never mentions `context.annotation`, `qa batch` warns you, and the run's card says **on the whole input**.
@@ -284,7 +287,7 @@ for item in qaboard.collections.get("street/release"):
 ```
 
 - **If your collection has regions**, crop each image to `run.region` before you call `detect`.
-- **To score each image**, get the annotations of all of them once, before the loop:
+- **To score each image**, get the annotations of all of them once, before the loop, then give each run its own: `start_run(item, annotations=truth.get(item.path, []), ...)`.
 
   ```python
   truth = {}

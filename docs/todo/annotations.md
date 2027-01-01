@@ -55,6 +55,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **`qa --json batch` and `qa mcp` don't say which runs never read their region** (`region_not_read`): an agent sees "passed". [S, API]
 - **`start_run(input="/abs/path")` and `qa batch /abs/path` register the input under `/`**, unlike `qaboard.inputs.add()`. The database is part of a run's identity: warn first. [S, behaviour]
 
+### API
+- **The Annotations page's address and the API name some filters differently**: `set` and `sets`, `unlabeled=1` and an empty `label=`, `group` and `group_by`; the Inputs page has `annotation_set`. Links that exist have to keep working. [S, no change]
+
 ## To decide
 
 ### Keeping sets in order
