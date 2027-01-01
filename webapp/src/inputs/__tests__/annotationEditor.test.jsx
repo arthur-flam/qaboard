@@ -509,6 +509,12 @@ describe('drawing goes on, copies, undo and redo', () => {
     expect(pointed_at()).toBeNull();
     act(() => { viewer().onRegionHover(9); });
     expect(item).toHaveClass('qa-hovered');
+    // pointed at before it was saved: still is once it's saved
+    const id = draw(1, { labels: ['new'] });
+    act(() => { viewer().onRegionHover(id); });
+    await saved();
+    expect(document.querySelectorAll('.qa-hovered')).toHaveLength(1);
+    expect(item).not.toHaveClass('qa-hovered');
     // on another input nothing is, until they point at it
     act(() => show(photo(6)));
     expect(pointed_at()).toBeNull();
