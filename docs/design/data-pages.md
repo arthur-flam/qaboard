@@ -94,7 +94,7 @@ over 0.5 s is kept in Redis until an annotation, a set or an input of the projec
 **Filters** of the summary and the inputs: `q`, `folder`, `meta`, `kind=text,audio`, `missing=only`, `never_run=1`, `region_label`, and for the annotations of the inputs `annotation_set`, `label`, `has_annotations=1` or `without_annotations=1`.
 Each list of the summary ignores its own filter. `region_types` ignores them all: it's for the code that reads the regions.
 
-On 50,000 inputs the summary takes about 1.5 s, so the page doesn't wait for it; on 500, 35 ms.
+On 50,000 inputs the summary takes 2 to 3.5 s, and 6 to 8 s filtered by an annotation's label, so the page doesn't wait for it. Two versions of 50,000 inputs are compared in 0.2 to 0.6 s, 1.5 s when each is an outline.
 
 ## Web app
 - **Annotations** (`/<project>/annotations`): what there is (counts, coverage, activity), filters by set, label, type and person on the left, and the regions themselves, cut out of their input: a gallery. Opening one opens its input with it selected.

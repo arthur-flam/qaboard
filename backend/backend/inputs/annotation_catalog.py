@@ -310,15 +310,23 @@ def inputs_named(names: Sequence[Tuple[str, str]], scopes: Sequence[str]) -> Lis
 def seen_sql(input_id: str) -> str:
   """
   Whether the input is seen from a project, as api/inputs.py input_seen_from says for one: runs of its `scope` used it, or a
-  collection of `projects` (it and its ancestors) that the user sees has it
+  collection that the user sees has it. Its parameters: who_looks
   """
   return f"""(
     EXISTS (SELECT 1 FROM input_projects ip WHERE ip.test_input_id = {input_id} AND ip.project_id = ANY(:scope))
-    OR EXISTS (
-      SELECT 1 FROM collection_members m JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
-      WHERE m.test_input_id = {input_id} AND c.project_id = ANY(:projects) AND {catalog.VISIBLE}
-    )
+    OR EXISTS (SELECT 1 FROM collection_members m WHERE m.test_input_id = {input_id} AND m.version_id = ANY(CAST(:seen_versions AS integer[])))
   )"""
+
+
+def who_looks(scope: Sequence[str], projects: Sequence[str], user_id: Optional[int]) -> dict:
+  """
+  seen_sql's parameters. `seen_versions`: those of the collections of `projects` (a project and its ancestors) that the user sees. Asked apart, so that PostgreSQL
+  knows how many they are: a join in seen_sql read all the members of big collections for each page (2 s), and with OFFSET 0 to avoid it, small projects took 15 s
+  """
+  versions = catalog.rows_of(f"""
+    SELECT v.id FROM collections c JOIN collection_versions v ON v.collection_id = c.id WHERE c.project_id = ANY(:projects) AND {catalog.VISIBLE}
+  """, {"projects": list(projects), "user_id": user_id})
+  return {"scope": list(scope), "seen_versions": [row['id'] for row in versions]}
 
 
 def inputs_seen(input_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None) -> List[int]:
@@ -327,7 +335,7 @@ def inputs_seen(input_ids: Sequence[int], scope: Sequence[str], projects: Sequen
     return []
   return [row['id'] for row in catalog.rows_of(f"""
     SELECT asked.id FROM unnest(CAST(:ids AS integer[])) AS asked(id) WHERE {seen_sql('asked.id')} ORDER BY asked.id
-  """, {"ids": list(input_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id})]
+  """, {"ids": list(input_ids), **who_looks(scope, projects, user_id)})]
 
 
 def sets_on_inputs(input_ids: Sequence[int], projects: Sequence[str], user_id: Optional[int] = None, emptied: bool = False) -> List[dict]:
@@ -357,8 +365,8 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
   seen = lambda input_id: f"{input_id} = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql(input_id)  # noqa: E731
   of_kind = "" if whole_inputs else "AND a.region IS NOT NULL"
   asked = f"a.set_id = ANY(CAST(:set_ids AS integer[])) {of_kind} AND {seen('a.input_id')}"
-  params = {"set_ids": list(set_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id, "input_ids": list(input_ids or []),
-            "labels": list(labels or []), "limit": limit}
+  params = {"set_ids": list(set_ids), "labels": list(labels or []), "limit": limit,
+            **(who_looks(scope, projects, user_id) if input_ids is None else {"input_ids": list(input_ids)})}
   catalog.no_jit()
   next_page = ""
   if after is not None:
@@ -705,6 +713,6 @@ def whole_inputs_among(set_ids: Sequence[int], scope: Sequence[str], projects: S
     WHERE a.set_id = ANY(CAST(:set_ids AS integer[])) AND a.region IS NULL AND (d.at IS NULL OR a.created_at <= d.at) AND (a.deleted_at IS NULL OR a.deleted_at > d.at)
       {"AND a.labels && CAST(:labels AS text[])" if labels else ""}
       AND {"a.input_id = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql('a.input_id')}
-  """, {"set_ids": list(set_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id, "input_ids": list(input_ids or []), "labels": list(labels or []),
+  """, {"set_ids": list(set_ids), **(who_looks(scope, projects, user_id) if input_ids is None else {}), "input_ids": list(input_ids or []), "labels": list(labels or []),
         "dated": list(at or {}), "ats": list((at or {}).values())})
   return int(row['count']) if row else 0

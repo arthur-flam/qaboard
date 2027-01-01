@@ -61,9 +61,6 @@ change with it.
   reader, 16-bit color PNGs are read by FFmpeg (PyAV) and color TIFFs by tifffile (`backend/images.py`); whether the
   site's reader keeps 16-bit color PNGs/TIFFs wasn't checked. [M, performance]
 - **Code of regions, annotations and collections that says the same thing in several places**: [no change]
-  - The SQL `PLACE` (`inputs/collection_contents.py`) lists by hand what tells which region it is: make it from `PLACE` of `qaboard/regions.py`, where the types of regions are. [S]
-  - `version_changes` (`inputs/catalog.py`) and `compare_versions` (`inputs/collection_contents.py`) both compute what changed between two versions. [M]
-  - `collection_contents.summary` and `annotation_browse.page_of_annotations` are one long function each: split the SQL they build. [S each]
   - `summarize_annotations` (`api/annotations_browse.py`) builds the Inputs page's default filters again, for its link to what's left to annotate:
     share them with `list_inputs` (`api/inputs.py`), or a new default makes the two disagree. [S]
 
