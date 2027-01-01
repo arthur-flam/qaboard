@@ -433,7 +433,7 @@ class RunPlan:
   database: Path
   configurations: tuple[Any, ...]
   platform: str
-  # the region of the input it's about (iterators.region_of), and the annotation it came from, None when a script made it
+  # the region of the input it's about (regions.read_region), and the annotation it came from, None when a script made it
   region: Mapping[str, Any] | None
   annotation: dict[str, Any] | None
   # those the code uses, given to start_run(annotations=...)
@@ -480,12 +480,18 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
     input = input.path
   if input is not None and (not isinstance(input, (str, os.PathLike)) or not str(input).strip()):
     raise TypeError(f"start_run(input=...) is a name or a path, like 'train/coco-mini', or an item of a collection, not {input!r}")
-  from .iterators import region_of
+  from .regions import read_region
   from .run_annotations import annotation_of
   region = jsonable(region)
-  if region is not None and region_of(region) is None:
-    raise TypeError(f"start_run(region=...) is a region of the input, in its pixels, like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, in seconds, like {{'start': 12.4, 'end': 15}}, or in lines, like {{'first_line': 41, 'last_line': 46}}, not {region!r}")
-  about = region_of(region)
+  about = None
+  if region is not None:
+    try:
+      if not isinstance(region, dict):
+        raise ValueError("it's a mapping")
+      about = read_region(region)
+    except ValueError as e:
+      raise TypeError(f"start_run(region=...) is a region of the input: in its pixels, a box like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, an outline like {{'points': [[0, 0], [256, 0], [128, 128]]}} or a point like "
+                      f"{{'x': 12, 'y': 40}}, in seconds, like {{'start': 12.4, 'end': 15}}, or in lines, like {{'first_line': 41, 'last_line': 46}}. Not {repr(region)[:200]}: {e}") from None
   configurations = list(configs) if configs is not None and not isinstance(configs, (str, Mapping)) else ([configs] if configs is not None else [])
   for c in configurations:
     if not isinstance(c, (str, Mapping)):

@@ -199,8 +199,8 @@ def test_outlines():
       assert e.value.reason == 'invalid_region', str(points)[:50]
     with pytest.raises(error):
       clean({'type': 'polygon', 'points': [[0, 0], [641, 0], [5, 5]], **size})
-    with pytest.raises(error):
-      clean({'x': 1, 'y': 1, 'w': 5, 'h': 5, 'points': OUTLINE['points']})
+    # its keys say what it is, like in the SDK
+    assert clean({'x': 1, 'y': 1, 'w': 5, 'h': 5, 'points': OUTLINE['points']}) == {**OUTLINE, **bounds}
   # PATCH: the points whole, the size stays
   moved = [[20, 20], [30, 20], [30, 40]]
   assert clean_region({'points': moved}, {**OUTLINE, **bounds, **size}) == {'type': 'polygon', 'points': moved, 'x': 20, 'y': 20, 'w': 10, 'h': 20, **size}
@@ -273,7 +273,7 @@ def test_intervals():
       assert e.value.reason == 'invalid_region', bad
     # a box has no times
     with pytest.raises(error) as e:
-      clean({**box, 'start': 1, 'end': 2})
+      clean({**box, 'type': 'bbox', 'start': 1, 'end': 2})
     assert 'unknown keys: start, end' in str(e.value)
   with pytest.raises(AnnotationError) as e:
     clean_region({'type': 'interval', 'start': 1})

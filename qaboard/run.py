@@ -9,7 +9,8 @@ import click
 
 # INPUT_REGION: the extra parameter with the region of its input a run is about (RunContext.annotation)
 # INPUT_ANNOTATIONS: the one with what its batch asked of annotations: {"sets": [...], "labels": [...]} (qaboard/run_annotations.py)
-from .matching import INPUT_ANNOTATIONS, INPUT_REGION, is_region
+from .matching import INPUT_ANNOTATIONS, INPUT_REGION
+from .regions import is_region
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
 from .payloads import sent_input_metadata

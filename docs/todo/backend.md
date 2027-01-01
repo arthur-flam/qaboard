@@ -61,11 +61,7 @@ change with it.
   reader, 16-bit color PNGs are read by FFmpeg (PyAV) and color TIFFs by tifffile (`backend/images.py`); whether the
   site's reader keeps 16-bit color PNGs/TIFFs wasn't checked. [M, performance]
 - **Code of regions, annotations and collections that says the same thing in several places**: [no change]
-  - What places each type of region is listed 5 times: `REGION_PLACE` (`inputs/collections.py`) and the SQL `PLACE` (`inputs/collection_contents.py`),
-    two different `PLACE` in `qaboard/run_annotations.py` and `qaboard/annotations.py`, and `_box` in `qaboard/matching.py`. Make it one table, by type.
-    First pin the digests that runs saved with a test: they must not change. [M]
-  - `outline_of` (`qaboard/iterators.py`) and `clean_outline` (`inputs/collections.py`), then the two `clean_region` (there and in
-    `inputs/annotations.py`), check the same things. [M]
+  - The SQL `PLACE` (`inputs/collection_contents.py`) lists by hand what tells which region it is: make it from `PLACE` of `qaboard/regions.py`, where the types of regions are. [S]
   - `version_changes` (`inputs/catalog.py`) and `compare_versions` (`inputs/collection_contents.py`) both compute what changed between two versions. [M]
   - `collection_contents.summary` and `annotation_browse.page_of_annotations` are one long function each: split the SQL they build. [S each]
   - `summarize_annotations` (`api/annotations_browse.py`) builds the Inputs page's default filters again, for its link to what's left to annotate:

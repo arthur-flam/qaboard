@@ -36,7 +36,8 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
-from .matching import INPUT_ANNOTATIONS, INPUT_REGION, area_label, is_region, knows_region, regions_overlap
+from .matching import INPUT_ANNOTATIONS, INPUT_REGION, area_label, regions_overlap
+from .regions import PLACE, SAID, is_region, knows_region, region_of
 
 if TYPE_CHECKING:
   from .active_run import ActiveRun
@@ -60,8 +61,6 @@ MAX_ATTRIBUTES_KEPT = 500
 MAX_POINTS_KEPT = 2000
 # how the server answers itself when it lists a batch's runs (backend/api/tuning.py), read by qaboard.annotations: the body of a request => its answer
 asking: ContextVar[Callable[[dict[str, Any]], dict[str, Any]] | None] = ContextVar('asking', default=None)
-# What says which region an annotation is about. Not the image's size, nor the `quote` of lines
-PLACE = ('type', 'x', 'y', 'w', 'h', 'start', 'end', 'points', 'points_digest', 'first_line', 'last_line')
 
 @contextmanager
 def asking_annotations_with(ask: Callable[[dict[str, Any]], dict[str, Any]]):
@@ -132,12 +131,11 @@ def annotation_of(region: Any, said: Mapping | None = None) -> dict[str, Any] | 
   An annotation as run() gets it, from the `region` and the `annotation` (`said`) of an item of a collection or of qaboard.annotations.find(): {id, set, labels,
   description?, color?, attributes?, version, region}. A region that a script made has only its `region`, and no labels. None for a whole input
   """
-  from .iterators import region_of
   about = region_of(region)
   if about is None:
     return None
   # said of it, not part of which region it is
-  size = {key: region[key] for key in ('image_width', 'image_height', 'quote') if key in region}
+  size = {key: region[key] for key in SAID if key in region}
   if said is None or said.get('id') is None:
     return {'labels': [], 'region': about}
   return {'labels': [], **without_who_made_it(said), 'region': {**about, **size}}
@@ -182,7 +180,7 @@ def _content(annotation: Mapping | None) -> dict | None:
     return None
   region = _shortened(annotation.get('region')) or {}
   return {'labels': sorted(annotation.get('labels') or []), **({'attributes': kept} if (kept := _kept(annotation.get('attributes'))) else {}),
-          'region': {key: region[key] for key in PLACE if region.get(key) is not None}}
+          'region': {key: region[key] for key in ('type', *PLACE, 'points_digest') if region.get(key) is not None}}
 
 
 
@@ -559,7 +557,7 @@ def _is_a_crop(run: Mapping) -> bool:
   if INPUT_ANNOTATIONS in parameters or not is_region(about) or not (len(listed) == (_used(run) or {}).get('count') == 1):
     return False
   region = listed[0].get('region') or {}
-  return all(region.get(key) == about.get(key) for key in PLACE if key != 'type')
+  return all(region.get(key) == about.get(key) for key in (*PLACE, 'points_digest'))
 
 
 def change_words(change: Mapping[str, Any]) -> str:

@@ -147,9 +147,7 @@
   "region_types": {
     "value": ["bbox", "polygon", "point", "interval", "lines"],
     "where": [
-      "qaboard/matching.py: REGION_TYPES, is_region",
-      "backend/backend/inputs/annotations.py: REGION_KEYS",
-      "backend/backend/inputs/collections.py: REGION_KEYS",
+      "qaboard/regions.py: TYPES, is_region",
       "backend/backend/openapi.yaml: BoxRegion, OutlineRegion, PointRegion, IntervalRegion, LinesRegion",
       "webapp/src/utils/runArea.js: REGION_TYPES, is_region"
     ]

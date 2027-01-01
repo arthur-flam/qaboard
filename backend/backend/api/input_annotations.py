@@ -40,8 +40,9 @@ from ..inputs.annotations import (
   AnnotationError, clean_strings, clean_asked_inputs, choose_sets, name_and_date, names_of_file, MAX_SETS_ASKED, MAX_LABELS_ASKED, MAX_ANNOTATIONS_FOUND,
   normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_said, clean_labels, require_said, clean_method,
   clean_version, clean_label_query, clean_visibility, clean_editors, refuse_renamed, clean_path, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_annotation,
-  serialize_change, stale_error, snapshot, scope_of as scope_of_sets, MAX_ANNOTATIONS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
+  serialize_change, stale_error, snapshot, scope_of as scope_of_sets, MAX_ANNOTATIONS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED,
 )
+from ..inputs.regions import BOX
 from ..access import can, current_actor
 from ..access.policy import prefixes
 from ..audit import audit, capped, diff
@@ -903,7 +904,7 @@ def edit_annotation(annotation_id):
       # size, or without one, is checked against it), and inside the size it was drawn on
       region = clean_region(body['region'], region_to_edit(annotation, body['region']))
       # new times leave its box where it is: nothing to check
-      moved = any(key in body['region'] for key in (*REGION_COORDINATES, 'points'))
+      moved = any(key in body['region'] for key in (*BOX, 'points'))
       values['region'] = with_input_size(region, *size_for(annotation['input_id'], region)) if moved else region
     values.update(clean_said(body))
     require_said(annotation.get('region'), {**annotation, **values})

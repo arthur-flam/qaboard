@@ -353,7 +353,7 @@ class TestBatches(FakeServerTestCase):
   def test_intervals_are_given_to_their_runs(self):
     """Some time of a sound or a video, with a box or not. Two times of an input are two runs"""
     from qaboard.conventions import run_dir_in_commit
-    from qaboard.iterators import region_of
+    from qaboard.regions import region_of
     time, box = {'type': 'interval', 'start': 12.4, 'end': 15}, {'x': 1, 'y': 2, 'w': 3, 'h': 4}
     answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'a.txt', 'a.txt'))
     said = {'annotation': {'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3}}
@@ -377,7 +377,7 @@ class TestBatches(FakeServerTestCase):
 
   def test_outlines_points_and_lines_are_given_to_their_runs(self):
     from qaboard.conventions import run_dir_in_commit
-    from qaboard.iterators import region_of
+    from qaboard.regions import region_of
     points = [[10, 10], [60.5, 12], [40, 80]]
     outline = {'type': 'polygon', 'points': points, 'x': 10, 'y': 10, 'w': 51, 'h': 70}
     point, lines = {'type': 'point', 'x': 5, 'y': 9.5}, {'type': 'lines', 'first_line': 41, 'last_line': 46}

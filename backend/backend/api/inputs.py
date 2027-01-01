@@ -43,9 +43,10 @@ from backend.database import db_session, end_transaction
 from ..inputs import catalog, annotation_browse, annotation_catalog
 from ..inputs.collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
-  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, refuse_unreadable, goes_out, user_of, MAX_INPUTS, MAX_RUNS,
+  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, refuse_unreadable, user_of, MAX_INPUTS, MAX_RUNS,
 )
 from ..inputs.file_kinds import clean_kinds
+from ..inputs.regions import goes_out
 from ..access import can
 from ..access.policy import prefixes
 from .. import locations, projects, storage

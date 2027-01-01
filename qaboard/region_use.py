@@ -20,7 +20,8 @@ import sysconfig
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from .matching import INPUT_REGION, is_interval, is_lines, is_point, is_region
+from .matching import INPUT_REGION
+from .regions import is_interval, is_lines, is_point, is_region
 from .run import RunContext
 from .words import plural
 

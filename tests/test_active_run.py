@@ -510,10 +510,10 @@ except TypeError as e:
     self.assertIn("a list of what qaboard.annotations.find() gives", refused)
 
   def test_a_region_is_a_box_or_some_time(self):
-    for region in ('[0, 0, 10, 10]', "{'start': 5, 'end': 5}", "{'start': 5}"):
+    for region, why in (('[0, 0, 10, 10]', "it's a mapping"), ("{'start': 5, 'end': 5}", '`end` must be after `start`'), ("{'start': 5}", '`end` is missing'), ("{'points': [[0, 0], [5, 5]]}", 'An outline has 3 to 1,000 points: this one has 2')):
       result = self.python(code=f"import qaboard\nqaboard.start_run('a.jpg', region={region})")
-      self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, in seconds, "
-                    f"like {{'start': 12.4, 'end': 15}}, or in lines, like {{'first_line': 41, 'last_line': 46}}, not {region}", result.stderr)
+      self.assertIn("start_run(region=...) is a region of the input: in its pixels, a box like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, an outline like", result.stderr)
+      self.assertIn(f"Not {region}: {why}", result.stderr)
 
 
 class TestMissedTargets(ActiveRunTestCase):

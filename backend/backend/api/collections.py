@@ -35,10 +35,11 @@ from ..inputs import catalog, collection_contents
 from ..inputs.collections import (
   CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref, lookup_projects,
   is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
-  is_shared, is_owner, is_visible_to, name_taken_message, region_key, annotation_id, goes_out, MAX_DESCRIPTION, MAX_NOTES,
+  is_shared, is_owner, is_visible_to, name_taken_message, region_key, annotation_id, MAX_DESCRIPTION, MAX_NOTES,
   clean_metadata_filters, normalize_folder, refuse_unreadable, serialize_cover, iso,
 )
 from ..inputs.file_kinds import clean_kinds
+from ..inputs.regions import goes_out
 from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes

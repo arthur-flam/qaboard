@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Iterator, List,
 import click
 
 from .input_collections import CollectionError, CollectionInput, CollectionNotFound, _call, _input_from, current_project
-from .matching import MAX_POINTS
+from .regions import BOX, LINES, MAX_POINTS, PLACE as REGION_PLACE, TIMES, type_of
 from .run_annotations import WHO_MADE_IT, asking
 
 if TYPE_CHECKING:
@@ -185,9 +185,8 @@ MAX_SAVED = 10_000
 # characters of JSON of an input's annotations, that are in one request: nginx takes at most 10 MB (services/nginx/conf.d/qaboard.conf), with the rest of it
 MAX_SAVED_SIZE = 10_000_000
 
-BOX, TIMES, LINES = ('x', 'y', 'w', 'h'), ('start', 'end'), ('first_line', 'last_line')
 # what says a region next to its label, without a `region`
-PLACE = (*BOX, *TIMES, *LINES, 'points', 'quote')
+PLACE = (*REGION_PLACE, 'quote')
 Annotations = Iterable[Mapping[str, Any]]
 
 
@@ -429,7 +428,6 @@ def _to_send(annotation: Mapping[str, Any], item: Any, into: str = '') -> Dict[s
   if points is not None and not (isinstance(points, list) and all(isinstance(point, list) and len(point) == 2 and all(map(_is_number, point)) for point in points)):
     raise CollectionError(f"An annotation of {_name_of(item)} can't be saved: `points` is a list of points, [[x, y], ...], not {repr(points)[:80]}.")
   if region or annotation.get('region') is not None:
-    from .iterators import type_of
     region['type'] = region.get('type') or type_of({**sizes, **region})
   labels = [annotation['label']] if annotation.get('label') is not None else annotation.get('labels')
   sent = {'id': _id_to_send(annotation.get('id')), 'region': region or None, 'labels': [labels] if isinstance(labels, str) else list(labels or []),

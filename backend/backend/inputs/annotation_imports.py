@@ -15,7 +15,9 @@ import json
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from .annotations import AnnotationError, MAX_ANNOTATIONS, REGION_SIZE, clean_method, clean_ref, clean_region, clean_said, require_said
+from qaboard.regions import PLACE
+
+from .annotations import AnnotationError, MAX_ANNOTATIONS, clean_method, clean_ref, clean_region, clean_said, require_said
 
 # per request. One input's annotations are always in one request: as many as an input can have
 MAX_IMPORTED = MAX_ANNOTATIONS
@@ -42,7 +44,7 @@ def clean_external_id(value) -> Optional[str]:
 
 def where(region: dict) -> dict:
   """The region without its input's size, that the server can learn later, nor the text of lines: they're the same lines"""
-  return {key: value for key, value in region.items() if key not in REGION_SIZE and key != 'quote'}
+  return {key: value for key, value in region.items() if key in ('type', *PLACE)}
 
 
 # written as they are: most of what annotations say. An import reads each value of thousands of them, several times
