@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from . import catalog
-from .annotation_catalog import ANNOTATION_COLUMNS, ANNOTATION_FROM, seen_sql
+from .annotation_catalog import ANNOTATION_COLUMNS, ANNOTATION_FROM, seen_sql, who_looks
 from .annotations import AnnotationError
 from .collection_contents import VERSION_SCOPE
 from .file_kinds import kind_sql
@@ -188,10 +188,6 @@ def cells_sql(filters: AnnotationFilters) -> str:
 def but(filters: AnnotationFilters, name: Optional[str] = None) -> str:
   """The filters on `cells`, without the one named: each list counts without its own"""
   return " AND ".join([f"cells.in_{other}" for other in filters.conditions() if other != name]) or "true"
-
-
-def who_looks(scope: Sequence[str], projects: Sequence[str], user_id: Optional[int]) -> dict:
-  return {"scope": list(scope), "projects": list(projects), "user_id": user_id}
 
 
 # How large a region is, compared with its kind only: boxes and outlines first (pixels), then times (seconds), lines, and what has no size
