@@ -1,8 +1,9 @@
 // A collection's versions, as a timeline: who saved each, when, why, and what it changed. Any two can be compared, and an old one made the
 // latest again: that saves its inputs as a new version, versions never change.
 import { useState } from "react";
-import { Alert, Button, Classes, Intent, Menu, MenuItem, PopoverNext, TextArea } from "@blueprintjs/core";
+import { Alert, Button, Classes, Intent, Menu, MenuItem, TextArea } from "@blueprintjs/core";
 
+import { MenuButton } from "../../components/MenuButton";
 import { Link } from "../../routing/router";
 import { toaster } from "../../toaster";
 import { collection_path, collection_ref, creator_name, is_conflict, members_words } from "../api";
@@ -60,14 +61,12 @@ export const Versions = ({ project, collection, versions, version, can_write, on
             </Link>
             {v.version === latest && <span className={Classes.TEXT_MUTED}>latest</span>}
             <span style={{ flex: 1 }}/>
-            {versions.length > 1 && <PopoverNext placement="bottom-end" content={<Menu aria-label={`Actions on version ${v.version}`}>
+            {versions.length > 1 && <MenuButton placement="bottom-end" size="small" variant="minimal" icon="more" aria-label={`Actions on version ${v.version}`} menu={<Menu aria-label={`Actions on version ${v.version}`}>
               {v.version > 1 && <MenuItem icon="changes" text="What it changed" onClick={() => onCompare(v.version - 1, v.version)}/>}
               {v.version !== latest && <MenuItem icon="comparison" text={`Compare with the latest, @${latest}`} onClick={() => onCompare(v.version, latest)}/>}
               {v.version !== version && version !== latest && <MenuItem icon="comparison" text={`Compare with @${version}`} onClick={() => onCompare(Math.min(v.version, version), Math.max(v.version, version))}/>}
               {can_write && v.version !== latest && <MenuItem icon="history" text={`Make @${v.version} the latest again…`} onClick={() => setRestored(v.version)}/>}
-            </Menu>}>
-              <Button size="small" variant="minimal" icon="more" aria-label={`Actions on version ${v.version}`}/>
-            </PopoverNext>}
+            </Menu>}/>}
           </div>
           <div className={Classes.TEXT_MUTED} title={full_date(v.created_at)}>
             {relative(v.created_at)}{creator_name(v) && ` by ${creator_name(v)}`}

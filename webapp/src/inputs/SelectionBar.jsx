@@ -1,7 +1,8 @@
 // What to do with what's selected in a grid, at the bottom of the screen: how many, Clear, more of them, then what the page does with them, collections, and
 // last what deletes. The same order on Inputs, a collection and Annotations
-import { Button, Classes, Intent, Menu, MenuItem, PopoverNext } from "@blueprintjs/core";
+import { Button, Classes, Intent, Menu, MenuItem } from "@blueprintjs/core";
 
+import { MenuButton } from "../components/MenuButton";
 import { WriteButton, who_can_create } from "./page";
 import styles from "./SelectionBar.module.css";
 
@@ -19,10 +20,8 @@ export const SelectionBar = ({ label = 'Selection', said, onClear, more, bar_ref
 export const CollectionMenu = ({ onOpen, allowed = true, primary, disabled }) => {
   const props = { icon: 'projects', endIcon: 'caret-up', text: 'Collection', intent: primary ? Intent.PRIMARY : undefined };
   if (!allowed) return <WriteButton allowed={false} who={who_can_create} {...props}/>;
-  return <PopoverNext placement="top-end" content={<Menu aria-label="Collection" className={Classes.DARK}>
+  return <MenuButton placement="top-end" disabled={disabled} {...props} menu={<Menu aria-label="Collection" className={Classes.DARK}>
     <MenuItem icon="folder-new" text="Save as collection…" onClick={() => onOpen('save')}/>
     <MenuItem icon="add-to-folder" text="Add to collection…" onClick={() => onOpen('add')}/>
-  </Menu>}>
-    <Button {...props} disabled={disabled}/>
-  </PopoverNext>;
+  </Menu>}/>;
 };
