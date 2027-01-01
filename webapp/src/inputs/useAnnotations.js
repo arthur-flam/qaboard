@@ -293,8 +293,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       },
       redo: () => was ? restore(was) : Promise.resolve(null),
     });
-    // with the label it was given next (`finishes`)
-    const as_drawn = () => ({ ...fields, ...drawn.finished });
+    // with the label it was given next (`finishes`), and without what someone else may say of it
+    const as_drawn = () => ({ description: '', color: null, ...fields, ...drawn.finished });
     drawings.current.set(id, drawn);
     const saved_one = saving.then(({ saved, made }) => {
       drawings.current.set(saved.id, drawn);
