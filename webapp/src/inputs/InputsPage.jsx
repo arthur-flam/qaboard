@@ -144,7 +144,7 @@ const InputsPage = () => {
   const check = useCheckFiles(project, filters);
 
   // -- Selecting
-  const selected = useInputsSelection({ project, filters, set_name: set.name, loaded, count, is_counted: !!counted && !isPending && !isPlaceholderData });
+  const selected = useInputsSelection({ project, filters, set_name: set.name, paged, is_counted: !!counted && !isPending && !isPlaceholderData });
   const { selection } = selected;
   const [dialog, setDialog] = useState(null);
   const grid = useRef(null);
@@ -239,9 +239,7 @@ const InputsPage = () => {
               count={isPending ? 24 : count}
               item_at={paged.item_at}
               loadMore={paged.loadMore}
-              selection={selection}
-              onSelectionChange={selected.change}
-              onSelectAll={selected.selectAll}
+              {...selected.grid}
               onOpen={viewer.openAt}
               viewed={viewer.viewed}
               onHover={preload}
@@ -252,11 +250,15 @@ const InputsPage = () => {
 
         <PageNotices error={paged.next_error} what="inputs" retry={paged.retryNext} busy={paged.isFetching} raised={selected.count > 0} viewing={viewing}/>
         {selected.count > 0 && <SelectionBar
-          said={`${plural_number(selected.count, 'input')} selected`} onClear={deselect}
-          more={!selected.is_all && selected.count < count && !!counted && <SelectAll count={count} onSelect={selected.selectAll} loading={selected.selecting} too_many={selected.too_many && select_too_many}/>}
+          said={`${plural_number(selected.count, 'input')} selected${selected.more_words}`} onClear={deselect}
+          more={!selected.is_all && selected.count < count && !!counted && <SelectAll count={count} onSelect={selected.selectAll} loading={selected.selecting > 0} too_many={selected.too_many && select_too_many}/>}
         >
-          <Button icon="draw" text="Annotate" title="Opens them one after the other, to mark what's in each" onClick={annotateSelected}/>
-          {selected.inputs.length === selected.count
+          {selected.is_all || selected.not_loaded === 0
+            ? <Button icon="draw" text="Annotate" title="Opens them one after the other, to mark what's in each" onClick={annotateSelected}/>
+            : <Tooltip content={`Only ${selected.inputs.length.toLocaleString('en')} of them are loaded here: save them as a collection to annotate them all, or filter the inputs and select every match.`} placement="top">
+                <AnchorButton icon="draw" text="Annotate" disabled/>
+              </Tooltip>}
+          {selected.not_loaded === 0
             ? <CopyPathButtons paths={selected.inputs.map(full_path)} text={selected.count === 1 ? 'Copy path' : 'Copy paths'}/>
             : <Tooltip content="Only the paths of the inputs loaded are known here: save them as a collection, then copy its paths with qa collections show." placement="top">
                 <AnchorButton icon="duplicate" text="Copy paths" disabled/>

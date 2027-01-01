@@ -24,6 +24,6 @@ export const useLatest = (project, items, loaded_at) => {
       return known && known.version >= a.version ? { ...a, ...known, input: a.input, input_id: a.input_id, group_count: a.group_count } : a;
     };
     // `changes` is what `pending` reads: nothing to lay over the list without any
-    return { items: changes ? items.map(latest) : items, is_deleted };
+    return { items: changes ? items.map(latest) : items, latest, is_deleted };
   }, [items, loaded_at, changes, project, person, queryClient]);
 };

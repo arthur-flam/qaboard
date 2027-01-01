@@ -484,13 +484,13 @@ const rows_of = (width, count) => {
 // `loadMore(last, first)`: asks for those in view. `removed`: ids shown as removed (edit mode).
 // `project`: the one the inputs are seen from, for their thumbnails.
 // `picture`: what draws a tile's input, TileThumbnail's props.
-// `onSelectAll()`: Ctrl+A. `picking`: people are here to select, the boxes show on every tile.
+// `selection`, `onSelectionChange`, `onSelectRange`, `onSelectAll`: useGridSelection.js `grid`. `picking`: people are here to select, the boxes show on every tile.
 // `onHover(input)`: the pointer comes on a tile, it returns what to call when it leaves (preload.js).
 // `viewed`: the index of the one open over the page: its tile is in view, for when people come back. `grid_ref`: for focus_grid.
 // `onCheckFiles`: offered when thumbnails say files are missing (ThumbnailNotice).
 // Without `onSelectionChange`, they only open
 export const InputGrid = ({
-  count, item_at, loadMore, selection = empty_selection, onSelectionChange, onSelectAll, picking, onOpen, removed, badge, meta = default_input_meta,
+  count, item_at, loadMore, selection = empty_selection, onSelectionChange, onSelectRange, onSelectAll, picking, onOpen, removed, badge, meta = default_input_meta,
   label = 'Inputs', project, busy = false, viewed = null, onCheckFiles, onHover, picture: Picture = TileThumbnail, grid_ref,
 }) => {
   // like useTileGrid
@@ -505,7 +505,7 @@ export const InputGrid = ({
     setProblems(previous => previous.has(input.id) ? previous : new Map(previous).set(input.id, { input, problem }));
   };
   const { layout: { columns, tile }, visible, has_selection, grid_props, tile_props, pick } = useTileGrid({
-    count, item_at, layout_of: width => rows_of(width, count), loadMore, viewed, selection, onSelectionChange, onSelectAll, onOpen, grid_ref,
+    count, item_at, layout_of: width => rows_of(width, count), loadMore, viewed, selection, onSelectionChange, onSelectRange, onSelectAll, onOpen, grid_ref,
   });
   const picture_height = Math.round(tile * 0.75);
   const leave = useRef(null);

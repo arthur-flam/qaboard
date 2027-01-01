@@ -76,7 +76,7 @@ export const GalleryView = ({ project, query }) => {
   const list_key = JSON.stringify(list.queryKey);
   const paged = usePaged(list, { rows: 'annotations' });
   const { count, loadMore } = paged;
-  const { items, is_deleted } = useLatest(project, paged.items, paged.dataUpdatedAt);
+  const { items, latest: latest_of, is_deleted } = useLatest(project, paged.items, paged.dataUpdatedAt);
   const latest = counts.data;
   const total = paged.first?.total ?? 0;
   // What people fix stays where it was until they refresh the list: so do the counts, they're about what's shown
@@ -100,7 +100,7 @@ export const GalleryView = ({ project, query }) => {
   // texts and sounds aren't cut out of anything
   const has_drawn = items.some(a => a && is_drawn(a)) || !!summary?.types.some(({ type }) => ['bbox', 'polygon', 'point'].includes(type) && (filters.types.length === 0 || filters.types.includes(type)));
 
-  const { selection, setSelection, selected, ...select } = useGallerySelection({ list_key, paged, items, is_deleted });
+  const { selected, ...select } = useGallerySelection({ list_key, paged, items, latest: latest_of, is_deleted });
   const { viewer, ...viewing } = useGalleryViewer({ project, query, list_key, paged, items, write });
   const onHover = usePreloadedViewer(project, count > 0);
 
@@ -155,7 +155,7 @@ export const GalleryView = ({ project, query }) => {
         {paged.isPending || count > 0
           ? <Gallery
               key={`${view.group}`} grid_ref={grid} project={project} items={items} count={paged.isPending ? 24 : count} loadMore={loadMore} set_of={set_of} is_deleted={is_deleted} group={view.group} size={view.tiles} whole={view.uncropped}
-              selection={selection} onSelectionChange={setSelection} onSelectAll={select.selectAll} one_set={filters.sets.length === 1} onOpen={viewing.open} onOnly={onOnly} onHover={onHover} viewed={viewing.viewed} busy={paged.isPlaceholderData}
+              {...select.grid} one_set={filters.sets.length === 1} onOpen={viewing.open} onOnly={onOnly} onHover={onHover} viewed={viewing.viewed} busy={paged.isPlaceholderData}
             />
           : is_empty_set ? <NonIdealState
               icon="draw" title={`Nothing in ${only_set.name} yet`} description={only_set.can_edit ? 'Open an input, then label it or mark something in it.' : undefined}
@@ -167,9 +167,9 @@ export const GalleryView = ({ project, query }) => {
             />}
         <PageNotices error={paged.next_error} what="annotations" retry={paged.retryNext} busy={paged.isFetching} raised={picked.length > 0} viewing={viewing.is_open}/>
         {picked.length > 0 && <PickedRegions
-          project={project} ticks={{ picked, clear: deselect }} said="selected" in_bar editor={editor}
+          project={project} ticks={{ picked, clear: deselect }} said={`selected${select.more_words}`} in_bar editor={editor}
           more={!select.is_all && <SelectAll
-            count={Math.min(count, max_selected)} first={count > max_selected} loading={select.selecting} onSelect={select.selectAll}
+            count={Math.min(count, max_selected)} first={count > max_selected} loading={select.selecting > 0} onSelect={select.selectAll}
             title={count > max_selected ? `${count.toLocaleString('en')} ${filtered > 0 ? 'match the filters' : 'in the project'}: ${max_selected.toLocaleString('en')} at most can be selected at once (Ctrl+A)` : undefined}
           />}
         >

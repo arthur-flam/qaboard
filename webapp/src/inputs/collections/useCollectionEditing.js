@@ -8,12 +8,12 @@ import { ref } from "../../publicIds";
 import { useLeaveGuard } from "../../routing/useLeaveGuard";
 import { toaster } from "../../toaster";
 import { collectionQuery, conflict_data, creator_name, fetchMembers, inputs_path, is_conflict, member_of, members_words, next_members, pretty_name } from "../api";
-import { empty_selection, item_key } from "../gridSelection";
+import { item_key } from "../gridSelection";
 import { draftOf, new_draft, setDraft, useDraft } from "./draft";
 
 // `collection`: undefined while it loads. `version`: the one shown, `version_param`: the address's, null for the latest. `actions`: useCollectionActions'.
 // `showLatest()`: once it's saved, or reloaded
-export const useCollectionEditing = ({ project, collection, version, version_param, selection, setSelection, actions, showLatest }) => {
+export const useCollectionEditing = ({ project, collection, version, version_param, selection, deselect, actions, showLatest }) => {
   const queryClient = useQueryClient();
   const latest = collection?.latest_version;
   const from = version === latest ? null : version;
@@ -36,19 +36,19 @@ export const useCollectionEditing = ({ project, collection, version, version_par
   const start = () => setEditing(new_draft(latest, from));
   const removeSelected = () => {
     setEditing({ ...(editing ?? new_draft(latest, from)), removed: new Map([...removed, ...selection.selected]) });
-    setSelection(empty_selection);
+    deselect();
   };
   const restoreSelected = () => {
     const next = new Map(removed);
     for (const key of selection.selected.keys()) next.delete(key);
     setEditing({ ...editing, removed: next });
-    setSelection(empty_selection);
+    deselect();
   };
   const setNotes = notes => setEditing({ ...editing, notes });
   const cancel = () => {
     guard.release();
     setEditing(null);
-    setSelection(empty_selection);
+    deselect();
   };
   const reload = () => {
     guard.release();

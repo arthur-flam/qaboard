@@ -2,7 +2,7 @@
  * Inputs selected on the Inputs page, then saved as a collection or added to one.
  * Run with: cd webapp && npx vitest run src/inputs/__tests__/inputsSelection
  */
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 import { history } from '../../routing/router';
 import { toaster } from '../../toaster';
@@ -98,6 +98,34 @@ describe('selecting on the Inputs page', () => {
     fireEvent.keyDown(window, { key: 'PageDown' });
     await waitFor(() => expect(query_of().input).toBe(input(5).path));
     await waitFor(async () => expect(await shown_place()).toBe('IMG_0005.raw, 2 of 2'));
+  });
+
+  // bug: it opened the 60 loaded, and said "1 of 60"
+  test('selected, but not all loaded: Annotate says why it cannot', async () => {
+    stubApi({ 'GET /api/v1/inputs?': matching_api(450), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all 450' }));
+    const bar = within(await screen.findByRole('region', { name: 'Selection' }));
+    // all of them: it's the list, which loads as people go
+    await waitFor(() => expect(bar.getByRole('button', { name: 'Annotate' })).toBeEnabled());
+    await tick('IMG_0001.raw');
+    expect(bar.getByText('449 inputs selected')).toBeInTheDocument();
+    const annotate = bar.getByRole('button', { name: 'Annotate' });
+    expect(annotate).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.mouseEnter(annotate.parentElement);
+    expect(await screen.findByText(/^Only \d+ of them are loaded here: save them as a collection to annotate them all/)).toBeInTheDocument();
+  });
+
+  // (Ctrl+click on a tile's name opens a tab, and the link keeps the focus)
+  test('the arrows also move from the name of a tile', async () => {
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const first = await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    const name = within(first).getByRole('link');
+    act(() => name.focus());
+    fireEvent.keyDown(name, { key: 'ArrowRight' });
+    await waitFor(() => expect(screen.getByRole('gridcell', { name: 'IMG_0002.raw' })).toHaveFocus());
   });
 
   test('a ctrl+click after selecting all matching unselects one, Escape clears', async () => {
