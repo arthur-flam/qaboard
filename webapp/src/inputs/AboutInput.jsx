@@ -24,6 +24,8 @@ const LabelInput = ({ editor, onDone }) => {
   const [chosen, setChosen] = useState(null);
   const [open, setOpen] = useState(false);
   const input = useRef(null);
+  // Enter or Esc is leaving the field: what it says is already saved, or forgotten
+  const over = useRef(false);
   const parts = text.split(','), typed = parts.at(-1), before = parts.slice(0, -1);
   const { data: known } = useQuery(groupLabelsQuery(draw_group?.id, typed, editor.project));
   const { options, completes } = suggest(typed, { ...file_keys, known, taken: [...about.labels, ...before.map(part => part.trim())], max: 7 });
@@ -60,7 +62,10 @@ const LabelInput = ({ editor, onDone }) => {
   const take = option => [...before, option.label];
   const leave = () => {
     setOpen(false);
+    // the focus moves now, before `text` is another
+    over.current = true;
     leave_field(input.current);
+    over.current = false;
     onDone?.();
   };
   const onKeyDown = event => {
@@ -104,7 +109,7 @@ const LabelInput = ({ editor, onDone }) => {
       onFocus={() => setOpen(true)}
       onBlur={() => {
         setOpen(false);
-        if (text.trim() && document.hasFocus()) save(parts);
+        if (text.trim() && document.hasFocus() && !over.current) save(parts);
       }}
       onKeyDown={onKeyDown}
       placeholder={about.labels.length ? 'Add…' : `Label the ${editor.noun}…`}

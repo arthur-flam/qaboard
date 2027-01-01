@@ -251,20 +251,21 @@ const Panel = ({ region, render, box, pane, pad, hidden }) => {
 // The editor covers its parent element, that must hold the picture and get the pointer's events of the picture.
 // ref: { click(event) => bool }: people clicked the picture (not dragged). The viewer calls it from its own handler: true when the click
 // selected, unselected or ticked a region, so that the viewer does nothing else with it. { corner() => index | null }: the corner picked, of the outline
-// selected, that the arrows move. { pickCorner(step) => bool }, { removeCorner() => bool }.
+// selected, that the arrows move. { pickCorner(step) => bool }, { removeCorner() => bool }: the next
+// one is then picked. { unpickCorner() => bool }. { finish() => bool }: ends the outline being drawn, kept if it can be.
 // regions: [{ id, x, y, w, h, type?, points?, label?, description?, layer?: { label, owner? }, color?, imageWidth?, imageHeight?, readOnly?, ticked?, passive? }]:
 // boxes, or outlines and points (`type`, see shapes.js). passive: clicks go to what's under it.
 // selected: the id of the selected region, or null. hovered: the one the app points at, e.g. in a list. spotlight: the one people came for, the others are dimmed. draft: { id, rect } shown instead of
 // the region's rectangle (e.g. moved with the arrows, not saved yet). size: the image shown ({ width, height }).
 // drawing: drags draw, until the app says otherwise. tool: what they draw, 'box', 'outline' or 'point'. drawingLabel: { text, color? }, what the next region will be.
 // hidden: the outlines don't show. panWithSpace: Space held pans (not in a player). canEdit(region): people can move and resize it.
-// onDragStart(): a drag starts (the viewer saves a pending nudge first, else it would overwrite the drag's change once its timer fires).
+// onNotice(text): why what they asked isn't done. onDragStart(): a drag starts (the viewer saves a pending nudge first, else it would overwrite the drag's change once its timer fires).
 // onCreate({ x, y, w, h, type?, points?, imageWidth, imageHeight }) in the pixels of the image shown, its id if there's one; onChange(id, { x, y, w, h, type?, points? },
 // { reason: 'move' | 'resize' }) in the region's own pixels (a corner that moves is a 'resize'); onDuplicate(id, rect), where the copy goes. Then onSelect(id | null), onHover(id | null),
 // onToggle(id) (Shift+click), onEdit(id) (double-click). renderSelected(region): shown next to it.
 export const RegionEditor = ({
   ref, surface, regions, selected = null, hovered: pointed_by_app = null, spotlight = null, draft, size, drawing = false, tool = 'box', drawingLabel = null, hidden = false, panWithSpace = false,
-  canEdit, onSelect, onHover, onToggle, onEdit, onCreate, onChange, onDuplicate, onDragStart, renderSelected,
+  canEdit, onSelect, onHover, onToggle, onEdit, onCreate, onChange, onDuplicate, onDragStart, onNotice, renderSelected,
 }) => {
   const transform = useTransform(surface);
   const root = useRef(null);
@@ -363,12 +364,16 @@ export const RegionEditor = ({
     return isOutline(region) && !hidden && canEdit?.(region) ? region : null;
   };
   const corner = () => picked && picked.id === selected && outline_selected()?.points[picked.index] ? picked.index : null;
-  const dropCorner = index => {
+  // `next`: the corner after it is picked, for the keys: pressed once more, Delete isn't for all of the outline
+  const dropCorner = (index, { next = false } = {}) => {
     const region = outline_selected();
     if (!region || index === null) return false;
-    setPicked(null);
     const left = removeCorner(shapeOf(rectOf(region)).points, index, regionFrame(region, size));
-    if (!left) return true;
+    setPicked(!next ? null : { id: region.id, index: left ? index % left.points.length : index });
+    if (!left) {
+      onNotice?.(`An outline needs ${LEAST_POINTS} corners.${next ? ' Esc then Delete: all of it' : ''}`);
+      return true;
+    }
     onDragStart?.();
     hold(region, left);
     onChange?.(region.id, left, { reason: 'resize' });
@@ -517,6 +522,8 @@ export const RegionEditor = ({
       return;
     }
     if (event.pointerId !== current.pointer) return;
+    // pressed elsewhere, e.g. on a button of the page, while clicks draw: not a corner at the edge of the picture
+    if (current.clicks && !current.pressed) return;
     try {
       root.current?.releasePointerCapture?.(event.pointerId);
     } catch {
@@ -735,7 +742,19 @@ export const RegionEditor = ({
       setPicked({ id: region.id, index: now === null ? (step > 0 ? 0 : length - 1) : (now + step + length) % length });
       return true;
     },
-    removeCorner: () => dropCorner(corner()),
+    removeCorner: () => dropCorner(corner(), { next: true }),
+    unpickCorner: () => {
+      const was_picked = corner() !== null;
+      if (was_picked) setPicked(null);
+      return was_picked;
+    },
+    finish: () => {
+      const current = drag_ref.current;
+      if (!current?.clicks) return false;
+      const is_kept = current.kind === 'outline' && closeDrawn();
+      if (!is_kept) setDrag(null);
+      return is_kept;
+    },
   }));
   // the one just drawn, until the app has it
   const new_region = drawn && drawn.id !== null ? regions.find(region => region.id === drawn.id) : undefined;

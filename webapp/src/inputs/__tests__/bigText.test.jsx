@@ -106,6 +106,40 @@ describe('a log that is too large to show', () => {
   });
 });
 
+describe('lines moved with the keys, and the text changes before they are saved', () => {
+  const region = { id: 7, type: 'lines', first_line: 10, last_line: 11, label: 'x', color: '#f00', quote: lines.slice(9, 11).join('\n') };
+  const moved = { first_line: 11, last_line: 12, quote: lines.slice(10, 12).join('\n') };
+  const open = async () => {
+    serve(big);
+    const onRegionChange = vi.fn();
+    const view = renderWithProviders(<TextInput url="/s/big.log" name="big.log" editing={{ editableRegions: [region], selectedRegion: 7, onRegionSelect: () => {}, onRegionCreate: () => {}, onRegionChange }}/>, {});
+    await screen.findByText(/^The first [\d,]+ lines$/);
+    press('ArrowDown', { altKey: true });
+    return { ...view, onRegionChange };
+  };
+
+  test.each(['Next lines', 'Go to the end'])('%s', async name => {
+    const { onRegionChange } = await open();
+    fireEvent.click(screen.getByRole('button', { name }));
+    await screen.findByText(/^Lines /);
+    expect(onRegionChange.mock.calls).toEqual([[7, expect.objectContaining(moved)]]);
+  });
+
+  test('another version of the file: with the lines they saw', async () => {
+    const { onRegionChange, queryClient } = await open();
+    serve(new TextEncoder().encode(`new\n${lines.join('\n')}\n`));
+    await act(() => queryClient.refetchQueries());
+    await waitFor(() => expect(monaco.props.value).toMatch(/^new/));
+    expect(onRegionChange.mock.calls).toEqual([[7, expect.objectContaining(moved)]]);
+  });
+
+  test('the viewer closes', async () => {
+    const { onRegionChange, unmount } = await open();
+    unmount();
+    expect(onRegionChange.mock.calls).toEqual([[7, expect.objectContaining(moved)]]);
+  });
+});
+
 test('an empty file: no line to mark', async () => {
   serve(new Uint8Array());
   const onMedia = vi.fn();

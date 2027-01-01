@@ -29,7 +29,8 @@ export const useAboutInput = ({ store, user, group, is_shown, can_write, only, l
       if (next.length === 0 && !description) return;
       onUse?.(group);
       store.create({ type: WHOLE, group: group.id, method: 'manual', labels: next, description });
-    } else if (next.length === 0 && !description) store.remove(current.id);
+    } else if (next.join('\n') === current.labels.join('\n') && description === current.description) return;
+    else if (next.length === 0 && !description) store.remove(current.id);
     else store.update(current.id, { ...(next.join('\n') !== current.labels.join('\n') ? { labels: next } : {}), ...(description !== current.description ? { description } : {}) });
   };
   const change = labels_of => {

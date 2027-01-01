@@ -450,7 +450,7 @@ const [selected, setSelected] = useState(null);
 - **Outlines and points**: `regionTools={['box', 'outline', 'point']}` adds a choice next to Draw, with the keys <kbd>b</kbd>, <kbd>l</kbd> and <kbd>x</kbd>.
   Outlines: each click adds a corner, a drag draws around it freehand. A click on the first corner, a double-click or <kbd>Enter</kbd> closes it,
   <kbd>Backspace</kbd> takes a corner back. Selected, its corners move, the middles of its edges add one, <kbd>Alt</kbd>+click removes one;
-  <kbd>,</kbd> and <kbd>.</kbd> pick a corner for the arrows and <kbd>Delete</kbd>. A click makes a point, that keeps its size on screen.
+  <kbd>,</kbd> and <kbd>.</kbd> pick a corner for the arrows and <kbd>Delete</kbd>, that then picks the next one; <kbd>Esc</kbd> unpicks it. A click makes a point, that keeps its size on screen.
   `onRegionCreate` and `onRegionChange` give `{ type: 'polygon', points: [[x, y], ...], x, y, w, h }`, with the box around it, or
   `{ type: 'point', x, y }`; boxes have no `type`. Give these fields back in `editableRegions`: spread them. Coordinates are rounded to 1/100 of a pixel. They also show in `layers`
   and `regionSets`. Remember the tool with `regionTool` / `onRegionToolChange`.
@@ -565,6 +565,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `spotlightRegion` | id or `null` | | The region people came for: it stands out, the others are dimmed |
 | `focusRegion` | `{ id, reveal? }` | | Zooms to a region (`reveal`: only moves when it isn't all in view). A new object does it again |
 | `renderSelectedRegion` | `(region) => ReactNode` | | Shown next to the selected region. Give a stable function |
+| `drawingRef` | `Ref<{ finish() => boolean }>` | | `finish()` ends the outline being drawn: call it before your page shows another image or closes the viewer. `true`: it was kept |
 | `onRegionEdit`, `onRegionToggle`, `onRegionLabelKey` | `(id)`, `(id)`, `(digit) => boolean` | | Enter or double-click, Shift+click, the keys 1 to 9 (`true`: used) |
 | `onRegionDuplicate`, `onRegionCopy`, `onRegionPaste` | `(id, { x, y, w, h })`, `(id)`, `() => boolean` | | Ctrl+D or Alt+drag, Ctrl+C, Ctrl+V |
 | `onUndo`, `onRedo`, `canUndo`, `canRedo` | `() => void`, `boolean` | | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd), and their buttons: the app undoes the last change |

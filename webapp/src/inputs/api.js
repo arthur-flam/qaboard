@@ -5,6 +5,8 @@
 import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 
 import { http } from "../api/http";
+import { item_key } from "./gridSelection";
+import { pages_of_changing } from "./pagesOfChanging";
 import { path_segment, stringify_query } from "../routing/selection";
 import { ref, is_ref } from '../publicIds';
 import { is_audio } from "../viewers/fileTypes";
@@ -177,6 +179,8 @@ export const looks_like_path = text => {
 
 // Pages of inputs: the grid loads them as users scroll
 export const inputs_page_size = 200;
+// (servers give up to 5,000)
+const most_inputs = 1000;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
 export const inputs_params = (project, { q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, sort, annotation_set, label, has_annotations, without_annotations, kind, ask, similar } = {}) => ({
@@ -228,22 +232,18 @@ export const add_checks = (total, chunk) => {
 // {inputs: [Input]}, by pages (each Input has `annotations`: how many annotations it has in the sets shown), without what the server counts (facets=0: total, folders and metadata are null): counting
 // reads every matching input's metadata, seconds for 60k inputs, when a page takes 0.1 s. The page shows the inputs at
 // once and asks for the counts apart (facetsQuery).
-// Other servers' pages may have a total on pages[0]:
-export const inputs_total = pages => pages?.[0]?.total ?? null;
-export const inputs_next_offset = (last, pages) => {
-  const loaded = pages.reduce((n, page) => n + (page.inputs?.length ?? 0), 0);
-  const total = inputs_total(pages);
-  // without a total (an older server, or an error), go on while pages are full
-  const more = total === null ? (last.inputs?.length ?? 0) >= inputs_page_size : loaded < total;
-  return (last.inputs?.length ?? 0) > 0 && more ? loaded : undefined;
-};
+// (older servers can have a total on the first page)
 export const inputsQuery = (project, filters) => {
   const params = inputs_params(project, filters);
   return infiniteQueryOptions({
     queryKey: ['inputs', project, { ...params, project: undefined }],
-    queryFn: async ({ pageParam, signal }) => (await http.get('/api/v1/inputs', { params: { ...params, facets: 0, limit: inputs_page_size, offset: pageParam }, signal })).data,
-    initialPageParam: 0,
-    getNextPageParam: inputs_next_offset,
+    ...pages_of_changing({
+      rows: 'inputs', page_size: inputs_page_size, most: most_inputs,
+      ask: async (offset, limit, { signal }) => {
+        const { data } = await http.get('/api/v1/inputs', { params: { ...params, facets: 0, limit, offset }, signal });
+        return { ...data, inputs: data?.inputs ?? [] };
+      },
+    }),
     enabled: !!project,
     staleTime: 60 * 1000,
     // other filters: the list shown stays until the next one is there, so the page doesn't jump (isPlaceholderData)
@@ -716,14 +716,12 @@ const as_members = data => {
 // `filters`: collections/filters.js
 export const collectionInputsQuery = (id, version, { project, ...filters } = {}) => infiniteQueryOptions({
   queryKey: ['collection-inputs', String(id), version ? Number(version) : 'latest', { ...filters, project: project || undefined }],
-  queryFn: async ({ pageParam, signal }) => as_members((await http.get(`/api/v1/collections/${id}/inputs`, {
-    params: { ...filters, version: version || undefined, project: project || undefined, limit: inputs_page_size, offset: pageParam }, signal,
-  })).data),
-  initialPageParam: 0,
-  getNextPageParam: (last, pages) => {
-    const loaded = pages.reduce((n, page) => n + page.inputs.length, 0);
-    return last.inputs.length > 0 && loaded < last.total ? loaded : undefined;
-  },
+  ...pages_of_changing({
+    rows: 'inputs', page_size: inputs_page_size, most: most_inputs, key_of: item_key,
+    ask: async (offset, limit, { signal }) => as_members((await http.get(`/api/v1/collections/${id}/inputs`, {
+      params: { ...filters, version: version || undefined, project: project || undefined, limit, offset }, signal,
+    })).data),
+  }),
   enabled: id !== undefined && id !== null,
   staleTime: 5 * 60 * 1000,
 });

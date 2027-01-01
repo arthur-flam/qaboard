@@ -4,6 +4,7 @@ import { Button, Classes, Dialog, DialogBody, Switch } from "@blueprintjs/core";
 import { useQuery } from "@tanstack/react-query";
 
 import { CodeBlock } from "../../components/CodeBlock";
+import { shellQuote } from "../../components/logs/reproduce";
 import { copyWithToast } from "../../utils/clipboard";
 import { useProjectData } from "../../hooks/projects";
 import { batch_name, exampleInputQuery, inputs_like, is_default_database } from "../api";
@@ -11,7 +12,7 @@ import styles from "./page.module.css";
 
 const example_set = 'labels/road-users';
 export const import_command = (project, name = example_set, { outlines = false } = {}) =>
-  `qa annotations import ${name} labels.json --images /mnt/data/street${outlines ? ' --outlines' : ''} --project ${project}`;
+  `qa annotations import ${shellQuote(name)} labels.json --images /mnt/data/street${outlines ? ' --outlines' : ''} --project ${shellQuote(project)}`;
 
 // a day that's over, in UTC, as the server reads it
 const yesterday = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);

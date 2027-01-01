@@ -2,6 +2,7 @@
  * The Annotations page (annotationsPage/): what there is, the filters in the address, the regions side by side, those selected, the one opened.
  * Run with: cd webapp && npm test -- annotationsPage
  */
+import { InfiniteQueryObserver } from '@tanstack/react-query';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
@@ -10,15 +11,15 @@ import { toaster } from '../../toaster';
 import { route_paths } from '../../routing/route_paths';
 import { code, makeQueryClient, renderWithProviders } from '../../test-utils';
 import { inputAnnotationsKey } from '../annotations';
-import { note_annotated_from, useAnnotatedFrom } from '../annotatedFrom';
+import { annotated_from, note_annotated_from, useAnnotatedFrom } from '../annotatedFrom';
 import { is_default_database } from '../api';
 import AnnotationSetsPage from '../AnnotationSetsPage';
-import { annotations_path, count_filters, filters_from_query, toggled } from '../annotationsPage/browse';
+import { annotations_path, annotationsQuery, count_filters, filters_from_query, toggled, view_from_query } from '../annotationsPage/browse';
 import { gallery_layout, gallery_rows, move_in_rows } from '../annotationsPage/layout';
 import { picture_for, region_view } from '../annotationsPage/regionView';
 import { by_namespace } from '../annotationsPage/Rail';
 import { without_marks } from '../annotationsPage/Tile';
-import { save_snippet } from '../annotationsPage/UseIt';
+import { import_command, save_snippet } from '../annotationsPage/UseIt';
 
 // the image viewer needs a canvas, that jsdom doesn't have: it loads after some tests, not others
 vi.mock('../InputImage', () => ({ default: () => null }));
@@ -369,8 +370,8 @@ describe('selecting them all', () => {
   const pages = {
     '/api/v1/annotations/summary': { ...summary, total: 70 },
     '/api/v1/annotations?': url => {
-      const from = Number(new URLSearchParams(url.split('?')[1]).get('offset') ?? 0);
-      return [200, { annotations: many.slice(from, from + 60), sets: [truth], total: from ? null : 70 }];
+      const asked = new URLSearchParams(url.split('?')[1]), from = Number(asked.get('offset') ?? 0);
+      return [200, { annotations: many.slice(from, from + Number(asked.get('limit'))), sets: [truth], total: from ? null : 70 }];
     },
   };
   const checkbox = async () => within(await tile('car 0, box on 1.jpg')).getByRole('checkbox');
@@ -382,7 +383,7 @@ describe('selecting them all', () => {
     expect(await screen.findByText('70 regions of 1 input selected')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select all 70' })).not.toBeInTheDocument();
     // counted once
-    expect(calls.filter(url => url.includes('offset=60') && url.includes('total=0'))).toHaveLength(1);
+    expect(calls.filter(url => url.includes('offset=') && url.includes('total=0'))).toHaveLength(1);
   });
 
   test('with the keyboard, when the focus is on a checkbox', async () => {
@@ -414,6 +415,95 @@ test('Ctrl+Z undoes what was done to those selected, Ctrl+Shift+Z does it again'
   await waitFor(() => expect(done).toEqual(['deleted', 'restored']));
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, shiftKey: true });
   await waitFor(() => expect(done).toEqual(['deleted', 'restored', 'deleted']));
+});
+
+describe('the next pages', () => {
+  // what the server has: {labels}, by id. `answers`: what it says instead
+  const list = (count, label = () => 'car') => Array.from({ length: count }, (_, i) => annotation(1000 - i, { labels: [label(i)] }));
+  const by_use = rows => {
+    const count = label => rows.filter(a => a.labels[0] === label).length;
+    return [...rows].sort((a, b) => count(b.labels[0]) - count(a.labels[0]) || a.labels[0].localeCompare(b.labels[0])).map(a => ({ ...a, group_count: count(a.labels[0]) }));
+  };
+  const load = async (query, matching) => {
+    const calls = [];
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      const asked = new URLSearchParams(url.split('?')[1]), from = Number(asked.get('offset')), rows = matching();
+      calls.push([from, Number(asked.get('limit'))]);
+      return new Response(JSON.stringify({ annotations: rows.slice(from, from + Number(asked.get('limit'))), sets: [], total: asked.get('total') === '0' ? null : rows.length }), { headers: { 'Content-Type': 'application/json' } });
+    }));
+    const pages = new InfiniteQueryObserver(makeQueryClient(), annotationsQuery('p', filters_from_query(query), view_from_query(query)));
+    await pages.refetch();
+    return {
+      calls,
+      next: () => pages.fetchNextPage(),
+      all: async () => { while (pages.getCurrentResult().hasNextPage) await pages.fetchNextPage(); },
+      loaded: () => pages.getCurrentResult().data.pages.flatMap(page => page.annotations.map(a => a.id)),
+    };
+  };
+  const change = (rows, labels) => { for (const a of rows) Object.assign(a, { labels, version: a.version + 1 }); };
+  const checked = (loaded, rows) => ({ twice: loaded.length - new Set(loaded).size, never: rows.filter(a => !loaded.includes(a.id)).length });
+  const all_once = { twice: 0, never: 0 };
+
+  test('nothing changed: each is asked once', async () => {
+    const rows = list(150);
+    const { all, loaded, calls } = await load({}, () => rows);
+    await all();
+    expect(checked(loaded(), rows)).toEqual(all_once);
+    expect(calls).toEqual([[0, 60], [59, 61], [119, 61]]);
+  });
+
+  test.each([60, 30, 1])('%i of those loaded do not match anymore: none of the others is skipped', async changed => {
+    const rows = list(400);
+    const { all, next, loaded } = await load({ label: ['car'] }, () => rows.filter(a => a.labels.includes('car')));
+    await next();
+    change(rows.slice(0, changed), ['truck']);
+    await all();
+    expect(checked(loaded(), rows)).toEqual(all_once);
+  });
+
+  test('others delete some, and add some', async () => {
+    let rows = list(300);
+    const { all, next, loaded } = await load({}, () => rows);
+    await next();
+    rows = rows.slice(90);
+    await next();
+    rows = [...list(70).map(a => ({ ...a, id: a.id + 1000 })), ...rows];
+    await all();
+    expect(checked(loaded(), rows.filter(a => a.id <= 1000))).toEqual(all_once);
+  });
+
+  test('by label, when another label becomes the most used', async () => {
+    const rows = list(300, i => i < 110 ? 'a' : i < 210 ? 'b' : 'c');
+    const { all, next, loaded } = await load({ group: 'label' }, () => by_use(rows));
+    await next();
+    await next();
+    change(rows.slice(0, 60), ['c']);
+    await all();
+    expect(checked(loaded(), rows)).toEqual(all_once);
+  });
+
+  test('one that fails is not asked again until people say so', async () => {
+    let fails = true;
+    const many = list(70);
+    const asked = { first: 0, next: 0 };
+    renderPage('', {
+      '/api/v1/annotations/summary': { ...summary, total: 70 },
+      '/api/v1/annotations?': url => {
+        const params = new URLSearchParams(url.split('?')[1]), from = Number(params.get('offset'));
+        asked[from ? 'next' : 'first']++;
+        return from && fails ? [404, { error: 'This set is gone' }] : [200, { annotations: many.slice(from, from + 61), sets: [truth], total: from ? null : 70 }];
+      },
+    });
+    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /Select car/ }))[0]).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
+    expect(await screen.findByText(/Could not load the next annotations: This set is gone/)).toBeInTheDocument();
+    await act(() => new Promise(resolve => { setTimeout(resolve, 200); }));
+    expect(asked.next).toBe(1);
+    fails = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(/Could not load/)).not.toBeInTheDocument());
+    expect(asked).toEqual({ first: 1, next: 2 });
+  });
 });
 
 describe('sets that have nothing yet', () => {
@@ -451,9 +541,9 @@ describe('where people were annotating', () => {
   const left = { '/api/v1/inputs?': url => [200, url.includes('facets=folders') ? { inputs: [], total: url.includes('q=belt') ? 13 : 6 } : { inputs: [{ ...street, id: 12, public_id: 'nextnextnextnext' }], total: null }] };
   const annotate_from = path => {
     history.replace(path);
-    note_annotated_from('p', truth);
+    note_annotated_from(alice.user_id, 'p', truth);
   };
-  afterEach(() => useAnnotatedFrom.setState({ sets: {} }));
+  afterEach(() => useAnnotatedFrom.setState({ users: {} }));
 
   test('they go on with these, in their order', async () => {
     annotate_from('/p/inputs?q=belt&sort=path&input=xxx&annotation=yyy&without_annotations=1');
@@ -475,9 +565,18 @@ describe('where people were annotating', () => {
     expect(screen.queryByRole('button', { name: /^Continue in/ })).not.toBeInTheDocument();
   });
 
+  test('someone else, in the same browser, has their own', async () => {
+    annotate_from('/p/inputs?q=belt');
+    renderPage(`?set=${truth.public_id}`, left, { ...alice, user_id: 2, user_name: 'bob' });
+    await screen.findByRole('button', { name: 'Annotate the next one' });
+    expect(annotated_from(useAnnotatedFrom.getState().users, 2, 'p', truth)).toBeNull();
+    expect(annotated_from(useAnnotatedFrom.getState().users, 1, 'p', truth).name).toBe('belt');
+    expect(screen.queryByRole('button', { name: /^Continue in/ })).not.toBeInTheDocument();
+  });
+
   test('not from other pages', () => {
     annotate_from('/p/collections/1?q=belt');
-    expect(useAnnotatedFrom.getState().sets).toEqual({});
+    expect(useAnnotatedFrom.getState().users).toEqual({});
   });
 });
 
@@ -585,6 +684,8 @@ test('importing: boxes, or the outlines too, or from Python', async () => {
   fireEvent.click(within(dialog).getByRole('switch', { name: /Import the outlines too/ }));
   expect(within(dialog).getByText(code(/^qa annotations import .* --outlines --project p$/))).toBeInTheDocument();
   expect(save_snippet('p', 'a/b')).toContain('"region": None');
+  // names can have spaces
+  expect(import_command('my group/p', 'night runs')).toMatch(/^qa annotations import 'night runs' labels\.json .* --project 'my group\/p'$/);
 });
 
 test('the server fails: it says so', async () => {

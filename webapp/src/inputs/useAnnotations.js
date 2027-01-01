@@ -12,6 +12,7 @@ import { useStore } from "zustand";
 import { Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
+import { usePerson } from "../hooks/person";
 import { toaster } from "../toaster";
 import { track } from "../telemetry/analytics";
 import { plural_number } from "../utils/plural";
@@ -191,7 +192,8 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     return act(entry);
   };
   const query = useQuery(inputAnnotationsQuery(input_id, project));
-  const pending = pending_annotations(queryClient, project);
+  const whose = usePerson();
+  const pending = pending_annotations(queryClient, project, whose);
   const state = useStore(pending.store);
   const asked = answer_asked(input_id, project);
   const annotations = useMemo(() => annotations_with(query.data, state, input_id, asked), [query.data, state, input_id, asked]);

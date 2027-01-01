@@ -9,6 +9,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
 import { useSiteConfig, useUser } from "../hooks/server";
+import { usePerson } from "../hooks/person";
 import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
 import { errorMessage } from "../api/http";
@@ -72,8 +73,9 @@ const input_context = input => ({
   },
 });
 
-// What Ctrl+C copied, for Ctrl+V on this input or another: {items: [the fields to create], from: the input's id, pasted: how many times there}
-const useClipboard = createStore()(() => ({ items: [], from: null, pasted: 0 }));
+// What Ctrl+C copied, for Ctrl+V on this input or another: {items: [the fields to create], from: the input's id, pasted: how many times there,
+// person: who did, the next one to sign in doesn't paste it}
+const useClipboard = createStore()(() => ({ items: [], from: null, pasted: 0, person: '' }));
 
 // a field opened again is another one: it doesn't keep what was typed in the one before
 let opened = 0;
@@ -92,7 +94,7 @@ const is_shape = region => is_polygon(region) || is_point(region);
 // `media`: 'image', 'video', 'audio' or 'text', whose viewers differ in what a region is (a box, a time, or both, lines), or 'other': no regions,
 // only what's said of the whole input (useAboutInput.js). `came_for`: the annotation people opened, if they opened one (its public id or its integer one)
 export const useAnnotationEditor = ({ project, input, media: expected = 'image', is_folder = false, came_for = null }) => {
-  const user = useUser();
+  const user = useUser(), person = usePerson();
   const { annotation_sources } = useSiteConfig();
   const [selected_id, setSelected] = useState(null);
   // (ids people selected, labeled... may be the temporary one of a region saved since: `saved_id`)
@@ -116,6 +118,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   const media = expected === 'image' && nothing ? 'other' : expected;
   // of a sound or a video, once its viewer knows it: { duration, snap(time), frameAt(time) }
   const [playing, setPlaying] = useState(null);
+  // the image viewer's
+  const drawing_ref = useRef(null);
   // a start was marked, and waits for its end: Esc is for it
   const [marking, setMarking] = useState(false);
   // 'new-group' while the dialog shows
@@ -157,7 +161,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     set_of: a => group_of(a.group),
     next_set: groups => default_draw_group(groups, draw_before(groups), group_info.own_set_name) ?? own_group(group_info.own_set_name, me),
     onSaved: (temporary, saved, made) => {
-      note_annotated_from(project, { id: saved.group, public_id: saved.set_public_id });
+      note_annotated_from(me?.id, project, { id: saved.group, public_id: saved.set_public_id });
       if (!made) return;
       draw_keys.move(made);
       // unless they picked another one meanwhile
@@ -551,7 +555,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     const ticked = store.annotations.filter(a => ticks.has(a.id));
     const chosen = ticked.some(a => a.id === id) ? ticked : [find(id)].filter(Boolean);
     if (chosen.length === 0) return;
-    useClipboard.setState({ items: chosen.map(plain_copy), from: input.id, pasted: 0 });
+    useClipboard.setState({ items: chosen.map(plain_copy), from: input.id, pasted: 0, person });
     store.say(`Copied ${chosen.length > 1 ? plural_number(chosen.length, 'region') : annotation_label(chosen[0]) || 'the region'}: ${ctrl_key}+V pastes, on other inputs too`);
   };
   // A time in the file, on its frames
@@ -577,8 +581,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   // a box is for a picture, a time for what plays
   const fits = fields => is_whole(fields) || has_lines(fields) || ['text', 'other'].includes(media) ? false : media === 'audio' ? has_time(fields) && !has_place(fields) : media === 'image' ? has_place(fields) && !has_time(fields) : !is_shape(fields);
   const paste = ({ time } = {}) => {
-    const { items: copied, from, pasted } = useClipboard.getState();
-    const items = copied.filter(fits);
+    const { items: copied, from, pasted, person: copied_by } = useClipboard.getState();
+    const items = copied_by === person ? copied.filter(fits) : [];
     if (items.length === 0 || !can_draw || !draw_group) return false;
     const here = String(from) === String(input.id);
     if (here) useClipboard.setState({ pasted: pasted + 1 });
@@ -736,6 +740,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     preview,
     rendered,
     setPicture,
+    // An outline being drawn is kept, if it can be: before people go to another input, or close the viewer
+    finishDrawing: () => drawing_ref.current?.finish(),
     unplaced: store.annotations.filter(a => !placeable(a)).length,
     dialog,
     setDialog,
@@ -757,7 +763,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       // people go on drawing until they stop
       keepDrawing: true,
       onDrawingChange: setDrawing,
-      ...(media === 'image' ? { regionTools: IMAGE_TOOLS, regionTool: tool, onRegionToolChange: setTool } : {}),
+      ...(media === 'image' ? { drawingRef: drawing_ref, regionTools: IMAGE_TOOLS, regionTool: tool, onRegionToolChange: setTool } : {}),
       drawingLabel: active_label ? { text: active_label, color: (color_by === 'label' && label_color(active_label)) || colors[draw_group?.id] } : null,
       onRegionCreate: can_draw ? create : undefined,
       onRegionChange: (id, changes) => update(id, Object.fromEntries([...REGION_FIELDS, 'quote'].filter(key => key in changes).map(key => [key, changes[key]]))),

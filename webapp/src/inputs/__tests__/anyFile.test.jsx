@@ -110,6 +110,7 @@ const forget = () => usePrefsStore.setState({ annotationDrawInto: {}, annotation
 afterEach(() => {
   cleanup();
   forget();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.mocked(toaster.show).mockClear();
 });
@@ -168,6 +169,44 @@ describe('what people say of a whole input', () => {
     fireEvent.change(why, { target: { value: 'Rain on the lens' } });
     fireEvent.blur(why);
     await waitFor(() => expect(annotations[5][0]).toMatchObject({ description: 'Rain on the lens', labels: ['night', 'noisy'] }));
+  });
+
+  // (jsdom says the page has no focus while it moves from an element to another: a browser doesn't)
+  test.each([
+    ['Esc: nothing', 'zzz', ['Escape'], []],
+    ['Enter: once', 'zzz', ['Enter'], ['zzz']],
+    ['a suggestion: not what was typed to find it', 'ne', ['Enter'], ['needs-work']],
+    ['left for something else: what was typed', 'zzz', [], ['zzz']],
+  ])('leaving the field. %s', async (_, typed, keys, expected) => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { calls } = await open([log], {}, ['needs-work', 'nearly-good']);
+    await screen.findByText('5 lines');
+    press('t');
+    const field = screen.getByRole('combobox', { name: 'Label the file' });
+    fireEvent.change(field, { target: { value: typed } });
+    await screen.findByRole('option', { name: /^New label/ });
+    if (typed === 'ne') {
+      await screen.findByRole('option', { name: /^needs-work/ });
+      const marked = () => document.getElementById(field.getAttribute('aria-activedescendant')).textContent;
+      for (let i = 0; i < 3 && !marked().startsWith('needs-work'); i++) press('ArrowDown');
+    }
+    keys.forEach(key => press(key));
+    if (keys.length === 0) act(() => dialog().focus());
+    expect(dialog()).toHaveFocus();
+    expect(field).toHaveValue('');
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    expect(calls.map(call => [call.method, call.body.labels])).toEqual(expected.length ? [['POST', expected]] : []);
+  });
+
+  test('a description, then Esc: saved once', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { calls } = await open([log]);
+    await screen.findByText('5 lines');
+    fireEvent.click(screen.getByRole('button', { name: 'Describe' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Description' }), { target: { value: 'Rain on the lens' } });
+    press('Escape');
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    expect(calls.map(call => [call.method, call.body.description])).toEqual([['POST', 'Rain on the lens']]);
   });
 
   test('N: someone looked, and found nothing. Seen in the header; not on a key', async () => {

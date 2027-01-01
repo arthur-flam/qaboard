@@ -3,21 +3,23 @@
 import { create, useStore } from "zustand";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { usePerson } from "../hooks/person";
 import { has_place, inputAnnotationsKey, region_of } from "./annotations";
 import { pending_annotations } from "./pendingAnnotations";
 import { member_key } from "./api";
 
-// project => [{input, annotation, frame}], in the order they were ticked. `frame`: the input's size, when it doesn't say
+// [person, project] => [{input, annotation, frame}], in the order they were ticked. `frame`: the input's size, when it doesn't say
 const usePickedStore = create()(() => ({}));
 
 export const usePicked = project => {
   const queryClient = useQueryClient();
-  const pending = pending_annotations(queryClient, project);
+  const person = usePerson(), key = JSON.stringify([person, project]);
+  const pending = pending_annotations(queryClient, project, person);
   useStore(pending.store);
   // a region ticked before it was saved got another id since
   const id_of = pick => String(pending.keyOf(pick.annotation.id));
-  const ticked = usePickedStore(state => state[project]) ?? none;
-  const set = change => usePickedStore.setState(state => ({ [project]: change(state[project] ?? none) }));
+  const ticked = usePickedStore(state => state[key]) ?? none;
+  const set = change => usePickedStore.setState(state => ({ [key]: change(state[key] ?? none) }));
   // as the page knows them now: moved, relabeled, or deleted since they were ticked
   const picked = ticked.map(pick => {
     const annotation = pending.find(pick.input.id, pick.annotation.id);

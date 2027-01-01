@@ -430,9 +430,51 @@ describe('selecting', () => {
     act(() => { ref.current.pickCorner(1); });
     act(() => { ref.current.pickCorner(1); });
     expect(ref.current.corner()).toBe(0);
+    act(() => { ref.current.pickCorner(-1); });
     act(() => { ref.current.removeCorner(); });
     expect(onChange.mock.calls.at(-1)[1].points).toHaveLength(3);
-    expect(ref.current.corner()).toBe(null);
+    // the next one is picked (after the last, the first): Delete again isn't for all of the outline
+    expect(ref.current.corner()).toBe(0);
+  });
+
+  it('Delete on a corner of three: said why not, and it stays picked until Esc', () => {
+    const ref = createRef(), onNotice = vi.fn();
+    const points = leaf.points.slice(0, 3);
+    const { onChange } = setup({ ref, onNotice, regions: [{ ...leaf, points }], selected: 7 });
+    act(() => { ref.current.pickCorner(1); });
+    act(() => { expect(ref.current.removeCorner()).toBe(true); });
+    expect(onNotice).toHaveBeenCalledWith('An outline needs 3 corners. Esc then Delete: all of it');
+    expect([ref.current.corner(), onChange.mock.calls]).toEqual([0, []]);
+    act(() => { expect(ref.current.unpickCorner()).toBe(true); });
+    expect([ref.current.corner(), ref.current.unpickCorner(), ref.current.removeCorner()]).toEqual([null, false, false]);
+  });
+
+  it("a click on the page's buttons isn't a corner of the outline, nor the end of a box drawn with two clicks", () => {
+    const ref = createRef();
+    const { editor, onCreate, rerender } = setup({ ref, drawing: true, tool: 'outline', regions: [] });
+    for (const at of [[50, 50], [150, 50], [150, 150]]) click(editor, at);
+    click(document.body, [700, 400]);
+    act(() => { ref.current.finish(); });
+    expect(onCreate.mock.calls.map(([{ points }]) => points)).toEqual([[[100, 100], [300, 100], [300, 300]]]);
+    rerender({ tool: 'box' });
+    click(editor, [50, 50]);
+    click(document.body, [400, 200]);
+    act(() => { expect(ref.current.finish()).toBe(false); });
+    click(editor, [200, 200]);
+    expect(onCreate).toHaveBeenCalledOnce();
+  });
+
+  it('finish: the outline being drawn is made, once, or dropped when it has too few corners', () => {
+    const ref = createRef();
+    const { editor, onCreate } = setup({ ref, drawing: true, tool: 'outline', regions: [] });
+    expect(ref.current.finish()).toBe(false);
+    for (const at of [[50, 50], [150, 50]]) click(editor, at, { timeStamp: at[0] * 100 });
+    act(() => { expect(ref.current.finish()).toBe(false); });
+    expect(onCreate).not.toHaveBeenCalled();
+    for (const at of [[50, 50], [150, 50], [150, 150]]) click(editor, at);
+    act(() => { expect(ref.current.finish()).toBe(true); });
+    act(() => { expect(ref.current.finish()).toBe(false); });
+    expect(onCreate.mock.calls.map(([{ points }]) => points)).toEqual([[[100, 100], [300, 100], [300, 300]]]);
   });
 
   it("boxes' handles aren't in the way of outlines and points", () => {

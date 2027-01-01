@@ -9,7 +9,7 @@ import { Link, history } from "../../routing/router";
 import { toaster } from "../../toaster";
 import { plural_number } from "../../utils/plural";
 import { input_address } from "../address";
-import { useSharedPaths } from "../../hooks/server";
+import { useSharedPaths, useUser } from "../../hooks/server";
 import { annotated_from, useAnnotatedFrom } from "../annotatedFrom";
 import { collection_path_with, fetchNextInCollection, fetchNextToAnnotate, foldersQuery, inputs_filters_from_query, inputs_path, kinds_words } from "../api";
 import { annotations_icon } from "../icons";
@@ -58,14 +58,15 @@ const ContinueButton = ({ project, set, from, pages, loading, onClick }) => {
 // sets, no page lists them: the numbers aren't links
 const Coverage = ({ project, summary, set, filters, linked, every_kind, onEveryKind }) => {
   const shared_paths = useSharedPaths();
-  const annotated_in = useAnnotatedFrom(state => state.sets);
+  const annotated_in = useAnnotatedFrom(state => state.users);
+  const user = useUser();
   // the button that looks for the next input
   const [finding, setFinding] = useState(null);
   const { annotated, project_inputs, all_inputs = project_inputs, kinds = [], unlisted } = summary;
   if (!project_inputs) return null;
   const left = project_inputs - annotated;
   // for a set only: people annotate for one
-  const from = annotated_from(annotated_in, project, set);
+  const from = annotated_from(annotated_in, user.user_id, project, set);
   const pages = listed_in(project, { set, kinds, filters, sort: from?.query.sort, shared_paths });
   const can_continue = !!from?.name && set.can_edit && !set.archived && !filters.collection && !filters.folder;
   const continued = can_continue ? back_to(project, set, from, shared_paths) : null;

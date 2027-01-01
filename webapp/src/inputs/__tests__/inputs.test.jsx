@@ -95,22 +95,13 @@ describe('the API', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ project: 'p/q', q: 'night', folder: 'a/b', live: '0', unreachable: 'hide', sort: 'path', fields: 'id' });
   });
 
-  test('inputs: the defaults stay out of the cache key, pages follow the total', async () => {
+  test('inputs: the defaults stay out of the cache key', async () => {
     const options = inputsQuery('p', inputs_filters_from_query({}));
     expect(options.queryKey).toEqual(['inputs', 'p', { project: undefined, q: undefined, folder: undefined, database: undefined, meta: undefined, live: 1, missing: undefined, unreachable: 'hide', sort: 'last_run' }]);
     const filtered_filters = inputs_filters_from_query({ q: ' night ', folder: '/data//night/', live: '0', sort: 'path', database: '/data/a', meta: '{"weather":["rain"]}' });
     const filtered = inputsQuery('p', filtered_filters);
     expect(filtered.queryKey[2]).toEqual({ project: undefined, q: 'night', folder: '/data/night', database: '/data/a', meta: '{"weather":["rain"]}', live: 0, missing: undefined, unreachable: 'hide', sort: 'path' });
     expect(inputs_params('p', { live: false })).toMatchObject({ project: 'p', live: 0 });
-    expect(options.getNextPageParam({ inputs: [1, 2], total: 5 }, [{ inputs: [1, 2], total: 5 }])).toBe(2);
-    expect(options.getNextPageParam({ inputs: [5], total: 5 }, [{ inputs: [1, 2, 3, 4], total: 5 }, { inputs: [5] }])).toBeUndefined();
-    // the server counts on the first page only: the next ones have total null, or none
-    expect(options.getNextPageParam({ inputs: [3], total: null }, [{ inputs: [1, 2], total: 5 }, { inputs: [3], total: null }])).toBe(3);
-    expect(options.getNextPageParam({ inputs: [3, 4, 5] }, [{ inputs: [1, 2], total: 5 }, { inputs: [3, 4, 5] }])).toBeUndefined();
-    // no total at all: on while pages are full
-    const full = Array.from({ length: 200 }, (_, i) => i);
-    expect(options.getNextPageParam({ inputs: full }, [{ inputs: full }])).toBe(200);
-    expect(options.getNextPageParam({ inputs: [1] }, [{ inputs: full }, { inputs: [1] }])).toBeUndefined();
 
     const calls = stubApi({ 'GET /api/v1/inputs': { inputs: [input(1)], total: 1, databases: [], folders: [] } });
     const queryClient = new QueryClient();
@@ -504,11 +495,13 @@ const inputs_answer = (list = inputs, fields = {}) => ({
   metadata: [{ key: 'weather', count: 6, distinct: 2, values: [{ value: 'rain', count: 4 }, { value: 'snow', count: 2 }] }], ...fields,
 });
 
-// The first page of `total` matching inputs, the ids of all of them with fields=id
+// Pages of `total` matching inputs, the ids of all of them with fields=id
 const matching_api = (total, { too_many = false } = {}) => (url) => {
   const params = new URL(url, 'http://x').searchParams;
   if (params.get('fields') === 'id') return [200, too_many ? { ids: [], total: null, too_many: true, max: 50000 } : { ids: Array.from({ length: total }, (_, i) => i + 1), total, too_many: false, max: 50000 }];
-  return [200, params.get('offset') === '0' ? inputs_answer(inputs, { total }) : { inputs: [], total: null }];
+  const from = Number(params.get('offset')), to = Math.min(total, from + Number(params.get('limit')));
+  const list = Array.from({ length: Math.max(0, to - from) }, (_, i) => input(from + i + 1));
+  return [200, inputs_answer(list, { total: params.get('facets') === '0' ? null : total })];
 };
 
 describe('the Inputs page', () => {
@@ -686,7 +679,7 @@ describe('the Inputs page', () => {
     // the thumbnails say the project they're seen from: the server checks it sees the input
     expect(tile.querySelector('img')).toHaveAttribute('src', '/api/v1/inputs/1/thumbnail?project=p');
     fireEvent.click(screen.getByRole('button', { name: /^Select the \d+ shown$/ }));
-    const banner = await screen.findByText('All 6 loaded inputs are selected.');
+    const banner = await screen.findByText('All 200 loaded inputs are selected.');
     fireEvent.click(within(banner.parentElement).getByRole('button', { name: 'Select all 450 matching' }));
     expect(await screen.findByText(/matching inputs are selected/)).toBeInTheDocument();
     const ids_call = calls.find(c => c.url.includes('fields=id'));

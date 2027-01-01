@@ -55,7 +55,7 @@ To change a region, click it, then drag it or its handles, or type its `x`, `y`,
 Where several overlap, click again to reach the next one. **History**, in the panel, says who changed what, and when.
 
 Everything is saved as you go: the line under the image says what you just did, with **Undo**. If the server can't be reached, keep
-working: the line says how many changes wait, and QA-Board sends them again. Only don't close the page before they're saved.
+working: the line says how many changes wait, and QA-Board sends them again. Only don't close the page before they're saved. If you sign out meanwhile, QA-Board asks first.
 
 ### Outline an object, or point at a pixel {/* #shapes */}
 The menu next to **Draw** picks the tool, and so do these keys. <kbd>R</kbd> then draws with the last one you used.
@@ -63,6 +63,7 @@ The menu next to **Draw** picks the tool, and so do these keys. <kbd>R</kbd> the
 - **Box**, <kbd>B</kbd>: drag.
 - **Outline**, <kbd>L</kbd>, for what a box describes badly, like a lane or a leaf. Click each corner, or draw around it in one go. The first
   corner, a double-click or <kbd>Enter</kbd> closes it, and <kbd>Backspace</kbd> takes the last corner back.
+  If you go to another input before you close it, it's kept, from 3 corners.
 - **Point**, <kbd>X</kbd>, for a dead pixel or a landmark: click.
 
 To change an outline, select it and drag its corners. Drag the middle of a side to add one, <kbd>Alt</kbd>-click a corner to remove it.
@@ -141,7 +142,7 @@ On macOS, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>. The line under the input shows
 | <kbd>B</kbd> <kbd>L</kbd> <kbd>X</kbd> | Draw a box, an outline, a point. <kbd>Ctrl</kbd>+drag draws one region at any time |
 | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move the region selected by a pixel, with <kbd>Shift</kbd> by ten. When none of yours is selected, <kbd>←</kbd> <kbd>→</kbd> go to the previous and next images |
 | <kbd>Alt</kbd>+arrows | Resize it |
-| <kbd>,</kbd> <kbd>.</kbd> | Pick a corner of the outline selected: arrows then move it, <kbd>Del</kbd> removes it |
+| <kbd>,</kbd> <kbd>.</kbd> | Pick a corner of the outline selected: arrows then move it, <kbd>Del</kbd> removes it and picks the next one. <kbd>Esc</kbd> unpicks it: <kbd>Del</kbd> then deletes the outline |
 | <kbd>Ctrl</kbd>+<kbd>D</kbd>, or <kbd>Alt</kbd>+drag | Make a copy |
 | <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> | Copy it, or those ticked if it's one of them, and paste, also on another input |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Copy the regions of the previous input |

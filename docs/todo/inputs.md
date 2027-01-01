@@ -15,8 +15,8 @@ What each section means: [README.md](README.md).
   longer cached as "no thumbnail" (`DecodeFailed`, 15 minutes), but nobody sees them in one place: a server-side record
   of failures by format and decoder, on an admin page with the unreachable folders, would. Site decoders read the whole
   file before `from_pixels` subsamples it (400 MB for a 200 MP raw), unless they return a memory map (`qaboard/images.py`). [M, ops]
-- Pages are `OFFSET`s of a list that moves (new runs bring inputs to the top of "Last used"): inputs can show twice or
-  be skipped while scrolling. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
+- Pages are `OFFSET`s of a list that moves. The web app finds where it was (`webapp/src/inputs/pagesOfChanging.js`): none shows
+  twice, but one not loaded yet that a new run brings to the top of "Last used" shows only once the list is asked again. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
   pages up to the rows in view, one after the other). Keyset cursors, and pages fetched by the rows in view. [M, perf]
 - The metadata facets are counted from `input_metadata` (rows kept by triggers, `backend/inputs/metadata_sync.py`) in a store
   per scope and process (`backend/inputs/metadata_store.py`, 36 MB for 2M rows, shared through Redis; `QABOARD_METADATA_STORE=0`

@@ -12,25 +12,25 @@ const narrowing = ['q', 'ask', 'similar', 'folder', 'meta', 'recorded', 'modifie
 const others = ['kind', 'sort', 'origin', 'missing', 'unreachable', 'live'];
 const max_sets = 40;
 
-// {[project]: {[set]: query}}
-export const useAnnotatedFrom = create(persist(() => ({ sets: {} }), { name: 'qaboard.annotated-from' }));
+// {[user's id]: {[project]: {[set]: query}}}: people share browsers
+export const useAnnotatedFrom = create(persist(() => ({ users: {} }), { name: 'qaboard.annotated-from' }));
 
 const key_of = set => String(set.public_id ?? set.id);
 
 // An annotation was made in the set, from the page people are on
-export const note_annotated_from = (project, set) => {
-  if (window.location.pathname !== inputs_path(project)) return;
+export const note_annotated_from = (user_id, project, set) => {
+  if (!user_id || window.location.pathname !== inputs_path(project)) return;
   const query = parse_query(window.location.search);
   const kept = Object.fromEntries([...narrowing, ...others].filter(name => query[name]).map(name => [name, query[name]]));
-  const { sets } = useAnnotatedFrom.getState();
+  const { users } = useAnnotatedFrom.getState(), sets = users[user_id] ?? {};
   const { [key_of(set)]: before, ...rest } = sets[project] ?? {};
   if (JSON.stringify(before) === JSON.stringify(kept)) return;
-  useAnnotatedFrom.setState({ sets: { ...sets, [project]: { ...Object.fromEntries(Object.entries(rest).slice(1 - max_sets)), [key_of(set)]: kept } } });
+  useAnnotatedFrom.setState({ users: { ...users, [user_id]: { ...sets, [project]: { ...Object.fromEntries(Object.entries(rest).slice(1 - max_sets)), [key_of(set)]: kept } } } });
 };
 
 // {query, name, words}: what they searched, in short, and all of it. `name` is null when they went through all the inputs
-export const annotated_from = (sets, project, set) => {
-  const query = set && sets[project]?.[key_of(set)];
+export const annotated_from = (users, user_id, project, set) => {
+  const query = set && users[user_id]?.[project]?.[key_of(set)];
   if (!query) return null;
   const words = describe_filters(inputs_filters_from_query(query));
   const is_some = narrowing.some(name => query[name]);

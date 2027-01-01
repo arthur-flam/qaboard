@@ -7,6 +7,7 @@ import { http } from "../../api/http";
 import { path_segment, stringify_query } from "../../routing/selection";
 import { from_annotation, from_set } from "../annotations";
 import { annotation_sets_path } from "../api";
+import { pages_of_changing } from "../pagesOfChanging";
 
 // how the page calls each type of region (annotations.js type_of), with its icon
 export const kinds = {
@@ -103,12 +104,13 @@ export const browse_key = project => [key, project];
 export const annotationsQuery = (project, filters, { sort, group }) => infiniteQueryOptions({
   // counted with the first page only
   queryKey: [key, project, 'pages', params_of(project, filters), sort, group],
-  queryFn: async ({ pageParam, signal }) => from_page(await get('/api/v1/annotations', { ...params_of(project, filters), sort, group_by: group || undefined, limit: page_size, offset: pageParam, total: pageParam > 0 ? 0 : undefined }, signal)),
-  initialPageParam: 0,
-  getNextPageParam: (last, pages) => {
-    const loaded = pages.reduce((sum, page) => sum + page.annotations.length, 0);
-    return last.annotations.length > 0 && loaded < pages[0].total ? loaded : undefined;
-  },
+  ...pages_of_changing({
+    rows: 'annotations', page_size, most: 200,
+    ask: async (offset, limit, { is_first, signal }) => from_page(await get('/api/v1/annotations', { ...params_of(project, filters), sort, group_by: group || undefined, limit, offset, total: is_first ? undefined : 0 }, signal)),
+    is_same: (row, before) => row.version === before.version,
+    // the most used labels come first
+    regroups: group === 'label',
+  }),
   enabled: !!project,
   placeholderData: keepPreviousData,
 });

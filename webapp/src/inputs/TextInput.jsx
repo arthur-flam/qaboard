@@ -349,22 +349,25 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
   };
 
   // -- Moving the one selected: with the keys, or its edges
-  const change = (id, range) => {
+  const change = (id, next) => {
     const region = editableRegions.find(r => r.id === id);
-    const next = with_quote(range);
     if (region && (region.first_line !== next.first_line || region.last_line !== next.last_line)) onRegionChange?.(id, next);
   };
   const timer = useRef(null);
+  // what the keys moved and isn't saved yet: {id, next}, its lines in the file and their text. Another part can show by then
+  const moved = useRef(null);
   const flush = () => {
-    if (timer.current === null) return;
+    if (!moved.current) return;
     clearTimeout(timer.current);
-    timer.current = null;
-    if (draft) change(draft.id, { first_line: draft.first_line, last_line: draft.last_line });
+    const { id, next } = moved.current;
+    moved.current = null;
+    change(id, next);
     setDraft(null);
   };
   const nudge = (step, resizes) => {
     const range = (resizes ? end_by : moved_by)(selected, step, count);
     setDraft({ id: selected.id, ...range });
+    moved.current = { id: selected.id, next: with_quote(range) };
     editor.revealLine(resizes || step > 0 ? range.last_line : range.first_line);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => latest.current.flush(), nudge_delay);
@@ -393,7 +396,7 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
       },
       onPointerMove: move,
       onPointerUp: () => {
-        if (draft) change(draft.id, { first_line: draft.first_line, last_line: draft.last_line });
+        if (draft) change(draft.id, with_quote({ first_line: draft.first_line, last_line: draft.last_line }));
         setDraft(null);
       },
       onPointerCancel: () => setDraft(null),
@@ -594,9 +597,13 @@ const TextLines = ({ name, size, text, encoding, header, part, link, editing = {
     return () => {
       window.removeEventListener('keydown', listener, true);
       window.removeEventListener('pointerup', up);
-      now.flush();
     };
   }, []);
+  // another part, whatever showed it, another version of the file, or the viewer closes: what was moved is saved
+  useEffect(() => {
+    const now = latest.current;
+    return () => now.flush();
+  }, [lines]);
 
   // selected elsewhere, in the panel: seen here
   const shown = useRef(null);

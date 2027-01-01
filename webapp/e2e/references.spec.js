@@ -2,8 +2,9 @@
 import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
-// this year's dates: names say the others' year
-const year = new Date().getFullYear();
+// the clock of the page (below), not the machine's: names say the year of commits from other years
+const now = new Date('2026-12-26T12:00:00Z');
+const year = now.getUTCFullYear();
 const commit = (id, message, branch = 'master') => ({
   id, hexsha: id, project_id: project, branch,
   committer_name: 'Alice', message,
@@ -35,7 +36,7 @@ test.beforeEach(async ({ page }, testInfo) => {
   page.on('console', msg => msg.type() === 'error' && testInfo.errors_seen.push(msg.text()));
   page.on('pageerror', error => testInfo.errors_seen.push(error.message));
   // names have the year of commits from other years: "master · Sep 1" is this year's
-  await page.clock.setFixedTime(new Date('2026-12-26T12:00:00Z'));
+  await page.clock.setFixedTime(now);
   // the release notes' popup would hide the menus
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/**', route => {

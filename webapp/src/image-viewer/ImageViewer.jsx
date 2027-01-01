@@ -1,7 +1,7 @@
 // Compares an image with a reference: side by side, with a wipe, one at a time (single), or as their difference.
 // With more images (`more`), each shows in a tile, compared with the anchor: see tiles.jsx.
 // See README.md for the props.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { Comparison, touchFirst } from './comparison';
 import { ComparePanel, useDistances } from './comparePanel';
@@ -217,6 +217,7 @@ export const ImageViewer = ({
   onRegionEdit,
   onRegionLabelKey,
   renderSelectedRegion,
+  drawingRef,
   focusRegion = null,
   onUndo,
   onRedo,
@@ -679,6 +680,7 @@ export const ImageViewer = ({
   // The editor shows on the first image, when it shows (not with more than two images, nor under the difference alone)
   const editor_shown = editing && !n_way && !(mode === 'single' && first !== 'a') && !(mode === 'difference' && diff_layout === 'alone');
   const region_editor = useRef(null);
+  useImperativeHandle(drawingRef, () => ({ finish: () => region_editor.current?.finish() ?? false }));
   const [surface] = useState(() => imageSurface(controller));
   const setDrawing = value => {
     if (value !== drawing) setDrawingSetting(value);
@@ -918,16 +920,21 @@ export const ImageViewer = ({
   };
   const onEditingKey = event => {
     if (event.key === 'Escape') {
+      // the corner picked first: the keys are then for all of the outline
+      if (editor_shown && region_editor.current?.unpickCorner()) return true;
       if (selected_region) selectEditable(null);
       else if (drawing) setDrawing(false);
       else return false;
       return true;
     }
-    // the corner picked, of the outline selected
-    if ((event.key === 'Delete' || event.key === 'Backspace') && editor_shown && region_editor.current?.removeCorner()) return true;
-    if ((event.key === 'Delete' || event.key === 'Backspace') && can_edit(selected_region) && onRegionDelete) {
-      onRegionDelete(selected_region.id);
-      return true;
+    // the corner picked, of the outline selected, else the region. Held, it deletes one thing
+    if ((event.key === 'Delete' || event.key === 'Backspace') && can_edit(selected_region)) {
+      if (event.repeat) return true;
+      if (editor_shown && region_editor.current?.removeCorner()) return true;
+      if (onRegionDelete) {
+        onRegionDelete(selected_region.id);
+        return true;
+      }
     }
     if (!editor_shown) return false;
     // (an annotation of the whole image has no place to move)
@@ -1208,6 +1215,7 @@ export const ImageViewer = ({
       onEdit={onRegionEdit}
       onCreate={can_draw ? createRegion : undefined}
       onDragStart={flushNudge}
+      onNotice={notify}
       onChange={(id, rect, details) => onRegionChange?.(id, rect, details)}
       onDuplicate={onRegionDuplicate}
       renderSelected={renderSelectedRegion}

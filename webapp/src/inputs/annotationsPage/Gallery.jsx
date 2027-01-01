@@ -133,7 +133,7 @@ export const Gallery = ({ project, items, count, loadMore, set_of, one_set, is_d
       const row = rows[at];
       if (!row) return null;
       const top = start - scroll_margin;
-      if (row.header !== undefined) return <div key={`group-${row.header}`} role="row" aria-rowindex={at + 1} className={styles.row} style={{ top, height: header_height }}>
+      if (row.header !== undefined) return <div key={`group-${row.first}`} role="row" aria-rowindex={at + 1} className={styles.row} style={{ top, height: header_height }}>
         <GroupHeader row={row} group={group} item={items[row.first]} set={set_of(items[row.first])} onOnly={onOnly}/>
       </div>;
       const indexes = row.loading ? Array.from({ length: columns }, () => null) : Array.from({ length: row.end - row.start }, (_, i) => row.start + i);

@@ -1,11 +1,12 @@
 // The labels people have at hand when they mark regions in a set: on the keys 1-9, and those they used last.
 // - The keys: those the set declares, the same for everyone who writes in it. Else each has theirs: the set's most used labels at first, then what
 //   they choose. Kept with their account, so that 2 is "truck" tomorrow too. A label they use goes on the next free key; none moves by itself.
-// - The last used: forgotten when the page is reloaded.
+// - The last used: forgotten when the page is reloaded. Each person's: the next one to sign in in this tab doesn't see them.
 import { create } from "zustand";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { usePrefsStore } from "../stores/prefs";
+import { usePerson } from "../hooks/person";
 import { ref } from "../publicIds";
 import { clean_labels, groupLabelsQuery, is_saved_id, NOTHING_TO_MARK } from "./annotations";
 
@@ -23,11 +24,12 @@ const declared_of = group => {
 };
 
 // => used(group, labels): people gave these labels in this set. Never on the keys of another one, e.g. the one they draw into
-const useUsed = project => {
+const recent_key = (person, id) => JSON.stringify([person, id]);
+const useUsed = (project, person) => {
   const queryClient = useQueryClient();
   return (group, labels) => {
-    const id = key_of(group);
-    useRecentStore.setState(state => ({ [id]: clean_labels([...labels, ...(state[id] ?? none)]).slice(0, max_recent) }));
+    const id = key_of(group), last = recent_key(person, id);
+    useRecentStore.setState(state => ({ [last]: clean_labels([...labels, ...(state[last] ?? none)]).slice(0, max_recent) }));
     if (declared_of(group)) return;
     const { annotationLabels, setAnnotationLabels } = usePrefsStore.getState();
     const chosen = annotationLabels?.[id];
@@ -44,9 +46,10 @@ export const useLabelKeys = (project, group) => {
   const id = key_of(group);
   const chosen = usePrefsStore(state => state.annotationLabels?.[id]);
   const save = usePrefsStore(state => state.setAnnotationLabels);
-  const recent = useRecentStore(state => state[id]) ?? none;
+  const person = usePerson();
+  const recent = useRecentStore(state => state[recent_key(person, id)]) ?? none;
   const query = useQuery(groupLabelsQuery(group?.id, '', project));
-  const used = useUsed(project);
+  const used = useUsed(project, person);
   const declared = declared_of(group);
   const keys = (declared ?? (Array.isArray(chosen) ? chosen : without_nothing((query.data ?? none).map(({ label }) => label)))).slice(0, max_keys);
   return {
@@ -69,7 +72,7 @@ export const useLabelKeys = (project, group) => {
       // as they are now: it's called once the region is saved, and people used other labels meanwhile
       const now = usePrefsStore.getState().annotationLabels?.[id];
       save(to, Array.isArray(now) ? now.slice(0, max_keys) : keys);
-      useRecentStore.setState(state => ({ [to]: state[id] ?? none }));
+      useRecentStore.setState(state => ({ [recent_key(person, to)]: state[recent_key(person, id)] ?? none }));
     },
   };
 };

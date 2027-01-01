@@ -7,6 +7,7 @@ import { Button, Classes, HTMLSelect, InputGroup, Intent, SegmentedControl, Swit
 
 import { errorStatus } from "../../api/http";
 import { LinkButton, NonIdealState, ViewError } from "../../components/states";
+import { usePerson } from "../../hooks/person";
 import { useUser } from "../../hooks/server";
 import { useUrlText } from "../../hooks/useUrlText";
 import { history } from "../../routing/router";
@@ -21,6 +22,7 @@ import { empty_selection, select_all } from "../gridSelection";
 import { Page } from "../InputsPage";
 import { FiltersButton } from "../FiltersButton";
 import { InputViewer } from "../InputViewer";
+import { NextPageError } from "../NextPageError";
 import { pending_annotations } from "../pendingAnnotations";
 import { PickedRegions } from "../PickedRegions";
 import { usePreloadedViewer } from "../preload";
@@ -47,9 +49,10 @@ const write = (changes, options) => updateSelected(changes, { defaults, ...optio
 // The list as people have changed it since it was loaded: relabeled, moved, or deleted. It isn't asked again: what they fix stays where it was
 const useLatest = (project, items, loaded_at) => {
   const queryClient = useQueryClient();
-  const changes = useStore(pending_annotations(queryClient, project).store);
+  const person = usePerson();
+  const changes = useStore(pending_annotations(queryClient, project, person).store);
   return useMemo(() => {
-    const pending = pending_annotations(queryClient, project);
+    const pending = pending_annotations(queryClient, project, person);
     const is_deleted = a => {
       if (pending.is_deleted(a.id)) return true;
       const state = queryClient.getQueryState(inputAnnotationsKey(a.input_id, project));
@@ -61,7 +64,7 @@ const useLatest = (project, items, loaded_at) => {
     };
     // `changes` is what `pending` reads: nothing to lay over the list without any
     return { items: changes ? items.map(latest) : items, is_deleted };
-  }, [items, loaded_at, changes, project, queryClient]);
+  }, [items, loaded_at, changes, project, person, queryClient]);
 };
 
 // The sets are those with something that matches, and people's own that have nothing yet: they just made one, or are looking for it. Once something else is filtered
@@ -113,7 +116,8 @@ export const GalleryView = ({ project, query }) => {
   const latest = counts.data;
   const loaded = useMemo(() => (pages.data?.pages ?? []).flatMap(page => page.annotations), [pages.data]);
   const total = pages.data?.pages[0]?.total ?? 0;
-  const count = Math.max(total, loaded.length);
+  // (others can delete some while people scroll)
+  const count = pages.data && !pages.hasNextPage ? loaded.length : Math.max(total, loaded.length);
   const { items, is_deleted } = useLatest(project, loaded, pages.dataUpdatedAt);
   // What people fix stays where it was until they refresh the list: so do the counts, they're about what's shown
   const is_new = !!latest && !!pages.data && !counts.isPlaceholderData && !pages.isPlaceholderData;
@@ -147,17 +151,19 @@ export const GalleryView = ({ project, query }) => {
     setSelecting(null);
   }
   const loadMore = index => setWanted(before => Math.max(before, index ?? loaded.length));
-  const { hasNextPage, isFetching, fetchNextPage } = pages;
+  // (a page that failed would fail again, at once and without end: people say when to retry)
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = pages;
   useEffect(() => {
-    if (wanted >= loaded.length && hasNextPage && !isFetching) fetchNextPage();
-  }, [wanted, loaded.length, hasNextPage, isFetching, fetchNextPage]);
+    if (wanted >= loaded.length && hasNextPage && !isFetching && !isFetchNextPageError) fetchNextPage();
+  }, [wanted, loaded.length, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
   const selectable = Math.min(count, max_selected);
   const selectAll = () => {
     if (pages.isPlaceholderData || count === 0) return;
+    if (isFetchNextPageError) fetchNextPage();
     setSelecting(selectable);
     loadMore(selectable - 1);
   };
-  if (selecting !== null && (loaded.length >= selecting || !hasNextPage || pages.isFetchNextPageError)) {
+  if (selecting !== null && (loaded.length >= selecting || !hasNextPage || (isFetchNextPageError && !isFetching))) {
     setSelecting(null);
     setSelection(select_all(Math.min(selecting, loaded.length), at => items[at] && !is_deleted(items[at]) ? items[at] : undefined));
   }
@@ -170,11 +176,12 @@ export const GalleryView = ({ project, query }) => {
   const open = at => {
     const annotation = items[at];
     if (annotation) return open_viewer({ annotation: ref_of(annotation) }, { is_open: !!opened, defaults });
+    if (isFetchNextPageError) fetchNextPage();
     setGoing(at);
     loadMore(at);
   };
   const arrived = going !== null && items[going] ? ref_of(items[going]) : null;
-  if (going !== null && open_index === going) setGoing(null);
+  if (going !== null && (open_index === going || (isFetchNextPageError && !isFetching))) setGoing(null);
   useEffect(() => {
     if (arrived) write({ annotation: arrived }, { replace: true });
   }, [arrived]);
@@ -272,6 +279,7 @@ export const GalleryView = ({ project, query }) => {
               description={only_set && filtered === 1 ? (only_set.can_edit ? 'Open an input, then label it or mark something in it.' : undefined) : filters.q ? <>Nothing has “{filters.q}” with these filters.</> : 'None has all of these filters.'}
               action={only_set && filtered === 1 && only_set.can_edit ? <LinkButton to={inputs_path(project)} role="link" icon="media" text="Browse inputs" onClick={() => draw_into(project, only_set)}/> : <Button icon="filter-remove" text="Clear filters" onClick={() => { setSearch(''); clear(); }}/>}
             />}
+        <NextPageError error={isFetchNextPageError ? pages.error : null} what="annotations" retry={() => fetchNextPage()} busy={isFetching} raised={picked.length > 0}/>
         {picked.length > 0 && <div className={`${styles.selection} ${Classes.DARK}`}>
           <PickedRegions
             project={project} ticks={{ picked, clear: () => setSelection(empty_selection) }} style={{ display: 'contents' }} said="selected" wide

@@ -4,6 +4,7 @@ import { Button, Classes, Dialog, DialogBody, SegmentedControl, Tab, Tabs, Toolt
 
 import { CodeBlock } from "../../components/CodeBlock";
 import { TabPanels } from "../../components/TabPanels";
+import { shellQuote } from "../../components/logs/reproduce";
 import { copyWithToast } from "../../utils/clipboard";
 import { useSiteConfig } from "../../hooks/server";
 import { batch_name, collection_ref, export_yaml_url, python_snippet, region_snippet, yaml_snippet } from "../api";
@@ -51,7 +52,7 @@ export const RunOnIt = ({ project, collection, version, types, whole, tab, onTab
             <p><strong>1.</strong> Add it to a batch file, one that <code>qaboard.yaml</code> lists in <code>inputs.batches</code>:</p>
             <Code code={yaml_snippet(name, collection.name)} language="yaml" what="the YAML" label="qa/batches.yaml"/>
             <p><strong>2.</strong> Run it:</p>
-            <Code code={`qa --label ${batch} batch ${batch}`} language="shell" what="the command" label="Shell"/>
+            <Code code={`qa --label ${shellQuote(batch)} batch ${shellQuote(batch)}`} language="shell" what="the command" label="Shell"/>
             <p className={Classes.TEXT_MUTED}>Or commit the file, then pick <code>{batch}</code> in <strong>Run tests</strong> on the commit's page. Without a batch file of your own: <a href={export_yaml_url(collection, version)} download>download this one</a>.</p>
             {regions && <>
               <p><strong>3.</strong> Each region is a run, that gets the whole input and the region it's about. Read it in <code>run()</code>, else the results are the whole input's:</p>
@@ -64,7 +65,7 @@ export const RunOnIt = ({ project, collection, version, types, whole, tab, onTab
           </>}
           {tab === 'shell' && <>
             <p>Its inputs, one per line{regions ? ', with their regions' : ''}:</p>
-            <Code code={`qa collections show ${name}`} language="shell" what="the command" label="Shell"/>
+            <Code code={`qa collections show ${shellQuote(name)}`} language="shell" what="the command" label="Shell"/>
           </>}
         </TabPanels>
         <p className={styles.hint}><a href={`${docs_root}docs/user-guide/inputs-and-collections`} target="_blank" rel="noopener noreferrer">More in the docs</a></p>

@@ -24,6 +24,7 @@ import {
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
+import { NextPageError } from "./NextPageError";
 import { usePagedInputs } from "./usePaged";
 import { InputGrid, missing_badge, crop_badge, region_name } from "./InputGrid";
 import { empty_selection, item_key } from "./gridSelection";
@@ -433,6 +434,7 @@ const CollectionPage = () => {
                 busy={paged.isPlaceholderData}
               />}
 
+        <NextPageError error={paged.next_error} what="inputs" retry={() => paged.fetchNextPage()} busy={paged.isFetchingNextPage} raised={editing || selected.length > 0}/>
         {!editing && selected.length > 0 && <div role="region" aria-label="Selection" className={`${styles.edit_bar} ${Classes.DARK}`}>
           <strong>{members_words(selected)} selected</strong>
           <Button variant="minimal" text="Clear" onClick={() => setSelection(empty_selection)}/>

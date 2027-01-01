@@ -661,8 +661,13 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     // oxlint-disable-next-line react/exhaustive-deps -- once for each
   }, [left, goes_to]);
   const go = to => {
+    annotations.finishDrawing();
     setLeft({ from: index, to, was_loaded: !!item_at(to) });
     onIndexChange(to);
+  };
+  const close = () => {
+    annotations.finishDrawing();
+    onClose();
   };
   const previous = () => has_previous && go(index - 1);
   const next = () => {
@@ -756,7 +761,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
       // a text that isn't there yet: rated by its name
       const pressed = annotations.media === 'text' && annotations.about.can_write && !event.repeat && digit_of(event);
       if (pressed && annotations.pickLabel(annotations.label_keys.keys[pressed.digit - 1], pressed)) return event.preventDefault();
-      if (plain && (event.key === 'Delete' || event.key === 'Backspace') && annotations.selected === null && annotations.removeTicked()) return event.preventDefault();
+      if (plain && (event.key === 'Delete' || event.key === 'Backspace') && annotations.selected === null && (event.repeat || annotations.removeTicked())) return event.preventDefault();
       // the arrows move the selected annotation (the viewers) when it can be edited: a read-only one doesn't move,
       // and the arrows still go to the previous and next inputs. On sounds and videos they go through time
       if (!plain || plays || (annotations.media === 'image' && annotations.selected_editable)) return;
@@ -810,7 +815,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   return <Overlay2
     childRef={shell}
     isOpen
-    onClose={onClose}
+    onClose={close}
     // Esc stops drawing, unselects the annotation, or closes the group's dialog first
     canEscapeKeyClose={!annotations.captures_escape}
     // it covers the page: what's outside is what opens over it, like a message
@@ -825,7 +830,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     <Shell ref={shell} role="dialog" aria-modal="true" aria-label={input ? `${name}, ${index + 1} of ${count}` : 'Input'} className={Classes.DARK} tabIndex={-1} aria-live="off">
       <div className="qa-sr-only" role="status">{name && `${name}, ${index + 1} of ${count}`}</div>
       <header className="qa-viewer-header">
-        <Button icon="cross" text={<>Close <Key>Esc</Key></>} onClick={onClose} aria-label="Close the viewer"/>
+        <Button icon="cross" text={<>Close <Key>Esc</Key></>} onClick={close} aria-label="Close the viewer"/>
         <span className="qa-viewer-title" title={input ? full_path(input) : undefined}>{name || <span className={Classes.SKELETON}>loading</span>}</span>
         <span className={Classes.TEXT_MUTED} style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
           {context ? `${context} · ` : ''}{noun === 'input' ? '' : `${noun[0].toUpperCase()}${noun.slice(1)} `}{place}

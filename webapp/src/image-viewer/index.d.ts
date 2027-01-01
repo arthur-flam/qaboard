@@ -1,5 +1,5 @@
 // Types of the image viewer's public API. See README.md.
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
 
 /**
  * An image: a URL the browser can decode (PNG, JPEG, WebP...), or an object.
@@ -623,6 +623,8 @@ export interface ImageViewerProps {
    * another region is selected, or when the region gets another id (what's typed isn't lost): give it a `key` to start afresh.
    */
   renderSelectedRegion?: (region: EditableRegion) => ReactNode;
+  /** Gets `finish()`: ends the outline being drawn, before your page shows another image or closes the viewer. `true` when it was kept: `onRegionCreate` was called */
+  drawingRef?: Ref<{ finish: () => boolean }>;
   /** Shows a region: zooms and pans to it, or with `reveal`, only moves when it isn't all in view. Give a new object to do it again */
   focusRegion?: { id: string | number; reveal?: boolean } | null;
   /** Users pressed Ctrl+Z (or Cmd+Z), or the button: undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */

@@ -42,6 +42,7 @@ import { Dates } from "./Dates";
 import { date_kinds, describe_days } from "./dates";
 import { default_input_meta, folder_end, missing_badge } from "./InputGrid";
 import { useCheckFiles, CheckFilesStatus } from "./CheckFiles";
+import { NextPageError } from "./NextPageError";
 import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
@@ -990,6 +991,7 @@ const InputsPage = () => {
             />
           </>}
 
+        <NextPageError error={paged.next_error} what="inputs" retry={() => paged.fetchNextPage()} busy={paged.isFetchingNextPage} raised={selected_count > 0}/>
         {selected_count > 0 && <SelectionBar role="region" aria-label="Selection" className={Classes.DARK}>
           <strong>{plural_number(selected_count, 'input')} selected</strong>
           <Button variant="minimal" text="Clear" onClick={() => setSelection(empty_selection)}/>

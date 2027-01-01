@@ -11,7 +11,9 @@
 // - The functions here resolve what the server saved, or throw once what's shown is right again. Who calls them says it to people.
 import { createStore } from "zustand";
 
-import { keep_trying } from "./keepTrying";
+import { userQuery } from "../api/queries";
+import { usePersonStore } from "../hooks/person";
+import { keep_trying, NotTheirs, SignedOut, try_now } from "./keepTrying";
 import {
   annotationGroupsQuery, answer_asked, asked_now, createAnnotation, deleteAnnotation, fetchInputAnnotations, from_annotation, inputAnnotationsKey, inputAnnotationsQuery,
   own_group, OWN_GROUP, REGION_FIELDS, restoreAnnotation, same_region, stale_annotation, temporary_id, type_of, updateAnnotation,
@@ -68,13 +70,49 @@ export const annotations_with = (data, pending, input_id, asked) => {
 };
 
 const all = new WeakMap();
-export const pending_annotations = (queryClient, project) => {
-  const projects = all.get(queryClient) ?? all.set(queryClient, new Map()).get(queryClient);
-  if (!projects.has(project)) projects.set(project, make_pending(queryClient, project));
-  return projects.get(project);
+// `person`: whose changes they are (hooks/person.js): the next one to sign in has others, and doesn't see these
+export const pending_annotations = (queryClient, project, person = '') => {
+  const known = all.get(queryClient) ?? all.set(queryClient, new Map()).get(queryClient);
+  const key = JSON.stringify([project, person]);
+  if (!known.has(key)) known.set(key, make_pending(queryClient, project, person));
+  return known.get(key);
 };
 
-const make_pending = (queryClient, project) => {
+const id_of = user => user?.is_logged === false ? undefined : user?.id ?? user?.user_id ?? user?.user_name;
+// someone signed in: what waited for them is sent
+const watched = new WeakSet();
+const watch = queryClient => {
+  if (watched.has(queryClient)) return;
+  watched.add(queryClient);
+  let before = id_of(queryClient.getQueryData(userQuery.queryKey));
+  queryClient.getQueryCache().subscribe(({ type, query }) => {
+    if (type !== 'updated' || query.queryKey[0] !== userQuery.queryKey[0]) return;
+    const now = id_of(query.state.data);
+    if (now !== undefined && now !== before) try_now();
+    before = now;
+  });
+};
+
+const make_pending = (queryClient, project, person) => {
+  watch(queryClient);
+  const signed_in = () => queryClient.getQueryData(userQuery.queryKey);
+  // Who makes a change, when it's made. `user`: who says so, if the app doesn't know
+  const author = user => {
+    const me = signed_in(), now = id_of(me) ?? id_of(user), id = person || (now === undefined ? '' : String(now));
+    return { id, name: String(now) === id ? me?.full_name || me?.user_name || user?.full_name || user?.user_name : undefined };
+  };
+  // Throws when they aren't who is signed in: the server would take it for that one's. Once it said that nobody is, it's asked: maybe they signed
+  // in again in another tab, or someone else did
+  const is_sent_as = ({ id, name }) => async signed_out => {
+    let me = signed_in();
+    if (!id || (!me && !signed_out)) return;
+    const is_them = () => !!me?.is_logged && String(id_of(me)) === id;
+    if (signed_out || !me.is_logged) me = await queryClient.fetchQuery({ ...userQuery, staleTime: 0 });
+    if (is_them()) return;
+    // nobody: they may be about to sign in again, unless they signed out
+    if (!me.is_logged && usePersonStore.getState().id === person) throw new SignedOut();
+    throw new NotTheirs({ name, signed_in: me.is_logged });
+  };
   const store = createStore(() => nothing);
   const get = store.getState;
   const set = change => store.setState(change);
@@ -95,9 +133,12 @@ const make_pending = (queryClient, project) => {
     in_cache(input_id, list => list.some(a => a.id === annotation.id) ? list.map(a => a.id === annotation.id ? annotation : a) : [...list, annotation]);
     set(state => ({ saved: { ...state.saved, [annotation.id]: { input: input_id, annotation, at: asked_now() } } }));
   };
-  // One they have at hand (ticked) of an input we didn't ask about: shown as they have it until the server says
+  // One they have at hand (ticked, in the gallery) of an input we didn't ask about, or asked before: shown as they have it until the server says
   const adopt = (input_id, annotation) => {
-    if (!answer(input_id) && !find(input_id, annotation.id) && !get().deleted[keyOf(annotation.id)])
+    const id = keyOf(annotation.id);
+    // (an answer that's older than what they have: the gallery's list came after)
+    const known = latest(input_id, id) ?? find(input_id, id);
+    if (!get().deleted[id] && (known ? annotation.version > known.version : !answer(input_id)))
       set(state => ({ saved: { ...state.saved, [annotation.id]: { input: input_id, annotation, at: asked_now() } } }));
   };
   const reload = input_id => queryClient.invalidateQueries({ queryKey: inputAnnotationsKey(input_id, project) });
@@ -122,16 +163,19 @@ const make_pending = (queryClient, project) => {
   // A few requests at a time: hundreds of regions change together. Not while one waits for another try
   let sending = 0;
   const turns = [];
-  const send = task => keep_trying(async again => {
-    if (sending >= 6) await new Promise(resolve => turns.push(resolve));
+  const send = (task, by) => keep_trying(async again => {
+    const waits = sending >= 6;
+    if (waits) await new Promise(resolve => turns.push(resolve));
     else sending++;
     try {
+      // someone else may have signed in meanwhile
+      if (waits) await is_sent_as(by)(false);
       return await task(again);
     } finally {
       if (turns.length > 0) turns.shift()();
       else sending--;
     }
-  });
+  }, is_sent_as(by));
   // regions being made: temporary id => the promise of the saved one
   const making = new Map();
   const id_saved = async id => making.has(id) ? (await making.get(id)).id : keyOf(id);
@@ -148,7 +192,7 @@ const make_pending = (queryClient, project) => {
   // `fields`: {group, type?, the region's (REGION_FIELDS), image_width, image_height, labels?, description?, color?}, without what it doesn't have.
   // `user`: who makes it. {id, saving}: its temporary id, and the promise of {saved, made?}, `made` being the set the server made for it
   const make = (input_id, fields, { user, own_set_name } = {}) => {
-    const id = temporary_id();
+    const id = temporary_id(), by = author(user);
     const now = new Date().toISOString();
     const ids_of = data => data ? new Set(data.annotations.map(a => a.id)) : null;
     const making_it = { fields, user, before: ids_of(answer(input_id)) };
@@ -161,7 +205,7 @@ const make_pending = (queryClient, project) => {
         const saved = await send(async again => {
           making_it.before ??= ids_of(await queryClient.ensureQueryData(inputAnnotationsQuery(input_id, project)));
           return (again && await made_already(input_id, making_it)) || createAnnotation(input_id, fields, project);
-        });
+        }, by);
         claimed.add(saved.id);
         // the server made the user's own set: what's being made after this goes there too
         const groups = queryClient.getQueryData(annotationGroupsQuery(project).queryKey)?.groups;
@@ -201,7 +245,7 @@ const make_pending = (queryClient, project) => {
   // `changes`: some of REGION_FIELDS, {labels, description, color}. Shown at once. Resolves what's saved, or null when there was
   // nothing to save: it couldn't be made, or a conflict before it dropped this one too.
   const change = (input_id, given_id, changes) => {
-    const id = keyOf(given_id);
+    const id = keyOf(given_id), by = author();
     set(state => ({ changes: { ...state.changes, [id]: [...(state.changes[id] ?? []), changes] } }));
     const waiting = () => (get().changes[keyOf(id)] ?? []).includes(changes);
     const done = () => set(state => {
@@ -214,7 +258,7 @@ const make_pending = (queryClient, project) => {
       if (real === null) return null;
       const base = latest(input_id, real) ?? find(input_id, real);
       try {
-        const saved = await send(() => updateAnnotation(real, base?.version, changes, project)).catch(error => {
+        const saved = await send(() => updateAnnotation(real, base?.version, changes, project), by).catch(error => {
           // it's what we wanted already: our own change, whose answer got lost
           const current = stale_annotation(error);
           if (current && Object.keys(changes).every(key => same(current[key], changes[key]))) return current;
@@ -243,7 +287,7 @@ const make_pending = (queryClient, project) => {
   const erased = new Map();
   // Hidden at once. Resolves its id, null when it couldn't be made, or someone else changed it before
   const erase = (input_id, given_id) => {
-    const id = keyOf(given_id);
+    const id = keyOf(given_id), by = author();
     const version = find(input_id, id)?.version;
     // brought back meanwhile, it isn't ours to hide
     const mine = { at: null };
@@ -253,7 +297,7 @@ const make_pending = (queryClient, project) => {
       const real = await id_saved(id).catch(() => null);
       if (real === null || dropped.delete(mine)) return null;
       try {
-        await send(() => deleteAnnotation(real, latest(input_id, real)?.version ?? version, project)).catch(already('already_deleted'));
+        await send(() => deleteAnnotation(real, latest(input_id, real)?.version ?? version, project), by).catch(already('already_deleted'));
       } catch (error) {
         const current = stale_annotation(error);
         if (current) keep(input_id, current);
@@ -272,7 +316,7 @@ const make_pending = (queryClient, project) => {
 
   // Shows at once, as it was (`annotation`)
   const bring_back = (input_id, annotation) => {
-    const id = keyOf(annotation.id);
+    const id = keyOf(annotation.id), by = author();
     const token = {};
     const mine = { input: input_id, annotation: { ...annotation, id }, restoring: token };
     set(state => ({ deleted: without(state.deleted, id), added: { ...state.added, [id]: mine } }));
@@ -284,7 +328,7 @@ const make_pending = (queryClient, project) => {
       const real = await id_saved(id).catch(() => null);
       if (real === null) return settle() ?? null;
       try {
-        const restored = await send(() => restoreAnnotation(real, project)).catch(already('not_deleted'));
+        const restored = await send(() => restoreAnnotation(real, project), by).catch(already('not_deleted'));
         if (restored) keep(input_id, restored);
         // it's there, but we don't know its version
         else await queryClient.refetchQueries({ queryKey: inputAnnotationsKey(input_id, project) });

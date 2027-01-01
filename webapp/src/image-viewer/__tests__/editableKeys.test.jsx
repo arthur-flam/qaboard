@@ -67,6 +67,14 @@ describe('the keys of editable regions', () => {
     expect(press('Escape')).toBe(true);
   });
 
+  it('Delete held deletes one region', async () => {
+    const onRegionDelete = vi.fn();
+    await show({ initial: 1, onRegionDelete });
+    press('Delete');
+    press('Delete', { repeat: true });
+    expect(onRegionDelete).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
   it('b, l and x take a tool and draw with it, the same again stops; the toolbar too', async () => {
     const onRegionToolChange = vi.fn();
     await show({ regionTools: ['box', 'outline', 'point'], onRegionToolChange });
