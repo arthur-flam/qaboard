@@ -64,6 +64,7 @@ aliases:
 ```
 Labels the team already has become a set with `qa annotations import labels/cars labels.json --images <folder>` (COCO), or `qaboard.annotations.save()`: https://samsung.github.io/qaboard/docs/data-lifecycle#import-labels
 `--outlines` imports the outlines too, not only the boxes. `save()` takes boxes, outlines, points, times, lines of a text, and labels of a whole input (`{"label": "blurry", "region": None}`), in pixels, never fractions.
+`save()` is for all that a file or a model says of each input: what it leaves out is deleted. To correct annotations that `find()` gave, change `item.annotation` and call `qaboard.annotations.update(items)`, or `delete(items)`: the others stay. https://samsung.github.io/qaboard/docs/data-lifecycle#correct-annotations
 Don't assume that regions are boxes: people mark all of these, on any file. Check `region["type"]` before you read `x`, `y`, `w`, `h` (a point, a time or lines have no size), and raise on a type the code can't score. Whole-input
 ones are never in `context.annotations` and never make a run of their own, and `qaboard.annotations.find()` leaves them out unless you pass `whole_inputs=True`: their `item.region` is `None`. https://samsung.github.io/qaboard/docs/annotations-in-batches#regions
 `annotations` don't choose the inputs: one without any runs with `[]`, but not with `one_run_per: annotation`. When someone changes one, its runs are
