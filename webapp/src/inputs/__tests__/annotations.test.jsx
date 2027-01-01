@@ -154,12 +154,19 @@ describe('the Annotations panel', () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Show theirs' }));
     expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9]);
-    // the others' all at once: remembered
+    // the others' all at once: remembered. Nothing that's hidden is selected
+    act(() => editor.current.viewer.onRegionSelect(9));
+    expect(editor.current.viewer.selectedRegion).toBe(9);
     fireEvent.click(screen.getByRole('button', { name: "Hide all the others' sets" }));
     expect(editor.current.viewer.editableRegions).toEqual([]);
+    expect(editor.current.viewer.selectedRegion).toBeNull();
     expect(usePrefsStore.getState().annotationGroups.qaboard).toEqual({ 1: false, 4: false });
     fireEvent.click(screen.getByRole('button', { name: "Show all the others' sets" }));
     expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9, 10]);
+    fireEvent.click(screen.getByRole('button', { name: "Hide all the others' sets" }));
+    // the one they'll draw into shows
+    fireEvent.change(screen.getByRole('combobox', { name: 'Save in' }), { target: { value: '1' } });
+    expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([9]);
   });
 
   test('typed coordinates are saved on Enter, with the version they change', async () => {
@@ -585,8 +592,13 @@ describe('the Annotations panel', () => {
   test('the set drawn into last: here, else in another project; it follows people to other browsers', async () => {
     const mine = [group(3, { name: 'a-first', ...of_alice }), group(5, { name: 'sky', public_id: 'ssssssssssssssss', ...of_alice })];
     usePrefsStore.setState({ annotationDrawInto: { '': 'ssssssssssssssss', q: '3' } });
-    renderPanel(server({ 'GET /api/v1/annotation-sets': { sets: mine, can_create: true, own_set_name: 'alice/annotations' } }));
+    renderPanel(server({
+      'GET /api/v1/annotation-sets': { sets: mine, can_create: true, own_set_name: 'alice/annotations' },
+      'GET /api/v1/inputs/5/annotations': { annotations: [to_annotation(annotation(9, { group: 3 }))], sets: [mine[0]] },
+    }));
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Save in' })).toHaveValue('5'));
+    // it's the first listed
+    expect(screen.getByRole('list', { name: 'Your sets' })).toHaveTextContent(/^sky.*a-first/);
     // drawn into without being picked: it's this project's too
     act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
     expect(usePrefsStore.getState().annotationDrawInto).toEqual({ '': 'ssssssssssssssss', p: 'ssssssssssssssss', q: '3' });
@@ -692,6 +704,7 @@ describe('the Annotations panel', () => {
     expect(await screen.findByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('alice/annotations');
     expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(screen.getByTitle('Your first annotation makes this set')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Your sets' })).not.toBeInTheDocument();
     act(() => { editor.current.viewer.onDrawingChange(true); });
     expect(editor.current.drawing).toBe(true);
     // two, before the server answered
@@ -704,6 +717,22 @@ describe('the Annotations panel', () => {
     expect(editor.current.said.message).toMatch(/^Added a region( to your own set, alice\/annotations)?$/);
     expect(screen.getByRole('button', { name: 'Everyone who can open the input sees it. Only you edit it.' })).toBeInTheDocument();
     expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7');
+  });
+
+  test('the first box is being saved, and they picked another set meanwhile: it stays', async () => {
+    let reply;
+    const sets = [group(1, { name: 'isp/defects' })];
+    const { calls } = renderPanel(server({
+      ...nothing_yet, 'GET /api/v1/annotation-sets': { ...nothing_yet['GET /api/v1/annotation-sets'], sets },
+      'POST /api/v1/inputs/5/annotations': (url, body) => new Promise(resolve => { reply = () => resolve([201, to_annotation(annotation(11, { labels: [], ...from_body(body), group: 7 }))]); }),
+    }));
+    expect(await screen.findByRole('combobox', { name: 'Save in' })).toHaveDisplayValue('alice/annotations');
+    act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Save in' }), { target: { value: '1' } });
+    await act(async () => reply());
+    await waitFor(() => expect(editor.current.viewer.editableRegions.map(r => r.id)).toEqual([11]));
+    expect(editor.current.draw_group.id).toBe(1);
   });
 
   test('who sees the set they draw into, and who edits it, in two clicks; before its first box too', async () => {

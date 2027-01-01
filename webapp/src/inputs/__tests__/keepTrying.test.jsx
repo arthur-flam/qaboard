@@ -207,6 +207,7 @@ describe('someone else signs in, in the same tab', () => {
     await waitFor(() => expect(useUnsavedStore.getState().waiting).toBe(8));
     act(() => try_now());
     await waitFor(() => expect(useUnsavedStore.getState().held).toBe(8));
+    expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringMatching(/^Not saved: 8 changes of Alice\. /) }), 'changes-held');
     expect(made).toEqual([]);
   });
 

@@ -35,6 +35,10 @@ it('a time stays in the file, as long as it was, on its frames; at another time 
   expect(placed(sound, { playing, time: 1.234 })).toMatchObject({ start: 1.2, end: 3.2 });
   expect(placed(shown, { playing, size: { width: 600, height: 300 }, shift: 1, time: 1 })).toMatchObject({ x: 10, y: 20, start: 1, end: 3 });
   expect(placed(shown, { playing, size: { width: 600, height: 300 }, shift: 1 })).toMatchObject({ x: 20, y: 30, start: 4, end: 6 });
+  // pasted where it was copied
+  expect(placed(shown, { playing, size: { width: 600, height: 300 }, shift: 1, time: 4 })).toMatchObject({ x: 20, y: 30, start: 4, end: 6 });
+  // longer than what plays there
+  expect(placed(sound, { playing: { ...playing, duration: 1 }, time: 0.5 })).toMatchObject({ start: 0, end: 1 });
 });
 
 it('copied: what people said and where, not who did nor its id', () => {

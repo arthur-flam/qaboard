@@ -2,7 +2,7 @@
  * What people did to annotations and the server hasn't said yet (pendingAnnotations.js): each request is answered when the test says, in
  * the order it says, so that answers cross.
  */
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 
 import { annotationGroupsQuery, inputAnnotationsKey, inputAnnotationsQuery, is_saved_id, OWN_GROUP } from '../annotations';
 import { pending_annotations } from '../pendingAnnotations';
@@ -263,6 +263,21 @@ describe('undone and done again while the server answers', () => {
     expect(pending.find(5, 1).version).toBe(3);
   });
 
+  it("brought back by someone else, the server doesn't say at which version: it's asked", async () => {
+    await load(annotation(1, 0));
+    const was = pending.find(5, 1);
+    const erased = pending.erase(5, 1);
+    await answer('DELETE', 200, annotation(1, 0, { version: 2 }));
+    await erased;
+    const opened = new QueryObserver(client, { ...inputAnnotationsQuery(5, 'p'), staleTime: Infinity }).subscribe(() => {});
+    const back = pending.bring_back(5, was);
+    await answer('POST', 409, { reason: 'not_deleted' });
+    await answer('GET', 200, list(annotation(1, 0, { version: 3 })));
+    await back;
+    expect(pending.find(5, 1).version).toBe(3);
+    opened();
+  });
+
   it("someone else changed it then deleted it before we did: undoing doesn't bring back what they did", async () => {
     await load(annotation(1, 0));
     const was = pending.find(5, 1);
@@ -291,6 +306,11 @@ describe('undone and done again while the server answers', () => {
   it("couldn't be deleted, or brought back: it's as it was", async () => {
     await load(annotation(1, 0));
     const was = pending.find(5, 1);
+    // (once deleted and brought back: that's over)
+    const undone = [pending.erase(5, 1), pending.bring_back(5, was)];
+    await answer('DELETE', 200, annotation(1, 0, { version: 2 }));
+    await answer('POST', 200, annotation(1, 0, { version: 3 }));
+    await Promise.all(undone);
     const refused = pending.erase(5, 1);
     await answer('DELETE', 403, { error: 'no' });
     // undone meanwhile, and that's refused too: it's still there

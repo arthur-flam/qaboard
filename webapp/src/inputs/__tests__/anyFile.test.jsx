@@ -471,4 +471,19 @@ describe('whose labels the keys have', () => {
     expect(save_in).toHaveDisplayValue('audio/events');
     expect(screen.queryByText(/nothing of yours/)).toBe(null);
   });
+
+  test.each([
+    ['it has annotations of this file', '6', ['audio/events'], [[6, 'a.wav']], null],
+    ["they didn't choose it", undefined, [], [[8, 'a.wav']], null],
+    ['none fits better', '8', [], [[8, 'a.wav'], [6, 'b.wav']], ['Keep it']],
+  ])('the one they write in is for other files: %s', async (_, chosen, here, last, buttons) => {
+    const sets = [{ ...mine, id: 6, name: 'audio/events' }, { ...mine, id: 8, name: 'alice/annotations' }];
+    usePrefsStore.setState({ annotationDrawInto: chosen ? { p: chosen } : {} });
+    await open([log], {}, undefined, {
+      sets, sets_here: sets.filter(({ name }) => here.includes(name)), last: last.map(([set_id, path], i) => ({ id: i, set_id, input_id: 1, input: { id: 1, path }, region: null, labels: ['x'], version: 1 })),
+    });
+    expect(await screen.findByRole('combobox', { name: 'Save in' })).toHaveDisplayValue(chosen === '6' ? 'audio/events' : 'alice/annotations');
+    if (buttons) expect(within(await screen.findByText(/nothing of yours is in it/)).getAllByRole('button').map(button => button.textContent)).toEqual(buttons);
+    else expect(screen.queryByText(/nothing of yours is in it/)).toBe(null);
+  });
 });
