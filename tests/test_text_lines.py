@@ -25,11 +25,13 @@ class TestTextLines(unittest.TestCase):
           self.assertEqual(len(quote.encode('utf-16-le')) // 2, case['length'])
         else:
           self.assertEqual(quote, case['quote'])
+    # not half of an emoji: nothing can write it
+    self.assertEqual(text_lines.quote_of(['x' + '🎧' * 600], 1, 1), 'x' + '🎧' * 499)
 
   def test_the_start_of_a_file(self):
     with tempfile.TemporaryDirectory() as folder, mock.patch.object(text_lines, 'FIRST_BYTES', 8):
       file = Path(folder) / 'a.txt'
-      for written, lines in ((b'', []), (b'a\n', ['a']), (b'a\r\n\r\n', ['a', '']), (b'one\ntwo\nthree', ['one', 'two']), (b'a\0b', None)):
+      for written, lines in ((b'', []), (b'a\n', ['a']), (b'a\r\n\r\n', ['a', '']), (b'one\ntwo\nthree', ['one', 'two']), (b'one\nlonger', ['one']), (b'a\0b', None)):
         with self.subTest(written):
           file.write_bytes(written)
           self.assertEqual(text_lines.read_lines(file), lines)

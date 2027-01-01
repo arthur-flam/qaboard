@@ -314,6 +314,8 @@ class TestSaveAnnotations(DataTestCase):
     with mock.patch('click.secho') as echo:
       outline = one([triangle])
       self.assertEqual((outline['points'], 'w' in outline, outline['region']), ([[1.5, 2], [31.5, 2], [31.5, 42]], False, {"image_width": 100, "image_height": 50}))
+      # out of its image by a rounding: cut, like boxes
+      self.assertEqual(one([[-0.4, 2, 100.3, 2, 50, 50.2]])['points'], [[0, 2], [100, 2], [50, 50]])
       echo.assert_not_called()
       # in several parts, or a mask: their box
       for segmentation in ([triangle, triangle], {"counts": "abc", "size": [50, 100]}):
