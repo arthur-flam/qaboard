@@ -58,10 +58,18 @@ class TestRegions(unittest.TestCase):
     # a box that doesn't say its type, and a type of a newer server
     self.assertEqual(place_of(BOX), place_of({'type': 'bbox', **BOX}))
     self.assertNotEqual(place_of({'type': 'rotated', **BOX}), place_of(BOX))
+    self.assertNotEqual(*(place_of({'type': 'mask', **BOX, 'points': points}) for points in ([[1, 2], [3, 4]], [[1, 2], [3, 5]])))
+
+  def test_the_longest_outline(self):
+    points = [[i, i * i] for i in range(1001)]
+    # its first point again isn't one more
+    self.assertEqual(read_region({'points': [*points[:1000], points[0]]})['points'], points[:1000])
+    with self.assertRaisesRegex(ValueError, '3 to 1,000 points: this one has 1,001'):
+      read_region({'points': points})
 
   def test_says_what_is_wrong(self):
     points = [[0, 0], [5, 5]]
-    for region, says in (({'x': 1, 'y': 2, 'w': 3}, '`h` is missing'), ({'x': 1, 'y': 2, 'w': None, 'h': None}, '`w` and `h` are missing'), ({'start': 3}, '`end` is missing'), ({'start': 3, 'end': 1}, '`end` must be after `start`'),
+    for region, says in (({'x': 1, 'y': 2, 'w': 3}, '`h` is missing'), ({'x': 1, 'y': 2, 'w': None, 'h': None}, '`w` and `h` are missing'), ({'start': 3}, '`end` is missing'), ({'start': 3, 'end': 1}, '`end` must be after `start`'), ({'start': 3, 'end': 3}, '`end` must be after `start`'),
                          ({'start': 3, 'end': 10**400}, '`end` must be a number of seconds'), ({'start': 1, 'end': 2, 'x': 1}, '`y` and `w` and `h` are missing'), ({'points': points}, '3 to 1,000 points: this one has 2'),
                          ({'points': [[0, 0], [5, 0], [9, 0]]}, 'on a line'), ({'points': [*points, [-1, 9]]}, 'out of the picture'), ({'points': [*points, [1, 'a']]}, r'points\[2\]\[1\] must be a number'),
                          ({'points': 'a'}, 'a list of points'), ({'x': -5, 'y': 1, 'w': 1, 'h': 1}, '`x` must be 0 or more'), ({'x': 5, 'y': 1, 'w': 0, 'h': 1}, '`w` must be more than 0'),

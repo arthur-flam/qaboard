@@ -384,6 +384,7 @@ def test_filters_of_a_version_leave_their_own_fact(contents, inputs):
   assert [row['label'] for row in labeled['annotations']['labels']] == ['car', 'horn', 'moon']
   regions = contents.summary(region_label='flare')
   assert (regions['inputs'], regions['members'], regions['regions']) == (1, 1, 1) and [row['label'] for row in regions['region_labels']] == ['flare', 'moon']
+  assert [row['label'] for row in contents.summary(region_label='no-such-label')['region_labels']] == ['flare', 'moon']
 
 
 def test_filters_keep_the_bins_of_a_version(contents):

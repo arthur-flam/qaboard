@@ -29,6 +29,8 @@ pytest backend/tests/test_milestones.py
 # The tests of SQL queries need a PostgreSQL (they use temporary tables, in transactions they roll back), else they're skipped.
 # CI runs them in the backend's container:
 docker compose exec -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard backend python -m pytest -q -p no:cacheprovider tests
+# Without Docker, the PostgreSQL of the development server does (BACKEND_TEST_MODE is for the integration tests):
+uv run tests/scripts/dev.py up && eval "$(uv run tests/scripts/dev.py env)" && unset BACKEND_TEST_MODE
 ```
 
 ## 🧠 Mock Strategy

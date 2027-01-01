@@ -268,6 +268,7 @@ def test_intervals():
     # floats, to the microsecond
     cleaned = clean({'type': 'interval', 'start': 0, 'end': 1.23456789})
     assert cleaned == {'type': 'interval', 'start': 0.0, 'end': 1.234568} and isinstance(cleaned['start'], float)
+    assert str(clean({'type': 'interval', 'start': -0.0, 'end': 1})['start']) == '0.0'
     # all of the box or none of it. Without one, there's no size to say
     assert clean({**time, **box}) == {**time, **box}
     assert clean({**time, **box, **size}) == {**time, **box, **size}

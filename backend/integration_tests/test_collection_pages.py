@@ -46,11 +46,17 @@ def test_what_the_pages_get(world, collection):  # noqa: F811
   found = get(alice, f'/{id}/summary?version=1')
   assert (found['inputs'], found['members'], found['regions'], found['kinds']) == (2, 2, 1, [{'kind': 'image', 'count': 2}])
   assert found['region_labels'] == [{'label': 'flare', 'count': 1}] and found['annotations']['annotated'] == 1
+  # (runs that were deleted don't count)
+  assert found['never_run'] == 2
+  # of all its inputs, whether those shown are annotated or not
+  assert [get(alice, f'/{id}/summary?version=1&{which}_annotations=1')['annotations']['of'] for which in ('has', 'without')] == [2, 2]
   # the filters are the same in both
   for query in ('kind=image', 'kind=text', 'kind=image,text', 'never_run=1', 'without_annotations=1', 'has_annotations=1', 'label=flare', 'region_label=flare', 'missing=only', 'q=x.png', 'q=x&kind=image&never_run=1', 'folder=/nowhere'):
     summary, inputs = (get(alice, f'/{id}/{path}?version=1&{query}') for path in ('summary', 'inputs'))
     assert summary['members'] == inputs['total'] == len(inputs['inputs']), query
     assert not differences('CollectionSummary', summary), query
+  # without `from`: what the version changed
+  assert [(c['from'], c['to']) for c in (get(alice, f'/{id}/compare'), get(alice, f'/{id}/compare?to=2'))] == [(2, 3), (1, 2)]
   moved = get(alice, f'/{id}/compare?from=1&to=2')
   assert moved['counts'] == {'added': 0, 'removed': 0, 'moved': 1, 'changed': 0} and (moved['moved'][0]['was']['x'], moved['moved'][0]['region']['x']) == (1, 5)
   answers = [('Collection', listed), ('CollectionSummary', found), *(('CollectionVersion', v) for v in page['versions']), ('MemberDifference', moved['moved'][0]),
@@ -67,6 +73,9 @@ def test_go_back_to_a_version(world, collection):  # noqa: F811
   answer = alice.post(f'/api/v1/collections/{id}/versions', json={"base_version": 3, "restore": 1})
   assert (answer.status_code, answer.get_json()['version']['version'], answer.get_json()['version']['notes']) == (201, 4, 'Back to @1')
   assert get(alice, f'/{id}/compare?from=1&to=4')['counts'] == {'added': 0, 'removed': 0, 'moved': 0, 'changed': 0}
+  # once: there's nothing else to go back to
+  again = alice.post(f'/api/v1/collections/{id}/versions', json={"base_version": 4, "restore": 1})
+  assert (again.status_code, again.get_json()['reason']) == (400, 'nothing_changed')
 
 
 def test_batches_that_ran_on_it(world, collection, monkeypatch):  # noqa: F811
@@ -74,10 +83,10 @@ def test_batches_that_ran_on_it(world, collection, monkeypatch):  # noqa: F811
   from backend.models import Batch, CiCommit, Output, Project, TestInput
   alice, id, x = world['alice'], collection['public_id'], world['x.png']
   assert get(alice, f'/{id}/batches') == {'batches': [], 'next': None}
-  def run(project_id, collection_id, version):
+  def run(project_id, collection_id, version, day=None, **is_):
     commit = CiCommit(f'{version:02x}' * 20, project=db_session.get(Project, project_id), branch='main', message='Less noise\n\nmore', authored_datetime=datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
-    batch = Batch(ci_commit=commit, label='nightly', data={}, latest_output_datetime=datetime.datetime(2026, 1, version))
-    db_session.add_all([batch, Output(batch=batch, test_input=db_session.get(TestInput, x), platform='linux', configurations=[], extra_parameters={}, is_pending=False, data={"collection": "night/hard", "collection_id": collection_id, "collection_version": version})])
+    batch = Batch(ci_commit=commit, label='nightly', data={}, latest_output_datetime=datetime.datetime(2026, 1, day or version))
+    db_session.add_all([batch, Output(batch=batch, test_input=db_session.get(TestInput, x), platform='linux', configurations=[], extra_parameters={}, **{"is_pending": False, **is_}, data={"collection": "night/hard", "collection_id": collection_id, "collection_version": version})])
     db_session.commit()
   run('optics/denoise', id, 2)
   # elsewhere, by someone who named it: not told
@@ -90,20 +99,23 @@ def test_batches_that_ran_on_it(world, collection, monkeypatch):  # noqa: F811
   # a page at a time
   run('optics/denoise', id, 1)
   page = get(alice, f'/{id}/batches?limit=1')
-  last = page['batches'][0]
-  assert last['versions'] == [1] and [b['versions'] for b in get(alice, f"/{id}/batches?limit=1&before={page['next']}")['batches']] == [[2]]
+  last, older = page['batches'][0], get(alice, f"/{id}/batches?limit=1&before={page['next']}")
+  assert last['versions'] == [1] and ([b['versions'] for b in older['batches']], older['next']) == ([[2]], None)
   for before in (last['id'], last['public_id']):
     get(alice, f'/{id}/batches?before={before}', 400)
+  # runs say one of its ids, or the other: the last one counts, whichever it says
+  last_run = lambda: get(alice, '?project=optics/denoise&covers=4')['collections'][0]['last_run']['at'][:10]
+  run('optics/denoise', collection['id'], 4, day=6)
+  assert last_run() == '2026-01-06'
+  # (sent again, it didn't fail yet)
+  run('optics/denoise', id, 5, is_pending=True, is_failed=True)
+  # (a run was added since to the batch before)
+  assert last_run() == '2026-01-06'
+  assert [{key: b[key] for key in ('runs', 'pending', 'failed')} for b in get(alice, f'/{id}/batches?limit=2')['batches']] == [{'runs': 1, 'pending': 1, 'failed': 0}, {'runs': 1, 'pending': 0, 'failed': 0}]
+  last = get(alice, f'/{id}/batches?limit=1')['batches'][0]
   # with api.hide_integer_ids
   monkeypatch.setattr('backend.integer_ids.hidden', lambda: True)
   assert get(alice, f'/{id}/batches?limit=1')['batches'][0]['id'] == last['public_id']
-
-
-def test_going_back_changes_something(world, collection):  # noqa: F811
-  alice, url = world['alice'], f"/api/v1/collections/{collection['public_id']}/versions"
-  assert alice.post(url, json={"base_version": 3, "restore": 1}).status_code == 201
-  again = alice.post(url, json={"base_version": 4, "restore": 1})
-  assert (again.status_code, again.get_json()['reason']) == (400, 'nothing_changed')
 
 
 @pytest.mark.parametrize('query', ['q=%00', 'folder=/data%00', 'meta={"a":"\\u0000"}', 'meta={"a":["\\ud800"]}', 'region_label=%00', 'label=%00&q=%00'])
