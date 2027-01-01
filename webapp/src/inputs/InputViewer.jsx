@@ -12,6 +12,7 @@ import { inputQuery, input_name, input_file_url, file_kind, full_path, collectio
 import { recorded_of, full_date, relative } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
 import { input_link } from "./address";
+import { useHovered } from "./hovering";
 import { InputPicture } from "./InputPicture";
 import { ref } from '../publicIds';
 import { is_point, is_polygon, NOTHING_TO_MARK, person } from "./annotations";
@@ -622,6 +623,12 @@ const Keys = ({ editor, is_image, has_frames, browsing }) => {
   </div>;
 };
 
+// The input's picture, with the region people point at. Apart: pointing at another one renders only this again
+const Picture = ({ editor, editing, ...props }) => {
+  const hovered = useHovered(editor.hovering);
+  return <InputPicture {...props} editing={editing && { ...editing, hoveredRegion: hovered ?? editing.hoveredRegion }}/>;
+};
+
 // `count`, `item_at(index)`, `loadMore`: the inputs users browse (see usePagedInputs). `index`: the one shown.
 // `selected` / `onToggleSelected`: to (un)select it from here.
 // `linked`: the annotation the page's address names, selected and in view. `onLink`: writes the one people select there (annotationLink.js).
@@ -849,7 +856,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           <div className="qa-viewer-stage" onPointerDown={event => { if (annotations.brought && !event.target.closest('.qa-viewer-arrow')) setTouched(annotations.selected); }}>
             {!is_full && <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label={`Previous ${noun}`} disabled={!has_previous} onClick={previous}/>}
             <div className="qa-viewer-image" data-media={annotations.media}>
-              {input ? <InputPicture key={input.id} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={annotations.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
+              {input ? <Picture key={input.id} editor={annotations} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={annotations.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
             </div>
             {!is_full && <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label={`Next ${noun}`} disabled={!has_next} onClick={next}/>}
           </div>

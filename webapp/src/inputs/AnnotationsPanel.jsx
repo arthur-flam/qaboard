@@ -33,6 +33,7 @@ import { DescriptionField, LabelsField, leave_field, LinesFields, PointFields, R
 import { has_changed, in_file, in_part, moved_to, quote_of } from "./textLines";
 import { max_keys } from "./labelKeys";
 import { how_to_draw } from "./useAnnotationEditor";
+import { useIsHovered } from "./hovering";
 import { scrollInPanel } from "./scrollInPanel";
 
 
@@ -463,6 +464,7 @@ const ExternalDetails = ({ editor, selected }) => {
 const AnnotationItem = ({ editor, id, label, detail, place, description, color, picking }) => {
   const row = useRef(null);
   const selected = editor.selected === id;
+  const hovered = useIsHovered(editor.hovering, id);
   const shown_first = selected || editor.spotlit === id;
   // selected in the viewer: seen in a long list
   useEffect(() => { if (shown_first) scrollInPanel(row.current); }, [shown_first]);
@@ -477,7 +479,7 @@ const AnnotationItem = ({ editor, id, label, detail, place, description, color, 
   />}
   {/* pointing at it shows which one it is on the picture, and the other way round */}
   <button
-    type="button" className={`qa-annotation-item ${editor.hovered === id || editor.spotlit === id ? 'qa-hovered' : ''}`} aria-current={selected}
+    type="button" className={`qa-annotation-item ${hovered || editor.spotlit === id ? 'qa-hovered' : ''}`} aria-current={selected}
     title={`${description ? `${description}\n` : ''}Double-click: ${editor.media === 'image' ? 'zoom on it' : 'go to it'}`}
     // a double-click's second one doesn't unselect it. With the keyboard, Enter on the one selected is for its label, as in the viewer
     onClick={event => {
@@ -485,7 +487,7 @@ const AnnotationItem = ({ editor, id, label, detail, place, description, color, 
       if (event.detail < 2) editor.setSelected(selected ? null : id);
     }}
     onDoubleClick={() => editor.focusOn(id)}
-    onMouseEnter={() => editor.setHovered(id)} onMouseLeave={() => editor.setHovered(null)}
+    onMouseEnter={() => editor.hovering.set(id)} onMouseLeave={() => editor.hovering.set(null)}
   >
     <span className="qa-item-label">
       {color && <span className="qa-swatch" style={{ '--group-color': color, display: 'inline-block', marginRight: 6 }}/>}

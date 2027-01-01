@@ -487,10 +487,27 @@ describe('drawing goes on, copies, undo and redo', () => {
   test('pointed at in the list: in the viewer too, and the other way round', async () => {
     await open(serve({ 5: [annotation(9)] }));
     const item = screen.getByRole('button', { name: /^day/ });
+    const pointed_at = () => editor.current.hovering.store.getState().id;
     fireEvent.mouseEnter(item);
-    expect(viewer().hoveredRegion).toBe(9);
+    expect(pointed_at()).toBe(9);
     fireEvent.mouseLeave(item);
-    expect(viewer().hoveredRegion).toBeNull();
+    expect(pointed_at()).toBeNull();
+    act(() => { viewer().onRegionHover(9); });
+    expect(item).toHaveClass('qa-hovered');
+  });
+
+  test.each(['set', 'label'])('pointing at regions, selecting one, drawing: the viewer gets the same regions, and does not draw them all again. Colored by %s', async color_by => {
+    usePrefsStore.setState({ annotationColorBy: color_by });
+    await open(serve({ 5: [annotation(1), annotation(2), annotation(3)] }));
+    await waitFor(() => expect(viewer().editableRegions).toHaveLength(3));
+    const before = viewer().editableRegions, state = editor.current;
+    act(() => { viewer().onRegionHover(2); });
+    // nothing of the editor renders
+    expect(editor.current).toBe(state);
+    act(() => { viewer().onRegionSelect(3); });
+    act(() => { viewer().onDrawingChange(true); });
+    expect(viewer()).toMatchObject({ selectedRegion: 3, drawing: true });
+    expect(viewer().editableRegions).toBe(before);
   });
 });
 

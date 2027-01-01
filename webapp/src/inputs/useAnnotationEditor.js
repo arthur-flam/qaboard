@@ -3,7 +3,7 @@
 // - QA-Board's sets ("groups" here, like the image viewer's) first: editable when users write in the set, else read-only
 // - then the site's external sources, read-only (useExternalAnnotations.js)
 // Region ids: QA-Board annotations keep theirs, a number, or "new-N" while being saved.
-import { useReducer, useRef, useState } from "react";
+import { useMemo, useReducer, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
@@ -17,17 +17,18 @@ import { useAnnotationGroups, useInputAnnotations } from "./useAnnotations";
 import { is_external_id, useExternalAnnotations } from "./useExternalAnnotations";
 import { fit_time, useShownFile } from "./useShownFile";
 import { useSets } from "./useSets";
+import { can_edit_region, useRegions } from "./useRegions";
+import { useHovering } from "./hovering";
 import { useOpenedRegion } from "./useOpenedRegion";
 import { usePicked } from "./picked";
-import { LABEL_COLORS, labelColor } from "../viewers/media/media";
 import { plural_number } from "../utils/plural";
 import { ctrl_key } from "../utils/keyNames";
 import { copied_fields, fits_on, placed, useClipboard } from "./clipboard";
-import { useLabelKeys, with_main_label, without_nothing } from "./labelKeys";
+import { label_color, useLabelKeys, with_main_label, without_nothing } from "./labelKeys";
 import { useAboutInput } from "./useAboutInput";
 import { marking, not_marking } from "./marking";
 import {
-  annotation_label, annotation_region, clean_labels, copy_fields, group_owner, has_box, has_lines, has_place, has_time, inputAnnotationsQuery, is_saved_id, is_whole,
+  annotation_label, clean_labels, copy_fields, has_box, has_lines, has_place, has_time, inputAnnotationsQuery, is_saved_id, is_whole,
   NOTHING_TO_MARK, REGION_FIELDS, same_aspect, same_region, to_input_pixels,
 } from "./annotations";
 import { note_annotated_from } from "./annotatedFrom";
@@ -38,24 +39,28 @@ const HOW = { box: 'drag on the image', outline: 'click each corner, or draw aro
 // what to do, on this kind of file
 export const how_to_draw = (media, tool = 'box') => ({ audio: 'drag on the waveform', video: 'drag on the picture, or on the track for a time' })[media] ?? HOW[tool];
 
+// Who's signed in, as annotations' authors are, or null. The same object while they're the same person, for what's computed from it
+const useMe = user => {
+  const { is_logged, user_id, user_public_id, user_name, full_name } = user ?? {};
+  return useMemo(() => is_logged ? { id: user_id, public_id: user_public_id, user_name, full_name } : null, [is_logged, user_id, user_public_id, user_name, full_name]);
+};
+
 // `media`: 'image', 'video', 'audio' or 'text', whose viewers differ in what a region is (a box, a time, or both, lines), or 'other': no regions,
 // only what's said of the whole input (useAboutInput.js). `came_for`: the annotation people opened, if they opened one (its public id or its integer one)
 export const useAnnotationEditor = ({ project, input, media: expected = 'image', is_folder = false, came_for = null }) => {
   const user = useUser(), person = usePerson();
   const [doing, does] = useReducer(marking, not_marking);
   const { drawing, active_label, just_picked, brought, focus } = doing;
-  const [hovered_id, setHovered] = useState(null);
   // the image viewer's
   const drawing_ref = useRef(null);
   const [shown_input, setShownInput] = useState(input?.id);
   if (shown_input !== input?.id) {
     setShownInput(input?.id);
     does({ type: 'input' });
-    setHovered(null);
   }
 
   const group_info = useAnnotationGroups(project);
-  const me = user?.is_logged ? { id: user.user_id, public_id: user.user_public_id, user_name: user.user_name, full_name: user.full_name } : null;
+  const me = useMe(user);
   const store = useInputAnnotations(project, input?.id, {
     user: me,
     own_set_name: group_info.own_set_name,
@@ -70,7 +75,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   });
   const saved_id = id => store.ids[id] ?? id;
   const labeling = doing.labeling && { ...doing.labeling, id: saved_id(doing.labeling.id) };
-  const hovered = saved_id(hovered_id);
+  const hovering = useHovering(input?.id, saved_id);
   const drawn_labeled = saved_id(doing.drawn_labeled);
   const now_selected = saved_id(doing.selected);
   // a box that isn't there anymore (undone, deleted by someone else) isn't selected
@@ -130,7 +135,6 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     setTool(value);
     if (!drawing) setDrawing(true);
   };
-  const label_color = label => label ? LABEL_COLORS[draw_keys.keys.indexOf(label)] ?? labelColor(label) : null;
   const setDrawing = value => {
     does({ type: 'draw', on: value });
     if (value) about.setOn(false);
@@ -140,7 +144,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
 
   const external = useExternalAnnotations(input, selected);
 
-  const can_edit = a => a.can_edit !== false && !!group_of(a.group)?.can_edit && (media !== 'image' || !!frame.size);
+  const can_edit = a => can_edit_region(a, group_of(a.group), { media, size: frame.size });
   // (viewers may still say the temporary id of a region just saved)
   const find = id => store.annotations.find(a => a.id === saved_id(id));
   const editable = id => {
@@ -149,25 +153,12 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
   };
 
   // What the viewer shows and edits
-  // Annotations without their size are in the input's: not placed when it's unknown (never in the preview's pixels)
-  const fallback_size = frame.size;
-  const placeable = a => is_whole(a) || !has_place(a) || media === 'video' || !!(a.image_width && a.image_height) || !!fallback_size;
   const ticks = usePicked(project);
-  const color_of = a => a.color ?? ((color_by === 'label' && label_color(a.labels[0])) || sets.colors[a.group]);
-  const qaboard_regions = store.annotations
-    // (scripts may say anything of any file, e.g. lines of an image)
-    .filter(a => (sets.shown_ids.has(a.group) || a.id === selected) && !is_whole(a) && has_lines(a) === (media === 'text') && placeable(a))
-    .map(a => {
-      const group = group_of(a.group);
-      return {
-        ...annotation_region(a, { color: color_of(a), fallback_size, editable: can_edit(a) }),
-        ticked: ticks.has(a.id),
-        // whose it is, when people point at it: like the layers of run viewers
-        layer: group ? { label: group.name, owner: group.mine ? 'yours' : `by ${group_owner(group)}` } : undefined,
-      };
-    });
+  const { regions: qaboard_regions, unplaced } = useRegions({
+    annotations: store.annotations, sets, media, size: frame.size, selected, ticked: ticks.picked.map(pick => pick.annotation.id).join(), color_keys: color_by === 'label' ? draw_keys.keys : null,
+  });
   const opened = useOpenedRegion({ input, media, came_for, annotations: store.annotations, regions: qaboard_regions, size: frame.size, selected, brought, drawing });
-  const regions = [...(opened.region ? [opened.region] : []), ...qaboard_regions, ...external.regions];
+  const regions = useMemo(() => [...(opened.region ? [opened.region] : []), ...qaboard_regions, ...external.regions], [opened.region, qaboard_regions, external.regions]);
 
   const annotation = store.annotations.find(a => a.id === selected) ?? null;
 
@@ -408,9 +399,8 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     media,
     playing,
     fit_time: times => fit_time(playing, times),
-    // pointed at, in the list or the viewer
-    hovered,
-    setHovered,
+    // pointed at, in the list or the viewer (hovering.js)
+    hovering,
     // shows it large, or plays it from its start
     focusOn: id => select(id, 'show'),
     brought: brought !== null && brought === selected,
@@ -430,7 +420,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     // people see which label is which: `color_of(label)`, by label or by set
     color_by,
     setColorBy,
-    label_color,
+    label_color: label => label_color(label, draw_keys.keys),
     labeling,
     // just drawn with the label of a key, while they go on: nothing shows next to it, that would be in the way of the next one
     quiet: drawing && drawn_labeled !== null && drawn_labeled === selected,
@@ -471,7 +461,7 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
     setPicture: file.setPicture,
     // An outline being drawn is kept, if it can be: before people go to another input, or close the viewer
     finishDrawing: () => drawing_ref.current?.finish(),
-    unplaced: store.annotations.filter(a => !placeable(a)).length,
+    unplaced,
     // Esc is for the viewer (stop drawing, unselect) or the dialog, not to close the Inputs viewer
     captures_escape: doing.starts || about.turned_on || (drawing && can_draw) || selected !== null || sets.dialog !== null,
     // the one people came for, while it stands out
@@ -483,15 +473,15 @@ export const useAnnotationEditor = ({ project, input, media: expected = 'image',
       editableRegions: regions,
       selectedRegion: selected,
       onRegionSelect: id => select(id),
-      // the other viewers point at it
-      ...(media === 'image' ? { hoveredRegion: hovered, spotlightRegion: opened.spotlit } : { hoveredRegion: hovered ?? opened.spotlit }),
-      onRegionHover: setHovered,
+      // the other viewers point at it. What people point at themselves comes later (InputViewer.jsx)
+      ...(media === 'image' ? { hoveredRegion: null, spotlightRegion: opened.spotlit } : { hoveredRegion: opened.spotlit }),
+      onRegionHover: hovering.set,
       drawing: drawing && can_draw,
       // people go on drawing until they stop
       keepDrawing: true,
       onDrawingChange: setDrawing,
       ...(media === 'image' ? { drawingRef: drawing_ref, regionTools: IMAGE_TOOLS, regionTool: tool, onRegionToolChange: setTool } : {}),
-      drawingLabel: active_label ? { text: active_label, color: (color_by === 'label' && label_color(active_label)) || sets.colors[draw_group?.id] } : null,
+      drawingLabel: active_label ? { text: active_label, color: (color_by === 'label' && label_color(active_label, draw_keys.keys)) || sets.colors[draw_group?.id] } : null,
       onRegionCreate: can_draw ? create : undefined,
       onRegionChange: (id, changes) => update(id, Object.fromEntries([...REGION_FIELDS, 'quote'].filter(key => key in changes).map(key => [key, changes[key]]))),
       onRegionDelete: id => remove(id),

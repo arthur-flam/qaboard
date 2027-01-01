@@ -2,12 +2,14 @@
 // - The keys: those the set declares, the same for everyone who writes in it. Else each has theirs: the set's most used labels at first, then what
 //   they choose. Kept with their account, so that 2 is "truck" tomorrow too. A label they use goes on the next free key; none moves by itself.
 // - The last used: forgotten when the page is reloaded. Each person's: the next one to sign in in this tab doesn't see them.
+import { useMemo } from "react";
 import { create } from "zustand";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { usePrefsStore } from "../stores/prefs";
 import { usePerson } from "../hooks/person";
 import { ref } from "../publicIds";
+import { LABEL_COLORS, labelColor } from "../viewers/media/media";
 import { clean_labels, groupLabelsQuery, is_saved_id, NOTHING_TO_MARK } from "./annotations";
 
 export const max_keys = 9;
@@ -17,6 +19,8 @@ const useRecentStore = create()(() => ({}));
 
 const key_of = group => group ? String(ref(group)) : '';
 export const without_nothing = labels => labels.filter(label => label !== NOTHING_TO_MARK);
+// Of the regions that have it, when they're colored by label: the one of its key. null without a label
+export const label_color = (label, keys) => label ? LABEL_COLORS[keys.indexOf(label)] ?? labelColor(label) : null;
 // Another main label, in the place of the one it has. The others stay
 export const with_main_label = (labels, main) => [main, ...labels.slice(1).filter(label => label !== main)];
 // those of the set, in their order, or null
@@ -53,7 +57,9 @@ export const useLabelKeys = (project, group) => {
   const query = useQuery(groupLabelsQuery(group?.id, '', project));
   const used = useUsed(project, person);
   const declared = declared_of(group);
-  const keys = (declared ?? (Array.isArray(chosen) ? chosen : without_nothing((query.data ?? none).map(({ label }) => label)))).slice(0, max_keys);
+  const own = Array.isArray(chosen) ? chosen : null, known = query.data ?? none;
+  // (by hand: regions can have the colors of the keys, see useRegions.js)
+  const keys = useMemo(() => (declared_of(group) ?? own ?? without_nothing(known.map(({ label }) => label))).slice(0, max_keys), [group, own, known]);
   return {
     // the label of the key 1 first
     keys,
