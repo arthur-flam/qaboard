@@ -44,6 +44,8 @@ need to its own module, or import inside the function. Migrations are the except
   `migrate.sh` tries again: yours must be short once it has its lock, and safe to run again. CI checks the usual mistakes
   (`.github/scripts/check_migrations.py`; exceptions: a comment `# online: <why>`).
   - New columns: nullable, or with a constant default. Change one big table per migration.
+  - New tables are there already: the app creates those it's missing, as today's models say, when it's imported, before any
+    migration runs. A model's `after_create` SQL that reads another table's columns must check that it has them (`run_counts.can_sync`).
   - Indexes: `postgresql_concurrently=True` in an `autocommit_block()`, after dropping an invalid one (like `d1f3b5c7e9a0`).
   - Constraints: `NOT VALID`, then `VALIDATE CONSTRAINT` in another transaction. Never change a big column's type: add a
     column, fill it, swap them (like `d3f5b7c9e1a4`).

@@ -52,6 +52,7 @@ with versions of `qa` newer than 2.2.0:
 - If QA-Board's nginx serves HTTPS, clients need TLS 1.2 or later. The image server's admin page is off. pgAdmin's volume was empty and is gone: `docker volume rm <compose project>_pgadmin`.
 - Update the `embeddings` image with the backend if you use smart search, and set `QABOARD_IMAGE_CACHE_DIR` to a local disk if your data folder is on network storage: the logs warn about it ([settings](/docs/deploy)).
 - Migrations run while the server works. One counts your runs once, about 10 seconds per million, and the jobs worker then saves the branches of existing commits.
+- Did an upgrade to a version of late December 2026 stop with `column "missed" does not exist`? The server can't save runs since then. Deploy the latest version: it repairs the database and finishes the upgrade.
 
 ### Who can do what {/* #access */}
 - Owners can connect Amazon S3 buckets to their projects, unless `QABOARD_PROJECT_BUCKETS` is `admins` or `off`. List other storages in `QABOARD_BUCKET_ENDPOINTS`. For TIFF and very large images in buckets, set `QABOARD_IMAGE_SERVER_SECRET` (the Helm chart does). The backend, the proxy and the image server must reach the buckets ([buckets](/docs/backend-admin/uploads#buckets)).
