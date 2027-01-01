@@ -5,17 +5,14 @@ import { Button, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
-import { plural_number } from "../utils/plural";
-import { try_now, useUnsavedStore } from "./keepTrying";
+import { SaveNow, useUnsavedWords } from "./UnsavedChanges";
 import styles from "./page.module.css";
 
 const Notice = ({ button, children, ...props }) => <Callout compact {...props}><div className={styles.notice}><span>{children}</span>{button}</div></Callout>;
 
 const NotSaved = () => {
-  const { waiting, why } = useUnsavedStore();
-  return waiting > 0 && <Notice intent={Intent.WARNING} icon="warning-sign" role="status" button={<Button size="small" icon="refresh" text="Now" title="Try to save again now" onClick={try_now}/>}>
-    {plural_number(waiting, 'change')} not saved yet: {why.replace(/\.$/, '')}. Trying again…
-  </Notice>;
+  const words = useUnsavedWords();
+  return words && <Notice intent={Intent.WARNING} icon="warning-sign" role="status" button={<SaveNow/>}>{words}</Notice>;
 };
 
 // `error`: of the next ones, `what`: "annotations". `raised`: over the bar of what's selected. `viewing`: the viewer is open, and says what isn't saved
