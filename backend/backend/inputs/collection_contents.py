@@ -6,10 +6,10 @@ are a scope like a project's.
 """
 import datetime
 import json
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from . import annotation_catalog, catalog
-from .catalog import InputFilters, rows_of, one_of, where
+from .catalog import DIFFERENCES, InputFilters, rows_of, one_of, where
 from .file_kinds import kind_sql
 
 def has_region_label(alias: str) -> str:
@@ -316,58 +316,27 @@ def batches_on(row: dict, projects: Sequence[str], limit: int = 10, before: Opti
 
 # What two versions don't have in common
 
-# What says it's the same region (collections.REGION_PLACE)
-PLACE = """concat_ws(',', CASE WHEN m.region ->> 'type' IN ('point', 'lines') THEN m.region ->> 'type' END, m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h', m.region ->> 'start', m.region ->> 'end',
-  m.region ->> 'points', m.region ->> 'first_line', m.region ->> 'last_line')"""
-SAID = "concat(m.region #>> '{annotation,labels}', '|', m.region #>> '{annotation,description}')"
-
-DIFFERENCES = ('added', 'removed', 'moved', 'changed')
 MAX_DIFFERENCES = 200
 
 
 def compare_versions(before_id: int, after_id: int, limit: int = MAX_DIFFERENCES) -> dict:
   """
-  {counts, added: [{input, region}], removed, moved: [{input, region, was}], changed}: from a version to another, the first `limit` of each.
-  `moved`: the region of an annotation that is elsewhere now. `changed`: at the same place, with other labels or another description.
+  {counts, added: [{input, region}], removed, moved: [{input, region, was}], changed}: from a version to another (catalog.differences), the first `limit` of
+  each. Only the regions of those are read: an outline's has up to 1,000 points.
   """
-  rows = rows_of(f"""
-    WITH one AS (SELECT m.position, m.test_input_id AS input_id, {PLACE} AS place, {SAID} AS said, m.region FROM collection_members m WHERE m.version_id = :before),
-    other AS (SELECT m.position, m.test_input_id AS input_id, {PLACE} AS place, {SAID} AS said, m.region FROM collection_members m WHERE m.version_id = :after)
-    SELECT coalesce(other.input_id, one.input_id) AS input_id, one.position AS old_position, other.position, one.region AS was, other.region
-    FROM one FULL JOIN other ON other.input_id = one.input_id AND other.place = one.place
-    WHERE one.position IS NULL OR other.position IS NULL OR one.said <> other.said
-    ORDER BY coalesce(other.position, one.position)
-  """, {"before": before_id, "after": after_id})
-  found: Dict[str, List[dict]] = {name: [] for name in DIFFERENCES}
-  gone: Dict[tuple, List[dict]] = {}
-  for row in rows:
-    if row['position'] is None and (key := annotation_key(row['input_id'], row['was'])):
-      gone.setdefault(key, []).append(row)
-  moved_from = set()
-  for row in rows:
-    if row['position'] is None:
-      continue
-    if row['old_position'] is not None:
-      found['changed'].append(row)
-    elif (key := annotation_key(row['input_id'], row['region'])) and gone.get(key):
-      old = gone[key].pop()
-      moved_from.add(old['old_position'])
-      found['moved'].append({**row, 'was': old['was']})
-    else:
-      found['added'].append(row)
-  found['removed'] = [row for row in rows if row['position'] is None and row['old_position'] not in moved_from]
-  listed = {name: items[:limit] for name, items in found.items()}
+  places = catalog.members_by_place([before_id, after_id])
+  found = catalog.differences(places[before_id], places[after_id])
+  listed = {name: found[name][:limit] for name in DIFFERENCES}
+  asked = [(version_id, position) for items in listed.values() for item in items for version_id, position in zip((before_id, after_id), item) if position is not None]
+  members = {(row['version_id'], row['position']): row for row in rows_of("""
+    SELECT m.version_id, m.position, m.region, m.test_input_id FROM unnest(CAST(:versions AS integer[]), CAST(:positions AS integer[])) AS asked(version_id, position)
+    JOIN collection_members m ON m.version_id = asked.version_id AND m.position = asked.position
+  """, {"versions": [version_id for version_id, _ in asked], "positions": [position for _, position in asked]})}
   inputs = {row['id']: row for row in rows_of("""
     SELECT ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.image_width, ti.image_height FROM test_inputs ti WHERE ti.id = ANY(:ids)
-  """, {"ids": sorted({row['input_id'] for items in listed.values() for row in items})})}
-  return {
-    "counts": {name: len(items) for name, items in found.items()},
-    **{name: [{"input": inputs[row['input_id']], "region": row['was'] if name == 'removed' else row['region'],
-               **({"was": row['was']} if name in ('moved', 'changed') else {})} for row in items if row['input_id'] in inputs]
-       for name, items in listed.items()},
-  }
-
-
-def annotation_key(input_id: int, region: Any) -> Optional[tuple]:
-  annotation = region.get('annotation') if isinstance(region, dict) else None
-  return (input_id, str(annotation['id'])) if isinstance(annotation, dict) and annotation.get('id') is not None else None
+  """, {"ids": sorted({row['test_input_id'] for row in members.values()})})}
+  def said(old: Optional[int], new: Optional[int]) -> dict:
+    was, now = members.get((before_id, old), {}), members.get((after_id, new), {})
+    member = now or was
+    return {"input": inputs[member['test_input_id']], "region": member['region'], **({"was": was['region']} if was and now else {})}
+  return {"counts": {name: len(items) for name, items in found.items()}, **{name: [said(*item) for item in items] for name, items in listed.items()}}

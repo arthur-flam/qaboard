@@ -15,7 +15,6 @@ import datetime
 import logging
 import math
 import re
-from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 
 from ..hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
@@ -1973,6 +1972,56 @@ def versions_of(collection_id: int) -> List[dict]:
   """, {"id": collection_id})
 
 
+# What says it's the same region (collections.REGION_PLACE), and what's said of it, of `r`: the region as columns, read once (each `->>` decompresses it).
+# Hashed: an outline has up to 1,000 points
+REGION_COLUMNS = """jsonb_to_record(m.region) AS r(type text, x text, y text, w text, h text, start text, "end" text, points text, first_line text, last_line text, annotation jsonb)"""
+PLACE = """md5(concat_ws(',', CASE WHEN r.type IN ('point', 'lines') THEN r.type END, r.x, r.y, r.w, r.h, r.start, r."end", r.points, r.first_line, r.last_line))"""
+SAID = "md5(concat(r.annotation ->> 'labels', '|', r.annotation ->> 'description'))"
+
+DIFFERENCES = ('added', 'removed', 'moved', 'changed')
+
+
+def members_by_place(version_ids: Sequence[int]) -> Dict[int, Dict[tuple, tuple]]:
+  """{version's id: {(input, place of its region or None): (position, what's said of the region, its annotation's id)}}, in their order. Without the regions themselves"""
+  members: Dict[int, Dict[tuple, tuple]] = {version_id: {} for version_id in version_ids}
+  # as arrays: a row per member takes twice the time
+  for row in rows_of(f"""
+    SELECT version_id, array_agg(position) AS positions, array_agg(input_id) AS inputs, array_agg(place) AS places, array_agg(said) AS said, array_agg(annotation) AS annotations
+    FROM (
+      SELECT m.version_id, m.position, m.test_input_id AS input_id, NULL AS place, NULL AS said, NULL AS annotation FROM collection_members m WHERE m.version_id = ANY(:ids) AND m.region IS NULL
+      UNION ALL
+      SELECT m.version_id, m.position, m.test_input_id, {PLACE}, {SAID}, r.annotation ->> 'id' FROM collection_members m CROSS JOIN LATERAL {REGION_COLUMNS}
+      WHERE m.version_id = ANY(:ids) AND m.region IS NOT NULL
+      ORDER BY version_id, position
+    ) members GROUP BY version_id
+  """, {"ids": list(version_ids)}):
+    members[row['version_id']] = dict(zip(zip(row['inputs'], row['places']), zip(row['positions'], row['said'], row['annotations'])))
+  return members
+
+
+def differences(before: Dict[tuple, tuple], after: Dict[tuple, tuple]) -> Dict[str, List[tuple]]:
+  """
+  What changed from a version to another (of members_by_place): {added, removed, moved, changed}, each [(its position before, after)]. `changed`: at the same
+  place, with other labels or another description. `moved`: the region of an annotation that is elsewhere now
+  """
+  gone: Dict[tuple, List[int]] = {}
+  for (input_id, place), (position, _, annotation) in before.items():
+    if annotation is not None and (input_id, place) not in after:
+      gone.setdefault((input_id, annotation), []).append(position)
+  found: Dict[str, List[tuple]] = {name: [] for name in DIFFERENCES}
+  for (input_id, place), (position, said, annotation) in after.items():
+    if was := before.get((input_id, place)):
+      if was[1] != said:
+        found['changed'].append((was[0], position))
+    elif elsewhere := gone.get((input_id, annotation)):
+      found['moved'].append((elsewhere.pop(), position))
+    else:
+      found['added'].append((None, position))
+  moved = {old for old, _ in found['moved']}
+  found['removed'] = [(position, None) for key, (position, _, _) in before.items() if key not in after and position not in moved]
+  return found
+
+
 # what versions changed is counted from the latest one, until this many members were read: ~0.2 s (0.5 s for the two latest
 # versions of the largest collections)
 MAX_COMPARED_MEMBERS = 40_000
@@ -1980,55 +2029,22 @@ MAX_COMPARED_MEMBERS = 40_000
 
 def version_changes(collection_id: int) -> Dict[int, dict]:
   """
-  {version: {regions, region_inputs, added, removed, moved, changed}}: how many of its members are regions, of how many inputs, and
-  what it changed of the version before: `changed` are the same regions with other labels or another description, `moved` those of an
-  annotation that is elsewhere now (like collection_contents.compare_versions). The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
+  {version: {regions, region_inputs, added, removed, moved, changed}}: how many of its members are regions, of how many inputs, and what it changed of
+  the version before (differences). The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
   """
-  versions = versions_of(collection_id)
   counted: List[dict] = []
   members = 0
-  for row in versions:
+  for row in versions_of(collection_id):
     members += int(row['size'] or 0)
     if len(counted) >= 2 and members > MAX_COMPARED_MEMBERS:
       break
     counted.append(row)
-  if not counted:
-    return {}
-  # its inputs as arrays: compared as sets here, much faster than PostgreSQL sorts them by input to compare them
-  params = {"id": collection_id, "oldest": counted[-1]['version']}
-  of_versions = "FROM collection_versions v JOIN collection_members m ON m.version_id = v.id WHERE v.collection_id = :id AND v.version >= :oldest"
-  whole = {row['version']: row['inputs'] for row in rows_of(f"""
-    SELECT v.version, array_agg(m.test_input_id) AS inputs {of_versions} AND m.region IS NULL GROUP BY v.version
-  """, params)}
-  # {version: {(input, box): what's said of the region}}, and how many there are
-  regions: Dict[int, Dict[tuple, str]] = {}
-  annotations: Dict[int, Dict[tuple, str]] = {}
-  total: Dict[int, int] = {}
-  from .collection_contents import PLACE, SAID
-  for row in rows_of(f"""
-    SELECT v.version, m.test_input_id, {PLACE} AS box, {SAID} AS said, m.region #>> '{{annotation,id}}' AS annotation
-    {of_versions} AND m.region IS NOT NULL
-  """, params):
-    regions.setdefault(row['version'], {})[(row['test_input_id'], row['box'])] = row['said']
-    if row.get('annotation') is not None:
-      annotations.setdefault(row['version'], {})[(row['test_input_id'], row['box'])] = row['annotation']
-    total[row['version']] = total.get(row['version'], 0) + 1
+  places = members_by_place([row['id'] for row in counted])
   answer: Dict[int, dict] = {}
-  # from the oldest: each is compared with the one before
-  before: Optional[tuple] = None
-  for row in reversed(counted):
-    inputs, boxes = set(whole.get(row['version'], [])), regions.get(row['version'], {})
-    answer[row['version']] = {"regions": total.get(row['version'], 0), "region_inputs": len({input_id for input_id, _ in boxes}), "added": None, "removed": None, "moved": None, "changed": None}
-    if before is not None:
-      kept, same = len(inputs & before[0]), boxes.keys() & before[1].keys()
-      def moving(version, places):
-        # by annotation: (its input, its id), once per region of it
-        ids = annotations.get(version, {})
-        return Counter((box[0], ids[box]) for box in places if box in ids)
-      moved = (moving(row['version'], boxes.keys() - same) & moving(before[2], before[1].keys() - same)).total()
-      answer[row['version']].update(added=len(inputs) + len(boxes) - kept - len(same) - moved, removed=len(before[0]) + len(before[1]) - kept - len(same) - moved,
-                                    moved=moved, changed=sum(1 for box in same if boxes[box] != before[1][box]))
-    before = (inputs, boxes, row['version'])
+  for row, before in zip(counted, [*counted[1:], None]):
+    region_inputs = [input_id for input_id, place in places[row['id']] if place is not None]
+    changes = differences(places[before['id']], places[row['id']]) if before else None
+    answer[row['version']] = {"regions": len(region_inputs), "region_inputs": len(set(region_inputs)), **{name: len(changes[name]) if changes else None for name in DIFFERENCES}}
   return answer
 
 

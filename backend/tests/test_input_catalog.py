@@ -303,6 +303,27 @@ def test_regions_that_moved_between_versions(db, inputs, people):
   assert few['counts'] == found['counts'] and [len(few[name]) for name in collection_contents.DIFFERENCES] == [1, 1, 1, 1]
 
 
+def test_comparing_versions_reads_only_the_regions_listed(db, inputs, people, monkeypatch):
+  """Outlines have up to 1,000 points, collections 50,000 members: two versions of them took more than 1 GB"""
+  def outline(x, id):
+    return {'type': 'polygon', 'x': x, 'y': 0, 'w': 9, 'h': 9, 'points': [[x, 0], [x + 9, 9], [x, 9.25]], 'annotation': {'id': id, 'labels': ['car']}}
+  collection = catalog.create_collection('a', 'x', '', [(inputs.street, outline(x, f'id{x}')) for x in range(5)], '', 1)
+  catalog.add_version(collection, 1, [(inputs.street, outline(x + 50, f'id{x}' if x < 2 else f'new{x}')) for x in range(5)], '', 1)
+  read, rows_of = [], catalog.rows_of
+  for module in (catalog, collection_contents):
+    monkeypatch.setattr(module, 'rows_of', lambda sql, params: read.extend(rows := rows_of(sql, params)) or rows)
+  ids = [catalog.version_of(collection, version)['id'] for version in (1, 2)]
+  for limit, regions in ((0, 0), (1, 1 + 1 + 2), (200, 10)):
+    read.clear()
+    found = collection_contents.compare_versions(*ids, limit=limit)
+    assert found['counts'] == {'added': 3, 'removed': 3, 'moved': 2, 'changed': 0}
+    assert str(read).count('points') == regions, limit
+  assert [(item['was']['x'], item['region']['x']) for item in found['moved']] == [(0, 50), (1, 51)]
+  read.clear()
+  assert [catalog.version_changes(collection)[2][name] for name in catalog.DIFFERENCES] == [3, 3, 2, 0]
+  assert 'points' not in str(read)
+
+
 def test_covers_of_collections(db, inputs, people):
   few = catalog.create_collection('a', 'few', '', [inputs.sun, (inputs.street, {'x': 1})], '', 1)
   many = catalog.create_collection('a', 'many', '', [inputs.street, inputs.rain1, inputs.rain2, inputs.sun, inputs.other, inputs.b_only], '', 1)
