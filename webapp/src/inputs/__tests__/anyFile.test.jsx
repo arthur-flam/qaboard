@@ -530,6 +530,25 @@ describe('whose labels the keys have', () => {
   const other = { ...mine, id: 4, name: 'severity' };
   const whole = { id: 9, set_id: 4, input_id: 5, region: null, type: 'whole', labels: ['minor'], version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' } };
 
+  // bug: 300 ms after the popover closed, its button took the focus: the end of the label was shortcuts
+  test('chosen, then Esc and T: the field keeps the focus', async () => {
+    await open([folder(1)]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose the labels on the keys 1 to 9' }));
+    const form = await waitFor(() => {
+      const field = document.getElementById('qa-label-keys-input');
+      expect(field).toHaveFocus();
+      return field;
+    });
+    fireEvent.keyDown(form, { key: 'Escape' });
+    act(() => dialog().focus());
+    press('t');
+    const field = await screen.findByRole('combobox', { name: 'Label the folder' });
+    expect(field).toHaveFocus();
+    await waitFor(() => expect(form).not.toBeInTheDocument());
+    await act(() => new Promise(resolve => { setTimeout(resolve, 400); }));
+    expect(field).toHaveFocus();
+  });
+
   test('those the set declares, for everyone; edited for everyone', async () => {
     const declared = { ...mine, labels: ['ok', 'broken'] };
     const { annotations, calls } = await open([folder(1)], {}, ['good', 'bad'], { sets: [declared] });

@@ -9,11 +9,12 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
-  AnchorButton, Button, Checkbox, Classes, Colors, FormGroup, HTMLSelect, Icon, Intent, PopoverNext, Tag, TagInput,
+  AnchorButton, Button, Checkbox, Classes, Colors, FormGroup, HTMLSelect, Icon, Intent, Tag, TagInput,
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
+import { FocusPopover } from "../components/MenuButton";
 import { PickedRegions } from "./PickedRegions";
 import { color_styles, ColorField, GroupDialog, NarrowAlert, SharingMenu, useKeptDialog } from "./annotationSetDialogs";
 import { kinds_words } from "./api";
@@ -669,6 +670,7 @@ const LabelKeysForm = ({ labels: { label_keys, keys_group: group, declareLabels 
 export const LabelKeys = ({ noun, about, selection: { annotation }, labels, fixed = false }) => {
   const { label_keys: { keys, declared }, keys_group, active_label } = labels;
   const for_selected = labels.keys_for === 'selected', for_file = labels.keys_for === 'file';
+  const button = useRef(null);
   return <div className="qa-label-keys" role="group" aria-label="Labels on the keys 1 to 9">
     {keys.length > 0 && <span className="qa-muted" style={{ fontSize: 12 }}>{for_file ? `Label the ${noun}` : for_selected ? 'Label the one selected' : 'Label the next ones'}</span>}
     {keys.map((label, i) => {
@@ -680,12 +682,14 @@ export const LabelKeys = ({ noun, about, selection: { annotation }, labels, fixe
         onClick={event => labels.pickLabel(label, { toggle: true, add: event.shiftKey })}
       />;
     })}
-    {!fixed && <PopoverNext placement="bottom-end" popoverClassName={Classes.DARK} onOpened={() => document.getElementById(LABEL_KEYS_INPUT)?.focus()} content={<LabelKeysForm key={keys_group?.id} labels={labels}/>}>
+    {!fixed && <FocusPopover
+      button={button} placement="bottom-end" popoverClassName={Classes.DARK} onOpened={() => document.getElementById(LABEL_KEYS_INPUT)?.focus()} content={<LabelKeysForm key={keys_group?.id} labels={labels}/>}
+    >
       <Button
-        size="small" variant="minimal" icon={declared && !keys_group?.can_share ? 'people' : keys.length ? 'edit' : 'tag'} text={keys.length ? undefined : 'Put labels on the keys 1–9…'}
+        ref={button} size="small" variant="minimal" icon={declared && !keys_group?.can_share ? 'people' : keys.length ? 'edit' : 'tag'} text={keys.length ? undefined : 'Put labels on the keys 1–9…'}
         aria-label="Choose the labels on the keys 1 to 9" title={declared ? `The labels of ${keys_group.name}: the same keys for everyone` : 'Choose the labels on the keys 1 to 9'}
       />
-    </PopoverNext>}
+    </FocusPopover>}
   </div>;
 };
 
