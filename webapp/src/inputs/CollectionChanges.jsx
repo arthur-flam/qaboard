@@ -1,21 +1,21 @@
 // What changed in a collection, on its page:
 // - the regions whose annotation changed since they were saved (GET /collections/<id>/changed-regions): versions never
 //   change, one click saves the next one with the annotations as they are now
-// - what a version added, removed and changed of the one before
+// - what a version added, removed, moved and changed of the one before, in short (in full: collections/Compare.jsx)
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { Button, Classes, Dialog, DialogBody, Intent, Tag } from "@blueprintjs/core";
+import { Button, Classes, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Callout } from "../components/headings";
 import { plural_number } from "../utils/plural";
-import { changedRegionsQuery, collection_ref, fetchMembers, input_name, is_conflict, member_key, compare_members, members_words, pretty_name } from "./api";
+import { changedRegionsQuery, collection_ref, input_name, is_conflict, member_key, pretty_name } from "./api";
 import { input_link } from "./address";
 import { describe_change } from "./annotations";
-import { TileThumbnail, region_name } from "./InputGrid";
+import { region_name } from "./InputGrid";
 
 // {moved: 2, deleted: 1} => "2 moved, 1 deleted"
 export const change_words = { moved: 'moved', relabeled: 'relabeled', described: 'with a new description', deleted: 'deleted' };
@@ -82,49 +82,9 @@ export const said_not_updated = (collection, error) => toaster.show({
 });
 
 
-// "+2 −1, 3 changed" ('' for the first version, or when nothing did; undefined when the server didn't count)
-export const version_change = ({ added, removed, changed } = {}) => typeof added !== 'number' ? undefined
-  : [[added && `+${added.toLocaleString('en')}`, removed && `−${removed.toLocaleString('en')}`].filter(Boolean).join(' '), changed && `${changed.toLocaleString('en')} changed`].filter(Boolean).join(', ');
-
-const Tiles = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
-  .qa-diff-thumb { height: 90px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 3px; background: rgba(143, 153, 168, 0.15); font-size: 11px; }
-  .qa-diff-thumb img, .qa-diff-thumb svg.qa-input-crop { width: 100%; height: 100%; object-fit: cover; }
-  .qa-diff-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-`;
-const MAX_TILES = 60;
-
-const Members = ({ project, title, members }) => members.length === 0 ? null : <section>
-  <h3 className={Classes.HEADING} style={{ fontSize: 14 }}>{title} {members_words(members.map(member => member.input))}</h3>
-  <Tiles>
-    {members.slice(0, MAX_TILES).map(({ input, was }) => <div key={input.member_key ?? input.id}>
-      <div className="qa-diff-thumb"><TileThumbnail project={project} input={input} about_folder={false}/></div>
-      <div className="qa-diff-name" title={input.full_path ?? input.path}>{input_name(input)}</div>
-      {input.region && <div className={`qa-diff-name ${Classes.TEXT_MUTED}`}>{was ? `${region_name(was.region)} → ` : ''}{region_name(input.region)}</div>}
-    </div>)}
-  </Tiles>
-  {members.length > MAX_TILES && <p className={Classes.TEXT_MUTED}>and {(members.length - MAX_TILES).toLocaleString('en')} more</p>}
-</section>;
-
-// What `version` changed of the one before. Both are read when it opens
-export const VersionDialog = ({ project, collection, version, onClose }) => {
-  const { data, error, isPending } = useQuery({
-    queryKey: ['collection-compared', collection.id, version, project],
-    queryFn: async () => compare_members(...await Promise.all([version - 1, version].map(v => fetchMembers(collection.id, v, { project })))),
-    staleTime: Infinity,
-  });
-  return <Dialog isOpen onClose={onClose} icon="changes" title={`@${version}, compared with @${version - 1}`} style={{ width: 720, maxWidth: 'calc(100vw - 32px)' }}>
-    <DialogBody>
-      {error ? <Callout intent={Intent.DANGER}>Could not compare them: {errorMessage(error)}</Callout>
-        : isPending ? <p className={Classes.SKELETON}>Comparing the two versions</p>
-        : <>
-            <Members project={project} title="Added:" members={data.added}/>
-            <Members project={project} title="Removed:" members={data.removed}/>
-            <Members project={project} title="Other labels or description:" members={data.changed}/>
-          </>}
-    </DialogBody>
-  </Dialog>;
-};
+// "+2 −1, 1 moved, 3 changed" ('' for the first version, or when nothing did; undefined when the server didn't count)
+export const version_change = ({ added, removed, moved, changed } = {}) => typeof added !== 'number' ? undefined
+  : [
+    [added && `+${added.toLocaleString('en')}`, removed && `−${removed.toLocaleString('en')}`].filter(Boolean).join(' '),
+    moved && `${moved.toLocaleString('en')} moved`, changed && `${changed.toLocaleString('en')} changed`,
+  ].filter(Boolean).join(', ');

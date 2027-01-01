@@ -89,6 +89,7 @@ const sidebars: SidebarsConfig = {
         'user-guide/data',
         'user-guide/inputs-and-collections',
         'user-guide/annotations',
+        'user-guide/annotation-keys',
         {type: 'link', label: 'Test on annotations', href: '/docs/annotations-in-batches'},
         {type: 'link', label: 'Data from scripts', href: '/docs/data-lifecycle'},
       ],

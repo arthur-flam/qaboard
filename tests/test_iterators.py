@@ -727,9 +727,11 @@ class TestRunsFile(unittest.TestCase):
        "collection": "night@2", "collection_version": 2, "collection_id": 7,
        "annotations": [{"id": "ponmlkjihgfedcba", "region": {"type": "bbox", "x": 9, "y": 2, "w": 3, "h": 4}},
                        {"id": "abcdefghijklmnop", "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4, "image_width": 64}}]},
-      {"input_path": "c.jpg", "database": "relative", "collection_version": "2"},
+      {"input_path": "c.jpg", "database": "relative", "collection_version": "2", "collection_id": "x"},
+      # a server that hides integer ids
+      {"input_path": "c.jpg", "database": "relative", "collection": "night", "collection_version": 2, "collection_id": "abcdefghijklmnop"},
     ]
-    first, second = list(iter_runs(runs, default_type="default", default_platform="linux", default_job_options=self.defaults))
+    first, second, hidden = list(iter_runs(runs, default_type="default", default_platform="linux", default_job_options=self.defaults))
     self.assertEqual(first.input_path, Path("/data/a/b.jpg"))
     self.assertEqual(first.database, Path("/data"))
     self.assertEqual(first.rel_input_path, Path("a/b.jpg"))
@@ -743,6 +745,7 @@ class TestRunsFile(unittest.TestCase):
     # redone runs of a collection's inputs keep saying which version they used
     self.assertEqual((first.collection, first.collection_version, first.collection_id), ("night@2", 2, 7))
     self.assertEqual((second.collection, second.collection_version, second.collection_id), (None, None, None))
+    self.assertEqual(hidden.collection_id, "abcdefghijklmnop")
     # the one with the run's region
     self.assertEqual((first.annotation and first.annotation["id"], second.annotation), ("abcdefghijklmnop", None))
 

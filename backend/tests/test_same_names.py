@@ -36,20 +36,33 @@ def test_the_runs_page():
   same(re.findall(r"'(\w+)'", re.search(r'^STATUSES = \((.*)\)', runs_list, re.M)[1]), 'runs_statuses')
 
 
+def test_the_annotations_page():
+  same(int(re.search(r'^MAX_PAGE = (\d+)', (BACKEND / 'api' / 'annotations_browse.py').read_text(), re.M)[1]), 'annotations_page_max')
+
+
 def test_inputs():
   from backend.bucket_inputs import VIRTUAL_ROOT
   same(VIRTUAL_ROOT, 'bucket_inputs_root')
   same(re.search(r"^FOLDER_HEADER = '([\w-]+)'", (BACKEND / 'api' / 'inputs.py').read_text(), re.M)[1], 'folder_header')
   assert f"{NAMES['folder_header']['value']}: {{description" in (BACKEND / 'openapi.yaml').read_text()
 
+  from backend.inputs.file_kinds import KIND_NAMES
+  same(KIND_NAMES, 'file_kinds')
+  same(re.search(r"^    InputKind: \{type: string, enum: \[([^\]]+)\]", (BACKEND / 'openapi.yaml').read_text(), re.M)[1].split(', '), 'file_kinds')
+
+
+def test_who_is_signed_in():
+  from backend.api.input_annotations import SIGNED_IN_AS_HEADER
+  from qaboard.conventions import Reason
+  same([SIGNED_IN_AS_HEADER, Reason.SIGNED_IN_AS_ANOTHER], 'signed_in_as')
+  spec = (BACKEND / 'openapi.yaml').read_text()
+  for name in NAMES['signed_in_as']['value']:
+    assert name in spec
+
 
 def test_regions():
-  from backend.inputs import collections, annotations
-  same(annotations.REGION_TYPES, 'region_types')
-  same(annotations.REGION_KEYS, 'region_types')
-  same(collections.REGION_KEYS, 'region_types')
   spec = (BACKEND / 'openapi.yaml').read_text()
-  schemas = [re.search(rf"^    {name}:\n(.*?)\n\n", spec, re.S | re.M)[1] for name in ('BoxRegion', 'IntervalRegion')]
+  schemas = [re.search(rf"^    {name}:\n(.*?)\n\n", spec, re.S | re.M)[1] for name in ('BoxRegion', 'OutlineRegion', 'PointRegion', 'IntervalRegion', 'LinesRegion')]
   same([re.search(r"        type: \{type: string, enum: \[(\w+)\]", schema)[1] for schema in schemas], 'region_types')
 
 

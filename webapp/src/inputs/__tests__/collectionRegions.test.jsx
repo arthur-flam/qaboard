@@ -10,13 +10,15 @@ import { RouteMatch, history } from '../../routing/router';
 import { route_paths } from '../../routing/route_paths';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
-import { compare_members, member_key, members_words, plan_adding, region_text } from '../api';
+import { member_key, members_words, plan_adding, region_text } from '../api';
 import { region_name } from '../InputGrid';
 import { crop_member } from '../picked';
 import { version_change } from '../CollectionChanges';
 import { AddToCollectionDialog } from '../CollectionDialogs';
 import CollectionPage from '../CollectionPage';
 import InputsPage from '../InputsPage';
+import { summary } from '../collections/__tests__/answers';
+import './viewerCode';
 
 // the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
 vi.mock('../InputImage', () => ({ default: () => null }));
@@ -60,13 +62,9 @@ describe('words and plans', () => {
   });
 
   test('what a version changed', () => {
-    const keyed = inputs => inputs.map(input => ({ ...input, member_key: member_key(input) }));
-    const compared = compare_members(keyed([crop(0, 'car'), crop(20, 'truk')]), keyed([crop(20, 'car'), crop(40, 'car')]));
-    expect(compared.added.map(m => m.input.region.x)).toEqual([40]);
-    expect(compared.removed.map(m => m.input.region.x)).toEqual([0]);
-    expect(compared.changed.map(m => [m.was.region.annotation.labels, m.input.region.annotation.labels])).toEqual([[['truk'], ['car']]]);
     expect(version_change({ added: 1, removed: 1, changed: 0 })).toBe('+1 −1');
     expect(version_change({ added: 0, removed: 2, changed: 3 })).toBe('−2, 3 changed');
+    expect(version_change({ added: 1, removed: 0, moved: 2, changed: 0 })).toBe('+1, 2 moved');
     expect(version_change({ added: 0, removed: 0, changed: 0 })).toBe('');
     // the first one, or one the server didn't count
     expect(version_change({ added: null })).toBe(undefined);
@@ -92,6 +90,10 @@ const stub = answers => {
     calls.push({ method, url, body: init.body ? JSON.parse(init.body) : undefined });
     const all = {
       'GET /api/v1/collections/7/changed-regions': changed,
+      'GET /api/v1/collections/7/summary': summary({ inputs: 1, regions: 3, region_inputs: 1, region_types: [{ type: 'bbox', count: 3 }], region_labels: [{ label: 'car', count: 2 }, { label: 'truk', count: 1 }] }),
+      'GET /api/v1/collections/7/batches': { batches: [], next: null },
+      'GET /api/v1/collections/7/compare': { from: 1, to: 2, counts: { added: 1, removed: 0, moved: 1, changed: 0 }, removed: [], changed: [],
+        added: [{ input: members[2], region: members[2].region }], moved: [{ input: members[1], region: members[1].region, was: region(25, 'car', 'bbb') }] },
       'GET /api/v1/collections/7/inputs': { inputs: members, total: 3 },
       'GET /api/v1/collections/7/inputs?version=1': { inputs: members.slice(0, 2), total: 2 },
       'GET /api/v1/collections/7': { ...collection, version: versions[0], versions },
@@ -171,19 +173,24 @@ describe("a collection's page", () => {
     expect((await screen.findAllByText('3 regions of 1 input')).length).toBeGreaterThan(1);
     expect(screen.queryByText('3 inputs')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '+1: what @2 changed' }));
-    const dialog = await screen.findByRole('dialog', { name: '@2, compared with @1' });
-    expect(await within(dialog).findByRole('heading', { name: 'Added: 1 region of 1 input' })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'What changed from @1 to @2' });
+    expect(within(await within(dialog).findByRole('region', { name: 'Added' })).getAllByRole('listitem')).toHaveLength(1);
+    // the same annotation elsewhere: not one more and one less
+    expect(within(dialog).getByRole('heading', { name: '1 Moved' })).toBeInTheDocument();
     expect(within(dialog).queryByText(/Removed/)).toBeNull();
-    expect(calls.filter(c => c.url.includes('/inputs?version=')).length).toBeGreaterThan(1);
+    expect(calls.find(c => c.url.includes('/compare')).url).toMatch(/from=1&to=2/);
+    // any two of them
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Swap them' }));
+    await waitFor(() => expect(calls.some(c => /from=2&to=1/.test(c.url))).toBe(true));
   });
 
   test('removing a region: the notes say it', async () => {
     const calls = stub({ 'GET /api/v1/collections/7/changed-regions': { total: 0, counts: {}, regions: [] } });
     render(<CollectionPage/>);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.click((await screen.findAllByRole('gridcell', { name: /street\.png/ }))[1]);
+    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /street\.png/ }))[1]).getByRole('checkbox'));
     const bar = screen.getByRole('region', { name: 'Editing' });
-    expect(bar).toHaveTextContent('1 region of 1 input selected');
+    expect(bar).toHaveTextContent('1 selected');
     fireEvent.click(within(bar).getByRole('button', { name: 'Remove 1' }));
     fireEvent.click(within(bar).getByRole('button', { name: 'Save version 3' }));
     await waitFor(() => expect(posted(calls)).toHaveLength(1));
@@ -191,12 +198,12 @@ describe("a collection's page", () => {
     expect(posted(calls)[0].inputs.map(i => i.region.x)).toEqual([0, 40]);
   });
 
-  test('the code to copy crops the regions; not without any', async () => {
+  test('the code to copy reads the regions', async () => {
     stub();
     render(<CollectionPage/>, '/p/collections/7?tab=yaml');
     expect(await screen.findByLabelText('qa/main.py')).toHaveTextContent('if context.annotation:');
-    fireEvent.click(screen.getByRole('tab', { name: /Python/ }));
-    await waitFor(() => expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('image.crop((x, y, x + w, y + h))'));
+    fireEvent.click(screen.getByRole('tab', { name: 'In Python' }));
+    await waitFor(() => expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('run.log_metrics({"pixels": w * h})'));
   });
 });
 
@@ -235,8 +242,9 @@ describe('from the Inputs page, filtered by a set or a label', () => {
     return calls;
   };
   const save = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Select all' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save as collection' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Select all/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Collection' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Save as collection…' }));
     const dialog = await screen.findByRole('dialog', { name: /Save as a collection/ });
     fireEvent.change(within(dialog).getByRole('textbox', { name: /Collection name/ }), { target: { value: 'cars' } });
     return dialog;
@@ -250,10 +258,10 @@ describe('from the Inputs page, filtered by a set or a label', () => {
     const of_regions = await within(dialog).findByRole('radio', { name: 'Their 3 regions labeled car in truth/objects: a run each, about the region' });
     expect(of_regions).toBeChecked();
     expect(calls.find(c => c.url.includes('fields=regions')).url).toMatch(/annotation_set=3&label=car/);
-    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^3 regions of 2 inputs, labeled car in truth\/objects\. From Inputs: /);
+    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^3 regions of 2 inputs, labeled car in truth\/objects\. .+ — \d/);
     // the other choice, and its notes
     fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 inputs, whole' }));
-    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^From Inputs: /);
+    expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^(?!3 regions).+ — \d/);
     fireEvent.click(of_regions);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save collection' }));
     await waitFor(() => expect(created(calls)?.inputs).toEqual(regions.slice(0, 3)));

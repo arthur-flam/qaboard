@@ -52,7 +52,7 @@ from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .input_collections import CollectionInput
 from .matching import INPUT_REGION
-from .run_annotations import told
+from .run_annotations import all_of, split, told, for_runs
 from .results import ResultsError, Run, outcome_text, _request, _script_source
 from .targets import KEY as MISSED, as_reasons, describe, misses, split_reasons
 from .series import NOT_AXES, Point, SeriesWriter, as_number, read_series
@@ -433,11 +433,13 @@ class RunPlan:
   database: Path
   configurations: tuple[Any, ...]
   platform: str
-  # the region of the input it's about (iterators.region_of), and the annotation it came from, None when a script made it
+  # the region of the input it's about (regions.read_region), and the annotation it came from, None when a script made it
   region: Mapping[str, Any] | None
   annotation: dict[str, Any] | None
   # those the code uses, given to start_run(annotations=...)
   annotations: list[dict[str, Any]] | None
+  # the collection the input is an item of, for the collection's page
+  collection: dict[str, Any] | None
   # shown in the web app; `offline`: the server isn't told about it
   share: bool
   offline: bool
@@ -471,18 +473,25 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
   Which run `start_run()` would start with these arguments (see there), and where, without starting it: it reads the
   project, git and the settings, and checks the arguments like start_run(), but writes nothing and sends nothing.
   """
-  said = None
+  said = collection = None
   if isinstance(input, CollectionInput):
+    collection = input.from_collection
     database, region, said = database or input.database, region or input.region, input.annotation if region is None else None
     input = input.path
   if input is not None and (not isinstance(input, (str, os.PathLike)) or not str(input).strip()):
     raise TypeError(f"start_run(input=...) is a name or a path, like 'train/coco-mini', or an item of a collection, not {input!r}")
-  from .iterators import region_of
+  from .regions import read_region
   from .run_annotations import annotation_of
   region = jsonable(region)
-  if region is not None and region_of(region) is None:
-    raise TypeError(f"start_run(region=...) is a region of the input, in its pixels, like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, or in seconds, like {{'start': 12.4, 'end': 15}}, not {region!r}")
-  about = region_of(region)
+  about = None
+  if region is not None:
+    try:
+      if not isinstance(region, dict):
+        raise ValueError("it's a mapping")
+      about = read_region(region)
+    except ValueError as e:
+      raise TypeError(f"start_run(region=...) is a region of the input: in its pixels, a box like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, an outline like {{'points': [[0, 0], [256, 0], [128, 128]]}} or a point like "
+                      f"{{'x': 12, 'y': 40}}, in seconds, like {{'start': 12.4, 'end': 15}}, or in lines, like {{'first_line': 41, 'last_line': 46}}. Not {repr(region)[:200]}: {e}") from None
   configurations = list(configs) if configs is not None and not isinstance(configs, (str, Mapping)) else ([configs] if configs is not None else [])
   for c in configurations:
     if not isinstance(c, (str, Mapping)):
@@ -567,11 +576,48 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
     project=setup.project, commit=setup.commit, batch=batch_label, raw_batch=raw_batch,
     batch_name=batch if label and batch and batch != label else None,
     input=input_path.as_posix(), database=database_path, configurations=tuple(configurations), platform=platform,
-    region=about, annotation=annotation_of(region, said), annotations=None if annotations is None else [_annotation_used(a) for a in annotations],
+    region=about, annotation=annotation_of(region, said), annotations=None if annotations is None else _annotations_used(annotations, database_path, input_path), collection=collection,
     share=bool(share), offline=offline or not share, uploads_files=uploads_files, in_storage=in_storage,
     output_dir=run_dir, new_attempt=new_attempt, custom_output=output_dir is not None, resume=resume,
     summaries=MappingProxyType(summaries), server=server_url, server_source=server_source, notes=tuple(setup.notes), local_because=local_because, setup=setup,
   )
+
+
+def _annotations_used(annotations: Iterable[Any], database: Path, input_path: Path) -> list[dict[str, Any]]:
+  """
+  Those of start_run(annotations=...). Items of find() know their file: those of other ones, e.g. of a find() without `inputs=`, would count as this run's truth.
+  A run about a folder has the annotations of its files, and one about a dataset, a name, those of any
+  """
+  given = list(annotations)
+  items = [a for a in given if isinstance(a, CollectionInput)]
+  run_file = _file_of(CollectionInput(id=None, database=str(database), path=input_path.as_posix()))
+  others = _of_other_files(items, run_file, input_path.as_posix()) if items else []
+  if others and (len(others) < len(items) or run_file.is_file()):
+    raise TypeError(f"start_run(annotations=...) has {len(others):,} of other files than {run_file}, e.g. {others[0].absolute_path}. Ask for those of the run's: list(qaboard.annotations.find(..., inputs=[{str(run_file)!r}])). "
+                    "If the run does use them all, give their `annotation`s: [item.annotation for item in ...]")
+  return [_annotation_used(a) for a in given]
+
+
+def _of_other_files(items: list[CollectionInput], run_file: Path, run_path: str) -> list[CollectionInput]:
+  """Those that are neither about the run's file, whatever the names of its database and the links to its folder, nor about files in it when it's a folder"""
+  # the links of each folder, once
+  real = functools.cache(os.path.realpath)
+  def same_or_in(path: Path) -> bool:
+    return path.is_relative_to(run_file) or Path(real(path.parent), path.name).is_relative_to(Path(real(run_file.parent), run_file.name))
+  files = {item: _file_of(item) for item in items}
+  others = [item for item in items if not same_or_in(files[item])]
+  if len(others) == len(items):
+    # their database can be elsewhere on this machine: only their path in it says which file they're about. Not when it's here, or when it could be one of several
+    same_path = {item for item in items if item.path == run_path and not files[item].exists()}
+    if len({item.database for item in same_path}) == 1:
+      return [item for item in items if item not in same_path]
+  return others
+
+
+def _file_of(item: CollectionInput) -> Path:
+  """Where an input is on this machine, absolute: a relative database is in the repository, or without one in the current folder"""
+  folder = bucket_inputs.location(item.database)
+  return Path(os.path.abspath(folder / item.path if folder else item.absolute_path))
 
 
 def _annotation_used(annotation: Any) -> dict[str, Any]:
@@ -579,7 +625,7 @@ def _annotation_used(annotation: Any) -> dict[str, Any]:
   said = annotation.annotation or {'region': annotation.region} if isinstance(annotation, CollectionInput) else annotation
   if not isinstance(said, Mapping) or not (said.get('region') is None or isinstance(said['region'], Mapping)):
     raise TypeError(f"start_run(annotations=...) is a list of what qaboard.annotations.find() gives, or of mappings like {{'labels': ['car'], 'region': {{'x': 0, 'y': 0, 'w': 8, 'h': 8}}}}, not {annotation!r}")
-  return jsonable({'labels': [], **said})
+  return jsonable({'labels': [], **(for_runs(said) if 'set' in said else said)})
 
 
 # What we say of a run that failed or diverged: the server keeps as much (backend/api/outputs.py)
@@ -659,11 +705,12 @@ def start_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence
     Or an item of a collection, `for item in qaboard.collections.get("street/cars"): start_run(item)`: its path, its
     database, and the region it is about, if any.
   - `region`: the region of the input the run is about, `{"x": 0, "y": 0, "w": 256, "h": 128}` in its pixels, or
-    `{"start": 12.4, "end": 15}` in seconds for a sound or a video (with `x`, `y`, `w`, `h` too for a part of the picture). It
+    `{"start": 12.4, "end": 15}` in seconds for a sound or a video (with `x`, `y`, `w`, `h` too for a part of the picture), or
+    `{"first_line": 41, "last_line": 46}` of a text, an outline's `{"points": [[x, y], ...]}`, a point's `{"x": 120, "y": 64}`. It
     makes the run: another region of the input is another run, named and compared like those of `qa batch`. Your code
     does the crop, from `run.region`. When it's from an item, `run.annotation` has its labels too.
-  - `annotations`: those your code uses of the input, e.g. as the ground truth: `list(qaboard.annotations.find("labels/cars", inputs=[path]))`.
-    `run.annotations` has them, like `context.annotations` in `qa run` projects. QA-Board shows them on the run, and doesn't take for a
+  - `annotations`: those your code uses of the input, e.g. as the ground truth: `list(qaboard.annotations.find("labels/cars", inputs=[path]))`, with `whole_inputs=True` for those about the whole of it too.
+    Items of other files than the input are refused. `run.annotations` has them, like `context.annotations` in `qa run` projects, and `run.whole_input_annotations` those about the whole input. QA-Board shows them on the run, and doesn't take for a
     regression a score that changed because they did: give an empty list when the input has none.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
     run: other configurations are another run. `run.params` merges the mappings.
@@ -794,7 +841,7 @@ def _planned_run(plan: RunPlan, run_dir: Path, *, token: str | None = None, capt
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
     capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
-    input_metadata=sent_input_metadata(jsonable(input_metadata or {})), region=plan.region, annotation=plan.annotation, annotations=plan.annotations,
+    input_metadata=sent_input_metadata(jsonable(input_metadata or {})), region=plan.region, annotation=plan.annotation, annotations=plan.annotations, collection=plan.collection,
   )
 
 
@@ -840,20 +887,23 @@ class ActiveRun:
                server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False,
                axes: Mapping[str, str] | None = None, input_metadata: Mapping[str, Any] | None = None,
                region: Mapping[str, Any] | None = None, annotation: Mapping[str, Any] | None = None,
-               annotations: Sequence[Mapping[str, Any]] | None = None):
+               annotations: Sequence[Mapping[str, Any]] | None = None, collection: Mapping[str, Any] | None = None):
     self._setup = setup
+    self._collection = dict(collection or {})
     self.project = setup.project
     self.commit = setup.commit
     self.batch = batch
     # the experiment, as named: the batch without "@you| ", the Runs page's tree
     self.experiment = raw_batch
     self.input = input
-    # the region of the input the run is about, like context.annotation["region"] in run(): {type: 'bbox', x, y, w, h} or {type: 'interval', start, end}. None: the whole input
+    # the region of the input the run is about, like context.annotation["region"] in run(): {type: 'bbox', x, y, w, h}, {type: 'interval', start, end}... None: the whole input
     self.region: dict[str, Any] | None = dict(region) if region else None
     # the annotation it comes from, with its labels, like context.annotation in run(). None for a whole input
     self.annotation: dict[str, Any] | None = dict(annotation) if annotation else None
-    # those start_run(annotations=...) was given, like context.annotations in run()
-    self.annotations: list[dict[str, Any]] | None = None if annotations is None else [dict(a) for a in annotations]
+    # those start_run(annotations=...) was given, like context.annotations and context.whole_input_annotations in run(): those about a region, and those about the whole input
+    self.annotations: list[dict[str, Any]] | None
+    self.whole_input_annotations: list[dict[str, Any]] | None
+    self.annotations, self.whole_input_annotations = split(annotations)
     # what start_run(metadata=) said of the input, for all its runs
     self.input_metadata: Mapping[str, Any] = MappingProxyType(dict(input_metadata or {}))
     self.database = database
@@ -1728,7 +1778,8 @@ class ActiveRun:
       # not `configuration`, their legacy text: the server would parse it instead of the list
       'configurations': list(self.configs),
       'extra_parameters': _region_parameter(self.region),
-      **(told(self.annotation, self.annotations) if self.region or self.annotations is not None else {}),
+      **self._collection,
+      **(told(self.annotation, all_of(self)) if self.region or self.annotations is not None else {}),
       'output_directory': self.output_dir,
       'is_pending': not final,
       'is_running': not final,

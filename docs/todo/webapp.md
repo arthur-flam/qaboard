@@ -24,7 +24,6 @@ What each section means: [README.md](README.md).
   - With several values of a structural parameter, a name only one of them has shows as not described: ask for each value.
 - **Images of runs stored on their side** (EXIF orientation) can miss tiles or be mirrored: Cantaloupe 5.0.8 doesn't apply 2, 4, 5 and 7, ignores PNGs', and
   answers 400 for some tiles of 6 and 8. Inputs don't use tiles then (`thumbnails.is_upright`): do the same for outputs. [S, behaviour]
-- **Crops open the whole input** (`src/inputs/CollectionPage.jsx`): a collection member about a region opens the input in the viewer without outlining the region; show it there as a read-only region. [S, behaviour]
 - **The home of a project that doesn't exist, or that people can't see, stays blank** (`/dev/nope`): its requests answer 403, and nothing says so.
   Its other pages do ("You don't have access to dev/nope", `NoProjectAccess`): `src/runs/ProjectHome.jsx` should too. Seen in the three browsers. [S, behaviour]
 - **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit
@@ -95,6 +94,9 @@ What each section means: [README.md](README.md).
   takes 2.5 s instead of 1.2 s (1.8 s instead of 1.4 s for a JPEG at 100 Mbit/s). A preview shows meanwhile. Warm the cache when inputs are added, or make pyramids. [M, no change]
 
 ### Accessibility
+- **Esc in a menu, then a key within 0.3 s**: what people type goes to the menu's button, as Blueprint's popovers give the focus back once they have faded out. `FocusPopover` and `MenuButton`
+  (`components/MenuButton.jsx`) don't. Still there in what uses `PopoverNext` with a click: `commitPage/CommitNavbar.jsx`, `commitPage/ComparisonHeader.jsx` and `inputs/InputsPage.jsx` ("Open a
+  collection"; these two control `isOpen`, which `FocusPopover` doesn't do yet), `components/tuning/`, `components/tags.jsx`. Seen on the data pages, read in the code for these. [S] *behaviour*
 - Small ones: the header's pickers without results are a `listbox` without options (`aria-required-children`, `HeaderPickers.jsx`); muted text on the version shown on a collection's page, light (`.qa-versions a[aria-current]`, 4.0:1, `color-contrast`); a link told apart only by its color on a project's Admin → Storage and Secrets (`link-in-text-block`).
 
 ### Code, tests and dependencies
@@ -102,7 +104,13 @@ What each section means: [README.md](README.md).
 - Run the Playwright smoke tests (`npm run e2e`) in GitLab CI too. They run in GitHub Actions; the LSF runners need Chromium (`npx playwright install chromium` through the proxy, or use `PLAYWRIGHT_CHROMIUM_EXECUTABLE`).
 - **One class component is left** (besides `ErrorBoundary`): `TofOutputCard` (`src/viewers/tof/`, three.js). Convert it when someone can check it visually. The upgrade to three.js 0.188 (December 2026) left it as is, so that before/after screenshots had one cause of change; they used synthetic frames and software WebGL. Its `PointerLockControls.js` is an old copy with a yaw/pitch rig that `setControls` relies on: three.js's own turns the camera itself.
 - The React Compiler skips 36 components/hooks in 30 files (December 2026, `REACT_COMPILER_LOG=1 npm run build`, a line per reason; it was 60 in 53). They render as before, unmemoized. By cause: `'use no memo'` on purpose (10: `VirtualTbody`, `InputGrid`, `loadable`, the image and video viewers' panels; three of them are logged with another reason, before the directive is read), `finally` or a `try` without `catch` (10, mostly dialogs that save: `CollectionDialogs.jsx`, `CollectionPage.jsx`, `InputsPage.jsx`, `CheckFiles.jsx`, `Feedback.jsx`, `SecretsPage.jsx`, `FileBrowser.jsx`, `BatchPicker.jsx`, `RecordingViewer.jsx`), existing `useMemo`s it can't preserve (5: `metrics.jsx`, `runNames.jsx`, `OutputCard.jsx`, `useCrops.js`, `RegionsTriage.jsx`), libraries it won't touch (4: TanStack Table/Virtual in `JunitReport`, `BenchmarksReport`, `TableView`, `EvolutionStrip`), conditions inside try/catch (4: `useLogTail.js`, `LegacyTuningForm.jsx`, `ExportDialog.jsx`, `analysisPanel.jsx`), `import()` (1: `RecordingViewer.jsx`). Check these before turning them on, memoizing could make them stale: `Profiles` in `analysisPanel.jsx` reads the viewer's zoom from its controller as it renders, `ParametersTable.jsx` numbers its rows from a module counter as it renders, `VideoCompare.jsx` (an arrow function as a default value) renders the `'use no memo'` panels. Rewrite the hot ones (`OutputCard.jsx`, `metrics.jsx` on the commit page) when profiling shows them; revisit the rest with newer compiler versions.
+- **`InputViewer.jsx` has four `keydown` listeners** (`src/inputs/`), next to those of `waitingKeys.js` and of the viewers: one `useViewerKeys.js`, with a table like `textKeys.js`.
+  Their order matters, and is the order effects run in. Write first the test of lines picked in the *second* text people open, then a digit: it annotates them, and doesn't label the file. [S, no change]
+- **Sizes in bytes are written by six functions**, that don't round the same: `utils/bytes.js`, and those of `components/logs/LogViewer.jsx`, `admin/jobs.jsx`, `storage/format.jsx`,
+  `export/plan.js` (`human_size`), `viewers/videos/panels.jsx` (the last is for a viewer: it can keep its own). One in `utils/`. [S, behaviour]
 - styled-components is in maintenance mode: prefer CSS modules for new code. The v5 prop-forwarding layer (`StyleSheetManager` in `src/App.jsx`) is gone: new styled components must use transient props (`$isExpanded`, checked by `src/__tests__/styledProps.test.js`).
+- **Links to the Annotations page** (`annotations_path`, `names_set`) are in its own `annotationsPage/browse.js`, that other pages import, and `SetLink` (`CopyTo.jsx`) is
+  `AppLink` (`batches/BatchesUnavailable.jsx`). [S, no change]
 
 - **Experiments and their reference**: the page picks an experiment's previous runs when it opens (`comparison/defaultReference.js`). Picking
   another batch of the commit in the header keeps that reference, the other experiment's: it could follow. [S, behaviour]
@@ -112,6 +120,9 @@ What each section means: [README.md](README.md).
   reads runs one by one for it. [M, feature]
 
 ## To decide
+- **Someone else signs in, in another tab**: until this one asks who is signed in, what people do here is done as them. Annotations say who they're from, and are refused (`X-QABoard-Signed-In-As`,
+  `not_who_they_think` in `backend/backend/api/input_annotations.py`). For everything else (sets' names and sharing, comments, deletes...), `api/http.js` could send it with each change, and one `before_request` refuse it:
+  then each page needs to say it, and what happens to what people typed. [M, behaviour]
 - **Runs started from code are compared with an arbitrary run of a sweep**: all share their input, so `lr=0.002` is compared with
   the closest settings, `lr=0.003`, and its card says "+326%". The cards don't say it was one of several (`describe_match` in
   `matching/ReferenceMatchTag.jsx`). Not comparing them when no reference run has the same settings would be more honest. The
@@ -353,7 +364,7 @@ What each section means: [README.md](README.md).
 - The commit page's chunk (`CiCommitResults`, 59 kB gzip in late November 2026), if it needs to shrink again: `ViewOptionsPanel` + `SidePanel` (30 kB raw, shown on results views), `LegacyExportPlugin` (9 kB, until it's removed).
 
 ### Accessibility
-- Inputs' tiles stay reported (`label-content-name-mismatch`): their name is the file's, short to hear and to say, and the rest of their text (runs, folder, *file missing*) is their description.
+- The tiles of Inputs and Annotations stay reported (`label-content-name-mismatch`): their name is the file's, or the label and the file's, short to hear and to say, and the rest of their text (runs, folder, *file missing*) is their description.
 - The benchmarks table's scroll area isn't focusable itself (`scrollable-region-focusable`), the treegrid around it is: ↑ ↓ Home End move the selection, Page Up/Down scroll the rows. axe still reports it.
 
 ### Code, tests and dependencies

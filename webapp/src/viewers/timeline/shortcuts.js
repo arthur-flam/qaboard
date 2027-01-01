@@ -6,7 +6,7 @@ export const regionShortcuts = (what, arrows, alt_arrows) => [
   what.can_create && ['I / O', 'Start or end at the playhead: a new one while it plays, else the region selected there'],
   ['[ / ]', 'Previous or next region'],
   ['Shift + Space', 'Play the selected region once (or double-click its bar)'],
-  ['L', 'Loop the selected region, or stop looping'],
+  ['L', what.can_create ? 'Loop the selected region, or stop looping (on an image: draw outlines)' : 'Loop the selected region, or stop looping'],
   ['Shift + I / O', 'Go to its start or end'],
   what.can_edit && [arrows.keys, arrows.what],
   what.can_edit && [alt_arrows.keys, alt_arrows.what],

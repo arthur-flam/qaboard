@@ -1,0 +1,493 @@
+/* What the numbers and the rail say stays in the page's own text colors: the sets' colors are for the regions, and the swatches that name them */
+.page {
+  gap: 14px;
+}
+.copy_to {
+  max-width: 420px;
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
+}
+/* -- The header */
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.title h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/* in line with the rest of the header */
+.header p[role="alert"] {
+  padding: 0;
+}
+.space {
+  flex: 1;
+}
+.numbers {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 32px;
+  flex-wrap: wrap;
+}
+/* as high as the numbers it's there for, and on phones, as the buttons under the title */
+.counting {
+  width: 600px;
+  max-width: 100%;
+  height: 52px;
+  margin: 0;
+}
+.said {
+  display: flex;
+  flex: 1 1 400px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.sentence {
+  margin: 0;
+  font-size: 15px;
+}
+.coverage {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-height: 24px;
+}
+.coverage_words {
+  display: inline-flex;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.meter {
+  width: 120px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--qa-border);
+}
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--qa-intent-primary);
+}
+.activity {
+  margin: 0;
+  font-size: 12px;
+}
+.activity figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 2px;
+}
+.last {
+  margin: 0;
+  font-size: 13px;
+}
+.weeks {
+  display: flex;
+  align-items: stretch;
+  height: 36px;
+  border-bottom: 1px solid var(--qa-border);
+}
+/* what's clicked is the whole height, wider than its bar */
+.week {
+  display: flex;
+  align-items: flex-end;
+  width: 11px;
+  padding: 0 1px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.week:disabled {
+  cursor: default;
+}
+.week span {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--qa-intent-primary);
+}
+.week:disabled span {
+  background: var(--qa-border);
+}
+.week:hover:not(:disabled) {
+  background: var(--qa-hover);
+}
+.week[data-faded] span {
+  opacity: 0.35;
+}
+.week:focus-visible {
+  outline: 2px solid var(--qa-intent-primary);
+}
+
+/* -- The filters on the left */
+.layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.rail {
+  position: sticky;
+  top: 58px;
+  box-sizing: border-box;
+  flex: 0 0 236px;
+  max-height: calc(100vh - 70px);
+  padding-right: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.rail > section {
+  margin-bottom: 18px;
+}
+.namespace {
+  display: block;
+  padding: 4px 8px 2px;
+  font-size: 12px;
+}
+.rail_toggle {
+  display: none;
+}
+
+/* -- One set */
+.one_set {
+  padding: 12px 16px;
+  border: 1px solid var(--qa-border);
+  border-left: 3px solid var(--set-color);
+  border-radius: 4px;
+  background: var(--qa-surface);
+}
+.one_set_head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 24px;
+  flex-wrap: wrap;
+}
+.one_set_said {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.one_set h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.one_set p {
+  margin: 0;
+}
+.description {
+  max-width: 720px;
+  white-space: pre-wrap;
+}
+.one_set_who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.one_set_actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.snippets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.snippets > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.snippet pre,
+.empty pre {
+  margin: 0;
+  overflow-x: auto;
+}
+.snippet_title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.snippet_title h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* -- The gallery */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.search {
+  flex: 1 1 140px;
+  max-width: 300px;
+}
+.search input::placeholder {
+  text-overflow: ellipsis;
+}
+.how,
+.how_menu {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+}
+.how {
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.how_menu {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 12px;
+}
+.toolbar .how_toggle {
+  display: none;
+}
+.choose {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gallery {
+  position: relative;
+  width: 100%;
+}
+.busy {
+  opacity: 0.55;
+  transition: opacity 150ms 150ms;
+}
+.row {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+.group {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding-top: 8px;
+}
+.group > button {
+  flex: none;
+  white-space: nowrap;
+}
+.group_name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile {
+  overflow: hidden;
+}
+.picture {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--qa-surface-alt);
+}
+.caption {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.labels {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kind {
+  margin-right: 5px;
+}
+.where {
+  display: flex;
+  gap: 8px;
+}
+.where > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.of_set > span {
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+}
+.deleted {
+  opacity: 0.45;
+}
+.deleted_tag {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+}
+/* -- No annotation at all */
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: 100%;
+  max-width: 880px;
+  margin: 24px auto 0;
+}
+.empty h1:global(.bp6-heading) {
+  margin: 12px 0 8px;
+}
+.empty > div:first-child p {
+  max-width: 600px;
+  margin: 0 auto;
+}
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kinds li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 1px solid var(--qa-border);
+  border-radius: 4px;
+  background: var(--qa-surface);
+}
+.kinds svg {
+  width: 112px;
+  height: 64px;
+  margin-bottom: 8px;
+}
+.starts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 28px;
+}
+.starts p code {
+  white-space: nowrap;
+}
+.starts h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+@media (max-width: 1100px) {
+  .numbers {
+    column-gap: 16px;
+  }
+  .meter {
+    width: 80px;
+  }
+}
+@media (max-width: 900px) {
+  .layout {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .main {
+    align-self: stretch;
+  }
+  .rail {
+    position: static;
+    display: none;
+    flex: none;
+    width: 100%;
+    max-height: none;
+    columns: 2 260px;
+    column-gap: 24px;
+  }
+  .rail[data-open] {
+    display: block;
+  }
+  .rail > section {
+    break-inside: avoid;
+  }
+  .rail_toggle {
+    display: inline-flex;
+  }
+  .activity {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .title {
+    min-height: 76px;
+    align-content: flex-start;
+  }
+  .title h1 {
+    flex: 1 1 100%;
+  }
+  .counting {
+    height: 150px;
+  }
+  .space {
+    display: none;
+  }
+  .search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .how {
+    display: none;
+  }
+  .toolbar .how_toggle {
+    display: inline-flex;
+  }
+}

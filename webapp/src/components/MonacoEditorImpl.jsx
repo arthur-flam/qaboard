@@ -70,16 +70,21 @@ monaco.editor.defineTheme(light_theme, {
   colors: {},
 });
 
-// Monaco's theme is global: all the editors follow the app's theme
-const useMonacoTheme = () => {
-  const dark = useIsDark();
-  useEffect(() => monaco.editor.setTheme(dark ? dark_theme : light_theme), [dark]);
-  return dark ? dark_theme : light_theme;
+// Monaco's theme is global: all the editors follow the app's theme. `always_dark`: they're dark while this one shows, e.g. full screen in
+// the dark viewer of inputs
+const useMonacoTheme = (always_dark = false) => {
+  const app_theme = useIsDark() ? dark_theme : light_theme;
+  const theme = always_dark ? dark_theme : app_theme;
+  useEffect(() => {
+    monaco.editor.setTheme(theme);
+    return theme === app_theme ? undefined : () => monaco.editor.setTheme(app_theme);
+  }, [theme, app_theme]);
+  return theme;
 }
 
 // Same props as react-monaco-editor, which we used to use
-const MonacoEditorImpl = ({ editorDidMount, ...props }) => {
-  const theme = useMonacoTheme();
+const MonacoEditorImpl = ({ editorDidMount, always_dark, ...props }) => {
+  const theme = useMonacoTheme(always_dark);
   return <Editor onMount={editorDidMount} theme={theme} {...props}/>;
 }
 

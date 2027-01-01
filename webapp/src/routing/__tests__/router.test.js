@@ -1,4 +1,5 @@
 // URL patterns must keep react-router@5 semantics: our routes and projects' configurations rely on them.
+import { route_paths } from '../route_paths';
 import { matchPath, matchRoutes } from '../router';
 import { matchAppRoute, routes as project_routes } from '../routes';
 
@@ -26,6 +27,11 @@ describe('matchRoutes', () => {
     expect(route.path).toBe("/:project_id+");
     expect(match.params.project_id).toBe("group/repo");
   });
+});
+
+// bug: cut short, it was the page of a project called "p/collections/..."
+test('a link to a collection that was cut short is still one', () => {
+  for (const id of ['abcdefghijklmnop', 'abcdefghijk', '7']) expect(matchPath(`/group/p/collections/${id}`, { path: route_paths.collection }).params).toMatchObject({ collection_id: id });
 });
 
 describe('matchPath', () => {

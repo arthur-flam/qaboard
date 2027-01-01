@@ -540,3 +540,28 @@ def test_a_site_decoder_with_from_pixels(tmp_path, monkeypatch):
   monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('raw', decoder),))
   image = decoded(thumbnails.make_thumbnail(str(tmp_path / 'a.raw'), 64))
   assert image.format == 'JPEG' and image.size == (64, 64)
+
+
+def test_lists_say_when_there_is_surely_no_thumbnail(monkeypatch):
+  """`thumbnail_url` is null for texts and sounds, unless something may draw them: the web app doesn't ask for it"""
+  from qaboard import images
+  from backend.inputs import previews
+  from backend.inputs.collections import serialize_input
+  sent, readers = set(), []
+  monkeypatch.setattr(images, 'site_readers', lambda: tuple(readers))
+  monkeypatch.setattr(previews, 'exists', lambda project_id, input_id: (project_id, input_id) in sent)
+  url = lambda path, database='/data': serialize_input({'id': 1, 'database': database, 'path': path}, 'p')['thumbnail_url']
+  asked = '/api/v1/inputs/1/thumbnail?project=p'
+  assert [url(path) for path in ('a.log', 'calls/a.WAV', 'a.png', 'a.mp4', 'a.bin', 'scene')] == [None, None, asked, asked, asked, asked]
+  # in the repository: the server has no file. In a bucket: its answer says why there's none
+  assert [url('a.png', database='tests/data'), url('a.log', database='s3://bucket')] == [None, asked]
+  # a run sent a preview
+  sent.add(('p', 1))
+  assert url('a.log') == url('a.png', database='tests/data') == asked
+  sent.clear()
+  # a site's decoder that reads them, or that doesn't say what it reads
+  readers.append(images.Reader('scopes', frozenset({'.csv'}), lambda path: (None, None)))
+  monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('scopes', None),))
+  assert (url('a.csv'), url('a.log')) == (asked, None)
+  monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('clouds', None), ('scopes', None)))
+  assert url('a.log') == asked

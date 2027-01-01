@@ -21,10 +21,10 @@ describe('highlight', () => {
 
   it('Python: keywords, strings, comments, calls', () => {
     const tokens = highlight(collection_python('night/hard-cases@1'), 'python');
-    expect(of(tokens, 'keyword')).toEqual(['from', 'import', 'for', 'in']);
-    expect(of(tokens, 'string')).toEqual(['"night/hard-cases@1"']);
-    expect(of(tokens, 'comment')).toEqual(['# item.database / item.path']);
-    expect(of(tokens, 'function')).toEqual(['get', 'print', 'len', 'print']);
+    expect(of(tokens, 'keyword')).toEqual(['import', 'as', 'for', 'in', 'with', 'as']);
+    expect(of(tokens, 'string')).toEqual(['"night/hard-cases@1"', '"hard-cases"', '"bytes"']);
+    expect(of(tokens, 'comment')).toEqual(['# what your code measures']);
+    expect(of(tokens, 'function')).toEqual(['get', 'start_run', 'log_metrics', 'stat']);
     expect(of(highlight('x = f"{a}" if b else None  # 1', 'python'), 'string')).toEqual(['f"{a}"']);
     expect(of(highlight('value_1 = 2.5', 'python'), 'number')).toEqual(['2.5']);
   });

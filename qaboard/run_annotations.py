@@ -12,7 +12,9 @@ The annotations a batch gives its runs (docs/design/annotations.md, "Annotations
   doesn't average results against two ground truths. The runs record it (`data.annotations`, `data.annotations_used`: payloads.py), so
   `--action-on-existing skip` does again those whose annotations changed, and comparisons leave out of their numbers the pairs that had others.
   They also say where those come from: the ids of their sets, and when the server gave them.
-- An annotation of a kind that this version doesn't know, e.g. a polygon of a newer server, stops the batch: its scores would be wrong without a word.
+- Annotations about the whole input have no region: they're apart, in `context.whole_input_annotations`, so that code that loops over boxes doesn't break when
+  someone says a photo is blurry. They count like the others in what the run records.
+- An annotation of a kind that this version doesn't know, e.g. a mask of a newer server, stops the batch: its scores would be wrong without a word.
 - `qa batch` asks the server once per batch, and gives each run its own with `qa --annotations`: all runs use the same, whatever changes meanwhile.
 """
 import base64
@@ -34,9 +36,11 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
-from .matching import INPUT_ANNOTATIONS, INPUT_REGION, area_label, is_region, knows_region, regions_overlap
+from .matching import INPUT_ANNOTATIONS, INPUT_REGION, area_label, regions_overlap
+from .regions import PLACE, SAID, is_region, knows_region, region_of
 
 if TYPE_CHECKING:
+  from .active_run import ActiveRun
   from .run import RunContext
 
 ONE_RUN_PER = ('input', 'annotation')
@@ -53,6 +57,8 @@ DIGEST_VERSION = 3
 MAX_SETS_USED = 20
 # attributes of an annotation (characters of JSON): when they're longer, QA-Board keeps their digest, to know if they changed
 MAX_ATTRIBUTES_KEPT = 500
+# the points of an outline, too: about 150 of them. All those of the one the run is about, that says which it is
+MAX_POINTS_KEPT = 2000
 # how the server answers itself when it lists a batch's runs (backend/api/tuning.py), read by qaboard.annotations: the body of a request => its answer
 asking: ContextVar[Callable[[dict[str, Any]], dict[str, Any]] | None] = ContextVar('asking', default=None)
 
@@ -125,14 +131,37 @@ def annotation_of(region: Any, said: Mapping | None = None) -> dict[str, Any] | 
   An annotation as run() gets it, from the `region` and the `annotation` (`said`) of an item of a collection or of qaboard.annotations.find(): {id, set, labels,
   description?, color?, attributes?, version, region}. A region that a script made has only its `region`, and no labels. None for a whole input
   """
-  from .iterators import region_of
   about = region_of(region)
   if about is None:
     return None
-  size = {key: region[key] for key in ('image_width', 'image_height') if key in region}
+  # said of it, not part of which region it is
+  size = {key: region[key] for key in SAID if key in region}
   if said is None or said.get('id') is None:
     return {'labels': [], 'region': about}
-  return {'labels': [], **said, 'region': {**about, **size}}
+  return {'labels': [], **for_runs(said), 'region': {**about, **size}}
+
+
+# what find() says of them that runs don't get: the same region with the same labels, whoever made it, and wherever its color comes from
+NOT_FOR_RUNS = ('created_by', 'created_at', 'method', 'set_color')
+
+
+def for_runs(said: Mapping) -> dict[str, Any]:
+  return {key: value for key, value in said.items() if key not in NOT_FOR_RUNS}
+
+
+def split(annotations: Iterable[Mapping] | None) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
+  """(those with a region, those about the whole input): context.annotations and context.whole_input_annotations. (None, None) when nobody asked for any"""
+  if annotations is None:
+    return None, None
+  given = [dict(a) for a in annotations]
+  return [a for a in given if a.get('region') is not None], [a for a in given if a.get('region') is None]
+
+
+def all_of(run_context: 'RunContext | ActiveRun') -> list[dict[str, Any]] | None:
+  """All the annotations a run got: what digest_of() and told() read. Those about the whole input first: they're few, and QA-Board keeps the first ones"""
+  if run_context.annotations is None and run_context.whole_input_annotations is None:
+    return None
+  return [*(run_context.whole_input_annotations or []), *(run_context.annotations or [])]
 
 
 def digest_of(annotation: Mapping | None, annotations: Sequence[Mapping] | None) -> str | None:
@@ -149,9 +178,18 @@ def digest_of(annotation: Mapping | None, annotations: Sequence[Mapping] | None)
 def _content(annotation: Mapping | None) -> dict | None:
   if annotation is None:
     return None
-  region = annotation.get('region') or {}
+  region = _shortened(annotation.get('region')) or {}
   return {'labels': sorted(annotation.get('labels') or []), **({'attributes': kept} if (kept := _kept(annotation.get('attributes'))) else {}),
-          'region': {key: region[key] for key in ('type', 'x', 'y', 'w', 'h', 'start', 'end') if region.get(key) is not None}}
+          'region': {key: region[key] for key in ('type', *PLACE, 'points_digest') if region.get(key) is not None}}
+
+
+
+def _shortened(region: Mapping | None) -> Mapping | None:
+  """The region that QA-Board keeps with a run: a long outline as its box, and what tells whether it changed"""
+  points = (region or {}).get('points')
+  if not region or not points or len(text := json.dumps(points, separators=(',', ':'))) <= MAX_POINTS_KEPT:
+    return region
+  return {**{key: value for key, value in region.items() if key != 'points'}, 'points_digest': hashlib.sha256(text.encode()).hexdigest()[:16]}
 
 
 def _kept(attributes: Mapping | None) -> dict | None:
@@ -172,13 +210,14 @@ def told(annotation: Mapping | None, annotations: Sequence[Mapping] | None, at: 
   sets = sorted({a['set_id'] for a in listed if a.get('set_id') is not None}, key=str)[:MAX_SETS_USED]
   used = {'version': DIGEST_VERSION, 'digest': digest, 'count': len(listed), **({'sets': sets} if sets else {}), **({'at': at} if at else {})}
   # their sets are said once
-  kept = [{**{key: value for key, value in a.items() if key != 'set_id'}, **({'attributes': kept} if (kept := _kept(a.get('attributes'))) else {})} for a in listed[:MAX_KEPT]]
+  kept = [{**{key: value for key, value in a.items() if key != 'set_id'}, **({'attributes': kept} if (kept := _kept(a.get('attributes'))) else {}),
+           **({'region': _shortened(a['region'])} if a.get('region') and a not in about else {})} for a in listed[:MAX_KEPT]]
   return {'annotations': kept or None, 'annotations_used': used if digest else None}
 
 
 def same_as(run_context: 'RunContext', known: Mapping | None) -> bool:
   """Whether the run that was done before, as QA-Board has it (`known`) or in its folder, had the annotations this one would get"""
-  digest = digest_of(run_context.annotation, run_context.annotations)
+  digest = digest_of(run_context.annotation, all_of(run_context))
   if digest is None:
     return True
   if known is not None:
@@ -215,15 +254,22 @@ def with_annotations(asked: Asked | None, contexts: Iterable['RunContext'], qato
   made = 0
   for context in contexts:
     on_input = found.get(name_of(context), [])
-    given = replace(context, extra_parameters={**context.extra_parameters, **parameter}, annotations=[dict(a) for a in on_input] if asked.gives else None, annotations_at=given_at)
+    regions, whole_input_annotations = split(on_input if asked.gives else None)
+    given = replace(context, extra_parameters={**context.extra_parameters, **parameter}, annotations=regions, whole_input_annotations=whole_input_annotations, annotations_at=given_at)
     if asked.one_run_per == 'input' or INPUT_REGION in context.extra_parameters:
       made += 1
       yield given
       continue
     for annotation in on_input:
+      if annotation['region'] is None:
+        continue
       made += 1
-      about = {**{key: value for key, value in annotation['region'].items() if key not in ('image_width', 'image_height')}, 'annotation': annotation['id']}
+      about = {**{key: value for key, value in annotation['region'].items() if key not in ('image_width', 'image_height', 'quote')}, 'annotation': annotation['id']}
       yield replace(given, extra_parameters={**given.extra_parameters, INPUT_REGION: about}, annotation=dict(annotation))
+  if not made and any(found.values()):
+    from .iterators import BatchError
+    raise BatchError(f'The batch "{contexts[0].batch}" has `one_run_per: annotation`, and {", ".join(asked.sets or ())} only {"has" if len(asked.sets or ()) == 1 else "have"} annotations about whole inputs: '
+                     'there are no regions to run on. Leave `one_run_per` out, for a run per input: `context.whole_input_annotations` has them.', contexts[0].batch, key='one_run_per')
   if contexts and (not made or (asked.gives and not any(found.values()))):
     from .ui import warning
     from .words import plural
@@ -319,7 +365,7 @@ def of_redone(contexts: Iterable['RunContext'], qatools_config) -> Iterator['Run
     question = json.loads(text)
     at, found = annotations_on(asking_it, Asked(gives=True, sets=tuple(question.get('sets') or ()) or None, labels=tuple(question.get('labels') or ()) or None), qatools_config)
     for context in asking_it:
-      context.annotations, context.annotations_at = [dict(a) for a in found.get(name_of(context), [])], at
+      (context.annotations, context.whole_input_annotations), context.annotations_at = split(found.get(name_of(context), [])), at
   yield from contexts
 
 
@@ -348,12 +394,16 @@ def annotations_on(contexts: Sequence['RunContext'], asked: Asked, qatools_confi
   answers: dict[str, Any] = {}
   try:
     for item in find(list(asked.sets) if asked.sets else None, labels=list(asked.labels) if asked.labels else None, inputs=files,
-                     project=_collection_project(qatools_config), _for_a_batch=answers):
-      annotation = annotation_of(item.region, item.annotation) if knows_region(item.region) else None
+                     project=_collection_project(qatools_config), whole_inputs=True, _for_a_batch=answers):
+      annotation: dict[str, Any] | None
+      if item.region is None:
+        annotation = {'labels': [], **for_runs(item.annotation or {}), 'region': None}
+      else:
+        annotation = annotation_of(item.region, item.annotation) if knows_region(item.region) else None
       if annotation is None:
         kind = item.region.get('type') if isinstance(item.region, dict) else None
         raise BatchError(f'The batch "{batch}" uses {(item.annotation or {}).get("set")}, that has annotations this version of qa can\'t read on {item.path}'
-                         f'{f" (of type {kind})" if kind else " (about the whole input)"}: its runs would be scored without them. Upgrade it: pip install -U qaboard. Or choose other sets.', batch, key='annotations')
+                         f'{f" (of type {kind})" if kind else ""}: its runs would be scored without them. Upgrade it: pip install -U qaboard. Or choose other sets.', batch, key='annotations')
       found.setdefault(_whole(item.database, item.path), []).append(annotation)
   except CollectionError as e:
     raise BatchError(f'The batch "{batch}" uses annotations: {e.message}', batch, key='annotations') from None
@@ -390,16 +440,17 @@ def as_option(run_context: 'RunContext', folder: Path, shares_folder: bool = Tru
   The value of `qa --annotations` for a run, None without annotations: JSON, or the path of a JSON file when it's long. The file is in `folder`, named by its content.
   `shares_folder`: whether the machine that runs sees it, else the JSON is compressed. `dryrun`: too, without writing files, unless that's too long for a command
   """
-  if run_context.annotations is None and (run_context.annotation is None or run_context.annotation.get('id') is None):
+  annotations = all_of(run_context)
+  if annotations is None and (run_context.annotation is None or run_context.annotation.get('id') is None):
     return None  # a region that a script made is all in the run's parameters
-  text = json.dumps({'annotation': run_context.annotation, 'annotations': run_context.annotations, 'at': run_context.annotations_at}, sort_keys=True, separators=(',', ':'))
+  text = json.dumps({'annotation': run_context.annotation, 'annotations': annotations, 'at': run_context.annotations_at}, sort_keys=True, separators=(',', ':'))
   if len(text) <= MAX_ON_COMMAND_LINE:
     return text
   if not shares_folder or dryrun:
     compressed = COMPRESSED + base64.b64encode(gzip.compress(text.encode(), mtime=0)).decode()
     if len(compressed) > MAX_ARGUMENT and not shares_folder:
       from .iterators import BatchError
-      raise BatchError(f'{run_context.rel_input_path} has {len(run_context.annotations or [])} annotations: too many to give a run on a machine that shares no folder with this one. '
+      raise BatchError(f'{run_context.rel_input_path} has {len(annotations or [])} annotations: too many to give a run on a machine that shares no folder with this one. '
                        'Choose fewer sets or labels in the `annotations` of the batch, or mount a shared folder.', run_context.batch, key='annotations')
     if len(compressed) <= MAX_ARGUMENT:
       return compressed
@@ -413,7 +464,7 @@ def as_option(run_context: 'RunContext', folder: Path, shares_folder: bool = Tru
 
 
 def from_option(value: str) -> tuple[dict | None, list[dict] | None, str | None]:
-  """(annotation, annotations, when QA-Board gave them) of a run, from `qa --annotations`. Raises a ValueError that says what's wrong"""
+  """(annotation, annotations, when QA-Board gave them) of a run, from `qa --annotations`. `annotations`: all of them, to split(). Raises a ValueError that says what's wrong"""
   if value.startswith(COMPRESSED):
     try:
       value = gzip.decompress(base64.b64decode(value[len(COMPRESSED):])).decode()
@@ -433,7 +484,9 @@ def from_option(value: str) -> tuple[dict | None, list[dict] | None, str | None]
   if isinstance(data, dict) and not data.keys() & {'annotation', 'annotations'}:
     annotations = 0  # a batch's {sets, labels}, a COCO file...
   is_annotation = lambda a: isinstance(a, dict) and is_region(a.get('region'))
-  if not (annotations is None or (isinstance(annotations, list) and all(map(is_annotation, annotations)))) or not (annotation is None or is_annotation(annotation)):
+  # one about the whole input says it, with a null region: another one forgot it
+  is_given = lambda a: is_annotation(a) or (isinstance(a, dict) and 'region' in a and a['region'] is None)
+  if not (annotations is None or (isinstance(annotations, list) and all(map(is_given, annotations)))) or not (annotation is None or is_annotation(annotation)):
     raise ValueError('expected a list of annotations, [{"labels": ["car"], "region": {"type": "bbox", "x": 0, "y": 0, "w": 8, "h": 8}}]')
   at = data.get('at') if isinstance(data, dict) else None
   return annotation, None if annotations is None else [{'labels': [], **a} for a in annotations], at if isinstance(at, str) else None
@@ -504,7 +557,7 @@ def _is_a_crop(run: Mapping) -> bool:
   if INPUT_ANNOTATIONS in parameters or not is_region(about) or not (len(listed) == (_used(run) or {}).get('count') == 1):
     return False
   region = listed[0].get('region') or {}
-  return all(region.get(key) == about.get(key) for key in ('x', 'y', 'w', 'h', 'start', 'end'))
+  return all(region.get(key) == about.get(key) for key in (*PLACE, 'points_digest'))
 
 
 def change_words(change: Mapping[str, Any]) -> str:

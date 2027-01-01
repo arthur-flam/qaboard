@@ -8,7 +8,7 @@ import { inputQuery, input_name, thumbnail_url, is_browser_image, file_kind } fr
 import { input_pictures, may_be_served } from "./pictures";
 import { PreviewTag } from "./PreviewTag";
 import { is_preloaded, loadInputImage } from "./preload";
-import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
+import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here, reason_icon } from "./InputGrid";
 import { ref } from '../publicIds';
 import FolderFiles from "./FolderFiles";
 import { NonIdealState } from "../components/states";
@@ -18,9 +18,7 @@ const InputImage = lazy(loadInputImage);
 // the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
 const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => ({ default: module.AudioUrlViewer })));
 const VideoViewer = lazy(() => import("../viewers/videos/VideoUrlViewer"));
-const TextViewer = lazy(() => import("../viewers/text"));
-
-export const format_bytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+const TextInput = lazy(() => import("./TextInput").then(module => ({ default: module.TextInput })));
 
 // Whether an image loads: 'loading', 'ok' or 'error'
 const useImageStatus = url => {
@@ -65,7 +63,7 @@ const NoPreview = ({ input, url, attempt, onRetry, refusal }) => {
   const [title, why] = no_preview_words(problem, { shared_paths });
   return <NonIdealState
     className={Classes.DARK}
-    icon={about_format || problem.reason === 'busy' || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
+    icon={not_read_here(problem, { shared_paths }) ? 'media' : reason_icon(problem.reason)}
     title={about_format ? 'No preview' : title}
     description={<>
       {refusal && <>The image server didn't show this file: {refusal.message}. </>}
@@ -79,12 +77,11 @@ const NoPreview = ({ input, url, attempt, onRetry, refusal }) => {
 // The images that come with it (a raw's .bmp or .png, by the site's sidecar rules): the viewer switches to them
 export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
 const the_input = '';
+// the height of what switches, with its margin
+const SWITCHER = 40;
 
 // Under the viewer's header, above its keys, with the video's own controls
 const video_height = window_height => window_height - 220;
-
-// Text files bigger than this open as a link: the text viewer loads all of it
-const max_text_bytes = 5 * 1024 ** 2;
 
 // A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
 // iiif: its image server's address, for the images browsers don't decode; onImageError: it doesn't show it
@@ -105,16 +102,14 @@ const FileView = ({ name, url, size, iiif, onImageError, syncKey, editing }) => 
       <VideoViewer key={url} src={url} maxHeight={video_height} {...editing}/>
     </Suspense>
   </div>;
-  if (kind === 'text' && !(size > max_text_bytes)) return <div className="qa-viewer-file qa-viewer-text">
-    <Suspense fallback={<Spinner size={32}/>}>
-      <TextViewer key={url} text_url_new={url} filename={name} alone max_lines={60} word_wrap/>
-    </Suspense>
-  </div>;
+  if (kind === 'text') return <Suspense fallback={<Spinner size={32}/>}>
+    <TextInput key={url} url={url} name={name} size={size} editing={editing}/>
+  </Suspense>;
   return <NonIdealState
     className={Classes.DARK}
     icon="document"
-    title={kind === 'text' ? 'Too big to show' : 'No viewer for this file'}
-    description={<>{kind === 'text' ? `${format_bytes(size)}: the viewer shows text files up to ${format_bytes(max_text_bytes)}.` : `QA-Board opens images, audio, videos and text here.`} {link}</>}
+    title="No viewer for this file"
+    description={<>QA-Board opens images, audio, videos and text here. {link}</>}
   />;
 };
 
@@ -144,9 +139,9 @@ const InputImageOrSidecars = ({ project, input, data, pending, editing, onPictur
   const sidecar = images.find(file => file.name === shown);
   const picture = sidecar
     ? <Suspense fallback={<Spinner size={32}/>}>
-      <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
+      <InputImage key={sidecar.url} syncKey={`input-${input.id}`} above={SWITCHER} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
     </Suspense>
-    : <InputFile project={project} input={input} data={data} pending={pending} not_read={data?.not_read} editing={editing} onPicture={onPicture}/>;
+    : <InputFile project={project} input={input} data={data} pending={pending} not_read={data?.not_read} editing={editing} onPicture={onPicture} above={images.length > 0 ? SWITCHER : 0}/>;
   if (images.length === 0) return picture;
   return <div className="qa-viewer-pictures">
     <SegmentedControl
@@ -166,9 +161,9 @@ const Opening = ({ placeholder: { url, width = 4, height = 3 } }) => <div classN
   <img src={url} alt="" style={{ '--qa-aspect': width / height }} onError={event => { event.currentTarget.style.visibility = 'hidden'; }}/>
 </div>;
 
-// onPicture({preview, rendered}): whether the image shown is the server's preview, or an image server's, rather than the file
-// (annotations are in the file's pixels: they're converted)
-const InputFile = ({ project, input, data, pending, not_read, editing, onPicture }) => {
+// onPicture({preview, rendered, nothing}): whether the image shown is the server's preview, or an image server's, rather than the file
+// (annotations are in the file's pixels: they're converted), and whether there's no image at all
+const InputFile = ({ project, input, data, pending, not_read, editing, onPicture, above }) => {
   const { image_servers } = useSiteConfig();
   const pictures = input_pictures({ project, input, data, image_servers });
   // the one shown: those before it failed
@@ -179,16 +174,17 @@ const InputFile = ({ project, input, data, pending, not_read, editing, onPicture
   const use_preview = is_preview && !waiting;
   // why the image server didn't show it
   const [refusal, setRefusal] = useState(null);
-  useEffect(() => {
-    onPicture?.({ preview: use_preview, rendered });
-    // oxlint-disable-next-line react/exhaustive-deps -- when it changes
-  }, [use_preview, rendered]);
   const [attempt, setAttempt] = useState(0);
   const onRetry = useCallback(() => setAttempt(a => a + 1), []);
   // the largest the server makes
   const preview = use_preview ? attempt_url(image.url, attempt) : null;
   const preview_status = useImageStatus(preview);
-  if (use_preview && preview_status === 'error') return not_read
+  const nothing = use_preview && preview_status === 'error';
+  useEffect(() => {
+    onPicture?.({ preview: use_preview, rendered, ...(nothing ? { nothing } : {}) });
+    // oxlint-disable-next-line react/exhaustive-deps -- when it changes
+  }, [use_preview, rendered, nothing]);
+  if (nothing) return not_read
     ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
     : <NoPreview input={input} url={preview} attempt={attempt} onRetry={onRetry} refusal={refusal}/>;
   // the grid's thumbnail, that the browser has, or the server's preview: loaded ahead (preload.js), or when the image is slow
@@ -201,6 +197,7 @@ const InputFile = ({ project, input, data, pending, not_read, editing, onPicture
   return <Suspense fallback={<Opening placeholder={placeholder}/>}>
     <InputImage
       syncKey={`input-${input.id}`}
+      above={above}
       image={waiting ? { loading: true, label: image.label, placeholder } : { ...image, ...(use_preview ? { url: preview } : {}), placeholder }}
       onImageError={use_preview ? undefined : error => {
         if (rendered) setRefusal(error);

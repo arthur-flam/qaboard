@@ -219,6 +219,8 @@ class Output(Base):
           postgresql_where=text("deleted IS NOT TRUE")),
     # When a run ends, we check if the `qa batch` command that started it has pending runs (backend/notifications/)
     Index('idx_outputs_pending_root_command', text("(data->>'root_command_id')"), postgresql_where=text("is_pending")),
+    # The batches that ran on a collection (inputs/collection_contents.py). Created by the migration e6a8c0d2f4b7.
+    Index('ix_outputs_collection_batch', text("(data->>'collection_id')"), 'batch_id', postgresql_where=text("(data->>'collection_id') IS NOT NULL")),
     # What runs now, for "Activity" (backend/run_activity.py): few runs are pending at a time
     Index('ix_outputs_active', 'batch_id', postgresql_where=text("is_pending")),
     # The batches with failed runs, for the home page (api/commit_lists.py get_batches ?status=failed): few runs fail.

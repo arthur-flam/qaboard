@@ -106,12 +106,22 @@ test('without a recording date: the file\'s, else the first run\'s, and it says 
 describe('the Date section', () => {
   const dates = {
     recorded: { count: 7, unknown: 0, days: [['2025-03-01', 3], ['2025-03-03', 4]], estimated: { file: 2, run: 1 } },
-    modified: { count: 5, unknown: 2, days: [['2025-06-10', 5]] },
+    modified: { count: 5, unknown: 2, days: [['2025-06-10', 4], ['2025-06-12', 1]] },
   };
   const Page = ({ onFilters, initial = {}, answer = dates }) => {
     const [filters, setFilters] = useState({ recorded: '', modified: '', ...initial });
-    return <Dates dates={answer} filters={filters} setFilters={changes => { onFilters?.(changes); setFilters({ ...filters, ...changes }); }}/>;
+    return <Dates explain dates={answer} filters={filters} setFilters={changes => { onFilters?.(changes); setFilters({ ...filters, ...changes }); }}/>;
   };
+
+  test('all on one day: the day, unless the filter says others', () => {
+    const answer = { ...dates, recorded: { count: 7, unknown: 0, days: [['2025-03-01', 7]] } };
+    const first = render(<Page answer={answer}/>);
+    expect(screen.getByText('Mar 1, 2025')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /inputs/ })).toBeNull();
+    first.unmount();
+    render(<Page answer={answer} initial={{ recorded: '2025-02-01..' }}/>);
+    expect(screen.getByRole('button', { name: 'Mar 1, 2025: 7 inputs' })).toBeInTheDocument();
+  });
 
   test('a bar keeps its days, again clears; the other date has its own filter', () => {
     const onFilters = vi.fn();
@@ -126,14 +136,14 @@ describe('the Date section', () => {
     fireEvent.click(bar);
     expect(onFilters).toHaveBeenLastCalledWith({ recorded: '' });
     fireEvent.click(within(section).getByRole('radio', { name: 'Modified' }));
-    fireEvent.click(within(section).getByRole('button', { name: 'Jun 10, 2025: 5 inputs' }));
+    fireEvent.click(within(section).getByRole('button', { name: 'Jun 10, 2025: 4 inputs' }));
     expect(onFilters).toHaveBeenLastCalledWith({ modified: '2025-06-10' });
     expect(within(section).getByText('2 inputs with no modified date: left out')).toBeInTheDocument();
   });
 
   test('the slider: a range of days, live while people drag, a filter once they release it', () => {
     const onFilters = vi.fn();
-    render(<Page onFilters={onFilters}/>);
+    render(<Page onFilters={onFilters} answer={{ ...dates, modified: { count: 5, unknown: 0, days: [['2025-06-10', 5]] } }}/>);
     const start = screen.getByRole('slider', { name: 'Start of the days recorded' });
     fireEvent.keyDown(start, { key: 'ArrowRight' });
     // 3 days, the first left out

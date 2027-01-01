@@ -531,6 +531,8 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("oauth.py", "oauth_token"), ("oauth.py", "oauth_revoke"),
   # it changes nothing: as open as an input's annotations (GET), it checks project.read
   ("input_annotations.py", "find_annotations"),
+  # the same for which inputs the project has
+  ("inputs.py", "find_inputs"),
   # users waiting for an admin say why they need access: it checks their pending session itself
   ("sign_in.py", "my_access_request"),
   # the CLI sends results, checked by ingest_access: anonymous unless ingest.auth is "token" (see "Known issues" in SECURITY.md)
@@ -1776,6 +1778,8 @@ PROJECT_CHECKS = {
   "check_create",
   # what POST /annotations/find answers (api/input_annotations.py): require_project_access on the request's project
   "annotations_found",
+  # and GET /annotations, /annotations/summary (api/annotations_browse.py)
+  "annotations_asked",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
   # people's pages (api/people.py): can('project.read') on each project of what they list, memoized

@@ -14,6 +14,7 @@ import { changedAdjustments, filterPrimitives, normalizeAdjustments } from '../.
 import { AdjustmentsPanel, DiffLegend, DiffSettings, Histogram, RegionsMenu, RegionsStrip } from '../../image-viewer/panels';
 import { PixelTiles } from '../../image-viewer/pixelTiles';
 import { regionAsYaml, scaleRegion } from '../../image-viewer/regions';
+import { fullscreenTarget, toggleFullscreen as switchFullscreen, useFullscreen } from '../../image-viewer/fullscreen';
 import { imageColors } from '../../image-viewer/sources';
 import { formatSize, sizesDiffer } from '../../image-viewer/grid';
 import { compareTag, CompareWithMenu, pickedImage } from '../../image-viewer/compareWith';
@@ -274,12 +275,7 @@ export const VideoCompare = ({
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  const [fullscreen, setFullscreen] = useState(false);
-  useEffect(() => {
-    const onChange = () => setFullscreen(!!root.current && document.fullscreenElement === root.current);
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, []);
+  const fullscreen = useFullscreen(root);
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
   // In full screen, the videos take the room left by the header, the transport and the histogram, centered in it
   const area = useRef(null);
@@ -720,10 +716,7 @@ export const VideoCompare = ({
     if (compareWith.some(c => c.id === last_other.current)) return pickCompared(last_other.current);
     setPickerOpen(true);
   };
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement === root.current) document.exitFullscreen?.();
-    else root.current?.requestFullscreen?.().catch(error => notify(`Can't go full screen: ${error.message}`));
-  };
+  const toggleFullscreen = () => switchFullscreen(root.current, error => notify(`Can't go full screen: ${error.message}`));
   const setValues = value => {
     if (value !== 'off') last_values.current = value;
     setValuesSetting(value);
@@ -847,7 +840,7 @@ export const VideoCompare = ({
       const target = event.target;
       if (target instanceof Element && target.closest('input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]')) return;
       const focus = document.activeElement;
-      const active = document.fullscreenElement === element
+      const active = (!!document.fullscreenElement && document.fullscreenElement === fullscreenTarget(element))
         || (!document.fullscreenElement && (element.contains(focus) || (hovered_viewer === element && (!focus || focus === document.body))));
       const around = !active && marking.current.around && !document.fullscreenElement && isForEditor(event, element, marking.current.main);
       if (!active && !around) return;

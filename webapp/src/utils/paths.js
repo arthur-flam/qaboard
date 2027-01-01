@@ -83,6 +83,14 @@ const pasted_path = text => {
 /** @type {(path: string) => boolean} */
 const is_windows_path = path => /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\|\/\/(?!\/))/.test(path) || path.includes('\\')
 
+// A path people copied anywhere ("Copy path", Explorer, a terminal), as the server writes it: what to search, or to open
+/** @type {(text: string) => string} */
+const server_path_of = text => {
+  // (a name may start or end with a space: only what's around quotes goes)
+  const path = /^\s*(["']).*\1\s*$/.test(text) ? pasted_path(text) : text
+  return is_windows_path(path) ? windows_to_linux(path.trim()) ?? path : path
+}
+
 // The shares and drives of the path mappings, as Windows users write them: what Windows paths must start with
 const windows_roots = () => [...new Set(_path_mappings.map(([windows_prefix]) => windows_prefix.replace(/\//g, '\\').replace(/\\+$/, '')))]
 
@@ -136,7 +144,7 @@ const input_file_path = (database, path, buckets) => {
 }
 
 export { is_bucket_url, in_input_buckets, input_file_path, readsFolders }
-export { setPathMappings, hasPathMappings, sharesPaths, exportDestinations, pasted_path, is_windows_path, windows_roots, likely_windows, path_to_windows, linux_to_windows, windows_to_linux, file_url, run_file_url, folder_url, absolute_link, folder_link }
+export { setPathMappings, hasPathMappings, sharesPaths, exportDestinations, pasted_path, server_path_of, is_windows_path, windows_roots, likely_windows, path_to_windows, linux_to_windows, windows_to_linux, file_url, run_file_url, folder_url, absolute_link, folder_link }
 
 const path_regex = /^(\\\\[^\\]+)(\\[^\\]+)/;
 /** @type {(path: string) => string | null} */

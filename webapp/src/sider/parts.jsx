@@ -147,7 +147,7 @@ export const SiderMenu = styled.div`
     }
     && .qa-sider-item > .bp6-menu-item-label {
         color: inherit;
-        opacity: 0.6;
+        opacity: 0.75;
     }
     /* Hints (e.g. failures on Logs) must stand out */
     && .qa-sider-item > .bp6-menu-item-label.${logs_hint_class} {

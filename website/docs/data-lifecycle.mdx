@@ -4,8 +4,7 @@ sidebar_label: Data from scripts
 title: Data from scripts
 description: "Register inputs before any run, describe them, sample and save collections from Python, use them in training code, and work with labeling tools on the same files."
 ---
-What the web app does with [your data](/docs/user-guide/data), a script can do: register new captures, describe them, sample a balanced set and
-save it as a collection, read it back in a training. This page is for whoever writes those scripts, or feeds QA-Board from another tool.
+What the web app does with [your data](/docs/user-guide/data), a script can do: register new captures, describe them, save a sample as a collection, read it back in a training.
 
 **None of it is needed to start.** Once `qa` knows where your inputs are (`database` in *qaboard.yaml*, see [inputs](/docs/inputs)), every
 input it runs on shows on the project's **Inputs** page, with its runs. QA-Board keeps a catalog, where each file is and what's
@@ -38,6 +37,7 @@ for item in qaboard.annotations.find("labels/road-users"):
 | | Give a tool a folder instead of a list | [Links to the files](#folders) |
 | **Annotations** | Import labels, e.g. a COCO file | [`qa annotations import`, `qaboard.annotations.save()`](#import-labels) |
 | | Read what people marked | [`qaboard.annotations.find()`](#regions) |
+| | Correct it with a script | [`qaboard.annotations.update()`](#correct-annotations) |
 | | Score a batch's runs against it, or run on each region | No script: [two lines in the batch file](/docs/annotations-in-batches) |
 | | Label in another tool | [CVAT, Label Studio, FiftyOne...](#annotation-tools) |
 
@@ -61,7 +61,8 @@ import qaboard
 qaboard.inputs.add(["night/0001.raw", "night/0002.raw"], database="/mnt/data", metadata={"sensor": "imx766"})
 ```
 
-With absolute paths and no `database`, it uses the one your project's inputs are in, and says which.
+With absolute paths and no `database`, it uses the one your project's inputs are in, and says which. The answer's `not_found` lists the new files that the server looked for and didn't find, e.g. mistyped paths: they're added anyway.
+It looks for a few seconds: `not_checked` is how many it had no time for.
 
 Registering copies nothing: QA-Board records the path. To show thumbnails and open inputs in the viewer, the server
 must read the folder: administrators add it to the [data folders](/docs/backend-admin/storage#data-folders), and
@@ -150,8 +151,10 @@ For a [region of an input](/docs/user-guide/annotations#crops), `item.region` sa
 `/mnt/data/...` into the share's path. `item.database` and `item.path` are the input's name in QA-Board, the same
 everywhere.
 
+To make a run of each item, [give it to `start_run()`](/docs/user-guide/inputs-and-collections#from-python).
+
 From the shell, `qa collections show night/hard-cases@2` prints the paths. On the commit page, each batch says
-the collection and the version it ran on.
+the collection and the version it ran on, and the collection's page lists the batches and the runs of `start_run(item)`.
 
 ## Get a collection as a folder {/* #folders */}
 Some tools want a folder. Make one when you need it, with links to the files:
@@ -167,13 +170,10 @@ for item in qaboard.collections.get("night/hard-cases@2"):
     link.symlink_to(item.absolute_path)     # on Windows without the right to make links: shutil.copy
 ```
 
-Links don't protect the files: someone who can write to your data can edit it through the link. Read-only data is
-a matter of permissions on the folders the data is in. If your team needs collections as a folder that is always
-there, tell us.
+Links don't protect the files: someone who can write to your data can edit it through the link.
 
 ## Import labels {/* #import-labels */}
-Labels you already have become a set of [annotations](/docs/user-guide/annotations): the ground truth under your detector's boxes.
-You need a `qa` newer than 2.2.0, signed in with `qa auth login`, and a project that had a run.
+Labels you already have become a set of [annotations](/docs/user-guide/annotations): the ground truth under your detector's boxes. You need a `qa` newer than 2.2.0, and a project that had a run.
 
 From a **COCO file**, in a terminal:
 
@@ -182,16 +182,11 @@ qa annotations import labels/road-users labels.json --images /mnt/datasets/stree
 #=> labels/road-users (new set): 1,204 added
 ```
 
-The set is then ready to use, e.g. as the ground truth of a batch ([how](/docs/annotations-in-batches)):
-
-```yaml title="qa/batches.yaml"
-street:
-  inputs: [street/*.jpg]
-  annotations: {sets: labels/road-users}
-```
-
 `labels/road-users` is the set, made if there's none, and `--images` the folder of the file's images. In the project's repository, *qaboard.yaml* says the project; elsewhere, add
-`--project kitefin/detector`.
+`--project kitefin/detector`. The set is then ready to [score a batch](/docs/annotations-in-batches).
+
+- **Only boxes are imported**, and `qa` says how many annotations have a mask. Add `--outlines` for the outlines too. Objects drawn in several parts, with holes, or with more than 1,000 corners keep their box. Keypoints are never imported.
+- **The import stops** when none of the images are in the folder. If only the server can see them, add `--allow-missing`.
 
 For **any other format**, give the annotations of each file to `qaboard.annotations.save()`:
 
@@ -202,25 +197,46 @@ saved = qaboard.annotations.save("labels/road-users", {
     "/mnt/datasets/street/0001.png": [
         {"id": 17, "label": "cyclist", "x": 352, "y": 196, "w": 160, "h": 206, "attributes": {"occluded": True}},
     ],
-    "/mnt/datasets/street/0002.png": [],    # nothing to find here
+    "/mnt/datasets/street/0002.png": [],    # not annotated anymore: deletes what was imported
 }, project="kitefin/detector")
 print(saved, saved.refused)
 ```
 
-- **Regions** are in the image's pixels, from its top left corner. For sounds and videos, give `start` and `end` in seconds.
+- **Regions** say what's marked, in the image's pixels from its top left corner, seconds, or line numbers from 1:
+
+  | Give | For |
+  |---|---|
+  | `"x"`, `"y"`, `"w"`, `"h"` | A box |
+  | `"points": [[0, 90], [40, 60], [80, 90]]` | An outline: 3 to 1,000 corners |
+  | `"x"`, `"y"` | A point |
+  | `"start"`, `"end"` | A part of a sound or a video |
+  | `"first_line"`, `"last_line"` | Lines of a text. What they say is read from the file, when it's on this machine |
+  | `"region": None`, with a `label` or a `description` | The whole input: `{"label": "blurry", "region": None}` |
+
+  The fields say which region it is, without its `type`. Fractions of the image's size, as in YOLO files, are refused: multiply them by its width and height.
 - **`id`** is what your tool calls the annotation. It can change at each export: annotations that say the same are the same. Without it, a box that moves counts as another one.
 - **From pandas**, give each file's rows: `{path: rows.drop(columns="path") for path, rows in df.groupby("path")}`, with the columns named as above.
+  - One table can have boxes, times, lines and outlines, each with its columns: leave empty those that a row doesn't use. A row with only some of a region's values, e.g. `start` without `end`, is refused.
+  - For points, leave out the columns `w` and `h`, or give `"region": {"type": "point", "x": 10, "y": 20}`: with an empty `w` and `h`, it could be a box that misses its size, and it's refused.
+  - For labels of whole files, give a column `region` with `None`, and none of the columns above: an empty row of a table that has them could be a region that was forgotten, and it's refused.
 - **From a script or a model**, say it: `method="script"`, or `method="model:yolo-11"`.
-- To change a COCO file on the way, or for images that aren't in one folder, use `qaboard.annotations.from_coco("labels.json", images=...)`, that gives `save()` what it needs.
+- To change a COCO file on the way, or for images that aren't in one folder, use `qaboard.annotations.from_coco("labels.json", images=...)`, that gives `save()` what it needs (`outlines=True` for the outlines too).
 
-**When the labels change, import them again.** The set follows the file: boxes are added, updated and deleted. What people drew, corrected or deleted in QA-Board stays as they
-left it: `saved.kept_annotations` lists them, to correct your file too. Files you don't give stay as they are too, so you can import a dataset in parts.
+### When the labels change, import them again {/* #import-again */}
+For each file you give, the set follows your list: annotations are added, updated and deleted. Files you don't give stay as they are, so you can import a dataset in parts.
 
-Annotations that aren't valid, e.g. a box outside its image, are listed, and the others are saved. Only boxes come from a COCO file, not masks nor keypoints: `qa` says how many have a mask. It stops when none of the images are
-in the folder; if only the server can see them, add `--allow-missing`.
+| In what `save()` returns | |
+|---|---|
+| `kept_annotations` | What people, or [your scripts](#correct-annotations), corrected in QA-Board, or deleted: it stays as they left it. Correct your file too |
+| `refused` | Those that aren't valid, e.g. a box outside its image. The others are saved. A refused one never deletes anything: when it has no `id` that QA-Board knows, all those the file had stay |
+| `not_found` | Files new to QA-Board that the server looked for and didn't find, e.g. mistyped paths. They're added to the project's inputs anyway. It can't tell for folders that it doesn't read |
+| `unknown` | Files given an empty list that QA-Board doesn't know: there was nothing to delete |
+
+**An input has at most** 10,000 annotations per set, and 10 MB of them as JSON in one `save()`. Over that, `save()` stops with an error that names the input, and the inputs it already sent are saved. Give outlines with fewer points,
+shorter descriptions, or use several sets.
 
 ## Read annotations {/* #regions */}
-`qaboard.annotations.find()` gives the regions of one or more sets of [annotations](/docs/user-guide/annotations), as items you can save as a collection,
+`qaboard.annotations.find()` gives what's in one or more sets of [annotations](/docs/user-guide/annotations), as items you can save as a collection,
 crop to train on, or compare with what your code finds:
 
 ```python
@@ -231,6 +247,8 @@ cyclists = list(qaboard.annotations.find("review/missed", labels="cyclist"))
 qaboard.collections.create("street/cyclists", cyclists)
 
 for item in cyclists:
+    if item.region["type"] not in ("bbox", "polygon"):
+        continue    # a point, or lines of a text: there's no box to crop
     x, y, w, h = (item.region[key] for key in "xywh")    # in the pixels of the photo as shown: turn it upright first
     crop = ImageOps.exif_transpose(Image.open(item.absolute_path)).crop((x, y, x + w, y + h))
     print(crop.size, item.annotation["labels"], item.annotation.get("description"))
@@ -239,16 +257,48 @@ for item in cyclists:
 - **Several sets**: names or patterns, `find(["labels/road-users", "noise/*"])`. Without any, `find()` gives those of every set you see, but the archived.
 - **As they were**: `find("labels/road-users@2027-09-01")` gives the regions as they were at the end of that day ([dates](/docs/annotations-in-batches#annotation-dates)), e.g. to train again on the same labels.
 - **Several labels**: `labels=["cyclist", "pedestrian"]` gives the regions that have one of them.
-- **Some files**: `inputs=paths` gives the regions of these files only, e.g. the ground truth of a run's input:
-  `qaboard.annotations.find("labels/road-users", inputs=[context.input_path])`. Ask for all your files at once in a script: thousands take one request.
-  To have QA-Board know what a script's score depends on, give them to the run: `qaboard.start_run(path, annotations=truth)`. When someone corrects one, comparisons
-  then say so instead of showing a regression. In a batch, let `qa` do it: with [`annotations`](/docs/annotations-in-batches), `run()` finds them in `context.annotations`.
+- **Some files**: `inputs=paths` gives the regions of these files only. Ask for all your files at once: thousands take one request.
+- **A script's ground truth**: give it to the run, `qaboard.start_run(path, annotations=list(qaboard.annotations.find("labels/road-users", inputs=[path])))`. When someone corrects it, comparisons
+  then say so instead of showing a regression. The annotations of other files are refused. In a batch, let `qa` do it: with [`annotations`](/docs/annotations-in-batches), `run()` finds them in `context.annotations`.
 
-Regions of [sounds and videos](/docs/user-guide/annotations#time) have a `start` and an `end`, in seconds, and no box unless it was drawn in a video:
-`{"type": "interval", "start": 12.4, "end": 15.0}`.
+**Not all regions are boxes**: `item.region["type"]` says what each is, [with which fields](/docs/annotations-in-batches#regions).
+
+**Labels of whole files** are left out, and a line on stderr says how many there are. To get them too, add `whole_inputs=True`: their `item.region` is `None`:
+
+```python
+truth = list(qaboard.annotations.find("review/usable", whole_inputs=True))
+unusable = [item for item in truth if item.region is None and "bad" in item.annotation["labels"]]
+```
+
+A collection saved from them has each file once, without these labels: it says what to run on, not what people said.
+
+`item.annotation` also says who made each, `created_by` (a user name), when, `created_at`, and how, `method`: `manual`, `import`, `script` or `model:<name>`. For an import, it's who ran it.
+
+### Correct annotations with a script {/* #correct-annotations */}
+Change what `find()` gives, and hand it to `update()`, or to `delete()`:
+
+```python
+import qaboard
+
+wrong = list(qaboard.annotations.find("labels/road-users", labels="cyclits", whole_inputs=True))
+for item in wrong:
+    item.annotation["labels"] = ["cyclist" if label == "cyclits" else label for label in item.annotation["labels"]]
+print(qaboard.annotations.update(wrong))    # 12 updated
+
+qaboard.annotations.delete(qaboard.annotations.find("labels/road-users", labels="test"))
+```
+
+It's like correcting them in the web app, whether they were imported or drawn: you need to be allowed to edit their set, and importing your file again keeps the corrections, and doesn't bring back what you deleted.
+- **What can change** is the `region`, `labels`, `description`, `color` and `attributes`. To take a value off, set it to `None`. Those you don't change, or don't give, stay as they are.
+- **When someone changed one since you read it**, it isn't overwritten: it's in `kept_annotations`. Those that aren't valid are in `refused`, and the others are saved.
+
+**Which function to use:**
+- `save()` when your list has all there is to say of a file: labels from another tool, or what a model finds. What you leave out is deleted.
+- `update()` and `delete()` for what you read in QA-Board and correct there. What you leave out stays.
+- `save()` in another set to copy annotations, or to add your own next to those of a set: `find()` and [batches](/docs/annotations-in-batches) read several sets together. Save the copies again, and they follow.
 
 ## Annotate with other tools {/* #annotation-tools */}
-QA-Board has [regions with labels and descriptions](/docs/user-guide/annotations), for reviews. To label a training set, or for polygons, masks and tracks,
+QA-Board marks [regions and whole files](/docs/user-guide/annotations), for reviews. To label a training set, or for masks, keypoints and tracks,
 use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same files.
 
 1. **Give the tool the collection's files.** They stay where they are: point the tool at the paths.
@@ -263,7 +313,7 @@ use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same file
    For tools that take a list of files, write `item.absolute_path` one per line. Keep `item.id` or the path with
    each image: it is how results find their input again.
 2. **Annotate there.** The tool keeps the annotations: it is their source of truth.
-3. **Bring back the boxes** worth seeing in reviews: [import them](#import-labels) as a set of annotations.
+3. **Bring back the labels** worth seeing in reviews: [import them](#import-labels) as a set of annotations.
 4. **Bring back what filters need** as metadata: your entrypoint's `metadata()` reads the tool's export (a file next to the input, or
    one file for the dataset), or a script sends it:
 

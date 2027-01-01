@@ -1,5 +1,5 @@
 // Types of the image viewer's public API. See README.md.
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
 
 /**
  * An image: a URL the browser can decode (PNG, JPEG, WebP...), or an object.
@@ -137,6 +137,10 @@ export interface Adjustments {
 
 /** A region of interest, in the pixels of the image, or of an image of size imageWidth x imageHeight (it's scaled) */
 export interface Region {
+  /** Without it, a box. "polygon": an outline, with its `points`; x, y, w and h are the box around it. "point": at x, y, whose w and h aren't read */
+  type?: 'polygon' | 'point';
+  /** The corners of an outline, in order, at least 3: [[x, y], ...]. The last one joins the first */
+  points?: [number, number][];
   x: number;
   y: number;
   w: number;
@@ -243,10 +247,23 @@ export interface EditableRegion extends Region {
   readOnly?: boolean;
   /** Picked with others, e.g. to delete or label them together (see `onRegionToggle`): marked on the image */
   ticked?: boolean;
+  /** Only shown: clicks go to what's under it */
+  passive?: boolean;
 }
 
-/** A rectangle drawn by users, in the pixels of the image shown, whose size it says */
-export interface DrawnRegion extends RegionRect {
+/** What users drew or changed: a box in whole pixels, or with `type` (see Region) an outline or a point, to 1/100 of a pixel. A point has no w nor h */
+export interface RegionShape extends Omit<RegionRect, 'w' | 'h'> {
+  w?: number;
+  h?: number;
+  type?: 'polygon' | 'point';
+  points?: [number, number][];
+}
+
+/** What users can draw (see `regionTools`) */
+export type RegionTool = 'box' | 'outline' | 'point';
+
+/** A region drawn by users, in the pixels of the image shown, whose size it says */
+export interface DrawnRegion extends RegionShape {
   imageWidth: number;
   imageHeight: number;
 }
@@ -554,6 +571,8 @@ export interface ImageViewerProps {
   onRegionSelect?: (id: string | number | null) => void;
   /** The region your app points at, e.g. the row under the mouse in a list: it's highlighted on the image */
   hoveredRegion?: string | number | null;
+  /** The region people came for, e.g. from a list of regions: it stands out, selected or not, and the others are dimmed */
+  spotlightRegion?: string | number | null;
   /** The region under the mouse on the image (null: none) */
   onRegionHover?: (id: string | number | null) => void;
   /**
@@ -563,24 +582,33 @@ export interface ImageViewerProps {
   drawing?: boolean;
   defaultDrawing?: boolean;
   onDrawingChange?: (drawing: boolean) => void;
-  /** Drawing goes on after a rectangle. Default: false, it stops */
+  /** Drawing goes on after a region. Default: false, it stops */
   keepDrawing?: boolean;
-  /** What the next rectangle will be: shown next to the pointer while drawing, and on what's drawn */
+  /**
+   * What users can draw. With more than one, the toolbar has a choice next to Draw, with keys: b (box), l (outline: a click a corner, or a drag around it),
+   * x (point: a click). Default: ['box']
+   */
+  regionTools?: RegionTool[];
+  /** The one they draw with, controlled with onRegionToolChange, or not. Default: the first */
+  regionTool?: RegionTool;
+  defaultRegionTool?: RegionTool;
+  onRegionToolChange?: (tool: RegionTool) => void;
+  /** What the next region will be: shown next to the pointer while drawing, and on what's drawn */
   drawingLabel?: { text: string; color?: string } | null;
   /**
-   * A rectangle drawn, in the pixels of the image shown (whole, inside it). With it, the toolbar has a Draw button. Return the new region's id,
-   * if you know it: it's selected (you do it when you control `selectedRegion`), and the rectangle stays until `editableRegions` has it.
+   * A region drawn, in the pixels of the image shown (whole for a box, inside it). With it, the toolbar has a Draw button. Return the new region's id,
+   * if you know it: it's selected (you do it when you control `selectedRegion`), and what's drawn stays until `editableRegions` has it.
    */
   onRegionCreate?: (region: DrawnRegion) => string | number | null | void;
   /**
    * A region moved or resized, in its own pixels (whole, inside its image): once users release it, stop pressing the arrows for a
    * moment or do something else
    */
-  onRegionChange?: (id: string | number, rect: RegionRect, details: { reason: 'move' | 'resize' | 'nudge' }) => void;
+  onRegionChange?: (id: string | number, rect: RegionShape, details: { reason: 'move' | 'resize' | 'nudge' }) => void;
   /** Users pressed Delete on the selected region */
   onRegionDelete?: (id: string | number) => void;
   /** Ctrl+D, or Alt+drag: a copy of the region goes at `rect`, in the region's pixels. Select it if you control `selectedRegion` */
-  onRegionDuplicate?: (id: string | number, rect: RegionRect) => string | number | null | void;
+  onRegionDuplicate?: (id: string | number, rect: RegionShape) => string | number | null | void;
   /** Ctrl+C on the selected region. Not when text is selected: the browser copies it */
   onRegionCopy?: (id: string | number) => void;
   /** Ctrl+V. Return false when there's nothing to paste */
@@ -597,8 +625,10 @@ export interface ImageViewerProps {
    * another region is selected, or when the region gets another id (what's typed isn't lost): give it a `key` to start afresh.
    */
   renderSelectedRegion?: (region: EditableRegion) => ReactNode;
-  /** Shows a region: zooms and pans to it. Give a new object to do it again */
-  focusRegion?: { id: string | number } | null;
+  /** Gets `finish()`: ends the outline being drawn, before your page shows another image or closes the viewer. `true` when it was kept: `onRegionCreate` was called */
+  drawingRef?: Ref<{ finish: () => boolean }>;
+  /** Shows a region: zooms and pans to it, or with `reveal`, only moves when it isn't all in view. Give a new object to do it again */
+  focusRegion?: { id: string | number; reveal?: boolean } | null;
   /** Users pressed Ctrl+Z (or Cmd+Z), or the button: undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */
   onUndo?: () => void;
   /** Ctrl+Shift+Z, Ctrl+Y, or the button */
@@ -673,6 +703,11 @@ export interface ImageViewerProps {
 
   /** The highest the images can be, in CSS pixels, or a function of the window's height. Default: h => h - 160 */
   maxHeight?: number | ((windowHeight: number) => number);
+  /**
+   * In full screen, what the page shows above and below it, in CSS pixels. Only when something around the viewer goes full screen with it: the
+   * element marked data-fullscreen-holder, that stays when the image changes. Default: 0
+   */
+  fullscreenRest?: number;
   /** By default, the system's. Or theme with the CSS variables, see README.md. */
   theme?: 'light' | 'dark';
   /** Shown in the toolbar, after the comparison controls */
@@ -722,6 +757,8 @@ export declare function thumbnailUrl(image: ImageSource, region?: Region | null,
 export declare function regionAsYaml(region: Region, size: { width: number; height: number }): string;
 export declare function scaleRegion(region: Region, size: { width: number; height: number }): Region;
 export declare function clipRegion(region: Region, size: { width: number; height: number }): Region | null;
+/** What people draw with a tool, in the middle of an image: for those without a pointer */
+export declare function centeredShape(tool: RegionTool, size: { width: number; height: number }): RegionShape;
 /** A rectangle in the middle of an image, `fraction` of its size (default a quarter): e.g. for an "Add region" button */
 export declare function centeredRect(size: { width: number; height: number }, fraction?: number): RegionRect;
 /** In whole pixels, at least 1x1, inside an image of that size when it's given */

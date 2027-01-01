@@ -54,6 +54,9 @@ def test_runs_send_a_preview_of_inputs_the_server_does_not_read(client, logged_i
   input_id = answer['input_preview']['input_id']
   alice = logged_in('alice')
   assert thumbnail(alice, input_id).get_json()['reason'] == 'not_a_file'
+  # said to be there only once it is
+  why = lambda: alice.get(f'/api/v1/inputs/{input_id}', query_string={"project": PROJECT}).get_json()['not_read']['message']
+  assert 'preview' not in why()
   # smart search skipped it for lack of an image (jobs/index_inputs.py)
   from backend.database import db_session
   from sqlalchemy import text
@@ -62,6 +65,7 @@ def test_runs_send_a_preview_of_inputs_the_server_does_not_read(client, logged_i
 
   stored = put(token, input_id, image())
   assert stored.status_code == 200 and stored.get_json() == {"stored": True}
+  assert 'It shows the preview a run sent' in why()
   # it tries again with the preview
   assert db_session.execute(text("SELECT count(*) FROM input_embeddings WHERE test_input_id = :id"), {"id": input_id}).scalar() == 0
   # the grid's, and the viewer's: encoded again by the server

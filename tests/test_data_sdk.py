@@ -43,6 +43,8 @@ class FakeServer:
     self.imported = {}
     self.requests = []
     self.stale = False
+    # from before POST /annotations/edit
+    self.older = False
     # a server from before only/exclude: it ignores them
     self.old = False
     # a server from before public ids (docs/design/public-ids.md): collections only have their integer id
@@ -59,10 +61,15 @@ class FakeServer:
     path = url.split('/api/v1/')[1]
     if (method, path) == ('GET', 'annotation-sets'):
       return response(200, {"sets": [s for s in self.sets if not s['archived'] or params.get('archived')]})
+    if (method, path) == ('POST', 'annotations/edit') and not self.older:
+      return self.edit_annotations(json)
     if (method, path) == ('POST', 'annotations/import'):
       return self.import_annotations(json)
     if (method, path) == ('POST', 'inputs'):
       return self.add_inputs(json)
+    if (method, path) == ('POST', 'inputs/find'):
+      # before this endpoint, GET /inputs/<id> answered
+      return response(405, None) if self.old else self.find_inputs(json)
     if (method, path) == ('POST', 'annotations/find'):
       return self.find_annotations(**json)
     if (method, path) == ('GET', 'inputs'):
@@ -111,11 +118,18 @@ class FakeServer:
       if known is None:
         known, added = {"id": 100 + len(self.inputs), "database": asked['database'], "path": asked['path'], "data": {}}, added + 1
         self.inputs.append(known)
-      answer.append({k: known[k] for k in ('id', 'database', 'path')})
+      answer.append({**{k: known[k] for k in ('id', 'database', 'path')}, **({"not_found": True} if 'typo' in known['path'] else {})})
     return response(200, {"inputs": answer, "added": added, "known": len(answer) - added})
 
+  def find_inputs(self, body):
+    ids = {(i['database'], i['path']): i['id'] for i in self.inputs}
+    answer = [{"id": ids.get((asked['database'], asked['path'])), "database": asked['database'], "path": asked['path']} for asked in body['inputs']]
+    return response(200, {"inputs": answer, "known": sum(i['id'] is not None for i in answer)})
+
   def import_annotations(self, body):
-    """Like the server (backend/api/input_annotations.py import_annotations): what each input has is replaced. Refuses those with a negative x"""
+    """
+    Like the server (backend/api/input_annotations.py import_annotations): what each input has is replaced. Refuses those with a negative x
+    """
     done = dict.fromkeys(('added', 'updated', 'deleted', 'unchanged', 'kept'), 0)
     refused, created = [], body['set'] not in self.imported
     saved = self.imported.setdefault(body['set'], {})
@@ -123,7 +137,7 @@ class FakeServer:
       before, now = saved.get(of_input['input'], {}), {}
       for index, annotation in enumerate(of_input['annotations']):
         key = str(annotation.get('id') or f"auto:{index}")
-        if (annotation['region'].get('x') or 0) < 0:
+        if ((annotation['region'] or {}).get('x') or 0) < 0:
           refused.append({"input": of_input['input'], "id": annotation.get('id') and key, "index": index, "error": "`x` must be from 0"})
           continue
         now[key] = annotation
@@ -132,21 +146,28 @@ class FakeServer:
       saved[of_input['input']] = now
     return response(200, {"set": {"id": 1, "name": body['set']}, "created": created, **done, "refused": refused})
 
-  def find_annotations(self, project, sets=None, labels=None, inputs=None, after=None, limit=5000):
+  def edit_annotations(self, body):
+    """Each is done, but those without labels. What the server makes of them: backend/integration_tests/test_annotations_round_trip.py"""
+    refused = [{"annotation": edit['annotation'], "index": index, "error": "it needs a label"} for index, edit in enumerate(body['edits']) if edit.get('labels') == []]
+    deleted = sum('deleted' in edit for edit in body['edits'])
+    return response(200, {"updated": len(body['edits']) - deleted - len(refused), "deleted": deleted, "unchanged": 0, "kept": 0, "kept_annotations": [], "refused": refused})
+
+  def find_annotations(self, project, sets=None, labels=None, inputs=None, whole_inputs=False, after=None, limit=5000):
     """Like the server (backend/api/input_annotations.py find_annotations), but for archived sets, that only answer to their exact name"""
     current = [s for s in self.sets if not s['archived']]
     chosen = {s['id']: s for s in current if sets is None or any(fnmatch(s['name'], name) for name in sets)}
     path_of = {i['id']: f"{i['database']}/{i['path']}" for i in self.inputs}
     asked = None if inputs is None else {f"{i['database']}/{i['path']}".replace('//', '/') for i in inputs}
-    found = sorted((f for f in self.annotations if f['set_id'] in chosen and (asked is None or path_of[f['input_id']] in asked)
+    found = sorted((f for f in self.annotations if f['set_id'] in chosen and (asked is None or path_of[f['input_id']] in asked) and (whole_inputs or f['region'])
                     and (labels is None or set(f['labels']) & set(labels))), key=lambda f: (path_of[f['input_id']], f['id']))
+    left_out = 0 if whole_inputs else sum(f['set_id'] in chosen and not f['region'] for f in self.annotations)
     start = 0 if after is None else [f['public_id'] for f in found].index(after) + 1
     page = found[start:start + limit]
     return response(200, {
       "annotations": page, "sets": [s for s in chosen.values() if s['id'] in {f['set_id'] for f in page}],
       "inputs": [{**{k: i[k] for k in ('id', 'database', 'path')}, "metadata": i['data'].get('metadata')} for i in self.inputs if i['id'] in {f['input_id'] for f in page}],
       "missing": [name for name in sets or [] if not any(fnmatch(s['name'], name) for s in current)],
-      "next": page[-1]['public_id'] if len(found) > start + limit else None,
+      "next": page[-1]['public_id'] if len(found) > start + limit else None, "whole_inputs_left_out": left_out if after is None else None,
     })
 
 
@@ -180,25 +201,63 @@ class TestSaveAnnotations(DataTestCase):
 
   def test_save_again_when_they_change(self):
     boxes = {"/mnt/data/night/b.raw": [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "car"}, {"start": 1, "end": 2.5, "labels": ["horn", "loud"], "attributes": {"db": 80}}],
-             ("/mnt/data", "new.raw"): []}
+             ("/mnt/data", "new.raw"): [{"region": None, "label": "blurry"}], ("/mnt/data", "empty.raw"): []}
     saved = self.save(boxes, color='tomato', visibility='project')
-    self.assertEqual((saved.created, saved.added, bool(saved)), (True, 2, True))
-    self.assertEqual(str(saved), "labels/cars (new set): 2 added")
+    self.assertEqual((saved.created, saved.added, bool(saved)), (True, 3, True))
+    self.assertEqual(str(saved), "labels/cars (new set): 3 added")
     request = self.sent()[0]
     self.assertEqual({k: request[k] for k in ('project', 'set', 'method', 'color', 'visibility')}, {'project': PROJECT, 'set': 'labels/cars', 'method': 'import', 'color': 'tomato', 'visibility': 'project'})
-    # the file QA-Board didn't know was added
+    # the file QA-Board didn't know was added, not the one without annotations
     new = self.server.inputs[-1]
     self.assertEqual((new['database'], new['path']), ('/mnt/data', 'new.raw'))
-    self.assertIn({"input": new['id'], "annotations": []}, request['inputs'])
+    self.assertIn({"input": new['id'], "annotations": [{"region": None, "labels": ["blurry"]}]}, request['inputs'])
+    self.assertEqual(len(request['inputs']), 2)
     self.assertIn([{"id": 1, "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}, "labels": ["car"]},
                    {"region": {"type": "interval", "start": 1, "end": 2.5}, "labels": ["horn", "loud"], "attributes": {"db": 80}}], [i['annotations'] for i in request['inputs']])
     again = self.save(boxes)
-    self.assertEqual((again.unchanged, bool(again)), (2, False))
+    self.assertEqual((again.unchanged, bool(again)), (3, False))
     boxes["/mnt/data/night/b.raw"] = [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "bus"}, {"id": 5, "x": -1, "y": 2, "w": 3, "h": 4}]
     changed = self.save(boxes)
-    self.assertEqual((changed.updated, changed.deleted, len(changed.refused)), (1, 1, 1))
+    self.assertEqual((changed.updated, changed.deleted, changed.unchanged, len(changed.refused)), (1, 1, 1, 1))
     self.assertEqual((changed.refused[0]['input'], changed.refused[0]['id']), ("/mnt/data/night/b.raw", '5'))
-    self.assertEqual(str(changed), "labels/cars: 1 updated, 1 deleted, 1 refused")
+    self.assertEqual(str(changed), "labels/cars: 1 updated, 1 deleted, 1 unchanged, 1 refused")
+    # an empty list deletes those of a file that QA-Board knows
+    self.assertEqual(self.save({"/mnt/data/night/b.raw": []}).deleted, 1)
+
+  def test_nothing_to_save(self):
+    before = list(self.server.inputs)
+    saved = self.save({"/mnt/data/typo.raw": []})
+    self.assertEqual((str(saved), self.sent(), self.server.inputs, saved.not_found, saved.unknown),
+                     ("labels/cars: nothing to save, QA-Board does not know 1 of the inputs, e.g. /mnt/data/typo.raw", [], before, [], ["/mnt/data/typo.raw"]))
+    # an older server can't say which files it knows: `qa` added them
+    self.server.old = True
+    self.assertEqual((self.save({"/mnt/data/typo.raw": []}).unknown, len(self.sent()), len(self.server.inputs)), ([], 1, len(before) + 1))
+
+  def test_files_the_server_does_not_find(self):
+    with mock.patch('click.secho') as echo:
+      saved = self.save({"/mnt/data/typo.raw": [{"region": None, "label": "a"}], "/mnt/data/night/b.raw": [{"region": None, "label": "a"}]})
+    # saved all the same: they can be elsewhere
+    self.assertEqual((saved.added, saved.not_found), (2, ["/mnt/data/typo.raw"]))
+    self.assertIn("not found on the server: /mnt/data/typo.raw. Added to", echo.call_args.args[0])
+
+  def test_what_lines_say(self):
+    lines = {"first_line": 2, "last_line": 3}
+    with tempfile.TemporaryDirectory() as folder:
+      log, image = Path(folder).resolve() / 'run.log', Path(folder).resolve() / 'a.bin'
+      log.write_bytes(b"start\r\n\x1b[31mERROR\x1b[0m: caf\xe9\r\n  retry\r\n")
+      image.write_bytes(b"a\nb\0\nc\nd")
+      self.save({str(log): [lines, {**lines, "quote": "mine"}, {"first_line": 3, "last_line": 4}, {"x": 1, "y": 2}], str(image): [lines], f"{folder}/gone.log": [lines], ("s3://bucket", "a.log"): [lines]})
+    quotes = [[(a['region'] or {}).get('quote') for a in i['annotations']] for i in self.sent()[0]['inputs']]
+    # nor lines past its end, those of files that aren't text, or aren't here
+    self.assertEqual(quotes, [["ERROR: caf\u00e9\n  retry", "mine", None, None], [None], [None], [None]])
+
+  def test_outlines_points_lines_and_whole_inputs(self):
+    triangle = [[0, 0], [5, 0], [5, 5]]
+    self.save({"/mnt/data/a.raw": [{"points": triangle, "label": "roof"}, {"points": [(0, 0), (5, 0), (5, 5)]}, {"x": 1, "y": 2}, {"first_line": 3, "last_line": 4, "quote": "ERROR"},
+                                   {"region": None, "label": "blurry"}, {"region": {"type": "polygon", "points": triangle}}]})
+    self.assertEqual([a['region'] for a in self.sent()[0]['inputs'][0]['annotations']], [
+      {"type": "polygon", "points": triangle}, {"type": "polygon", "points": triangle}, {"type": "point", "x": 1, "y": 2}, {"type": "lines", "first_line": 3, "last_line": 4, "quote": "ERROR"},
+      None, {"type": "polygon", "points": triangle}])
 
   def test_what_find_gives_can_be_saved(self):
     import qaboard
@@ -252,17 +311,83 @@ class TestSaveAnnotations(DataTestCase):
       self.assertIsNone(said(area=1200, segmentation=[]))
       echo.assert_not_called()
       self.assertEqual(said(area=700, segmentation=[[*corners, 5, 5]]), {'area': 700})
-      self.assertEqual(echo.call_args.args[0], "1 of the 1 annotations have a mask: only their boxes are kept.")
+      self.assertEqual(echo.call_args.args[0], "1 of the 1 annotations have a mask: only their boxes are kept. Their outlines too with outlines=True (--outlines).")
 
-  def test_what_find_gives_again(self):
-    """Its annotations, in another set or in the one they were imported in"""
+  def test_coco_outlines(self):
+    from qaboard.annotations import from_coco
+    annotation = COCO['annotations'][0]
+    triangle = [1.5, 2, 31.5, 2, 31.5, 42]
+    def one(segmentation):
+      return next(from_coco({**COCO, "annotations": [{**annotation, "area": 600, "segmentation": segmentation}]}, images="", outlines=True))[1][0]
+    with mock.patch('click.secho') as echo:
+      outline = one([triangle])
+      self.assertEqual((outline['points'], 'w' in outline, outline['region']), ([[1.5, 2], [31.5, 2], [31.5, 42]], False, {"image_width": 100, "image_height": 50}))
+      # out of its image by a rounding: cut, like boxes
+      self.assertEqual(one([[-0.4, 2, 100.3, 2, 50, 50.2]])['points'], [[0, 2], [100, 2], [50, 50]])
+      echo.assert_not_called()
+      # in several parts, or a mask: their box
+      for segmentation in ([triangle, triangle], {"counts": "abc", "size": [50, 100]}):
+        self.assertEqual((one(segmentation)['w'], 'points' in one(segmentation)), (30, False))
+      self.assertIn("1 of the 1", echo.call_args.args[0])
+
+  FOUND = {"id": "uri77krxte74puod", "external_id": "17", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "created_by": "alice", "created_at": "2026-11-26T10:30:00Z", "method": "manual",
+           "labels": ["car"], "color": "red", "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
+
+  def edit(self, items, function='update'):
+    import qaboard.annotations
+    return getattr(qaboard.annotations, function)(items, project=PROJECT)
+
+  def edits(self):
+    return [edit for r in self.server.requests if r['url'].endswith('/annotations/edit') for edit in r['json']['edits']]
+
+  def test_copies_of_what_find_gives(self):
+    """In another set they're like a file's, called by their id. In their own, save() isn't for them"""
     from qaboard.input_collections import CollectionError
-    found = {"id": "uri77krxte74puod", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "labels": ["car"], "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
-    self.save({"/mnt/data/a.raw": [found]}, name='copy')
-    self.save({"/mnt/data/a.raw": [{**found, "external_id": "17"}]})
-    self.assertEqual([[a['id'] for i in request['inputs'] for a in i['annotations']] for request in self.sent()], [["uri77krxte74puod"], ["17"]])
-    with self.assertRaisesRegex(CollectionError, "was drawn in labels/cars, not imported"):
-      self.save({"/mnt/data/a.raw": [found]})
+    new = {"id": 9, "x": 5, "y": 6, "w": 7, "h": 8, "label": "bus"}
+    self.save({"/mnt/data/a.raw": [self.FOUND, {**self.FOUND, "set_color": "red"}, new]}, name='copy')
+    copy = {"id": "uri77krxte74puod", "region": self.FOUND['region'], "labels": ["car"]}
+    self.assertEqual(self.sent()[0]['inputs'][0]['annotations'], [{**copy, "color": "red"}, copy, {"id": 9, "region": {"type": "bbox", "x": 5, "y": 6, "w": 7, "h": 8}, "labels": ["bus"]}])
+    for name in ('labels/cars', 'abcdefghijklmnop'):
+      with self.assertRaisesRegex(CollectionError, r"already in labels/cars.*qaboard.annotations.update\(items\)"):
+        self.save({"/mnt/data/a.raw": [new, self.FOUND]}, name=name)
+    self.assertEqual(len(self.sent()), 1)
+
+  def test_update(self):
+    from qaboard.input_collections import CollectionError, _input_from
+    sent = {"annotation": "uri77krxte74puod", "version": 3, "region": self.FOUND['region'], "labels": ["car"], "color": "red"}
+    item = _input_from({"id": 1, "path": "a.raw", "region": {**self.FOUND['region'], "annotation": self.FOUND}})
+    self.assertEqual(str(self.edit([item])), "1 updated")
+    item.region['x'] = 9
+    table = {**self.FOUND, "version": 3.0, "description": float('nan'), "attributes": float('nan'), "set_color": float('nan')}
+    self.edit([item, {**self.FOUND, "set_color": "red"}, table, {**self.FOUND, "labels": "bus", "attributes": {"blurry": True}}])
+    self.assertEqual(self.edits(), [sent, {**sent, "region": {**sent['region'], "x": 9}}, {**sent, "color": None}, {**sent, "description": "", "attributes": None}, {**sent, "labels": ["bus"], "attributes": {"blurry": True}}])
+    self.assertIs(type(self.edits()[3]['version']), int)
+    # a generator, in several requests
+    import qaboard.annotations
+    with mock.patch.object(qaboard.annotations, 'SAVED_ANNOTATIONS', 2):
+      edited = self.edit({**self.FOUND, "labels": labels} for labels in (["a"], ["a"], ["a"], []))
+    self.assertEqual((str(edited), edited.refused[0]['index']), ("3 updated, 1 refused", 3))
+    self.assertEqual(str(self.edit([])), "nothing to change")
+    done = len(self.server.requests)
+    run = {key: value for key, value in self.FOUND.items() if key not in ('created_by', 'created_at', 'method')}
+    for wrong, why in ((run, "find.. it again"), ({**self.FOUND, "label": "bus"}, "unknown label"), ({"x": 1, "y": 2, "w": 3, "h": 4}, "To add annotations"), (None, "To add annotations")):
+      with self.subTest(wrong=wrong), self.assertRaisesRegex(CollectionError, why):
+        self.edit([self.FOUND, wrong])
+    with self.assertRaisesRegex(CollectionError, "takes a list"):
+      self.edit(self.FOUND)
+    self.assertEqual(len(self.server.requests), done)
+
+  def test_delete(self):
+    run = {key: value for key, value in self.FOUND.items() if key not in ('created_by', 'created_at', 'method')}
+    self.assertEqual(str(self.edit([self.FOUND, run], 'delete')), "2 deleted")
+    self.assertEqual(self.edits(), [{"annotation": "uri77krxte74puod", "version": 3, "deleted": True}] * 2)
+
+  def test_an_older_server_doesnt_edit_many(self):
+    from qaboard.input_collections import CollectionError
+    self.server.older = True
+    for function in ('update', 'delete'):
+      with self.assertRaisesRegex(CollectionError, "server is older than your `qa`.*Nothing was changed"):
+        self.edit([self.FOUND], function)
 
   def test_what_pandas_and_numpy_give(self):
     from qaboard.input_collections import CollectionError
@@ -282,6 +407,52 @@ class TestSaveAnnotations(DataTestCase):
       with self.subTest(why), self.assertRaisesRegex(CollectionError, why):
         self.save(wrong)
 
+  def test_update_with_another_region(self):
+    """Assigned like the labels are, not only changed in place. None in it takes a value off: the server is told"""
+    from qaboard.input_collections import _input_from
+    item = _input_from({"id": 1, "path": "a.raw", "region": {**self.FOUND['region'], "annotation": self.FOUND}})
+    item.annotation['region'] = {**item.region, "x": 30}
+    interval = {"type": "interval", "start": 1, "end": 2, "x": None, "y": None, "w": None, "h": None}
+    self.edit([item, {**self.FOUND, "region": interval}])
+    self.assertEqual([edit['region'] for edit in self.edits()], [{**self.FOUND['region'], "x": 30}, interval])
+
+  def test_a_region_that_misses_a_value(self):
+    """An empty column isn't there. What's given in part is a mistake that the server refuses, not another kind of region"""
+    nan = float('nan')
+    from qaboard.annotations import _to_send
+    region = lambda annotation: _to_send({"label": "car", **annotation}, 'a.png').get('region', 'no region')
+    box = {"x": 1, "y": 2, "w": 3, "h": 4}
+    for given, sent in (({"x": 1, "y": 2, "w": nan, "h": nan}, {"type": "bbox", "x": 1, "y": 2}), ({"x": 1, "y": 2, "w": None}, {"type": "bbox", "x": 1, "y": 2}),
+                        ({"region": {"x": 1, "y": 2, "w": 3, "h": nan}}, {"type": "bbox", "x": 1, "y": 2, "w": 3}), ({"region": {"x": 1, "y": 2, "w": nan, "h": nan}}, {"type": "bbox", "x": 1, "y": 2}),
+                        ({"x": 1, "y": 2, "w": nan, "h": nan, "start": nan, "end": nan, "points": None}, {"type": "bbox", "x": 1, "y": 2}),
+                        ({**box, "start": 1, "end": nan}, {"type": "interval", **box, "start": 1}), ({**box, "first_line": nan, "last_line": 3}, {"type": "lines", **box, "last_line": 3}),
+                        # nothing is there: not said to be about the whole input
+                        ({"x": nan, "y": nan, "w": nan, "h": nan}, "no region"), ({"start": nan, "end": nan}, "no region"), ({"region": nan, "x": nan}, "no region"), ({}, "no region"),
+                        # (the only column about regions: None was written there, tables read it as NaN)
+                        ({"region": nan}, None),
+                        ({"region": {"start": nan, "end": nan}}, {"type": "bbox"}), ({"region": {}}, {"type": "bbox"}),
+                        # nothing is missing
+                        ({**box, "start": nan, "end": nan}, {"type": "bbox", **box}), ({"region": {**box, "start": nan, "end": nan}}, {"type": "bbox", **box}), ({**box, "points": None}, {"type": "bbox", **box}),
+                        ({"x": 1, "y": 2}, {"type": "point", "x": 1, "y": 2}), ({"x": 1, "y": 2, "start": nan, "end": nan}, {"type": "point", "x": 1, "y": 2}), ({"region": None}, None), ({"region": None, "x": nan, "y": nan}, None),
+                        ({"region": {"type": "point", "x": 1, "y": 2}, "w": nan, "h": nan}, {"type": "point", "x": 1, "y": 2})):
+      with self.subTest(given):
+        self.assertEqual(region(given), sent)
+
+  def test_a_table_of_every_kind(self):
+    """As DataFrame.to_dict('records') gives it: every row has every column"""
+    outline = [[0, 0], [5, 0], [5, 5]]
+    rows = [{"x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0}, {"start": 1.5, "end": 2.5}, {"start": 1.0, "end": 2.0, "x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0}, {"first_line": 3.0, "last_line": 4.0, "quote": "ERROR"}, {"points": outline}]
+    columns = {key: float('nan') for row in rows for key in row}
+    self.save({"/mnt/data/a.raw": [{"id": i, "label": "a", **columns, **row} for i, row in enumerate(rows)]})
+    self.assertEqual([a['region'] for a in self.sent()[0]['inputs'][0]['annotations']],
+                     [{"type": kind, **row} for kind, row in zip(('bbox', 'interval', 'interval', 'lines', 'polygon'), rows, strict=True)])
+
+  def test_too_big_for_a_request(self):
+    import qaboard.annotations
+    with mock.patch.object(qaboard.annotations, 'MAX_SAVED_SIZE', 1000), self.assertRaisesRegex(qaboard.annotations.CollectionError, "annotations of /mnt/data/a.raw are too big to save"):
+      self.save({"/mnt/data/a.raw": [{"points": [[i, i * i] for i in range(200)]}]})
+    self.assertEqual(self.sent(), [])
+
   def test_command(self):
     from click.testing import CliRunner
     from qaboard.annotations import annotations
@@ -300,7 +471,7 @@ class TestSaveAnnotations(DataTestCase):
       self.assertEqual(result.exit_code, 0, result.output)
       self.assertTrue(result.output.endswith("labels/cars (new set): 2 added\n"), result.output)
       # next to the file by default
-      self.assertEqual(f"{self.server.inputs[-2]['database']}/{self.server.inputs[-2]['path']}".replace('//', '/'), f"{file.parent.as_posix()}/a.png")
+      self.assertEqual(f"{self.server.inputs[-1]['database']}/{self.server.inputs[-1]['path']}".replace('//', '/'), f"{file.parent.as_posix()}/a.png")
       file.write_text(json.dumps({**COCO, "annotations": [{**COCO['annotations'][0], "bbox": [-20, 2, 30, 40]}]}))
       result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT, *more])
       self.assertEqual(result.exit_code, 1)
@@ -462,7 +633,7 @@ class TestAnnotations(DataTestCase):
     self.assertEqual([(i.id, i.path, i.region['x'], i.annotation['id']) for i in found], [(2, 'night/b.raw', 1, 'annotation1'), (2, 'night/b.raw', 2, 'annotation2'), (3, 'night/c.raw', 3, 'annotation3')])
     self.assertEqual([{k: v for k, v in i.annotation.items() if k != 'region'} for i in found], [
       {"id": "annotation1", "set": "dana/missed", "set_id": "missed", "labels": ["car", "dark"], "description": "In the shadow", "color": "#fff", "attributes": {"score": 0.5}, "version": 1},
-      {"id": "annotation2", "set": "dana/missed", "set_id": "missed", "labels": ["person"], "color": "red", "version": 1}, {"id": "annotation3", "set": "dana/missed", "set_id": "missed", "labels": [], "color": "red", "version": 1}])
+      {"id": "annotation2", "set": "dana/missed", "set_id": "missed", "labels": ["person"], "color": "red", "set_color": "red", "version": 1}, {"id": "annotation3", "set": "dana/missed", "set_id": "missed", "labels": [], "color": "red", "set_color": "red", "version": 1}])
     # where it is, in both
     self.assertEqual(found[0].annotation['region'], found[0].region)
     self.assertNotIn('annotation', found[0].region)
@@ -475,6 +646,16 @@ class TestAnnotations(DataTestCase):
     self.assertNotEqual(first, second)
     self.assertEqual((first, hash(first), len({first, second, third, again})), (again, hash(again), 3))
     self.assertNotIn(second, [first, third])
+
+  def test_about_the_whole_input(self):
+    import qaboard
+    self.server.annotations = [{**self.server.annotations[0], "region": None}]
+    # scripts that read regions don't meet any, unless they ask
+    with mock.patch('click.secho') as said:
+      self.assertEqual(list(qaboard.annotations.find("dana/missed", project=PROJECT)), [])
+    self.assertEqual([call.args[0] for call in said.call_args_list], [f"qaboard: 1 annotation about whole inputs of {PROJECT} left out: find(..., whole_inputs=True) gives it too, with `region` None"])
+    found, = qaboard.annotations.find("dana/missed", project=PROJECT, whole_inputs=True)
+    self.assertEqual((found.region, found.annotation['region'], found.annotation['labels']), (None, None, ['car', 'dark']))
 
   def test_saved_as_a_collection(self):
     import qaboard

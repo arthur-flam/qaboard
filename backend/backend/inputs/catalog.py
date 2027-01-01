@@ -17,10 +17,13 @@ import math
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 
+from qaboard.regions import PLACE as REGION_PLACE
+
 from ..hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
 from ..server_timing import timed, recorded
 from . import dates as input_dates
 from .collections import MAX_RUNS
+from .file_kinds import is_kind_sql
 from ..public_ids import new_public_id
 # numeric_sql: a value as a number, text that reads as one too; METADATA_TYPES: input_metadata.type
 from .metadata_sync import numeric_sql, METADATA_TYPES, MAX_VALUE_LENGTH
@@ -466,16 +469,18 @@ class InputFilters:
   Annotations of inputs (docs/rfcs/input-annotations.md): `annotation_sets` are the sets whose annotations count (those the user sees from
   the project, not archived: the API lists them), `annotation_set` one to filter by (even archived), `label` a label its
   annotations have, `has_annotations` only inputs with annotations (in the set, else in
-  any of `annotation_sets`).
+  any of `annotation_sets`). `without_annotations`: only the inputs without any like that (in the set, with the label).
   `dates`: {recorded or modified: [first day, last day]} (input_dates.clean_days), those whose date is unknown are left
   out. `tz`: the time zone of the days of the files' and runs' dates, also in the facets.
+  `kinds`: what their file is, one of them (file_kinds.KIND_NAMES).
   """
   def __init__(self, tokens: Iterable[str] = (), folder: str = '', database: Optional[str] = None, live: bool = True,
                metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta',
                only: Optional[dict] = None, exclude: Optional[dict] = None, missing: str = 'hide', reach: str = 'show',
                readable: Optional[List[str]] = None, unreachable: Optional[List[str]] = None, own: Optional[List[str]] = None,
                dates: Optional[Dict[str, List[Optional[str]]]] = None, tz: str = 'UTC', origin: Optional[str] = None,
-               annotation_sets: Sequence[int] = (), annotation_set: Optional[int] = None, label: Optional[str] = None, has_annotations: bool = False):
+               annotation_sets: Sequence[int] = (), annotation_set: Optional[int] = None, label: Optional[str] = None, has_annotations: bool = False,
+               without_annotations: bool = False, kinds: Sequence[str] = ()):
     from .collections import match_sql
     from .lineage import ORIGINS
     if origin is not None and origin not in ORIGINS:
@@ -514,6 +519,8 @@ class InputFilters:
     self.annotation_set = annotation_set
     self.label = label or None
     self.has_annotations = bool(has_annotations)
+    self.without_annotations = bool(without_annotations)
+    self.kinds = sorted(set(kinds))
 
   def key(self, annotations: bool = True) -> str:
     """
@@ -527,8 +534,9 @@ class InputFilters:
                        "metadata": self.metadata, "prefix": self.prefix, "only": self.only, "exclude": self.exclude,
                        "missing": self.missing, "reach": self.reach, "readable": self.readable,
                        "unreachable": self.unreachable, "own": self.own, "origin": self.origin, "dates": self.dates, "tz": self.tz,
+                       **({"kinds": self.kinds} if self.kinds else {}),
                        **({"annotation_sets": self.annotation_sets, "annotation_set": self.annotation_set, "label": self.label,
-                           "has_annotations": self.has_annotations} if with_annotations else {})},
+                           "has_annotations": self.has_annotations, "without_annotations": self.without_annotations} if with_annotations else {})},
                       sort_keys=True)
 
   @classmethod
@@ -575,7 +583,7 @@ class InputFilters:
     return [self.annotation_set] if self.annotation_set is not None else self.annotation_sets
 
   def has_annotation_filters(self) -> bool:
-    return self.has_annotations or self.annotation_set is not None or self.label is not None
+    return self.has_annotations or self.without_annotations or self.annotation_set is not None or self.label is not None
 
   def in_annotations(self, alias: str = 'ti', by_set: bool = True, by_label: bool = True) -> List[str]:
     """
@@ -585,12 +593,12 @@ class InputFilters:
     from .annotation_catalog import has_label_sql
     by_set = by_set and self.annotation_set is not None
     by_label = by_label and self.label is not None
-    if not (self.has_annotations or by_set or by_label):
+    if not (self.has_annotations or self.without_annotations or by_set or by_label):
       return []
     p = self.prefix
     sets = f"{p}_annotation_set_ids" if by_set else f"{p}_annotation_sets"
     with_label = f" AND {has_label_sql(f'{p}_annotation_label')}" if by_label else ""
-    return [f"""EXISTS (
+    return [f"""{'NOT ' if self.without_annotations else ''}EXISTS (
       SELECT 1 FROM annotations a
       WHERE a.input_id = {alias}.id AND a.deleted_at IS NULL AND a.set_id = ANY(CAST(:{sets} AS integer[])){with_label}
     )"""]
@@ -678,10 +686,12 @@ class InputFilters:
 
   def in_files(self, alias: str = 'ti', missing: bool = True, reach: bool = True, origin: bool = True) -> List[str]:
     """
-    Whether the server found their file missing (`missing`), whether it sees their folder (`reach`), and where they
-    come from (`origin`: every list of clauses has it, as they all have in_files)
+    Whether the server found their file missing (`missing`), whether it sees their folder (`reach`), where they
+    come from (`origin`), and its kind (every list of clauses has these two, as they all have in_files)
     """
     clauses = []
+    if self.kinds:
+      clauses.append(f"({' OR '.join(is_kind_sql(f'{alias}.path', kind) for kind in self.kinds)})")
     if origin and self.origin == 'runs':
       from .lineage import from_runs_sql
       clauses.append(from_runs_sql(alias))
@@ -905,7 +915,7 @@ def served_facets(projects: Sequence[str], filters: InputFilters, with_metadata:
 FACETS_TTL = 24 * 3600
 FACETS_TTL_ALONE = 300
 METADATA_GENERATION = "qaboard:inputs:metadata-generation"
-# annotations added, deleted, restored or relabeled (annotations_changed): one counter, as sets are seen from every project. Only the
+# annotations added, deleted, restored, or what they say changed (annotations_changed): one counter, as sets are seen from every project. Only the
 # annotations' facets read it (annotation_facets_of), and the other facets when an annotations filter is active
 ANNOTATIONS_GENERATION = "qaboard:inputs:annotations-generation"
 # apart: the metadata stores don't depend on the inputs' dates
@@ -938,10 +948,22 @@ def facets_version(projects: Sequence[str]) -> tuple:
           (int(row.get('hidden') or 0), int(row.get('hidden_ids') or 0)), dates_generation, local_dates_generation[0])
 
 
-# metadata_changed in this process: without Redis, its own changes still reach its cached facets
+# The changes that this process made and couldn't say in Redis: they still reach its own cached facets. Only those: they're in the keys of what processes
+# share, and with its other changes each process would compute its own
 local_generation = [0]
-# annotations_changed in this process
+local_dates_generation = [0]
 local_annotations_generation = [0]
+
+
+def count_change(generation: str, local: List[int]):
+  """One more change: in Redis, else in this process"""
+  if redis_available():
+    try:
+      redis_client.incr(generation)
+      return
+    except Exception:
+      redis_failed()
+  local[0] += 1
 
 
 def annotations_generation() -> tuple:
@@ -958,15 +980,10 @@ def annotations_generation() -> tuple:
 
 def annotations_changed():
   """
-  Annotations were added, deleted, restored or relabeled (or who sees a set changed, or it was archived): the cached annotations'
-  facets of every project are stale, they may see them. After the commit. Best effort, like metadata_changed.
+  Annotations were added, deleted or restored, or their labels, their description or the text they quote changed, what the cached summaries are searched by (or who sees a
+  set changed, or it was archived): the cached annotations' facets of every project are stale, they may see them. Not when a box moves. After the commit. Best effort, like metadata_changed.
   """
-  local_annotations_generation[0] += 1
-  if redis_available():
-    try:
-      redis_client.incr(ANNOTATIONS_GENERATION)
-    except Exception:
-      redis_failed()
+  count_change(ANNOTATIONS_GENERATION, local_annotations_generation)
 
 
 def metadata_changed(project_id: str):
@@ -975,25 +992,12 @@ def metadata_changed(project_id: str):
   After the change is committed, else a request in between would cache what was there before. Best effort: without
   Redis, other processes see it within FACETS_TTL_ALONE.
   """
-  local_generation[0] += 1
-  if redis_available():
-    try:
-      redis_client.incr(METADATA_GENERATION)
-    except Exception:
-      redis_failed()
-
-
-local_dates_generation = [0]
+  count_change(METADATA_GENERATION, local_generation)
 
 
 def dates_changed():
   """The dates of inputs changed (jobs/input_dates.py): cached facets are stale. Like metadata_changed, after the commit"""
-  local_dates_generation[0] += 1
-  if redis_available():
-    try:
-      redis_client.incr(DATES_GENERATION)
-    except Exception:
-      redis_failed()
+  count_change(DATES_GENERATION, local_dates_generation)
 
 
 @hybrid_cache(ttl=FACETS_TTL, maxsize=64)
@@ -1082,12 +1086,12 @@ CURRENT_STORE = object()
 
 
 def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True,
-              version: Optional[tuple] = None, memory: bool = True, store: Any = CURRENT_STORE) -> dict:
+              version: Optional[tuple] = None, memory: bool = True, store: Any = CURRENT_STORE, extent: str = '') -> dict:
   """
   The facets in one query: the matches of the search and live filters are read once (the live filter costs one lookup
   per input in scope), then counted for the total, the folders, the metadata and each filtered key. The metadata
   facets are counted in memory (backend/inputs/metadata_store.py) when the scope's store can be (`version`: facets_version,
-  if known), else in SQL (metadata_values_sql).
+  if known), else in SQL (metadata_values_sql, with `extent`: only there).
   """
   original_filters, given_store, store = filters, store, None
   if memory and with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS:
@@ -1143,10 +1147,10 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     passes = "m.passes" if filters.meta_keys else "0"
     columns.append(f"(SELECT string_agg(m.id || ' ' || {passes}, ' ') FROM m {where(base)}) AS metadata_matches")
   elif with_metadata:
-    columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters)}) r) AS metadata")
+    columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters, extent=extent)}) r) AS metadata")
     # each filtered key's facet, counted without its own filter, on the same matches
     for i, key in enumerate(filters.meta_keys):
-      sql, key_params = key_facet_sql(filters, key, f"k{i}")
+      sql, key_params = key_facet_sql(filters, key, f"k{i}", extent=extent)
       columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {sql}) r) AS key_facet_{i}")
       extra.update(key_params)
   no_jit()
@@ -1261,7 +1265,7 @@ def annotation_facets_of(scope: str, params: dict, filters: InputFilters) -> dic
   }
 
 
-def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = '', key_param: str = 'facet_key') -> str:
+def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = '', key_param: str = 'facet_key', extent: str = '') -> str:
   """
   The CTEs (to follow a WITH) and the SELECT of one row per key of the data.metadata of `m`, the most common keys:
   (key, count, distinct, type, min, max, low, high, bins, values: [{value, count}] the most common, histogram: [{bin, count}]).
@@ -1270,6 +1274,8 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = 
   histogram of `bins` bins from `low` to `high` (the empty ones missing): from the distinct values, in the same pass.
   Positive numbers spanning decades (METADATA_LOG_RATIO) also have `log_histogram`, bins evenly spaced in log(value). With `key`, only the key :facet_key (`filters` are then the other keys' filters); with `search`, a
   condition on `d.value`, only its values that pass it. `key_param`: the name of the key's parameter, for several keys in one query.
+  `extent`: a SELECT of (key_id, min, max, integers), those that numbers' bins are made from instead of the matches': bins that stay
+  the same whatever the filters.
   """
   clauses = filters.in_folder('m') + filters.in_database('m') + filters.in_metadata('m') + filters.in_files('m')
   bins = METADATA_HISTOGRAM_BINS
@@ -1284,6 +1290,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = 
   # The keys are their ids until the last SELECT.
   one_key = f" AND im.key_id = (SELECT id FROM metadata_keys WHERE key = :{key_param})" if key else ""
   search_sql = f"WHERE {search}" if search else ""
+  extent_columns = ', '.join(f"coalesce(e.{column}, x.{column}) AS {column}" if extent else f"x.{column}" for column in ('min', 'max', 'integers'))
   return f"""
     c AS (
       SELECT im.value_id, count(*)::int AS count,
@@ -1296,7 +1303,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = 
       FROM c JOIN metadata_values d ON d.id = c.value_id {search_sql}
     ),
     k AS (
-      SELECT x.*, mk.key FROM (
+      SELECT x.key_id, x.count, x.distinct, x.type, x.numbers_as_text, mk.key, {extent_columns} FROM (
         SELECT key_id, sum(count)::int AS count, count(*)::int AS distinct,
                CASE WHEN bool_and(number) THEN 'number' WHEN bool_and(boolean) THEN 'boolean'
                     WHEN bool_and(string) THEN 'string' ELSE 'mixed' END AS type,
@@ -1304,7 +1311,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: str = 
                bool_and(CASE WHEN number THEN num = trunc(num) END) AS integers,
                bool_or(number AND text) AS numbers_as_text
         FROM v GROUP BY key_id
-      ) x JOIN metadata_keys mk ON mk.id = x.key_id
+      ) x JOIN metadata_keys mk ON mk.id = x.key_id{f" LEFT JOIN ({extent}) e ON e.key_id = x.key_id" if extent else ""}
       ORDER BY x.count DESC, mk.key LIMIT {MAX_METADATA_KEYS}
     ),
     b AS (
@@ -1388,7 +1395,7 @@ def facet_of(row: dict) -> dict:
   return facet
 
 
-def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[str] = None) -> tuple:
+def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[str] = None, extent: str = '') -> tuple:
   """
   (CTEs and SELECT to follow a WITH, their parameters) of the facet of `key`, counted on the matches `m` that the other
   keys' filters keep (users add values, or move their range); with `search`, of its values that have its words
@@ -1403,7 +1410,7 @@ def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[s
     from .collections import text_sql, text_terms
     search_sql, search_params = text_sql("d.value", text_terms(search), "facet_text")
     params.update(search_params)
-  return metadata_values_sql(others, key=True, search=search_sql, key_param=f"facet_key_{name}"), params
+  return metadata_values_sql(others, key=True, search=search_sql, key_param=f"facet_key_{name}", extent=extent), params
 
 
 def key_facet(matches: str, params: dict, filters: InputFilters, key: str, search: Optional[str] = None) -> Optional[dict]:
@@ -1603,6 +1610,24 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
   return [{**row, "new": row['id'] in new} for row in rows]
 
 
+def known_inputs(project_id: str, inputs: Sequence[dict]) -> List[dict]:
+  """
+  [{id, public_id, database, path}] of `inputs` [{database, path}], in their order, as add_inputs would answer: with id None for those that
+  the server doesn't have. Adds nothing. Whether the project sees them: annotation_catalog.inputs_seen
+  """
+  from . import scopes as input_scopes
+  if not inputs:
+    return []
+  scope_for = {relative: input_scopes.scope_of(project_id, next(i['database'] for i in inputs if input_scopes.is_relative(i['database']) == relative))
+               for relative in {input_scopes.is_relative(i['database']) for i in inputs}}
+  return rows_of("""
+    SELECT ti.id, ti.public_id, t.database, t.path FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(scope, database, path, position)
+    LEFT JOIN test_inputs ti ON ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path
+    ORDER BY t.position
+  """, {"databases": [i['database'] for i in inputs], "paths": [i['path'] for i in inputs],
+        "scopes": [scope_for[input_scopes.is_relative(i['database'])] for i in inputs]})
+
+
 def input_by_id(input_id: int) -> Optional[dict]:
   return one_of("SELECT id, public_id, database, path, data, file_missing_since, recorded_at, file_created_at, file_modified_at, file_owner, image_width, image_height FROM test_inputs WHERE id = :id", {"id": input_id})
 
@@ -1670,6 +1695,24 @@ def inputs_at(path: str, database: Optional[str], projects: Sequence[str], colle
   first. From the index on the path (or the unique one on the database and the path): 0.2 ms among 300,000 inputs. How many
   inputs of the server have the path counts, a lookup each: 40 ms for 10,000 databases with a video.mp4.
   """
+  where = f"ti.path = :path {'AND ti.database = :database' if database is not None else ''}"
+  return inputs_where(where, {"path": path, **({"database": database} if database is not None else {})}, projects, collection_projects, user_id, limit)
+
+
+def inputs_at_full_path(full_path: str, projects: Sequence[str], collection_projects: Sequence[str], user_id: Optional[int] = None,
+                        limit: int = MAX_SAME_PATH) -> List[dict]:
+  """
+  Like inputs_at, by what users see and copy: the database and the path joined. We don't know where the first ends: every end of it can
+  be the path in its database, looked for in the index on the path (`full_path` has none that can find one value).
+  """
+  parts = full_path.split('/')
+  paths = {end for i in range(len(parts)) for end in ('/'.join(parts[i:]), '/' + '/'.join(parts[i:]))}
+  return inputs_where("ti.path = ANY(CAST(:paths AS text[])) AND ti.full_path = :full_path", {"paths": sorted(paths), "full_path": full_path},
+                      projects, collection_projects, user_id, limit)
+
+
+def inputs_where(where: str, params: dict, projects: Sequence[str], collection_projects: Sequence[str], user_id: Optional[int], limit: int) -> List[dict]:
+  """The inputs a project sees among those of `where`: see inputs_at"""
   no_jit()
   return rows_of(f"""
     SELECT {INPUT_COLUMNS} FROM test_inputs ti
@@ -1677,14 +1720,13 @@ def inputs_at(path: str, database: Optional[str], projects: Sequence[str], colle
       SELECT min(first_run_at) AS first_run_at, max(last_run_at) AS last_run_at, coalesce(sum(runs), 0)::int AS runs, count(*) AS found
       FROM input_projects WHERE test_input_id = ti.id AND project_id = ANY(:projects)
     ) s
-    WHERE ti.path = :path {'AND ti.database = :database' if database is not None else ''} AND (s.found > 0 OR EXISTS (
+    WHERE {where} AND (s.found > 0 OR EXISTS (
       SELECT 1 FROM collection_members m
       JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
       WHERE m.test_input_id = ti.id AND c.project_id = ANY(:collection_projects) AND {VISIBLE}
     ))
     ORDER BY s.last_run_at DESC NULLS LAST, ti.id DESC LIMIT :limit
-  """, {"path": path, **({"database": database} if database is not None else {}), "projects": list(projects),
-        "collection_projects": list(collection_projects), "user_id": user_id, "limit": limit})
+  """, {**params, "projects": list(projects), "collection_projects": list(collection_projects), "user_id": user_id, "limit": limit})
 
 
 # batches listed with an input
@@ -1926,55 +1968,79 @@ def versions_of(collection_id: int) -> List[dict]:
   """, {"id": collection_id})
 
 
-# what versions changed is counted from the latest one, until this many members were read: ~0.2 s (0.5 s for the two latest
-# versions of the largest collections)
+# What says it's the same region (qaboard/regions.py), and what's said of it, of `r`: the region as columns, read once (each `->>` decompresses it).
+# Hashed: an outline has up to 1,000 points
+REGION_COLUMNS = f"""jsonb_to_record(m.region) AS r(type text, {', '.join(f'"{key}" text' for key in REGION_PLACE)}, annotation jsonb)"""
+PLACE = f"""md5(concat_ws(',', coalesce(r.type, 'bbox'), {', '.join(f'r."{key}"' for key in REGION_PLACE)}))"""
+SAID = "md5(concat(r.annotation ->> 'labels', '|', r.annotation ->> 'description'))"
+
+DIFFERENCES = ('added', 'removed', 'moved', 'changed')
+
+
+def members_by_place(version_ids: Sequence[int]) -> Dict[int, Dict[tuple, tuple]]:
+  """{version's id: {(input, place of its region or None): (position, what's said of the region, its annotation's id)}}, in their order. Without the regions themselves"""
+  members: Dict[int, Dict[tuple, tuple]] = {version_id: {} for version_id in version_ids}
+  # as arrays: a row per member takes twice the time
+  for row in rows_of(f"""
+    SELECT version_id, array_agg(position) AS positions, array_agg(input_id) AS inputs, array_agg(place) AS places, array_agg(said) AS said, array_agg(annotation) AS annotations
+    FROM (
+      SELECT m.version_id, m.position, m.test_input_id AS input_id, NULL AS place, NULL AS said, NULL AS annotation FROM collection_members m WHERE m.version_id = ANY(:ids) AND m.region IS NULL
+      UNION ALL
+      SELECT m.version_id, m.position, m.test_input_id, {PLACE}, {SAID}, r.annotation ->> 'id' FROM collection_members m CROSS JOIN LATERAL {REGION_COLUMNS}
+      WHERE m.version_id = ANY(:ids) AND m.region IS NOT NULL
+      ORDER BY version_id, position
+    ) members GROUP BY version_id
+  """, {"ids": list(version_ids)}):
+    members[row['version_id']] = dict(zip(zip(row['inputs'], row['places']), zip(row['positions'], row['said'], row['annotations'])))
+  return members
+
+
+def differences(before: Dict[tuple, tuple], after: Dict[tuple, tuple]) -> Dict[str, List[tuple]]:
+  """
+  What changed from a version to another (of members_by_place): {added, removed, moved, changed}, each [(its position before, after)]. `changed`: at the same
+  place, with other labels or another description. `moved`: the region of an annotation that is elsewhere now
+  """
+  gone: Dict[tuple, List[int]] = {}
+  for (input_id, place), (position, _, annotation) in before.items():
+    if annotation is not None and (input_id, place) not in after:
+      gone.setdefault((input_id, annotation), []).append(position)
+  found: Dict[str, List[tuple]] = {name: [] for name in DIFFERENCES}
+  for (input_id, place), (position, said, annotation) in after.items():
+    if was := before.get((input_id, place)):
+      if was[1] != said:
+        found['changed'].append((was[0], position))
+    elif elsewhere := gone.get((input_id, annotation)):
+      found['moved'].append((elsewhere.pop(), position))
+    else:
+      found['added'].append((None, position))
+  moved = {old for old, _ in found['moved']}
+  found['removed'] = [(position, None) for key, (position, _, _) in before.items() if key not in after and position not in moved]
+  return found
+
+
+# what versions changed is counted from the latest one, until this many members were read. The two latest versions of
+# 50,000 inputs take 0.2 s, 1.4 s when each is an outline
 MAX_COMPARED_MEMBERS = 40_000
 
 
 def version_changes(collection_id: int) -> Dict[int, dict]:
   """
-  {version: {regions, region_inputs, added, removed, changed}}: how many of its members are regions, of how many inputs, and
-  what it changed of the version before: `changed` are the same regions with other labels or another description, a moved region is
-  one removed and one added. The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
+  {version: {regions, region_inputs, added, removed, moved, changed}}: how many of its members are regions, of how many inputs, and what it changed of
+  the version before (differences). The latest versions only when a collection is big (MAX_COMPARED_MEMBERS); `added`... are None for the oldest counted.
   """
-  versions = versions_of(collection_id)
   counted: List[dict] = []
   members = 0
-  for row in versions:
+  for row in versions_of(collection_id):
     members += int(row['size'] or 0)
     if len(counted) >= 2 and members > MAX_COMPARED_MEMBERS:
       break
     counted.append(row)
-  if not counted:
-    return {}
-  # its inputs as arrays: compared as sets here, much faster than PostgreSQL sorts them by input to compare them
-  params = {"id": collection_id, "oldest": counted[-1]['version']}
-  of_versions = "FROM collection_versions v JOIN collection_members m ON m.version_id = v.id WHERE v.collection_id = :id AND v.version >= :oldest"
-  whole = {row['version']: row['inputs'] for row in rows_of(f"""
-    SELECT v.version, array_agg(m.test_input_id) AS inputs {of_versions} AND m.region IS NULL GROUP BY v.version
-  """, params)}
-  # {version: {(input, box): what's said of the region}}, and how many there are
-  regions: Dict[int, Dict[tuple, str]] = {}
-  total: Dict[int, int] = {}
-  for row in rows_of(f"""
-    SELECT v.version, m.test_input_id,
-           concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h', m.region ->> 'start', m.region ->> 'end') AS box,
-           concat(m.region #>> '{{annotation,labels}}', '|', m.region #>> '{{annotation,description}}') AS said
-    {of_versions} AND m.region IS NOT NULL
-  """, params):
-    regions.setdefault(row['version'], {})[(row['test_input_id'], row['box'])] = row['said']
-    total[row['version']] = total.get(row['version'], 0) + 1
+  places = members_by_place([row['id'] for row in counted])
   answer: Dict[int, dict] = {}
-  # from the oldest: each is compared with the one before
-  before: Optional[tuple] = None
-  for row in reversed(counted):
-    inputs, boxes = set(whole.get(row['version'], [])), regions.get(row['version'], {})
-    answer[row['version']] = {"regions": total.get(row['version'], 0), "region_inputs": len({input_id for input_id, _ in boxes}), "added": None, "changed": None, "removed": None}
-    if before is not None:
-      kept, same = len(inputs & before[0]), boxes.keys() & before[1].keys()
-      answer[row['version']].update(added=len(inputs) + len(boxes) - kept - len(same), removed=len(before[0]) + len(before[1]) - kept - len(same),
-                                    changed=sum(1 for box in same if boxes[box] != before[1][box]))
-    before = (inputs, boxes)
+  for row, before in zip(counted, [*counted[1:], None]):
+    region_inputs = [input_id for input_id, place in places[row['id']] if place is not None]
+    changes = differences(places[before['id']], places[row['id']]) if before else None
+    answer[row['version']] = {"regions": len(region_inputs), "region_inputs": len(set(region_inputs)), **{name: len(changes[name]) if changes else None for name in DIFFERENCES}}
   return answer
 
 

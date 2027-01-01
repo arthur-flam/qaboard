@@ -1,15 +1,18 @@
 // Editable regions, with everything an app can give the viewer: labels next to the region and on the keys 1-4, undo, a clipboard, ticks, a list that
 // points at regions and is pointed at. The app's side is as small as it can be: QA-Board's is src/inputs/useAnnotationEditor.js.
-// ?edit&regions=300: as many, on a 24-megapixel image. &theme=dark, &compare: next to a reference, &plain: only what onRegionCreate, onRegionChange and
+// ?edit&regions=300: as many, on a 24-megapixel image (&outlines: half of them outlines of 200 corners). &theme=dark, &compare: next to a reference, &plain: only what onRegionCreate, onRegionChange and
 // onRegionDelete give
 import { memo, Profiler, useCallback, useEffect, useRef, useState } from 'react';
 
 import { ImageViewer } from '../index';
+import { placeShape } from '../regionEditing';
+import { boundsOf, shapeOf } from '../shapes';
 
 const PARAMS = new URLSearchParams(window.location.search);
 const COUNT = Number(PARAMS.get('regions')) || 0;
 const LABELS = { cyclist: '#e5484d', car: '#30a46c', person: '#4c90f0', sign: '#f76b15' };
 const NAMES = Object.keys(LABELS);
+const TOOLS = ['box', 'outline', 'point'];
 const random = seed => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
 const FEW = [
@@ -23,11 +26,19 @@ const FEW = [
   { id: 7, x: 420, y: 330, w: 6, h: 6, label: '' },
   { id: 8, x: 952, y: 632, w: 8, h: 8, label: 'sign' },
   { id: 9, x: 200, y: 330, w: 90, h: 70, label: 'cyclist', ticked: true },
+  { id: 10, type: 'polygon', points: [[560, 330], [640, 310], [700, 360], [680, 440], [600, 430], [610, 380]], x: 560, y: 310, w: 140, h: 130, label: 'car' },
+  { id: 11, type: 'point', x: 480, y: 240, label: 'person' },
 ];
 const many = count => {
   const next = random(11);
   return Array.from({ length: count }, (_, i) => {
     const w = 40 + next() * 260, h = 40 + next() * 220;
+    if (PARAMS.has('outlines') && i % 2) {
+      // as many corners as people draw freehand
+      const cx = w + next() * (6000 - 2 * w), cy = h + next() * (4000 - 2 * h), corners = 200;
+      const points = Array.from({ length: corners }, (_, k) => [cx + w / 2 * (1 + 0.1 * Math.sin(k / 3)) * Math.cos(k / corners * 2 * Math.PI), cy + h / 2 * Math.sin(k / corners * 2 * Math.PI)].map(v => Math.round(v * 100) / 100));
+      return { id: i + 1, type: 'polygon', points, ...boundsOf(points), label: NAMES[i % 4] };
+    }
     return { id: i + 1, x: Math.round(next() * (6000 - w)), y: Math.round(next() * (4000 - h)), w: Math.round(w), h: Math.round(h), label: NAMES[i % 4], ticked: i % 25 === 0 };
   });
 };
@@ -69,7 +80,7 @@ const Row = memo(({ id, text, color, onHover, onPick }) => <li style={{ backgrou
 Row.displayName = 'Row';
 const List = memo(({ regions, selected, hovered, onHover, onPick }) => <ul style={{ flex: 1, maxHeight: 700, margin: 0, padding: 0, overflow: 'auto', fontSize: 12, listStyle: 'none' }}>
   {regions.map(r => <Row
-    key={r.id} id={r.id} text={`${r.ticked ? '✓ ' : ''}${r.label || 'No label'} ${r.w}×${r.h}`} onHover={onHover} onPick={onPick}
+    key={r.id} id={r.id} text={`${r.ticked ? '✓ ' : ''}${r.label || 'No label'} ${r.type ?? ''} ${r.w ?? ''}`} onHover={onHover} onPick={onPick}
     color={r.id === selected ? '#2d72d244' : r.id === hovered ? '#8883' : undefined}
   />)}
 </ul>);
@@ -143,8 +154,8 @@ export const Editable = ({ image, theme = PARAMS.get('theme') ?? undefined }) =>
     onRegionCopy: id => { clipboard.current = regions.find(r => r.id === id); say(`copied ${id}`); },
     onRegionPaste: () => {
       if (!clipboard.current) return false;
-      const { x, y, w, h, imageWidth, imageHeight, label: text } = clipboard.current;
-      add({ x: x + 20, y: y + 20, w, h, imageWidth, imageHeight }, text, false);
+      const { imageWidth, imageHeight, label: text } = clipboard.current;
+      add({ ...placeShape(shapeOf(clipboard.current), 20, 20, { width: imageWidth, height: imageHeight }), imageWidth, imageHeight }, text, false);
       return true;
     },
     onRegionToggle: id => patch(rs => rs.map(r => r.id === id ? { ...r, ticked: !r.ticked } : r)),
@@ -175,6 +186,7 @@ export const Editable = ({ image, theme = PARAMS.get('theme') ?? undefined }) =>
           editableRegions={regions}
           selectedRegion={selected}
           onRegionSelect={select}
+          regionTools={TOOLS}
           drawing={drawing}
           keepDrawing
           onDrawingChange={setDrawing}

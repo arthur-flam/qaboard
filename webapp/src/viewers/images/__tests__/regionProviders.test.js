@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
-import { differenceToRegion, formatDifference, presetRegions, registerRegionProvider, regionProviders } from '../regionProviders';
+import { differenceToRegion, formatDifference, presetRegions, registerRegionProvider, regionProviders, distinct_colors, free_color, set_color } from '../regionProviders';
 
 
 describe('presetRegions', () => {
@@ -98,4 +98,30 @@ describe('annotations', () => {
     expect(provider.key({ output_new, path: 'out.png' })).toEqual(['/db/a.bmp']);
     expect(provider.available({ output_new: { ...output_new, deleted: true } })).toBe(false);
   });
+});
+
+test("a new set gets a color that the others don't have, while there are some", () => {
+  const sets = [];
+  for (let id = 1; free_color(sets); id++) sets.push({ id, color: free_color(sets) });
+  expect(sets.length).toBeGreaterThanOrEqual(10);
+  expect(new Set(sets.map(set_color)).size).toBe(sets.length);
+  // the automatic color of a set counts
+  expect(free_color([{ id: 1, color_index: 0 }])).not.toBe(set_color({ id: 1, color_index: 0 }));
+});
+
+test('the sets that a page shows have a color each', () => {
+  const sets = [{ id: 1, color_index: 0 }, { id: 2, color_index: 10 }, { id: 3, color_index: 1 }];
+  expect(set_color(sets[1])).toBe(set_color(sets[0]));
+  const colors = distinct_colors(sets);
+  expect([colors.get(1), colors.get(3)]).toEqual([set_color(sets[0]), set_color(sets[2])]);
+  expect(new Set(colors.values()).size).toBe(3);
+  // others come: those there before keep theirs
+  expect(distinct_colors([{ id: 4, color_index: 0 }, ...sets], colors).get(1)).toBe(colors.get(1));
+  // the one that people chose stays, also when it's another's
+  const chosen = set_color(sets[0]);
+  const with_chosen = distinct_colors([sets[0], { id: 5, color: chosen }]);
+  expect(with_chosen.get(5)).toBe(chosen);
+  expect(with_chosen.get(1)).not.toBe(chosen);
+  // more than ten
+  expect(new Set(distinct_colors(Array.from({ length: 16 }, (_, id) => ({ id, color_index: id }))).values()).size).toBe(16);
 });

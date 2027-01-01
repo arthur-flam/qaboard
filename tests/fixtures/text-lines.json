@@ -1,0 +1,23 @@
+{
+  "what": "How the text of a file is read, and what's quoted of its lines: qaboard/text_lines.py, webapp/src/utils/decodeText.js and webapp/src/inputs/textLines.js",
+  "decode": [
+    {"hex": "", "text": "", "encoding": "utf-8"},
+    {"hex": "4c6520636166c3a920f09f8ea7", "text": "Le café 🎧", "encoding": "utf-8"},
+    {"hex": "efbbbf61", "text": "a", "encoding": "utf-8"},
+    {"hex": "636166e92080", "text": "café €", "encoding": "windows-1252"},
+    {"hex": "e9818d8f909d", "text": "é\u0081\u008d\u008f\u0090\u009d", "encoding": "windows-1252"},
+    {"hex": "fffee9000a00", "text": "é\n", "encoding": "utf-16le"},
+    {"hex": "feff00e9", "text": "é", "encoding": "utf-16be"},
+    {"hex": "6162f09f8e", "is_partial": true, "text": "ab", "encoding": "utf-8"},
+    {"hex": "6162f09f8e", "text": "abðŸŽ", "encoding": "windows-1252"},
+    {"hex": "fffee9000a", "is_partial": true, "text": "é", "encoding": "utf-16le"}
+  ],
+  "quotes": [
+    {"text": "one\r\ntwo\rthree\nfour", "first_line": 2, "last_line": 3, "quote": "two\nthree"},
+    {"text": "\u001b[31mERROR\u001b[0m: no light\nok\n", "first_line": 1, "last_line": 1, "quote": "ERROR: no light"},
+    {"text": "a\u2028b\u000bc\u000cd\u0085e\nf", "first_line": 1, "last_line": 1, "quote": "a\u2028b\u000bc\u000cd\u0085e"},
+    {"text": "a\n\nb\n", "first_line": 2, "last_line": 4, "quote": "\nb\n"},
+    {"text": "one", "repeat": 600, "first_line": 1, "last_line": 600, "length": 1000},
+    {"text": "🎧🎧", "repeat": 600, "first_line": 1, "last_line": 600, "length": 1000}
+  ]
+}

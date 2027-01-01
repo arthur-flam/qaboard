@@ -27,6 +27,25 @@ test("QA-Board's annotations: moved by the crop's corner, cut at its edges, thos
   expect(drawn(qaboard, half, on_crop, { width: 200, height: 100 })).toEqual([expected[0]]);
 });
 
+test('outlines and points: moved with the crop, an outline cut at its edges', () => {
+  const annotations = [
+    { id: 1, set_id: 1, labels: ['leaf'], region: { type: 'polygon', points: [[120, 60], [160, 60], [160, 80]], x: 120, y: 60, w: 40, h: 20 } },
+    { id: 2, set_id: 1, labels: ['cut'], region: { type: 'polygon', points: [[280, 100], [380, 100], [380, 200], [280, 200]], x: 280, y: 100, w: 100, h: 100 } },
+    { id: 3, set_id: 1, labels: ['eye'], region: { type: 'point', x: 150.5, y: 70 } },
+    { id: 4, set_id: 1, labels: ['out'], region: { type: 'point', x: 10, y: 10 } },
+    // too many corners for what's kept with the run
+    { id: 5, set_id: 1, labels: ['long'], region: { type: 'polygon', x: 120, y: 60, w: 40, h: 20, points_digest: 'abc' } },
+  ];
+  const { regions } = qaboardAnnotationsToRegions({ ...found, annotations });
+  expect(regions).toHaveLength(5);
+  const placed = regions_on_image(provider('annotations-qaboard'), regions, on_crop, { width: 200, height: 100 });
+  expect(placed.map(({ label }) => label)).toEqual(['leaf', 'cut', 'eye', 'long']);
+  expect(placed[0]).toMatchObject({ points: [[20, 10], [60, 10], [60, 30]], x: 20, y: 10, w: 40, h: 20 });
+  expect(placed[1]).toMatchObject({ x: 180, y: 50, w: 20, h: 50 });
+  expect(placed[2]).toMatchObject({ type: 'point', x: 50.5, y: 20, imageWidth: 200, imageHeight: 100 });
+  expect(placed[3]).toMatchObject({ x: 20, y: 10, w: 40, h: 20 });
+});
+
 test('code that writes the whole image: the regions stay where they are', () => {
   // not shaped like the input: a square region
   const square = { type: 'bbox', x: 100, y: 50, w: 80, h: 80 };

@@ -434,13 +434,15 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
 // Changes the selection, by navigating to a new URL.
 // By default it adds a browser history entry, use {replace: true} for changes users don't want to "go back" to.
 // {defaults}: values that don't need to be in the URL, e.g. {show_all_files: false}
-/** @type {(selected?: SelectionChanges, options?: { replace?: boolean, defaults?: Record<string, any> }) => void} */
-export const updateSelected = (selected = {}, { replace = false, defaults } = {}) => {
+// {state}: the history entry's. A replaced entry still says which page its viewer was opened from (src/inputs/viewerHistory.js)
+/** @type {(selected?: SelectionChanges, options?: { replace?: boolean, defaults?: Record<string, any>, state?: Record<string, any> | null }) => void} */
+export const updateSelected = (selected = {}, { replace = false, defaults, state } = {}) => {
   const url = url_for_selection(selected, window.location, defaults);
   if (url.pathname === window.location.pathname && `?${url.search}` === (window.location.search || '?'))
     return;
   recordComparison(selected, replace);
-  (replace ? history.replace : history.push)(url);
+  const viewer_from = replace && state === undefined ? /** @type {any} */ (history.location.state)?.viewer_from : undefined;
+  (replace ? history.replace : history.push)(url, viewer_from ? { viewer_from } : state);
 };
 
 // Usage analytics: users chose another reference commit (the comparison header, milestones, the history's chart,
@@ -471,6 +473,12 @@ export const stringify_query = query => readable_paths(qs.stringify(
   Object.fromEntries(Object.entries(query).map(([key, value]) => [key, has_objects(value) ? { ...value } : value])),
   { arrayFormat: 'repeat' },
 ));
+// A link to `path` with what the query has: nothing for undefined, null, '' and empty lists
+/** @type {(path: string, query?: Record<string, any>) => string} */
+export const with_query = (path, query = {}) => {
+  const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== null && value !== '')));
+  return search ? `${path}?${search}` : path;
+};
 // The opened input's path stays readable (src/inputs/address.js): "/", ":" and "," mean nothing in a query string
 /** @type {(search: string) => string} */
 const readable_paths = search => search.replace(/(^|&)(input|in|region)=([^&]*)/g, pair => pair.replace(/%2F/g, '/').replace(/%3A/g, ':').replace(/%2C/g, ','));

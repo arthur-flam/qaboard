@@ -18,7 +18,7 @@ copies. Requests go to the server `qa` sends results to, with the token it uses 
 import json
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 import click
 
@@ -44,6 +44,10 @@ class AddedInputs:
   inputs: List[CollectionInput] = field(default_factory=list)
   added: int = 0
   known: int = 0
+  # new ones that the server looked for and didn't find: added too. It can't tell for files it doesn't see
+  not_found: List[str] = field(default_factory=list)
+  # how many new ones it had no time to look for
+  not_checked: int = 0
 
   def __len__(self) -> int:
     return len(self.inputs)
@@ -168,37 +172,70 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   `metadata`: for every input, merged into theirs, like runs' input metadata (qaboard.yaml inputs.metadata).
   `project`: by default the project of the current directory's qaboard.yaml. `server`/`token`: by default those `qa` uses.
   Inputs the project already has stay as they are (their metadata is merged). Raises CollectionError when it can't.
+  Files the server looks for and doesn't find are added too: they're in the answer's `not_found`, with a warning. It stops looking
+  after some seconds: `not_checked` is how many it didn't look for.
   """
+  project, items = _to_send(inputs, project, database, metadata, server, token)
+  result = AddedInputs(project=project)
+  for answer in _answers('inputs', items, project, server, token, lambda: f"add inputs to {project}{f' ({result.added} added before the error)' if result.added else ''}"):
+    added = [CollectionInput(id=i.get('id'), database=str(i['database']), path=str(i['path'])) for i in answer.get('inputs') or []]
+    result.inputs.extend(added)
+    result.added += int(answer.get('added') or 0)
+    result.known += int(answer.get('known') or 0)
+    result.not_found.extend(str(item.absolute_path) for item, i in zip(added, answer.get('inputs') or []) if i.get('not_found'))
+    result.not_checked += int(answer.get('not_checked') or 0)
+  if result.not_found:
+    more = f" and {len(result.not_found) - 5:,} more" if len(result.not_found) > 5 else ''
+    click.secho(f"qaboard: not found on the server: {', '.join(result.not_found[:5])}{more}. Added to {project}'s inputs anyway: check the paths", fg='yellow', err=True)
+  if result.not_checked:
+    click.secho(f"qaboard: the server had no time to look for {result.not_checked:,} of the files: they may not be there", dim=True, err=True)
+  return result
+
+
+def _known(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = None, project: Optional[str] = None,
+           server: Optional[str] = None, token: Optional[str] = None) -> AddedInputs:
+  """Which of these inputs, given like add()'s, the project has. It adds nothing: the others come without an id"""
+  project, items = _to_send(inputs, project, database, None, server, token)
+  result = AddedInputs(project=project)
+  for answer in _answers('inputs/find', items, project, server, token, lambda: f"look for inputs of {project}"):
+    result.inputs.extend(CollectionInput(id=i.get('id'), database=str(i['database']), path=str(i['path'])) for i in answer.get('inputs') or [])
+    result.known += int(answer.get('known') or 0)
+  return result
+
+
+def _to_send(inputs: Iterable[InputLike], project: Optional[str], database: Optional[Union[str, Path]], metadata: Optional[Dict[str, Any]],
+             server: Optional[str], token: Optional[str]) -> Tuple[str, List[Dict[str, Any]]]:
+  """(the project, [{database, path, metadata?}])"""
   project = project or current_project()
   if not project:
     raise CollectionError("To add inputs, give the project: qaboard.inputs.add(paths, project=\"group/repo\"), "
                           "or run from the folder of a project's qaboard.yaml.")
   inputs = list(inputs)
   items = [as_input(item, database, metadata) for item in inputs]
-  result = AddedInputs(project=project)
-  if not items:
-    return result
   # those as_input() put under "/", which nobody asked for
   asked = (item[0] if isinstance(item, tuple) else item.get('database', database) if isinstance(item, dict) else database for item in inputs)
   if elsewhere := [made for made, asked_for in zip(items, asked, strict=True) if made['database'] == '/' and str(asked_for) != '/']:
     _in_their_databases(elsewhere, project, server, token)
+  return project, items
+
+
+def _answers(path: str, items: List[Dict[str, Any]], project: str, server: Optional[str], token: Optional[str], doing: Callable[[], str]) -> Iterator[Dict[str, Any]]:
+  """What the server answers to each chunk of inputs. `doing`: what fails when it can't, for the error"""
+  if not items:
+    return
   from .credentials import default_server
   from .results import _request, ResultsError
   server = (server or default_server()[0]).rstrip('/')
   for chunk in _chunks(items):
     try:
-      answer = _request(server, 'inputs', None, token, method='POST', json={"project": project, "inputs": chunk})
+      answer = _request(server, path, None, token, method='POST', json={"project": project, "inputs": chunk})
     except ResultsError as e:
       if e.status is None:
         from .credentials import describe_network_error
         reason = describe_network_error(e.__cause__) if isinstance(e.__cause__, Exception) else str(e)
-        raise CollectionError(f"Could not reach QA-Board at {server} to add inputs: {reason}.", project=project) from None
-      done = f" ({result.added} added before the error)" if result.added else ""
-      raise CollectionError(f"QA-Board could not add inputs to {project}{done}: {e}", project=project, status=e.status) from None
-    result.inputs.extend(CollectionInput(id=i.get('id'), database=str(i['database']), path=str(i['path'])) for i in answer.get('inputs') or [])
-    result.added += int(answer.get('added') or 0)
-    result.known += int(answer.get('known') or 0)
-  return result
+        raise CollectionError(f"Could not reach QA-Board at {server} to {doing()}: {reason}.", project=project) from None
+      raise CollectionError(f"QA-Board could not {doing()}: {e}", project=project, status=e.status) from None
+    yield answer
 
 
 # inputs per page of find(): the server gives at most 5,000 (backend/inputs/collections.py MAX_LIMIT)

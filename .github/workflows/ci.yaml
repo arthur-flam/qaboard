@@ -390,6 +390,9 @@ jobs:
         run: |
           ./deployments/deploy.py deployments/production.env status
           ./deployments/deploy.py deployments/production.env compose logs --tail 200 backend proxy
+          # the load above fills these 200 lines in a fraction of a second: what uWSGI says of its workers, and whether the kernel killed one
+          ./deployments/deploy.py deployments/production.env compose logs --timestamps backend | grep -v 'POST /api/v1/health 405' | tail -n 200 || true
+          free -m; sudo dmesg --ctime | grep -iE 'out of memory|oom|killed process' | tail -n 20 || true
           # nginx logs to files (services/nginx/nginx.conf.template): why requests failed, and which replica they went to
           ./deployments/deploy.py deployments/production.env compose exec -T proxy tail -n 50 /tmp/error.log || true
       # As <service>-<commit>: publish-docker-images tags them as latest, or with the release's version, once every job passed

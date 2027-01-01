@@ -1,9 +1,13 @@
-// Editable regions: the geometry of drawing, moving and resizing rectangles, without React or the DOM.
+// Editable regions: the geometry of drawing, moving and resizing them, without React or the DOM. A box is here, outlines and points in shapes.js.
 //
 // A region is in the pixels of its own image: imageWidth x imageHeight when it says so (e.g. the input an annotation
 // was drawn on), else the image shown. Edits stay in that frame, in whole pixels, inside the image, at least 1x1.
 // The screen is in CSS pixels: the viewer's transform ({ origin, scale }: where image pixel (0, 0) is drawn, and how
 // many CSS pixels an image pixel takes) maps the image shown to the pane.
+import {
+  addCorner, areaOf, boxOf, distanceToOutline, isInside, isOutline, isPlaced, isPoint, moveCorner, moveShape, outlineOf, pointOf, shapeOf, typeName,
+} from './shapes';
+
 
 // The 8 handles of a selected region: corners and sides, by compass direction
 export const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -15,7 +19,6 @@ export const MIN_DRAWN = 4;
 export const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const finite = value => Number.isFinite(value);
 
 // The frame of a region: the size of its image (bounds), and how much larger the image shown is (sx, sy)
 export const regionFrame = (region, size) => {
@@ -164,6 +167,28 @@ export const centeredRect = (bounds, fraction = 0.25) => {
   return { x: Math.max(0, Math.round((width - w) / 2)), y: Math.max(0, Math.round((height - h) / 2)), w, h };
 };
 
+// The same for any region. `corner`: of an outline, that alone moves. An outline has no side to resize: null
+export const nudgeShape = (region, key, { shift = false, resizes = false, corner = null } = {}, bounds) => {
+  const step = NUDGE[key];
+  if (!step) return null;
+  if (!isPoint(region) && !isOutline(region)) return nudgeRect(region, key, { shift, resizes }, bounds);
+  if (resizes) return null;
+  const [dx, dy] = step.map(value => value * (shift ? 10 : 1));
+  if (isOutline(region) && region.points[corner]) {
+    const [x, y] = region.points[corner];
+    return moveCorner(region.points, corner, { x: x + dx, y: y + dy }, bounds);
+  }
+  return moveShape(region, dx, dy, bounds);
+};
+// What "Add region" makes with each tool, in the middle of the image
+export const centeredShape = (tool, bounds) => {
+  const { x, y, w, h } = centeredRect(bounds);
+  if (tool === 'point') return pointOf({ x: bounds.width / 2, y: bounds.height / 2 }, bounds);
+  if (tool !== 'outline') return { x, y, w, h };
+  const cut_x = w / 4, cut_y = h / 4;
+  return outlineOf([[x + cut_x, y], [x + w - cut_x, y], [x + w, y + cut_y], [x + w, y + h - cut_y], [x + w - cut_x, y + h], [x + cut_x, y + h], [x, y + h - cut_y], [x, y + cut_y]], bounds);
+};
+
 export const sameRect = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 // Where a region is drawn in the pane, in CSS pixels. frame: regionFrame(region, size of the image shown)
@@ -179,24 +204,35 @@ export const screenToFrame = ({ x, y }, frame, transform) => ({
   y: (y - transform.origin.y) / (transform.scale * frame.sy),
 });
 
-// A drag of (dx, dy) CSS pixels, in pixels of a region's frame
-export const screenDelta = (dx, dy, frame, transform) => ({ dx: dx / (transform.scale * frame.sx), dy: dy / (transform.scale * frame.sy) });
-
-// The regions at a point of the image shown (in its pixels), the smallest first: their indexes. regions: [{ x, y, w, h, imageWidth?, ... }]
-// least: those smaller than that (in pixels of the image shown) count as that large, else tiny ones can't be clicked
+// The regions at a point of the image shown (in its pixels), the smallest first: their indexes. regions: [{ x, y, w, h, imageWidth?, passive?, ... }]
+// By their shape: next to an outline isn't on it, though it's in its bounds. Points first: they're what people aim at.
+// least: those smaller than that (in pixels of the image shown) count as that large, else tiny ones can't be clicked. An outline's line too
 export const regionsAt = (regions, point, size, least = 0) => {
   const found = [];
   (regions ?? []).forEach((region, index) => {
-    if (![region?.x, region?.y, region?.w, region?.h].every(finite)) return;
+    if (!isPlaced(region) || region.passive) return;
     const { sx, sy } = regionFrame(region, size);
-    const w = Math.abs(region.w * sx), h = Math.abs(region.h * sy);
-    const cx = (region.x + region.w / 2) * sx, cy = (region.y + region.h / 2) * sy;
-    if (Math.abs(point.x - cx) > Math.max(w, least) / 2 || Math.abs(point.y - cy) > Math.max(h, least) / 2) return;
-    found.push({ index, area: w * h });
+    if (isPoint(region)) {
+      const distance = Math.hypot(point.x - region.x * sx, point.y - region.y * sy);
+      // the nearest first
+      if (distance <= Math.max(least, 0) / 2 * POINT_TARGET) found.push({ index, area: -1 / (1 + distance) });
+      return;
+    }
+    const box = boxOf(region);
+    const w = Math.abs(box.w * sx), h = Math.abs(box.h * sy);
+    const cx = (box.x + box.w / 2) * sx, cy = (box.y + box.h / 2) * sy;
+    const outline = isOutline(region);
+    const room = outline ? least / 2 : 0;
+    if (Math.abs(point.x - cx) > Math.max(w, least) / 2 + room || Math.abs(point.y - cy) > Math.max(h, least) / 2 + room) return;
+    if (!outline) return void found.push({ index, area: w * h });
+    const at = [point.x / sx, point.y / sy];
+    const tiny = w < least && h < least;
+    if (tiny || isInside(region.points, ...at) || distanceToOutline(region.points, ...at) * Math.min(sx, sy) <= least / 3) found.push({ index, area: areaOf(region.points) * sx * sy });
   });
   return found.sort((a, b) => a.area - b.area).map(({ index }) => index);
 };
-export const regionAt = (regions, point, size, least) => regionsAt(regions, point, size, least)[0] ?? null;
+// A point's marker is larger than what's the least to click
+const POINT_TARGET = 1.5;
 
 // Which of the regions stacked at a point (their ids, the smallest first) a click selects: the smallest, then, when people click there
 // again (same_place) or when it's the one selected, the next one
@@ -212,9 +248,19 @@ export const copyRect = (rect, offset, bounds) => {
   return clampRect({ ...rect, x: along(rect.x, rect.w, bounds?.width), y: along(rect.y, rect.h, bounds?.height) }, bounds);
 };
 
+export const copyShape = (region, offset, bounds) => {
+  if (!isPoint(region) && !isOutline(region)) return copyRect(shapeOf(region), offset, bounds);
+  const box = boxOf(region), copied = copyRect(box, offset, bounds);
+  return moveShape(region, copied.x - box.x, copied.y - box.y, bounds);
+};
+// Where a copy goes on another image, or further on this one: moved, inside it. For what doesn't fit, smaller
+export const placeShape = (region, dx, dy, bounds) => isPoint(region) || isOutline(region)
+  ? moveShape(region, dx, dy, bounds) : clampRect({ x: region.x + dx, y: region.y + dy, w: region.w, h: region.h }, bounds);
+
 // --- What people drag ---
 // Kept in the picture's pixels, from what they do on screen: zooming or panning meanwhile doesn't break it.
-// { kind: 'draw' | 'move' | 'resize', id?, handle?, frame: its regionFrame, original?: the rectangle moved or resized,
+// { kind: 'draw' | 'move' | 'resize' | 'corner' | 'point' | 'outline', id?, handle?, frame: its regionFrame, original?: what's moved or resized,
+//   corner: which one of an outline's, points: those of the outline being drawn (outlineDrawing.js),
 //   from: where it started, in pixels of the frame, from_screen: ...on screen, at: where the pointer is on screen,
 //   shift: a point the pointer is off by (see dragTo), moved: it's not a click anymore, straight, alt: Shift and Alt are held }
 export const startDrag = (drag, at, transform) => ({
@@ -226,6 +272,20 @@ const dragPoint = (drag, transform) => {
   return { x: x + drag.shift.x, y: y + drag.shift.y };
 };
 
+// What it makes, of any type, or null. An outline being drawn isn't one yet
+export const dragShape = (drag, transform) => {
+  const { kind, frame, original, from, straight = false } = drag;
+  if (kind === 'outline') return null;
+  if (kind !== 'point' && !isPoint(original) && !isOutline(original)) return dragRect(drag, transform);
+  const point = dragPoint(drag, transform);
+  if (kind === 'point') return pointOf(point, frame);
+  if (!drag.moved) return original;
+  let dx = point.x - from.x, dy = point.y - from.y;
+  if (straight) [dx, dy] = Math.abs(dx * frame.sx) >= Math.abs(dy * frame.sy) ? [dx, 0] : [0, dy];
+  if (kind !== 'corner') return moveShape(original, dx, dy, frame);
+  const [x, y] = original.points[drag.corner];
+  return moveCorner(original.points, drag.corner, { x: x + dx, y: y + dy }, frame);
+};
 // The rectangle it makes, or null
 export const dragRect = (drag, transform) => {
   const { kind, frame, original, from, straight = false, alt = false } = drag;
@@ -298,5 +358,55 @@ export const handleCursor = handle => ({ nw: 'nwse-resize', se: 'nwse-resize', n
 
 // "120×80 at (10, 20)"
 export const describeRect = rect => rect ? `${rect.w}×${rect.h} at (${rect.x}, ${rect.y})` : '';
-// "cyclist, 120×80 at 10, 20": for screen readers
-export const sayRegion = region => `${region.label || 'Region without a label'}, ${region.w}×${region.h} at ${region.x}, ${region.y}${region.readOnly ? ', read-only' : ''}${region.ticked ? ', ticked' : ''}`;
+// Under what's drawn or moved: "120×80 at (10, 20)", "(10.5, 20)", and an outline's corner when it's what moves
+export const describeShape = (region, corner = null) => {
+  if (isPoint(region)) return `(${region.x}, ${region.y})`;
+  if (isOutline(region) && region.points[corner]) return `(${region.points[corner].join(', ')})`;
+  return describeRect(boxOf(region));
+};
+// "cyclist, 120×80 at 10, 20", "leaf, outline, 7 points, 120×80 at 10, 20", "eye, point at 10, 20": for screen readers
+const sayPlace = region => {
+  if (isPoint(region)) return `point at ${region.x}, ${region.y}`;
+  const { x, y, w, h } = boxOf(region);
+  return `${isOutline(region) ? `${typeName(region).toLowerCase()}, ` : ''}${w}×${h} at ${x}, ${y}`;
+};
+export const sayRegion = region => `${region.label || 'Region without a label'}, ${sayPlace(region)}${region.readOnly ? ', read-only' : ''}${region.ticked ? ', ticked' : ''}`;
+
+// --- An outline selected ---
+// Its corners to drag, and the middles of its edges, that add one. Those too near another one on screen, e.g. of an outline drawn freehand, and those out of
+// the pane, are left out: zoom in to have them. active: the corner picked, always there.
+// { corners: [{ index, x, y }], middles: [{ index: of the corner before it, x, y }] }, in CSS pixels of the pane
+const CORNERS_APART = 11, MIDDLE_ROOM = 30;
+export const cornerLayout = (points, frame, transform, pane, { active = null, middles = true } = {}) => {
+  const kx = transform.scale * frame.sx, ky = transform.scale * frame.sy;
+  const places = points.map(([x, y]) => ({ x: transform.origin.x + x * kx, y: transform.origin.y + y * ky }));
+  const width = pane?.width || Infinity, height = pane?.height || Infinity;
+  const seen = ({ x, y }) => x >= -6 && y >= -6 && x <= width + 6 && y <= height + 6;
+  const corners = [];
+  // a grid of what's taken: hundreds of corners aren't compared with each other
+  const taken = new Map();
+  const cell = ({ x, y }, dx = 0, dy = 0) => `${Math.floor(x / CORNERS_APART) + dx},${Math.floor(y / CORNERS_APART) + dy}`;
+  const crowded = place => [-1, 0, 1].some(dx => [-1, 0, 1].some(dy => {
+    const other = taken.get(cell(place, dx, dy));
+    return other && Math.hypot(other.x - place.x, other.y - place.y) < CORNERS_APART;
+  }));
+  const add = index => {
+    taken.set(cell(places[index]), places[index]);
+    corners.push({ index, ...places[index] });
+  };
+  if (places[active] && seen(places[active])) add(active);
+  places.forEach((place, index) => { if (index !== active && seen(place) && !crowded(place)) add(index); });
+  return {
+    corners,
+    middles: !middles ? [] : places.flatMap((a, index) => {
+      const b = places[(index + 1) % places.length];
+      const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      return Math.hypot(a.x - b.x, a.y - b.y) >= MIDDLE_ROOM && seen(middle) ? [{ index, ...middle }] : [];
+    }),
+  };
+};
+// The outline with a corner more, in the middle of the edge after the corner `index`
+export const splitEdge = (points, index, bounds) => {
+  const [ax, ay] = points[index], [bx, by] = points[(index + 1) % points.length];
+  return addCorner(points, index, { x: (ax + bx) / 2, y: (ay + by) / 2 }, bounds);
+};

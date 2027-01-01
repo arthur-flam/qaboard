@@ -19,7 +19,7 @@ import { renderWithProviders } from '../../test-utils';
 
 // keys.jsx loads these views lazily: we load them once here, so that findBy* waits for them to render, not for a busy
 // machine to transform their modules (it took over findBy's 1 s in CI)
-beforeAll(() => Promise.all([import('../media/TableView'), import('../media/HistogramView'), import('../media/EvolutionStrip')]));
+beforeAll(() => Promise.all([import('../media/TableView'), import('../media/HistogramView'), import('../media/EvolutionStrip'), import('../images/LayersPopover')]));
 
 const line = item => JSON.stringify(item);
 const index = items => items.map(line).join('\n') + '\n';

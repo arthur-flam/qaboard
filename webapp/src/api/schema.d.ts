@@ -1099,8 +1099,11 @@ export type Input = {
   runs?: number;
   first_run_at?: string | null;
   last_run_at?: string | null;
-  /** `/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`. */
-  thumbnail_url?: string;
+  /**
+   * `/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`. `null`: there's surely none (a
+   * text, a sound, an input in the repository).
+   */
+  thumbnail_url?: string | null;
   /**
    * When it was recorded, from its metadata or the image's EXIF: the time the clock showed there, without a time
    * zone, e.g. `2025-03-12T14:03:00`. `null`: unknown, or not read yet (a background job reads the dates).
@@ -1130,6 +1133,20 @@ export type Input = {
   image_height?: number | null;
   /** On the Inputs page and collections' pages: how many annotations (boxes) it has in the sets shown. */
   annotations?: number;
+  /** On the same pages: the labels of its annotations about the whole input, in the sets shown (10 at most). */
+  whole_labels?: Array<string>;
+  /**
+   * On the same pages, only on inputs where people disagree: the sets in which they don't say the same of the whole
+   * input, and who says what.
+   */
+  disagreements?: Array<{
+    set_id?: number;
+    said?: Array<{
+      /** Null: someone whose account was deleted. */
+      user?: UserRef | null;
+      labels?: Array<string>;
+    }>;
+  }>;
   /** In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input. */
   region?: Region;
 };
@@ -1161,6 +1178,7 @@ export type AnnotationSet = {
   mine?: boolean;
   description?: string;
   color?: AnnotationColor;
+  labels?: AnnotationSetLabels;
   /** Which of the web app's colors it has when `color` is null. */
   color_index?: number;
   created_by?: UserRef;
@@ -1191,8 +1209,9 @@ export type AnnotationSet = {
 };
 
 /**
- * Something said about an input, in a set: for now a `region`, with labels, a description, a color and attributes.
- * With `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
+ * Something said about an input, in a set: about a `region` of it, or the whole of it, with labels, a description,
+ * a color and attributes. With `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and
+ * inputs' `id`.
  */
 export type Annotation = {
   id?: number;
@@ -1203,11 +1222,7 @@ export type Annotation = {
   /** The input's id. */
   input_id?: number;
   input_public_id?: string | null;
-  /**
-   * Null for the whole input; else a box, in the input's pixels, with the input's size when it was drawn, or some
-   * time of a sound or a video.
-   */
-  region?: null | AnnotationRegion;
+  region?: RegionOrWhole;
   labels?: AnnotationLabels;
   description?: AnnotationDescription;
   color?: AnnotationColor;
@@ -1224,16 +1239,23 @@ export type Annotation = {
   deleted_at?: string | null;
   /** +1 per change: send it with edits. */
   version?: number;
-  /** What the file or tool it was imported from calls it (`POST /annotations/import`). Null when it wasn't imported. */
+  /**
+   * What the file or tool it was imported from calls it (`POST /annotations/import`), or `auto:` and a hash of what
+   * it says when it gave none: import it again with this `id` to change it. Null when it wasn't imported.
+   */
   external_id?: string | null;
   can_edit?: boolean;
 };
 
+/** What part of the input it's about. Null: the whole input. */
+export type RegionOrWhole = null | AnnotationRegion;
+
 /**
- * What part of the input: a box, or some time of a sound or a video. Skip those whose `type` you don't know: others
- * may come.
+ * What part of the input: a box, an outline or a point of an image, some time of a sound or a video, lines of a
+ * text. Skip those whose `type` you don't know: others may come. What you send can leave out its `type`, when its
+ * fields say it.
  */
-export type AnnotationRegion = BoxRegion | IntervalRegion;
+export type AnnotationRegion = BoxRegion | OutlineRegion | PointRegion | IntervalRegion | LinesRegion;
 
 /**
  * A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied), kept to
@@ -1249,6 +1271,51 @@ export type BoxRegion = {
   /** The input's size it's in: to scale it on images of other sizes. */
   image_width?: number;
   image_height?: number;
+};
+
+/**
+ * An outline: its points, in the same pixels as a box's. Not a mask: no holes, and it isn't checked for crossing
+ * itself.
+ */
+export type OutlineRegion = {
+  type: "polygon";
+  /** `[[x, y], ...]`, kept to 1/100th of a pixel. When the last one is the first again, it's left out. */
+  points: Array<Array<number>>;
+  /**
+   * `x`, `y`, `w`, `h`: the whole pixels around the points, for code that crops boxes. Always in answers. Computed
+   * by the server: what you send is ignored.
+   */
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  /** The input's size it's in. */
+  image_width?: number;
+  image_height?: number;
+};
+
+/** A point, in the same pixels as a box's. It has no size. */
+export type PointRegion = {
+  type: "point";
+  x: number;
+  y: number;
+  /** The input's size it's in. */
+  image_width?: number;
+  image_height?: number;
+};
+
+/** Lines of a text file: a log, JSON, CSV, code... */
+export type LinesRegion = {
+  type: "lines";
+  /** From 1. */
+  first_line: number;
+  /** Included. */
+  last_line: number;
+  /**
+   * The start of these lines when they were marked, as the client sent it: to show them without reading the file,
+   * and to see that it changed since. It doesn't say which region it is.
+   */
+  quote?: string;
 };
 
 /**
@@ -1292,8 +1359,14 @@ export type RunAnnotation = {
   attributes?: Record<string, any>;
   /** The annotation's version. */
   version?: number;
-  region?: AnnotationRegion;
+  region?: RegionOrWhole;
 };
+
+/**
+ * The labels the set is made for, in order: people who annotate in it are offered them first, with the keys 1 to 9.
+ * Trimmed, without duplicates. Its annotations can have others. Empty: none said.
+ */
+export type AnnotationSetLabels = Array<string>;
 
 /** Its labels, in any order: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without labels. */
 export type AnnotationLabels = Array<string>;
@@ -1313,6 +1386,83 @@ export type AnnotationColor = string | null;
  */
 export type AnnotationAttributes = Record<string, any> | null;
 
+/** A project's annotations that match some filters, counted. */
+export type AnnotationsSummary = {
+  /** The annotations that match. */
+  total?: number;
+  /** The inputs they are on. */
+  inputs?: number;
+  /**
+   * How many inputs are annotated, among those there are to annotate. The others: `GET
+   * /inputs?without_annotations=1`, with `kind`, or `GET /collections/{id}/inputs?without_annotations=1`.
+   */
+  coverage?: {
+    /** How many of `of` have annotations in the sets filtered by, whatever the other filters. */
+    annotated?: number;
+    /**
+     * What there is to annotate: the project's inputs (under `folder`), as the Inputs page lists them, of the
+     * `kinds` below. With `collection`: that collection's inputs.
+     */
+    of?: number;
+    /** `of`, of any kind. */
+    all_inputs?: number;
+    /**
+     * The kinds of files that `of` is limited to: those that the sets filtered by have annotations on. Empty: not
+     * limited.
+     */
+    kinds?: Array<InputKind>;
+  };
+  /**
+   * Why `inputs` can be more than `coverage.annotated`, when sets, a folder or a collection are the only filters:
+   * annotated inputs that aren't in `coverage.of`.
+   */
+  unlisted?: {
+    count?: number;
+    /** Those whose file the server found missing. */
+    missing_files?: number;
+  };
+  /** What `disagree=1` keeps of those that match. */
+  disagreements?: {
+    /** The annotations. */
+    count?: number;
+    /** The inputs they are on. */
+    inputs?: number;
+  };
+  /**
+   * The sets of the annotations that match, with their `count` and `inputs`. Those filtered by are there even with
+   * none.
+   */
+  sets?: Array<AnnotationSet>;
+  /** At most 200. */
+  labels?: Array<{
+    label?: string;
+    count?: number;
+    inputs?: number;
+  }>;
+  /** How many labels there are (that contain `labels_q`). */
+  labels_total?: number;
+  /** The annotations without any label. */
+  unlabeled?: number;
+  types?: Array<{
+    type?: "bbox" | "polygon" | "point" | "interval" | "lines" | "whole";
+    count?: number;
+  }>;
+  people?: Array<{
+    /** Null: people whose account was deleted. */
+    user?: UserRef | null;
+    count?: number;
+  }>;
+  /** The last 26 weeks, those without any too. */
+  weeks?: Array<{
+    /** Its Monday. */
+    week?: string;
+    /** How many were made. */
+    count?: number;
+  }>;
+  /** When the last of those that match was made. */
+  last_at?: string | null;
+};
+
 export type AnnotationChange = {
   /** The annotation's version after the change. */
   version?: number;
@@ -1326,9 +1476,9 @@ export type AnnotationChange = {
 };
 
 /**
- * A region of an input: a box in its pixels as shown (EXIF orientation applied), or some time of it. When the
- * server knows the input's size, a box of another size is refused (`image_size_mismatch`), one without a size gets
- * the input's.
+ * A region of an input: a box, an outline or a point in its pixels as shown (EXIF orientation applied), some time
+ * or lines of it. When the server knows the input's size, a box of another size is refused (`image_size_mismatch`),
+ * one without a size gets the input's.
  */
 export type Region = AnnotationRegion & ({
   /**
@@ -1442,6 +1592,126 @@ export type Collection = {
   ref?: string;
   /** It's an ancestor's collection. */
   inherited?: boolean;
+  /** With `covers=`, in the project's list: some of its members, spread over it, in its order. */
+  covers?: Array<{
+    input?: BriefInput;
+    /** The region of the input it's about, null for the whole input. */
+    region?: Region | null;
+  }>;
+  /** With `covers=`: the last batch that ran on it, in the project and its subprojects. Null: none did. */
+  last_run?: {
+    at?: string;
+  } | null;
+};
+
+/** What a file is, from its name. */
+export type InputKind = "image" | "video" | "audio" | "text" | "folder" | "other";
+
+/**
+ * What an input is and how to show it, where it comes with something else: an annotation, a region of a collection.
+ * The rest: `GET /inputs/{input_id}`.
+ */
+export type BriefInput = {
+  id?: number;
+  public_id?: string | null;
+  database?: string;
+  path?: string;
+  name?: string;
+  folder?: string;
+  full_path?: string;
+  file_missing_since?: string | null;
+  thumbnail_url?: string | null;
+  url?: string | null;
+  image_width?: number | null;
+  image_height?: number | null;
+};
+
+export type LabelCount = {
+  label?: string;
+  count?: number;
+};
+
+export type CollectionSummary = {
+  version?: number;
+  /** Its inputs, once each. The other counts are of inputs too, but `members` and `regions`. */
+  inputs?: number;
+  /** What `GET /collections/{collection_id}/inputs` lists: inputs, and regions of inputs. */
+  members?: number;
+  /** How many of them are regions. */
+  regions?: number;
+  /** How many inputs these regions are of. */
+  region_inputs?: number;
+  /** The most common first. */
+  kinds?: Array<{
+    kind?: InputKind;
+    count?: number;
+  }>;
+  /** The folder they are all in. */
+  location?: string;
+  /** How many are directly in `location`. */
+  here?: number;
+  /** The folders under `location`. */
+  folders?: Array<{
+    folder?: string;
+    name?: string;
+    count?: number;
+  }>;
+  /**
+   * As in `GET /inputs`. Numbers have the `min`, the `max` and the bins of the whole version, whatever the filters:
+   * only the counts change.
+   */
+  metadata?: Array<MetadataFacet>;
+  annotations?: {
+    /** How many have annotations, in the sets you see. */
+    annotated?: number;
+    /** Among how many: those the other filters keep. */
+    of?: number;
+    /** How many have each label, the most common first, at most 200. */
+    labels?: Array<LabelCount>;
+  };
+  /** How many of the version's regions are of each type, whatever the filters: what code that reads it can meet. */
+  region_types?: Array<{
+    type?: "bbox" | "polygon" | "point" | "interval" | "lines";
+    count?: number;
+  }>;
+  /** How many of its regions have each label, as the collection keeps them. */
+  region_labels?: Array<LabelCount>;
+  /** How many have a file that the server found missing: batches would fail on them. */
+  missing_files?: number;
+  /** How many have no run in the project and its subprojects. */
+  never_run?: number;
+};
+
+export type CollectionBatch = {
+  id?: number | string;
+  public_id?: string | null;
+  label?: string | null;
+  project?: string;
+  commit?: string;
+  branch?: string | null;
+  /** The first line of the commit's message. */
+  message?: string;
+  /** Who started it, when they have an account. */
+  user_name?: string | null;
+  /** Who made the commit, as git says it. */
+  committer_name?: string | null;
+  /** When its last results came. */
+  last_run_at?: string | null;
+  /** Its runs on the collection (a batch can have others), at most 2,000 are counted. */
+  runs?: number;
+  pending?: number;
+  failed?: number;
+  deleted?: number;
+  /** The versions of the collection they ran on. */
+  versions?: Array<number>;
+};
+
+export type MemberDifference = {
+  input?: BriefInput;
+  /** The region of the input, null for the whole input. */
+  region?: Region | null;
+  /** Moved or changed: the region as it was in `from`. */
+  was?: Region;
 };
 
 export type PinnedFor = {
@@ -1464,13 +1734,12 @@ export type CollectionVersion = {
   regions?: number;
   /** How many inputs these regions are of. */
   region_inputs?: number;
-  /**
-   * How many members it has that the version before hadn't (a moved region is one added, one removed). Null for the
-   * first one.
-   */
+  /** How many members it has that the version before hadn't. Null for the first one. */
   added?: number | null;
   /** How many it hasn't that the version before had. */
   removed?: number | null;
+  /** How many regions of the same annotation are at another place: neither added nor removed. */
+  moved?: number | null;
   /** How many regions are at the same place with other labels or another description. */
   changed?: number | null;
 };

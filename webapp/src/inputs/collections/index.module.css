@@ -1,0 +1,480 @@
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.head h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lede {
+  max-width: 720px;
+  margin: 6px 0 0;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.search {
+  flex: 0 1 300px;
+  min-width: 200px;
+}
+.sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.section_title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--qa-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.section_title button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: -4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.section_title button:hover {
+  background: var(--qa-hover);
+}
+.section_title button:focus-visible {
+  outline: 2px solid var(--qa-intent-primary);
+}
+.count {
+  color: var(--qa-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* -- Covers */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 216px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--qa-surface);
+  box-shadow: 0 0 0 1px var(--qa-border);
+  /* 200 of them: only those in view are laid out */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 232px;
+}
+.card:hover {
+  box-shadow: 0 0 0 1px var(--qa-intent-primary);
+}
+.card:focus-within {
+  box-shadow: 0 0 0 2px var(--qa-intent-primary);
+}
+/* the whole card opens it: its link covers it, under the buttons */
+a.link {
+  color: var(--qa-text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+a.link:hover {
+  color: var(--qa-text);
+  text-decoration: none;
+}
+.card .link {
+  display: block;
+  overflow: hidden;
+  outline: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card .link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+/* what was searched for shows whole, on as many lines as it takes */
+.card.searched .link,
+tr.searched .link {
+  max-width: none;
+  white-space: normal;
+}
+.found {
+  border-radius: 2px;
+  background: rgba(236, 154, 60, 0.35);
+  color: inherit;
+}
+.in_folder {
+  color: var(--qa-text-muted);
+  font-weight: 400;
+}
+.cover {
+  display: block;
+  height: 132px;
+  overflow: hidden;
+  background: var(--qa-surface-alt);
+}
+.about {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  font-size: 12px;
+  line-height: 17px;
+}
+.about > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.facts {
+  font-variant-numeric: tabular-nums;
+}
+.tags {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: flex;
+  gap: 4px;
+  max-width: calc(100% - 76px);
+}
+/* over any picture: their own background */
+.tags > :global(.bp6-tag.bp6-minimal) {
+  min-width: 0;
+  background: rgba(28, 33, 39, 0.82);
+  color: #f6f7f9;
+}
+.buttons {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 2px;
+}
+.buttons :global(.bp6-button):not(.shown) {
+  opacity: 0;
+}
+.card:hover .buttons :global(.bp6-button),
+.buttons :global(.bp6-button):focus-visible,
+.buttons :global(.bp6-button)[aria-expanded="true"] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .buttons :global(.bp6-button):not(.shown) {
+    opacity: 1;
+  }
+}
+.mosaic {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  font-size: 11px;
+}
+.mosaic > span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--qa-surface-alt);
+}
+.mosaic[data-count="0"] {
+  place-items: center;
+}
+.mosaic[data-count="2"] {
+  grid-template-columns: 1fr 1fr;
+}
+.mosaic[data-count="3"] {
+  grid-template: 1fr 1fr / 2fr 1fr;
+}
+.mosaic[data-count="3"] > span:first-child {
+  grid-row: span 2;
+}
+.mosaic[data-count="4"] {
+  grid-template: 1fr 1fr / 1fr 1fr;
+}
+.named_over {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 1px 6px 2px;
+  overflow: hidden;
+  background: var(--qa-surface);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* without a preview, its icon and name are there already */
+.mosaic > :has(.named) > .named_over {
+  display: none;
+}
+/* its name has that place */
+.mosaic [data-sound-said] {
+  visibility: hidden;
+}
+.mosaic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* the cells are too small for what tiles say of an input without a picture: its icon and its file's extension */
+.mosaic :global(.qa-input-placeholder) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  font-size: 11px;
+  line-height: 13px;
+}
+.names {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  height: 100%;
+  padding: 10px 14px;
+  font-size: 12px;
+}
+.named {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.named > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mosaic .named {
+  flex-direction: column;
+  padding: 0 6px;
+  box-sizing: border-box;
+}
+.mosaic .named > span:last-child {
+  max-width: 100%;
+}
+
+/* -- The list, for those with many */
+.scroll {
+  position: relative;
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  min-width: 780px;
+  font-variant-numeric: tabular-nums;
+}
+.table :global(.bp6-control) {
+  min-height: 0;
+  margin: 0;
+}
+.table th button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.table th button:hover {
+  text-decoration: underline;
+}
+.table th button:focus-visible {
+  outline: 2px solid var(--qa-intent-primary);
+  outline-offset: 2px;
+}
+table.table th,
+table.table td {
+  height: 36px;
+  padding: 3px 10px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+table.table td.pick,
+table.table th.pick {
+  width: 16px;
+  padding-right: 0;
+}
+table.table tbody th {
+  padding-top: 12px;
+  text-align: left;
+}
+.table .section_title {
+  margin: 0;
+  font-size: 13px;
+}
+table.table td.name {
+  width: 60%;
+  min-width: 200px;
+  max-width: 0;
+}
+.name > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.name .link {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name .link:hover {
+  text-decoration: underline;
+}
+.description {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--qa-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.actions :global(.bp6-button):not(.shown) {
+  opacity: 0;
+}
+.table tr:hover .actions :global(.bp6-button),
+.actions :global(.bp6-button):focus-visible,
+.actions :global(.bp6-button)[aria-expanded="true"] {
+  opacity: 1;
+}
+.strip {
+  display: flex;
+  gap: 1px;
+  width: 110px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+.strip > span {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--qa-surface-alt);
+  font-size: 0;
+}
+.strip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.selection {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #252a31;
+  color: #f6f7f9;
+  box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.4), 0 8px 24px rgba(17, 20, 24, 0.35);
+}
+
+/* -- None yet */
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  max-width: 940px;
+  margin: 16px auto 0;
+}
+.empty h1:global(.bp6-heading) {
+  margin: 12px 0 8px;
+}
+.empty > div:first-child {
+  text-align: center;
+}
+.empty > div:first-child p {
+  max-width: 620px;
+  margin: 0 auto 16px;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 4px;
+  background: var(--qa-surface);
+  box-shadow: 0 0 0 1px var(--qa-border);
+}
+.steps h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.steps p {
+  margin: 0;
+}
+.steps pre {
+  margin: 0;
+  overflow-x: auto;
+}
+
+/* names matter more than who changed it, or what it's for */
+@media (max-width: 640px) {
+  /* as wide as the screen: the feedback button is over its right end */
+  .selection {
+    padding-right: calc(12px + var(--qa-feedback-room, 0px) / 2);
+  }
+}
+@media (max-width: 1100px) {
+  .table .who,
+  .table .description {
+    display: none;
+  }
+  .name .link {
+    max-width: none;
+    flex: 0 1 auto;
+  }
+}

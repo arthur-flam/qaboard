@@ -8,27 +8,29 @@ import { inputQuery, inputsByPathQuery, region_text } from "./api";
 import { input_address, parse_address } from "./address";
 import { relative } from "./dates";
 import { ref, is_named } from "../publicIds";
+import { parse_query } from "../routing/selection";
 import { Callout } from "../components/headings";
 import { plural_number } from "../utils/plural";
 
+const address_keys = ['input', 'in', 'region'];
 const same_input = (a, b) => String(a?.id) === String(b?.id);
 
 // {index: in `items` (-1: not there), input: the one opened (undefined while asked for), choices: several inputs have this path, missing}
-// `write(address, {replace})`: changes the URL. `items`: the inputs the page lists.
+// `write(address, {replace})`: changes the URL. `items`: the inputs the page lists, `undefined` where they aren't loaded.
 export const useOpenedInput = ({ project, query, items, write }) => {
   const queryClient = useQueryClient();
   const asked = parse_address(query);
   const by_path = !!asked && asked.id === undefined;
   // with its database, the page's own list can have it: no request
-  const listed = !asked ? null : items.find(item => by_path
+  const listed = !asked ? null : items.find(item => !!item && (by_path
     ? asked.database !== undefined && item.path === asked.path && item.database === asked.database
-    : is_named(item, asked.id));
+    : is_named(item, asked.id)));
   const found = useQuery({ ...inputsByPathQuery(project, asked?.path, asked?.database), enabled: by_path && !listed && !!project });
   const candidates = by_path && !listed ? found.data?.inputs ?? [] : [];
   // never one of several: people choose
   const choices = candidates.length > 1 ? candidates : null;
   const named = listed ?? (candidates.length === 1 ? candidates[0] : null);
-  const here = item => named ? same_input(item, named) : false;
+  const here = item => !!item && !!named && same_input(item, named);
   const with_region = asked?.region ? items.findIndex(item => here(item) && item.region && region_text(item.region) === asked.region) : -1;
   const index = with_region >= 0 ? with_region : items.findIndex(here);
   const id = named ? ref(named) : asked?.id ?? null;
@@ -39,9 +41,12 @@ export const useOpenedInput = ({ project, query, items, write }) => {
   // Shorter when it's the only one with this path, and readable when a link had an id
   const same_path = details.data?.same_path;
   const address = input && same_path && !choices ? input_address(input, same_path) : null;
-  const is_written = !address || ['input', 'in', 'region'].every(key => (query[key] ?? '') === address[key]);
+  const is_written = !address || address_keys.every(key => (query[key] ?? '') === address[key]);
   useEffect(() => {
     if (is_written) return;
+    // people are already going to another one: its address stays
+    const now = parse_query(window.location.search);
+    if (address_keys.some(key => (now[key] ?? '') !== (query[key] ?? ''))) return;
     const { path, database } = parse_address(address);
     // known already: the page doesn't ask who has this path
     if (path !== undefined) queryClient.setQueryData(inputsByPathQuery(project, path, database).queryKey, { inputs: [input] });

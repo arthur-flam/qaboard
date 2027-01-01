@@ -1,0 +1,104 @@
+.text {
+  box-sizing: border-box;
+  display: block;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  padding: 8px 8px 0 0;
+  overflow: hidden;
+  background: var(--qa-surface-alt);
+  font-family: var(--qa-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: left;
+  /* what reaches the bottom fades: there's more */
+  mask-image: linear-gradient(to top, transparent, #000000 28px);
+}
+.line {
+  display: flex;
+}
+.line code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  background: none;
+  box-shadow: none;
+  color: var(--qa-text);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.text[data-wrap] code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.text[data-clamp] code {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--rows);
+}
+.number {
+  flex: none;
+  width: 34px;
+  padding-right: 8px;
+  box-sizing: border-box;
+  color: var(--qa-text-muted);
+  text-align: right;
+  user-select: none;
+}
+.sound {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+  width: 100%;
+  height: 100%;
+  padding: 10px 10px 8px;
+  background: var(--qa-surface-alt);
+}
+.said {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--qa-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.waveform {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+.waveform svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.bar {
+  fill: var(--qa-text-muted);
+  opacity: 0.6;
+}
+.marked {
+  fill: var(--region-color);
+  /* pale colors on a light tile */
+  stroke: rgba(17, 20, 24, 0.35);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.part {
+  fill: var(--region-color);
+  opacity: 0.18;
+}
+.head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--qa-text);
+}

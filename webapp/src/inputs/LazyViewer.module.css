@@ -1,0 +1,29 @@
+/* the viewer's place, seen only if its code takes a while */
+.opening {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: #1c2127;
+  outline: none;
+}
+.opening:not([data-slow]) {
+  opacity: 0;
+}
+/* where the viewer has its own */
+.close {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+}
+.failed {
+  max-width: 480px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -1,0 +1,45 @@
+/* At the bottom of the screen. Dark in both themes: over the tiles */
+.bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-wrap: wrap;
+  /* the feedback button is over its right end */
+  padding: 8px calc(12px + var(--qa-feedback-room, 0px) / 2) 8px 14px;
+  border-radius: 6px;
+  background: #252a31;
+  color: #f6f7f9;
+  box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.4), 0 8px 24px rgba(17, 20, 24, 0.35);
+}
+/* there, the tiles are as dark */
+:global(.bp6-dark) .bar {
+  background: #383e47;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 8px 24px rgba(17, 20, 24, 0.6);
+}
+.bar :global(.bp6-button) {
+  white-space: nowrap;
+}
+.said {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+}
+.said strong {
+  margin-right: 6px;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .said :global(.bp6-button) {
+    padding: 0 6px;
+  }
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}

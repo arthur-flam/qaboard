@@ -19,6 +19,8 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+from .file_kinds import KINDS
+
 logger = logging.getLogger(__name__)
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -63,6 +65,27 @@ def exists(project_id: str, input_id: int) -> bool:
   from ..thumbnails import disk_cache
   cache = disk_cache()
   return cache is not None and _file(cache, project_id, input_id, SIZES[0]).is_file()
+
+
+def surely_no_picture(project_id: str, input_id: int, database, absolute: Optional[str]) -> bool:
+  """
+  Whether there's surely no thumbnail of the input, from its name alone (`absolute`: collections.input_file's): it's in the
+  repository, or it's a text or a sound that no decoder installed here can draw, and no run sent a preview. For lists.
+  """
+  from qaboard.images import site_readers
+  from .. import bucket_inputs, thumbnails
+  # in a bucket: the thumbnail's answer says more (not connected...), and people's browsers don't read the file themselves
+  if bucket_inputs.is_url(database):
+    return False
+  if absolute is not None:
+    extension = thumbnails.extension(absolute)
+    if extension not in (*KINDS['text'], *KINDS['audio']) or thumbnails.is_video(absolute):
+      return False
+    readers = site_readers()
+    # a site's other decoders don't say which files they draw
+    if len(thumbnails.site_decoders()) > len(readers) or any(extension in reader.extensions for reader in readers):
+      return False
+  return not exists(project_id, input_id)
 
 
 def server_reads(database, path) -> bool:

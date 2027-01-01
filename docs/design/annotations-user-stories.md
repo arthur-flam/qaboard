@@ -123,7 +123,7 @@ for area in qaboard.annotations.find(['noise/*', 'demosaic/*'], labels=['flat-da
 **To check with our teams**
 
 - How do they mark areas today, and in which tool or format?
-- Do they need anything other than boxes, such as polygons or masks?
+- Do they need anything other than boxes, outlines, points, times and lines (`data-pages.md`), such as masks?
 - Do two teams open the same file, or does each have its own copy? Seeing everyone's annotations on one image depends on it.
 
 **For the maintainer**

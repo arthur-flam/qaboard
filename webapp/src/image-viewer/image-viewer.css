@@ -896,7 +896,7 @@
   position: absolute;
   inset: 0;
 }
-.qiv-outlines-focus rect:not(.qiv-outline-active):not(.qiv-outline-hovered) {
+.qiv-outlines-focus :is(rect, svg > g > path, .qiv-point):not(.qiv-outline-active):not(.qiv-outline-hovered) {
   opacity: 0.55;
 }
 .qiv-outline-line.qiv-outline-hovered {
@@ -942,7 +942,7 @@
 /* It has a description: point at the region, or select it */
 .qiv-outline-label.qiv-described::after {
   margin-left: 4px;
-  content: "…";
+  content: "≡";
   opacity: 0.7;
 }
 /* What the region under the pointer is: its layer and its description, on the image users point at */
@@ -971,6 +971,17 @@
 }
 .qiv-outline-tip .qiv-muted {
   color: rgba(255, 255, 255, 0.72);
+}
+.qiv-outline-named {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.qiv-outline-also {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  white-space: nowrap;
 }
 .qiv-outline-description,
 .qiv-region-description {
@@ -1144,6 +1155,32 @@
 .qiv-edit-outlines.qiv-dimmed {
   opacity: 0.75;
 }
+/* one is what people came for: it reads at first sight */
+.qiv-edit-outlines.qiv-far {
+  opacity: 0.35;
+}
+.qiv-editor .qiv-outline-label.qiv-far {
+  opacity: 0.5;
+}
+.qiv-editor .qiv-outline-label.qiv-far:hover {
+  opacity: 1;
+}
+.qiv-editor .qiv-outline-label.qiv-spotlit {
+  z-index: 2;
+  background: #fff;
+  color: #111418;
+  font-weight: 600;
+}
+.qiv-edit-standing .qiv-outline-spotlit.qiv-outline-halo {
+  stroke: #fff;
+  stroke-width: 8;
+}
+.qiv-edit-standing .qiv-outline-spotlit.qiv-outline-line,
+.qiv-edit-standing .qiv-outline-line.qiv-outline-readonly.qiv-outline-spotlit.qiv-outline-spotlit {
+  stroke-width: 4;
+  stroke-dasharray: none;
+  fill-opacity: 0;
+}
 .qiv-edit-outlines .qiv-outline-line {
   stroke-width: 2;
 }
@@ -1151,7 +1188,56 @@
   stroke-width: 3.5;
 }
 .qiv-outline-line.qiv-outline-readonly {
-  stroke-dasharray: 4 3;
+  stroke-dasharray: 7 3;
+}
+/* selected, though it can't be changed: the line says which it is */
+.qiv-edit-standing .qiv-outline-line.qiv-outline-readonly.qiv-outline-active {
+  stroke-width: 3;
+  stroke-dasharray: 9 4;
+  fill-opacity: 0.14;
+}
+/* a point: discs, as wide as their lines (regionShapes.jsx) */
+.qiv-point path {
+  fill: none;
+  stroke-linecap: round;
+}
+.qiv-point-halo {
+  stroke: rgba(0, 0, 0, 0.6);
+  stroke-width: 14px;
+}
+.qiv-point-ring {
+  stroke: #fff;
+  stroke-width: 12px;
+}
+.qiv-point-core {
+  stroke-width: 7px;
+}
+.qiv-point-readonly .qiv-point-ring {
+  stroke: rgba(255, 255, 255, 0.6);
+}
+.qiv-point.qiv-outline-hovered .qiv-point-halo {
+  stroke-width: 18px;
+}
+.qiv-point.qiv-outline-hovered .qiv-point-ring {
+  stroke-width: 15px;
+}
+.qiv-point.qiv-outline-hovered .qiv-point-core {
+  stroke-width: 9px;
+}
+.qiv-point.qiv-outline-spotlit .qiv-point-halo,
+.qiv-point.qiv-outline-active .qiv-point-halo {
+  stroke-width: 22px;
+}
+.qiv-point.qiv-outline-spotlit .qiv-point-ring,
+.qiv-point.qiv-outline-active .qiv-point-ring {
+  stroke-width: 19px;
+}
+.qiv-point.qiv-outline-spotlit .qiv-point-core,
+.qiv-point.qiv-outline-active .qiv-point-core {
+  stroke-width: 13px;
+}
+.qiv-point-ticked .qiv-point-ring {
+  stroke: #72ca9b;
 }
 .qiv-editor .qiv-outline-line.qiv-outline-ticked {
   stroke-width: 2.5;
@@ -1195,6 +1281,37 @@
 .qiv-edit-body {
   cursor: move;
 }
+/* an outline, moved by what's inside it: not by its bounds */
+.qiv-edit-parts > .qiv-edit-shape {
+  inset: 0;
+  pointer-events: none;
+}
+.qiv-edit-shape .qiv-edit-body {
+  fill: transparent;
+  pointer-events: fill;
+  touch-action: none;
+}
+/* the outline being drawn */
+.qiv-path-inside {
+  fill-opacity: 0.12;
+}
+.qiv-closing .qiv-path-inside {
+  fill-opacity: 0.25;
+}
+.qiv-edit-path .qiv-outline-line {
+  stroke-width: 2;
+}
+.qiv-path-corner,
+.qiv-path-first {
+  fill: #fff;
+  stroke-width: 1.5;
+  paint-order: stroke;
+}
+.qiv-closing .qiv-path-first {
+  fill: currentColor;
+  stroke: #fff !important;
+  stroke-width: 2;
+}
 .qiv-redo .qiv-icon {
   transform: scaleX(-1);
 }
@@ -1214,7 +1331,35 @@
   background: #fff;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
 }
+/* an outline's corners are round, the middles of its edges faint: they add one */
+.qiv-edit-corner::before {
+  border-radius: 50%;
+}
+.qiv-edit-corner.qiv-picked::before {
+  background: currentColor;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px rgba(0, 0, 0, 0.55);
+}
+.qiv-edit-corner {
+  cursor: move;
+}
+.qiv-edit-middle {
+  z-index: 2;
+  cursor: copy;
+}
+.qiv-edit-middle::before {
+  top: calc(50% - 3px);
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  opacity: 0.6;
+}
+.qiv-edit-middle:hover::before {
+  opacity: 1;
+}
 /* moved, or something else is drawn: they'd hide where it goes */
+.qiv-editor[data-dragging="outline"] .qiv-edit-handle,
+.qiv-editor[data-dragging="point"] .qiv-edit-handle,
 .qiv-editor[data-dragging="move"] .qiv-edit-handle,
 .qiv-editor[data-dragging="draw"] .qiv-edit-handle {
   visibility: hidden;
@@ -1244,6 +1389,11 @@
   background: rgba(255, 255, 255, 0.85);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
   will-change: transform;
+}
+/* other tools than boxes: the cursor is enough */
+.qiv-no-lines > .qiv-edit-guide-x,
+.qiv-no-lines > .qiv-edit-guide-y {
+  display: none;
 }
 .qiv-edit-guide-x {
   height: 1px;
@@ -1302,13 +1452,14 @@
   user-select: auto;
 }
 /* the map of the picture makes room for what's edited under it */
-.qiv-stage:has(.qiv-edit-panel[data-corner], .qiv-editor[data-corner], .qiv-editor:is([data-dragging="draw"], [data-dragging="move"], [data-dragging="resize"])) .qiv-minimap {
+.qiv-stage:has(.qiv-edit-panel[data-corner], .qiv-editor[data-corner], .qiv-editor:is([data-dragging="draw"], [data-dragging="outline"], [data-dragging="corner"], [data-dragging="move"], [data-dragging="resize"])) .qiv-minimap {
   visibility: hidden;
 }
 .qiv-edit-hint {
   position: absolute;
   bottom: 8px;
   left: 50%;
+  width: max-content;
   max-width: calc(100% - 16px);
   padding: 3px 10px;
   border-radius: 3px;
@@ -1330,6 +1481,22 @@
 }
 .qiv-draw kbd {
   margin-left: 5px;
+}
+/* what Draw makes */
+.qiv-draw-tools {
+  display: inline-flex;
+  margin-right: 4px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--qiv-border);
+}
+.qiv-draw-tools .qiv-button {
+  opacity: 0.7;
+}
+.qiv-draw-tools .qiv-button:is(:hover, .qiv-tool-taken) {
+  opacity: 1;
+}
+.qiv-draw-tools .qiv-tool-taken:not(.qiv-active) {
+  background: rgba(127, 134, 145, 0.25);
 }
 .qiv-edit-said {
   position: absolute;

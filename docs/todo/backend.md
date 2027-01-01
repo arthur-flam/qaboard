@@ -60,6 +60,9 @@ change with it.
   the time, holds the GIL. No cap on the view's size. Floats' percentiles come from 65536 bins (exact for 8/16-bit integers). Without the site's
   reader, 16-bit color PNGs are read by FFmpeg (PyAV) and color TIFFs by tifffile (`backend/images.py`); whether the
   site's reader keeps 16-bit color PNGs/TIFFs wasn't checked. [M, performance]
+- **Code of regions, annotations and collections that says the same thing in several places**: [no change]
+  - `summarize_annotations` (`api/annotations_browse.py`) builds the Inputs page's default filters again, for its link to what's left to annotate:
+    share them with `list_inputs` (`api/inputs.py`), or a new default makes the two disagree. [S]
 
 ## To decide
 
@@ -127,6 +130,10 @@ change with it.
 ### Server
 - Gitea's avatar URL, the Bitbucket signature header and the Gitea/Bitbucket payload fields were written from their docs
   and tested on sample payloads only: check them against real servers. [S]
+- CI's `docker` job, step "Zero-downtime rolling deploy", fails now and then (3 of 39 runs on January 1st) with `1 failed requests during the deploy`, of about 64,000: a 502, nginx says `upstream
+  prematurely closed connection`. A uWSGI worker was killed: `DAMN ! worker 1 died, killed by signal 9`. Once it was a replica that the deploy wasn't stopping, so the deploy isn't the cause.
+  Who sends the signal isn't known: uWSGI logs why when it does, but those lines were cut from the job's logs. They're there now, with the kernel's (out of memory?): read them at the next failure.
+  Not reproduced with the job's settings and load, without containers: 145,000 requests, no failure, memory flat. Don't make the step tolerate it: a POST isn't sent again. [M] *behaviour*
 
 ## Waiting
 

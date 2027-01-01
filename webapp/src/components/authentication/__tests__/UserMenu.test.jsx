@@ -7,6 +7,8 @@ import { screen, fireEvent } from '@testing-library/react';
 import AuthButton from '../Auth';
 import { history } from '../../../routing/router';
 import { renderWithProviders } from '../../../test-utils';
+import { useUnsavedStore } from '../../../inputs/keepTrying';
+import { toaster } from '../../../toaster';
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', is_admin: false };
 
@@ -59,4 +61,19 @@ test('in the sidebar, a click shows its links in a panel', async () => {
   const settings = await screen.findByRole('link', { name: 'Settings' });
   expect(settings).toHaveAttribute('href', '/settings');
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+});
+
+test("signing out with changes that aren't saved says so first", async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('{}')));
+  const show = vi.spyOn(toaster, 'show').mockImplementation(() => '');
+  useUnsavedStore.setState({ waiting: 2, why: "QA-Board doesn't answer." });
+  renderWithProviders(<AuthButton/>, { user: alice, siteConfig: {} });
+  await openMenu();
+  const signed_out = () => fetch.mock.calls.some(([url]) => url.includes('/user/logout/'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+  const { message, action } = show.mock.calls.at(-1)[0];
+  expect(message).toBe("2 changes to annotations not saved yet: QA-Board doesn't answer. If you sign out, they wait in this tab until you sign in again.");
+  expect(signed_out()).toBe(false);
+  action.onClick();
+  expect(signed_out()).toBe(true);
 });

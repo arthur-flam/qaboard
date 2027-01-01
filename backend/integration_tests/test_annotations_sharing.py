@@ -4,6 +4,8 @@ projects whose runs used the same file, through the API and the database. The ru
 """
 import pytest
 
+from .test_ingest import STORAGE
+
 REGION = {"x": 1, "y": 2, "w": 3, "h": 4, "image_width": 100, "image_height": 80}
 
 
@@ -113,7 +115,43 @@ def test_intervals(world):
   regions = lambda version: [(i['region']['start'], i['region']['end']) for i in alice.get(f'{url}/inputs?version={version}').get_json()['inputs']]
   assert (regions(1), regions(2)) == ([(1.5, 4.0), (1.5, 9.0)], [(1.5, 5.0), (1.5, 9.0)])
   version = alice.get(url).get_json()['versions'][0]
-  assert [version[key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 2, 1, 1, 1, 0]
+  assert [version[key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'moved', 'changed')] == [2, 2, 1, 0, 0, 1, 0]
+
+
+def test_outlines_points_lines_and_whole_inputs(world):
+  alice, x = world['alice'], world['x.png']
+  project = {"project": "optics/denoise"}
+  def add(region, **said):
+    response = alice.post(f'/api/v1/inputs/{x}/annotations', json={**project, "region": region, **said})
+    return response.get_json() if response.status_code == 201 else response.get_json()['reason']
+  def edit(annotation, version, **fields):
+    response = alice.patch(f"/api/v1/annotations/{annotation['id']}", json={**project, "version": version, **fields})
+    return response.get_json() if response.status_code == 200 else response.get_json()['reason']
+  outline, point, lines = add({"type": "polygon", "points": [[1, 1], [20.5, 1], [9, 30]]}), add({"type": "point", "x": 3, "y": 4}), add({"type": "lines", "first_line": 5, "last_line": 9, "quote": "ERROR"})
+  assert [outline['region'][k] for k in 'xywh'] == [1, 1, 20, 29]
+  whole = add(None, labels=['blurry'])
+  assert whole['region'] is None and add(None) == edit(whole, 1, labels=[]) == 'nothing_said'
+  # what an annotation is about doesn't change of kind
+  assert edit(whole, 1, region={"type": "point", "x": 1, "y": 1}) == edit(point, 1, region=None) == edit(point, 1, region={"type": "lines", "first_line": 1, "last_line": 1}) == 'invalid_region'
+  assert edit(whole, 1, labels=['sharp'])['region'] is None
+
+  # a collection of regions follows them: outlines redrawn in the same box too
+  crop = lambda annotation: {"input": x, "region": {**annotation['region'], "annotation": {"id": annotation['public_id']}}}
+  members = [crop(outline), crop(point), crop(lines)]
+  url = f"/api/v1/collections/{alice.post('/api/v1/collections', json={**project, 'name': 'odd', 'inputs': members, 'shared': False}).get_json()['public_id']}"
+  assert alice.post('/api/v1/collections', json={**project, "name": "whole", "shared": False, "inputs": [{"input": x, "region": {"type": "point", "x": 1, "y": 1, "annotation": {"id": whole['public_id']}}}]}).status_code == 400
+  assert edit(outline, 1, region={"points": [[1, 1], [20.5, 1], [12, 30]]})['region']['w'] == 20
+  assert edit(lines, 1, region={"quote": "WARNING"})['region']['quote'] == 'WARNING'
+  assert alice.get(f'{url}/changed-regions').get_json()['counts'] == {"moved": 1}
+  assert alice.post(f'{url}/versions', json={"base_version": 1, "update_regions": True}).status_code == 201
+  version = alice.get(url).get_json()['versions'][0]
+  assert [version[key] for key in ('size', 'regions', 'added', 'removed', 'moved')] == [3, 3, 0, 0, 1]
+
+  find = lambda **asked: [a['region'] and a['region']['type'] for a in alice.post('/api/v1/annotations/find', json={**project, **asked}).get_json()['annotations']]
+  assert (find(), find(whole_inputs=True)) == (['polygon', 'point', 'lines'], ['polygon', 'point', 'lines', None])
+  left_out = lambda **asked: alice.post('/api/v1/annotations/find', json={**project, **asked}).get_json()['whole_inputs_left_out']
+  file = lambda name: [{"database": "/data", "path": name}]
+  assert [left_out(), left_out(whole_inputs=True), left_out(labels=['sharp']), left_out(labels=['none']), left_out(inputs=file('x.png')), left_out(inputs=file('y.png'))] == [1, 0, 1, 0, 1, 0]
 
 
 def test_a_collections_regions_follow_their_annotations(world):
@@ -138,7 +176,7 @@ def test_a_collections_regions_follow_their_annotations(world):
   assert alice.get(f'{url}/changed-regions').get_json()['total'] == 0 and alice.get(f'{url}/changed-regions?version=1').get_json()['total'] == 3
   versions = alice.get(url).get_json()['versions']
   assert versions[0]['notes'] == 'Regions updated as their annotations are now: 1 moved, 2 relabeled, 1 deleted'
-  assert [versions[0][key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 2, 1, 1, 2, 1]
+  assert [versions[0][key] for key in ('size', 'regions', 'region_inputs', 'added', 'removed', 'moved', 'changed')] == [2, 2, 1, 0, 1, 1, 1]
 
 
 def test_the_name_of_an_archived_set(world):
@@ -160,6 +198,17 @@ def test_the_name_of_an_archived_set(world):
   for visibility in ('everyone', 'project', 'personal', 'project', 'everyone'):
     switched = alice.patch(f"{sets}/{taken['public_id']}", json={"visibility": visibility, "project": "optics/denoise"})
     assert (switched.status_code, switched.get_json().get('visibility')) == (200, visibility)
+
+
+def test_a_set_that_only_says_it_exists(world):
+  """A set that everyone sees, without annotations on a project's inputs: nobody there learns its name from a filter"""
+  alice, bob = world['alice'], world['bob']
+  made = alice.post('/api/v1/annotation-sets', json={"project": "optics/denoise", "name": "secret/launch"}).get_json()
+  assert alice.post(f"/api/v1/inputs/{world['y.png']}/annotations", json={"project": "optics/denoise", "set": made['id'], "region": REGION}).status_code == 201
+  for ref in ('secret/launch', 'Secret/Launch', made['id'], made['public_id']):
+    for url in ('/api/v1/inputs?annotation_set', '/api/v1/annotations?sets', '/api/v1/annotations/summary?sets'):
+      answers = [client.get(f'{url}={ref}&project={project}') for client, project in ((alice, 'optics/denoise'), (bob, 'mobile/night'))]
+      assert [a.status_code for a in answers] == [200, 404] and answers[1].get_json()['reason'] == 'annotation_set_not_found', (url, ref)
 
 
 def test_import(world):
@@ -200,6 +249,101 @@ def test_import(world):
   from backend.models import AuditEvent
   events = [e.meta for e in AuditEvent.query.filter_by(action='annotation_set.import').order_by(AuditEvent.id)]
   assert [(e['added'], e['updated'], e['deleted'], e['kept']) for e in events] == [(4, 0, 0, 0), (1, 1, 1, 2), (0, 0, 2, 1)]
+
+
+def test_an_import_with_a_mistake_loses_nothing(world):
+  alice, x, project = world['alice'], world['x.png'], {"project": "optics/denoise"}
+  def send(*annotations):
+    answer = alice.post('/api/v1/annotations/import', json={**project, "set": "review/x", "inputs": [{"input": x, "annotations": list(annotations)}]}).get_json()
+    return [answer[k] for k in ('added', 'updated', 'deleted', 'unchanged', 'kept')], len(answer['refused'])
+  shown = lambda: [a['labels'] for a in alice.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise').get_json()['annotations']]
+  assert send({"region": None, "labels": ["good"]}) == ([1, 0, 0, 0, 0], 0)
+  # its region forgotten
+  assert send({"labels": ["good"]}) == ([0, 0, 0, 0, 1], 1) and shown() == [['good']]
+  assert send() == ([0, 0, 1, 0, 0], 0) and shown() == []
+
+
+def test_the_labels_a_set_declares(world):
+  alice, bob, x, project = world['alice'], world['bob'], world['x.png'], {"project": "optics/denoise"}
+  made = alice.post('/api/v1/annotation-sets', json={**project, "name": "review/answers", "labels": [" good ", "bad", "good", ""]}).get_json()
+  assert made['labels'] == ['good', 'bad']
+  url = f"/api/v1/annotation-sets/{made['id']}"
+  assert alice.patch(url, json={**project, "labels": ["bad", "so-so", "good"]}).get_json()['labels'] == ['bad', 'so-so', 'good']
+  # what isn't said stays, and annotations can have others
+  assert alice.patch(url, json={**project, "description": "d"}).get_json()['labels'] == ['bad', 'so-so', 'good']
+  assert alice.post(f'/api/v1/inputs/{x}/annotations', json={**project, "set": made['id'], "region": None, "labels": ["great"]}).status_code == 201
+  for listed in (alice.get('/api/v1/annotation-sets?project=optics/denoise'), alice.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise'),
+                 alice.post('/api/v1/annotations/find', json={**project, "sets": ["review/answers"], "whole_inputs": True})):
+    assert [s['labels'] for s in listed.get_json()['sets'] if s['name'] == 'review/answers'] == [['bad', 'so-so', 'good']]
+  assert bob.patch(url, json={"project": "mobile/night", "labels": []}).status_code == 403
+  for wrong in ("good", [1], [str(i) for i in range(51)]):
+    assert alice.patch(url, json={**project, "labels": wrong}).get_json()['reason'] == 'invalid_labels'
+  from backend.models import AuditEvent
+  event = AuditEvent.query.filter_by(action='annotation_set.update').order_by(AuditEvent.id).first()
+  assert event.changes == {'labels': {'from': ['good', 'bad'], 'to': ['bad', 'so-so', 'good']}}
+
+
+def test_files_that_arent_there(world):
+  """Adding them says it, and one can ask which are known without adding any"""
+  alice, root, folder = world['alice'], world['root'], STORAGE / 'notes'
+  folder.mkdir(parents=True, exist_ok=True)
+  (folder / 'a.txt').write_text('a')
+  add = lambda *paths, client=root: client.post('/api/v1/inputs', json={"project": "optics/denoise", "inputs": [{"database": str(folder), "path": path} for path in paths]}).get_json()
+  find = lambda *paths: alice.post('/api/v1/inputs/find', json={"project": "optics/denoise", "inputs": [{"database": str(folder), "path": path} for path in paths]}).get_json()
+  assert find('a.txt', 'typo.txt') == {"inputs": [{"id": None, "public_id": None, "database": str(folder), "path": path} for path in ('a.txt', 'typo.txt')], "known": 0}
+  answer = add('a.txt', 'typo.txt')
+  assert answer['added'] == 2 and ([i.get('not_found', False) for i in answer['inputs']] == [False, True]), answer
+  assert answer['not_checked'] == 0
+  # what the database refuses in a path
+  for path in ('a\x00.txt', '\ud800.txt'):
+    assert [client.post(url, json={"project": "optics/denoise", "inputs": [{"database": str(folder), "path": path}]}).status_code for client, url in ((root, '/api/v1/inputs'), (alice, '/api/v1/inputs/find'))] == [400, 400]
+  # it can't tell in the folders it doesn't read
+  other = root.post('/api/v1/inputs', json={"project": "optics/denoise", "inputs": [{"database": "/not/here", "path": "a.txt"}]}).get_json()
+  assert other['added'] == 1 and 'not_found' not in other['inputs'][0]
+  # who only reads the project can ask, not add
+  assert 'inputs' not in add('b.txt', client=alice)
+  known = find('b.txt', 'a.txt')
+  assert [i['id'] for i in known['inputs']] == [None, answer['inputs'][0]['id']] and known['known'] == 1
+
+
+def test_inputs_known_from_a_shared_collection(world):
+  """A project that never ran on an input sees it in its parent's collection: an import there empties it too"""
+  from backend.database import db_session
+  from backend.models import RoleGrant, User
+  from sqlalchemy import text
+  from .conftest import make_projects
+  make_projects('mobile', 'mobile/day')
+  db_session.execute(text("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES ('mobile/day', :i, 1, now(), now())"), {"i": world['y.png']})
+  db_session.commit()
+  bob, root, y, project = world['bob'], world['root'], world['y.png'], {"project": "mobile/night"}
+  asked = {**project, "inputs": [{"database": "/data", "path": path} for path in ('y.png', 'x.png', 'no.png')]}
+  known = lambda: [(i['id'], i['public_id']) for i in bob.post('/api/v1/inputs/find', json=asked).get_json()['inputs']]
+  # the server has it, another project's: we don't say so
+  assert known() == [(None, None), (world['x.png'], 'x' * 16), (None, None)]
+  db_session.add(RoleGrant(subject_type='user', subject_id=User.query.filter_by(user_name='bob').one().id, resource_type='project', resource_id='mobile', role='viewer'))
+  db_session.commit()
+  collection = {"project": "mobile", "name": "night", "inputs": [y]}
+  made = root.post('/api/v1/collections', json={**collection, "shared": False}).get_json()
+  assert known()[0] == (None, None), "someone's own collection"
+  assert root.patch(f"/api/v1/collections/{made['id']}", json={"shared": True}).status_code == 200
+  assert known()[0] == (y, 'y' * 16)
+  save = lambda annotations: bob.post('/api/v1/annotations/import', json={**project, "set": "labels/night", "inputs": [{"input": known()[0][0], "annotations": annotations}]}).get_json()
+  assert save([{"region": None, "labels": ["dark"]}])['added'] == 1 and save([])['deleted'] == 1
+
+
+def test_a_token_that_reads_finds_inputs(world, make_client):
+  import datetime
+  from backend import tokens
+  from backend.database import db_session
+  from backend.models import User
+  _, secret = tokens.mint(User.query.filter_by(user_name='alice').one(), name="Reads", scopes=['read'], expires_at=tokens.utcnow() + datetime.timedelta(days=1))
+  db_session.commit()
+  client, headers = make_client(), {"Authorization": f"Bearer {secret}"}
+  body = {"project": "optics/denoise", "inputs": [{"database": "/data", "path": path} for path in ('no.png', 'x.png')]}
+  found = client.post('/api/v1/inputs/find', headers=headers, json=body)
+  assert (found.status_code, [i['id'] for i in found.get_json()['inputs']], found.get_json()['known']) == (200, [None, world['x.png']], 1)
+  assert client.post('/api/v1/inputs', headers=headers, json=body).status_code == 403
+  assert client.post('/api/v1/inputs/find', headers=headers, json={"project": "optics/denoise", "inputs": "x.png"}).status_code == 400
 
 
 def test_an_import_after_the_tool_numbered_its_boxes_again(world):

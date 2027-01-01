@@ -439,6 +439,23 @@ print(json.dumps(str(run.output_dir)))
     run_json = json.loads((Path(runs[0][0]) / 'run.json').read_text())
     self.assertEqual(run_json['extra_parameters'], parameters[0])
 
+  def test_the_collection_it_comes_from(self):
+    """So that the collection's page lists what ran on it, like for `qa batch` (bug: runs from code didn't say it)"""
+    server = self.server()
+    code = """
+import qaboard
+from qaboard.input_collections import from_api
+answer = {'collection': {'id': 7, 'name': 'night/hard'}, 'version': 2, 'inputs': [{'id': 1, 'database': '/data', 'path': 'a.jpg'}]}
+for item in [*from_api(answer, ref='night/hard@2', project='g/p'), 'b.jpg']:
+  with qaboard.start_run(item, capture_output=False): pass
+"""
+    result = self.python(code=code, server=server, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    item, plain = [body for body in server.outputs() if not body['is_pending']]
+    said = ('collection', 'collection_version', 'collection_id')
+    self.assertEqual([item['data'].get(key) for key in said], ['night/hard@2', 2, 7])
+    self.assertEqual([plain['data'].get(key) for key in said], [None, None, None])
+
   def test_a_region_in_time(self):
     """Some time of a sound or a video: from a collection, or given"""
     server = self.server()
@@ -463,6 +480,45 @@ for i, region in ((item, None), ('street/a.wav', {'start': 12.4, 'end': 15}), ('
     ended = [body for body in server.outputs() if not body['is_pending']]
     self.assertEqual(ended[0]['data']['annotations'], [{'id': 'abcdefghijklmnop', 'set': 'alice/horns', 'labels': ['horn'], 'version': 2, 'region': time}])
 
+  def test_the_files_of_the_annotations_a_script_uses(self):
+    """Bug: /night/0001.png's were taken for /street/0001.png's, and those of the run's file refused when its database had another name, or when the run is about its folder"""
+    code = """
+import os, pathlib
+from qaboard.input_collections import CollectionInput
+from qaboard.active_run import plan_run
+here = pathlib.Path.cwd().resolve()
+for name in ('street', 'night'):
+  (here / 'data' / name).mkdir(parents=True, exist_ok=True)
+  (here / 'data' / name / '1.png').touch()
+if not (here / 'link').exists():
+  os.symlink(here / 'data/street', here / 'link')
+def takes(run, *files):
+  database, input = run
+  items = [CollectionInput(id=1, database=str(of), path=path, annotation={'id': i, 'labels': [], 'region': None}) for i, (of, path) in enumerate(files)]
+  try:
+    plan_run(input, project='kitefin/detector', database=database, share=False, annotations=items)
+    return True
+  except TypeError:
+    return False
+street = [(here / 'data', 'street/1.png'), (here, 'data/street/1.png'), ('/', f'{here}/data/street/1.png'[1:]), (here / 'link', '1.png'), ('data', 'street/1.png')]
+night = (here / 'data/night', '1.png')
+for run in (('.', 'data/street/1.png'), ('data', 'street/1.png'), (None, str(here / 'data/street/1.png')), ('.', 'link/1.png'), (here / 'data/street', '1.png')):
+  print(all(takes(run, file) for file in street), takes(run, night), takes(run, street[0], night))
+# a folder's own, and those of its files
+print(takes(('.', 'data/street'), ('data', 'street'), *street), takes(('.', 'data/street'), *street, night))
+# their database isn't on this machine: their path in it says it, unless it's one of two
+run, elsewhere = (here / 'data/street', '1.png'), ('/not/here', '1.png')
+print(takes(run, elsewhere), takes(run, elsewhere, ('/nor/here', '1.png')), takes(run, street[0], elsewhere), takes(run, ('/not/here', '2.png')))
+"""
+    for has_a_project in (True, False):
+      if not has_a_project:
+        (self.project / 'qaboard.yaml').unlink()
+      result = self.python(code=code)
+      self.assertEqual(result.returncode, 0, result.stderr)
+      *files, folder, elsewhere = result.stdout.splitlines()
+      self.assertEqual(files, ["True False False"] * 5)
+      self.assertEqual((folder, elsewhere), ("True False", "True False False False"))
+
   def test_the_annotations_a_script_uses(self):
     """start_run(annotations=...): on the run like those a batch gives, to know when a score changed because they did"""
     server = self.server()
@@ -471,29 +527,43 @@ import json, qaboard
 from qaboard.input_collections import CollectionInput
 box = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 30, 'h': 40}
 item = CollectionInput(id=1, database='/data', path='street/a.jpg', region=box, annotation={'id': 'abcdefghijklmnop', 'set': 'labels/cars', 'set_id': 'uri77krxte74puod', 'labels': ['car'], 'version': 2, 'region': box})
-for given in (iter([item, {'labels': ['mine'], 'region': box}]), [], None):
+whole = {'labels': ['blurry'], 'region': None}
+for given in (iter([item, {'labels': ['mine'], 'region': box}, whole]), [], None):
   with qaboard.start_run('street/a.jpg', database='/data', annotations=given, capture_output=False) as run: pass
-  print(json.dumps([run.annotations, dict(run.params)]))
-try:
-  qaboard.start_run('street/a.jpg', annotations=['car'])
-except TypeError as e:
-  print(json.dumps(str(e)))
+  print(json.dumps([run.annotations, dict(run.params), run.whole_input_annotations]))
+import dataclasses, pathlib
+from qaboard.active_run import plan_run
+other = dataclasses.replace(item, path='street/b.jpg')
+pathlib.Path('here.jpg').touch()
+for input, given in (('street/a.jpg', ['car']), ('street/a.jpg', [item, other]), ('here.jpg', [other])):
+  try:
+    qaboard.start_run(input, database=pathlib.Path.cwd(), annotations=given)
+  except TypeError as e:
+    print(json.dumps(str(e)))
+# a run about a dataset: of all its files. Or as the code says
+for input, given in (('street', [item, other]), ('street/a.jpg', [item.annotation, other.annotation])):
+  print(json.dumps(len(plan_run(input, annotations=given).annotations)))
 """
     result = self.python(code=code, server=server, QA_STORAGE='upload')
     self.assertEqual(result.returncode, 0, result.stderr)
-    *runs, refused = [json.loads(line) for line in result.stdout.splitlines()]
-    self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, _ in runs], [[['car'], ['mine']], [], None])
+    *runs, refused, mixed, elsewhere, dataset, told = [json.loads(line) for line in result.stdout.splitlines()]
+    self.assertRegex(mixed, r"has 1 of other files than /\S+/street/a\.jpg, e\.g\. /data/street/b\.jpg\. Ask for those of the run's: list\(qaboard\.annotations\.find\(\.\.\., inputs=\[")
+    self.assertRegex(elsewhere, r"has 1 of other files than /\S+/here\.jpg, e\.g\. /data/street/b\.jpg")
+    self.assertEqual((dataset, told), (2, 2))
+    self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, *_ in runs], [[['car'], ['mine']], [], None])
     # the same run whatever they are
-    self.assertEqual([params for _, params in runs], [{}, {}, {}])
+    self.assertEqual([params for _, params, _ in runs], [{}, {}, {}])
+    # what's said of the whole input is apart, and counts
+    self.assertEqual([labels and [a['labels'] for a in labels] for *_, labels in runs], [[['blurry']], [], None])
     used = [body['data'].get('annotations_used') for body in server.outputs() if not body['is_pending']]
-    self.assertEqual([u and (u['count'], u.get('sets')) for u in used], [(2, ['uri77krxte74puod']), (0, None), None])
+    self.assertEqual([u and (u['count'], u.get('sets')) for u in used], [(3, ['uri77krxte74puod']), (0, None), None])
     self.assertIn("a list of what qaboard.annotations.find() gives", refused)
 
   def test_a_region_is_a_box_or_some_time(self):
-    for region in ('[0, 0, 10, 10]', "{'start': 5, 'end': 5}", "{'start': 5}"):
+    for region, why in (('[0, 0, 10, 10]', "it's a mapping"), ("{'start': 5, 'end': 5}", '`end` must be after `start`'), ("{'start': 5}", '`end` is missing'), ("{'points': [[0, 0], [5, 5]]}", 'An outline has 3 to 1,000 points: this one has 2')):
       result = self.python(code=f"import qaboard\nqaboard.start_run('a.jpg', region={region})")
-      self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, or in seconds, "
-                    f"like {{'start': 12.4, 'end': 15}}, not {region}", result.stderr)
+      self.assertIn("start_run(region=...) is a region of the input: in its pixels, a box like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, an outline like", result.stderr)
+      self.assertIn(f"Not {region}: {why}", result.stderr)
 
 
 class TestMissedTargets(ActiveRunTestCase):

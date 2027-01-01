@@ -539,6 +539,8 @@ export const forgetProjects = (queryClient, filters = {}) => queryClient.removeQ
 // server leaves out how it's set up: path mappings, git hosts... and the featured projects depend on who asks)
 /** @type {(queryClient: QueryClient, user: User) => Promise<void>} */
 export const setUser = (queryClient, user) => {
+  // an answer asked before would say it's still the one before
+  queryClient.cancelQueries({ queryKey: userQuery.queryKey });
   queryClient.setQueryData(userQuery.queryKey, user);
   forgetProjects(queryClient, { type: 'inactive' });
   return queryClient.invalidateQueries({ predicate: query => query.queryKey[0] !== 'me' });

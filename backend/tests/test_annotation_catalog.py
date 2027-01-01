@@ -121,8 +121,9 @@ def test_rename_restrict_archive_and_names(db, sets):
       make_set(*again)
     db.cursor.execute("ROLLBACK TO SAVEPOINT s")
   later = NOW + datetime.timedelta(hours=1)
-  annotations.update_set(sets.night, {'name': 'night/street', 'description': 'Lights', 'archived': True}, later)
+  annotations.update_set(sets.night, {'name': 'night/street', 'description': 'Lights', 'archived': True, 'labels': ['lamp', 'car']}, later)
   row = annotations.set_by_id(sets.night)
+  assert row['labels'] == ['lamp', 'car'] and annotations.set_by_id(sets.cars)['labels'] == []
   assert (row['name'], row['description'], row['archived_at'], row['updated_at']) == ('night/street', 'Lights', later, later)
   assert names(annotations.sets_of(['a'], ['a'])) == ['isp/cars']
   assert names(annotations.sets_of(['a'], ['a'], archived=True)) == ['isp/cars', 'night/street']
@@ -297,6 +298,17 @@ def test_annotation_counts_of_a_page(db, inputs, annotated):
   assert annotations.annotation_counts([inputs.street, inputs.rain1, inputs.rain2, inputs.other], shown) == {inputs.street: 3, inputs.rain1: 1}
   assert annotations.annotation_counts([inputs.street], [annotated.night]) == {inputs.street: 1}
   assert annotations.annotation_counts([], shown) == {} and annotations.annotation_counts([inputs.street], []) == {}
+
+
+def test_what_is_said_of_whole_inputs(db, inputs, annotated):
+  shown = [annotated.cars, annotated.night]
+  # (theirs are about regions)
+  assert annotations.whole_input_labels([inputs.street, inputs.rain1], shown) == {}
+  for set_id, *labels in ((annotated.cars, 'good', 'night'), (annotated.night, 'night', 'rain'), (annotated.bobs, 'mine'), (annotated.cars, 'taken back')):
+    last = annotations.create_annotation(set_id, inputs.street, {**labelled(*labels), 'region': None}, 1, NOW)
+  annotations.change_annotation(annotations.annotation_by_id(last), 'delete', {}, 1, NOW)
+  assert annotations.whole_input_labels([inputs.street, inputs.rain1], shown) == {inputs.street: ['good', 'night', 'rain']}
+  assert annotations.annotation_counts([inputs.street], shown) == {inputs.street: 5}
 
 
 def test_find_annotations(db, inputs, annotated):
@@ -553,12 +565,12 @@ def test_import_in_bulk(db, inputs, sets, people):
   assert one_of_them['version'] == one_of_them['imported_version'] == 1 and made[inputs.rain1, '1']['labels'] == [] and made[inputs.rain1, '1']['color'] == 'red'
   assert annotations.annotation_by_id(one_of_them['id'])['public_id'] and annotations.live_counts(sets.cars, [inputs.street, inputs.rain1]) == {inputs.street: 3, inputs.rain1: 1}
 
-  annotations.change_imported('update', [(one_of_them, {**one_of_them, 'labels': ['bus'], 'attributes': None})], 'import', 2, NOW)
-  annotations.change_imported('delete', [(made[inputs.street, '2'], {})], 'import', 2, NOW)
+  annotations.change_annotations('update', [(one_of_them, {**one_of_them, 'labels': ['bus'], 'attributes': None})], 2, 'import', NOW)
+  annotations.change_annotations('delete', [(made[inputs.street, '2'], {})], 2, 'import', NOW)
   changed, gone = imported()[inputs.street, '1'], imported()[inputs.street, '2']
   assert (changed['labels'], changed['attributes'], changed['version'], changed['imported_version']) == (['bus'], None, 2, 2)
   assert gone['deleted_at'] == NOW and gone['labels'] == ['car', 'red'] and gone['version'] == gone['imported_version'] == 2
-  annotations.change_imported('restore', [(gone, {**gone, 'labels': ['van']})], 'import', 2, NOW)
+  annotations.change_annotations('restore', [(gone, {**gone, 'labels': ['van']})], 2, 'import', NOW)
   history = annotations.history(gone['id'])
   assert [(c['action'], c['version'], c['before'] and c['before']['labels'], c['after']['labels']) for c in history] == [
     ('restore', 3, ['car', 'red'], ['van']), ('delete', 2, ['car', 'red'], ['car', 'red']), ('create', 1, None, ['car', 'red'])]
@@ -578,6 +590,19 @@ def test_import_in_bulk(db, inputs, sets, people):
   annotations.lock_set(sets.cars)
   annotations.follow_source([changed['id']])
   assert imported()[inputs.street, '1']['imported_version'] == 3
+
+
+def test_imports_are_added_by_chunks(db, inputs, sets, people, monkeypatch):
+  """PostgreSQL's JSON has at most 256 MB"""
+  sizes, one_request = [], annotations.add_some_imported
+  monkeypatch.setattr(annotations, 'MAX_CHANGED', 2)
+  monkeypatch.setattr(annotations, 'add_some_imported', lambda set_id, new, *args: sizes.append(len(new)) or one_request(set_id, new, *args))
+  annotations.add_imported(sets.cars, [{'input_id': inputs.street, 'external_id': str(i), 'region': None, 'labels': [str(i)], 'description': '', 'color': None, 'attributes': None} for i in range(5)], 'import', 1, NOW)
+  made = annotations.imported_annotations(sets.cars, [inputs.street])
+  assert sizes == [2, 2, 1] and [a['labels'] for a in made] == [[str(i)] for i in range(5)]
+  assert all([c['action'] for c in annotations.history(a['id'])] == ['create'] for a in made)
+  annotations.add_imported(sets.cars, [], 'import', 1, NOW)
+  assert len(sizes) == 3
 
 
 def test_counts_of_sets(db, inputs, sets, people):
@@ -670,13 +695,32 @@ def test_annotations_as_they_were(db, inputs, sets):
   assert pages == [moved, relabelled, deleted, untouched, other]
 
 
+def test_find_annotations_about_whole_inputs(db, inputs, sets):
+  """Only when asked, also as they were"""
+  day = lambda n: NOW + datetime.timedelta(days=n)
+  region = annotations.create_annotation(sets.cars, inputs.street, labelled('car'), 1, day(0))
+  whole = annotations.create_annotation(sets.cars, inputs.street, {**labelled('blurry'), 'region': None}, 1, day(0))
+  annotations.change_annotation(annotations.annotation_by_id(whole), 'update', {'labels': ['sharp']}, 1, day(2))
+  def found(**kwargs):
+    return {r['id']: (r['region'] and r['region']['x'], r['labels']) for r in annotations.find_annotations([sets.cars], ['a'], ['a'], **kwargs)}
+  assert found() == found(at={sets.cars: day(1)}) == {region: (10, ['car'])}
+  assert found(whole_inputs=True) == {region: (10, ['car']), whole: (None, ['sharp'])}
+  assert found(whole_inputs=True, at={sets.cars: day(1)}) == {region: (10, ['car']), whole: (None, ['blurry'])}
+  # else how many there are
+  left_out = lambda **kwargs: annotations.whole_inputs_among([sets.cars, sets.night], ['a'], ['a'], **kwargs)
+  assert [left_out(), left_out(labels=['sharp']), left_out(labels=['car']), left_out(input_ids=[inputs.street]), left_out(input_ids=[])] == [1, 1, 0, 1, 0]
+  assert annotations.whole_inputs_among([sets.cars], ['elsewhere'], ['elsewhere']) == 0
+  annotations.change_annotation(annotations.annotation_by_id(whole), 'delete', {}, 1, day(4))
+  assert [left_out(), left_out(at={sets.cars: day(3)}), left_out(at={sets.cars: day(-1)}), left_out(at={sets.night: day(3)})] == [0, 1, 0, 0]
+
+
 def test_imports_as_they_were(db, inputs, sets):
   day = lambda n: NOW + datetime.timedelta(days=n)
   item = lambda id, x: {'input_id': inputs.street, 'external_id': id, 'region': {'x': x, 'y': 0, 'w': 5, 'h': 5}, 'labels': ['car'], 'description': '', 'color': None, 'attributes': None}
   annotations.add_imported(sets.cars, [item('1', 1), item('2', 2)], 'import', 1, day(0))
   first, second = sorted(annotations.imported_annotations(sets.cars, [inputs.street]), key=lambda r: r['external_id'])
-  annotations.change_imported('update', [(first, {**item('1', 9)})], 'import', 1, day(1))
-  annotations.change_imported('delete', [(second, {})], 'import', 1, day(1))
+  annotations.change_annotations('update', [(first, {**item('1', 9)})], 1, 'import', day(1))
+  annotations.change_annotations('delete', [(second, {})], 1, 'import', day(1))
   then = lambda n: [r['region']['x'] for r in annotations.find_annotations([sets.cars], ['a'], ['a'], at={sets.cars: day(n)})]
   assert (then(0), then(1)) == ([1, 2], [9])
 

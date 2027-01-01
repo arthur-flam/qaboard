@@ -186,6 +186,12 @@ def pytest_configure():
     if not hasattr(sa_sql_exc, 'IntegrityError'):
         sa_sql_exc.IntegrityError = MockIntegrityError
 
+def pytest_terminal_summary(terminalreporter):
+    skipped = sum("QABOARD_TEST_DATABASE_URL" in str(report.longrepr) for report in terminalreporter.stats.get("skipped", []))
+    if skipped:
+        terminalreporter.write_line(f"{skipped} tests of SQL didn't run: they need a PostgreSQL, QABOARD_TEST_DATABASE_URL (tests/TESTING.md)", yellow=True)
+
+
 # ==========================================
 # Fixtures
 # ==========================================

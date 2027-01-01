@@ -2,9 +2,9 @@
  * What people did to annotations and the server hasn't said yet (pendingAnnotations.js): each request is answered when the test says, in
  * the order it says, so that answers cross.
  */
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 
-import { annotationGroupsQuery, inputAnnotationsKey, inputAnnotationsQuery, OWN_GROUP } from '../annotations';
+import { annotationGroupsQuery, inputAnnotationsKey, inputAnnotationsQuery, is_saved_id, OWN_GROUP } from '../annotations';
 import { pending_annotations } from '../pendingAnnotations';
 import { try_now } from '../keepTrying';
 
@@ -35,7 +35,7 @@ const load = async (...annotations) => {
   await answer('GET', 200, list(...annotations));
   await loaded;
 };
-const refetch = () => client.fetchQuery({ ...inputAnnotationsQuery(5, 'p'), staleTime: 0 });
+const refetch = (input_id = 5) => client.fetchQuery({ ...inputAnnotationsQuery(input_id, 'p'), staleTime: 0 });
 
 beforeEach(async () => {
   requests = [];
@@ -86,7 +86,7 @@ describe('answers that cross changes', () => {
     await load();
     const { id, saving } = pending.make(5, box(10), { user: alice });
     const post = await asked('POST');
-    await load(annotation(100, 10));
+    await load(annotation(100, 10, { public_id: post.body.public_id }));
     expect(ids()).toEqual([id]);
     post.reply(new Response(JSON.stringify(annotation(100, 10)), { status: 201, headers: { 'Content-Type': 'application/json' } }));
     await saving;
@@ -95,15 +95,65 @@ describe('answers that cross changes', () => {
 
   it('an answer that got lost: the region is not made twice, even when the page listed it meanwhile', async () => {
     await load(annotation(1, 10));
-    const { saving } = pending.make(5, box(10), { user: alice });
-    await answer('POST', null);
-    await load(annotation(1, 10), annotation(100, 10));
-    await vi.waitFor(() => { try_now(); expect(requests.length).toBeGreaterThan(0); });
-    await answer('GET', 200, list(annotation(1, 10), annotation(100, 10)));
+    const { id, saving } = pending.make(5, box(10), { user: alice });
+    const { public_id } = (await answer('POST', null)).body;
+    expect(is_saved_id(public_id)).toBe(true);
+    await load(annotation(1, 10), annotation(100, 10, { public_id }));
     // not the one that was already there
+    expect(ids()).toEqual([1, id]);
+    await vi.waitFor(() => { try_now(); expect(requests.length).toBeGreaterThan(0); });
+    // the server knows it by the same public id
+    expect((await answer('POST', 200, annotation(100, 10, { public_id }))).body.public_id).toBe(public_id);
     expect((await saving).saved.id).toBe(100);
     expect(ids()).toEqual([1, 100]);
     expect(requests).toEqual([]);
+  });
+
+  // what we did meanwhile was on the region as we made it
+  const lost = async () => {
+    await load();
+    const { id, saving } = pending.make(5, box(10), { user: alice });
+    const labeled = pending.change(5, id, { labels: ['car'] });
+    await answer('POST', null);
+    await vi.waitFor(() => { try_now(); expect(requests.length).toBeGreaterThan(0); });
+    return { saving, labeled };
+  };
+
+  it('an answer that got lost, and someone moved the region before it was sent again: theirs stays', async () => {
+    const { saving, labeled } = await lost();
+    await answer('POST', 200, annotation(100, 70, { version: 2 }));
+    await saving;
+    expect((await answer('PATCH', 409, { reason: 'stale_version', annotation: annotation(100, 70, { version: 2 }) })).body.version).toBe(1);
+    await expect(labeled).rejects.toMatchObject({ dropped: { changes: { labels: ['car'] } } });
+    expect(pending.annotations(5)).toMatchObject([{ id: 100, x: 70, labels: [] }]);
+  });
+
+  it("an answer that got lost, and someone deleted the region before it was sent again: it doesn't come back", async () => {
+    const { saving, labeled } = await lost();
+    await answer('POST', 200, annotation(100, 10, { version: 2, deleted_at: '2026-12-31T10:00:00' }));
+    await saving;
+    expect(ids()).toEqual([]);
+    await answer('PATCH', 409, { reason: 'deleted', error: 'This annotation was deleted: restore it first.' });
+    await expect(labeled).rejects.toMatchObject({ dropped: { changes: { labels: ['car'] } } });
+    expect(ids()).toEqual([]);
+    expect(pending.store.getState()).toMatchObject({ added: {}, changes: {}, saving: 0 });
+  });
+
+  it('an answer that got lost, someone deleted the region, and we undid it then did it again: it shows, and comes back', async () => {
+    await load();
+    const { id, saving } = pending.make(5, box(10), { user: alice });
+    await answer('POST', null);
+    const was = pending.find(5, id);
+    const erased = pending.erase(5, id), back = pending.bring_back(5, was);
+    await vi.waitFor(() => { try_now(); expect(requests.length).toBeGreaterThan(0); });
+    await answer('POST', 200, annotation(100, 10, { version: 2, deleted_at: '2026-12-31T10:00:00' }));
+    await saving;
+    expect(ids()).toEqual([100]);
+    await answer('DELETE', 409, { reason: 'already_deleted', annotation: annotation(100, 10, { version: 2 }) });
+    await erased;
+    expect((await answer('POST', 200, annotation(100, 10, { version: 3 }))).body.version).toBe(2);
+    await back;
+    expect(ids()).toEqual([100]);
   });
 
   it("someone else's version that people saw is what they change: no conflict", async () => {
@@ -117,6 +167,20 @@ describe('answers that cross changes', () => {
     // the server keeps what isn't sent: their description
     expect(body).toEqual({ version: 5, labels: ['van'], project: 'p' });
     await second;
+  });
+
+  it("an older answer, after we saw someone else's version in another list: theirs stays", async () => {
+    await load(annotation(1, 0));
+    const before = client.getQueryState(inputAnnotationsKey(5, 'p')).dataUpdatedAt;
+    await new Promise(resolve => { setTimeout(resolve, 3); });
+    const first = pending.change(5, 1, { labels: ['car'] });
+    const patch = await asked('PATCH');
+    pending.adopt(5, { ...pending.find(5, 1), labels: ['theirs'], version: 3 });
+    patch.reply(new Response(JSON.stringify(annotation(1, 0, { labels: ['car'], version: 2 }))));
+    await first;
+    expect(pending.find(5, 1)).toMatchObject({ labels: ['theirs'], version: 3 });
+    // what was saved doesn't make the list more recent: the gallery says "deleted" of what a list more recent than its own doesn't have (useLatest.js)
+    expect(client.getQueryState(inputAnnotationsKey(5, 'p')).dataUpdatedAt).toBe(before);
   });
 
   it("a real conflict: theirs shows, and what waited behind ours isn't sent", async () => {
@@ -192,9 +256,38 @@ describe('undone and done again while the server answers', () => {
     const back = pending.bring_back(5, was);
     // at once: the change undone after it finds it
     expect(ids()).toEqual([1]);
-    await answer('POST', 409, { reason: 'not_deleted', annotation: annotation(1, 0, { version: 3 }) });
+    const { body } = await answer('POST', 409, { reason: 'not_deleted', annotation: annotation(1, 0, { version: 3 }) });
+    // what it was deleted at: done late by the server, it can't undo another delete
+    expect(body.version).toBe(2);
     expect(await back).toMatchObject({ id: 1, version: 3 });
     expect(pending.find(5, 1).version).toBe(3);
+  });
+
+  it("brought back by someone else, the server doesn't say at which version: it's asked", async () => {
+    await load(annotation(1, 0));
+    const was = pending.find(5, 1);
+    const erased = pending.erase(5, 1);
+    await answer('DELETE', 200, annotation(1, 0, { version: 2 }));
+    await erased;
+    const opened = new QueryObserver(client, { ...inputAnnotationsQuery(5, 'p'), staleTime: Infinity }).subscribe(() => {});
+    const back = pending.bring_back(5, was);
+    await answer('POST', 409, { reason: 'not_deleted' });
+    await answer('GET', 200, list(annotation(1, 0, { version: 3 })));
+    await back;
+    expect(pending.find(5, 1).version).toBe(3);
+    opened();
+  });
+
+  it("someone else changed it then deleted it before we did: undoing doesn't bring back what they did", async () => {
+    await load(annotation(1, 0));
+    const was = pending.find(5, 1);
+    const erased = pending.erase(5, 1);
+    await answer('DELETE', 409, { reason: 'already_deleted', annotation: annotation(1, 70, { version: 3 }) });
+    expect(await erased).toBe(1);
+    const back = pending.bring_back(5, was);
+    expect((await answer('POST', 409, { reason: 'stale_version', annotation: annotation(1, 70, { version: 3 }) })).body.version).toBe(1);
+    await expect(back).rejects.toThrow('status code');
+    expect(ids()).toEqual([]);
   });
 
   it("couldn't be made: nothing is left, what waited for it isn't sent", async () => {
@@ -213,6 +306,11 @@ describe('undone and done again while the server answers', () => {
   it("couldn't be deleted, or brought back: it's as it was", async () => {
     await load(annotation(1, 0));
     const was = pending.find(5, 1);
+    // (once deleted and brought back: that's over)
+    const undone = [pending.erase(5, 1), pending.bring_back(5, was)];
+    await answer('DELETE', 200, annotation(1, 0, { version: 2 }));
+    await answer('POST', 200, annotation(1, 0, { version: 3 }));
+    await Promise.all(undone);
     const refused = pending.erase(5, 1);
     await answer('DELETE', 403, { error: 'no' });
     // undone meanwhile, and that's refused too: it's still there
@@ -221,10 +319,15 @@ describe('undone and done again while the server answers', () => {
     await answer('POST', 403, { error: 'no' });
     await expect(not_back).rejects.toThrow('status code');
     expect(ids()).toEqual([1]);
+    const listed = refetch();
+    await vi.waitFor(() => expect(requests.map(r => r.method)).toEqual(['GET']));
     const erased = pending.erase(5, 1);
     await answer('DELETE', 200, annotation(1, 0, { version: 2 }));
     await erased;
     const back = pending.bring_back(5, was);
+    // a list asked before it was deleted
+    await answer('GET', 200, list(annotation(1, 0)));
+    await listed;
     await answer('POST', 403, { error: 'no' });
     await expect(back).rejects.toThrow('status code');
     expect(ids()).toEqual([]);
@@ -255,6 +358,20 @@ it('ticked on an input that nobody opened: relabeled twice at once, both are kep
   expect(pending.find(6, 9).labels).toEqual(['a', 'b', 'c']);
   // the list it wasn't in isn't made up
   expect(client.getQueryData(inputAnnotationsKey(6, 'p'))).toBeUndefined();
+});
+
+it('deleted, and still ticked in the gallery: it stays deleted once its input is opened', async () => {
+  const ticked = { id: 9, group: 2, labels: ['a'], description: '', color: null, version: 3, x: 0, y: 0, w: 1, h: 1 };
+  pending.adopt(6, ticked);
+  const erased = pending.erase(6, 9);
+  await answer('DELETE', 200, annotation(9, 0, { input_id: 6, version: 4 }));
+  await erased;
+  const opened = refetch(6);
+  const get = await asked('GET');
+  pending.adopt(6, ticked);
+  get.reply(new Response(JSON.stringify(list())));
+  await opened;
+  expect(pending.annotations(6)).toEqual([]);
 });
 
 it('a few requests at a time', async () => {

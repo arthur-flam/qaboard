@@ -18,7 +18,7 @@ const RunsPage = page(() => import("../runs/RunsPage"));
 const ProjectHome = page(() => import("../runs/ProjectHome"));
 const InputsPage = page(() => import("../inputs/InputsPage"));
 const CollectionPage = page(() => import("../inputs/CollectionPage"));
-const AnnotationSetsPage = page(() => import("../inputs/AnnotationSetsPage"));
+const AnnotationsPage = page(() => import("../inputs/AnnotationsPage"));
 const CollectionsPage = page(() => import("../inputs/CollectionsPage"));
 const AccessPage = page(() => import("../access/AccessPage"));
 const ProjectAdminPage = page(() => import("../projectAdmin/ProjectAdminPage"));
@@ -58,7 +58,7 @@ const pages = {
   inputs: InputsPage,
   collection: CollectionPage,
   collections: CollectionsPage,
-  annotations: AnnotationSetsPage,
+  annotations: AnnotationsPage,
   // the commits, or the runs for projects that only have those (src/runs/home.js)
   project: ProjectHome,
 };

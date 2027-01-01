@@ -18,6 +18,7 @@ import { Button, Checkbox, Classes, Colors, Icon, InputGroup, Intent, RangeSlide
 import {
   stringify_meta, toggle_meta, exclude_meta, invert_meta, set_meta_range, set_meta_text, max_meta_text, is_range, is_text, is_excluded, format_number, describe_meta, metadataValuesQuery,
 } from "./api";
+import { FacetTitle, Note } from "./facets";
 import { can_log, guess_scale, scale_of, bin_range } from "./scale";
 import { usePrefsStore } from "../stores/prefs";
 import { useDebounced } from "../utils/useDebounced";
@@ -41,7 +42,7 @@ const types = {
 const type_of = facet => facet.type === 'number' && facet.numbers_as_text
   ? { icon: 'numerical', title: 'Numbers (some written as text, e.g. "800": filtered as numbers)' }
   : types[facet.type] ?? types.mixed;
-const value_label = (facet, value) => {
+export const value_label = (facet, value) => {
   if (value === '') return <em>empty</em>;
   if (facet.type === 'boolean') return value === 'true' ? 'True' : value === 'false' ? 'False' : value;
   // 0.06666666666666667 => 0.0667 (the full value in the tooltip)
@@ -50,6 +51,59 @@ const value_label = (facet, value) => {
 };
 
 const Section = styled.section`
+  .qa-meta-list, .qa-meta-values {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+  }
+  .qa-meta-values {
+    margin: 0 0 6px;
+    padding-left: 22px;
+  }
+  .qa-meta-key-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 26px;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .qa-meta-key-row:hover {
+    background: var(--qa-hover);
+  }
+  .qa-meta-key-row:focus-visible {
+    outline: 2px solid var(--qa-intent-primary);
+    outline-offset: -1px;
+  }
+  .qa-meta-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .qa-meta-count {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .qa-meta-values .${Classes.CHECKBOX} {
+    margin: 2px 0;
+    font-size: 13px;
+  }
+  .qa-meta-value {
+    display: inline-flex;
+    gap: 6px;
+    width: calc(100% - 26px);
+    vertical-align: top;
+  }
   .qa-meta-type {
     flex: none;
     display: inline-flex;
@@ -82,7 +136,7 @@ const Section = styled.section`
       opacity: 1;
     }
   }
-  .qa-meta-excluded .qa-facet-name {
+  .qa-meta-excluded .qa-meta-name {
     text-decoration: line-through;
     color: ${Colors.RED3};
   }
@@ -348,7 +402,7 @@ const ValuesFacet = ({ facet, selected, excluded = [], words = '', onToggle, onE
         <Checkbox
           checked={selected.includes(v.value)}
           onChange={() => toggle(v.value)}
-          labelElement={<span className="qa-meta-value"><span className="qa-facet-name" title={v.value}>{value_label(facet, v.value)}</span><span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{v.count?.toLocaleString('en')}</span></span>}
+          labelElement={<span className="qa-meta-value"><span className="qa-meta-name" title={v.value}>{value_label(facet, v.value)}</span><span className={`qa-meta-count ${Classes.TEXT_MUTED}`}>{v.count?.toLocaleString('en')}</span></span>}
         />
         {!!onExclude && <Button
           className="qa-meta-exclude" variant="minimal" size="small" icon="disable"
@@ -359,16 +413,16 @@ const ValuesFacet = ({ facet, selected, excluded = [], words = '', onToggle, onE
           onClick={() => exclude(v.value)}
         />}
       </li>)}
-      {searching && found.isSuccess && listed.length === 0 && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>No value has “{searched}”</li>}
-      {searching && found.isError && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>Couldn't search the values</li>}
-      {searching && (found.data?.distinct ?? 0) > listed.length && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
+      {searching && found.isSuccess && listed.length === 0 && <Note as="li">No value has “{searched}”</Note>}
+      {searching && found.isError && <Note as="li">Couldn't search the values</Note>}
+      {searching && (found.data?.distinct ?? 0) > listed.length && <Note as="li">
         {unique ? listed.length : `the ${listed.length} most common`} of {found.data.distinct.toLocaleString('en')} matching values
-      </li>}
-      {!searching && unique && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>Each input has its own value: search them above</li>}
+      </Note>}
+      {!searching && unique && <Note as="li">Each input has its own value: search them above</Note>}
       {!searching && !unique && !all && listed.length > values_shown && <li><Button variant="minimal" size="small" text={`${listed.length - values_shown} more`} onClick={() => setAll(true)}/></li>}
-      {!searching && !unique && (all || listed.length <= values_shown) && partial && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
+      {!searching && !unique && (all || listed.length <= values_shown) && partial && <Note as="li">
         and {(facet.distinct - listed.length).toLocaleString('en')} rarer values: search them above
-      </li>}
+      </Note>}
       {(picked.length > 0 || !!words) && !!onInvert && <li className="qa-meta-actions">
         {picked.length > 0 && <Button variant="minimal" size="small" icon="swap-horizontal" text="Invert" title={excluded.length ? 'Keep only the values left out' : 'Keep every value but the ticked ones'} onClick={() => onInvert(facet.key)}/>}
         <Button variant="minimal" size="small" icon="cross" text="Clear" title={`Remove the filter on ${facet.key}`} onClick={clear}/>
@@ -387,25 +441,25 @@ export const MetadataFacet = ({ facet, filter, onToggle, onExclude, onInvert, on
   const setScale = usePrefsStore(state => state.setMetadataScale);
   const scale = can_log(facet) ? chosen ?? guessed : 'linear';
   return <li className="qa-meta-key">
-    <button type="button" className="qa-facet-row qa-meta-key-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button type="button" className="qa-meta-key-row" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon icon={open ? 'chevron-down' : 'chevron-right'} size={12} className={Classes.TEXT_MUTED}/>
       {/* a hint on hover: the type in the name would make it "Numbers iso 6" */}
       <span className="qa-meta-type" title={type.title}><Icon icon={type.icon} size={12} aria-hidden/></span>
-      <span className="qa-facet-name" title={facet.key}>{facet.key}</span>
+      <span className="qa-meta-name" title={facet.key}>{facet.key}</span>
       {is_range(filter) && <Tag minimal round intent={Intent.PRIMARY}>{describe_meta('', filter).trim()}</Tag>}
       {is_excluded(filter) && <Tag minimal round intent={Intent.DANGER} title={describe_meta(facet.key, filter)}>not {filter.not.length}</Tag>}
       {is_text(filter) && <Tag minimal round intent={Intent.PRIMARY} title={describe_meta(facet.key, filter)}>“{filter.text}”</Tag>}
       {Array.isArray(filter) && filtered && <Tag minimal round intent={Intent.PRIMARY}>{filter.length}</Tag>}
-      <span className={`qa-facet-count ${Classes.TEXT_MUTED}`} title={`${facet.count.toLocaleString('en')} inputs have it, ${facet.distinct.toLocaleString('en')} values`}>
+      <span className={`qa-meta-count ${Classes.TEXT_MUTED}`} title={`${facet.count.toLocaleString('en')} inputs have it, ${facet.distinct.toLocaleString('en')} values`}>
         {kind === 'range' && facet.histogram?.length ? `${format_number(facet.min)}–${format_number(facet.max)}` : facet.distinct.toLocaleString('en')}
       </span>
     </button>
     {open && (kind === 'range' && !facet.histogram?.length
       // a range on a key that has no numbers among these inputs (other filters, or not only numbers)
-      ? <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
+      ? <Note>
           {facet.count ? `Not only numbers: the range keeps the inputs whose ${facet.key} is a number in it.` : `No input with these filters has ${facet.key}.`}{' '}
           <Button variant="minimal" size="small" text="Clear" onClick={() => onRange(facet.key, null)}/>
-        </p>
+        </Note>
       : kind === 'range'
       ? <RangeFacet facet={facet} range={is_range(filter) ? filter : null} onRange={range => onRange(facet.key, range)} scale={scale} onScale={next => setScale(project, facet.key, next, guessed)}/>
       : <ValuesFacet
@@ -415,7 +469,8 @@ export const MetadataFacet = ({ facet, filter, onToggle, onExclude, onInvert, on
   </li>;
 };
 
-export const Metadata = ({ metadata, project, filters, setFilters, loading, docs_root }) => {
+// `explain`: when they have none, how to give them some: not when that's because of the filters
+export const Metadata = ({ metadata, project, filters, setFilters, loading, explain, docs_root }) => {
   const meta = filters.meta;
   const toggle = (key, value) => setFilters({ meta: stringify_meta(toggle_meta(meta, key, value)) });
   const setRange = (key, range) => setFilters({ meta: stringify_meta(set_meta_range(meta, key, range)) });
@@ -423,30 +478,23 @@ export const Metadata = ({ metadata, project, filters, setFilters, loading, docs
   // like the page's search, typing doesn't fill the browser's history
   const setText = (key, words) => setFilters({ meta: stringify_meta(set_meta_text(meta, key, words)) }, { replace: true });
   const invert = key => setFilters({ meta: stringify_meta(invert_meta(meta, key)) });
-  const [open, setOpen] = useState(false);
-  const meta_count = Object.keys(meta).length;
-  if (loading) return null;
+  if (loading || (metadata.length === 0 && !explain)) return null;
   // by name: keys don't move when users filter. Those with one value (every input has it, or none) say so on one line
   const sorted = [...metadata].sort((a, b) => a.key.localeCompare(b.key));
   const useful = sorted.filter(f => f.distinct > 1 || meta[f.key]);
   const constant = sorted.filter(f => f.distinct === 1 && !meta[f.key]);
-  return <Section aria-label="Metadata" className={open ? 'qa-meta-open' : undefined}>
-    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>
-      Metadata
-      {useful.length > 0 && <button type="button" className="qa-meta-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? 'hide' : `${useful.length} key${useful.length === 1 ? '' : 's'}${meta_count ? `, ${meta_count} filtered` : ''}`}
-      </button>}
-    </h2>
+  return <Section aria-label="Metadata">
+    <FacetTitle title="Metadata"/>
     {metadata.length === 0
-      ? <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
+      ? <Note>
           These inputs have no metadata. Give them some with <code>qa inputs add</code> or in <code>qaboard.yaml</code>, to filter by it here.{' '}
           <a href={`${docs_root}docs/user-guide/inputs-and-collections#find-inputs`} target="_blank" rel="noopener noreferrer">How</a>
-        </p>
-      : <ul className="qa-facet-list qa-meta-list">
+        </Note>
+      : <ul className="qa-meta-list">
           {useful.map(facet => <MetadataFacet key={facet.key} facet={facet} filter={meta[facet.key]} onToggle={toggle} onExclude={exclude} onInvert={invert} onRange={setRange} onText={setText} project={project} filters={filters}/>)}
-          {constant.map(facet => <li key={facet.key} className={`qa-facet-note ${Classes.TEXT_MUTED}`} title={`${facet.count.toLocaleString('en')} inputs have it`}>
+          {constant.map(facet => <Note as="li" key={facet.key} title={`${facet.count.toLocaleString('en')} inputs have it`}>
             {facet.key}: <strong>{value_label(facet, facet.values[0]?.value ?? '')}</strong> (all that have it)
-          </li>)}
+          </Note>)}
         </ul>}
   </Section>;
 };

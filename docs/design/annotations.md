@@ -16,19 +16,20 @@ fields of one (labels, a region, who drew it) mean nothing for the other. Annota
 - **project**: only seen from its project and those under it;
 - **personal** (`shared` false): its creator's only.
 
-Writes go to one set: the one they name, else the user's own; reads list the sets seen from a project. Annotations about the whole input have a null `region`: none is
-written yet.
+Writes go to one set: the one they name, else the user's own; reads list the sets seen from a project. Annotations about the whole input have a null `region`
+(written since `data-pages.md`).
 
-The web app says "annotations" and "boxes", and "sets" where it names the container ("Draw into: review/flare").
+The web app says "annotations" and "boxes", and "sets" where it names the container ("Save in: review/flare").
 
-**QA-Board is not a labeling tool.** It keeps what a review needs: boxes, labels, a description and a color. No
-polygons, masks, keypoints, tracking, model-assisted labeling or labelers' queues: those stay in CVAT, Label Studio or
+**QA-Board is not a labeling tool.** It keeps what a review needs: regions, labels, a description and a color. This page first said boxes only:
+that was reversed in December 2026, outlines (`polygon`), points, lines of a text and labels of whole files exist, see [data-pages.md](data-pages.md). Still no
+masks, keypoints, tracking, model-assisted labeling or labelers' queues: those stay in CVAT, Label Studio or
 FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebuild them").
 
 ## What ships
 - **Rectangles on inputs**, drawn and labelled in the Inputs viewer, saved in QA-Board's database, in **the input's own
   pixels, as the image is shown (EXIF orientation applied)**: `x, y, w, h`, kept to 1/100th of a pixel (datasets' boxes and models' aren't on whole pixels; those drawn are), `w, h > 0`, inside the image.
-  Regions are typed (`type: bbox`, the only one for now): others, for sounds, videos or texts, need no migration.
+  Regions are typed (`type: bbox`, the only one then): the others, for sounds, videos and texts, needed no migration.
   They show on the input and on every image made from it (runs' outputs), scaled from the input's size.
 - **Sets**: every box is in one set, named like a path (`noise/flat-areas`). By default everyone who can open the input
   sees it, and only its creator edits it. The first box needs no set: it makes one, `<user name>/annotations`.
@@ -51,7 +52,7 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
 
 Waits: annotating from code, per-set rules (snapping, fixed sizes, allowed labels),
 copying external annotations into a set, pins and favorites of sets (collections have them), exporting crops as files, `inputs.load()` and the training cache
-(milestone 3). Masks, polygons, points: not planned (see above).
+(milestone 3). Masks: not planned (see above).
 
 ## Annotations in batches
 Built in December 2026: `qaboard/run_annotations.py`.
@@ -122,7 +123,7 @@ can be smaller too: it's converted the same way, and refused when it isn't shape
   images on their side (6, 8): regions would be saved in other pixels than those browsers show. Others are downloaded whole.
 - **The web app converts** rectangles drawn on a preview to the input's pixels (`to_input_pixels`), and never takes the
   preview's frame for the input's: without the input's size it doesn't draw or move on a preview, doesn't place
-  annotations that don't say their size, and says why (`annotation_frame` in `useAnnotationEditor.js`). A preview of
+  annotations that don't say their size, and says why (`annotation_frame` in `useShownFile.js`). A preview of
   another shape than the input (a rotated photo's old cached thumbnail) is refused the same way. The panel states the
   frame: *In the input's pixels, 4000×3000: shown on its 1024×768 preview, scaled*.
 - **The server refuses** a box (or a crop's region) sent with another size than the one it recorded
@@ -214,8 +215,9 @@ Ids are integer or public ids.
 | GET | `/inputs/annotated?project=` | `{inputs: [public id]}` that have annotations, null over 10,000 |
 | GET | `/inputs/<id>/annotations?project=&sets=` | `{annotations, sets (those with annotations, and their count, on this input), image_width, image_height}` |
 | POST | `/annotations/find` `{project, sets?, labels?, inputs?, after?, limit?}` | `{annotations, sets, inputs, missing, renamed, at, next}`: those of many inputs, by page. Reads only |
-| POST | `/inputs/<id>/annotations` `{set?, region, labels?, description?, color?, attributes?, method?, project?}` | 201 `Annotation` |
+| POST | `/inputs/<id>/annotations` `{set?, region, labels?, description?, color?, attributes?, method?, project?, public_id?}` | 201 `Annotation`. Sent again with the same `public_id`: 200, the one it made |
 | POST | `/annotations/import` `{project, set, inputs: [{input, annotations}], method?, and a new set's visibility, color...}` | `{set, created, added, updated, deleted, unchanged, kept, kept_annotations, refused}`: see Imports |
+| POST | `/annotations/edit` `{project, edits: [{annotation, version, region?, labels?, description?, color?, attributes?} or {annotation, version, deleted: true}]}` | `{updated, deleted, unchanged, kept, kept_annotations, refused}`: see Edits of many |
 | PATCH | `/annotations/<id>` `{version, region?, labels?, description?, color?, attributes?, project?}` | what isn't sent stays as it was. 409 `stale_version` with the current `annotation` |
 | DELETE | `/annotations/<id>?version=&project=` | soft delete; `POST /annotations/<id>/restore` undoes it |
 | GET | `/annotations/<id>/history?project=` | `{changes: [{version, action, changed_by, changed_at, before, after}]}` |
@@ -230,7 +232,7 @@ attributes, method, output_id, created_by, created_at, updated_by, updated_at, v
 Limits: 10,000 annotations per input and set, 50 labels of ≤ 100 characters, descriptions of ≤ 10,000
 characters, names ≤ 200. Colors: `#rgb`, `#rrggbb` or a CSS name.
 Facets: the annotations' facets (`annotation_sets`, `labels`) are counted apart from the metadata's, each ignoring its own filter,
-and cached by the annotations' generation (`annotations_changed`, one for the server: sets are seen from every project): a box drawn recounts
+and cached by the annotations' generation (`annotations_changed`, one for the server: sets are seen from every project): a box drawn, or one whose labels, description or quote change (not one that moves), recounts
 them when a project's page is opened next (55 ms for 30,000 inputs and 5,000 annotations), not the metadata facets. The metadata facets' cache key and version name the sets only when an annotations filter is
 active (the sets seen are per user).
 
@@ -247,8 +249,22 @@ Labels made elsewhere follow their file: `qaboard.annotations.save()`, `from_coc
 - **`external_id`** is the source's id. Without one, it's made of what the annotation says, so importing twice changes nothing, and one that moves is another one. A column rather than a key in
   `attributes`, that people can write: the unique index is what makes two imports at once safe, with a lock on the set.
 - **Annotations that aren't valid are refused one by one**, the others are saved: one box out of its image shouldn't block 20,000.
-- 10,000 annotations and 5,000 inputs per request: `save()` cuts what it's given. One audit event per request, not per annotation: each has its history.
+- 10,000 annotations and 5,000 inputs per request: `save()` cuts what it's given, between inputs. An input's annotations go in one request, as those missing from it are deleted: `save()` refuses over 10 MB of JSON, what nginx takes. One audit event per request, not per annotation: each has its history.
 - **By the set's name**, made if there's none (not when all the annotations are refused): a script needs no first step. Only who can edit the set imports into it.
+- **Not for what was read in the set.** A script that gives back what `find()` gave, changed or not, isn't a source: taken for one, what it left out would be deleted, and what people corrected would be undone by the next import of the
+  file. So `save()` refuses `find()`'s annotations of the set it saves to, and the server those named by the public id of an annotation that the set has on this input (`already_in_set`). Those of another set are copies, called by
+  their public id: saved again, they follow. Copies that an older `qa` made have their file's ids: they're recognized by what they say.
+
+### Edits of many
+`qaboard.annotations.update()` and `delete()`, on `POST /annotations/edit` (`plan_edits` in `backend/inputs/annotation_edits.py`): `PATCH` and `DELETE /annotations/<id>` for many, with the same checks of the values (`edited_values`).
+- **Each says which annotation it is, and the version that was read.** It's compared with what the annotation said at this version, that the history has: the same is unchanged; a change is an edit like a person's (`imported_version`
+  stays), so the next imports keep it, a deletion too. One that someone else changed or deleted since stays as it is (`kept`), unless it says the same already: a script that stopped halfway can run again.
+- **Nothing is guessed from what isn't there.** An annotation that isn't sent stays, and so does a value that isn't. A table with the columns `id`, `version`, `method` and `labels` only changes labels.
+- **`find()` says whose color it is**: `set_color` is there when the color is the set's. Given back, it stays the set's, even if it has another one since.
+- **Nothing is said of what one doesn't see**: the same refusal as for an annotation that doesn't exist. In a set that they see and can't edit, the whole request is refused, like an import.
+- No new annotations there: an edit is about one that exists. A script adds its own with `save()`, in a set of its own, that it then saves whole each time; `find()` and batches read several sets together.
+- Another endpoint, not a key of the import: each has one way to tell which annotation is which. A server from before it answers 404, and `qa` says to upgrade it: nothing is half done.
+- One audit event per set and request, `annotation_set.edit`. 10,000 edits per request.
 
 ## Crops in collections
 - A member is `(input, region)`; `region` null is the whole input. The same input with two regions is two members;
@@ -324,7 +340,8 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
   image has, never on what shows or is filtered. The new run's and the reference's boxes have the page's colors of sides: those of the group that is what the run
   found (by its name, `is_found`), the other groups have one per name. An automatic color only depends on the
   set (`color_index`), never on the others of the image, the project or those people see: one color everywhere, for everyone. Ten sets made in a row have ten
-  colors that are easy to tell apart (`set_color` in `regionProviders.js`). Two sets can have the same: the line and the name remain, and people can choose one's. The swatch has the boxes' own color when they all have the same.
+  colors that are easy to tell apart (`set_color` in `regionProviders.js`). Two sets can have the same: the line and the name remain, and people can choose one's. For a set made in the web app, the dialog proposes, and saves
+  as the set's own, the first of these colors that no set listed has (`free_color`). The swatch has the boxes' own color when they all have the same.
   **Lines**: solid for the new run, dashed for the reference, dotted for annotations.
 - **On the run's own images**: boxes logged with an image also show on the run's output that is the same file, by its path or the hashes of the manifest
   (`viewers/media/loggedBoxes.js`), e.g. `output.png` when the code logs `qaboard.Image("output.png", boxes=)`. Never by the size: a flipped image, or another
@@ -336,7 +353,7 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
 - Later, masks and other types: a region has a `type`, one place reads them (`drawn_region` in `regionProviders.js`), one draws them (`RegionOutlines`).
 
 ## Web app
-- **The page of the sets** (`/<project>/annotations`, `AnnotationSetsPage.jsx`): one's own, then the others'. Who sees and edits a set changes in the list, and waits for the server's answer. The dialogs are the
+- **The page of the sets** (now `/<project>/annotations?view=sets`: the page opens on a gallery, `data-pages.md`): one's own, then the others'. Who sees and edits a set changes in the list, and waits for the server's answer. The dialogs are the
   panel's (`annotationSetDialogs.jsx`).
 - **Inputs viewer, Annotations panel**: sets (QA-Board's, then external sources' groups), toggles (theirs first, then
   the others', with who made them), "Draw into" with who sees and edits the set, "New set…", Draw (`R`: a drag draws wherever it starts), Add region, the selected box's rectangle, labels, description, color, history, delete with Undo, a copy of a

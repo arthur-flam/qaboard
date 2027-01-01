@@ -5,7 +5,10 @@ import path from 'path';
 
 import { AGGREGATIONS, summary_aggregation } from '../utils/compare';
 import { AGGREGATIONS as TRENDS_AGGREGATIONS } from '../trends/model';
+import { most_at_once } from '../inputs/annotationsPage/browse';
 import { STATUSES, MAX_DAYS, MAX_DAYS_WITH_CI } from '../runs/state';
+import { signed_in_as_another, signed_in_as_header } from '../inputs/annotations';
+import { file_kinds } from '../inputs/api';
 import { folder_header, folder_words, folder_details } from '../inputs/folders';
 import { input_file_path } from '../utils/paths';
 import { REGION_TYPES, INPUT_REGION, INPUT_ANNOTATIONS, is_region } from '../utils/runArea';
@@ -37,10 +40,14 @@ it('the Runs page', () => {
   expect(differs(MAX_DAYS_WITH_CI, 'runs_max_days_with_ci')).toBe('');
 });
 
+it('the Annotations page', () => {
+  expect(differs(most_at_once, 'annotations_page_max')).toBe('');
+});
+
 it('regions of inputs', () => {
   expect(differs(REGION_TYPES, 'region_types')).toBe('');
   expect(differs([INPUT_REGION, INPUT_ANNOTATIONS], 'input_parameters')).toBe('');
-  const region = { x: 0, y: 1, w: 2, h: 3, start: 1.5, end: 2 };
+  const region = { x: 0, y: 1, w: 2, h: 3, start: 1.5, end: 2, points: [[0, 1], [2, 1], [2, 4]], first_line: 1, last_line: 2 };
   expect(differs(value('region_types').filter(type => is_region({ ...region, type })), 'region_types')).toBe('');
 });
 
@@ -48,6 +55,14 @@ it('folder inputs: words for each kind', () => {
   expect(differs(folder_header, 'folder_header')).toBe('');
   expect(differs(value('folder_kinds').filter(kind => folder_words({ kind, count: 2 })), 'folder_kinds')).toBe('');
   expect(differs(value('folder_kinds').filter(kind => folder_details({ kind, count: 2 }) !== 'A folder'), 'folder_kinds')).toBe('');
+});
+
+it('who is signed in', () => {
+  expect(differs([signed_in_as_header, signed_in_as_another], 'signed_in_as')).toBe('');
+});
+
+it('kinds of files', () => {
+  expect(differs(Object.keys(file_kinds), 'file_kinds')).toBe('');
 });
 
 it('inputs in buckets', () => {

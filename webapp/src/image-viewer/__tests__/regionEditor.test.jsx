@@ -329,6 +329,161 @@ describe('selecting', () => {
     expect(container.querySelector('.qiv-outline-line.qiv-outline-hovered').getAttribute('width')).toBe('100');
   });
 
+  it('the one people came for stands out, the others are dimmed', () => {
+    const show = props => <div><RegionEditor surface={surface} regions={regions} size={size} canEdit={() => true} spotlight={regions[0].id} {...props} /></div>;
+    const { container, rerender } = render(show());
+    expect(container.querySelectorAll('.qiv-outline-line.qiv-outline-spotlit')).toHaveLength(1);
+    expect(container.querySelector('.qiv-edit-outlines').classList).toContain('qiv-far');
+    expect(container.querySelectorAll('.qiv-outline-label.qiv-spotlit')).toHaveLength(1);
+    rerender(show({ spotlight: null }));
+    expect(container.querySelector('.qiv-outline-spotlit, .qiv-far, .qiv-spotlit')).toBeNull();
+  });
+
+  // on screen, half as large: the corners at (200, 50), (300, 50), (300, 100), (200, 100)
+  const leaf = { id: 7, type: 'polygon', points: [[400, 100], [600, 100], [600, 200], [400, 200]], x: 400, y: 100, w: 200, h: 100, label: 'leaf' };
+  const eye = { id: 8, type: 'point', x: 300, y: 400, label: 'eye' };
+
+  it('an outline: a click a corner, wherever they are, and the first one closes it', () => {
+    const { container, editor, onCreate, onSelect } = setup({ drawing: true, tool: 'outline' });
+    // the first one is in a region: it's drawn over it
+    click(editor, [60, 60], { timeStamp: 0 });
+    move(editor, [160, 60]);
+    click(editor, [160, 60]);
+    click(editor, [160, 160]);
+    expect(onCreate).not.toHaveBeenCalled();
+    move(editor, [62, 61]);
+    expect(container.querySelector('.qiv-closing')).toBeTruthy();
+    click(editor, [62, 61]);
+    expect(onCreate).toHaveBeenCalledWith({ type: 'polygon', points: [[120, 120], [320, 120], [320, 320]], x: 120, y: 120, w: 200, h: 200, imageWidth: 1000, imageHeight: 500 });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('Backspace takes the last corner back, Enter closes, Esc drops it', () => {
+    const { editor, onCreate } = setup({ drawing: true, tool: 'outline' });
+    for (const at of [[10, 10], [110, 10], [110, 110], [60, 200]]) click(editor, at);
+    fireEvent.keyDown(document.body, { key: 'Backspace' });
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(onCreate.mock.calls[0][0].points).toEqual([[20, 20], [220, 20], [220, 220]]);
+    for (const at of [[300, 10], [400, 10], [400, 110]]) click(editor, at);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('the next image while drawing one: kept when it can be', () => {
+    const { editor, onCreate } = setup({ drawing: true, tool: 'outline' });
+    for (const at of [[10, 10], [110, 10]]) click(editor, at);
+    fireEvent.keyDown(document.body, { key: 'PageDown' });
+    expect(onCreate).not.toHaveBeenCalled();
+    for (const at of [[10, 10], [110, 10], [110, 110]]) click(editor, at);
+    fireEvent.keyDown(document.body, { key: 'PageDown' });
+    expect(onCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('another tool drops what was being drawn', () => {
+    const { container, editor, rerender } = setup({ drawing: true, tool: 'outline' });
+    click(editor, [10, 10]);
+    expect(container.querySelector('.qiv-edit-path')).toBeTruthy();
+    rerender({ tool: 'point' });
+    expect(container.querySelector('.qiv-edit-path')).toBeNull();
+  });
+
+  it('a point: one click, moved before it is released; on another point, it selects it', () => {
+    const { editor, onCreate, onSelect } = setup({ drawing: true, tool: 'point', regions: [...regions, eye] });
+    // in a box: a point all the same
+    click(editor, [60, 60]);
+    expect(onCreate).toHaveBeenLastCalledWith({ type: 'point', x: 120, y: 120, imageWidth: 1000, imageHeight: 500 });
+    drag(editor, [60, 60], [70, 80]);
+    expect(onCreate).toHaveBeenLastCalledWith({ type: 'point', x: 140, y: 160, imageWidth: 1000, imageHeight: 500 });
+    click(editor, [151, 201]);
+    expect(onCreate).toHaveBeenCalledTimes(2);
+    expect(onSelect).toHaveBeenCalledWith(8);
+  });
+
+  it('an outline selected: its corners move', () => {
+    const { container, onChange } = setup({ regions: [...regions, leaf], selected: 7 });
+    drag(container.querySelector('[data-corner-index="1"]'), [300, 50], [310, 40]);
+    expect(onChange).toHaveBeenLastCalledWith(7, { type: 'polygon', points: [[400, 100], [620, 80], [600, 200], [400, 200]], x: 400, y: 80, w: 220, h: 120 }, { reason: 'resize' });
+  });
+
+  it('the middle of an edge adds a corner, Alt+click on one removes it', () => {
+    const { container, editor, onChange } = setup({ regions: [...regions, leaf], selected: 7 });
+    drag(container.querySelector('[data-middle="0"]'), [250, 50], [250, 30], editor);
+    expect(onChange.mock.calls[0][1].points).toEqual([[400, 100], [500, 60], [600, 100], [600, 200], [400, 200]]);
+    click(container.querySelector('[data-corner-index="0"]'), [200, 50], { altKey: true });
+    expect(onChange.mock.calls[1][1].points).toEqual([[500, 60], [600, 100], [600, 200], [400, 200]]);
+  });
+
+  it('a drag inside moves the outline', () => {
+    const { container, onChange } = setup({ regions: [...regions, leaf], selected: 7 });
+    drag(container.querySelector('path.qiv-edit-body'), [250, 75], [255, 70]);
+    expect(onChange).toHaveBeenLastCalledWith(7, expect.objectContaining({ x: 410, y: 90, w: 200, h: 100 }), { reason: 'move' });
+  });
+
+  it('the corner picked, for the keys', () => {
+    const ref = createRef();
+    const { container, onChange } = setup({ ref, regions: [...regions, leaf], selected: 7 });
+    expect(ref.current.corner()).toBe(null);
+    expect(ref.current.removeCorner()).toBe(false);
+    click(container.querySelector('[data-corner-index="2"]'), [300, 100]);
+    expect(ref.current.corner()).toBe(2);
+    act(() => { ref.current.pickCorner(1); });
+    act(() => { ref.current.pickCorner(1); });
+    expect(ref.current.corner()).toBe(0);
+    act(() => { ref.current.pickCorner(-1); });
+    act(() => { ref.current.removeCorner(); });
+    expect(onChange.mock.calls.at(-1)[1].points).toHaveLength(3);
+    // the next one is picked (after the last, the first): Delete again isn't for all of the outline
+    expect(ref.current.corner()).toBe(0);
+  });
+
+  it('Delete on a corner of three: said why not, and it stays picked until Esc', () => {
+    const ref = createRef(), onNotice = vi.fn();
+    const points = leaf.points.slice(0, 3);
+    const { onChange } = setup({ ref, onNotice, regions: [{ ...leaf, points }], selected: 7 });
+    act(() => { ref.current.pickCorner(1); });
+    act(() => { expect(ref.current.removeCorner()).toBe(true); });
+    expect(onNotice).toHaveBeenCalledWith('An outline needs 3 corners. Esc then Delete: all of it');
+    expect([ref.current.corner(), onChange.mock.calls]).toEqual([0, []]);
+    act(() => { expect(ref.current.unpickCorner()).toBe(true); });
+    expect([ref.current.corner(), ref.current.unpickCorner(), ref.current.removeCorner()]).toEqual([null, false, false]);
+  });
+
+  it("a click on the page's buttons isn't a corner of the outline, nor the end of a box drawn with two clicks", () => {
+    const ref = createRef();
+    const { editor, onCreate, rerender } = setup({ ref, drawing: true, tool: 'outline', regions: [] });
+    for (const at of [[50, 50], [150, 50], [150, 150]]) click(editor, at);
+    click(document.body, [700, 400]);
+    act(() => { ref.current.finish(); });
+    expect(onCreate.mock.calls.map(([{ points }]) => points)).toEqual([[[100, 100], [300, 100], [300, 300]]]);
+    rerender({ tool: 'box' });
+    click(editor, [50, 50]);
+    click(document.body, [400, 200]);
+    act(() => { expect(ref.current.finish()).toBe(false); });
+    click(editor, [200, 200]);
+    expect(onCreate).toHaveBeenCalledOnce();
+  });
+
+  it('finish: the outline being drawn is made, once, or dropped when it has too few corners', () => {
+    const ref = createRef();
+    const { editor, onCreate } = setup({ ref, drawing: true, tool: 'outline', regions: [] });
+    expect(ref.current.finish()).toBe(false);
+    for (const at of [[50, 50], [150, 50]]) click(editor, at, { timeStamp: at[0] * 100 });
+    act(() => { expect(ref.current.finish()).toBe(false); });
+    expect(onCreate).not.toHaveBeenCalled();
+    for (const at of [[50, 50], [150, 50], [150, 150]]) click(editor, at);
+    act(() => { expect(ref.current.finish()).toBe(true); });
+    act(() => { expect(ref.current.finish()).toBe(false); });
+    expect(onCreate.mock.calls.map(([{ points }]) => points)).toEqual([[[100, 100], [300, 100], [300, 300]]]);
+  });
+
+  it("boxes' handles aren't in the way of outlines and points", () => {
+    const { container, rerender } = setup({ drawing: true, tool: 'box', selected: 1 });
+    expect(container.querySelector('[data-handle]')).toBeTruthy();
+    rerender({ tool: 'outline' });
+    expect(container.querySelector('[data-handle]')).toBeNull();
+  });
+
   it('Alt+drag copies: the original stays', () => {
     const onDuplicate = vi.fn(), onChange = vi.fn();
     render(<Stack selected="small" onDuplicate={onDuplicate} onChange={onChange} />);

@@ -12,7 +12,7 @@ import datetime
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from . import catalog
-from .annotations import SNAPSHOT, scope_of
+from .annotations import EDITED, SNAPSHOT, scope_of
 from ..public_ids import new_public_id
 from ..search import escape_like
 
@@ -33,7 +33,7 @@ def looking_from(projects: Sequence[str], user_id: Optional[int]) -> dict:
 
 
 SET_COLUMNS = """
-  aset.id, aset.public_id, aset.project_id, aset.scope, aset.name, aset.visibility, aset.shared, aset.editors, aset.description, aset.color, aset.created_at, aset.updated_at,
+  aset.id, aset.public_id, aset.project_id, aset.scope, aset.name, aset.visibility, aset.shared, aset.editors, aset.description, aset.color, aset.labels, aset.created_at, aset.updated_at,
   aset.archived_at, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name,
   u.full_name AS created_by_full_name
 """
@@ -232,25 +232,25 @@ def give_name(set_id: int, scope: str, name: str, now: datetime.datetime):
 
 
 def create_set(name: str, description: str, visibility: str, project_id: Optional[str], editors: str, user_id: Optional[int],
-               now: Optional[datetime.datetime] = None, color: Optional[str] = None, scope: str = '') -> int:
+               now: Optional[datetime.datetime] = None, color: Optional[str] = None, scope: str = '', labels: Sequence[str] = ()) -> int:
   """`project_id`: for the visibility `project` only, what the set is restricted to"""
   now = now or utcnow()
   row = catalog.inserted("""
-    INSERT INTO annotation_sets (public_id, project_id, scope, name, visibility, shared, editors, description, color, created_by, created_at, updated_at)
-    VALUES (:public_id, :project, :scope, :name, :visibility, :shared, :editors, :description, :color, CAST(:user_id AS integer), :now, :now) RETURNING id
+    INSERT INTO annotation_sets (public_id, project_id, scope, name, visibility, shared, editors, description, color, labels, created_by, created_at, updated_at)
+    VALUES (:public_id, :project, :scope, :name, :visibility, :shared, :editors, :description, :color, CAST(:labels AS text[]), CAST(:user_id AS integer), :now, :now) RETURNING id
   """, {"public_id": new_public_id(), "project": project_id if visibility == 'project' else None, "scope": scope, "name": name, "visibility": visibility,
-        "shared": visibility != 'personal', "editors": editors, "description": description, "color": color, "user_id": user_id, "now": now})
+        "shared": visibility != 'personal', "editors": editors, "description": description, "color": color, "labels": list(labels), "user_id": user_id, "now": now})
   give_name(row['id'], scope, name, now)
   return row['id']
 
 
 def update_set(set_id: int, fields: dict, now: Optional[datetime.datetime] = None, scope: str = ''):
-  """`fields`: name (in `scope`), description, color (None: automatic), editors, archived (True/False), visibility with project_id (None unless it's `project`)"""
+  """`fields`: name (in `scope`), description, color (None: automatic), labels, editors, archived (True/False), visibility with project_id (None unless it's `project`)"""
   sets: List[str] = []
   params: Dict[str, Any] = {"id": set_id, "now": now or utcnow()}
   if 'visibility' in fields:
     fields = {**fields, 'shared': fields['visibility'] != 'personal'}
-  for column in ('name', 'description', 'color', 'editors', 'visibility', 'project_id', 'shared'):
+  for column in ('name', 'description', 'color', 'labels', 'editors', 'visibility', 'project_id', 'shared'):
     if column in fields:
       sets.append(f"{column} = :{column}")
       params[column] = fields[column]
@@ -310,15 +310,23 @@ def inputs_named(names: Sequence[Tuple[str, str]], scopes: Sequence[str]) -> Lis
 def seen_sql(input_id: str) -> str:
   """
   Whether the input is seen from a project, as api/inputs.py input_seen_from says for one: runs of its `scope` used it, or a
-  collection of `projects` (it and its ancestors) that the user sees has it
+  collection that the user sees has it. Its parameters: who_looks
   """
   return f"""(
     EXISTS (SELECT 1 FROM input_projects ip WHERE ip.test_input_id = {input_id} AND ip.project_id = ANY(:scope))
-    OR EXISTS (
-      SELECT 1 FROM collection_members m JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
-      WHERE m.test_input_id = {input_id} AND c.project_id = ANY(:projects) AND {catalog.VISIBLE}
-    )
+    OR EXISTS (SELECT 1 FROM collection_members m WHERE m.test_input_id = {input_id} AND m.version_id = ANY(CAST(:seen_versions AS integer[])))
   )"""
+
+
+def who_looks(scope: Sequence[str], projects: Sequence[str], user_id: Optional[int]) -> dict:
+  """
+  seen_sql's parameters. `seen_versions`: those of the collections of `projects` (a project and its ancestors) that the user sees. Asked apart, so that PostgreSQL
+  knows how many they are: a join in seen_sql read all the members of big collections for each page (2 s), and with OFFSET 0 to avoid it, small projects took 15 s
+  """
+  versions = catalog.rows_of(f"""
+    SELECT v.id FROM collections c JOIN collection_versions v ON v.collection_id = c.id WHERE c.project_id = ANY(:projects) AND {catalog.VISIBLE}
+  """, {"projects": list(projects), "user_id": user_id})
+  return {"scope": list(scope), "seen_versions": [row['id'] for row in versions]}
 
 
 def inputs_seen(input_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None) -> List[int]:
@@ -327,7 +335,7 @@ def inputs_seen(input_ids: Sequence[int], scope: Sequence[str], projects: Sequen
     return []
   return [row['id'] for row in catalog.rows_of(f"""
     SELECT asked.id FROM unnest(CAST(:ids AS integer[])) AS asked(id) WHERE {seen_sql('asked.id')} ORDER BY asked.id
-  """, {"ids": list(input_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id})]
+  """, {"ids": list(input_ids), **who_looks(scope, projects, user_id)})]
 
 
 def sets_on_inputs(input_ids: Sequence[int], projects: Sequence[str], user_id: Optional[int] = None, emptied: bool = False) -> List[dict]:
@@ -342,21 +350,23 @@ def sets_on_inputs(input_ids: Sequence[int], projects: Sequence[str], user_id: O
 
 
 def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None, input_ids: Optional[Sequence[int]] = None,
-               labels: Optional[Sequence[str]] = None, after: Optional[int] = None, limit: int = 5000,
+               labels: Optional[Sequence[str]] = None, whole_inputs: bool = False, after: Optional[int] = None, limit: int = 5000,
                at: Optional[Mapping[int, datetime.datetime]] = None) -> Optional[List[dict]]:
   """
   The annotations of the sets, not deleted, with one of the `labels` if there are some: on these inputs, or without `input_ids` on all
   those the project sees (seen_sql). By input (its full path), then as they were made: the same order on every server. Each comes
   with its input's `input_database`, `input_path` and `input_metadata`. `after`: the id of the last annotation of the page before, else
   None is returned: where another annotation is would say where inputs the user doesn't see are.
-  `at`: {set id: time}, the sets whose annotations are wanted as they were then, from their history
+  `at`: {set id: time}, the sets whose annotations are wanted as they were then, from their history.
+  `whole_inputs`: also those about whole inputs, not only about regions. An annotation never goes from one to the other: true at any date
   """
   if not set_ids or (input_ids is not None and not input_ids):
     return []
   seen = lambda input_id: f"{input_id} = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql(input_id)  # noqa: E731
-  asked = f"a.set_id = ANY(CAST(:set_ids AS integer[])) AND {seen('a.input_id')}"
-  params = {"set_ids": list(set_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id, "input_ids": list(input_ids or []),
-            "labels": list(labels or []), "limit": limit}
+  of_kind = "" if whole_inputs else "AND a.region IS NOT NULL"
+  asked = f"a.set_id = ANY(CAST(:set_ids AS integer[])) {of_kind} AND {seen('a.input_id')}"
+  params = {"set_ids": list(set_ids), "labels": list(labels or []), "limit": limit,
+            **(who_looks(scope, projects, user_id) if input_ids is None else {"input_ids": list(input_ids)})}
   catalog.no_jit()
   next_page = ""
   if after is not None:
@@ -386,7 +396,7 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
         ORDER BY ti.full_path COLLATE "C", ti.id OFFSET 0
       ) i
       CROSS JOIN LATERAL (
-        SELECT a.id FROM annotations a WHERE a.input_id = i.id AND a.set_id = ANY(CAST(:set_ids AS integer[])) AND a.deleted_at IS NULL {with_label}
+        SELECT a.id FROM annotations a WHERE a.input_id = i.id AND a.set_id = ANY(CAST(:set_ids AS integer[])) AND a.deleted_at IS NULL {of_kind} {with_label}
       ) f
       WHERE {seen('i.id')} {after_last}
       ORDER BY i.path, i.id, f.id LIMIT :limit
@@ -442,6 +452,21 @@ def annotation_counts(input_ids: Sequence[int], set_ids: Sequence[int]) -> Dict[
   return {row['input_id']: int(row['count']) for row in rows}
 
 
+def whole_input_labels(input_ids: Sequence[int], set_ids: Sequence[int]) -> Dict[int, List[str]]:
+  """{input id: the labels said of the whole of it, the first said first}, in the sets: for a page of inputs, in one query"""
+  if not input_ids or not set_ids:
+    return {}
+  labels: Dict[int, List[str]] = {}
+  for row in catalog.rows_of("""
+    SELECT a.input_id, a.labels FROM annotations a
+    WHERE a.input_id = ANY(CAST(:input_ids AS integer[])) AND a.deleted_at IS NULL AND a.region IS NULL AND a.set_id = ANY(CAST(:set_ids AS integer[]))
+    ORDER BY a.id
+  """, {"input_ids": list(input_ids), "set_ids": list(set_ids)}):
+    seen = labels.setdefault(row['input_id'], [])
+    seen.extend(label for label in row['labels'] or [] if label not in seen)
+  return labels
+
+
 def count_live(set_id: int, input_id: int) -> int:
   row = catalog.one_of("""
     SELECT count(*) AS count FROM annotations WHERE set_id = :set_id AND input_id = :input_id AND deleted_at IS NULL
@@ -469,23 +494,27 @@ def record_change(annotation_id: int, version: int, action: str, before: Optiona
         "before": jsonb(before), "after": jsonb(after)})
 
 
-def create_annotation(set_id: int, input_id: int, values: dict, user_id: Optional[int], now: Optional[datetime.datetime] = None) -> int:
+def create_annotation(set_id: int, input_id: int, values: dict, user_id: Optional[int], now: Optional[datetime.datetime] = None, public_id: Optional[str] = None) -> Optional[int]:
   """
   `values`: region, labels, description, color, attributes, method, output_id (cleaned). Its id, with its version 1 in the history.
+  `public_id`: the one the client chose. None when an annotation has it: who makes it at the same time is waited for
   """
   now = now or utcnow()
-  row = catalog.inserted("""
+  row = catalog.one_of("""
     INSERT INTO annotations (public_id, set_id, input_id, region, labels, description, color, attributes, method, output_id,
                        created_by, created_at, updated_by, updated_at, version)
     VALUES (:public_id, :set_id, :input_id, CAST(:region AS jsonb), CAST(:labels AS text[]), :description, :color, CAST(:attributes AS jsonb), :method, CAST(:output_id AS integer),
             CAST(:user_id AS integer), :now, CAST(:user_id AS integer), :now, 1)
+    ON CONFLICT (public_id) DO NOTHING
     RETURNING id
   """, {
-    "public_id": new_public_id(), "set_id": set_id, "input_id": input_id, "region": jsonb(values.get('region')),
+    "public_id": public_id or new_public_id(), "set_id": set_id, "input_id": input_id, "region": jsonb(values.get('region')),
     "labels": values.get('labels') or [], "description": values.get('description') or '', "color": values.get('color'),
     "attributes": jsonb(values.get('attributes')), "method": values.get('method') or 'manual',
     "output_id": values.get('output_id'), "user_id": user_id, "now": now,
   })
+  if row is None:
+    return None
   after = {key: values.get(key) for key in SNAPSHOT}
   after.update(labels=values.get('labels') or [], description=values.get('description') or '', method=values.get('method') or 'manual')
   record_change(row['id'], 1, 'create', None, after, user_id, now)
@@ -524,6 +553,27 @@ def change_annotation(current: dict, action: str, values: dict, user_id: Optiona
   return row['version']
 
 
+# Many at once (backend/inputs/annotation_edits.py)
+
+def annotations_as_read(versions: Mapping[int, int]) -> Dict[int, dict]:
+  """
+  {id: the annotation}, deleted ones too. `versions`: {id: the version that was read}, which `read` says: {region, labels, description, color, attributes...}, None when it never
+  had it
+  """
+  rows = catalog.rows_of("""
+    SELECT a.id, a.public_id, a.set_id, a.input_id, a.version, a.deleted_at, a.region, a.labels, a.description, a.color, a.attributes, a.method, a.version = r.version AS is_current, c.after AS read
+    FROM unnest(CAST(:ids AS bigint[]), CAST(:versions AS integer[])) AS r(id, version) JOIN annotations a ON a.id = r.id
+    LEFT JOIN annotation_changes c ON c.annotation_id = a.id AND c.version = r.version AND a.version <> r.version
+  """, {"ids": list(versions), "versions": list(versions.values())}) if versions else []
+  return {row['id']: {**row, "read": {key: row[key] for key in EDITED} if row['is_current'] else row['read']} for row in rows}
+
+
+def lock_annotations(annotation_ids: Sequence[int]) -> Dict[int, int]:
+  """{id: its version}, until the end of the transaction"""
+  rows = catalog.rows_of("SELECT id, version FROM annotations WHERE id = ANY(CAST(:ids AS bigint[])) ORDER BY id FOR UPDATE", {"ids": list(annotation_ids)}) if annotation_ids else []
+  return {row['id']: row['version'] for row in rows}
+
+
 # Imports (backend/inputs/annotation_imports.py)
 
 def lock_set(set_id: int):
@@ -545,6 +595,12 @@ def imported_annotations(set_id: int, input_ids: Sequence[int]) -> List[dict]:
   """, {"set_id": set_id, "input_ids": list(input_ids)})
 
 
+def are_in_set(set_id: int, public_ids: Sequence[str]) -> Set[Tuple[int, str]]:
+  """{(input id, public id)} of those of these annotations that are in the set"""
+  rows = catalog.rows_of("SELECT input_id, public_id FROM annotations WHERE set_id = :set_id AND public_id = ANY(CAST(:public_ids AS text[]))", {"set_id": set_id, "public_ids": list(public_ids)})
+  return {(row['input_id'], row['public_id']) for row in rows}
+
+
 def renumber_imported(new_ids: List[Tuple[int, str]]):
   """[(annotation id, what the source calls it now)]. Not a change of the annotation"""
   if not new_ids:
@@ -563,10 +619,17 @@ def live_counts(set_id: int, input_ids: Sequence[int]) -> Dict[int, int]:
   return annotation_counts(input_ids, [set_id])
 
 
+# rows per request: they have each description and attributes up to three times, and PostgreSQL's JSON has at most 256 MB
+MAX_CHANGED = 1000
+
+
 def add_imported(set_id: int, new: List[dict], method: str, user_id: Optional[int], now: Optional[datetime.datetime] = None):
-  """`new`: Plan.add. In one request, with their history"""
-  if not new:
-    return
+  """`new`: Plan.add. With their history"""
+  for start in range(0, len(new), MAX_CHANGED):
+    add_some_imported(set_id, new[start:start + MAX_CHANGED], method, user_id, now or utcnow())
+
+
+def add_some_imported(set_id: int, new: List[dict], method: str, user_id: Optional[int], now: datetime.datetime):
   rows = [{"public_id": new_public_id(), **{key: item[key] for key in ('input_id', 'external_id', *EDITABLE)},
            "after": {**{key: item.get(key) for key in SNAPSHOT}, 'method': method}} for item in new]
   catalog.execute("""
@@ -582,24 +645,23 @@ def add_imported(set_id: int, new: List[dict], method: str, user_id: Optional[in
     )
     INSERT INTO annotation_changes (annotation_id, version, action, changed_by, changed_at, before, after)
     SELECT made.id, 1, 'create', CAST(:user_id AS integer), :now, NULL, new.after FROM made JOIN new ON new.public_id = made.public_id
-  """, {"rows": jsonb(rows), "set_id": set_id, "method": method, "user_id": user_id, "now": now or utcnow()})
+  """, {"rows": jsonb(rows), "set_id": set_id, "method": method, "user_id": user_id, "now": now})
 
 
-# rows per request: they have each description and attributes three times, and PostgreSQL's JSON has at most 256 MB
-MAX_CHANGED = 1000
-
-
-def change_imported(action: str, changes: List[Tuple[dict, dict]], method: str, user_id: Optional[int], now: Optional[datetime.datetime] = None):
-  """Update, delete or restore: [(the annotation as it is, locked, its new values)], with their history. They stay as the import left them"""
+def change_annotations(action: str, changes: List[Tuple[dict, dict]], user_id: Optional[int], method: Optional[str] = None, now: Optional[datetime.datetime] = None):
+  """
+  change_annotation() for many, in a few queries: [(the annotation as it is, locked, its new values)]. `method`: an import does it, how it made them. They stay as the import
+  left them, else the next ones keep them
+  """
   for start in range(0, len(changes), MAX_CHANGED):
-    change_some_imported(action, changes[start:start + MAX_CHANGED], method, user_id, now or utcnow())
+    change_some_annotations(action, changes[start:start + MAX_CHANGED], user_id, method, now or utcnow())
 
 
-def change_some_imported(action: str, changes: List[Tuple[dict, dict]], method: str, user_id: Optional[int], now: datetime.datetime):
+def change_some_annotations(action: str, changes: List[Tuple[dict, dict]], user_id: Optional[int], method: Optional[str], now: datetime.datetime):
   rows = []
   for current, values in changes:
     before = {key: current[key] for key in SNAPSHOT}
-    after = {**before, **{key: values[key] for key in EDITABLE if key in values}, **({'method': method} if values else {})}
+    after = {**before, **{key: values[key] for key in EDITABLE if key in values}, **({'method': method} if values and method else {})}
     rows.append({"id": current['id'], **{key: after[key] for key in (*EDITABLE, 'method')}, "before": before, "after": after})
   catalog.execute(f"""
     WITH changed AS (
@@ -608,7 +670,7 @@ def change_some_imported(action: str, changes: List[Tuple[dict, dict]], method: 
     ), done AS (
       UPDATE annotations a SET region = c.region, labels = c.labels, description = c.description, color = c.color, attributes = c.attributes, method = c.method,
         deleted_at = {':now' if action == 'delete' else 'NULL'}, updated_by = CAST(:user_id AS integer), updated_at = :now,
-        version = a.version + 1, imported_version = a.version + 1
+        version = a.version + 1, imported_version = {'a.version + 1' if method else 'a.imported_version'}
       FROM changed c WHERE a.id = c.id RETURNING a.id, a.version
     )
     INSERT INTO annotation_changes (annotation_id, version, action, changed_by, changed_at, before, after)
@@ -671,3 +733,20 @@ def annotations_by_ref(refs: Sequence) -> List[dict]:
     SELECT a.id, a.public_id, a.set_id, a.input_id, a.region, a.labels, a.description, a.color, a.attributes, a.version, a.deleted_at FROM annotations a
     WHERE a.id = ANY(CAST(:ids AS bigint[])) OR a.public_id = ANY(CAST(:public_ids AS text[]))
   """, {"ids": list(set(ids)), "public_ids": list(set(public_ids))})
+
+
+def whole_inputs_among(set_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None, input_ids: Optional[Sequence[int]] = None,
+                       labels: Optional[Sequence[str]] = None, at: Optional[Mapping[int, datetime.datetime]] = None) -> int:
+  """
+  How many annotations about whole inputs find_annotations() leaves out without `whole_inputs`. With dates (`at`): those of then, by the labels they have now
+  """
+  if not set_ids or (input_ids is not None and not input_ids):
+    return 0
+  row = catalog.one_of(f"""
+    SELECT count(*) AS count FROM annotations a LEFT JOIN unnest(CAST(:dated AS integer[]), CAST(:ats AS timestamp[])) AS d(set_id, at) ON d.set_id = a.set_id
+    WHERE a.set_id = ANY(CAST(:set_ids AS integer[])) AND a.region IS NULL AND (d.at IS NULL OR a.created_at <= d.at) AND (a.deleted_at IS NULL OR a.deleted_at > d.at)
+      {"AND a.labels && CAST(:labels AS text[])" if labels else ""}
+      AND {"a.input_id = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql('a.input_id')}
+  """, {"set_ids": list(set_ids), **(who_looks(scope, projects, user_id) if input_ids is None else {}), "input_ids": list(input_ids or []), "labels": list(labels or []),
+        "dated": list(at or {}), "ats": list((at or {}).values())})
+  return int(row['count']) if row else 0

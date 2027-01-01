@@ -164,7 +164,8 @@ different readers.
    to add when moves hurt.
 
 ## Annotation tools: host them, don't rebuild them
-**Direction: QA-Board doesn't become a labeling tool.** Polygons, brushes, keypoints, tracking, model-assisted
+**Direction: QA-Board doesn't become a labeling tool.** Outlines and points were on this list, and QA-Board has them since December 2026, as reviews needed them
+([data-pages.md](design/data-pages.md)). The rest stands: no masks, tracks nor labeling queues. Brushes, keypoints, tracking, model-assisted
 labeling and labelers' queues exist in CVAT, Label Studio and FiftyOne. We are open to running them next to
 QA-Board, on one condition: they load our data easily, and their results come back.
 

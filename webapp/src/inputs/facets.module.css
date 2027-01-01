@@ -1,0 +1,96 @@
+/* What to filter by, on Inputs, a collection and Annotations */
+.facet {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+  font-size: 12px;
+}
+.title h2,
+.title h3 {
+  margin: 0;
+  color: var(--qa-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.note {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--qa-text-muted);
+  font-size: 12px;
+}
+/* its bar is behind the text: how many it has, of the most in the list */
+.choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: linear-gradient(var(--qa-hover), var(--qa-hover)) 0 0 / var(--share, 0%) 100% no-repeat;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.choice:hover {
+  box-shadow: inset 0 0 0 1px var(--qa-border);
+}
+/* nothing left with it: it stays where it was, for when the filters change */
+.choice:disabled {
+  box-shadow: none;
+  opacity: 0.45;
+  cursor: default;
+}
+/* the blue of primary buttons, in both themes: white text reads on it */
+.choice[aria-pressed="true"] {
+  background: #2d72d2;
+  color: #ffffff;
+}
+.choice[aria-pressed="true"] :global(.bp6-text-muted) {
+  color: #ffffff;
+}
+.choice[aria-pressed="true"] .swatch {
+  box-shadow: 0 0 0 1px #ffffff;
+}
+.choice:focus-visible {
+  outline: 2px solid var(--qa-intent-primary);
+  outline-offset: 1px;
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}

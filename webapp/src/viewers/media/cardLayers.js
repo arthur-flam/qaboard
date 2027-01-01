@@ -44,7 +44,7 @@ export const useCardLayers = ({ output_new, project, items, items_ref, names, co
 };
 
 // Regions say the size of the image they're drawn on
-const in_pixels = ({ x, y, w, h, imageWidth, imageHeight }, size) => {
+const in_pixels = ({ x, y, w, h, points, imageWidth, imageHeight }, size) => {
   const [kx, ky] = [imageWidth ? size.width / imageWidth : 1, imageHeight ? size.height / imageHeight : 1];
-  return { x: x * kx, y: y * ky, w: w * kx, h: h * ky };
+  return { x: x * kx, y: y * ky, w: w * kx, h: h * ky, ...(points ? { points: points.map(([px, py]) => [px * kx, py * ky]) } : {}) };
 };

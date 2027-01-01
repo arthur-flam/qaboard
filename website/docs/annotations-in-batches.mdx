@@ -6,7 +6,7 @@ description: "Two lines in a batch file give your code what people marked on its
 ---
 import OneRunPer from '@site/static/img/concepts/one-run-per.svg';
 
-People [mark regions](/docs/user-guide/annotations) on your inputs: objects to detect, flat areas to measure noise on, defects to fix. Two lines in
+People [annotate](/docs/user-guide/annotations) your inputs: objects to detect, flat areas to measure noise on, lines of a log, files that are blurry. Two lines in
 a batch file make tests of them:
 
 ```yaml title="qa/batches.yaml" {3-4}
@@ -25,6 +25,7 @@ noise:
 | **A score per input**, against all that's marked on it: missed objects, false alarms | [`annotations`](#per-input) | `context.annotations`, a list |
 | **A result per region**: the noise of each flat area, the sharpness of each face | [`annotations` and `one_run_per: annotation`](#per-annotation) | `context.annotation`, the one the run is about |
 | **A result per region, on a list you picked** region by region | [`collections`](#collection) | `context.annotation` too |
+| **To know what's said of the whole input**: *blurry*, *bad answer* | [`annotations`](#whole-inputs) | `context.whole_input_annotations`, a list |
 
 No annotations yet? [Draw some](/docs/user-guide/annotations#draw), or [import the labels you have](/docs/data-lifecycle#import-labels). You need a `qa` newer than 2.2.0.
 
@@ -50,13 +51,26 @@ To start from something that runs, copy [`examples/annotations`](https://github.
 
    def run(context):
        found = detect(context.input_path)    # yours: [{"x": 187, "y": 308, "w": 103, "h": 191}, ...]
-       truth = [a["region"] for a in context.annotations or []]
+       truth = [a["region"] for a in context.annotations or [] if a["region"]["type"] in ("bbox", "polygon")]
        missed = [t for t in truth if not any(iou(t, box) > 0.5 for box in found)]
        return {"objects": len(truth), "missed": len(missed)}
    ```
 3. **Run it**: `qa batch street`. Every input runs, also those with nothing marked: `context.annotations` is then an empty list.
 
 To see the boxes on the images, and not only count them, [save them](#compare).
+
+### Labels of whole inputs {/* #whole-inputs */}
+People also [label or rate whole files](/docs/user-guide/annotations#files). `context.annotations` leaves those out, as they have no region. They're in `context.whole_input_annotations`,
+e.g. to compare a model's verdict with what people said:
+
+```python title="qa/main.py" {2}
+def run(context):
+    said = {label for a in context.whole_input_annotations or [] for label in a["labels"]}
+    verdict = judge(context.input_path)    # yours: "good" or "bad"
+    return {"agrees": verdict in said} if said else {}
+```
+
+An input checked with **Nothing to mark** has the label `nothing to mark` there, and no region from that person: what your detector finds on it is likely a false alarm.
 
 ## A run per annotation {/* #per-annotation */}
 1. **Add `one_run_per: annotation`** to the batch:
@@ -72,7 +86,7 @@ To see the boxes on the images, and not only count them, [save them](#compare).
    <Tabs>
    <TabItem value="image" label="Image" default>
 
-   ```python title="qa/main.py" {8-10}
+   ```python title="qa/main.py" {8-13}
    import numpy as np
    from PIL import Image, ImageOps
 
@@ -81,7 +95,10 @@ To see the boxes on the images, and not only count them, [save them](#compare).
        image = ImageOps.exif_transpose(Image.open(context.input_path))
        # None in batches on whole inputs: the same code runs both
        if context.annotation:
-           x, y, w, h = (context.annotation["region"][key] for key in "xywh")
+           region = context.annotation["region"]
+           if region["type"] not in ("bbox", "polygon"):
+               raise ValueError(f"This test measures boxes and outlines, not a region of type {region['type']}")
+           x, y, w, h = (region[key] for key in "xywh")
            image = image.crop((x, y, x + w, y + h))
        result = denoise(image)    # yours
        result.save(context.output_dir / "result.png")
@@ -102,6 +119,19 @@ To see the boxes on the images, and not only count them, [save them](#compare).
    ```
 
    </TabItem>
+   <TabItem value="text" label="Text">
+
+   ```python title="qa/main.py" {4-6}
+   def run(context):
+       lines = context.input_path.read_text().splitlines()
+       # None in batches on whole inputs: the same code runs both
+       if context.annotation:
+           region = context.annotation["region"]    # from 1, both included: {"type": "lines", "first_line": 12, "last_line": 14}
+           lines = lines[region["first_line"] - 1:region["last_line"]]
+       return {"parsed": parses(lines)}    # yours
+   ```
+
+   </TabItem>
    </Tabs>
 3. **Check what will run.** This prints a line per run, so an input with 3 annotations is there 3 times:
 
@@ -110,8 +140,18 @@ To see the boxes on the images, and not only count them, [save them](#compare).
    ```
 4. **Run it**: `qa batch noise`. Each run is named after its label, like *street/crossing.jpg · road*, and compared with the reference's run on the same annotation.
 
-Inputs with nothing marked have no run. `context.annotations` still has all those of the input, e.g. to know what else is in the crop. In a video, a region
-has a start and an end, and maybe a box too.
+Inputs with nothing marked have no run, nor do annotations about whole inputs. `context.annotations` still has all the regions of the input, e.g. to know what else is in the crop.
+
+### What a region is {/* #regions */}
+| `type` | Marked as | Its fields |
+|---|---|---|
+| `bbox` | A box | `x`, `y`, `w`, `h`, in the input's pixels |
+| `polygon` | An outline | `points`, `[[x, y], ...]`, and the box around them: `x`, `y`, `w`, `h`. The code that crops a box works |
+| `point` | A point | `x`, `y`, maybe not whole numbers. It has no size: crop around it, as much as you need |
+| `interval` | A part of a sound or a video | `start`, `end`, in seconds. In a video, maybe a box too |
+| `lines` | Lines of a text | `first_line`, `last_line`, from 1, both included, and `quote`: what they said |
+
+When your code expects boxes, check `region["type"]`, as above: a set may have points too. Stop on those it can't measure when a score on half of the annotations would look like a better one.
 
 :::caution[Without step 2, results are the whole input's]
 They would show under the region's name. When `run()` never mentions `context.annotation`, `qa batch` warns you, and the run's card says **on the whole input**.
@@ -247,7 +287,7 @@ for item in qaboard.collections.get("street/release"):
 ```
 
 - **If your collection has regions**, crop each image to `run.region` before you call `detect`.
-- **To score each image**, get the annotations of all of them once, before the loop:
+- **To score each image**, get the annotations of all of them once, before the loop, then give each run its own: `start_run(item, annotations=truth.get(item.path, []), ...)`.
 
   ```python
   truth = {}
@@ -292,6 +332,7 @@ Add `--offline` before `--annotations` to send nothing to QA-Board.
 | You see | Why |
 |---|---|
 | `has no annotations labeled cyclits ...: no runs` | A typo in a label, most often. The hint lists the labels there are. |
+| `only has annotations about whole inputs` | There are no regions to run on. Remove `one_run_per`, for a run per input: `context.whole_input_annotations` [has them](#whole-inputs). |
 | `nothing there on its inputs` | The set is empty on these inputs, or marked on another copy of the files: an input is a path, two copies are two inputs. |
 | `has annotations without sets` | Say which sets, or your scores would change with anyone's new set. |
 | An error about a set that a colleague can use | It's personal to them. Ask them to [share it](/docs/user-guide/annotations#sets). |
@@ -302,7 +343,7 @@ Add `--offline` before `--annotations` to send nothing to QA-Board.
 A set that was renamed still answers to its old name.
 
 <Cards>
-  <Card title="Annotations" to="/docs/user-guide/annotations" eyebrow="User guide">Draw and share regions, and see several sets at once.</Card>
+  <Card title="Annotations" to="/docs/user-guide/annotations" eyebrow="User guide">Mark regions, label files, and see several sets at once.</Card>
   <Card title="Data from scripts" to="/docs/data-lifecycle">Import labels, read annotations in a training, save collections from Python.</Card>
   <Card title="Batches of inputs" to="/docs/batches-running-on-multiple-inputs">Configurations, matrices, collections, and runners.</Card>
 </Cards>

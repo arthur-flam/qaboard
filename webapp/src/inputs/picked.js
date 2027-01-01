@@ -3,22 +3,23 @@
 import { create, useStore } from "zustand";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { inputAnnotationsKey } from "./annotations";
+import { usePerson } from "../hooks/person";
+import { has_place, inputAnnotationsKey, region_of } from "./annotations";
 import { pending_annotations } from "./pendingAnnotations";
 import { member_key } from "./api";
-import { is_box } from "../utils/runArea";
 
-// project => [{input, annotation, frame}], in the order they were ticked. `frame`: the input's size, when it doesn't say
+// [person, project] => [{input, annotation, frame}], in the order they were ticked. `frame`: the input's size, when it doesn't say
 const usePickedStore = create()(() => ({}));
 
 export const usePicked = project => {
   const queryClient = useQueryClient();
-  const pending = pending_annotations(queryClient, project);
+  const person = usePerson(), key = JSON.stringify([person, project]);
+  const pending = pending_annotations(queryClient, project, person);
   useStore(pending.store);
   // a region ticked before it was saved got another id since
   const id_of = pick => String(pending.keyOf(pick.annotation.id));
-  const ticked = usePickedStore(state => state[project]) ?? none;
-  const set = change => usePickedStore.setState(state => ({ [project]: change(state[project] ?? none) }));
+  const ticked = usePickedStore(state => state[key]) ?? none;
+  const set = change => usePickedStore.setState(state => ({ [key]: change(state[key] ?? none) }));
   // as the page knows them now: moved, relabeled, or deleted since they were ticked
   const picked = ticked.map(pick => {
     const annotation = pending.find(pick.input.id, pick.annotation.id);
@@ -37,19 +38,17 @@ export const usePicked = project => {
 };
 const none = [];
 
-// An annotation as a collection's member: its input, and the region, a crop in the input's pixels, or some time of it, with the
-// annotation it came from (`annotation`, {id}: the server checks it, and keeps what it says now). null when it has a box, and its image's size
-// isn't known
+// An annotation as a collection's member: its input, and the region: a crop in the input's pixels, some time or lines of it, with the
+// annotation it came from (`annotation`, {id}: the server checks it, and keeps what it says now). About the whole input: the input. null when it's
+// somewhere in an image whose size isn't known
 export const crop_member = (input, annotation, size) => {
-  const width = annotation.image_width ?? size?.width, height = annotation.image_height ?? size?.height;
-  const time = annotation.type === 'interval' ? { type: 'interval', start: annotation.start, end: annotation.end } : null;
-  const boxed = !time || is_box(annotation);
-  if (!input || (boxed && (!width || !height))) return null;
-  const region = {
-    ...time,
-    ...(boxed ? { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h, image_width: width, image_height: height } : {}),
-    annotation: { id: annotation.public_id ?? annotation.id },
-  };
+  if (!input) return null;
+  const image_width = annotation.image_width ?? size?.width, image_height = annotation.image_height ?? size?.height;
+  if (has_place(annotation) && (!image_width || !image_height)) return null;
+  // a box is a box, whatever else it says
+  const drawn = region_of({ ...annotation, ...(annotation.type === 'bbox' ? { start: null, end: null } : {}), image_width, image_height });
+  if (drawn === null) return { member: { input: input.id }, input };
+  const region = { ...drawn, annotation: { id: annotation.public_id ?? annotation.id } };
   return { member: { input: input.id, region }, input: { ...input, region, member_key: member_key({ ...input, region }) } };
 };
 

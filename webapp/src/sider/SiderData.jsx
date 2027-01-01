@@ -5,8 +5,8 @@ import { Colors, Icon } from "@blueprintjs/core";
 import { useRouter } from "../routing/router";
 import { NavDisclosure, NavPanelList } from "./SiderNav";
 import { useCollections } from "../inputs/hooks";
-import { annotation_sets_path, collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "../inputs/api";
-import { annotations_icon, collections_icon, data_icon } from "../inputs/icons";
+import { annotations_page_path, collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "../inputs/api";
+import { inputs_icon, annotations_icon, collections_icon, data_icon } from "../inputs/icons";
 import { useComparison } from "../comparison/useComparison";
 import { parse_ref, is_named } from "../publicIds";
 import { SiderCollapsedContext, NavRouterItem, SiderHint, NavRouterLink } from "./parts";
@@ -30,13 +30,13 @@ export const SiderData = ({ project }) => {
   const inputs = <NavRouterItem
     to={inputs_path(project)}
     active={selected.route.is_inputs && !selected.route.is_collection && !selected.route.is_annotations}
-    icon="media"
+    icon={inputs_icon}
     text="Inputs"
-    title="Every input the project's runs used, and those added before any run: find some, look at them, save them as a collection"
+    title="The files the project works on: photos, sounds, texts… Look at them, mark what's in them, save some as a collection to run on"
     style={collapsed ? undefined : page}
   />;
   const annotations = <NavRouterItem
-    to={annotation_sets_path(project)}
+    to={annotations_page_path(project)}
     icon={annotations_icon}
     text="Annotations"
     title="The regions people and tools marked on the inputs, in sets: whose they are, who sees them, how many"

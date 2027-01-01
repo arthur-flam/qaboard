@@ -560,9 +560,9 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
 
 def annotations_in_folder(run_context) -> dict:
   """In the run's run.json: all the annotations it got, that QA-Board keeps in part, and what tells whether they changed (run_annotations.same_as)"""
-  from .run_annotations import told
-  used = told(run_context.annotation, run_context.annotations, run_context.annotations_at)['annotations_used']
-  return {'annotation': run_context.annotation, 'annotations': run_context.annotations, 'annotations_used': used} if used else {}
+  from .run_annotations import all_of, told
+  used = told(run_context.annotation, all_of(run_context), run_context.annotations_at)['annotations_used']
+  return {'annotation': run_context.annotation, 'annotations': run_context.annotations, 'whole_input_annotations': run_context.whole_input_annotations, 'annotations_used': used} if used else {}
 
 
 def choose_public_id(ctx, run_context) -> None:
@@ -1230,6 +1230,7 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
     saved = json.loads(run_json.read_text())
     if 'annotations' not in ctx.meta: # by hand: those the run got
       run_context.annotation, run_context.annotations = saved.get('annotation') or run_context.annotation, saved.get('annotations')
+      run_context.whole_input_annotations = saved.get('whole_input_annotations')
       run_context.annotations_at = (saved.get('annotations_used') or {}).get('at')
     elif given := annotations_in_folder(run_context):
       run_json.write_text(json.dumps({**saved, **given}, sort_keys=True, indent=2, separators=(',', ': ')))
@@ -2316,7 +2317,7 @@ def send_artifacts(ctx, groups):
 # start. Here is what `qa --help` and completion say about them: the first sentence of their help, tests/test_startup.py checks it
 for _name, _target, _help in (
   ('agent', '.agent:agent', "Run the batches people start from QA-Board, and write their exports, on your machines."),
-  ('annotations', '.annotations:annotations', "The regions people and tools marked on inputs, in QA-Board."),
+  ('annotations', '.annotations:annotations', "What people and tools marked on inputs, in QA-Board."),
   ('api', '.api_command:api', "Call QA-Board's HTTP API with your sign-in, and print its answer."),
   ('auth', '.auth:auth', "Sign in to QA-Board, so that runs you send are signed as yours."),
   ('check-bit-accuracy', '.bit_accuracy:check_bit_accuracy', "Check that the runs of this commit have the same files as the reference's, bit for bit."),

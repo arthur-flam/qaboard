@@ -3,6 +3,7 @@ The API of inputs and collections (api/inputs.py, api/collections.py) with the S
 permissions, validation, the answers. The SQL itself is tested in test_input_catalog.py. See tests/TESTING.md.
 """
 import datetime
+from pathlib import Path
 from urllib.parse import quote
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -72,7 +73,7 @@ def apis(monkeypatch):
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
                'runs_and_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
-               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'region_counts', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes', 'list_regions',
+               'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'region_counts', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'inputs_at_full_path', 'version_changes', 'list_regions',
                'image_sizes_of', 'image_size_of', 'record_image_size', 'member_regions'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(catalog, name, mock)
@@ -86,6 +87,7 @@ def apis(monkeypatch):
   fake.groups_of.return_value = []
   fake.archived_count.return_value = 0
   fake.inputs_at.return_value = []
+  fake.inputs_at_full_path.return_value = []
   fake.version_changes.return_value = {}
   fake.inputs_outside.return_value = []
   fake.name_taken.return_value = None
@@ -98,12 +100,13 @@ def apis(monkeypatch):
   fake.member_regions.return_value = []
   # the sets the Inputs page and collections count annotations in (backend/inputs/annotation_catalog.py)
   from backend.inputs import annotation_catalog
-  for name in ('sets_of', 'annotation_counts', 'set_by_id', 'annotations_by_ref'):
+  for name in ('sets_of', 'annotation_counts', 'whole_input_labels', 'set_by_id', 'annotations_by_ref'):
     mock = MagicMock(name=f"annotations.{name}")
     monkeypatch.setattr(annotation_catalog, name, mock)
     setattr(fake, name, mock)
   fake.sets_of.return_value = []
   fake.annotation_counts.return_value = {}
+  fake.whole_input_labels.return_value = {}
   fake.annotations_by_ref.return_value = []
   # sets are read together: each is set_by_id's
   monkeypatch.setattr(annotation_catalog, 'sets_by_ids', lambda ids: {i: found for i in ids if (found := fake.set_by_id(i)) is not None})
@@ -217,14 +220,16 @@ def add(dummy_app, apis, body):
   return call(dummy_app, apis.inputs.add_inputs, url='/api/v1/inputs', method='POST', json=body)
 
 
-def test_add_inputs_before_any_run(apis, dummy_app):
+def test_add_inputs_before_any_run(apis, dummy_app, monkeypatch):
   apis.sql.add_inputs.return_value = [{'id': 7, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'database': '/d', 'path': 'n/b.raw', 'new': False}]
+  committed = []
+  monkeypatch.setattr(apis.inputs.input_files, 'check', lambda *args, **kwargs: committed.append(apis.db.commit.called) or {})
   body = {'project': 'a', 'inputs': [
     {'database': '/d', 'path': '/n/a.raw', 'metadata': {'sensor': 'imx766'}}, {'database': '/d', 'path': 'n\\b.raw'}, {'database': '/d', 'path': 'n/a.raw'},
   ]}
   response = add(dummy_app, apis, body)
   assert response.status_code == 200, response.get_json()
-  assert response.get_json() == {'inputs': [{'id': 7, 'public_id': None, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'public_id': None, 'database': '/d', 'path': 'n/b.raw', 'new': False}], 'added': 1, 'known': 1}
+  assert response.get_json() == {'inputs': [{'id': 7, 'public_id': None, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'public_id': None, 'database': '/d', 'path': 'n/b.raw', 'new': False}], 'added': 1, 'known': 1, 'not_checked': 0}
   # databases like runs send them: /d/ and /d are one
   body = {'project': 'a', 'inputs': [{'database': d, 'path': 'x'} for d in ('/d/', '/d', '//d', '//srv/share/', 'C:\\data\\')]}
   add(dummy_app, apis, body)
@@ -233,11 +238,26 @@ def test_add_inputs_before_any_run(apis, dummy_app):
   # paths relative to their database, once each
   assert apis.sql.add_inputs.call_args[0] == ('a', [{'database': '/d', 'path': 'n/a.raw', 'metadata': {'sensor': 'imx766'}}, {'database': '/d', 'path': 'n/b.raw', 'metadata': None}])
   assert ('a', 'collections.write') in apis.permissions.checked
-  assert apis.db.commit.call_count == 3
+  # no transaction is open while it looks for their files
+  assert committed and all(committed)
   (action, *_), kwargs = apis.audited[-1]
   # audited when metadata changes, even without new inputs
   assert len(apis.audited) == 3
   assert action == 'input.add' and kwargs['meta']['added'] == 1 and kwargs['meta']['with_metadata'] == 1 and kwargs['project_id'] == 'a'
+
+
+def test_add_inputs_whose_file_isnt_there(apis, dummy_app, monkeypatch, tmp_path):
+  (tmp_path / 'a.raw').write_text('a')
+  rows = [{'id': i, 'database': database, 'path': path, 'new': True} for i, (database, path) in enumerate(((str(tmp_path), 'a.raw'), (str(tmp_path), 'typo.raw'), ('/not/mounted', 'x.raw'), (str(tmp_path), 'secret.raw')))]
+  apis.sql.add_inputs.return_value = rows
+  # the server reads this folder, but for one file that this person can't read
+  monkeypatch.setattr(apis.inputs, 'readable_file', lambda url, **_: (None if 'secret' in url else Path(url[2:]), None))
+  body = {'project': 'a', 'inputs': [{'database': row['database'], 'path': row['path']} for row in rows]}
+  answer = add(dummy_app, apis, body)
+  assert answer.status_code == 200 and [i['path'] for i in answer.get_json()['inputs'] if i.get('not_found')] == ['typo.raw']
+  # when it can't tell, they're added all the same
+  monkeypatch.setattr(apis.inputs.input_files, 'check', MagicMock(side_effect=OSError))
+  assert add(dummy_app, apis, body).get_json()['added'] == 4
 
 
 def test_add_inputs_checks(apis, dummy_app):
@@ -292,10 +312,20 @@ def test_inputs_by_their_path(apis, dummy_app):
   apis.sql.input_in_scope.return_value = street
   apis.sql.input_collections.return_value = []
   assert call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()['same_path'] == [{'id': 2, 'public_id': None, 'database': 's3://frames'}]
-  # none: like an unknown id
+  # none: maybe a full path, that people copied
   apis.sql.inputs_at.return_value = []
+  apis.sql.inputs_at_full_path.return_value = [street]
+  assert [i['id'] for i in get('project=a&path=/d/night/a.png').get_json()['inputs']] == [1]
+  assert apis.sql.inputs_at_full_path.call_args[0] == ('/d/night/a.png', ['a', 'a/b'], ['a'], 2)
+  # (a database said: only its paths)
+  assert get('project=a&path=/d/night/a.png&database=/d').status_code == 404
+  # else like an unknown id
+  apis.sql.inputs_at_full_path.return_value = []
   assert (get('project=a&path=x').status_code, get('project=a&path=x').get_json()['reason']) == (404, 'input_not_found')
   assert get('project=a&path=%00').status_code == 404 and get('project=a').status_code == 400
+  # longer than any path: not looked for, every folder of it would be tried
+  apis.sql.inputs_at_full_path.reset_mock()
+  assert get(f"project=a&path={'/a' * 5000}").status_code == 404 and not apis.sql.inputs_at_full_path.called
   assert get('project=other&path=x').status_code == 403
 
 
@@ -717,11 +747,99 @@ def test_collections_are_seen_from_their_project_and_subprojects(apis, dummy_app
 
 def test_collection_inputs(apis, dummy_app):
   apis.sql.members.return_value = {'inputs': [{'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}, 'runs': 0, 'position': 0}], 'total': 1}
-  data = call(dummy_app, apis.collections.collection_inputs, 3, url='/api/v1/collections/3/inputs?project=a/b&q=x&limit=5').get_json()
+  data = call(dummy_app, apis.collections.collection_inputs, 3, url='/api/v1/collections/3/inputs?project=a/b&limit=5').get_json()
   assert (data['total'], data['version'], data['limit'], data['inputs'][0]['position']) == (1, 2, 5, 0)
-  assert apis.sql.members.call_args[0] == (12, ['a/b'], ['x'], 5, 0)
+  assert apis.sql.members.call_args[0] == (12, ['a/b'], (), 5, 0)
   # their thumbnails, seen from the project asked about
   assert data['inputs'][0]['thumbnail_url'] == '/api/v1/inputs/5/thumbnail?project=a%2Fb'
+
+
+def test_filters_of_collection_inputs(apis, dummy_app, monkeypatch):
+  asked = []
+  monkeypatch.setattr(apis.collections.collection_contents, 'filtered_members', lambda version, projects, filters, limit, offset: asked.append(filters) or {'inputs': [], 'total': 0})
+  monkeypatch.setattr(apis.collections.collection_contents, 'summary', lambda version, projects, filters: asked.append(filters) or {'inputs': 0})
+  query = 'project=a&q=x&folder=/n/&kind=image,text&never_run=1&missing=only&label=car&region_label=moon&meta=%7B%22iso%22%3A%5B%22100%22%5D%7D'
+  for name, handler in (('inputs', apis.collections.collection_inputs), ('summary', apis.collections.collection_summary)):
+    assert call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}?{query}').get_json()['version'] == 2
+    f = asked.pop()
+    assert (f.tokens, f.folder, f.kinds, f.never_run, f.missing, f.label, f.region_label, f.metadata, f.live) == (['x'], '/n', ['image', 'text'], True, 'only', 'car', 'moon', {'iso': ['100']}, False)
+    # those with a missing file are in the collection: shown, unless asked
+    call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}')
+    assert asked.pop().missing == 'show'
+    for wrong in ('q=%00', 'folder=/a%00b', 'region_label=%00', 'meta={"a":"\\u0000"}', 'meta={"a\\u0000":1}', 'meta={"a":{"text":"\\ud800"}}'):
+      assert call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}?{wrong}').status_code == 400, wrong
+    for wrong in ('kind=x', 'kind=image,x', 'missing=x', 'meta=x', 'version=9', 'annotation_set=nope'):
+      assert call(dummy_app, handler, 3, url=f'/api/v1/collections/3/{name}?{wrong}').status_code in (400, 404), wrong
+
+
+def test_covers_of_the_list(apis, dummy_app, monkeypatch):
+  contents = apis.collections.collection_contents
+  apis.sql.collections_of.return_value = [collection_row(), collection_row(id=4, name='empty')]
+  monkeypatch.setattr(contents, 'covers_of', lambda ids, count: {3: [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'n/x.png', 'data': {'secret': 1}, 'region': {'x': 1}}]})
+  monkeypatch.setattr(contents, 'last_runs', lambda rows, projects: {3: DATE})
+  first, second = call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a&covers=4').get_json()['collections']
+  assert first['covers'][0]['input']['name'] == 'x.png' and first['covers'][0]['region'] == {'x': 1} and 'data' not in first['covers'][0]['input']
+  assert first['last_run'] == {'at': '2026-11-20T10:30:00Z'} and (second['covers'], second['last_run']) == ([], None)
+  assert 'covers' not in call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a').get_json()['collections'][0]
+  for wrong in ('99', '-1', 'x', '1' * 5000, '٣'):
+    assert call(dummy_app, apis.collections.list_collections, url=f'/api/v1/collections?project=a&covers={wrong}').status_code == 400
+
+
+def test_batches_on_a_collection(apis, dummy_app, monkeypatch):
+  batch = {'id': 7, 'public_id': 'abcdefghijklmnop', 'label': 'nightly', 'project_id': 'a', 'hexsha': 'abc', 'branch': 'main', 'message': 'One\n\ntwo', 'user_name': None, 'committer_name': 'Bob',
+           'latest_output_datetime': None, 'created_date': DATE, 'runs': 3, 'pending': 0, 'failed': 1, 'deleted': 0, 'versions': ['10', '9', 'x']}
+  asked = []
+  monkeypatch.setattr(apis.collections.collection_contents, 'batches_on', lambda *args: asked.append(args) or ([batch], 7))
+  page = lambda query='': call(dummy_app, apis.collections.collection_batches, 3, url=f'/api/v1/collections/3/batches?project=a&limit=1{query}').get_json()
+  data = page()
+  # the last one looked at can be of a project they don't see: `next` doesn't say which
+  page(f"&before={data['next']}")
+  assert [args[1:] for args in asked] == [(['a', 'a/b'], 1, None), (['a', 'a/b'], 1, 7)] and len(data['next']) > 50
+  assert {key: data['batches'][0][key] for key in ('message', 'user_name', 'committer_name', 'last_run_at', 'versions')} == {
+    'message': 'One', 'user_name': None, 'committer_name': 'Bob', 'last_run_at': '2026-11-20T10:30:00Z', 'versions': [9, 10]}
+  from backend.cursors import cursor_of
+  for wrong in ('x', '7', 'abcdefghijklmnop', '1' * 5000, '٣', cursor_of(7, 'others')):
+    assert call(dummy_app, apis.collections.collection_batches, 3, url=f'/api/v1/collections/3/batches?before={wrong}').status_code == 400
+
+
+def test_compare_versions(apis, dummy_app, monkeypatch):
+  contents = apis.collections.collection_contents
+  asked = []
+  item = {'input': {'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}}, 'region': {'x': 2}, 'was': {'x': 1}}
+  monkeypatch.setattr(contents, 'compare_versions', lambda *ids: asked.append(ids) or {'counts': {'moved': 1}, 'added': [], 'removed': [], 'moved': [item], 'changed': []})
+  def compare(query=''):
+    return call(dummy_app, apis.collections.compare_collection_versions, 3, url=f'/api/v1/collections/3/compare?project=a{query}')
+  data = compare().get_json()
+  # the latest, and the one before it
+  assert (data['from'], data['to'], asked.pop()) == (1, 2, (11, 12)) and data['moved'][0]['was'] == {'x': 1} and data['moved'][0]['input']['name'] == 'x.png'
+  assert compare('&from=2&to=1').get_json()['to'] == 1 and asked.pop() == (12, 11)
+  assert (compare('&to=1').get_json()['from'], asked.pop()) == (1, (11, 11))
+  assert (compare('&from=9').status_code, compare('&to=x').status_code) == (404, 400)
+
+
+def test_make_an_old_version_the_latest_again(apis, dummy_app):
+  region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'annotation': {'id': 'gone', 'labels': ['car']}}
+  apis.sql.add_version.return_value = 3
+  apis.sql.version_of.side_effect = lambda collection_id, version: version_row(version) if version <= 3 else None
+  members = {11: [{'id': 5, 'region': None}, {'id': 9, 'region': region}], 12: [{'id': 5, 'region': None}]}
+  apis.sql.member_refs.side_effect = lambda version_id: members[version_id]
+  apis.sql.member_regions.side_effect = lambda version_id: [{'test_input_id': m['id'], 'region': m['region']} for m in members[version_id] if m['region']]
+  # its input isn't the project's anymore, nor its annotation there: it had them
+  apis.sql.inputs_outside.return_value = [9]
+  def save(**body):
+    return call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST', json={'base_version': 2, **body})
+  assert save(restore=1).status_code == 201
+  assert apis.sql.add_version.call_args[0] == (3, 2, [(5, None), (9, region)], 'Back to @1', 2)
+  assert apis.audited[-1][1]['meta'] == {'version': 3, 'size': 2, 'regions': 1, 'restored': 1}
+  assert save(restore=1, notes='Mine').status_code == 201 and apis.sql.add_version.call_args[0][3] == 'Mine'
+  assert (save(restore=2).get_json()['reason'], save(restore=7).status_code) == ('nothing_changed', 404)
+  assert save(restore=1, inputs=[5]).status_code == 400 and save(restore='x').status_code == 400
+  assert save(restore=1, base_version=1).status_code == 409
+  # the latest has the same, in another order; not if something else was said of a region
+  members[12] = [*reversed(members[11])]
+  assert (save(restore=1).status_code, save(restore=1).get_json()['reason']) == (400, 'nothing_changed')
+  members[12] = [members[11][0], {'id': 9, 'region': {**region, 'annotation': {'id': 'gone', 'labels': ['truck']}}}]
+  assert save(restore=1).status_code == 201
 
 
 def test_save_a_version(apis, dummy_app):
@@ -955,7 +1073,7 @@ def test_crops_say_which_box_they_came_from(apis, dummy_app):
   def create(region, input_id=5):
     return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST',
                 json={'project': 'a', 'name': 'crops', 'inputs': [{'input': input_id, 'region': region}]})
-  box = {'id': 40, 'public_id': 'abcdefghijklmnop', 'set_id': 7, 'input_id': 5, 'labels': ['flat-dark', 'sky'], 'attributes': {'score': 0.5}, 'version': 3, 'deleted_at': None}
+  box = {'id': 40, 'public_id': 'abcdefghijklmnop', 'set_id': 7, 'input_id': 5, 'region': {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}, 'labels': ['flat-dark', 'sky'], 'attributes': {'score': 0.5}, 'version': 3, 'deleted_at': None}
   apis.sql.annotations_by_ref.return_value = [box]
   apis.sql.set_by_id.return_value = {'id': 7, 'name': 'noise/flat', 'project_id': 'a', 'shared': True, 'created_by_id': 1}
   region = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}
@@ -974,6 +1092,9 @@ def test_crops_say_which_box_they_came_from(apis, dummy_app):
   # which one isn't said
   for claim in ({'labels': ['mine']}, {}, 40, 'abcdefghijklmnop', {'id': True}, {'id': {}}):
     assert create({**region, 'annotation': claim}).get_json()['reason'] == 'invalid_region', claim
+  # one about the whole input has no region to be a crop of
+  apis.sql.annotations_by_ref.return_value = [{**box, 'region': None}]
+  assert create({**region, 'annotation': {'id': 40}}).status_code == 400
   # a region that isn't a box's says nothing of one
   assert create({**region, 'annotation': None}).status_code == 201
   assert apis.sql.create_collection.call_args[0][3] == [(5, region)]
@@ -1074,7 +1195,7 @@ def test_resolve_errors(apis, dummy_app):
     return call(dummy_app, apis.collections.resolve_collection, url=f'/api/v1/collections/resolve?{query}')
   apis.sql.find_collection.return_value = None
   response = resolve('project=a/b&ref=nope')
-  assert (response.status_code, response.get_json()['error']) == (404, 'No collection named nope in a/b, a.')
+  assert (response.status_code, response.get_json()['error']) == (404, "No collection named nope in a/b, a. Maybe it's someone's personal one: they can share it with the project.")
   assert resolve('project=a&ref=bad:name:x').status_code == 400
   assert resolve('ref=nope').status_code == 400
   assert resolve('project=other&ref=nope').status_code == 403

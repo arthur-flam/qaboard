@@ -43,8 +43,11 @@ def annotation_row(**kwargs):
 
 @pytest.fixture
 def apis(monkeypatch):
+  from backend import hybrid_cache
   from backend.inputs import catalog, annotation_catalog
   from backend.api import inputs, collections, input_annotations
+  # connecting to a Redis that isn't there takes seconds
+  monkeypatch.setattr(hybrid_cache, 'redis_available', lambda: False)
   permissions = Permissions()
   # bob reads a and its subprojects
   permissions.grant('a', 'project.read')
@@ -72,8 +75,8 @@ def apis(monkeypatch):
     monkeypatch.setattr(catalog, name, mock)
     setattr(fake, name, mock)
   annotations = SimpleNamespace()
-  for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
-               'annotation_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
+  for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'annotations_as_read', 'lock_annotations', 'are_in_set', 'sets_by_ids', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_annotations', 'follow_source', 'annotators', 'annotated_inputs',
+               'annotation_counts', 'whole_input_labels', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'whole_inputs_among', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(annotation_catalog, name, mock)
     setattr(annotations, name, mock)
@@ -93,11 +96,12 @@ def apis(monkeypatch):
   annotations.set_named.return_value = annotations.set_with_case.return_value = None
   annotations.annotation_by_id.return_value = annotation_row()
   annotations.annotation_counts.return_value = {}
+  annotations.whole_input_labels.return_value = {}
   annotations.sets_on_input.return_value = []
   annotations.inputs_named.return_value = []
   annotations.sets_on_inputs.return_value = []
   annotations.find_annotations.return_value = []
-  annotations.count_live.return_value = 0
+  annotations.count_live.return_value = annotations.whole_inputs_among.return_value = 0
   probed = []
   monkeypatch.setattr(input_annotations, 'probe_image_size', lambda row: probed.append(row['id']) or None)
   yield SimpleNamespace(api=input_annotations, inputs=inputs, sql=fake, annotations=annotations, permissions=permissions, user=user,
@@ -142,8 +146,8 @@ def test_regions():
   # datasets' boxes aren't on whole pixels: kept to 1/100th, whole numbers always written the same way
   assert clean_region({'x': 1.005, 'y': 2.0, 'w': 3.14159, 'h': 0.5}) == {'type': 'bbox', 'x': 1.0, 'y': 2, 'w': 3.14, 'h': 0.5}
   assert all(isinstance(clean_region({'x': 2.0, 'y': 2, 'w': 3.0, 'h': 4})[key], int) for key in 'xywh')
-  # to the edge of the image, once both numbers are rounded
-  assert clean_region({'x': 630.335, 'y': 0, 'w': 9.665, 'h': 1, 'image_width': 640, 'image_height': 480})['w'] in (9.66, 9.67)
+  # to the edge of the image, 1/100th over it once both numbers are rounded
+  assert clean_region({'x': 10.005, 'y': 0, 'w': 629.995, 'h': 1, 'image_width': 640, 'image_height': 480})['w'] == 630
   # the input's size, as the server recorded it
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, 640, 480) == {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, None, None) == {'x': 0, 'y': 0, 'w': 1, 'h': 1}
@@ -164,10 +168,92 @@ def test_regions_are_typed():
     assert clean_region(sent) == clean_member_region(sent) == {'type': 'bbox', **box}
   assert clean_region({'x': 5}, {'type': 'bbox', **box}) == {'type': 'bbox', **box, 'x': 5}
   for clean, error in ((clean_region, AnnotationError), (clean_member_region, CollectionError)):
-    for kind in ('polygon', ['bbox'], 1):
+    for kind in ('mask', ['bbox'], 1):
       with pytest.raises(error) as e:
         clean({**box, 'type': kind})
       assert e.value.reason == 'unknown_region_type'
+
+
+OUTLINE = {'type': 'polygon', 'points': [[10, 10], [60.5, 12], [40, 80]]}
+
+
+def both_cleans():
+  from backend.inputs import annotations, collections
+  return (annotations.clean_region, annotations.AnnotationError), (collections.clean_region, collections.CollectionError)
+
+
+def test_outlines():
+  from backend.inputs.annotations import clean_region, changes_since
+  from backend.inputs.collections import region_key
+  bounds = {'x': 10, 'y': 10, 'w': 51, 'h': 70}
+  size = {'image_width': 640, 'image_height': 480}
+  for clean, error in both_cleans():
+    # whole pixels around it, whatever the client says
+    assert clean(OUTLINE) == clean({**OUTLINE, 'x': 1, 'y': 'a', 'w': 3, 'h': None}) == clean({**OUTLINE, **bounds}) == {**OUTLINE, **bounds}
+    assert clean({**OUTLINE, **size}) == {**OUTLINE, **bounds, **size}
+    # closed by its first point again, and to 1/100th of a pixel
+    assert clean({**OUTLINE, 'points': [*OUTLINE['points'], [10.001, 10]]}) == {**OUTLINE, **bounds}
+    assert clean({**OUTLINE, 'points': [[0, 0], [640, 0], [640, 480]], **size})['w'] == 640
+    for points in (None, [], 'abc', {}, [[0, 0], [1, 1]], [[0, 0], [5, 5], [0, 0]], [[1, 0], [1, 5], [1, 9]], [[0, 1], [5, 1], [9, 1]], [[0, 0], [5, 5], [5]], [[0, 0], [5, 5], [5, 0, 1]],
+                   [[0, 0], [5, 5], 5], [[0, 0], [5, 5], [True, 0]], [[0, 0], [5, 5], ['5', 0]], [[0, 0], [5, 5], [-1, 0]], [[0, 0], [5, 5], [float('nan'), 0]],
+                   [[0, 0], [5, 5], [float('inf'), 0]], [[0, 0], [5, 5], [10**400, 0]], [[0, 0], [5, 5], [None, 0]], [[i, i * i] for i in range(1001)]):
+      with pytest.raises(error) as e:
+        clean({'type': 'polygon', 'points': points})
+      assert e.value.reason == 'invalid_region', str(points)[:50]
+    with pytest.raises(error):
+      clean({'type': 'polygon', 'points': [[0, 0], [641, 0], [5, 5]], **size})
+    # its keys say what it is, like in the SDK
+    assert clean({'x': 1, 'y': 1, 'w': 5, 'h': 5, 'points': OUTLINE['points']}) == {**OUTLINE, **bounds}
+  # PATCH: the points whole, the size stays
+  moved = [[20, 20], [30, 20], [30, 40]]
+  assert clean_region({'points': moved}, {**OUTLINE, **bounds, **size}) == {'type': 'polygon', 'points': moved, 'x': 20, 'y': 20, 'w': 10, 'h': 20, **size}
+  # two outlines in the same box are two members, and one redrawn there has moved
+  other = {**OUTLINE, **bounds, 'points': [[10, 10], [60.5, 12], [30, 80]]}
+  assert len({region_key(r) for r in ({**OUTLINE, **bounds}, other, {'type': 'bbox', **bounds}, {**OUTLINE, **bounds, **size})}) == 3
+  annotation = {'id': 1, 'region': other, 'labels': ['car'], 'version': 2, 'deleted_at': None}
+  assert changes_since({**OUTLINE, **bounds, 'annotation': {'labels': ['car'], 'version': 1}}, annotation) == ['moved']
+
+
+def test_points():
+  from backend.inputs.annotations import clean_region
+  from backend.inputs.collections import region_key
+  size = {'image_width': 640, 'image_height': 480}
+  for clean, error in both_cleans():
+    assert clean({'type': 'point', 'x': 1.234, 'y': 2.0}) == {'type': 'point', 'x': 1.23, 'y': 2}
+    assert clean({'type': 'point', 'x': 640, 'y': 0, **size}) == {'type': 'point', 'x': 640, 'y': 0, **size}
+    for bad in ({'x': 1}, {'x': 1, 'y': None}, {'x': 1, 'y': True}, {'x': 1, 'y': -1}, {'x': float('nan'), 'y': 1}, {'x': 1, 'y': 1, 'w': 2, 'h': 2}, {'x': 641, 'y': 1, **size}):
+      with pytest.raises(error) as e:
+        clean({'type': 'point', **bad})
+      assert e.value.reason == 'invalid_region', bad
+  assert clean_region({'x': 5}, {'type': 'point', 'x': 1, 'y': 2, **size}) == {'type': 'point', 'x': 5, 'y': 2, **size}
+  assert region_key({'type': 'point', 'x': 5, 'y': 9}) != region_key({'type': 'lines', 'first_line': 5, 'last_line': 9})
+
+
+def test_lines():
+  from backend.inputs.annotations import clean_region, changes_since
+  from backend.inputs.collections import region_key
+  lines = {'type': 'lines', 'first_line': 41, 'last_line': 46}
+  for clean, error in both_cleans():
+    assert clean(lines) == clean({**lines, 'quote': None}) == clean({**lines, 'quote': ' \n'}) == lines
+    assert clean({**lines, 'quote': 'a\x00\ud800b'}) == {**lines, 'quote': 'ab'}
+    # a single line
+    assert clean({**lines, 'last_line': 41}) == {**lines, 'last_line': 41}
+    assert len(clean({**lines, 'quote': 'x' * 5000})['quote']) == 1000
+    for bad in ({'first_line': 0}, {'first_line': 47}, {'first_line': None}, {'last_line': 46.5}, {'last_line': True}, {'last_line': '46'}, {'last_line': 10**400}, {'quote': 3},
+                {'x': 1}, {'image_width': 5, 'image_height': 5}):
+      with pytest.raises(error) as e:
+        clean({**lines, **bad})
+      assert e.value.reason == 'invalid_region', bad
+  quoted = {**lines, 'quote': 'ERROR'}
+  assert clean_region({'quote': 'WARNING'}, quoted) == {**lines, 'quote': 'WARNING'}
+  # what other lines said isn't what these say
+  assert clean_region({'last_line': 50}, quoted) == {**lines, 'last_line': 50}
+  assert clean_region({'last_line': 50, 'quote': 'more'}, quoted) == {**lines, 'last_line': 50, 'quote': 'more'}
+  # what they said doesn't tell which lines
+  others = {**lines, 'last_line': 47}
+  assert region_key(quoted) == region_key(lines) != region_key(others)
+  for now, changes in ((lines, []), (others, ['moved'])):
+    assert changes_since({**quoted, 'annotation': {'labels': [], 'version': 1}}, {'id': 1, 'region': now, 'labels': [], 'version': 2, 'deleted_at': None}) == changes
 
 
 def test_intervals():
@@ -182,6 +268,7 @@ def test_intervals():
     # floats, to the microsecond
     cleaned = clean({'type': 'interval', 'start': 0, 'end': 1.23456789})
     assert cleaned == {'type': 'interval', 'start': 0.0, 'end': 1.234568} and isinstance(cleaned['start'], float)
+    assert str(clean({'type': 'interval', 'start': -0.0, 'end': 1})['start']) == '0.0'
     # all of the box or none of it. Without one, there's no size to say
     assert clean({**time, **box}) == {**time, **box}
     assert clean({**time, **box, **size}) == {**time, **box, **size}
@@ -194,7 +281,7 @@ def test_intervals():
       assert e.value.reason == 'invalid_region', bad
     # a box has no times
     with pytest.raises(error) as e:
-      clean({**box, 'start': 1, 'end': 2})
+      clean({**box, 'type': 'bbox', 'start': 1, 'end': 2})
     assert 'unknown keys: start, end' in str(e.value)
   with pytest.raises(AnnotationError) as e:
     clean_region({'type': 'interval', 'start': 1})
@@ -264,6 +351,9 @@ def test_what_is_kept_of_a_box():
   run = {'id': 'abcdefghijklmnop', 'labels': ['car'], 'description': 'why', 'color': 'tomato', 'attributes': {'score': 0.5}, 'version': 2}
   assert annotations_of_run([run]) == [run]
   assert annotations_of_run([{**run, 'description': 4, 'color': 'url(x)', 'attributes': {'a': 'x' * 2000}}]) == [{'id': 'abcdefghijklmnop', 'labels': ['car'], 'version': 2}]
+  # a long outline: of the first only, that the run can be about
+  long = {**run, 'region': {'type': 'polygon', 'points': [[i, i] for i in range(1000)]}}
+  assert annotations_of_run([long, long]) == [long, run]
 
 
 def test_what_a_run_says_of_all_its_annotations():
@@ -342,7 +432,7 @@ def test_list_sets(apis, dummy_app):
   first, second, third = data['sets']
   assert first == {
     'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa', 'project': 'a', 'name': 'isp/cars', 'visibility': 'project', 'editors': 'creator', 'mine': False,
-    'description': '', 'color': None, 'color_index': 7, 'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
+    'description': '', 'color': None, 'labels': [], 'color_index': 7, 'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
     'created_at': '2026-11-26T10:30:00Z', 'updated_at': '2026-11-26T10:30:00Z', 'archived': False, 'archived_at': None,
     'can_edit': False, 'can_share': False, 'inherited': True,
   }
@@ -358,6 +448,17 @@ def test_list_sets(apis, dummy_app):
   assert (data['can_create'], data['own_set_name'], data['sets'][2]['can_edit']) == (False, None, False)
 
 
+def test_own_set_name_when_theirs_is_archived(apis, dummy_app):
+  # the one their first annotation makes, or goes in: said before it does
+  sets = {'bob/annotations': everyones(id=8, name='bob/annotations', created_by_id=2, archived_at=DATE)}
+  apis.annotations.sets_of.return_value = []
+  apis.annotations.set_named.side_effect = lambda name, scope: sets.get(name)
+  own_name = lambda: call(dummy_app, apis.api.list_annotation_sets, url='/api/v1/annotation-sets?project=a/b').get_json()['own_set_name']
+  assert own_name() == 'bob/annotations-2'
+  sets['bob/annotations-2'] = everyones(id=9, name='bob/annotations-2', created_by_id=2)
+  assert own_name() == 'bob/annotations-2'
+
+
 def create_set(dummy_app, apis, body):
   return call(dummy_app, apis.api.create_annotation_set, url='/api/v1/annotation-sets', method='POST', json=body)
 
@@ -368,7 +469,7 @@ def test_create_sets(apis, dummy_app):
   apis.annotations.set_by_id.return_value = everyones(created_by_id=2)
   response = create_set(dummy_app, apis, {'project': 'a/b', 'name': ' review / flare ', 'description': 'Flares'})
   assert response.status_code == 201, response.get_json()
-  assert apis.annotations.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, 'creator', 2) and apis.annotations.create_set.call_args[1] == {'color': None, 'scope': ''}
+  assert apis.annotations.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, 'creator', 2) and apis.annotations.create_set.call_args[1] == {'color': None, 'scope': '', 'labels': []}
   assert apis.annotations.set_named.call_args[0] == ('review/flare', '')
   answer = response.get_json()
   assert (answer['visibility'], answer['project'], answer['mine'], answer['can_edit']) == ('everyone', None, True, True)
@@ -381,7 +482,7 @@ def test_create_sets(apis, dummy_app):
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'visibility': 'personal', 'editors': 'everyone'}).status_code == 201
   assert apis.annotations.create_set.call_args[0] == ('x', '', 'personal', None, 'creator', 2)
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'color': '#E5484D'}).status_code == 201
-  assert apis.annotations.create_set.call_args[1] == {'color': '#e5484d', 'scope': ''}
+  assert apis.annotations.create_set.call_args[1] == {'color': '#e5484d', 'scope': '', 'labels': []}
   for wrong in ({'color': 'blurple'}, {'visibility': 'base'}, {'visibility': True}, {'editors': 'yes'}, {'kind': 'personal'}, {'others_can_edit': True}):
     assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', **wrong}).status_code == 400
   assert create_set(dummy_app, apis, {'project': 'other', 'name': 'x'}).status_code == 403
@@ -577,10 +678,14 @@ def test_an_inputs_annotations(apis, dummy_app):
   apis.sql.image_size_of.return_value = (4000, 3000)
   data = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a/b').get_json()
   assert (data['image_width'], data['image_height']) == (4000, 3000)
-  # some sets
-  call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a&sets=8,99')
-  assert apis.annotations.annotations_of_input.call_args[0] == (5, [8])
-  assert call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a&sets=x').status_code == 400
+  # some sets, by their ids (one that's gone has nothing) or names
+  apis.annotations.set_by_id.side_effect = lambda set_id: {7: set_row(), 8: everyones(id=8, name='noise')}.get(set_id)
+  apis.annotations.set_named.side_effect = lambda name, scope: everyones(id=8, name='noise') if name == 'noise' else None
+  for sets in ('8,99', '8&sets=99', 'noise', 'noise&sets=noise'):
+    call(dummy_app, apis.api.input_annotations, 5, url=f'/api/v1/inputs/5/annotations?project=a&sets={sets}')
+    assert apis.annotations.annotations_of_input.call_args[0] == (5, [8]), sets
+  unknown = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a&sets=noise,nois')
+  assert (unknown.status_code, unknown.get_json()['reason']) == (404, 'annotation_set_not_found') and 'nois ' in unknown.get_json()['error']
 
 
 def found_row(**kwargs):
@@ -596,7 +701,7 @@ def test_find_annotations(apis, dummy_app):
   apis.annotations.find_annotations.return_value = [found_row(), found_row(id=41, set_id=8), found_row(id=42, set_id=8, input_id=6, input_path='y.png')]
   data = find(apis, dummy_app, sets=['isp/cars', 'noise/*', 'typo', 'no*'], labels='car', limit=2).get_json()
   args, kwargs = apis.annotations.find_annotations.call_args
-  assert args == ([7, 8, 9], ['a', 'a/b'], ['a'], 2) and kwargs == {'input_ids': None, 'labels': ['car'], 'after': None, 'limit': 3}
+  assert args == ([7, 8, 9], ['a', 'a/b'], ['a'], 2) and kwargs == {'input_ids': None, 'labels': ['car'], 'whole_inputs': False, 'after': None, 'limit': 3}
   assert [(f['id'], f['can_edit']) for f in data['annotations']] == [(40, True), (41, False)]
   # the sets and the inputs of the page only
   assert [s['name'] for s in data['sets']] == ['isp/cars', 'noise/hum']
@@ -608,6 +713,17 @@ def test_find_annotations(apis, dummy_app):
   assert apis.annotations.find_annotations.call_args[1]['after'] == 41 and apis.annotations.find_annotations.call_args[0][0] == [7, 8, 9]
   apis.annotations.find_annotations.return_value = None
   assert find(apis, dummy_app, after=41).get_json()['reason'] == 'invalid_after'
+  # those about whole inputs: only for who says it knows them
+  apis.annotations.find_annotations.return_value = [found_row(region=None)]
+  assert find(apis, dummy_app, whole_inputs=True).get_json()['annotations'][0]['region'] is None
+  assert apis.annotations.find_annotations.call_args[1]['whole_inputs'] is True
+  assert find(apis, dummy_app, whole_inputs='yes').status_code == 400
+  # the others are told how many they don't get, once
+  apis.annotations.whole_inputs_among.reset_mock()
+  apis.annotations.whole_inputs_among.return_value = 3
+  apis.annotations.find_annotations.return_value = []
+  assert [find(apis, dummy_app, **body).get_json()['whole_inputs_left_out'] for body in ({'labels': ['car']}, {'after': 41}, {'whole_inputs': True}, {'labels': []})] == [3, None, 0, 0]
+  apis.annotations.whole_inputs_among.assert_called_once_with([7, 8, 9], ['a', 'a/b'], ['a'], 2, input_ids=None, labels=['car'])
   # no labels asked for is none, not all
   assert find(apis, dummy_app, labels=[]).get_json()['annotations'] == []
 
@@ -663,6 +779,8 @@ def test_find_annotations_refusals(apis, dummy_app):
   assert find(apis, dummy_app, inputs=[{'database': '/d', 'path': str(i)} for i in range(5001)]).status_code == 413
   assert find(apis, dummy_app, sets=['x'] * 201).status_code == 413
   assert find(apis, dummy_app, project='secret').status_code == 403
+  mistyped = find(apis, dummy_app, label='car')
+  assert (mistyped.status_code, mistyped.get_json()['reason']) == (400, 'unknown_parameter') and '`labels`' in mistyped.get_json()['error']
   apis.annotations.find_annotations.assert_not_called()
 
 
@@ -674,7 +792,7 @@ def test_choose_sets():
   assert chosen(None) == ([1, 2, 5, 6, 7], []) and chosen([]) == ([], [])
   assert chosen([' truth ']) == ([1], []) and chosen(['old']) == ([4], []) and chosen(['ol*']) == ([], ['ol*'])
   # a name with a pattern's characters is a name first
-  assert chosen(['a[1]']) == ([5], []) and chosen(['noise/*', 'n*']) == ([6], []) and chosen(['Truth']) == ([], ['Truth'])
+  assert chosen(['a[1]']) == ([5], []) and chosen(['noise/*', 'n*']) == ([6], []) and chosen(['Truth', 'truths']) == ([1], ['truths'])
   # by its id, or the name it had. A name that looks like an id is a name
   assert chosen(['uri77krxte74puod', 'backgroundlabels']) == ([1, 7], [])
   assert [row['id'] for row in choose_sets(rows, ['before'], old_names={'before': 6})[0]] == [6] and choose_sets(rows, ['before'], old_names={'before': 99}) == ([], ['before'])
@@ -833,8 +951,8 @@ def test_the_first_box_needs_no_set(apis, dummy_app):
 # ==========================================
 
 def imported_row(external_id, version=1, imported_version=1, **kwargs):
-  row = annotation_row(external_id=external_id, version=version, imported_version=imported_version, **kwargs)
-  return {k: row[k] for k in ('id', 'input_id', 'external_id', 'version', 'imported_version', 'deleted_at', 'region', 'labels', 'description', 'color', 'attributes', 'method')}
+  row = annotation_row(public_id=None, external_id=external_id, version=version, imported_version=imported_version, **kwargs)
+  return {k: row[k] for k in ('id', 'public_id', 'input_id', 'external_id', 'version', 'imported_version', 'deleted_at', 'region', 'labels', 'description', 'color', 'attributes', 'method')}
 
 
 def said(label='car', x=10, **kwargs):
@@ -953,6 +1071,31 @@ def test_imports_without_ids():
   assert (len(moved.add), len(moved.delete), moved.unchanged) == (1, 1, 2)
 
 
+def test_imports_of_every_kind():
+  outline, lines = {**OUTLINE, 'x': 10, 'y': 10, 'w': 51, 'h': 70}, {'type': 'lines', 'first_line': 2, 'last_line': 3}
+  point = {'type': 'point', 'x': 4, 'y': 5}
+  first = planned([{'region': OUTLINE, 'labels': ['car']}, {'region': point}, {'region': {**lines, 'quote': 'a'}}, {'region': None, 'labels': ['blurry']}, {'region': None, 'description': 'Hum'}, {'region': None, 'description': 'Buzz'}])
+  assert [new['region'] for new in first.add] == [outline, point, {**lines, 'quote': 'a'}, None, None, None]
+  rows = [imported_row(new['external_id'], id=i, **{k: new[k] for k in ('region', 'labels', 'description')}) for i, new in enumerate(first.add)]
+  # what the lines say isn't where they are: nothing new
+  again = planned([{'region': None, 'description': 'Buzz'}, {'region': {**lines, 'quote': 'b'}}, {'region': point}, {'region': None, 'labels': ['blurry']}, {'region': None, 'description': 'Hum'}, {'region': OUTLINE, 'labels': ['car']}], rows)
+  assert again.unchanged == 6 and not (again.add or again.delete or again.update)
+  # a source that now has outlines instead of boxes: the same annotations
+  plan = planned([{'id': 1, 'region': OUTLINE, 'labels': ['car']}], [imported_row('1', region={'type': 'bbox', 'x': 10, 'y': 10, 'w': 51, 'h': 70})])
+  assert [(a['id'], v['region']['type']) for a, v in plan.update] == [(40, 'polygon')] and not (plan.add or plan.delete)
+  # one about the whole input doesn't become a region's: how a set was at a date reads which it is
+  plan = planned([{'id': 1, 'region': point, 'labels': ['car']}], [imported_row('1', region=None)])
+  assert [new['region'] for new in plan.add] == [point] and [a['id'] for a in plan.delete] == [40] and not plan.update
+  # another one about it is another one, not the first with other words
+  hum, = [row for row in rows if row['description'] == 'Hum']
+  plan = planned([{'region': None, 'description': 'Buzz'}], [hum])
+  assert [new['description'] for new in plan.add] == ['Buzz'] and plan.delete == [hum] and not plan.update
+  # those about the whole input say something, and that they are about it
+  from backend.inputs.annotation_imports import clean_import
+  of_input = clean_import({'inputs': [{'input': 5, 'annotations': [{'region': None}, {'labels': ['car']}, {'region': None, 'labels': ['car']}]}]})[0][0]
+  assert [r['index'] for r in of_input.refused] == [0, 1] and len(of_input.annotations) == 1
+
+
 def test_imports_that_are_refused():
   from backend.inputs.annotation_imports import clean_import, MAX_IMPORTED
   from backend.inputs.annotations import AnnotationError
@@ -972,6 +1115,51 @@ def test_imports_that_are_refused():
   assert error.value.status == 413
 
 
+def test_a_refused_annotation_deletes_nothing():
+  """A mistake in the file, e.g. its `region` forgotten, isn't a reason to lose what was there"""
+  good = {'region': None, 'labels': ['good']}
+  rows = [imported_row(planned([good]).add[0]['external_id'], region=None, labels=['good']), imported_row('auto:x', id=41, version=2, deleted_at=DATE)]
+  plan = planned([{'labels': ['good']}], rows)
+  assert [a['id'] for a in plan.kept] == [40] and not (plan.delete or plan.add or plan.update)
+  # the others are saved: one without an id that moved is there twice until the mistake is fixed
+  plan = planned([said(x=50), {'labels': ['good']}], rows)
+  assert len(plan.add) == 1 and [a['id'] for a in plan.kept] == [40] and not plan.delete
+  # out of the image, once its size is known: it had been given an id
+  first = planned([said()]).add[0]
+  assert not planned([said(x=500)], [imported_row(first['external_id'])], refused=[planned([said(x=500)]).add[0]['external_id']]).delete
+  # an id that we don't know: maybe the tool gives new ones, or gave none before
+  for of_input in ([said(id=8, x=-1)], [said('bus', id=2, x=30), said(id=1, x=-1)]):
+    plan = planned(of_input, [imported_row('1'), imported_row('3', id=41, labels=['bus'], region={**REGION, 'x': 30})])
+    assert 40 in [a['id'] for a in plan.kept] and not plan.delete, of_input
+  # one we know: it's that one, the others follow the file
+  plan = planned([said(id=1, x=-1)], [imported_row('1'), imported_row('2', id=41, region={**REGION, 'x': 60})])
+  assert [a['id'] for a in plan.kept] == [40] and [a['id'] for a in plan.delete] == [41]
+
+
+def test_a_box_without_its_size_or_a_point():
+  from backend.inputs.annotations import AnnotationError, clean_region
+  def error(**region):
+    with pytest.raises(AnnotationError) as refused:
+      clean_region(region)
+    return str(refused.value)
+  assert 'For a point, leave out `w` and `h`' in error(type='bbox', x=1, y=2)
+  assert 'For a point' not in error(type='bbox', x=1, y=2, w=3) + error(type='bbox') + error(type='interval', start=1, end=2, x=1, y=2)
+
+
+def test_lines_get_what_they_say():
+  lines = {'type': 'lines', 'first_line': 2, 'last_line': 3}
+  quoted = lambda quote: [{'id': 1, 'region': {**lines, **({'quote': quote} if quote else {})}}]
+  assert len(planned(quoted('a'), [imported_row('1', region=lines, labels=[])]).update) == 1
+  # another label, and the source doesn't say what they say: they still say it, at the same place
+  for region, deleted, kept in ((lines, {}, 'a'), (lines, {'deleted_at': DATE}, 'a'), ({**lines, 'last_line': 4}, {}, None), ({**lines, 'quote': 'b'}, {}, 'b')):
+    plan = planned([{'id': 1, 'labels': ['bug'], 'region': region}], [imported_row('1', region={**lines, 'quote': 'a'}, **deleted)])
+    (_, values), = plan.restore if deleted else plan.update
+    assert (values['labels'], values['region'].get('quote')) == (['bug'], kept), region
+  # they have it: another one, or none, isn't a change
+  for quote in ('b', None):
+    assert planned(quoted(quote), [imported_row('1', region={**lines, 'quote': 'a'}, labels=[])]).unchanged == 1
+
+
 def do_import(dummy_app, apis, **body):
   body = {'project': 'a', 'set': 'isp/cars', 'inputs': [{'input': 5, 'annotations': [said(id=1)]}], **body}
   return call(dummy_app, apis.api.import_annotations, url='/api/v1/annotations/import', method='POST', json=body)
@@ -983,6 +1171,7 @@ def importing(apis, monkeypatch):
   monkeypatch.setattr(apis.api.catalog, 'image_sizes_of', lambda ids: [{'id': i, 'image_width': w, 'image_height': h} for i, (w, h) in apis.sizes.items()])
   apis.annotations.inputs_seen.side_effect = lambda ids, *args: list(ids)
   apis.annotations.imported_annotations.return_value = []
+  apis.annotations.are_in_set.return_value = set()
   apis.annotations.live_counts.return_value = {}
   apis.annotations.set_named.return_value = apis.annotations.set_by_id.return_value = everyones(editors='everyone')
   return apis
@@ -1011,13 +1200,159 @@ def test_import(importing, dummy_app):
   assert len(apis.audited) == 1
 
 
+def test_an_import_isnt_for_the_sets_own_annotations(importing, dummy_app):
+  """What find() gave, named by its public ids: a source's list deletes what it doesn't have"""
+  apis, mine = importing, 'abcdefghijklmnop'
+  apis.annotations.are_in_set.return_value = {(5, mine)}
+  answer = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [said(id=1), said(id=mine)]}])
+  assert (answer.status_code, answer.get_json()['reason']) == (400, 'already_in_set') and mine in answer.get_json()['error']
+  assert apis.annotations.are_in_set.call_args[0] == (7, [mine]) and not apis.annotations.add_imported.called and not apis.audited
+  # a copy of it on another input
+  assert do_import(dummy_app, apis, inputs=[{'input': 6, 'annotations': [said(id=mine)]}]).get_json()['added'] == 1
+  # a source's ids are its own: nothing to look for
+  apis.annotations.are_in_set.reset_mock()
+  assert do_import(dummy_app, apis).status_code == 200 and not apis.annotations.are_in_set.called
+  # what edits say of an annotation isn't what a source says
+  refused = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [{'annotation': 40, 'version': 1, **said()}]}]).get_json()
+  assert refused['refused'][0]['error'].startswith("Unknown keys: annotation, version")
+  assert do_import(dummy_app, apis, inputs=[{'input': 5, 'edits': []}]).get_json()['reason'] == 'invalid_inputs'
+
+
+# Edits of many (backend/inputs/annotation_edits.py)
+
+def read_row(row, set_id=7, **then):
+  """An annotation as it is, with what it said when it was read (annotation_catalog.annotations_as_read)"""
+  return {**row, 'set_id': set_id, 'read': {**{key: row[key] for key in ('region', 'labels', 'description', 'color', 'attributes')}, **then}}
+
+
+def planned_edits(there, *edits):
+  from backend.api.input_annotations import edited_values
+  from backend.inputs.annotation_edits import clean_edits, plan_edits
+  return plan_edits(*clean_edits({'edits': list(edits)}), {row['id']: row for row in there}, lambda annotation, sent: edited_values(annotation, sent, lambda input_id, region: region))
+
+
+def changes(row, **values):
+  return {'annotation': row['id'], 'version': 1, **{key: row[key] for key in ('region', 'labels', 'color')}, **values}
+
+
+def test_edits_are_compared_with_what_was_read():
+  """backend/integration_tests/test_annotations_round_trip.py has all the cases, with the SDK and the database"""
+  row = read_row(imported_row('1'))
+  plan = planned_edits([row], changes(row))
+  assert (plan.unchanged, plan.update) == (1, [])
+  plan = planned_edits([row], changes(row, labels=['bus']))
+  assert plan.update == [(row, {'labels': ['bus']})] and not (plan.unchanged or plan.kept or plan.delete)
+  # what isn't sent stays, and so does the size of its input that we learned since
+  assert planned_edits([row], {'annotation': 40, 'version': 1, 'description': 'x'}).update == [(row, {'description': 'x'})]
+  assert planned_edits([row], changes(row, region={'x': 10, 'y': 20, 'w': 30, 'h': 40})).unchanged == 1
+  # boxes saved before regions had a type
+  box = read_row(imported_row('1', region={'x': 10, 'y': 20, 'w': 30, 'h': 40}))
+  assert planned_edits([box], changes(box, region={'type': 'bbox', 'x': 10, 'y': 20, 'w': 30, 'h': 40})).unchanged == 1
+  assert len(planned_edits([box], changes(box, region={'type': 'bbox', 'x': 11, 'y': 20, 'w': 30, 'h': 40})).update) == 1
+  # someone changed it since
+  now = read_row(imported_row('1', version=3, labels=['truck']), labels=['car'])
+  for labels, unchanged, kept in ((['car'], 1, 0), (['truck'], 1, 0), (['bus'], 0, 1)):
+    plan = planned_edits([now], changes(now, labels=labels))
+    assert (plan.unchanged, len(plan.kept), plan.update) == (unchanged, kept, []), labels
+  # a version it never had: nothing says what the script changed
+  assert len(planned_edits([{**row, 'read': None}], changes(row)).kept) == 1
+
+
+def test_deletes_of_many():
+  row, gone = read_row(imported_row('1')), read_row(imported_row('2', id=41, deleted_at=DATE))
+  delete = lambda version=1, id=40, **more: {'annotation': id, 'version': version, 'deleted': True, **more}  # noqa: E731
+  assert planned_edits([row], delete()).delete == [(row, {})]
+  assert planned_edits([row], delete(version=2)).kept == [row]
+  assert planned_edits([gone], delete(id=41)).unchanged == 1
+  # an edit of what was deleted, with its version
+  assert planned_edits([gone], changes(gone, labels=['bus'])).kept == [gone]
+  plan = planned_edits([row], delete(labels=['bus']), delete(), delete(), delete(id=99), {**changes(row), 'deleted': 'yes'})
+  assert len(plan.delete) == 1 and [(r['annotation'], r['index']) for r in sorted(plan.refused, key=lambda r: r['index'])] == [(40, 0), (40, 2), (99, 3), (40, 4)]
+
+
+def test_lines_that_move_lose_their_text():
+  """It's the text of where they were"""
+  lines = read_row(imported_row('1', region={'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'ERROR'}))
+  region = lambda **values: planned_edits([lines], changes(lines, region={**lines['region'], **values})).update  # noqa: E731
+  assert region() == []
+  assert region(first_line=2)[0][1]['region'] == {'type': 'lines', 'first_line': 2, 'last_line': 4}
+  assert region(first_line=2, quote='WARNING')[0][1]['region']['quote'] == 'WARNING'
+  assert region(quote='WARNING')[0][1]['region'] == {'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'WARNING'}
+
+
+def do_edit(dummy_app, apis, *edits, **body):
+  return call(dummy_app, apis.api.edit_annotations, url='/api/v1/annotations/edit', method='POST', json={'project': 'a', 'edits': list(edits), **body})
+
+
+@pytest.fixture
+def editing(importing, monkeypatch):
+  monkeypatch.setattr(importing.api, 'ids_of', lambda model, refs: {ref: ref if isinstance(ref, int) else None for ref in refs})
+  rows = {40: read_row(imported_row('1')), 41: read_row(imported_row(None, id=41, imported_version=None))}
+  importing.annotations.annotations_as_read.side_effect = lambda versions: {id: rows[id] for id in versions if id in rows}
+  importing.annotations.sets_by_ids.return_value = {7: everyones(editors='everyone')}
+  importing.annotations.lock_annotations.side_effect = lambda ids: {id: rows[id]['version'] for id in ids}
+  importing.rows = rows
+  return importing
+
+
+def test_edits(editing, dummy_app):
+  apis, rows = editing, editing.rows
+  answer = do_edit(dummy_app, apis, changes(rows[40], labels=['bus']), {'annotation': 41, 'version': 1, 'deleted': True}, {'annotation': 99, 'version': 1})
+  assert answer.get_json() == {'updated': 1, 'deleted': 1, 'unchanged': 0, 'kept': 0, 'kept_annotations': [], 'refused': [{'annotation': 99, 'index': 2, 'error': "This annotation doesn't exist"}]}
+  # like a person's: no method
+  assert [call.args + tuple(call.kwargs) for call in apis.annotations.change_annotations.call_args_list] == [('update', [(rows[40], {'labels': ['bus']})], 2), ('delete', [(rows[41], {})], 2)]
+  assert actions(apis) == ['annotation_set.edit'] and apis.audited[0][1]['meta'] == {'updated': 1, 'deleted': 1, 'inputs': 1}
+  apis.sql.annotations_changed.assert_called_once()
+  # where it is, or its color: nothing that pages count
+  assert do_edit(dummy_app, apis, {'annotation': 40, 'version': 1, 'color': 'red'}).get_json()['updated'] == 1
+  assert len(apis.audited) == 2 and apis.sql.annotations_changed.call_count == 1
+  # nothing changed: nothing to record
+  assert do_edit(dummy_app, apis, changes(rows[40])).get_json()['unchanged'] == 1 and do_edit(dummy_app, apis).status_code == 200
+  # someone changed it meanwhile
+  apis.annotations.lock_annotations.side_effect = lambda ids: {id: 2 for id in ids}
+  assert do_edit(dummy_app, apis, changes(rows[40], labels=['bus'])).get_json()['kept_annotations'] == [{'annotation': 40, 'set': 'isp/cars'}]
+  assert len(apis.audited) == 2
+
+
+def test_who_edits_many(editing, dummy_app):
+  apis = editing
+  edit = changes(apis.rows[40], labels=['bus'])
+  apis.annotations.sets_by_ids.return_value = {7: everyones(editors='creator', created_by_id=3)}
+  answer = do_edit(dummy_app, apis, edit, {'annotation': 99, 'version': 1})
+  assert (answer.status_code, answer.get_json()['reason']) == (403, 'not_allowed')
+  # a set, or an input, that they don't see: like what doesn't exist
+  for sets, inputs in (({7: personal(created_by_id=3)}, [5]), ({7: everyones(editors='everyone')}, [])):
+    apis.annotations.sets_by_ids.return_value, apis.annotations.inputs_seen.side_effect = sets, lambda *args, seen=inputs: seen
+    answer = do_edit(dummy_app, apis, edit)
+    assert answer.status_code == 200 and answer.get_json()['refused'][0]['error'] == "This annotation doesn't exist"
+  apis.annotations.change_annotations.assert_called_with('delete', [], 2)
+  assert not apis.audited
+  for body, reason in (({'edits': {}}, 'invalid_edits'), ({'edit': []}, 'unknown_parameter'), ({'edits': [edit] * 10_001}, 'too_many'), ({'project': 'b/secret'}, None)):
+    answer = do_edit(dummy_app, apis, **body)
+    assert answer.status_code >= 400 and answer.get_json().get('reason') == (reason or answer.get_json().get('reason')), body
+
+
+def test_imports_learn_the_sizes_of_images_nobody_looked_at(importing, dummy_app, monkeypatch):
+  """Bug: boxes out of a new image were saved, and refused the next time"""
+  apis = importing
+  monkeypatch.setattr(apis.api, 'probe_image_size', lambda row: (640, 480))
+  answer = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [said(id=1, x=630)]}]).get_json()
+  assert answer['added'] == 0 and 'goes out' in answer['refused'][0]['error']
+  apis.sql.record_image_size.assert_called_once_with(5, 640, 480)
+  # no region in a picture: its file isn't read
+  monkeypatch.setattr(apis.api, 'probe_image_size', lambda row: pytest.fail('read'))
+  for sizes in ({}, {5: (640, 480)}):
+    apis.sizes = sizes
+    assert do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [{'region': None, 'labels': ['dark']}]}]).get_json()['added'] == 1
+
+
 def test_imports_make_their_set(importing, dummy_app):
   apis = importing
   apis.annotations.set_named.return_value = None
   apis.annotations.create_set.return_value = 9
   apis.annotations.set_by_id.return_value = personal(id=9, created_by_id=2)
   answer = do_import(dummy_app, apis, set=' labels / cars ', visibility='personal', color='Tomato', description='d', editors='everyone').get_json()
-  assert answer['created'] and apis.annotations.create_set.call_args == (('labels/cars', 'd', 'personal', None, 'creator', 2), {'color': 'tomato', 'scope': ''})
+  assert answer['created'] and apis.annotations.create_set.call_args == (('labels/cars', 'd', 'personal', None, 'creator', 2), {'color': 'tomato', 'scope': '', 'labels': ()})
   assert actions(apis) == ['annotation_set.create', 'annotation_set.import']
 
 
@@ -1025,6 +1360,9 @@ def test_a_file_thats_all_wrong_makes_no_set(importing, dummy_app):
   importing.annotations.set_named.return_value = None
   answer = do_import(dummy_app, importing, inputs=[{'input': 5, 'annotations': [said(id=1, label='\ud800')]}]).get_json()
   assert (answer['set'], answer['created'], answer['refused'][0]['error']) == (None, False, 'Labels are strings, of valid characters')
+  # nor one that's empty
+  answer = do_import(dummy_app, importing, inputs=[{'input': 5, 'annotations': []}]).get_json()
+  assert (answer['set'], answer['created'], answer['refused']) == (None, False, [])
   importing.annotations.create_set.assert_not_called()
 
 
@@ -1090,11 +1428,30 @@ def test_edit_boxes(apis, dummy_app):
   assert len(apis.audited) == 2
 
 
+def test_edits_that_change_what_pages_count_and_search(apis, dummy_app):
+  """Bug: the slow summaries that are kept didn't see a new description. Nor are they counted again for nothing, e.g. each time a box moves"""
+  lines = {'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'ERROR'}
+  for current, values, changes in (
+    ({}, {'labels': ['bus']}, True), ({}, {'description': 'a tram'}, True), ({'region': lines}, {'region': {'first_line': 2, 'quote': 'WARNING'}}, True),
+    ({}, {'region': {'x': 12}}, False), ({}, {'color': 'red'}, False), ({}, {'attributes': {'score': 1}}, False), ({}, {'labels': ['car'], 'description': '', 'region': {'x': 10}}, False),
+  ):
+    apis.sql.annotations_changed.reset_mock()
+    apis.annotations.annotation_by_id.return_value = annotation_row(**current)
+    assert edit(dummy_app, apis, {'version': 3, **values}).status_code == 200, values
+    assert apis.sql.annotations_changed.call_count == changes, values
+
+
 def test_moved_boxes_are_checked_against_the_inputs_size(apis, dummy_app):
   """Like when it was drawn: an edit that moves it out of the input's recorded size is refused"""
   apis.sql.image_size_of.return_value = (640, 480)
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 600}}).status_code == 200
   response = edit(dummy_app, apis, {'version': 3, 'region': {'x': 611}})
+  assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
+  # an outline, drawn without a size
+  points = [[10, 10], [600, 10], [600, 300]]
+  apis.annotations.annotation_by_id.return_value = annotation_row(region={'type': 'polygon', 'points': points, 'x': 10, 'y': 10, 'w': 590, 'h': 290})
+  assert edit(dummy_app, apis, {'version': 3, 'region': {'points': [*points, [10, 300]]}}).status_code == 200
+  response = edit(dummy_app, apis, {'version': 3, 'region': {'points': [*points, [10, 481]]}})
   assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
   # drawn without a size: it gets the input's, and stays inside it
   apis.annotations.annotation_by_id.return_value = annotation_row(region={'x': 10, 'y': 20, 'w': 30, 'h': 40})
@@ -1291,19 +1648,23 @@ def test_inputs_filtered_and_counted_by_annotations(apis, dummy_app):
     "total": 2, "databases": [], "folders": [], "annotation_sets": [{"id": 7, "count": 2}, {"id": 8, "count": 1}], "labels": [{"label": "car", "count": 2}],
   }
   apis.annotations.annotation_counts.return_value = {5: 3}
+  apis.annotations.whole_input_labels.return_value = {5: ['blurry']}
   data = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&label=%20car%20&has_annotations=1').get_json()
   filters = apis.sql.list_inputs.call_args[0][1]
   assert (filters.annotation_sets, filters.annotation_set, filters.label, filters.has_annotations) == ([7, 8], None, 'car', True)
   assert apis.annotations.sets_of.call_args[0] == (['a'], ['a', 'a/b'], 2)
-  assert [i['annotations'] for i in data['inputs']] == [3, 0]
+  assert [(i['annotations'], i['whole_labels']) for i in data['inputs']] == [(3, ['blurry']), (0, [])]
   assert apis.annotations.annotation_counts.call_args[0] == ([5, 6], [7, 8])
   # by name
   assert data['annotation_sets'] == [{'id': 8, 'public_id': None, 'name': 'a-first', 'count': 1}, {'id': 7, 'public_id': None, 'name': 'isp/cars', 'count': 2}]
   assert data['labels'] == [{'label': 'car', 'count': 2}]
 
-  # one set: its annotations are counted
-  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=8')
-  assert apis.sql.list_inputs.call_args[0][1].annotation_set == 8
+  # one set, by its id or its name: its annotations are counted
+  for ref in ('8', 'a-first'):
+    apis.annotations.set_by_id.return_value, apis.annotations.set_named.return_value = (set_row(id=8), None) if ref == '8' else (None, set_row(id=8))
+    call(dummy_app, apis.inputs.list_inputs, url=f'/api/v1/inputs?project=a&annotation_set={ref}')
+    assert apis.sql.list_inputs.call_args[0][1].annotation_set == 8
+  apis.annotations.set_named.return_value = None
   assert apis.annotations.annotation_counts.call_args[0] == ([5, 6], [8])
   # an archived one, seen from the project: counted too
   apis.annotations.set_by_id.return_value = set_row(id=9, archived_at=DATE)
@@ -1315,7 +1676,8 @@ def test_inputs_filtered_and_counted_by_annotations(apis, dummy_app):
   assert (response.status_code, response.get_json()['reason']) == (404, 'annotation_set_not_found')
   apis.annotations.set_by_id.return_value = personal(id=9)
   assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=9').status_code == 404
-  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=x').status_code == 400
+  apis.annotations.set_by_id.return_value = None
+  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=x').status_code == 404
 
 
 def test_runs_say_which_input_they_used():

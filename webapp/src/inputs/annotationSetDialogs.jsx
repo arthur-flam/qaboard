@@ -1,17 +1,19 @@
 // Sets of annotations, wherever people manage them: the panel of the image viewer (AnnotationsPanel.jsx) and the project's page of
-// sets (AnnotationSetsPage.jsx). Making or editing one, who sees it and who edits it, its color. They're "groups" in the code (annotations.js).
+// sets (AnnotationsPage.jsx). Making or editing one, who sees it and who edits it, its color. They're "groups" in the code (annotations.js).
 // `dark`: over an image, whatever the app's theme.
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled, { css } from "styled-components";
 import {
   Alert, Button, Classes, Colors, Dialog, DialogBody, DialogFooter, FormGroup, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem,
-  PopoverNext, Radio, RadioGroup, Switch, TextArea,
+  Radio, RadioGroup, Switch, TextArea,
 } from "@blueprintjs/core";
 
+import { MenuButton } from "../components/MenuButton";
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
 import { plural_number } from "../utils/plural";
+import { free_color } from "../viewers/images/regionProviders";
 import { LABEL_COLORS } from "../viewers/media/media";
 import { annotationGroupQuery, from_set, group_name_problem, group_owner, is_narrower, normalize_group_name, other_annotators, person, SEEN_BY } from "./annotations";
 
@@ -98,14 +100,17 @@ export const useKeptDialog = dialog => {
 const run_copies = 'Runs and collections that used its regions keep their copy.';
 
 // Who sees a set and who edits its annotations: whoever may change it does, in a menu. `onShare(group, {visibility} or {editors})`,
-// `onSettings(group)`: its dialog, for sets that are made. `text`: the button's
-export const SharingMenu = ({ group, project, dark, text, onShare, onSettings }) => {
+// `onSettings(group)`: its dialog, for sets that are made. `text`: the button's, `label` what it says in full
+export const SharingMenu = ({ group, project, dark, text, label, onShare, onSettings }) => {
   const owner = group.project ?? project;
   const choice = (title, text, chosen, fields, props) => <MenuItem
     multiline text={text} icon={chosen ? 'tick' : 'blank'} aria-label={`${title}: ${text}`} aria-current={chosen || undefined}
     onClick={() => !chosen && onShare(group, fields)} {...props}
   />;
-  return <PopoverNext placement="bottom-start" popoverClassName={dark ? Classes.DARK : undefined} content={<Menu aria-label={`Who sees and edits ${group.name}`} style={{ maxWidth: 320 }}>
+  return <MenuButton
+    placement="bottom-start" popoverClassName={dark ? Classes.DARK : undefined} size="small" variant="minimal" endIcon="caret-down" text={text}
+    title={label ? `${label} Change it…` : 'Change who sees it and who edits it'} aria-label={label} style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }}
+    menu={<Menu aria-label={`Who sees and edits ${group.name}`} style={{ maxWidth: 320 }}>
       <MenuDivider title="Who sees it"/>
       {SEEN_BY.filter(({ visibility }) => visibility !== 'personal' || group.mine).map(({ visibility, icon, label }) => <Fragment key={visibility}>
         {choice('Who sees it', label(owner), group.visibility === visibility, { visibility }, { labelElement: <Icon icon={icon}/> })}
@@ -118,9 +123,8 @@ export const SharingMenu = ({ group, project, dark, text, onShare, onSettings })
         <MenuItem icon="cog" text="Rename, describe, archive…" onClick={() => onSettings(group)}/>
       </>}
       <li className={Classes.TEXT_MUTED} style={{ padding: '6px 7px 2px', fontSize: 12 }}>{run_copies}</li>
-    </Menu>}>
-      <Button size="small" variant="minimal" endIcon="caret-down" title="Change who sees it and who edits it" style={{ fontSize: 12, padding: '0 4px', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.35 }} text={text}/>
-  </PopoverNext>;
+    </Menu>}
+  />;
 };
 
 // Restricting who sees a set that others annotated in
@@ -156,6 +160,8 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
   const [name, setName] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
   const [color, setColor] = useState(group?.color ?? null);
+  // one per line: easy to reorder, and to paste
+  const [labels, setLabels] = useState((group?.labels ?? []).join('\n'));
   const [visibility, setVisibility] = useState(group?.visibility ?? 'everyone');
   const [editors, setEditors] = useState(group?.editors ?? 'creator');
   const [archived, setArchived] = useState(!!group?.archived);
@@ -169,6 +175,9 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
   const { data: with_annotators } = useQuery({ ...annotationGroupQuery(group?.id, project), enabled: narrows });
   const full_name = normalize_group_name(name);
   const problem = group_name_problem(full_name);
+  const declared = [...new Set(labels.split('\n').map(label => label.trim()).filter(Boolean))];
+  // told apart from the project's other sets
+  const automatic = editing ? group.shown_color : free_color(group_info.groups ?? []);
 
   const save = async event => {
     event.preventDefault();
@@ -183,12 +192,13 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
         if (full_name !== group.name) fields.name = full_name;
         if (description !== (group.description ?? '')) fields.description = description;
         if (color !== (group.color ?? null)) fields.color = color;
+        if (declared.join('\n') !== (group.labels ?? []).join('\n')) fields.labels = declared;
         if (visibility !== group.visibility) fields.visibility = visibility;
         if (editors !== group.editors && visibility !== 'personal') fields.editors = editors;
         if (archived !== !!group.archived) fields.archived = archived;
         if (Object.keys(fields).length) await group_info.update(group, fields);
       } else {
-        const created = await group_info.create({ name: full_name, description, color: color ?? undefined, visibility, editors: visibility === 'personal' ? 'creator' : editors });
+        const created = await group_info.create({ name: full_name, description, color: color ?? automatic, labels: declared, visibility, editors: visibility === 'personal' ? 'creator' : editors });
         onCreated?.(created);
       }
       onClose();
@@ -214,9 +224,18 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
     }
   };
 
+  // from any of its fields: Enter makes a line in some
+  const onKeyDown = event => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || saving) return;
+    event.preventDefault();
+    event.currentTarget.requestSubmit();
+  };
+
   return <Dialog isOpen={isOpen} onClose={onClose} onClosed={onClosed} title={editing ? `Set ${group.name}` : 'New set of annotations'} icon={editing ? 'cog' : 'new-object'} className={dark ? Classes.DARK : undefined} style={{ width: 520, maxWidth: 'calc(100vw - 32px)' }}>
-    <form onSubmit={save}>
+    {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys of its fields */}
+    <form onSubmit={save} onKeyDown={onKeyDown}>
       <DialogBody>
+        {!editing && <p className={Classes.TEXT_MUTED}>A set has annotations: labels, boxes, notes on inputs. To choose which inputs to run on, save them as a collection.</p>}
         <FormGroup
           label="Name"
           labelFor={`${id}-name`}
@@ -239,7 +258,10 @@ export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, grou
         <FormGroup label="Description" labelFor={`${id}-description`} labelInfo="(optional)" helperText="What its regions mark, how to label them.">
           <TextArea id={`${id}-description`} fill rows={3} value={description} onChange={event => setDescription(event.target.value)} maxLength={20000}/>
         </FormGroup>
-        <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={editing ? group.shown_color : undefined} what="for regions without their own" onChange={setColor}/></ColorStyles>
+        <FormGroup label="Labels, in order" labelFor={`${id}-labels`} labelInfo="(optional)" helperText="One per line. The first 9 are on the keys 1 to 9, for everyone who annotates in the set. Other labels stay possible.">
+          <TextArea id={`${id}-labels`} fill autoResize rows={3} value={labels} onChange={event => { setLabels(event.target.value); setError(null); }} placeholder={'good\nbad\nneeds work'}/>
+        </FormGroup>
+        <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={automatic} what="for regions without their own" onChange={setColor}/></ColorStyles>
         <RadioGroup label="Who sees it" selectedValue={visibility} onChange={event => setVisibility(event.currentTarget.value)}>
           {SEEN_BY.filter(seen => seen.visibility !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.visibility} value={seen.visibility} label={seen.label(group?.project ?? project)}/>)}
         </RadioGroup>

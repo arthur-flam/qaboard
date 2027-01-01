@@ -33,12 +33,6 @@
   align-items: baseline;
   gap: 8px;
 }
-.swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-}
 .line {
   display: block;
   max-width: 420px;
@@ -50,9 +44,6 @@
 .sharing {
   padding: 0 4px;
   font-size: 12px;
-}
-.seen {
-  margin-right: 6px;
 }
 .actions {
   text-align: right;
@@ -93,42 +84,10 @@
 .label:hover {
   text-decoration: underline;
 }
-.snippet_title {
-  display: flex;
+.back {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-.details .snippet_title h3 {
-  margin: 0;
-}
-.snippets {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 12px;
-}
-.snippets pre,
-.empty pre {
-  margin: 0;
-  overflow-x: auto;
-}
-.empty {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  max-width: 720px;
-  margin: 24px auto 0;
-}
-.empty h2 {
-  margin: 0 0 6px;
-  font-size: 15px;
-}
-/* for screen readers */
-.hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
 }

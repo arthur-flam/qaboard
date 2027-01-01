@@ -4,21 +4,23 @@ what clients send (set names, regions, labels, descriptions, colors, methods), w
 SQL is in backend/inputs/annotation_catalog.py, the API in api/input_annotations.py, the tables in models/Annotation.py.
 Annotations of other apps (read-only sources a site installs) are backend/annotations.py's.
 
-An annotation is about a region of an input (a box, or some time of a sound or a video), and says {labels, description (why it's there,
+An annotation is about a region of an input (a box, an outline or a point of an image, some time of a sound or a video, lines of a text), or
+about the whole input, and says {labels, description (why it's there,
 what to look at), color, attributes (what tools and scripts say)}. The same names everywhere: the API, qaboard.annotations, run()'s context.
 """
 import datetime
 import fnmatch
 import json
 import re
-from typing import Dict, Optional, List, Sequence, Tuple
+from typing import Dict, Mapping, Optional, List, Sequence, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
 from ..clock import utcnow
-from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
+from . import regions
+from .collections import CollectionError, is_unreadable, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, MAX_NAME
 from qaboard.conventions import is_id
-from qaboard.matching import REGION_TYPES
+from qaboard.regions import place_of
 from qaboard.run_annotations import MAX_ATTRIBUTES_KEPT, MAX_KEPT, MAX_SETS_USED
 
 
@@ -30,8 +32,6 @@ MAX_LABEL = 100
 MAX_TEXT = 10_000
 MAX_MODEL_NAME = 100
 MAX_DESCRIPTION = 20_000
-# coordinates: images are never this big, and it stays far from integer overflows
-MAX_COORDINATE = 1_000_000
 METHODS = ('manual', 'script', 'import')
 # Who sees a set, by default everyone who can open the input, from any project. Else from a project and those under it, or only its creator
 VISIBILITIES = ('everyone', 'project', 'personal')
@@ -43,20 +43,16 @@ RENAMED = {'kind': '`visibility`: ' + ', '.join(VISIBILITIES), 'others_can_edit'
 DEFAULT_LABELS = 20
 MAX_LABELS_LISTED = 200
 MAX_LABEL_QUERY = 100
+# what people and imports write
+EDITED = ('region', 'labels', 'description', 'color', 'attributes')
 # what the history keeps, before and after each change
-SNAPSHOT = ('region', 'labels', 'description', 'color', 'attributes', 'method')
-# What a region is, `type` in every region (REGION_TYPES): so that clients know what they can't read when others come (a `span` of a
-# text...): batches stop, instead of scoring without them. So a key that narrows a region (an angle, a frame) comes with a new type. Each type has its own keys:
-# - bbox: x, y, w, h, in the input's pixels as shown (of a video: during all of it)
-# - interval: start, end, in seconds, of a sound or a video. With x, y, w, h too, or none of them for the whole picture
+SNAPSHOT = (*EDITED, 'method')
+# What a region is: qaboard/regions.py. An annotation about the whole input has no region: null (docs/design/data-pages.md)
 # annotations of tools and scripts can say more: {occluded: true, score: 0.9}
 MAX_ATTRIBUTES = 50
 MAX_ATTRIBUTES_SIZE = 10_000
-REGION_SIZE = ('image_width', 'image_height')
-REGION_KEYS = {
-  'bbox': (*REGION_COORDINATES, *REGION_SIZE),
-  'interval': (*REGION_TIMES, *REGION_COORDINATES, *REGION_SIZE),
-}
+# an outline's 1,000 points
+MAX_REGION_SIZE = 40_000
 
 
 class AnnotationError(CollectionError):
@@ -110,89 +106,26 @@ def clean_refs(value, name: str = 'sets') -> Optional[list]:
 
 # Regions
 
-def integer(value, name: str, minimum: int) -> int:
-  # True is an int in Python, not a coordinate; 3.0 is fine
-  if isinstance(value, float) and value.is_integer():
-    value = int(value)
-  if isinstance(value, bool) or not isinstance(value, int):
-    raise AnnotationError(f"`{name}` must be an integer, in the input's pixels", reason='invalid_region')
-  if value < minimum or value > MAX_COORDINATE:
-    raise AnnotationError(f"`{name}` must be from {minimum} to {MAX_COORDINATE:,}", reason='invalid_region')
-  return value
-
-
-def region_type(value: dict) -> str:
-  """A region's type, `bbox` when it isn't said. Raises AnnotationError for those we don't know"""
-  kind = value.get('type') or 'bbox'
-  if kind not in REGION_TYPES:
-    raise AnnotationError(f"`region.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
-  return kind
-
-
-def inside(region: dict, width: Optional[int], height: Optional[int]):
-  if width is not None and height is not None and goes_out(region, width, height):
-    raise AnnotationError(f"The box goes out of the image ({width}x{height}): x + w and y + h are at most its width and height", reason='invalid_region')
-
-
 def clean_region(value, current: Optional[dict] = None) -> dict:
-  """
-  {type: 'bbox', x, y, w, h} (w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
-  or with `current` (the region edited) those sent; edits keep the size it was drawn on. Inside the image when its
-  size is known.
-  {type: 'interval', start, end} (seconds) the same way, with or without a box: x, y, w, h all null take it off.
-  """
-  if not isinstance(value, dict):
-    raise AnnotationError("`region` must be {x, y, w, h} in the input's pixels, or an interval's {type, start, end} in seconds", reason='invalid_region')
-  kind = region_type(value) if value.get('type') or current is None else current.get('type') or 'bbox'
-  if current is not None and kind != (current.get('type') or 'bbox'):
-    raise AnnotationError(f"This region is of type {current.get('type') or 'bbox'}: a region's type doesn't change, add another region", reason='invalid_region')
-  unknown = [str(k) for k in value if k not in ('type', *REGION_KEYS[kind])]
-  if unknown:
-    raise AnnotationError(f"`region` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(REGION_KEYS[kind])}", reason='invalid_region')
-  region: dict = {'type': kind}
-  if kind == 'interval':
-    region.update(clean_times(value, current, 'region.', AnnotationError))
-    sent = [key for key in REGION_COORDINATES if value.get(key) is not None]
-    removed = [key for key in REGION_COORDINATES if key in value and value[key] is None]
-    if current is not None and removed and len(removed) < len(REGION_COORDINATES):
-      raise AnnotationError("Send `x`, `y`, `w`, `h` all null to take the box off, else only those that change", reason='invalid_region')
-    if current is not None and (removed or current.get('x') is None):
-      current = None  # its box goes, or is new
-    if not sent and current is None:
-      return region  # the whole picture: no size to say
-  for key in REGION_COORDINATES:
-    if value.get(key) is not None:
-      region[key] = clean_pixels(value[key], key, error=AnnotationError)
-    elif current is None:
-      raise AnnotationError(f"`region.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
-    else:
-      region[key] = current[key]
-  if current is None:
-    sizes = {key: integer(value[key], key, 1) for key in REGION_SIZE if value.get(key) is not None}
-    if len(sizes) == 1:
-      raise AnnotationError("Send both `image_width` and `image_height`, or neither", reason='invalid_region')
-  else:
-    sizes = {key: current[key] for key in REGION_SIZE if current.get(key) is not None}
-  region.update(sizes)
-  inside(region, region.get('image_width'), region.get('image_height'))
-  return region
+  """An annotation's region, or the one `current` becomes when it's edited (regions.clean_region). Raises AnnotationError"""
+  return regions.clean_region(value, current, error=AnnotationError)
 
 
 def with_input_size(region: dict, width: Optional[int], height: Optional[int]) -> dict:
   """
   A region checked against the input's size as the server recorded it (None: unknown): a region drawn on another size
   (a preview's pixels: a client that didn't convert them) is refused, one without a size gets the input's, and it
-  must be inside it. Nothing to check of an interval without a box. Raises AnnotationError.
+  must be inside it. Nothing to check of what has no place in a picture: an interval without a box, lines. Raises AnnotationError.
   """
   if width is None or height is None or region.get('x') is None:
     return region
   sent = (region.get('image_width'), region.get('image_height'))
   if sent != (None, None) and sent != (width, height):
     raise AnnotationError(
-      f"The input is {width}x{height}, not {sent[0]}x{sent[1]}: send the box in the input's own pixels (a preview's"
+      f"The input is {width}x{height}, not {sent[0]}x{sent[1]}: send regions in the input's own pixels (a preview's"
       " pixels are scaled by the input's size over the preview's).", reason='image_size_mismatch')
   region = {**region, 'image_width': width, 'image_height': height}
-  inside(region, width, height)
+  regions.check_inside(region, width, height, 'region', AnnotationError)
   return region
 
 
@@ -249,7 +182,7 @@ def clean_attributes(value) -> Optional[dict]:
   return value or None
 
 
-def clean_labels(value) -> List[str]:
+def clean_labels(value, of: str = 'Annotations') -> List[str]:
   """The labels, as they were given: trimmed, without empty ones nor duplicates"""
   if value is None:
     return []
@@ -257,7 +190,7 @@ def clean_labels(value) -> List[str]:
     raise AnnotationError("`labels` must be a list of strings", reason='invalid_labels')
   labels = [label for label in dict.fromkeys(clean_label(item) for item in value) if label]
   if len(labels) > MAX_LABELS:
-    raise AnnotationError(f"Annotations have at most {MAX_LABELS} labels: {len(labels)} were sent", reason='invalid_labels')
+    raise AnnotationError(f"{of} have at most {MAX_LABELS} labels: {len(labels)} were sent", reason='invalid_labels')
   return labels
 
 
@@ -280,6 +213,12 @@ def clean_said(body: dict) -> dict:
     raise AnnotationError(f"`{unknown[0]}` doesn't exist: send labels, description, color and attributes", reason='unknown_field')
   clean = {'labels': clean_labels, 'description': clean_description, 'color': clean_color, 'attributes': clean_attributes}
   return {name: cleaner(body[name]) for name, cleaner in clean.items() if name in body}
+
+
+def require_said(region: Optional[dict], said: Mapping):
+  """A region without a word still says where to look. An annotation about the whole input needs a label or a description"""
+  if region is None and not said.get('labels') and not said.get('description'):
+    raise AnnotationError("An annotation about the whole input needs a label or a description", reason='nothing_said')
 
 
 def is_color(value) -> bool:
@@ -310,7 +249,7 @@ def changes_since(saved: dict, annotation) -> List[str]:
     return ['deleted']
   then, now = saved.get('annotation'), said_of_box(annotation, {})
   changes = []
-  if any(saved.get(key) != (annotation.get('region') or {}).get(key) for key in (*REGION_COORDINATES, *REGION_TIMES)):
+  if place_of(saved) != place_of(annotation.get('region') or {}):
     changes.append('moved')
   if isinstance(then, dict) and 'labels' in then:
     if then['labels'] != now['labels']:
@@ -343,7 +282,9 @@ def annotations_of_run(value) -> List[dict]:
       **({'color': color} if is_color(color) else {}),
       **({'attributes': attributes} if isinstance(attributes, dict) and attributes and len(json.dumps(attributes)) <= 2 * MAX_ATTRIBUTES_KEPT else {}),
       **({'version': version} if isinstance(version, int) and not isinstance(version, bool) else {}),
-      **({'region': region} if isinstance(region, dict) and isinstance(region.get('type'), str) and len(json.dumps(region)) <= MAX_ATTRIBUTES_SIZE else {}),
+      # null: about the whole input. The first can be the one the run is about, whose outline says which region it is
+      **({'region': region} if ('region' in item and region is None) or (
+        isinstance(region, dict) and isinstance(region.get('type'), str) and len(json.dumps(region)) <= (MAX_ATTRIBUTES_SIZE if found else MAX_REGION_SIZE)) else {}),
     })
   return found
 
@@ -405,7 +346,7 @@ def clean_strings(value, name: str, most: int) -> Optional[List[str]]:
   if value is None:
     return None
   items = [value] if isinstance(value, str) else value
-  if not isinstance(items, list) or not all(isinstance(item, str) and item.strip() and '\x00' not in item for item in items):
+  if not isinstance(items, list) or not all(isinstance(item, str) and item.strip() and not is_unreadable(item) for item in items):
     raise AnnotationError(f"`{name}` must be a list of names", reason=f'invalid_{name}')
   if len(items) > most:
     raise AnnotationError(f"`{name}` has at most {most:,} names: {len(items):,} were sent", status=413, reason='too_many')
@@ -417,7 +358,7 @@ def clean_asked_inputs(value) -> Optional[List[Tuple[str, str]]]:
   if value is None:
     return None
   if not isinstance(value, list) or not all(
-    isinstance(i, dict) and isinstance(i.get('database'), str) and isinstance(i.get('path'), str) and i['path'] and '\x00' not in i['database'] + i['path'] for i in value
+    isinstance(i, dict) and isinstance(i.get('database'), str) and isinstance(i.get('path'), str) and i['path'] and not is_unreadable([i['database'], i['path']]) for i in value
   ):
     raise AnnotationError("`inputs` must be a list of {database, path}", reason='invalid_inputs')
   if len(value) > MAX_INPUTS_ASKED:
@@ -469,7 +410,7 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
                 names: Sequence[dict] = (), now: Optional[datetime.datetime] = None) -> Tuple[List[dict], List[str]]:
   """
   (the sets of `rows` that are asked for, the names that no set has). Without `asked`: all but the archived. A name can
-  be a set's public id, a name it had before it was renamed (`old_names`: {name: set id}), or a pattern, whose * matches / too: `noise/*`.
+  be in other capitals, a set's public id, a name it had before it was renamed (`old_names`: {name: set id}), or a pattern, whose * matches / too: `noise/*`.
   Archived sets only answer to their exact name, or their id.
   `personal_sets`: 'named' leaves out the personal ones, but by their exact name: what batches ask, for their results not to depend on
   who starts them.
@@ -485,6 +426,8 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
   by_name = {row['name']: row for row in sorted(rows, key=lambda row: bool(row.get('scope')))}
   by_id = {row['id']: row for row in rows}
   by_public_id = {row['public_id']: row for row in rows if row.get('public_id')}
+  # no two sets have the same name in other capitals
+  in_other_capitals = {name.lower(): row for name, row in by_name.items()}
 
   def exactly(name: str, at: Optional[datetime.datetime]) -> Tuple[Optional[dict], bool]:
     """(the set with this name, whether the name is known: maybe of a set that isn't seen)"""
@@ -492,7 +435,7 @@ def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str
     if led_to:
       return by_id.get(max(led_to, key=lambda n: bool(n['scope']))['set_id']), True
     # a name that looks like an id is a name
-    return by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name), False
+    return by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name) or in_other_capitals.get(name.lower()), False
 
   chosen: Dict[int, dict] = {}
   by_pattern: Dict[int, dict] = {}
@@ -612,6 +555,8 @@ def serialize_set(row, project_id: Optional[str] = None, user_id: Optional[int] 
     'mine': is_owner(row, user_id),
     'description': row.get('description') or '',
     'color': row.get('color'),
+    # those it's made for, in order: its annotations can have others
+    'labels': list(row.get('labels') or []),
     # which of the web app's colors it has without one: the same everywhere, and sets made one after the other differ
     'color_index': row['id'] % 10,
     'created_by': user_of(row),

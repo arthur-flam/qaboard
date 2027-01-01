@@ -56,6 +56,28 @@
       "webapp/src/runs/state.js: MAX_DAYS_WITH_CI"
     ]
   },
+  "annotations_page_max": {
+    "value": 200,
+    "where": [
+      "backend/backend/api/annotations_browse.py: MAX_PAGE, it refuses to give more",
+      "webapp/src/inputs/annotationsPage/browse.js: most_at_once"
+    ]
+  },
+  "file_kinds": {
+    "value": [
+      "image",
+      "video",
+      "audio",
+      "text",
+      "folder",
+      "other"
+    ],
+    "where": [
+      "backend/backend/inputs/file_kinds.py: KIND_NAMES",
+      "backend/backend/openapi.yaml: InputKind, and ?kind= of /inputs",
+      "webapp/src/inputs/api.js: file_kinds"
+    ]
+  },
   "folder_kinds": {
     "value": [
       "sequence",
@@ -80,6 +102,18 @@
       "backend/backend/api/inputs.py: FOLDER_HEADER",
       "backend/backend/openapi.yaml",
       "webapp/src/inputs/folders.js: folder_header"
+    ]
+  },
+  "signed_in_as": {
+    "value": [
+      "X-QABoard-Signed-In-As",
+      "signed_in_as_another"
+    ],
+    "where": [
+      "qaboard/conventions.py: Reason.SIGNED_IN_AS_ANOTHER",
+      "backend/backend/api/input_annotations.py: SIGNED_IN_AS_HEADER",
+      "backend/backend/openapi.yaml",
+      "webapp/src/inputs/annotations.js: signed_in_as_header, signed_in_as_another"
     ]
   },
   "bucket_inputs_root": {
@@ -130,12 +164,10 @@
     ]
   },
   "region_types": {
-    "value": ["bbox", "interval"],
+    "value": ["bbox", "polygon", "point", "interval", "lines"],
     "where": [
-      "qaboard/matching.py: REGION_TYPES, is_region",
-      "backend/backend/inputs/annotations.py: REGION_KEYS",
-      "backend/backend/inputs/collections.py: REGION_KEYS",
-      "backend/backend/openapi.yaml: BoxRegion, IntervalRegion",
+      "qaboard/regions.py: TYPES, is_region",
+      "backend/backend/openapi.yaml: BoxRegion, OutlineRegion, PointRegion, IntervalRegion, LinesRegion",
       "webapp/src/utils/runArea.js: REGION_TYPES, is_region"
     ]
   },

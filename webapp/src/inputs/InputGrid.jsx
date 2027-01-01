@@ -1,23 +1,29 @@
 // A grid of inputs' thumbnails, with their names: the Inputs page and collections' pages.
 // Only the rows near the screen are rendered (TanStack Virtual), pages of inputs load as users scroll.
-// Selecting: click, ctrl/cmd+click, shift+click (src/inputs/gridSelection.js), the checkbox on each tile,
-// the keyboard (arrows move, shift+arrows extend, space toggles, ctrl/cmd+A all, Esc none). Enter, a double-click or the
-// button that shows on each tile under the pointer opens.
+// Opening and selecting: useTileGrid.js.
 // Thumbnails the server can't make say why on their tile, and above the grid when it's the server's setup (a folder
 // it doesn't read, files it doesn't find...): ThumbnailNotice, with what to do.
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { useWindowVirtualizer } from "@tanstack/react-virtual";
+import { useEffect, useId, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
-import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
+import { Button, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../routing/router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks/server";
-import { click_selection, toggle_selection, select_all, move_focus, empty_selection, item_key } from "./gridSelection";
-import { interval_words, is_box, is_interval, labels_text, region_label } from "../utils/runArea";
-import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
+import { move_focus, empty_selection, item_key } from "./gridSelection";
+import { TilePick } from "./TilePick";
+import { useTileGrid } from "./useTileGrid";
+import { interval_words, is_box, is_interval, labels_text, region_label, region_words as place_words } from "../utils/runArea";
+import { input_name, thumbnail_url, full_path, in_repository, file_kind, file_kinds } from "./api";
+import { input_link } from "./address";
+import { NOTHING_TO_MARK, person } from "./annotations";
+import { region_icons } from "./icons";
 import { folder_words, folder_details } from "./folders";
+import { NearScreen, SoundPreview, TextPreview } from "./FilePreview";
+import { forget_on_refresh, known_reason, reason_of } from "./noThumbnail";
 import FolderPicture, { useFolder } from "./FolderPicture";
 import { Callout } from "../components/headings";
+import tiles from "./tiles.module.css";
 
 
 const min_tile = 168;
@@ -45,31 +51,8 @@ const Grid = styled.div`
     gap: ${gap}px;
   }
   .qa-input-tile {
-    position: relative;
     display: flex;
     flex-direction: column;
-    min-width: 0;
-    border-radius: 4px;
-    background: var(--qa-tile-background, ${Colors.WHITE});
-    box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.12), 0 1px 1px rgba(17, 20, 24, 0.08);
-    cursor: pointer;
-    user-select: none;
-    outline: none;
-    transition: box-shadow 100ms ease-out;
-  }
-  .${Classes.DARK} & .qa-input-tile, &.${Classes.DARK} .qa-input-tile {
-    --qa-tile-background: ${Colors.DARK_GRAY3};
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
-  }
-  .qa-input-tile:hover {
-    box-shadow: 0 0 0 1px rgba(45, 114, 210, 0.6), 0 2px 6px rgba(17, 20, 24, 0.15);
-  }
-  .qa-input-tile:focus-visible {
-    box-shadow: 0 0 0 2px ${Colors.BLUE3}, 0 2px 6px rgba(17, 20, 24, 0.2);
-  }
-  .qa-input-tile[aria-selected="true"] {
-    box-shadow: 0 0 0 2px ${Colors.BLUE3};
-    background: rgba(45, 114, 210, 0.1);
   }
   /* a folder: the edges of the pictures under the first one */
   .qa-input-tile:has([data-folder]:not([data-folder="empty"]))::before,
@@ -123,40 +106,6 @@ const Grid = styled.div`
     gap: 4px;
     font-size: 12px;
   }
-  .qa-input-pick {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    display: flex;
-    padding: 4px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.9);
-    box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.15);
-    opacity: 0;
-    transition: opacity 100ms;
-  }
-  .${Classes.DARK} & .qa-input-pick, &.${Classes.DARK} .qa-input-pick {
-    background: rgba(28, 33, 39, 0.85);
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
-  }
-  /* just the box, centered in its pad: Blueprint 6 leaves room for a label (padding, a negative margin, a gap) */
-  .qa-input-pick .${Classes.CONTROL} {
-    margin: 0;
-    padding: 0;
-    gap: 0;
-    width: auto;
-    min-height: 0;
-    line-height: 0;
-  }
-  .qa-input-pick .${Classes.CONTROL} .${Classes.CONTROL_INDICATOR} {
-    margin: 0;
-  }
-  .qa-input-tile:hover .qa-input-pick,
-  .qa-input-tile:focus-within .qa-input-pick,
-  .qa-input-tile[aria-selected="true"] .qa-input-pick,
-  &.qa-has-selection .qa-input-pick {
-    opacity: 1;
-  }
   .qa-input-crop { display: block; width: 100%; height: 100%; }
   .qa-input-badge {
     position: absolute;
@@ -164,25 +113,26 @@ const Grid = styled.div`
     right: 6px;
     max-width: calc(100% - 12px);
   }
+  /* what's said of the whole input. Quiet: next to the badges, over any image */
+  .qa-input-labels {
+    position: absolute;
+    bottom: 6px;
+    left: 6px;
+    max-width: calc(100% - 68px);
+    box-sizing: border-box;
+    font-size: 11px;
+    line-height: 20px;
+    pointer-events: none;
+    padding: 0 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: rgba(28, 33, 39, 0.78);
+    color: ${Colors.LIGHT_GRAY5};
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .qa-input-crop-label {
     max-width: 100%;
-  }
-  /* opens the input: under the pointer, or when the tile has the focus */
-  .qa-input-open {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    opacity: 0;
-    transition: opacity 100ms;
-  }
-  .qa-input-tile:hover .qa-input-open,
-  .qa-input-tile:focus-within .qa-input-open {
-    opacity: 1;
-  }
-  @media (hover: none) {
-    .qa-input-open {
-      opacity: 1;
-    }
   }
   /* the inputs of the previous filters, while the next ones load */
   &.qa-grid-busy {
@@ -199,12 +149,24 @@ const Grid = styled.div`
     box-sizing: border-box;
   }
   .qa-input-name {
-    font-family: var(--qa-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  a.qa-input-name {
+    align-self: flex-start;
+    max-width: 100%;
+    color: inherit;
+  }
+  .qa-input-tile:hover a.qa-input-name {
+    text-decoration: underline;
+    text-decoration-color: ${Colors.GRAY3};
+    text-underline-offset: 3px;
+  }
+  a.qa-input-name:hover {
+    color: var(--qa-link, ${Colors.BLUE3});
   }
   .qa-input-meta {
     font-size: 12px;
@@ -246,7 +208,7 @@ export const retry_delay_ms = attempt => 1000 * (attempt + 1);
 // What the server says, in words: the placeholder's text and its tooltip
 export const no_preview_reasons = {
   'not-listable': ['Folder not readable', 'QA-Board reads only its storage and its data folders: admins add this one in Admin → Storage → Data folders.'],
-  not_a_file: ['Not a file path', 'Its database isn’t an absolute path, so the server can’t find the file.'],
+  not_a_file: ['In the repository', 'This input is in the project’s repository (its database is relative): the server doesn’t read it.'],
   missing_file: ['File not found', 'The server can’t find this file: it was deleted or moved, or its folder isn’t mounted.'],
   no_thumbnail: ['No preview', 'The server has no decoder for this format: admins can add one.'],
   thumbnail_failed: ['Preview failed', 'The decoder of this format failed on this file: the server tries again in a few minutes.'],
@@ -259,6 +221,7 @@ export const no_preview_reasons = {
 // and runs send previews instead (backend/inputs/previews.py). Then no reason about its folders, nor what to do
 export const not_read_here = (problem, { shared_paths = true } = {}) => !shared_paths && ['not-listable', 'unreachable'].includes(problem?.reason);
 // [the placeholder's text, its tooltip]: the server's words when it says
+export const reason_icon = reason => ({ 'not-listable': 'lock', forbidden: 'lock', missing_file: 'search', unreachable: 'offline', not_a_file: 'git-repo', thumbnail_failed: 'warning-sign' })[reason] ?? 'media';
 export const no_preview_words = (problem, { shared_paths = true } = {}) => {
   if (not_read_here(problem, { shared_paths })) return ['No preview', 'Runs send a preview when they use this input.'];
   const [text, why] = no_preview_reasons[problem?.reason] ?? ['No preview', problem?.status ? `The server answered HTTP ${problem.status}.` : 'The server can’t make a preview of this file.'];
@@ -275,33 +238,63 @@ export const notice_shows = (reason, { admin = false, shared_paths = true } = {}
   && !not_read_here({ reason }, { shared_paths }) && (admin || reasons_for_everyone.includes(reason));
 const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 
+const shown_kinds = {
+  audio: ['Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
+  video: ['Video', 'Open it to play it.'],
+  text: ['Text', 'Open it to read it.'],
+};
+// A file the viewer opens though there's no picture of it: how it starts, else what it is. Not a problem
+const FileTile = ({ project, input, placeholder: said_instead, onUnread }) => {
+  const kind = file_kind(input.path), format = extension(input.path);
+  const [label, hint] = shown_kinds[kind];
+  const said = format ? `${label} · .${format}` : label;
+  const placeholder = said_instead ?? <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={hint} data-reason="no_thumbnail" data-kind={kind}>
+    <Icon icon={file_kinds[kind].icon} size={20}/>
+    {said}
+  </span>;
+  if (kind === 'text') return <TextPreview project={project} input={input} onUnread={onUnread}>{placeholder}</TextPreview>;
+  if (kind === 'audio') return <SoundPreview project={project} input={input} label={said} onUnread={onUnread}>{placeholder}</SoundPreview>;
+  return placeholder;
+};
+
+// What the server answers about them: not asked
+const in_the_repository = { reason: 'not_a_file' };
+
 // A thumbnail, or a placeholder that says why there is none (the server's reason).
+// Not asked for when the server said there's surely none (`thumbnail_url: null`), unless the file can't be read: its answer says why.
 // When the server is busy (503), it tries again a few times, a bit later each time.
 // `project`: the one the input is seen from (the server checks it sees the input).
 // `onProblem(input, problem)`: told why, {reason, detail, error, status}, when there is no preview.
+// `placeholder`: shown when there's no picture nor preview, instead of why.
 // `about_folder`: for folder inputs, says what the folder is and goes through its frames (false where it's too small).
-export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem, about_folder = true, badge_id }) => {
+export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem, about_folder = true, badge_id, placeholder: said_instead }) => {
   const shared_paths = useSharedPaths();
-  const [failed, setFailed] = useState(null);
+  const queryClient = useQueryClient();
+  const url = thumbnail_url(project, input, size);
+  const [failed, setFailed] = useState(() => known_reason(url) ?? (input?.thumbnail_url === null && in_repository(input) ? in_the_repository : null));
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
-  const url = thumbnail_url(project, input, size);
+  const [unread, setUnread] = useState(false);
   const folder = useFolder(attempt_url(url, attempt), about_folder && loaded && !file_kind(input?.path));
   const onError = async () => {
-    const { retry, ...problem } = await thumbnail_retry(url, attempt);
-    if (retry) {
-      setTimeout(() => setAttempt(a => a + 1), retry_delay_ms(attempt));
-    } else {
-      setFailed(problem);
-      onProblem?.(input, problem);
-    }
+    forget_on_refresh(queryClient);
+    const { retry, ...problem } = await reason_of(url, () => thumbnail_retry(url, attempt));
+    if (retry) setTimeout(() => setAttempt(a => a + 1), retry_delay_ms(attempt));
+    else setFailed(problem);
   };
+  useEffect(() => {
+    if (failed) onProblem?.(input, failed);
+    // oxlint-disable-next-line react/exhaustive-deps -- when it's known
+  }, [failed]);
+  const kind = file_kind(input?.path);
+  if (!failed && !unread && input?.thumbnail_url === null && (kind === 'text' || kind === 'audio')) return <NearScreen>
+    <FileTile project={project} input={input} placeholder={said_instead} onUnread={() => setUnread(true)}/>
+  </NearScreen>;
   if (failed) {
     const [text, why] = no_preview_words(failed, { shared_paths });
     const { reason } = failed;
     const not_read = not_read_here(failed, { shared_paths });
     const format = reason === 'no_thumbnail' && extension(input?.path);
-    // files the viewer opens though there's no picture of them: what they are, not a problem
     if (reason === 'no_thumbnail' && failed.is_folder) {
       // frames without a decoder, files, nothing: what the folder is, all the same
       const { folder } = failed;
@@ -314,21 +307,10 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem, abo
         {(folder && folder_words(folder)) ?? 'Folder'}{frames ? ` · ${frames}` : ''}
       </span>;
     }
-    const kind = reason === 'no_thumbnail' && file_kind(input?.path);
-    const kinds = {
-      audio: ['music', 'Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
-      video: ['video', 'Video', 'Open it to play it.'],
-      text: ['document', 'Text', 'Open it to read it.'],
-    };
-    if (kinds[kind]) {
-      const [icon, label, hint] = kinds[kind];
-      return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={hint} data-reason={reason} data-kind={kind}>
-        <Icon icon={icon} size={20}/>
-        {format ? `${label} · .${format}` : label}
-      </span>;
-    }
+    if (reason === 'no_thumbnail' && shown_kinds[kind]) return <FileTile project={project} input={input} placeholder={said_instead}/>;
+    if (said_instead) return said_instead;
     return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={reason}>
-      <Icon icon={not_read ? 'media' : reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>
+      <Icon icon={not_read ? 'media' : reason_icon(reason)} size={20}/>
       {format ? `No preview for .${format}` : text}
     </span>;
   }
@@ -412,14 +394,15 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
 
 // A region of the input's image (a collection's member about a crop): the SVG viewBox that shows it over the input's
 // thumbnail, drawn at the input's size (the thumbnail has its aspect ratio: no pixel of the preview is needed).
-// null without the input's size, and for some time of an input, the whole picture.
+// null without its size, and for some time of an input, the whole picture.
 export const crop_view = (region, input) => {
-  const width = input?.image_width, height = input?.image_height;
+  // (the input's size is known once it had a thumbnail, the region's says which one it was drawn on)
+  const width = input?.image_width ?? region?.image_width, height = input?.image_height ?? region?.image_height;
   if (!region || !width || !height || !(region.w > 0) || !(region.h > 0)) return null;
   return { viewBox: `${region.x} ${region.y} ${region.w} ${region.h}`, width, height };
 };
 const region_words = region => [labels_text(region.annotation), [
-  is_interval(region) && interval_words(region), is_box(region) && `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px`,
+  is_interval(region) && interval_words(region), is_box(region) ? `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px` : !is_interval(region) && place_words(region),
 ].filter(Boolean).join(', ')].filter(Boolean).join(': ');
 
 // The tile's image: the thumbnail, or for a crop the region of it (a bigger preview when the region is small). For some time of a
@@ -444,10 +427,10 @@ export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
 };
 
 // On the tiles of collections' members about a region of their input: the labels its annotation had when the collection was saved,
-// else its time, or its size
-export const region_name = region => labels_text(region.annotation) || (is_interval(region) ? interval_words(region) : `${region.w}×${region.h}`);
+// else its time, its size or its place
+export const region_name = region => labels_text(region.annotation) || (is_interval(region) ? interval_words(region) : is_box(region) ? `${region.w}×${region.h}` : place_words(region));
 export const crop_badge = input => input?.region
-  ? <Tag icon={is_interval(input.region) ? 'time' : 'widget'} className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{region_name(input.region)}</Tag>
+  ? <Tag icon={region_icons[input.region.type ?? 'bbox'] ?? region_icons.bbox} className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{region_name(input.region)}</Tag>
   : null;
 
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
@@ -455,33 +438,64 @@ export const missing_badge = input => input.file_missing_since
   ? <Tag minimal intent={Intent.WARNING} icon="search" title={`Its file was missing on ${new Date(input.file_missing_since).toLocaleDateString('en', { dateStyle: 'medium' })}`}>file missing</Tag>
   : null;
 
+// The labels of the whole input. "Nothing to mark" is a badge
+const WholeLabels = ({ labels, disagreements, id }) => {
+  // people of one set don't say the same: not one person's labels
+  if (disagreements?.length > 0) {
+    const words = [...new Set(disagreements[0].said.map(one => one.labels.join(', ')))].join(' ≠ ');
+    const who = disagreements.flatMap(({ said }) => said.map(({ user, labels }) => `${person(user) ?? 'Someone who left'}: ${labels.join(', ')}`)).join('\n');
+    return <span className="qa-input-labels" id={id} title={`People disagree\n${who}`}>{words}<span className="qa-sr-only">, people disagree</span></span>;
+  }
+  const said = (labels ?? []).filter(label => label !== NOTHING_TO_MARK);
+  if (said.length === 0) return null;
+  return <span className="qa-input-labels" id={id} title={said.join(', ')}>{said.join(', ')}</span>;
+};
+
 // "/data/captures/night/street/1.raw" => "night/street": the end of its folder says where an input is
-const location_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
+export const folder_end = folder => {
+  const folders = folder.split('/').filter(part => part && part !== '.');
+  return folders.length > 2 || folder.startsWith('/') ? folders.slice(-2).join('/') || folder : folder;
+};
+const location_label = input => folder_end(full_path(input).split('/').slice(0, -1).join('/'));
 // `folder: false`: without where it is (the page says it another way)
 export const default_input_meta = (input, { folder = true } = {}) => [
   // relative paths: people don't guess they're in the project's repository
   in_repository(input) ? 'in the repository' : null,
   // inputs added before any run: `qa inputs add`
-  input.runs === 0 ? 'no runs yet' : input.runs !== undefined && input.runs !== null ? `${input.runs} run${input.runs === 1 ? '' : 's'}` : null,
+  input.runs === 0 ? 'no runs' : input.runs !== undefined && input.runs !== null ? `${input.runs} run${input.runs === 1 ? '' : 's'}` : null,
   folder ? location_label(input) : null,
 ].filter(Boolean).join(' · ');
 
+// The rows of useTileGrid.js
+const rows_of = (width, count) => {
+  const { columns, tile, row_height } = grid_layout(width);
+  return {
+    columns, tile,
+    rows: Math.ceil(count / columns),
+    height_of: () => row_height,
+    row_of: index => Math.floor(index / columns),
+    // a few more below, before users get there
+    range_of: (first, last) => [first * columns, (last + 3) * columns],
+    move: (index, key) => move_focus(index, key, { count, columns }),
+  };
+};
+
 // `count`: how many inputs (some may not be loaded yet), `item_at(index)`: an input, undefined until loaded.
-// `loadMore`: asks for the next page, when rows near the end show. `removed`: ids shown as removed (edit mode).
+// `loadMore(last, first)`: asks for those in view. `removed`: ids shown as removed (edit mode).
 // `project`: the one the inputs are seen from, for their thumbnails.
+// `picture`: what draws a tile's input, TileThumbnail's props.
+// `selection`, `onSelectionChange`, `onSelectRange`, `onSelectAll`: useGridSelection.js `grid`. `picking`: people are here to select, the boxes show on every tile.
 // `onHover(input)`: the pointer comes on a tile, it returns what to call when it leaves (preload.js).
+// `viewed`: the index of the one open over the page: its tile is in view, for when people come back. `grid_ref`: for focus_grid.
 // `onCheckFiles`: offered when thumbnails say files are missing (ThumbnailNotice).
+// Without `onSelectionChange`, they only open
 export const InputGrid = ({
-  count, item_at, loadMore, selection = empty_selection, onSelectionChange, onOpen, removed, badge, meta = default_input_meta,
-  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles, onHover,
+  count, item_at, loadMore, selection = empty_selection, onSelectionChange, onSelectRange, onSelectAll, picking, onOpen, removed, badge, meta = default_input_meta,
+  label = 'Inputs', project, busy = false, viewed = null, onCheckFiles, onHover, picture: Picture = TileThumbnail, grid_ref,
 }) => {
-  // TanStack Virtual's API isn't compatible with the React Compiler's memoization
+  // like useTileGrid
   "use no memo";
-  const container = useRef(null);
   const grid_id = useId();
-  const [width, setWidth] = useState(0);
-  const [scroll_margin, setScrollMargin] = useState(0);
-  const [focused, setFocused] = useState(0);
   // input id => {input, problem}: the thumbnails the server didn't make, for the notice above the grid. Tiles come and go
   // as users scroll: by id, each counts once
   const [problems, setProblems] = useState(() => new Map());
@@ -490,192 +504,68 @@ export const InputGrid = ({
     if (input.file_missing_since && problem.reason === 'missing_file') return;
     setProblems(previous => previous.has(input.id) ? previous : new Map(previous).set(input.id, { input, problem }));
   };
-  // the tile to focus once it's rendered, after a keyboard move
-  const pending_focus = useRef(null);
-
-  useLayoutEffect(() => {
-    const element = container.current;
-    if (!element) return;
-    const measure = () => setWidth(element.clientWidth);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  // on every render: what's above the grid can change size
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
-    const top = container.current.getBoundingClientRect().top + window.scrollY;
-    if (Math.abs(top - scroll_margin) > 1) setScrollMargin(top);
+  const { layout: { columns, tile }, visible, has_selection, grid_props, tile_props, pick } = useTileGrid({
+    count, item_at, layout_of: width => rows_of(width, count), loadMore, viewed, selection, onSelectionChange, onSelectRange, onSelectAll, onOpen, grid_ref,
   });
-
-  const { columns, tile, row_height } = grid_layout(width);
-  const rows = Math.ceil(count / columns);
-  // oxlint-disable-next-line react/incompatible-library -- the compiler doesn't memoize this component: fine, it renders the rows in view
-  const virtualizer = useWindowVirtualizer({
-    count: rows,
-    estimateSize: () => row_height,
-    overscan: 4,
-    scrollMargin: scroll_margin,
-  });
-  const visible = virtualizer.getVirtualItems();
-  const last_row = visible.at(-1)?.index ?? 0;
-  useEffect(() => {
-    // the inputs of the rows in view and a few more, before users get there (loaded or not: the pager knows)
-    if (loadMore && count > 0) loadMore(Math.min(count - 1, (last_row + 3) * columns));
-  }, [last_row, columns, count, loadMore]);
-  useEffect(() => {
-    virtualizer.measure();
-  }, [row_height, virtualizer]);
-
-  const focus_index = Math.min(focused, Math.max(0, count - 1));
-  useEffect(() => {
-    if (pending_focus.current === null) return;
-    const element = container.current?.querySelector(`[data-index="${pending_focus.current}"]`);
-    if (element) {
-      element.focus({ preventScroll: false });
-      pending_focus.current = null;
-    }
-  });
-  const focusIndex = index => {
-    setFocused(index);
-    pending_focus.current = index;
-    virtualizer.scrollToIndex(Math.floor(index / columns), { align: 'auto' });
-  };
-
+  const picture_height = Math.round(tile * 0.75);
   const leave = useRef(null);
   const onLeave = () => { leave.current?.(); leave.current = null; };
-  const change = next => onSelectionChange?.(next);
-  const onClick = (event, index) => {
-    setFocused(index);
-    if (!selectable) return onOpen?.(index);
-    change(click_selection(selection, index, item_at, { shift: event.shiftKey, toggle: event.ctrlKey || event.metaKey }));
-  };
-  const onKeyDown = event => {
-    if (event.target.closest?.('input')) return;
-    const index = focus_index;
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      return onOpen?.(index);
-    }
-    if (!selectable) {
-      const next = move_focus(index, event.key, { count, columns });
-      if (next !== null) {
-        event.preventDefault();
-        focusIndex(next);
-      }
-      return;
-    }
-    if (event.key === ' ') {
-      event.preventDefault();
-      return change(toggle_selection(selection, index, item_at));
-    }
-    if (event.key === 'Escape' && selection.selected.size > 0) {
-      event.preventDefault();
-      event.stopPropagation();
-      return change(empty_selection);
-    }
-    if ((event.key === 'a' || event.key === 'A') && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      return change(select_all(count, item_at));
-    }
-    const next = move_focus(index, event.key, { count, columns });
-    if (next === null) return;
-    event.preventDefault();
-    if (event.shiftKey) {
-      const anchored = selection.anchor === null ? { ...selection, anchor: index } : selection;
-      change(click_selection(anchored, next, item_at, { shift: true }));
-    }
-    focusIndex(next);
-  };
 
-  const has_selection = selection.selected.size > 0;
   return <>
     <ThumbnailNotice problems={problems} onCheckFiles={onCheckFiles}/>
-    <Grid
-      ref={container}
-      role="grid"
-      aria-label={label}
-      aria-multiselectable={selectable || undefined}
-      aria-rowcount={rows}
-      aria-colcount={columns}
-      className={[has_selection && 'qa-has-selection', busy && 'qa-grid-busy'].filter(Boolean).join(' ') || undefined}
-      aria-busy={busy || undefined}
-      style={{ height: virtualizer.getTotalSize() }}
-      onKeyDown={onKeyDown}
-    >
-      {visible.map(row => <div
-        key={row.key}
-        role="row"
-        aria-rowindex={row.index + 1}
-        className="qa-input-row"
-        style={{ top: row.start - scroll_margin, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-      >
+    <Grid {...grid_props} aria-label={label} aria-busy={busy || undefined} className={[(has_selection || picking) && tiles.selecting, busy && 'qa-grid-busy'].filter(Boolean).join(' ') || undefined}>
+      {visible.map(row => <div key={row.key} role="row" aria-rowindex={row.index + 1} className="qa-input-row" style={{ top: row.top, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
         {Array.from({ length: columns }, (_, column) => {
           const index = row.index * columns + column;
           if (index >= count) return null;
           const input = item_at(index);
-          if (!input) return <div key={`loading-${index}`} role="gridcell" aria-busy="true" aria-label="Loading" className="qa-input-tile">
-            <div className={`qa-input-thumb ${Classes.SKELETON}`} style={{ height: Math.round(tile * 0.75) }}/>
+          if (!input) return <div key={`loading-${index}`} role="gridcell" aria-busy="true" aria-label="Loading" className={`${tiles.tile} qa-input-tile`}>
+            <div className={`qa-input-thumb ${Classes.SKELETON}`} style={{ height: picture_height }}/>
             <div className="qa-input-caption"><span className={`qa-input-name ${Classes.SKELETON}`}>loading</span></div>
           </div>;
           const file_name = input_name(input);
           // three crops of an input have three names, like their runs. The badge shows it: the caption has little room
           const name = input.region ? `${file_name} · ${region_label(input.region)}` : file_name;
-          const is_selected = selection.selected.has(item_key(input));
-          const is_removed = removed?.has(item_key(input));
+          const key = item_key(input);
+          const is_removed = removed?.has(key);
           const tile_badge = is_removed ? <Tag intent="danger">removed</Tag> : badge?.(input);
           // two crops of an input are two tiles
-          const tile_id = `${grid_id}-${String(item_key(input)).replace(/[^\w-]/g, '-')}`;
+          const tile_id = `${grid_id}-${String(key).replace(/[^\w-]/g, '-')}`;
           // the grid handles the keys (arrows, space, Enter): clicks are the pointer's way to do the same
           // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
           return <div
-            key={item_key(input)}
+            key={key}
             role="gridcell"
-            data-index={index}
+            {...tile_props(index)}
             aria-colindex={column + 1}
-            aria-selected={selectable ? is_selected : undefined}
+            aria-selected={onSelectionChange ? selection.selected.has(key) : undefined}
             aria-label={`${name}${is_removed ? ', removed' : ''}${input.annotations > 0 ? `, ${input.annotations} annotation${input.annotations === 1 ? '' : 's'}` : ''}`}
             // the rest of what it shows: what a folder has, its runs and folder, and e.g. that its file is missing
-            aria-describedby={`${tile_id}-folder ${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}`}
-            tabIndex={index === focus_index ? 0 : -1}
-            className={`qa-input-tile${is_removed ? ' qa-removed' : ''}`}
+            aria-describedby={`${tile_id}-folder ${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}${input.whole_labels?.length && !input.region ? ` ${tile_id}-labels` : ''}`}
+            className={`${tiles.tile} qa-input-tile${is_removed ? ' qa-removed' : ''}`}
             title={input.path}
-            onClick={event => onClick(event, index)}
-            onDoubleClick={() => onOpen?.(index)}
             onPointerEnter={onHover && (() => { leave.current = onHover(input); })}
             onPointerLeave={onHover && onLeave}
-            onFocus={() => setFocused(index)}
           >
-            <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>
-              <TileThumbnail project={project} input={input} onProblem={onProblem} badge_id={`${tile_id}-folder`}/>
-              {/* its clicks don't reach the tile: they add or remove it, like ctrl+click */}
-              {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops clicks, the checkbox inside is the control */}
-              {selectable && <span className="qa-input-pick" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-                <Checkbox
-                  checked={is_selected}
-                  aria-label={`Select ${name}`}
-                  tabIndex={-1}
-                  onChange={() => {
-                    setFocused(index);
-                    change(toggle_selection(selection, index, item_at));
-                  }}
-                />
-              </span>}
-              {/* what a double-click does, for those who don't know of it. Not in the tab order: Enter opens the tile */}
-            {!!onOpen && <Button
-              className="qa-input-open" size="small" icon="maximize" tabIndex={-1}
-              aria-label={`Open ${name}`} title="Open it full size (double-click, or Enter)"
-              onClick={event => { event.stopPropagation(); setFocused(index); onOpen(index); }}
-              onDoubleClick={event => event.stopPropagation()}
-            />}
-            {tile_badge && <span className="qa-input-badge" id={`${tile_id}-badge`}>{tile_badge}</span>}
+            <div className="qa-input-thumb" style={{ height: picture_height }}>
+              <Picture project={project} input={input} onProblem={onProblem} badge_id={`${tile_id}-folder`}/>
+              {!input.region && !is_removed && <WholeLabels labels={input.whole_labels} disagreements={input.disagreements} id={`${tile_id}-labels`}/>}
+              {tile_badge && <span className="qa-input-badge" id={`${tile_id}-badge`}>{tile_badge}</span>}
             </div>
             <div className="qa-input-caption">
-              <span className="qa-input-name">{file_name}</span>
+              {/* its page: in a new tab with ctrl, as any link. Not in the tab order: Enter opens the tile */}
+              {onOpen && project
+                ? <a
+                    className="qa-input-name" href={input_link(project, input)} tabIndex={-1}
+                    onClick={event => {
+                      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) event.stopPropagation();
+                      else event.preventDefault();
+                    }}
+                  >{file_name}</a>
+                : <span className="qa-input-name">{file_name}</span>}
               <span id={`${tile_id}-meta`} className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
             </div>
+            {!!onSelectionChange && <TilePick checked={selection.selected.has(key)} label={`Select ${name}`} pick={event => pick(event, index)}/>}
           </div>;
         })}
       </div>)}

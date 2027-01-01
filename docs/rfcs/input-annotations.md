@@ -17,7 +17,8 @@ So an annotation has named fields (labels, a description, a color, attributes), 
 - Training and evaluation code reads crops: a collection whose members are an input plus a rectangle, so that
   `for item in collection: item.region` works.
 - Nothing more in the web app: no polygons, masks, keypoints or labeling queues. Those stay in CVAT, Label Studio
-  or FiftyOne, synced back later (data plan, "host them, don't rebuild them").
+  or FiftyOne, synced back later (data plan, "host them, don't rebuild them"). (Outlines and points came in December 2026, with
+  lines of a text and labels of whole files: `docs/design/data-pages.md`.)
 
 ## Proposal
 

@@ -85,6 +85,9 @@ export class Comparison {
     this.region = null;
     // the panes that showed the whole image before they resized
     this.refit = new Set();
+    // the region last gone to, and whether the pane resized while it showed, or on the way there
+    this.focused = null;
+    this.refocus = false;
     this.onClick = null;
     this.listeners = new Set();
     this.drawListeners = new Set();
@@ -190,11 +193,16 @@ export class Comparison {
     const { viewport } = viewer;
     const resize = viewport.resize.bind(viewport);
     viewport.resize = (...args) => {
-      if (this.images[name]?.item && showsWholeImage(viewport)) this.refit.add(name);
+      if (name === 'a' && this.focused && this.isFocused(this.focused)) this.refocus = true;
+      else if (this.images[name]?.item && showsWholeImage(viewport)) this.refit.add(name);
       return resize(...args);
     };
     viewer.addHandler('update-viewport', () => {
       if (this.refit.delete(name)) viewport.goHome(true);
+      if (name === 'a' && this.refocus) {
+        this.refocus = false;
+        this.focusRegion(this.focused, { immediately: true });
+      }
       this.scheduleDraw();
       for (const entry of this.paneListeners) if (entry.name === name) entry.listener();
     });
@@ -534,6 +542,7 @@ export class Comparison {
   focusRegion(region, { immediately = reducedMotion() } = {}) {
     const focus = this.focusOf(region);
     if (!focus) return false;
+    this.focused = region;
     this.lead('a');
     const { viewport } = this.viewers.a;
     const width = 1 / focus.zoom, height = width / viewport.getAspectRatio();
@@ -550,18 +559,19 @@ export class Comparison {
     return Math.abs(viewport.getZoom(false) / Math.max(focus.zoom, viewport.getMinZoom()) - 1) < 0.02 && viewport.getBounds(false).containsPoint(focus.center);
   }
 
-  // Moves only when the region isn't all in view: at the same zoom when it fits
+  // Moves only when the region isn't all in view: at the same zoom when it fits. Returns false when there's nothing to show yet
   revealRegion(region) {
     const focus = this.focusOf(region);
-    if (!focus) return;
+    if (!focus) return false;
     const { viewport } = this.viewers.a;
     const { rect, center } = focus;
     const bounds = viewport.getBounds(false);
-    if (rect.x >= bounds.x && rect.y >= bounds.y && rect.x + rect.width <= bounds.x + bounds.width && rect.y + rect.height <= bounds.y + bounds.height) return;
-    if (rect.width > 0.9 * bounds.width || rect.height > 0.9 * bounds.height) return void this.focusRegion(region);
+    if (rect.x >= bounds.x && rect.y >= bounds.y && rect.x + rect.width <= bounds.x + bounds.width && rect.y + rect.height <= bounds.y + bounds.height) return true;
+    if (rect.width > 0.9 * bounds.width || rect.height > 0.9 * bounds.height) return this.focusRegion(region);
     this.lead('a');
     viewport.panTo(center, reducedMotion());
     viewport.applyConstraints(reducedMotion());
+    return true;
   }
 
   // Centers the view on an image point, e.g. from the minimap

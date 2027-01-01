@@ -265,11 +265,11 @@
   },
   {
    "name": "qa annotations",
-   "help": "The regions people and tools marked on inputs, in QA-Board.",
+   "help": "What people and tools marked on inputs, in QA-Board.",
    "commands": [
     {
      "name": "qa annotations import",
-     "help": "Save the boxes of a COCO file in a set of annotations, made if there's none: `qa annotations import labels/road-users labels.json --images /mnt/data/street`.\nRun it again when the file changes: boxes are added, updated and deleted to follow it, except what people changed in QA-Board. For\nother formats: qaboard.annotations.save().",
+     "help": "Save the boxes of a COCO file, and its outlines with --outlines, in a set of annotations, made if there's none:\n`qa annotations import labels/road-users labels.json --images /mnt/data/street`. Run it again when the file changes: annotations are added, updated and deleted\nto follow it, except what people changed in QA-Board. For other formats: qaboard.annotations.save().",
      "arguments": [
       {
        "names": [
@@ -293,6 +293,12 @@
        ],
        "type": "text",
        "help": "The folder of the file's images, from the current folder. Default: the file's own folder."
+      },
+      {
+       "names": [
+        "--outlines"
+       ],
+       "help": "Keep the outlines of objects drawn as one polygon, not only their boxes."
       },
       {
        "names": [

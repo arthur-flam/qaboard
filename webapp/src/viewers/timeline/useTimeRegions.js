@@ -214,7 +214,7 @@ export const useTimeRegions = (props, player) => {
       return null;
     }
     say(null);
-    const id = onRegionCreate({ ...region, ...times, ...(by ? { by } : {}) }) ?? null;
+    const id = onRegionCreate({ ...region, ...times, ...(by ? { by, playing: player.isPlaying() } : {}) }) ?? null;
     if (id !== null && props.selectedRegion === undefined) setSelected(id);
     if (drawn && isTimed(region) && !player.isPlaying()) player.seek(region.start);
     return id;
@@ -248,7 +248,7 @@ export const useTimeRegions = (props, player) => {
   const startHere = () => Math.min(lastTime(duration), frames ? frames.at(player.time()) : player.time());
   const endHere = () => frames ? frames.next(player.time()) : player.time();
   const complete = (from, to, options) => create(fitInterval({ start: from, end: to }, limits, to < from ? 'end' : 'start'), options);
-  // by: 'keys': people go on listening, the app doesn't ask them for a label
+  // by: 'keys', with whether it's `playing`: then people go on listening, the app doesn't ask them for a label
   const completeAtPlayhead = (from, to) => complete(from, to, { by: 'keys' });
   const markStart = () => {
     const at = startHere();

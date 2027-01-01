@@ -15,6 +15,9 @@ import {
 import { http, errorMessage, reason_messages } from "../../api/http";
 import { userQuery, logged_out_user, setUser, forgetProjects } from "../../api/queries";
 import { useSiteConfig } from "../../hooks/server";
+import { usePersonStore } from "../../hooks/person";
+import { useUnsavedStore } from "../../inputs/keepTrying";
+import { plural_number } from "../../utils/plural";
 import { loginUrl } from "../../login/api";
 import { requestLogin } from "./login";
 import { pendingRequestsQuery } from "../../admin/api";
@@ -161,9 +164,20 @@ export const useSignOut = ({ onLeave } = {}) => {
   const queryClient = useQueryClient();
   const user = useQuery(userQuery).data ?? logged_out_user;
   const { login_type } = useSiteConfig();
-  return () => {
+  const signOut = () => {
+    const { waiting, why } = useUnsavedStore.getState();
+    if (waiting === 0) return leave();
+    toaster.show({
+      message: `${plural_number(waiting, 'change')} to annotations not saved yet: ${why.replace(/\.$/, '')}. ${login_type === 'SAML'
+        ? `Signing out loses ${waiting === 1 ? 'it' : 'them'}.` // it leaves the page
+        : `If you sign out, ${waiting === 1 ? 'it waits' : 'they wait'} in this tab until you sign in again.`}`,
+      icon: 'warning-sign', intent: Intent.WARNING, timeout: 0, action: { text: 'Sign out anyway', onClick: leave },
+    }, 'sign-out-unsaved');
+  };
+  const leave = () => {
     const display_name = user.full_name ?? user.user_name;
     queryClient.setQueryData(userQuery.queryKey, logged_out_user);
+    usePersonStore.setState({ id: '' });
     if (login_type === "SAML") {
       onLeave?.();
       forgetProjects(queryClient);
@@ -180,6 +194,7 @@ export const useSignOut = ({ onLeave } = {}) => {
         toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 3000 });
       });
   };
+  return signOut;
 };
 
 const AuthButton = ({ appSider }) => {

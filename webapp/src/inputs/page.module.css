@@ -1,0 +1,84 @@
+/* What the pages of inputs, of collections and of annotations have in common */
+
+/* Below the fixed navbar, like the project's other pages */
+.page {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 66px clamp(16px, 3%, 32px) 96px;
+}
+.page h1:global(.bp6-heading) {
+  margin: 0;
+}
+.lede {
+  max-width: 720px;
+  margin: 4px 0 0;
+}
+/* a link's look, for what stays on the page */
+.word {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--qa-link);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.word:hover {
+  text-decoration: underline;
+}
+.word[aria-pressed="true"] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.word:focus-visible {
+  outline: 2px solid var(--qa-intent-primary);
+  outline-offset: 1px;
+}
+/* shows once it has the focus */
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.skip {
+  align-self: flex-start;
+}
+.badges {
+  display: inline-flex;
+  gap: 4px;
+  max-width: 100%;
+}
+
+/* over the bottom of the page */
+.notices {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.notices[data-raised] {
+  bottom: 72px;
+}
+.notices:empty {
+  display: none;
+}
+.notices > :global(.bp6-callout) {
+  width: fit-content;
+  max-width: 100%;
+  background: var(--qa-surface);
+  box-shadow: 0 0 0 1px var(--qa-border), 0 4px 16px rgba(17, 20, 24, 0.25);
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}

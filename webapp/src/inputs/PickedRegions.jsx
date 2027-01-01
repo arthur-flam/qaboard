@@ -6,7 +6,9 @@ import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, Intent, S
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
 import { members_words } from "./api";
 import { clean_labels } from "./annotations";
+import { useFocusBack } from "./collections/useFocusBack";
 import { crop_member, relabel } from "./picked";
+import { CollectionMenu, SelectionBar } from "./SelectionBar";
 import { plural_number } from "../utils/plural";
 
 // "a.png and 2 others"
@@ -15,8 +17,11 @@ const images_of = picked => {
   return paths.length === 1 ? paths[0] : `${paths[0]} and ${plural_number(paths.length - 1, 'other')}`;
 };
 
-// `editor`: the viewer's (useAnnotationEditor), to change the regions: without it, on a page, only collections
-export const PickedRegions = ({ project, ticks, editor, set_name, style }) => {
+// `editor`: to change the regions, {can_change(pick), relabelMany, removeMany, label_keys} and in the viewer {copyMany, draw_group}: see useTicks.js.
+// Without it, on a page, only collections
+// `said`: how they were chosen
+// `in_bar`: in a page's bar (SelectionBar.jsx), else in the viewer's panel. In a bar, `more`: selects more of them, `children`: what else the page does with them, first
+export const PickedRegions = ({ project, ticks, editor, set_name, style, said = 'ticked', in_bar, more, children }) => {
   const [dialog, setDialog] = useState(null);
   const { picked, clear } = ticks;
   if (picked.length === 0) return null;
@@ -29,26 +34,41 @@ export const PickedRegions = ({ project, ticks, editor, set_name, style }) => {
   // copies: of those that aren't in the set already
   const to_copy = editor?.draw_group ? picked.filter(pick => pick.annotation.group !== editor.draw_group.id) : [];
   const run = task => { close(); task(); };
-  return <div className="qa-crop-actions" role="group" aria-label="Ticked regions" style={style}>
-    <strong aria-live="polite">{members_words(ids.length ? ids : picked.map(pick => ({ input: pick.input.id, region: {} })))} ticked</strong>
-    <Button size="small" variant="minimal" text="Clear" onClick={clear}/>
-    <span style={editor ? { flexBasis: '100%', height: 0 } : { flex: 1 }}/>
-    <Button size="small" icon="folder-new" text="Save as collection" disabled={ids.length === 0} onClick={() => setDialog('save')}/>
-    <Button size="small" icon="add-to-folder" text="Add to collection…" disabled={ids.length === 0} onClick={() => setDialog('add')}/>
-    {to_copy.length > 0 && <Button size="small" icon="duplicate" text={`Copy to ${editor.draw_group.name}`} title={to_copy.length < picked.length ? `${to_copy.length} of them: the others are in it` : undefined} onClick={() => run(() => editor.copyMany(to_copy))}/>}
-    {mine.length > 0 && <>
-      <Button size="small" icon="tag" text="Labels…" onClick={() => setDialog('labels')}/>
-      <Button size="small" icon="trash" intent={Intent.DANGER} variant="outlined" text={mine.length < picked.length ? `Delete ${mine.length}` : 'Delete'} title={mine.length < picked.length ? `You can't change the other ${picked.length - mine.length}` : undefined} onClick={() => run(() => editor.removeMany(mine))}/>
-    </>}
+  // on a page, they can be about a whole input too: what it lists are annotations
+  const words = `${in_bar ? plural_number(picked.length, 'annotation') : members_words(ids.length ? ids : picked.map(pick => ({ input: pick.input.id, region: {} })))} ${said}`;
+  const name = in_bar ? 'Selection' : `${said[0].toUpperCase()}${said.slice(1)} regions`;
+  const size = in_bar ? undefined : 'small';
+  const change_labels = mine.length > 0 && <Button size={size} icon="tag" text="Labels…" onClick={() => setDialog('labels')}/>;
+  const remove = mine.length > 0 && <Button
+    size={size} icon="trash" intent={Intent.DANGER} variant="outlined" text={mine.length < picked.length ? `Delete ${mine.length}` : 'Delete'}
+    title={mine.length < picked.length ? `You can't change the other ${picked.length - mine.length}` : undefined} onClick={() => run(() => editor.removeMany(mine))}
+  />;
+  return <>
+    {in_bar ? <SelectionBar label={name} said={words} onClear={clear} more={more}>
+      {children}
+      {change_labels}
+      <CollectionMenu onOpen={setDialog} disabled={ids.length === 0}/>
+      {remove}
+    </SelectionBar> : <div className="qa-crop-actions" role="group" aria-label={name} style={style}>
+      <strong aria-live="polite">{words}</strong>
+      <Button size="small" variant="minimal" text="Clear" onClick={clear}/>
+      <span style={{ flexBasis: '100%', height: 0 }}/>
+      <Button size="small" icon="folder-new" text="Save as collection" disabled={ids.length === 0} onClick={() => setDialog('save')}/>
+      <Button size="small" icon="add-to-folder" text="Add to collection…" disabled={ids.length === 0} onClick={() => setDialog('add')}/>
+      {to_copy.length > 0 && <Button size="small" icon="duplicate" text={`Copy to ${editor.draw_group.name}`} title={to_copy.length < picked.length ? `${to_copy.length} of them: the others are in it` : undefined} onClick={() => run(() => editor.copyMany(to_copy))}/>}
+      {change_labels}
+      {remove}
+    </div>}
     {dialog === 'save' && <SaveCollectionDialog project={project} ids={ids} inputs={inputs} notes={notes} isOpen onClose={close} onSaved={clear}/>}
     {dialog === 'add' && <AddToCollectionDialog project={project} ids={ids} inputs={inputs} notes={notes} isOpen onClose={close} onSaved={clear}/>}
-    {dialog === 'labels' && <LabelsDialog picks={mine} others={picked.length - mine.length} onClose={close} known={editor.label_keys.keys} onSave={labels_of => run(() => editor.relabelMany(mine, labels_of))}/>}
-  </div>;
+    {dialog === 'labels' && <LabelsDialog dark={!in_bar} picks={mine} others={picked.length - mine.length} onClose={close} known={editor.label_keys.keys} onSave={labels_of => run(() => editor.relabelMany(mine, labels_of))}/>}
+  </>;
 };
 
 // The labels of the ticked regions: replaced, which is what people do most (as a key 1-9 does), or some added and some removed.
-// `known`: the labels at hand. `onSave(labels_of)`: labels => the new ones
-const LabelsDialog = ({ picks, others, known = [], onSave, onClose }) => {
+// `known`: the labels at hand. `onSave(labels_of)`: labels => the new ones. `dark`: over the viewer
+const LabelsDialog = ({ dark, picks, others, known = [], onSave, onClose }) => {
+  useFocusBack();
   const [replaces, setReplaces] = useState(true);
   const id = useId();
   const [removed, setRemoved] = useState([]);
@@ -59,7 +79,7 @@ const LabelsDialog = ({ picks, others, known = [], onSave, onClose }) => {
   const toggle = label => setRemoved(removed.includes(label) ? removed.filter(l => l !== label) : [...removed, label]);
   const to_add = clean_labels([...added, ...text.split(',')]);
   const suggested = clean_labels([...known, ...counts.keys()]).filter(label => !added.includes(label));
-  return <Dialog isOpen onClose={onClose} className={Classes.DARK} title={`Labels of ${plural_number(picks.length, 'region')}`} icon="tag" style={{ width: 460, maxWidth: 'calc(100vw - 32px)' }}>
+  return <Dialog isOpen onClose={onClose} className={dark ? Classes.DARK : undefined} title={`Labels of ${plural_number(picks.length, 'region')}`} icon="tag" style={{ width: 460, maxWidth: 'calc(100vw - 32px)' }}>
     <form onSubmit={event => { event.preventDefault(); onSave(replaces ? () => to_add : labels => relabel(labels, { added: to_add, removed })); }}>
       <DialogBody>
         {others > 0 && <p className={Classes.TEXT_MUTED}>You can't change the other {others.toLocaleString('en')}.</p>}

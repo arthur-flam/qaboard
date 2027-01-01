@@ -20,7 +20,8 @@ import sysconfig
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from .matching import INPUT_REGION, is_interval, is_region
+from .matching import INPUT_REGION
+from .regions import is_interval, is_lines, is_point, is_region
 from .run import RunContext
 from .words import plural
 
@@ -146,8 +147,20 @@ HOW_TO_READ_TIMES = '''In run(), keep only the region, e.g. for a sound:
       samples = samples[int(start * sample_rate):int(end * sample_rate)]'''
 
 
+HOW_TO_READ_LINES = '''In run(), keep only the region, e.g. for a text:
+  if context.annotation:
+      region = context.annotation["region"]
+      lines = lines[region["first_line"] - 1:region["last_line"]]    # from 1, both included'''
+
+HOW_TO_READ_POINT = '''In run(), use only the region, e.g. for an image:
+  if context.annotation:
+      x, y = (context.annotation["region"][k] for k in "xy")    # in pixels, not always whole
+      around = image.crop((x - 32, y - 32, x + 32, y + 32))    # PIL'''
+
+
 def how_to_read(run_context: RunContext) -> str:
-  return HOW_TO_READ_TIMES if is_interval(run_context.extra_parameters.get(INPUT_REGION)) else HOW_TO_READ
+  region = run_context.extra_parameters.get(INPUT_REGION)
+  return HOW_TO_READ_TIMES if is_interval(region) else HOW_TO_READ_LINES if is_lines(region) else HOW_TO_READ_POINT if is_point(region) else HOW_TO_READ
 
 
 def message(runs: int = 1, total: int = 1) -> str:

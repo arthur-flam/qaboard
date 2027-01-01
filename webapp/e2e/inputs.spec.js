@@ -1,8 +1,7 @@
 // The Inputs page, the Collections page and a collection's page, against a mocked API: they load, select, open the viewer, without errors.
 import fs from 'node:fs';
-import zlib from 'node:zlib';
 import { test, expect } from './fixtures/test';
-import { info, tile } from './fixtures/iiif';
+import { info, png as png_of, tile } from './fixtures/iiif';
 
 const project = 'group/repo';
 const commit = {
@@ -44,6 +43,14 @@ const api = {
   '/api/v1/collections': { collections: [collection] },
   '/api/v1/collections/7': { ...collection, version, versions: [version] },
   '/api/v1/collections/7/inputs': { inputs: inputs.slice(0, 3), total: 3 },
+  '/api/v1/collections/7/summary': {
+    version: 1, inputs: 3, members: 3, regions: 0, region_inputs: 0, kinds: [{ kind: 'image', count: 3 }], location: '/data', here: 0, folders: [],
+    metadata: [{ key: 'weather', type: 'text', count: 3, distinct: 2, values: [{ value: 'rain', count: 2 }, { value: 'snow', count: 1 }] }],
+    annotations: { annotated: 1, of: 3, labels: [{ label: 'car', count: 1 }] }, region_types: [], region_labels: [], missing_files: 0, never_run: 0,
+  },
+  '/api/v1/collections/7/batches': { next: null, batches: [{
+    id: 1, label: 'nightly', project, commit: 'abc123', branch: 'master', message: 'Hello world', user_name: 'alice', committer_name: 'Alice', last_run_at: '2026-09-02T10:00:00Z', runs: 3, pending: 0, failed: 0, deleted: 0, versions: [1],
+  }] },
 };
 
 const mockApi = async page => {
@@ -72,16 +79,19 @@ test.afterEach(async ({}, testInfo) => {
 test('inputs: select, then open one', async ({ page }) => {
   await page.goto(`/${project}/inputs`);
   await expect(page.getByRole('heading', { name: 'Inputs' })).toBeVisible();
-  await page.getByRole('gridcell', { name: 'IMG_1.raw' }).click();
-  await page.getByRole('gridcell', { name: 'IMG_3.raw' }).click({ modifiers: ['Shift'] });
+  const box = name => page.getByRole('gridcell', { name }).getByRole('checkbox');
+  await box('IMG_1.raw').click();
+  await box('IMG_3.raw').click({ modifiers: ['Shift'] });
   await expect(page.getByText('3 inputs selected')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   // the placeholders say why there's no preview
   await expect(page.getByText('No preview for .raw').first()).toBeVisible();
-  await page.getByRole('gridcell', { name: 'IMG_2.raw' }).dblclick();
+  await page.getByRole('gridcell', { name: 'IMG_2.raw' }).click();
   await expect(page.getByRole('dialog', { name: /IMG_2.raw/ })).toBeVisible();
   await expect(page).toHaveURL(/input=night\/IMG_2.raw/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('3 inputs selected')).toBeVisible();
 });
 
 test('inputs: filter by date, in the timeline and the calendar', async ({ page }) => {
@@ -114,11 +124,19 @@ test('a collection', async ({ page }) => {
   await page.goto(`/${project}/collections/7`);
   await expect(page.getByRole('heading', { name: /hard-cases/ })).toBeVisible();
   await expect(page.getByRole('gridcell', { name: 'IMG_3.raw' })).toBeVisible();
-  await page.getByRole('tab', { name: /Batch file/ }).click();
+  await expect(page.getByRole('link', { name: /nightly/ })).toHaveAttribute('href', /commit\/abc123\?batch=nightly$/);
+  // a value of what's in it filters its inputs
+  await page.getByRole('region', { name: 'weather' }).getByRole('button', { name: /rain/ }).click();
+  await expect(page).toHaveURL(/meta=/);
+  await page.getByRole('region', { name: 'weather' }).getByRole('button', { name: /rain/ }).click();
+  await expect(page).not.toHaveURL(/meta=/);
+  await page.getByRole('button', { name: 'How to run on it', exact: true }).first().click();
   await expect(page.getByLabel('qa/batches.yaml')).toContainText(/collections:\s+- night\/hard-cases@1/);
   await expect(page.getByLabel('qa/batches.yaml')).not.toContainText('- collection:');
-  await page.getByRole('tab', { name: /Python/ }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Python' })).toContainText('for item in collection:');
+  await page.getByRole('tab', { name: 'In Python' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'In Python' })).toContainText('for item in collection:');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   // back to the Collections: their own page, apart from the Inputs
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: /Collections/ }).click();
   await expect(page).toHaveURL(new RegExp(`/${project}/collections$`));
@@ -133,39 +151,14 @@ test('the Collections page, from the sidebar', async ({ page }) => {
   await expect(entry).toHaveClass(/bp6-active/);
   await expect(page.getByRole('navigation', { name: 'Navigation' }).getByRole('link', { name: /^Inputs/ })).not.toHaveClass(/bp6-active/);
   await page.getByRole('searchbox', { name: 'Search collections' }).fill('hard');
-  await expect(page.getByRole('link', { name: 'hard-cases' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /hard-cases$/ })).toBeVisible();
   await page.getByRole('button', { name: 'New collection' }).click();
   await page.getByRole('region', { name: 'New collection' }).getByRole('link', { name: /Select inputs/ }).click();
   await expect(page).toHaveURL(new RegExp(`/${project}/inputs`));
 });
 
-// A PNG of w x h pixels (a gradient), for an input browsers decode: the image viewer opens its file
-const crc_table = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-const crc32 = buffer => {
-  let c = 0xffffffff;
-  for (const byte of buffer) c = crc_table[(c ^ byte) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-};
-const png = (w, h) => {
-  const chunk = (type, data) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(w, 0);
-  header.writeUInt32BE(h, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const rows = Buffer.concat(Array.from({ length: h }, (_, y) => Buffer.from([0, ...Array.from({ length: w }, (_, x) => [x % 256, y % 256, 128]).flat()])));
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
-};
+// A gradient, for an input browsers decode: the image viewer opens its file
+const png = (w, h) => png_of(w, h, (x, y) => [x % 256, y % 256, 128]);
 
 test('inputs: draw an annotation in the viewer', async ({ page }) => {
   const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
@@ -189,7 +182,7 @@ test('inputs: draw an annotation in the viewer', async ({ page }) => {
   const viewer = page.getByRole('dialog', { name: /chart.png/ });
   await expect(viewer).toBeVisible();
   const panel = viewer.getByRole('region', { name: 'Annotations' });
-  await expect(panel.getByRole('combobox', { name: 'Draw into' })).toHaveValue('5');
+  await expect(panel.getByRole('combobox', { name: 'Save in' })).toHaveValue('5');
   // the image, then the Draw tool (r): drag on it
   const editor = viewer.getByTestId('qiv-region-editor');
   await expect(viewer.getByRole('button', { name: 'Draw', exact: true })).toBeVisible();
@@ -300,7 +293,7 @@ const annotations_server = async (page, me, where, state) => {
   const open = async () => {
     await page.goto(`/${where}/inputs?input=31`);
     const panel = page.getByRole('dialog', { name: /chart.png/ }).getByRole('region', { name: 'Annotations' });
-    await expect(panel.getByRole('combobox', { name: 'Draw into' })).toBeVisible();
+    await expect(panel.getByRole('combobox', { name: 'Save in' })).toBeVisible();
     return panel;
   };
   return open;
@@ -319,7 +312,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
 
   // no set to make: the first box goes to alice's own, and the panel says it
   let panel = await open_alice();
-  await expect(panel.getByRole('combobox', { name: 'Draw into' })).toHaveValue('own');
+  await expect(panel.getByRole('combobox', { name: 'Save in' })).toHaveValue('own');
   await panel.getByRole('button', { name: 'Add region' }).click();
   await expect(panel.getByRole('list', { name: 'Your sets' })).toContainText('alice/annotations');
   await expect(page.getByText('Added a region to your own set, alice/annotations')).toBeVisible();
@@ -335,7 +328,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   await share(panel, /Only you edit it/, 'Who can edit its annotations: Everyone who sees it');
   await expect.poll(() => state.sets[0].editors).toBe('everyone');
   theirs = await open_bob();
-  await theirs.getByRole('combobox', { name: 'Draw into' }).selectOption({ label: 'alice/annotations (by Alice A)' });
+  await theirs.getByRole('combobox', { name: 'Save in' }).selectOption({ label: 'alice/annotations (by Alice A)' });
   await theirs.getByRole('button', { name: 'Add region' }).click();
   await expect.poll(() => state.annotations.map(f => [f.set_id, f.created_by.user_name])).toEqual([[1, 'alice'], [1, 'bob']]);
 
@@ -348,7 +341,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   await alert.getByRole('button', { name: `Only show it in ${project}` }).click();
   await expect(panel.getByRole('button', { name: `Only seen from ${project}. Everyone who sees it can edit its annotations.` })).toBeVisible();
   theirs = await open_bob();
-  await expect(theirs.getByText('No annotations yet.')).toBeVisible();
+  await expect(theirs.getByRole('heading', { name: 'Regions 0' })).toBeVisible();
 });
 
 // A server that keeps the regions of its inputs: { [id]: { path, body, contentType, size? } }. => what it has, by input
@@ -531,7 +524,9 @@ test("inputs: a raw opens with the site's image server at its full size, not as 
   await page.goto(`/${project}/inputs?input=33`);
   const viewer = page.getByRole('dialog', { name: /full.raw/ });
   const panel = viewer.getByRole('region', { name: 'Annotations' });
-  await expect(panel.getByTestId('annotations-frame')).toHaveText("In the input's pixels, 4000×2000.");
+  await expect(panel.getByRole('combobox', { name: 'Save in' })).toBeVisible();
+  // nothing is scaled: nothing to say
+  await expect(panel.getByTestId('annotations-frame')).toHaveCount(0);
   await expect(viewer.locator('.qiv-zoom')).toHaveText(/%/);
   await expect.poll(() => tiles.length).toBeGreaterThan(0);
   await expect(viewer.getByText('preview', { exact: true })).toHaveCount(0);

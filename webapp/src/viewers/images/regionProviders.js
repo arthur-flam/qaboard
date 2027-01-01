@@ -39,7 +39,7 @@ import { http } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
 import { is_time_region, run_view } from '../runView';
 import { place_on_image } from './regionPlacement';
-import { is_box, labels_text } from '../../utils/runArea';
+import { is_box, is_point, labels_text } from '../../utils/runArea';
 import { LABEL_COLORS, colorIndex, is_color } from '../media/media';
 import { resetAfterEachTest } from '../../testState';
 import { input_link } from '../../inputs/address';
@@ -167,11 +167,14 @@ const said_of = said => ({
   ...(is_color(said?.color) ? { color: said.color } : {}),
 });
 
-// What the viewer draws of an annotation's region, by its type: boxes. null for some time of a sound or a video (their viewers show them), for a type
+// What the viewer draws of an annotation's region, by its type: boxes, outlines, points. An outline with too many corners for the run's data
+// comes without them: its box. null for some time of a sound or a video (their viewers show them), for a type
 // this version doesn't know, and for annotations about the whole input
 const drawn_region = region => {
   switch (region?.type ?? 'bbox') {
     case 'bbox': return is_box(region) ? { x: region.x, y: region.y, w: region.w, h: region.h } : null;
+    case 'polygon': return is_box(region) ? { type: 'polygon', x: region.x, y: region.y, w: region.w, h: region.h, ...(region.points ? { points: region.points } : {}) } : null;
+    case 'point': return is_point(region) ? { type: 'point', x: region.x, y: region.y } : null;
     default: return null;
   }
 };
@@ -196,7 +199,7 @@ export const qaboardAnnotationsToRegions = ({ annotations = [], sets = [], image
       id: a.id,
       public_id: a.public_id,
       group: a.group,
-      x: a.x, y: a.y, w: a.w, h: a.h,
+      ...drawn_region(a),
       imageWidth: a.image_width ?? image_width,
       imageHeight: a.image_height ?? image_height,
       label: a.labels.join(', ') || by_id[a.group].name,
@@ -218,7 +221,8 @@ export const USED_GROUP = 'used';
 export const run_annotations = (found, output, used_on = true) => {
   const used = used_annotations(output);
   const now = new Map((found?.regions ?? []).flatMap(region => [[String(region.id), region], [String(region.public_id), region]]));
-  const same = (a, b) => ['x', 'y', 'w', 'h'].every(key => a[key] === b[key]);
+  // (corners: when both have them)
+  const same = (a, b) => ['x', 'y', 'w', 'h'].every(key => a[key] === b[key]) && (!a.points || !b.points || JSON.stringify(a.points) === JSON.stringify(b.points));
   // the sets' regions by the annotation the run used: 'same' isn't drawn twice
   const since = new Map();
   const regions = used.map(({ id, set, labels, region, ...annotation }) => {
@@ -310,12 +314,35 @@ export const groupColors = groups => {
 };
 
 // The color of a set of annotations: people's, else an automatic one. It only depends on the set, never on the others of the image, the project
-// or those people see: a set has one color, everywhere and for everyone. So two sets can have the same: people choose one's.
+// or those people see: a set has one color for everyone. So two sets can have the same: pages that show many tell them apart (distinct_colors),
+// and people can choose one's.
 // `color_index`: the server gives ten sets made in a row the ten colors, easy to tell apart as thin lines, also from those of new and the reference
 const SET_COLORS = ['#fbb360', '#ee66ee', '#72ca9b', '#f5498b', '#d1f26d', '#c0b0ff', '#bb8877', '#50b8f5', '#22d022', '#80f8f8'];
 // ...of a name, e.g. a group of boxes
 export const automatic_color = name => SET_COLORS[colorIndex(name, SET_COLORS.length)];
 export const set_color = set => is_color(set?.color) ? set.color : Number.isInteger(set?.color_index) ? SET_COLORS[set.color_index % SET_COLORS.length] : automatic_color(set?.id);
+// For a new set: the first automatic color that none of these sets has, else undefined
+export const free_color = sets => {
+  const taken = new Set(sets.map(set => set_color(set).toLowerCase()));
+  return SET_COLORS.find(color => !taken.has(color));
+};
+// More of them, for the pages that show more than ten sets
+const MORE_SET_COLORS = ['#7961db', '#e8590c', '#1f9e9e', '#9b9b26', '#a8b3c5', '#ffc9d6'];
+// The colors of the sets that one page shows, by id: each its own, but for those whose color an older one has: one that's free, while there
+// are some. The colors people chose stay. `known`: what this said for those that were there before: they keep it
+export const distinct_colors = (sets, known = new Map()) => {
+  // (one that isn't made yet has no number)
+  const age = set => Number(set.id) || Infinity;
+  const colors = new Map(), taken = new Set();
+  const give = (set, color) => { colors.set(set.id, color); taken.add(color.toLowerCase()); };
+  const first = color => !taken.has(color.toLowerCase());
+  for (const set of sets) if (is_color(set.color)) give(set, set.color);
+  for (const [id, color] of known) if (!colors.has(id)) give({ id }, color);
+  const left = sets.filter(set => !colors.has(set.id)).sort((a, b) => age(a) - age(b) || 0);
+  for (const set of left) if (first(set_color(set))) give(set, set_color(set));
+  for (const set of left) if (!colors.has(set.id)) give(set, [...SET_COLORS, ...MORE_SET_COLORS].find(first) ?? set_color(set));
+  return colors;
+};
 
 // { groups, annotations } (from the server) as { groups, regions } (for the viewer). Groups get a color, their count,
 // and the user's first (mine), then the largest

@@ -229,7 +229,7 @@ const grown = array => {
 };
 const pause = () => new Promise(resolve => { setTimeout(resolve); });
 
-// => { columns: [{ name, unit, kind: 'number' | 'date' | 'text', values }], length: rows, before, uneven, ... }
+// => { columns: [{ name, unit, kind: 'number' | 'date' | 'text', values }], length: rows, before, uneven, starts: where each row is in the text, ... }
 //    values: a Float64Array for numbers (NaN: missing), else texts
 // partial: only the start of the file was read: its last line may be cut. path: for its extension
 // signal: stops reading when aborted
@@ -311,7 +311,7 @@ export const read_table = async (text_, { path, partial = false, signal } = {}) 
     const sample = values.slice(0, 50).filter(value => value.trim());
     return { name, unit, kind: sample.length > 0 && sample.every(value => DATE.test(value.trim())) ? 'date' : 'text', values };
   });
-  return { columns, length, before: head.before, uneven, has_names: head.has_names, row_cells };
+  return { columns, length, before: head.before, uneven, has_names: head.has_names, row_cells, starts: starts.subarray(0, length) };
 };
 
 const has_value = (numbers, length) => {

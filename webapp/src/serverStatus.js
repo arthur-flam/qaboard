@@ -27,6 +27,13 @@ export const useServerStatus = create(() => ({ outage: null, read_only: null, ch
 const outage_messages = new Set();
 export const isOutageMessage = message => typeof message === 'string' && [...outage_messages].some(m => message.includes(m));
 
+// ...but one failed request alone isn't an outage: when the health check then answers, no banner comes, and nothing else would say that what
+// people did failed. Their toasts wait for it: shown once if QA-Board is up, dropped if the banner shows. Map(key => show)
+const waiting = new Map();
+export const showIfHealthy = (key, show) => {
+  if (!useServerStatus.getState().outage) waiting.set(key, show);
+};
+
 let timer = null;
 let suspect = null;
 let delay = first_check_delay;
@@ -41,6 +48,7 @@ resetAfterEachTest(() => {
   suspect = null;
   delay = first_check_delay;
   outage_messages.clear();
+  waiting.clear();
 });
 
 const message_of = data => {
@@ -87,6 +95,7 @@ export const checkNow = async () => {
     return;
   }
   // the health check fails too: it's an outage
+  waiting.clear();
   const reason = seen.reason === 'unreachable' && suspect?.reason ? suspect.reason : seen.reason;
   const message = seen.message ?? suspect?.message ?? null;
   const current = useServerStatus.getState().outage;
@@ -104,15 +113,20 @@ const recovered = () => {
   suspect = null;
   delay = first_check_delay;
   outage_messages.clear();
+  const shows = [...waiting.values()];
+  waiting.clear();
   useServerStatus.setState({ outage: null, checking: false });
+  shows.forEach(show => show());
 };
 
 const suspectOutage = found => {
   suspect = found;
   const { outage } = useServerStatus.getState();
   // an admin's maintenance says so: no need to check first
-  if (!outage && found.reason === 'maintenance')
+  if (!outage && found.reason === 'maintenance') {
+    waiting.clear();
     useServerStatus.setState({ outage: { reason: found.reason, message: found.message, since: Date.now() } });
+  }
   if (timer === null && !useServerStatus.getState().checking) checkNow();
 };
 

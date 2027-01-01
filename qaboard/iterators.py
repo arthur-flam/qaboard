@@ -20,12 +20,12 @@ from collections.abc import Callable, Iterator, Sequence
 import click
 
 from . import bucket_inputs
-from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_spec
+from .conventions import NUMERIC_TEXT, is_id, pretty_hash, get_settings, location_from_spec
 from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext, INPUT_REGION
 from .run_annotations import annotation_of, asked_by, with_annotations
-from .matching import MAX_TIME, knows_region
+from .regions import knows_region, region_of
 from . import pipelines
 from .yaml_files import safe_load
 
@@ -453,44 +453,6 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     click.secho(f'WARNING: The collection "{entry.ref}" (version {collection.version}) has no inputs.', fg='yellow', err=True)
   elif not contexts and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
-
-
-def pixels(value) -> int | float:
-  """A coordinate, written like the server does (clean_pixels in backend/inputs/collections.py): to 1/100th of a pixel, 12 and not 12.0"""
-  if isinstance(value, (bool, str)):
-    raise TypeError("a coordinate is a number")
-  number = round(float(value), 2)
-  return int(number) if number % 1 == 0 else number
-
-
-def _box(region: dict) -> dict:
-  box = {key: pixels(region[key]) for key in ('x', 'y', 'w', 'h')}
-  if not (box['x'] >= 0 and box['y'] >= 0 and box['w'] > 0 and box['h'] > 0):  # nor NaN
-    raise ValueError("a box is in the picture, and isn't empty")
-  return box
-
-
-def region_of(region) -> dict | None:
-  """
-  The region of a collection's member as runs get it, None for a whole input: {type: 'bbox', x, y, w, h} (the input's pixels), or
-  {type: 'interval', start, end} in seconds, with x, y, w, h when it has a box. Without a `type`, `start` or `end` make it an interval
-  """
-  if not isinstance(region, dict):
-    return None
-  # the type is part of the run's parameters, so of its identity, like the numbers: always written the same way
-  kind = region.get('type') or ('interval' if region.get('start') is not None or region.get('end') is not None else 'bbox')
-  try:
-    if kind != 'interval':
-      return {'type': kind, **_box(region)}
-    if any(isinstance(region[k], (bool, str)) for k in ('start', 'end')):
-      return None
-    start, end = (round(float(region[k]), 6) for k in ('start', 'end'))
-    if not (0 <= start < end <= MAX_TIME):
-      return None
-    has_box = any(region.get(k) is not None for k in ('x', 'y', 'w', 'h'))
-    return {'type': kind, 'start': start, 'end': end, **(_box(region) if has_box else {})}
-  except (KeyError, TypeError, ValueError, OverflowError):
-    return None
 
 
 def annotation_in(run: dict[str, Any]) -> dict[str, Any] | None:
@@ -1099,7 +1061,7 @@ def iter_runs(runs: list[dict[str, Any]], default_type: str, default_platform: s
       # redone runs of a collection's inputs keep saying which version they used
       collection=run.get('collection') if isinstance(run.get('collection'), str) else None,
       collection_version=_int_or_none(run.get('collection_version')),
-      collection_id=_int_or_none(run.get('collection_id')),
+      collection_id=run.get('collection_id') if is_id(run.get('collection_id')) else None,
       annotation=annotation_in(run),
     )
 

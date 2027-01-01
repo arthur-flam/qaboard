@@ -7,14 +7,16 @@ models/Collection.py.
 Not named collections.py: migrate.sh runs Python from this folder, where it would hide the standard library's.
 """
 import re
+import math
 import datetime
 from typing import Optional, Tuple, List, NamedTuple, Iterable, Dict
 from urllib.parse import quote, urlencode
 
 import yaml
-from qaboard.matching import MAX_TIME
+from qaboard.regions import place_of
 
 from ..access.policy import prefixes, is_valid_project_id
+from . import regions
 from .metadata_sync import numeric_sql
 
 
@@ -86,101 +88,21 @@ def clean_text(value, max_length: int, name: str) -> str:
 # A member of a version: an input's integer id, and the region of it the member is about (a crop), or None
 Member = Tuple[int, Optional[dict]]
 
-# A region's keys: `type` (`bbox` or `interval`, like annotations': annotations.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
-# an interval's start and end in seconds (its box is optional), and `annotation`, the box it came from: {id, labels, description, color, attributes, set, project, version},
-# as it was when the member was saved. Clients send its `id` (integer or public). The server writes the rest once it checked that the user sees it
+# The region of a member has what its type has (qaboard/regions.py), in the input's pixels as shown (EXIF orientation applied), and `annotation`, what it came from: {id, labels, description, color,
+# attributes, set, project, version}, as it was when the member was saved. Clients send its `id` (integer or public). The server writes the rest once it checked that the user sees it
 # (api/collections.py check_regions). Versions are frozen: clients that send members back send it all, only its id is read
-REGION_COORDINATES = ('x', 'y', 'w', 'h')
-REGION_TIMES = ('start', 'end')
-REGION_KEYS = {
-  'bbox': ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'annotation'),
-  'interval': ('type', *REGION_TIMES, *REGION_COORDINATES, 'image_width', 'image_height', 'annotation'),
-}
-MAX_COORDINATE = 1_000_000
-
-
-def clean_times(value: dict, current: Optional[dict] = None, where: str = '', error=CollectionError) -> dict:
-  """An interval's {start, end}, in seconds, 0 <= start < end, kept to the microsecond: those sent, else those of `current`"""
-  times = {}
-  for key in REGION_TIMES:
-    item = value.get(key)
-    if item is None:
-      if current is None:
-        raise error(f"`{where}{key}` is required: an interval has a start and an end, in seconds from the start of the file", reason='invalid_region')
-      item = current[key]
-    # not NaN either: it's between no numbers
-    if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_TIME:
-      raise error(f"`{where}{key}` must be a number of seconds from 0 to {MAX_TIME:,}", reason='invalid_region')
-    # always floats (+ 0.0: not -0.0 either): the same interval is always written the same way
-    times[key] = round(float(item), 6) + 0.0
-  if times['start'] >= times['end']:
-    raise error(f"`{where}end` must be after `{where}start`: {times['start']:g} to {times['end']:g} s is empty", reason='invalid_region')
-  return times
-
-
-def clean_pixels(item, key: str, where: str = '', error=CollectionError):
-  """
-  x, y, w or h: a number of pixels, w and h > 0, kept to 1/100th: boxes of datasets (COCO...) and of models aren't on whole pixels.
-  Always written the same way: 12, never 12.0
-  """
-  # not NaN either: it's between no numbers
-  if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_COORDINATE:
-    raise error(f"`{where}{key}` must be a number of the input's pixels from 0 to {MAX_COORDINATE:,}", reason='invalid_region')
-  pixels: float = round(float(item), 2)
-  if key in ('w', 'h') and not pixels:
-    raise error(f"`{where}{key}` must be more than 0", reason='invalid_region')
-  return int(pixels) if pixels == int(pixels) else pixels
-
-
-def goes_out(region: dict, width: float, height: float) -> bool:
-  """Whether a box goes out of an image of this size. Each number is rounded: their sum can be 1/100th more"""
-  return round(region['x'] + region['w'] - width, 2) > 0.01 or round(region['y'] + region['h'] - height, 2) > 0.01
-
 
 def clean_region(value, where: str = 'region') -> Optional[dict]:
   """
-  A member's region: {x, y, w, h} (w, h > 0) and optionally image_width, image_height (both: x + w and
-  y + h within them), or an interval's {start, end}, whose box is optional; and annotation ({id}: the box it came from).
-  None for none. Raises CollectionError.
+  A member's region (regions.clean_region), and annotation ({id}: what it came from). None for none. Raises CollectionError.
   """
   from ..public_ids import parse_ref
   if value is None:
     return None
-  if not isinstance(value, dict):
-    raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels, or an interval's {{type, start, end}} in seconds", reason='invalid_region')
-  from .annotations import REGION_TYPES
-  kind = value.get('type') or 'bbox'
-  if kind not in REGION_TYPES:
-    raise CollectionError(f"`{where}.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
-  keys = REGION_KEYS[kind]
-  unknown = [str(k) for k in value if k not in keys]
-  if unknown:
-    raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(keys)}", reason='invalid_region')
-  region: dict = {'type': kind}
-  if kind == 'interval':
-    region.update(clean_times(value, where=f"{where}."))
-  has_box = kind == 'bbox' or any(value.get(key) is not None for key in REGION_COORDINATES)
-  # (without a box there's no size to say)
-  for key in (*REGION_COORDINATES, 'image_width', 'image_height') if has_box else ():
-    item = value.get(key)
-    if item is None:
-      if key in REGION_COORDINATES:
-        raise CollectionError(f"`{where}.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
-      continue
-    if key in REGION_COORDINATES:
-      region[key] = clean_pixels(item, key, f"{where}.")
-      continue
-    if isinstance(item, float) and item.is_integer():
-      item = int(item)
-    if isinstance(item, bool) or not isinstance(item, int) or not 1 <= item <= MAX_COORDINATE:
-      raise CollectionError(f"`{where}.{key}` must be an integer from 1 to {MAX_COORDINATE:,}", reason='invalid_region')
-    region[key] = item
-  if ('image_width' in region) != ('image_height' in region):
-    raise CollectionError(f"`{where}`: send both image_width and image_height, or neither", reason='invalid_region')
-  if 'image_width' in region and goes_out(region, region['image_width'], region['image_height']):
-    raise CollectionError(f"`{where}` goes out of the image ({region['image_width']}x{region['image_height']})", reason='invalid_region')
-  if value.get('annotation') is not None:
-    ref = value['annotation'].get('id') if isinstance(value['annotation'], dict) else None
+  said = value.get('annotation') if isinstance(value, dict) else None
+  region = regions.clean_region({key: item for key, item in value.items() if key != 'annotation'} if isinstance(value, dict) else value, where=where, error=CollectionError)
+  if said is not None:
+    ref = said.get('id') if isinstance(said, dict) else None
     parsed = parse_ref(ref) if ref is not None and not isinstance(ref, bool) else None
     if parsed is None:
       raise CollectionError(f"`{where}.annotation` must be {{id}}, an annotation's", reason='invalid_region')
@@ -195,10 +117,9 @@ def annotation_id(region: Optional[dict]):
 
 def region_key(region: Optional[dict]) -> Optional[tuple]:
   """
-  What makes two regions of an input the same member: x, y, w, h, and start, end for intervals (the web app's member_key in
-  src/inputs/api.js), not where they came from nor the size they were sent with
+  What makes two regions of an input the same member (the web app's member_key in src/inputs/api.js), not where they came from nor the size they were sent with
   """
-  return None if region is None else tuple(region.get(k) for k in (*REGION_COORDINATES, *REGION_TIMES))
+  return None if region is None else place_of(region)
 
 
 def clean_members(value) -> List[Member]:
@@ -294,6 +215,8 @@ def clean_new_inputs(value) -> List[dict]:
       raise CollectionError(f"{where}.metadata must be a mapping", reason='invalid_inputs')
     if metadata and len(json.dumps(metadata, default=str)) > MAX_INPUT_METADATA:
       raise CollectionError(f"{where}.metadata is too big: at most {MAX_INPUT_METADATA:,} characters of JSON", status=413, reason='invalid_inputs')
+    if is_unreadable([database, path, metadata]):
+      raise CollectionError(f"{where} has a character that no path nor metadata has", reason='invalid_inputs')
     key = (database, path)
     if key in seen:
       continue
@@ -381,6 +304,27 @@ def ref_of(name: str, collection_project: str, project_id: Optional[str] = None,
 
 # Searches and pages
 
+UNREADABLE = re.compile('[\x00\ud800-\udfff]')
+
+
+def is_unreadable(value) -> bool:
+  """Whether a text, or one in what JSON gave, can't be sent to PostgreSQL: a NUL character, or half of a surrogate pair"""
+  left = [value]
+  while left:
+    item = left.pop()
+    if isinstance(item, str) and UNREADABLE.search(item):
+      return True
+    left.extend([*item, *item.values()] if isinstance(item, dict) else item if isinstance(item, list) else [])
+  return False
+
+
+def refuse_unreadable(args):
+  """The query string's filters (request.args): 400 rather than an error of the database"""
+  for name, value in args.items(multi=True):
+    if is_unreadable(value):
+      raise CollectionError(f"`{name}` has a character that no path nor metadata has")
+
+
 def search_tokens(q) -> List[str]:
   """Words a path must all contain, case-insensitively"""
   if not isinstance(q, str):
@@ -413,7 +357,6 @@ MAX_METADATA_TEXT = 200
 
 def clean_range(key: str, bounds: dict) -> dict:
   """{"min": 200, "max": 800} => {"min": 200, "max": 800}, a bound None when left out"""
-  import math
   if not bounds or set(bounds) - {'min', 'max'}:
     raise CollectionError(f'The range of `{key}` is {{"min": number, "max": number}}, either can be left out')
   cleaned = {}
@@ -476,6 +419,8 @@ def clean_metadata_filters(meta) -> dict:
       raise CollectionError('`meta` is JSON, e.g. {"weather": ["rain", "snow"]}')
   if not isinstance(meta, dict):
     raise CollectionError('`meta` is a JSON object, e.g. {"weather": ["rain", "snow"]}')
+  if is_unreadable(meta):
+    raise CollectionError("`meta` has a character that no metadata has")
   if len(meta) > MAX_METADATA_FILTERS:
     raise CollectionError(f"At most {MAX_METADATA_FILTERS} metadata filters")
   cleaned = {}
@@ -530,6 +475,8 @@ def clean_match(value, name: str) -> Optional[dict]:
       raise CollectionError(f'`{name}` is JSON, like a batch\'s: {{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}}')
   if not isinstance(value, dict):
     raise CollectionError(f'`{name}` is a JSON object, like a batch\'s: {{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}}')
+  if is_unreadable(value):
+    raise CollectionError(f"`{name}` has a character that no path nor metadata has")
   return value or None
 
 
@@ -728,8 +675,9 @@ def thumbnail_url(input_id, project_id: str, size: Optional[int] = None) -> str:
 def serialize_input(row, project_id: str) -> dict:
   """
   `row`: a mapping with id, database, path, data, and maybe runs, first_run_at, last_run_at, position.
-  `project_id`: the project the input is seen from, that its thumbnail_url asks for.
+  `project_id`: the project the input is seen from, that its thumbnail_url asks for (None: there's surely no thumbnail).
   """
+  from .previews import surely_no_picture
   path = str(row['path'] or '')
   folder, slash, name = path.rpartition('/')
   absolute = input_file(row['database'], path)
@@ -756,7 +704,7 @@ def serialize_input(row, project_id: str) -> dict:
     'file_modified_at': iso(row.get('file_modified_at')),
     # who owns its file, None when the server can't tell or hasn't looked yet
     'file_owner': row.get('file_owner') or None,
-    'thumbnail_url': thumbnail_url(row.get('public_id') or row['id'], project_id),
+    'thumbnail_url': None if surely_no_picture(project_id, row['id'], row['database'], absolute) else thumbnail_url(row.get('public_id') or row['id'], project_id),
     # the file, under /s/ like runs' output_dir_url: the image viewer and file browser read it from there
     'url': quote(f"/s{absolute}") if absolute else None,
     # the size of its image as shown (EXIF applied), when the server knows it: annotations and regions are in its pixels
@@ -775,6 +723,15 @@ def user_of(row, prefix: str = 'created_by_') -> Optional[dict]:
   if row.get(f'{prefix}id') is None:
     return None
   return {'id': row[f'{prefix}id'], 'public_id': row.get(f'{prefix}public_id'), 'user_name': row.get(f'{prefix}user_name'), 'full_name': row.get(f'{prefix}full_name')}
+
+
+BRIEF = ('id', 'public_id', 'database', 'path', 'name', 'folder', 'full_path', 'file_missing_since', 'thumbnail_url', 'url', 'image_width', 'image_height')
+
+
+def serialize_brief(row, project_id: str) -> dict:
+  """What an input is and how to show it, where it comes with something else (a region, a collection): without its metadata, its dates nor its runs, that weren't read"""
+  answer = serialize_input(row, project_id)
+  return {key: answer[key] for key in BRIEF}
 
 
 def serialize_collection(row, project_id: Optional[str] = None, favorite: bool = False, pins: Iterable[dict] = (),

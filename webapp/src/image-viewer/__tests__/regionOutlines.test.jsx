@@ -42,6 +42,22 @@ describe('region outlines', () => {
     expect(onSelect).toHaveBeenCalledWith(2);
   });
 
+  it('outlines and points: drawn as they are, pointed at by their shape', () => {
+    const shapes = [
+      { type: 'polygon', points: [[0, 0], [300, 0], [0, 300]], x: 0, y: 0, w: 300, h: 300, label: 'leaf' },
+      { type: 'point', x: 200, y: 100, label: 'eye', imageWidth: 500, imageHeight: 250 },
+      { type: 'point', x: 5000, y: 100, label: 'out' },
+    ];
+    const boxes = regionBoxes(shapes, size, size, { origin: { x: 10, y: 0 }, scale: 0.5 });
+    expect(boxes).toHaveLength(2);
+    expect(boxes[0]).toMatchObject({ path: 'M10 0L160 0L10 150Z', x: 10, w: 150 });
+    expect(boxes[1].mark).toEqual({ x: 210, y: 100 });
+    const show = point => render(<RegionOutlines controller={controller({ point })} pane="a" regions={shapes} active={null} size={size} paneSize={size} onSelect={() => {}} />).container;
+    expect(show({ x: 50, y: 50 }).querySelector('.qiv-outlines-hovered path')).toBeTruthy();
+    // in its bounds, not in it
+    expect(show({ x: 280, y: 280 }).querySelector('.qiv-outlines-hovered')).toBeNull();
+  });
+
   it('labels the active and hovered regions only, when there are many', () => {
     const many = Array.from({ length: 40 }, (_, i) => ({ x: 20 * i, y: 0, w: 15, h: 15, label: `r${i}` }));
     const { container } = render(<RegionOutlines controller={controller({ point: { x: 25, y: 5 } })} pane="a" regions={many} active={10} size={size} paneSize={size} onSelect={() => {}} />);

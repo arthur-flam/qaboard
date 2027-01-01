@@ -1,11 +1,23 @@
 // Regions of interest: { x, y, w, h, label?, color?, imageWidth?, imageHeight? }
 // x, y, w and h are pixels of an image of size imageWidth x imageHeight, by default the image shown. Regions defined
 // on an input image are shown at the same place on outputs of another resolution, e.g. downscaled.
+// Outlines and points too (shapes.js): here, they are the box to look at to see them.
 //
 // Sets of regions: { id, label, regions?, loading?, error?, load?(), description? }
 // `load` finds the regions on demand, e.g. by asking a server, when users pick the set.
 
+import { boxOf, isPoint } from './shapes';
+
 export const FULL_IMAGE = 'full';
+
+// What to show around a point, that has no size: a part of its image
+const AROUND_POINT = 0.12;
+const LEAST_AROUND = 24;
+export const viewBox = (region, size) => {
+  if (!isPoint(region)) return boxOf(region);
+  const side = Math.max(LEAST_AROUND, AROUND_POINT * Math.min(region.imageWidth || size?.width || 0, region.imageHeight || size?.height || 0));
+  return { x: region.x - side / 2, y: region.y - side / 2, w: side, h: side };
+};
 
 // The region in the pixels of an image of size { width, height }
 export const scaleRegion = (region, size) => {
@@ -16,8 +28,10 @@ export const scaleRegion = (region, size) => {
 
 // The part of the region inside the image, or null if there is none
 export const clipRegion = (region, size) => {
-  if (![region?.x, region?.y, region?.w, region?.h].every(Number.isFinite)) return null;
-  const { x, y, w, h } = scaleRegion(region, size);
+  if (![region?.x, region?.y].every(Number.isFinite) && !region?.points) return null;
+  const box = viewBox(region, size);
+  if (![box.x, box.y, box.w, box.h].every(Number.isFinite)) return null;
+  const { x, y, w, h } = scaleRegion({ ...box, imageWidth: region.imageWidth, imageHeight: region.imageHeight }, size);
   // regions with a negative size go left or up
   const x0 = Math.max(0, Math.min(x, x + w));
   const y0 = Math.max(0, Math.min(y, y + h));
@@ -60,7 +74,7 @@ export const regionAsYaml = (region, size) => {
 export const uniqueRegions = regions => {
   const seen = new Set();
   return regions.filter(region => {
-    const key = [region.x, region.y, region.w, region.h, region.label, region.imageWidth, region.imageHeight].join(' ');
+    const key = [region.x, region.y, region.w, region.h, region.points?.join(' '), region.label, region.imageWidth, region.imageHeight].join(' ');
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

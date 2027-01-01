@@ -109,6 +109,8 @@ class TestWhatRunReads(unittest.TestCase):
     self.assertTrue(region_use.not_read(context))
     self.assertIn('region["start"]', region_use.how_to_read(context))
     self.assertIn('"xywh"', region_use.how_to_read(self.context(input_region=REGION)))
+    self.assertIn('region["first_line"]', region_use.how_to_read(self.context(input_region={'type': 'lines', 'first_line': 1, 'last_line': 2})))
+    self.assertIn('in "xy")', region_use.how_to_read(self.context(input_region={'type': 'point', 'x': 1, 'y': 2})))
     self.assertEqual(context.annotation['region']['start'], 12.4)
     self.assertFalse(region_use.not_read(context))
 
