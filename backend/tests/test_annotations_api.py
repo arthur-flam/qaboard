@@ -75,7 +75,7 @@ def apis(monkeypatch):
     monkeypatch.setattr(catalog, name, mock)
     setattr(fake, name, mock)
   annotations = SimpleNamespace()
-  for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'annotations_read', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
+  for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'annotations_as_read', 'lock_annotations', 'are_in_set', 'sets_by_ids', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_annotations', 'follow_source', 'annotators', 'annotated_inputs',
                'annotation_counts', 'whole_input_labels', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'whole_inputs_among', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(annotation_catalog, name, mock)
@@ -1170,7 +1170,7 @@ def importing(apis, monkeypatch):
   monkeypatch.setattr(apis.api.catalog, 'image_sizes_of', lambda ids: [{'id': i, 'image_width': w, 'image_height': h} for i, (w, h) in apis.sizes.items()])
   apis.annotations.inputs_seen.side_effect = lambda ids, *args: list(ids)
   apis.annotations.imported_annotations.return_value = []
-  apis.annotations.annotations_read.return_value = {}
+  apis.annotations.are_in_set.return_value = set()
   apis.annotations.live_counts.return_value = {}
   apis.annotations.set_named.return_value = apis.annotations.set_by_id.return_value = everyones(editors='everyone')
   return apis
@@ -1199,87 +1199,136 @@ def test_import(importing, dummy_app):
   assert len(apis.audited) == 1
 
 
-def read_row(row, version=None, set_color=None, **then):
-  """An annotation as imports read it when it's given back (annotations_read): what it said at this version"""
-  return {**{key: row[key] for key in ('id', 'public_id', 'input_id')}, 'set_color': set_color, 'read': {**{key: row[key] for key in ('region', 'labels', 'description', 'color', 'attributes')}, **then}}
+def test_an_import_isnt_for_the_sets_own_annotations(importing, dummy_app):
+  """What find() gave, named by its public ids: a source's list deletes what it doesn't have"""
+  apis, mine = importing, 'abcdefghijklmnop'
+  apis.annotations.are_in_set.return_value = {(5, mine)}
+  answer = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [said(id=1), said(id=mine)]}])
+  assert (answer.status_code, answer.get_json()['reason']) == (400, 'already_in_set') and mine in answer.get_json()['error']
+  assert apis.annotations.are_in_set.call_args[0] == (7, [mine]) and not apis.annotations.add_imported.called and not apis.audited
+  # a copy of it on another input
+  assert do_import(dummy_app, apis, inputs=[{'input': 6, 'annotations': [said(id=mine)]}]).get_json()['added'] == 1
+  # a source's ids are its own: nothing to look for
+  apis.annotations.are_in_set.reset_mock()
+  assert do_import(dummy_app, apis).status_code == 200 and not apis.annotations.are_in_set.called
+  # what edits say of an annotation isn't what a source says
+  refused = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [{'annotation': 40, 'version': 1, **said()}]}]).get_json()
+  assert refused['refused'][0]['error'].startswith("Unknown keys: annotation, version")
+  assert do_import(dummy_app, apis, inputs=[{'input': 5, 'edits': []}]).get_json()['reason'] == 'invalid_inputs'
 
 
-def given_back(row, **kwargs):
-  return {'annotation': row['id'], 'version': row['version'], **{key: row[key] for key in ('region', 'labels', 'color')}, **kwargs}
+# Edits of many (backend/inputs/annotation_edits.py)
+
+def read_row(row, set_id=7, **then):
+  """An annotation as it is, with what it said when it was read (annotation_catalog.annotations_as_read)"""
+  return {**row, 'set_id': set_id, 'read': {**{key: row[key] for key in ('region', 'labels', 'description', 'color', 'attributes')}, **then}}
 
 
-def planned_edits(edits, there, complete=False, **read):
-  from backend.inputs.annotation_imports import clean_import, plan_import
-  (of_input,), _ = clean_import({'inputs': [{'input': 5, 'edits': edits, 'complete': complete}]})
-  plan = plan_import({5: of_input}, there, {row['id']: read_row(row, **read) for row in there})
-  return plan, of_input
+def planned_edits(there, *edits):
+  from backend.api.input_annotations import edited_values
+  from backend.inputs.annotation_edits import clean_edits, plan_edits
+  return plan_edits(*clean_edits({'edits': list(edits)}), {row['id']: row for row in there}, lambda annotation, sent: edited_values(annotation, sent, lambda input_id, region: region))
 
 
-def test_what_was_read_is_compared_with_what_it_said():
-  """Of the set, what a script changed is an edit: backend/integration_tests/test_annotations_round_trip.py has all the cases, with the SDK and the database"""
-  from backend.inputs.annotation_imports import clean_import, plan_import
-  imported, drawn = imported_row('1'), imported_row(None, id=41, imported_version=None)
-  plan, _ = planned_edits([given_back(imported), given_back(drawn, labels=['bus'])], [imported, drawn])
-  assert plan.unchanged == 1 and [(a['id'], values['labels']) for a, values in plan.edit] == [(41, ['bus'])] and not (plan.update or plan.add or plan.delete or plan.kept or plan.new_ids)
-  # the color that find() says is its set's
-  plan, _ = planned_edits([given_back(imported, color='red')], [imported], set_color='red')
-  assert plan.unchanged == 1
-  plan, _ = planned_edits([given_back(imported, color='red')], [imported], set_color='blue')
-  assert plan.edit[0][1]['color'] == 'red'
-  # the size of its input that we learned since is no change, and an edit keeps it
-  plan, _ = planned_edits([given_back(imported, region={'x': 10, 'y': 20, 'w': 30, 'h': 40}, labels=['bus'])], [imported])
-  assert plan.edit[0][1]['region'] == imported['region']
+def changes(row, **values):
+  return {'annotation': row['id'], 'version': 1, **{key: row[key] for key in ('region', 'labels', 'color')}, **values}
+
+
+def test_edits_are_compared_with_what_was_read():
+  """backend/integration_tests/test_annotations_round_trip.py has all the cases, with the SDK and the database"""
+  row = read_row(imported_row('1'))
+  plan = planned_edits([row], changes(row))
+  assert (plan.unchanged, plan.update) == (1, [])
+  plan = planned_edits([row], changes(row, labels=['bus']))
+  assert plan.update == [(row, {'labels': ['bus']})] and not (plan.unchanged or plan.kept or plan.delete)
+  # what isn't sent stays, and so does the size of its input that we learned since
+  assert planned_edits([row], {'annotation': 40, 'version': 1, 'description': 'x'}).update == [(row, {'description': 'x'})]
+  assert planned_edits([row], changes(row, region={'x': 10, 'y': 20, 'w': 30, 'h': 40})).unchanged == 1
   # boxes saved before regions had a type
-  box = imported_row('1', region={'x': 10, 'y': 20, 'w': 30, 'h': 40})
-  assert planned_edits([given_back(box)], [box])[0].unchanged == 1
-  plan, of_input = planned_edits([given_back(box, region={'type': 'bbox', 'x': 11, 'y': 20, 'w': 30, 'h': 40})], [box])
-  assert len(plan.edit) == 1 and not of_input.refused
+  box = read_row(imported_row('1', region={'x': 10, 'y': 20, 'w': 30, 'h': 40}))
+  assert planned_edits([box], changes(box, region={'type': 'bbox', 'x': 10, 'y': 20, 'w': 30, 'h': 40})).unchanged == 1
+  assert len(planned_edits([box], changes(box, region={'type': 'bbox', 'x': 11, 'y': 20, 'w': 30, 'h': 40})).update) == 1
   # someone changed it since
-  now = {**imported, 'version': 3, 'labels': ['truck']}
+  now = read_row(imported_row('1', version=3, labels=['truck']), labels=['car'])
   for labels, unchanged, kept in ((['car'], 1, 0), (['truck'], 1, 0), (['bus'], 0, 1)):
-    plan, _ = planned_edits([{**given_back(imported), 'labels': labels}], [now], labels=['car'])
-    assert (plan.unchanged, len(plan.kept), len(plan.edit)) == (unchanged, kept, 0), labels
-  # we never had this version: nothing says what the script changed
-  (of_input,), _ = clean_import({'inputs': [{'input': 5, 'edits': [{**given_back(imported), 'version': 9}, {**given_back(drawn), 'version': 9, 'labels': ['bus']}]}]})
-  plan = plan_import({5: of_input}, [imported, drawn], {row['id']: {**read_row(row), 'read': None} for row in (imported, drawn)})
-  assert (plan.unchanged, [a['id'] for a in plan.kept]) == (1, [41])
+    plan = planned_edits([now], changes(now, labels=labels))
+    assert (plan.unchanged, len(plan.kept), plan.update) == (unchanged, kept, []), labels
+  # a version it never had: nothing says what the script changed
+  assert len(planned_edits([{**row, 'read': None}], changes(row)).kept) == 1
+
+
+def test_deletes_of_many():
+  row, gone = read_row(imported_row('1')), read_row(imported_row('2', id=41, deleted_at=DATE))
+  delete = lambda version=1, id=40, **more: {'annotation': id, 'version': version, 'deleted': True, **more}  # noqa: E731
+  assert planned_edits([row], delete()).delete == [(row, {})]
+  assert planned_edits([row], delete(version=2)).kept == [row]
+  assert planned_edits([gone], delete(id=41)).unchanged == 1
+  # an edit of what was deleted, with its version
+  assert planned_edits([gone], changes(gone, labels=['bus'])).kept == [gone]
+  plan = planned_edits([row], delete(labels=['bus']), delete(), delete(), delete(id=99), {**changes(row), 'deleted': 'yes'})
+  assert len(plan.delete) == 1 and [(r['annotation'], r['index']) for r in sorted(plan.refused, key=lambda r: r['index'])] == [(40, 0), (40, 2), (99, 3), (40, 4)]
 
 
 def test_lines_that_move_lose_their_text():
   """It's the text of where they were"""
-  lines = imported_row('1', region={'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'ERROR'})
-  region = lambda **values: [given_back(lines, region={**lines['region'], **values})]  # noqa: E731
-  assert planned_edits(region(first_line=2), [lines])[0].edit[0][1]['region'] == {'type': 'lines', 'first_line': 2, 'last_line': 4}
-  assert planned_edits(region(first_line=2, quote='WARNING'), [lines])[0].edit[0][1]['region']['quote'] == 'WARNING'
-  # read again in the file, which changed
-  assert planned_edits(region(quote='WARNING'), [lines])[0].unchanged == 1
+  lines = read_row(imported_row('1', region={'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'ERROR'}))
+  region = lambda **values: planned_edits([lines], changes(lines, region={**lines['region'], **values})).update  # noqa: E731
+  assert region() == []
+  assert region(first_line=2)[0][1]['region'] == {'type': 'lines', 'first_line': 2, 'last_line': 4}
+  assert region(first_line=2, quote='WARNING')[0][1]['region']['quote'] == 'WARNING'
+  assert region(quote='WARNING')[0][1]['region'] == {'type': 'lines', 'first_line': 3, 'last_line': 4, 'quote': 'WARNING'}
 
 
-def test_only_complete_edits_delete():
-  there = [imported_row('1'), imported_row('2', id=41, region=None, labels=['blurry']), imported_row('3', id=42, version=2), imported_row('4', id=43, deleted_at=DATE)]
-  plan, _ = planned_edits([given_back(there[0])], there)
-  assert (plan.unchanged, plan.not_given, plan.delete, plan.kept) == (1, 2, [], [])
-  plan, _ = planned_edits([given_back(there[0])], there, complete=True)
-  assert (plan.unchanged, plan.not_given, [a['id'] for a in plan.delete], [a['id'] for a in plan.kept]) == (1, 0, [41], [42])
-  # one that's refused stays
-  plan, of_input = planned_edits([given_back(there[0]), {**given_back(there[1]), 'labels': []}], there, complete=True)
-  assert ([a['id'] for a in plan.delete], [a['id'] for a in plan.kept]) == ([], [41, 42]) and of_input.refused[0]['annotation'] == 41
+def do_edit(dummy_app, apis, *edits, **body):
+  return call(dummy_app, apis.api.edit_annotations, url='/api/v1/annotations/edit', method='POST', json={'project': 'a', 'edits': list(edits), **body})
 
 
-def test_what_edits_are(importing, dummy_app):
-  apis = importing
-  row = imported_row('1')
-  apis.annotations.imported_annotations.return_value = [row, imported_row('2', id=41, region=None, labels=['blurry'])]
-  apis.annotations.annotations_read.return_value = {40: read_row(row)}
-  answer = do_import(dummy_app, apis, inputs=[{'input': 5, 'edits': [given_back(row, labels=['bus'])]}]).get_json()
-  assert (answer['updated'], answer['deleted'], answer['not_given'], answer['refused']) == (1, 0, 1, [])
+@pytest.fixture
+def editing(importing, monkeypatch):
+  monkeypatch.setattr(importing.api, 'ids_of', lambda model, refs: {ref: ref if isinstance(ref, int) else None for ref in refs})
+  rows = {40: read_row(imported_row('1')), 41: read_row(imported_row(None, id=41, imported_version=None))}
+  importing.annotations.annotations_as_read.side_effect = lambda versions: {id: rows[id] for id in versions if id in rows}
+  importing.annotations.sets_by_ids.return_value = {7: everyones(editors='everyone')}
+  importing.annotations.lock_annotations.side_effect = lambda ids: {id: rows[id]['version'] for id in ids}
+  importing.rows = rows
+  return importing
+
+
+def test_edits(editing, dummy_app):
+  apis, rows = editing, editing.rows
+  answer = do_edit(dummy_app, apis, changes(rows[40], labels=['bus']), {'annotation': 41, 'version': 1, 'deleted': True}, {'annotation': 99, 'version': 1})
+  assert answer.get_json() == {'updated': 1, 'deleted': 1, 'unchanged': 0, 'kept': 0, 'kept_annotations': [], 'refused': [{'annotation': 99, 'index': 2, 'error': "This annotation doesn't exist"}]}
   # like a person's: no method
-  assert [call.args[:3] for call in apis.annotations.change_imported.call_args_list if call.args[1]] == [('update', [(row, {**read_row(row)['read'], 'description': '', 'labels': ['bus']})], None)]
-  for item in ({'annotations': [], 'edits': []}, {}, {'edits': 'x'}, {'edits': [], 'complete': 'no'}, {'annotations': [], 'complete': True}):
-    assert do_import(dummy_app, apis, inputs=[{'input': 5, **item}]).get_json()['reason'] == 'invalid_inputs', item
-  # `annotation` is only for edits: a source's list deletes what it doesn't have
-  refused = do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [given_back(row)]}]).get_json()
-  assert refused['refused'][0]['error'].startswith("Unknown keys: annotation, version") and refused['deleted'] == 0
+  assert [call.args + tuple(call.kwargs) for call in apis.annotations.change_annotations.call_args_list] == [('update', [(rows[40], {'labels': ['bus']})], 2), ('delete', [(rows[41], {})], 2)]
+  assert actions(apis) == ['annotation_set.edit'] and apis.audited[0][1]['meta'] == {'updated': 1, 'deleted': 1, 'inputs': 1}
+  apis.sql.annotations_changed.assert_called_once()
+  # where it is, or its color: nothing that pages count
+  assert do_edit(dummy_app, apis, {'annotation': 40, 'version': 1, 'color': 'red'}).get_json()['updated'] == 1
+  assert len(apis.audited) == 2 and apis.sql.annotations_changed.call_count == 1
+  # nothing changed: nothing to record
+  assert do_edit(dummy_app, apis, changes(rows[40])).get_json()['unchanged'] == 1 and do_edit(dummy_app, apis).status_code == 200
+  # someone changed it meanwhile
+  apis.annotations.lock_annotations.side_effect = lambda ids: {id: 2 for id in ids}
+  assert do_edit(dummy_app, apis, changes(rows[40], labels=['bus'])).get_json()['kept_annotations'] == [{'annotation': 40, 'set': 'isp/cars'}]
+  assert len(apis.audited) == 2
+
+
+def test_who_edits_many(editing, dummy_app):
+  apis = editing
+  edit = changes(apis.rows[40], labels=['bus'])
+  apis.annotations.sets_by_ids.return_value = {7: everyones(editors='creator', created_by_id=3)}
+  answer = do_edit(dummy_app, apis, edit, {'annotation': 99, 'version': 1})
+  assert (answer.status_code, answer.get_json()['reason']) == (403, 'not_allowed')
+  # a set, or an input, that they don't see: like what doesn't exist
+  for sets, inputs in (({7: personal(created_by_id=3)}, [5]), ({7: everyones(editors='everyone')}, [])):
+    apis.annotations.sets_by_ids.return_value, apis.annotations.inputs_seen.side_effect = sets, lambda *args, seen=inputs: seen
+    answer = do_edit(dummy_app, apis, edit)
+    assert answer.status_code == 200 and answer.get_json()['refused'][0]['error'] == "This annotation doesn't exist"
+  apis.annotations.change_annotations.assert_called_with('delete', [], 2)
+  assert not apis.audited
+  for body, reason in (({'edits': {}}, 'invalid_edits'), ({'edit': []}, 'unknown_parameter'), ({'edits': [edit] * 10_001}, 'too_many'), ({'project': 'b/secret'}, None)):
+    answer = do_edit(dummy_app, apis, **body)
+    assert answer.status_code >= 400 and answer.get_json().get('reason') == (reason or answer.get_json().get('reason')), body
 
 
 def test_imports_learn_the_sizes_of_images_nobody_looked_at(importing, dummy_app, monkeypatch):

@@ -216,7 +216,8 @@ Ids are integer or public ids.
 | GET | `/inputs/<id>/annotations?project=&sets=` | `{annotations, sets (those with annotations, and their count, on this input), image_width, image_height}` |
 | POST | `/annotations/find` `{project, sets?, labels?, inputs?, after?, limit?}` | `{annotations, sets, inputs, missing, renamed, at, next}`: those of many inputs, by page. Reads only |
 | POST | `/inputs/<id>/annotations` `{set?, region, labels?, description?, color?, attributes?, method?, project?, public_id?}` | 201 `Annotation`. Sent again with the same `public_id`: 200, the one it made |
-| POST | `/annotations/import` `{project, set, inputs: [{input, annotations} or {input, edits, complete?}], method?, and a new set's visibility, color...}` | `{set, created, added, updated, deleted, unchanged, kept, kept_annotations, not_given, refused}`: see Imports |
+| POST | `/annotations/import` `{project, set, inputs: [{input, annotations}], method?, and a new set's visibility, color...}` | `{set, created, added, updated, deleted, unchanged, kept, kept_annotations, refused}`: see Imports |
+| POST | `/annotations/edit` `{project, edits: [{annotation, version, region?, labels?, description?, color?, attributes?} or {annotation, version, deleted: true}]}` | `{updated, deleted, unchanged, kept, kept_annotations, refused}`: see Edits of many |
 | PATCH | `/annotations/<id>` `{version, region?, labels?, description?, color?, attributes?, project?}` | what isn't sent stays as it was. 409 `stale_version` with the current `annotation` |
 | DELETE | `/annotations/<id>?version=&project=` | soft delete; `POST /annotations/<id>/restore` undoes it |
 | GET | `/annotations/<id>/history?project=` | `{changes: [{version, action, changed_by, changed_at, before, after}]}` |
@@ -239,7 +240,7 @@ active (the sets seen are per user).
 Labels made elsewhere follow their file: `qaboard.annotations.save()`, `from_coco()` and `qa annotations import` (`qaboard/annotations.py`), on `POST /annotations/import`
 (`plan_import` in `backend/inputs/annotation_imports.py` decides, without a database).
 - **By input, whole**: each input comes with all its annotations. Those imported before and not there anymore are deleted, an empty list deletes them all; inputs that aren't sent aren't touched, so
-  a dataset goes in parts. But `edits`, below.
+  a dataset goes in parts.
 - **What people did wins.** Each imported annotation remembers the version the import left (`imported_version`). When its version is another one, someone changed or deleted it: it's left alone and
   counted in `kept`. If they put back what the file says, it follows the file again. What people drew has no `external_id`: never touched.
 - **Which is which: what an annotation says comes before its id** (`pair`). Tools number their boxes again at each export (CVAT's COCO files, from 1): one more box in the first image shifts all the next ones, and with ids first
@@ -247,17 +248,23 @@ Labels made elsewhere follow their file: `qaboard.annotations.save()`, `from_coc
   were seen on other boxes. The new ids are saved without a new version. One that's kept, not in the file anymore, whose id another took is renamed `was:<id>`.
 - **`external_id`** is the source's id. Without one, it's made of what the annotation says, so importing twice changes nothing, and one that moves is another one. A column rather than a key in
   `attributes`, that people can write: the unique index is what makes two imports at once safe, with a lock on the set.
-- **What was read isn't what a source says** (`edits`, `plan_edits`). A script that gives back what `find()` gave, maybe changed, says for each which annotation it is and the version it read: `{annotation, version, region, labels...}`.
-  Without that, the server took what people had corrected for what the source says now, and the next import undid it. With it, each is compared with what it said at this version (the history has it):
-  the same is unchanged, even when `find()` gave it the color of its set; a change is an edit like a person's (`imported_version` stays), so the next imports keep it; one that someone else changed since isn't overwritten (`kept`).
-  It's the same for those that people drew. Those of another set or input are copied, as a source's whose ids are QA-Board's.
-  - What isn't given stays (`not_given`): scripts read some, by label or without those about whole inputs. `complete: true` deletes what imports made and isn't there, as if the source didn't have it anymore: one that it
-    still has comes back with the next import. To delete one for good: `DELETE /annotations/<id>`.
-  - New ones can be next to them. In such a list, only an id makes one the same as one that's there: what's at the same place stays, so it's another one.
-  - Another key than `annotations`, not a flag next to it: a server from before it refuses the request, where it would have deleted what it didn't find. `qa` says to upgrade it.
 - **Annotations that aren't valid are refused one by one**, the others are saved: one box out of its image shouldn't block 20,000.
 - 10,000 annotations and 5,000 inputs per request: `save()` cuts what it's given, between inputs. An input's annotations go in one request, as those missing from it are deleted: `save()` refuses over 10 MB of JSON, what nginx takes. One audit event per request, not per annotation: each has its history.
 - **By the set's name**, made if there's none (not when all the annotations are refused): a script needs no first step. Only who can edit the set imports into it.
+- **Not for what was read in the set.** A script that gives back what `find()` gave, changed or not, isn't a source: taken for one, what it left out would be deleted, and what people corrected would be undone by the next import of the
+  file. So `save()` refuses `find()`'s annotations of the set it saves to, and the server those named by the public id of an annotation that the set has on this input (`already_in_set`). Those of another set are copies, called by
+  their public id: saved again, they follow. Copies that an older `qa` made have their file's ids: they're recognized by what they say.
+
+### Edits of many
+`qaboard.annotations.update()` and `delete()`, on `POST /annotations/edit` (`plan_edits` in `backend/inputs/annotation_edits.py`): `PATCH` and `DELETE /annotations/<id>` for many, with the same checks of the values (`edited_values`).
+- **Each says which annotation it is, and the version that was read.** It's compared with what the annotation said at this version, that the history has: the same is unchanged; a change is an edit like a person's (`imported_version`
+  stays), so the next imports keep it, a deletion too. One that someone else changed or deleted since stays as it is (`kept`), unless it says the same already: a script that stopped halfway can run again.
+- **Nothing is guessed from what isn't there.** An annotation that isn't sent stays, and so does a value that isn't. A table with the columns `id`, `version`, `method` and `labels` only changes labels.
+- **`find()` says whose color it is**: `set_color` is there when the color is the set's. Given back, it stays the set's, even if it has another one since.
+- **Nothing is said of what one doesn't see**: the same refusal as for an annotation that doesn't exist. In a set that they see and can't edit, the whole request is refused, like an import.
+- No new annotations there: an edit is about one that exists. A script adds its own with `save()`, in a set of its own, that it then saves whole each time; `find()` and batches read several sets together.
+- Another endpoint, not a key of the import: each has one way to tell which annotation is which. A server from before it answers 404, and `qa` says to upgrade it: nothing is half done.
+- One audit event per set and request, `annotation_set.edit`. 10,000 edits per request.
 
 ## Crops in collections
 - A member is `(input, region)`; `region` null is the whole input. The same input with two regions is two members;

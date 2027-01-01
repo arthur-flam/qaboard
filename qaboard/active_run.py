@@ -52,7 +52,7 @@ from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .input_collections import CollectionInput
 from .matching import INPUT_REGION
-from .run_annotations import all_of, split, told, without_who_made_it
+from .run_annotations import all_of, split, told, for_runs
 from .results import ResultsError, Run, outcome_text, _request, _script_source
 from .targets import KEY as MISSED, as_reasons, describe, misses, split_reasons
 from .series import NOT_AXES, Point, SeriesWriter, as_number, read_series
@@ -625,7 +625,7 @@ def _annotation_used(annotation: Any) -> dict[str, Any]:
   said = annotation.annotation or {'region': annotation.region} if isinstance(annotation, CollectionInput) else annotation
   if not isinstance(said, Mapping) or not (said.get('region') is None or isinstance(said['region'], Mapping)):
     raise TypeError(f"start_run(annotations=...) is a list of what qaboard.annotations.find() gives, or of mappings like {{'labels': ['car'], 'region': {{'x': 0, 'y': 0, 'w': 8, 'h': 8}}}}, not {annotation!r}")
-  return jsonable({'labels': [], **(without_who_made_it(said) if 'set' in said else said)})
+  return jsonable({'labels': [], **(for_runs(said) if 'set' in said else said)})
 
 
 # What we say of a run that failed or diverged: the server keeps as much (backend/api/outputs.py)

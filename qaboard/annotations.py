@@ -24,6 +24,13 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
     qaboard.annotations.save("labels/road-users", {"/mnt/data/street/0001.png": [{"id": 17, "label": "car", "x": 10, "y": 20, "w": 64, "h": 48}]})
     qaboard.annotations.save("labels/road-users", qaboard.annotations.from_coco("labels.json", images="/mnt/data/street"))
 
+    # corrections by a script: like people's, those stay too
+    wrong = list(qaboard.annotations.find("labels/road-users", labels="lorry"))
+    for item in wrong:
+      item.annotation["labels"] = ["truck"]
+    qaboard.annotations.update(wrong)
+    qaboard.annotations.delete(qaboard.annotations.find("labels/road-users", labels="test"))
+
 From a terminal: `qa annotations import labels/road-users labels.json --images /mnt/data/street`.
 """
 import builtins
@@ -37,7 +44,7 @@ import click
 
 from .input_collections import CollectionError, CollectionInput, CollectionNotFound, _call, _input_from, current_project
 from .regions import BOX, LINES, MAX_POINTS, PLACE, TIMES, type_of
-from .run_annotations import WHO_MADE_IT, asking
+from .run_annotations import NOT_FOR_RUNS, asking
 
 if TYPE_CHECKING:
   from .inputs import AddedInputs, InputLike
@@ -67,7 +74,8 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   - `whole_inputs`: also what's said of inputs as a whole (a photo is blurry, an answer is wrong). Their `region` is None: without it, scripts that read regions
     don't meet any, and how many were left out is said on stderr, at the end.
   - `project`: by default the project of the current directory's qaboard.yaml.
-  Each item's `annotation` also says who made it: `created_by` (a username), `created_at`, and `method`, "manual", "import", "script" or "model:<name>". Runs don't get those.
+  Each item's `annotation` also says who made it: `created_by` (a username), `created_at`, and `method`, "manual", "import", "script" or "model:<name>"; and `set_color` when its
+  `color` is its set's. Runs don't get those. To change them in QA-Board: update(), delete().
   A generator, with a request per 5,000 annotations (and per 5,000 `inputs`). Raises CollectionNotFound when the project sees no set with one of the names,
   and a CollectionError for a date that isn't over yet, or before the set was made.
   """
@@ -177,9 +185,11 @@ def _item(annotation: Dict[str, Any], annotation_set: Dict[str, Any], of: Dict[s
   # as collections keep it with a region (said_of_box in backend/inputs/annotations.py)
   said = {"id": annotation.get('public_id') or annotation['id'], "set": annotation_set['name'], "set_id": annotation_set.get('public_id') or annotation_set['id'], "labels": list(annotation.get('labels') or []),
           **({"description": annotation['description']} if annotation.get('description') else {}), **({"color": color} if color else {}),
+          # (given back to update() and save(), it stays the set's)
+          **({"set_color": color} if color and not annotation.get('color') else {}),
           **({"attributes": annotation['attributes']} if annotation.get('attributes') else {}), "version": annotation.get('version'),
           **({"external_id": annotation['external_id']} if annotation.get('external_id') else {}),
-          # who made it, when and how: runs don't get them (run_annotations.WHO_MADE_IT)
+          # who made it, when and how: runs don't get them (run_annotations.NOT_FOR_RUNS)
           **({"created_by": who} if (who := (annotation.get('created_by') or {}).get('user_name')) else {}), **{key: annotation[key] for key in ('created_at', 'method') if annotation.get(key)}}
   if not annotation.get('region'):
     return replace(_input_from(of), annotation={**said, "region": None})
@@ -218,32 +228,30 @@ class Saved:
   updated: int = 0
   deleted: int = 0
   unchanged: int = 0
-  # left as they were: people changed or deleted them in QA-Board since they were saved, or since find() gave them, or one that's refused may be them
+  # left as they were: people changed or deleted them in QA-Board since they were saved, or one that's refused may be them
   kept: int = 0
   # the first of them: {"input", "id" (what you call it), "annotation" (its id in QA-Board)}
   kept_annotations: List[Dict[str, Any]] = field(default_factory=list)
-  # not saved: {"input", "id", "index", "error"} (and "annotation", the id of those of find()) of those the server refused, e.g. regions that go out of their image
+  # not saved: {"input", "id", "index", "error"} of those the server refused, e.g. regions that go out of their image
   refused: List[Dict[str, Any]] = field(default_factory=list)
   # files new to QA-Board that its server looked for and didn't find, e.g. mistyped paths: their annotations are saved. It can't tell for those it doesn't see
   not_found: List[str] = field(default_factory=list)
   # files given an empty list that QA-Board doesn't know, e.g. mistyped too: there was nothing to save, nor to delete
   unknown: List[str] = field(default_factory=list)
-  # saved before and left as they were: not among the items of find() that were given back (`complete`)
-  not_given: int = 0
 
   def __bool__(self) -> bool:
     return bool(self.created or self.added or self.updated or self.deleted)
 
   def __str__(self) -> str:
     counts = [f"{n:,} {what}" for n, what in ((self.added, 'added'), (self.updated, 'updated'), (self.deleted, 'deleted'), (self.unchanged, 'unchanged'),
-                                               (self.kept, 'kept as they were'), (self.not_given, 'not given, kept'), (len(self.refused), 'refused')) if n]
+                                               (self.kept, 'kept as they were'), (len(self.refused), 'refused')) if n]
     nothing = f"nothing to save{f', QA-Board does not know {len(self.unknown):,} of the inputs, e.g. {self.unknown[0]}' if self.unknown else ''}"
     return f"{self.set}{' (new set)' if self.created else ''}: {', '.join(counts) or nothing}"
 
 
 def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple[Any, Annotations]]]", *, database: Union[str, Path, None] = None,
          method: str = 'import', description: Optional[str] = None, color: Optional[str] = None, visibility: Optional[str] = None, editors: Optional[str] = None,
-         complete: bool = False, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> Saved:
+         project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> Saved:
   """
   Saves the annotations of many inputs in a set: labels, detections, what a script found. Again when they change:
 
@@ -267,12 +275,8 @@ def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple
     one that moves is another one: the old one is deleted.
   For each input given, those saved before that aren't there anymore are deleted: give an empty list to delete them all. Inputs that aren't
   given stay as they are. So does all that people drew, changed or deleted in QA-Board: save() only changes what it saved, as it left it.
-  Or give back the `annotation` of find()'s items, changed or not, and maybe new ones with them:
-  - In their set, what you changed of one, drawn or imported, is an edit like those that people make: it needs the right to edit the set, and the next save() of the labels' file keeps it.
-    Those you didn't change stay as they are. When someone changed one since find() gave it, it isn't overwritten: it's in `kept_annotations`.
-  - In another set, they're copied. Again, and the copies follow.
-  - find() gives some of what there is (some `labels`, not what's said of whole inputs...), so those that you don't give back stay, `not_given`. `complete=True`: that's all there is,
-    those saved before that aren't given are deleted, until the labels' file is saved again.
+  The `annotation` of find()'s items, from another set, can be among them: they're copied, and when you save them again the copies follow.
+  Those of the same set are refused: to change them, give them to update(), or to delete().
   Those that aren't valid are in `refused`, the others are saved. When one has no `id`, it could be any of its input: nothing is deleted there.
   `set`: its name, unique on the server, or its id. Made if there's none, with `description`, `color`, `visibility` (who sees it: "everyone", the default, "project"
   or "personal") and `editors` (who edits its annotations: you, "creator", the default, or "everyone" who sees it): later, change them in QA-Board. `method`: how they were made, "import", "script" or "model:<name>".
@@ -284,7 +288,7 @@ def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple
   saved = Saved(set=set, project=project)
   pairs = _pairs(annotations)
   done: Dict[Any, Any] = {}
-  for chunk in _saved_chunks(pairs, database):
+  for chunk in _saved_chunks(pairs, set, database):
     ids = _ids_of(chunk, database, project, server, token, saved.not_found)
     # nothing to save, nor to delete: QA-Board doesn't know the file
     saved.unknown.extend(_name_of(item) for (item, _), input_id in zip(chunk, ids, strict=True) if input_id is None)
@@ -296,23 +300,15 @@ def save(set: str, annotations: "Union[Mapping[Any, Annotations], Iterable[Tuple
         # the second would delete what the first saved
         raise CollectionError(f"{_name_of(item)} is there twice ({_name_of(done[input_id])}): give all the annotations of an input together.", project=project)
       done[input_id] = item
-    asked = [{"input": input_id, **_asked_of_input(of_input, complete)} for input_id, (_, of_input) in zip(ids, chunk, strict=True)]
-    try:
-      answer, server = _call(f"save annotations in {set}", 'annotations/import', method='POST', json={"project": project, "set": set, "method": method, "inputs": asked, **settings},
-                             project=project, server=server, token=token)
-    except CollectionError as e:
-      if e.status == 400 and '{input, annotations: [...]}' in str(e) and 'edits' not in str(e):
-        raise CollectionError(f"This QA-Board server is older than your `qa`: it can't save what find() gave. Nothing of it was saved in {set}. Ask its admin to upgrade it.",
-                              ref=set, project=project, status=e.status) from e
-      raise
+    asked = [{"input": input_id, "annotations": of_input} for input_id, (_, of_input) in zip(ids, chunk, strict=True)]
+    answer, server = _call(f"save annotations in {set}", 'annotations/import', method='POST', json={"project": project, "set": set, "method": method, "inputs": asked, **settings},
+                           project=project, server=server, token=token)
     saved.set = (answer.get('set') or {}).get('name') or set
     saved.created = saved.created or bool(answer.get('created'))
-    for name in ('added', 'updated', 'deleted', 'unchanged', 'kept', 'not_given'):
+    for name in ('added', 'updated', 'deleted', 'unchanged', 'kept'):
       setattr(saved, name, getattr(saved, name) + int(answer.get(name) or 0))
     for name in ('refused', 'kept_annotations'):
       getattr(saved, name).extend({**one, "input": _name_of(done.get(one.get('input'), one.get('input')))} for one in answer.get(name) or [])
-  if count := saved.not_given:
-    click.secho(f"qaboard: {count:,} other annotation{'s' if count > 1 else ''} of these inputs in {saved.set} stay{'' if count > 1 else 's'} as {'they are' if count > 1 else 'it is'}. To delete what isn't given: save(..., complete=True)", dim=True, err=True)
   return saved
 
 
@@ -367,19 +363,16 @@ def _known_or_added(named: List[Any], only_known: bool, **where: Any) -> "AddedI
   return inputs.add(named, **where)
 
 
-def _asked_of_input(of_input: List[Dict[str, Any]], complete: bool) -> Dict[str, Any]:
-  """All that a source says of an input, or what find() gave, changed or not. Under another name: servers that don't know it refuse, and don't delete what isn't given"""
-  if not any('annotation' in sent for sent in of_input):
-    return {"annotations": of_input}
-  return {"edits": of_input, **({"complete": True} if complete else {})}
-
-
 def _is_found(annotation: Any) -> bool:
-  """Whether it's the `annotation` of an item of find()"""
-  return isinstance(annotation, Mapping) and 'version' in annotation and 'set' in annotation
+  """Whether it's the `annotation` of an item of find(). In a table that also has new ones, those have its columns, without values"""
+  return isinstance(annotation, Mapping) and not _is_missing(annotation.get('version')) and not _is_missing(annotation.get('set'))
 
 
-def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], database: Union[str, Path, None] = None) -> Iterator[List[Tuple[Any, List[Dict[str, Any]]]]]:
+def _is_missing(value: Any) -> bool:
+  return value is None or (isinstance(value, float) and math.isnan(value))
+
+
+def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], set_name: str, database: Union[str, Path, None] = None) -> Iterator[List[Tuple[Any, List[Dict[str, Any]]]]]:
   """The inputs of each request: all the annotations of an input are in the same"""
   chunk: List[Tuple[Any, List[Dict[str, Any]]]] = []
   count = size = 0
@@ -388,6 +381,10 @@ def _saved_chunks(pairs: Iterable[Tuple[Any, Annotations]], database: Union[str,
       annotations = to_dict('records')  # a pandas DataFrame
     if isinstance(annotations, (Mapping, str)):
       raise CollectionError(f"The annotations of {_name_of(item)} are a list, not {repr(annotations)[:80]}.")
+    annotations = list(annotations)
+    if its_own := next((a for a in annotations if _is_found(a) and set_name in (a['set'], a.get('set_id'))), None):
+      raise CollectionError(f"The annotation {its_own.get('id')} of {_name_of(item)} is already in {its_own['set']}. save() is for all that a file or a tool says of an input: "
+                            "to change what find() gave, qaboard.annotations.update(items), or qaboard.annotations.delete(items).", ref=set_name)
     of_input = [_to_send(annotation, item) for annotation in annotations]
     _quote_lines(of_input, item, database)
     corners = [corner for sent in of_input for corner in _corners(sent.get('region') or {})]
@@ -460,13 +457,19 @@ def _id_to_send(value: Any) -> Any:
   return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
+# what find() says of an annotation besides what people do
+SAID_BY_FIND = ('set', 'set_id', 'version', 'external_id', *NOT_FOR_RUNS)
+EDITED = ('region', 'labels', 'description', 'color', 'attributes')
+
+
 def _to_send(annotation: Mapping[str, Any], item: Any) -> Dict[str, Any]:
-  """As the server reads it: {id, region, labels, description, color, attributes}, or {annotation: its id in QA-Board, version, region...} when find() gave it"""
+  """As the server reads it: {id, region, labels, description, color, attributes}"""
   known = {'id', 'region', *REGION_KEYS, 'label', 'labels', 'description', 'color', 'attributes'}
-  read: Dict[str, Any] = {}
   if _is_found(annotation):
-    read = {'annotation': annotation.get('id'), 'version': annotation['version']}
-    annotation = {key: value for key, value in annotation.items() if key not in ('id', 'set', 'set_id', 'version', 'external_id', *WHO_MADE_IT)}
+    # a copy, that we call by the id of the one it's from
+    annotation = {key: value for key, value in _without_set_color(annotation).items() if key not in SAID_BY_FIND}
+  elif isinstance(annotation, Mapping):
+    annotation = {key: value for key, value in annotation.items() if key not in SAID_BY_FIND or not _is_missing(value)}
   if not isinstance(annotation, Mapping) or (unknown := [str(key) for key in annotation if key not in known]):
     what = f"unknown {', '.join(unknown[:5])}" if isinstance(annotation, Mapping) else repr(annotation)[:80]
     raise CollectionError(f"An annotation of {_name_of(item)} can't be saved: {what}. They're like {{\"x\": 10, \"y\": 20, \"w\": 64, \"h\": 48, \"label\": \"car\", \"id\": 17}}; what else you know of them goes in `attributes`.")
@@ -493,7 +496,126 @@ def _to_send(annotation: Mapping[str, Any], item: Any) -> Dict[str, Any]:
   sent = {'id': _id_to_send(annotation.get('id')), 'region': region or None, 'labels': [labels] if isinstance(labels, str) else list(labels or []),
           **{key: annotation[key] for key in ('description', 'color', 'attributes') if annotation.get(key)}}
   # a forgotten region isn't an annotation about the whole input: the server says so
-  return {**read, **{key: value for key, value in sent.items() if value is not None or (key == 'region' and 'region' in annotation)}}
+  return {key: value for key, value in sent.items() if value is not None or (key == 'region' and 'region' in annotation)}
+
+
+def _without_set_color(annotation: Mapping[str, Any]) -> Dict[str, Any]:
+  """With no color when it has its set's: it follows it"""
+  return {**annotation, **({'color': None} if not _is_missing(annotation.get('color')) and annotation['color'] == annotation.get('set_color') else {})}
+
+
+@dataclass
+class Edited:
+  """What update() or delete() did. Truthy when something changed"""
+  project: str
+  updated: int = 0
+  deleted: int = 0
+  unchanged: int = 0
+  # left as they were: someone changed or deleted them since find() gave them. find() them again to see
+  kept: int = 0
+  # the first of them: {"annotation" (its id), "set"}
+  kept_annotations: List[Dict[str, Any]] = field(default_factory=list)
+  # not done: {"annotation", "index" (among those given), "error"}
+  refused: List[Dict[str, Any]] = field(default_factory=list)
+
+  def __bool__(self) -> bool:
+    return bool(self.updated or self.deleted)
+
+  def __str__(self) -> str:
+    return ', '.join(f"{n:,} {what}" for n, what in ((self.updated, 'updated'), (self.deleted, 'deleted'), (self.unchanged, 'unchanged'), (self.kept, 'kept as they were'),
+                                                     (len(self.refused), 'refused')) if n) or "nothing to change"
+
+
+# an item of find(), or its `annotation`
+Found = Union[CollectionInput, Mapping[str, Any]]
+
+
+def update(items: Iterable[Found], *, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> Edited:
+  """
+  Saves what you changed of annotations that find() gave, in one or several sets:
+
+      cars = list(qaboard.annotations.find("labels/road-users", labels="car"))
+      for item in cars:
+        item.annotation["attributes"] = {"blurry": is_blurry(item.absolute_path, item.region)}
+      print(qaboard.annotations.update(cars))
+
+  `items`: find()'s, or their `annotation`, e.g. in a table. What can change is their `region` (`item.region` is the same), `labels`, `description`, `color` and `attributes`: to take
+  a value off, set it to None. Those you didn't change, or don't give, stay as they are.
+  They're edits, like those that people make in the web app: they need the right to edit the set, are in the annotations' history, and the next save() of the labels' file keeps them.
+  When someone changed or deleted one since find() gave it, it isn't overwritten: it's in `kept_annotations`. Those that aren't valid are in `refused`, the others are saved.
+  To add annotations: save(), in a set of their own, or draw them in the web app.
+  """
+  return _edit("change annotations", [_to_update(annotation) for annotation in _annotations_of(items, 'update')], project, server, token)
+
+
+def delete(items: Iterable[Found], *, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> Edited:
+  """
+  Deletes annotations that find() gave: `qaboard.annotations.delete(qaboard.annotations.find("labels/road-users", labels="test"))`.
+  Like when people delete them in the web app: their history stays, and the next save() of the labels' file doesn't bring them back. Those that someone changed since find() stay: `kept_annotations`.
+  """
+  return _edit("delete annotations", [{**_which(annotation), 'deleted': True} for annotation in _annotations_of(items, 'delete')], project, server, token)
+
+
+def _annotations_of(items: Iterable[Found], function: str) -> Iterator[Mapping[str, Any]]:
+  if hasattr(items, 'columns') and callable(to_dict := getattr(items, 'to_dict', None)):
+    items = to_dict('records')  # a pandas DataFrame
+  if isinstance(items, (Mapping, str, CollectionInput)):
+    raise CollectionError(f"qaboard.annotations.{function}() takes a list of find()'s items, not {repr(items)[:80]}.")
+  for item in items:
+    annotation = item.annotation if isinstance(item, CollectionInput) else item
+    if not isinstance(annotation, Mapping) or _is_missing(annotation.get('id')) or _is_missing(annotation.get('version')):
+      raise CollectionError(f"qaboard.annotations.{function}() takes the items of qaboard.annotations.find(), or their `annotation`, not {repr(item)[:80]}. Nothing was changed. To add annotations: qaboard.annotations.save().")
+    if function == 'update' and isinstance(item, CollectionInput) and item.region != annotation.get('region'):
+      raise CollectionError(f"The annotation {annotation['id']} has two regions: change `item.annotation[\"region\"]`, the one that is saved. Nothing was changed.")
+    yield annotation
+
+
+def _which(annotation: Mapping[str, Any]) -> Dict[str, Any]:
+  # a column of versions where some are missing has floats
+  return {'annotation': annotation['id'], 'version': _id_to_send(_plain(annotation['version']))}
+
+
+def _to_update(annotation: Mapping[str, Any]) -> Dict[str, Any]:
+  """As the server reads it: {annotation, version, region, labels, description, color, attributes}, those that are there"""
+  if _is_missing(annotation.get('method')):
+    # a run's, or a collection's: they say the color of its set as its own
+    raise CollectionError(f"The annotation {annotation['id']} isn't as qaboard.annotations.find() gives it: find() it again, and change that one. Nothing was changed.")
+  if unknown := [str(key) for key, value in annotation.items() if key not in ('id', *SAID_BY_FIND, *EDITED) and not _is_missing(value)]:
+    raise CollectionError(f"The annotation {annotation['id']} can't be changed: unknown {', '.join(unknown[:5])}. What can change is {', '.join(EDITED)}; what else you know of it goes in `attributes`. Nothing was changed.")
+  sent = {key: value for key, value in _plain(_without_set_color(annotation)).items() if key in EDITED}
+  if isinstance(sent.get('labels'), str):
+    sent['labels'] = [sent['labels']]
+  if isinstance(sent.get('region'), dict):
+    sent['region'] = {key: value for key, value in sent['region'].items() if value is not None}
+  return {**_which(annotation), **sent, **({'labels': []} if sent.get('labels', []) is None else {}), **({'description': ''} if sent.get('description', '') is None else {})}
+
+
+def _edit(what: str, edits: List[Dict[str, Any]], project: Optional[str], server: Optional[str], token: Optional[str]) -> Edited:
+  project = project or current_project()
+  if not project:
+    raise CollectionError("In which project? qaboard.annotations.update(..., project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
+  done, start = Edited(project=project), 0
+  while start < len(edits):
+    end, size = start, 0
+    while end < len(edits) and end - start < SAVED_ANNOTATIONS and (end == start or size < SAVED_SIZE):
+      size += len(json.dumps(edits[end], default=str))
+      end += 1
+    try:
+      answer, server = _call(f"{what} of {project}", 'annotations/edit', method='POST', json={"project": project, "edits": edits[start:end]}, project=project, server=server, token=token)
+    except CollectionError as e:
+      if start:
+        failure = CollectionError(f"{e.message} The first {start:,} of {len(edits):,} are done: {done}.", project=project, status=e.status)
+        failure.body = e.body
+        raise failure from e
+      if e.status in (404, 405) and not e.body.get('reason'):
+        raise CollectionError(f"This QA-Board server is older than your `qa`: it can't {what} that find() gave. Nothing was changed. Ask its admin to upgrade it.", project=project, status=e.status) from e
+      raise
+    for name in ('updated', 'deleted', 'unchanged', 'kept'):
+      setattr(done, name, getattr(done, name) + int(answer.get(name) or 0))
+    done.kept_annotations.extend(answer.get('kept_annotations') or [])
+    done.refused.extend({**one, "index": start + one['index']} for one in answer.get('refused') or [])
+    start = end
+  return done
 
 
 def from_coco(file: Union[str, Path, Dict[str, Any]], images: Union[str, Path, Callable[[Dict[str, Any]], Any], None] = None, outlines: bool = False) -> "Iterator[Tuple[Any, List[Dict[str, Any]]]]":

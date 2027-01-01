@@ -37,6 +37,7 @@ for item in qaboard.annotations.find("labels/road-users"):
 | | Give a tool a folder instead of a list | [Links to the files](#folders) |
 | **Annotations** | Import labels, e.g. a COCO file | [`qa annotations import`, `qaboard.annotations.save()`](#import-labels) |
 | | Read what people marked | [`qaboard.annotations.find()`](#regions) |
+| | Correct it with a script | [`qaboard.annotations.update()`](#correct-annotations) |
 | | Score a batch's runs against it, or run on each region | No script: [two lines in the batch file](/docs/annotations-in-batches) |
 | | Label in another tool | [CVAT, Label Studio, FiftyOne...](#annotation-tools) |
 
@@ -226,27 +227,10 @@ For each file you give, the set follows your list: annotations are added, update
 
 | In what `save()` returns | |
 |---|---|
-| `kept_annotations` | What people, or your scripts below, corrected in QA-Board, or deleted: it stays as they left it. Correct your file too |
+| `kept_annotations` | What people, or [your scripts](#correct-annotations), corrected in QA-Board, or deleted: it stays as they left it. Correct your file too |
 | `refused` | Those that aren't valid, e.g. a box outside its image. The others are saved. A refused one never deletes anything: when it has no `id` that QA-Board knows, all those the file had stay |
 | `not_found` | Files new to QA-Board that the server looked for and didn't find, e.g. mistyped paths. They're added to the project's inputs anyway. It can't tell for folders that it doesn't read |
 | `unknown` | Files given an empty list that QA-Board doesn't know: there was nothing to delete |
-
-**To correct what's in a set with a script**, read it with `find()`, and save what you change:
-
-```python
-import qaboard
-
-fixed = {}
-for item in qaboard.annotations.find("labels/road-users", labels="cyclits", whole_inputs=True):
-    labels = ["cyclist" if label == "cyclits" else label for label in item.annotation["labels"]]
-    fixed.setdefault(str(item.absolute_path), []).append({**item.annotation, "labels": labels})
-print(qaboard.annotations.save("labels/road-users", fixed))
-```
-
-It's like correcting them in the web app, whether they were imported or drawn: you need to be allowed to edit the set, and importing your file again keeps the corrections.
-- **Those you don't give back stay**: `saved.not_given` says how many, without those that people drew. To delete them, add `complete=True`: your list then has all there is. Your file brings back those it still has.
-- **When someone changed one since you read it**, it isn't overwritten: it's in `saved.kept_annotations`.
-- **In another set**, `save()` makes copies. Save them again, and the copies follow.
 
 **An input has at most** 10,000 annotations per set, and 10 MB of them as JSON in one `save()`. Over that, `save()` stops with an error that names the input, and the inputs it already sent are saved. Give outlines with fewer points,
 shorter descriptions, or use several sets.
@@ -289,6 +273,29 @@ unusable = [item for item in truth if item.region is None and "bad" in item.anno
 A collection saved from them has each file once, without these labels: it says what to run on, not what people said.
 
 `item.annotation` also says who made each, `created_by` (a user name), when, `created_at`, and how, `method`: `manual`, `import`, `script` or `model:<name>`. For an import, it's who ran it.
+
+### Correct annotations with a script {/* #correct-annotations */}
+Change what `find()` gives, and hand it to `update()`, or to `delete()`:
+
+```python
+import qaboard
+
+wrong = list(qaboard.annotations.find("labels/road-users", labels="cyclits", whole_inputs=True))
+for item in wrong:
+    item.annotation["labels"] = ["cyclist" if label == "cyclits" else label for label in item.annotation["labels"]]
+print(qaboard.annotations.update(wrong))    # 12 updated
+
+qaboard.annotations.delete(qaboard.annotations.find("labels/road-users", labels="test"))
+```
+
+It's like correcting them in the web app, whether they were imported or drawn: you need to be allowed to edit their set, and importing your file again keeps the corrections, and doesn't bring back what you deleted.
+- **What can change** is the `region`, `labels`, `description`, `color` and `attributes`. To take a value off, set it to `None`. Those you don't change, or don't give, stay as they are.
+- **When someone changed one since you read it**, it isn't overwritten: it's in `kept_annotations`. Those that aren't valid are in `refused`, and the others are saved.
+
+**Which function to use:**
+- `save()` when your list has all there is to say of a file: labels from another tool, or what a model finds. What you leave out is deleted.
+- `update()` and `delete()` for what you read in QA-Board and correct there. What you leave out stays.
+- `save()` in another set to copy annotations, or to add your own next to those of a set: `find()` and [batches](/docs/annotations-in-batches) read several sets together. Save the copies again, and they follow.
 
 ## Annotate with other tools {/* #annotation-tools */}
 QA-Board marks [regions and whole files](/docs/user-guide/annotations), for reviews. To label a training set, or for masks, keypoints and tracks,

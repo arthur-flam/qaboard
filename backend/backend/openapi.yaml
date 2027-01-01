@@ -2916,7 +2916,7 @@ paths:
         From a file, a model or a script, and again each time they change. For each input you list, send all its `annotations`: new ones are added, those that
         changed are updated, those that an earlier import made and that aren't there anymore are deleted. Those that say the same are the same, even when your tool
         gave them other ids. What people drew, changed or deleted stays as it is. An annotation that is refused deletes nothing: when it has no `id`, or a new one, all that its input had stays. Inputs you don't list stay as they are.
-        To correct some that you read, send `edits` instead: it's like `PATCH /annotations/{annotation_id}`, for many at once. In Python: `qaboard.annotations.save()`, which also registers the files.
+        To change some that you read in the set, use `POST /annotations/edit`: sent here by their `public_id`, they're refused (`400`, `already_in_set`). In Python: `qaboard.annotations.save()`, which also registers the files.
       requestBody:
         required: true
         content:
@@ -2938,8 +2938,7 @@ paths:
                   description: "At most 10,000 annotations in all. Send many inputs in several requests."
                   items:
                     type: object
-                    required: [input]
-                    description: "`annotations` or `edits`, one of them."
+                    required: [input, annotations]
                     properties:
                       input: {type: [integer, string], description: "Its id. `POST /inputs` registers files, and answers the ids of those there already."}
                       annotations:
@@ -2955,25 +2954,6 @@ paths:
                             description: {$ref: "#/components/schemas/AnnotationDescription"}
                             color: {$ref: "#/components/schemas/AnnotationColor"}
                             attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
-                      edits:
-                        type: array
-                        description: >-
-                          Annotations that you read, e.g. with `POST /annotations/find`, with all that they say, changed or not. And maybe new ones, like those of `annotations`, without `annotation`.
-                          What you changed is an edit like those that people make: the next imports keep it. When someone changed the annotation since this `version`, it isn't made: see `kept`.
-                          Those of another set or input are copied. What imports made and that isn't there stays, see `not_given`.
-                        items:
-                          type: object
-                          required: [region]
-                          properties:
-                            annotation: {type: [string, integer], description: "The annotation's id in QA-Board."}
-                            version: {type: integer, description: "The version you read. Required with `annotation`."}
-                            id: {type: [string, integer, "null"], description: "Without `annotation`: what your file or tool calls a new one."}
-                            region: {$ref: "#/components/schemas/RegionOrWhole"}
-                            labels: {$ref: "#/components/schemas/AnnotationLabels"}
-                            description: {$ref: "#/components/schemas/AnnotationDescription"}
-                            color: {$ref: "#/components/schemas/AnnotationColor"}
-                            attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
-                      complete: {type: boolean, default: false, description: "With `edits`: that's all there is. What imports made and that isn't there is deleted, like with `annotations`."}
       responses:
         "200":
           description: What changed.
@@ -2988,8 +2968,7 @@ paths:
                   updated: {type: integer}
                   deleted: {type: integer}
                   unchanged: {type: integer}
-                  kept: {type: integer, description: "Left as they were: people changed or deleted them since they were imported, or since the `version` you sent, or one that is refused may be them."}
-                  not_given: {type: integer, description: "Imported annotations that aren't in `edits`, and stay as they are."}
+                  kept: {type: integer, description: "Left as they were: people changed or deleted them since they were imported, or one that is refused may be them."}
                   kept_annotations:
                     type: array
                     description: The first 100 of them.
@@ -3016,6 +2995,79 @@ paths:
         "409": {$ref: "#/components/responses/AnnotationSetNameTaken"}
         "413":
           description: "Too many annotations: in the request, or on an input (10,000 per set). Nothing was imported."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /annotations/edit:
+    post:
+      tags: [Annotations]
+      operationId: editAnnotations
+      summary: Change or delete many annotations
+      description: >-
+        Like `PATCH` and `DELETE /annotations/{annotation_id}`, for many at once, in one or several sets: a script's corrections of annotations that it read, e.g. with `POST /annotations/find`.
+        Later imports keep them, like what people change in the web app. `403`, and nothing is done, when you can't edit the set of one of them.
+        In Python: `qaboard.annotations.update()` and `qaboard.annotations.delete()`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, edits]
+              properties:
+                project: {type: string, description: "The project you look from: it must see the inputs."}
+                edits:
+                  type: array
+                  maxItems: 10000
+                  items:
+                    type: object
+                    required: [annotation, version]
+                    description: "What you don't send stays as it is."
+                    properties:
+                      annotation: {type: [string, integer], description: "Its `public_id`, or its `id`."}
+                      version: {type: integer, description: "The version you read. When someone changed the annotation since, and your edit would too, it stays as it is: see `kept`."}
+                      region: {$ref: "#/components/schemas/RegionOrWhole"}
+                      labels: {$ref: "#/components/schemas/AnnotationLabels"}
+                      description: {$ref: "#/components/schemas/AnnotationDescription"}
+                      color: {$ref: "#/components/schemas/AnnotationColor"}
+                      attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
+                      deleted: {type: boolean, default: false, description: "`true` deletes it: then send only its `annotation` and `version`. `POST /annotations/{annotation_id}/restore` undoes it."}
+      responses:
+        "200":
+          description: What changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: {type: integer}
+                  deleted: {type: integer}
+                  unchanged: {type: integer, description: "They said it already, or were deleted already."}
+                  kept: {type: integer, description: "Left as they were: someone changed or deleted them since the `version` you sent."}
+                  kept_annotations:
+                    type: array
+                    description: The first 100 of them.
+                    items:
+                      type: object
+                      properties:
+                        annotation: {type: [string, integer], description: "The annotation's id."}
+                        set: {type: string, description: "Its set's name."}
+                  refused:
+                    type: array
+                    description: "Those that aren't valid, e.g. boxes that go out of their image, or that don't exist, or that you don't see from the project. The others are done."
+                    items:
+                      type: object
+                      properties:
+                        annotation: {description: As you sent it.}
+                        index: {type: integer, description: "Where it is in `edits`, from 0."}
+                        error: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "413":
+          description: "More than 10,000 edits. Nothing was done."
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}

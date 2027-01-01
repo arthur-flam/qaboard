@@ -50,11 +50,10 @@ A region's `type`. New ones come with a new type, never as a key that narrows an
 
 ### What runs get
 - `find()` gives all the types of regions, and what's said of whole inputs with `whole_inputs=True`. **Requests say `whole_inputs: true` to get those about whole inputs**: `qa` versions that don't know them don't send it, and don't get them, so that someone tagging a
-  photo doesn't stop their batches. The answer says how many were left out (`whole_inputs_left_out`), and `find()` prints it. Saving the others back doesn't delete them: see *Saving what `find()` gave*.
+  photo doesn't stop their batches. The answer says how many were left out (`whole_inputs_left_out`), and `find()` prints it. `update()` and `delete()` only touch what they're given: the others stay.
 - **In `run()`, `context.annotations` has regions only**, as before: code that loops over boxes doesn't break when someone rates the photo. Those about the whole input are in
   **`context.whole_input_annotations`**: the same objects, `region: None`. Both count in `annotations_used`' digest.
-- **Saving what `find()` gave**: each item says which annotation it is and the version that was read, so the server knows what the script changed, and doesn't delete what isn't given. `docs/design/annotations.md`, *Imports*.
-  Lists that scripts make are complete, an empty one too: they delete as they always did.
+- **Changing what `find()` gave** is `update()` and `delete()`, never `save()`, whose lists are complete, an empty one too: they delete what isn't there. `docs/design/annotations.md`, *Edits of many*.
 - `one_run_per: annotation` makes a run per region. When the chosen sets have only annotations about whole inputs, `qa batch` stops and says to leave `one_run_per` out.
 - A run about a `polygon` or a `point` or `lines`: `input_region` has the region, without `quote`. Matching with the reference's run: the annotation's id, else the same region (`area_rank`).
 - Collections: members about any region type. An annotation about the whole input is saved as its input.

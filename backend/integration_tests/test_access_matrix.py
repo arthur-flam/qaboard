@@ -122,11 +122,13 @@ READS = {
   'import_milestones': "answers 200, with what it refused in `skipped`",
   'create_annotation_set': "anyone who reads the project makes sets of annotations: annotations are shared like the inputs",
   'import_annotations': "the same, with their annotations",
+  'edit_annotations': "the same: a set says who edits its annotations",
 }
 # they refuse parameters that they don't know (400, `unknown_parameter`): what they're sent, of what the others get
 STRICT = {
   'browse_annotations': {'project'}, 'summarize_annotations': {'project'}, 'collection_summary': {'project'}, 'collection_batches': {'project'},
   'compare_collection_versions': {'project'}, 'find_annotations': {'project', 'inputs'}, 'find_inputs': {'project', 'inputs'},
+  'edit_annotations': {'project', 'edits'},
 }
 # the project's owners' (or the objects' creator's), and admins'
 OWNED = {
