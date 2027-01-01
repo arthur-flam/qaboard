@@ -43,8 +43,11 @@ def annotation_row(**kwargs):
 
 @pytest.fixture
 def apis(monkeypatch):
+  from backend import hybrid_cache
   from backend.inputs import catalog, annotation_catalog
   from backend.api import inputs, collections, input_annotations
+  # connecting to a Redis that isn't there takes seconds
+  monkeypatch.setattr(hybrid_cache, 'redis_available', lambda: False)
   permissions = Permissions()
   # bob reads a and its subprojects
   permissions.grant('a', 'project.read')
@@ -233,6 +236,8 @@ def test_lines():
   for clean, error in both_cleans():
     assert clean(lines) == clean({**lines, 'quote': None}) == clean({**lines, 'quote': ' \n'}) == lines
     assert clean({**lines, 'quote': 'a\x00\ud800b'}) == {**lines, 'quote': 'ab'}
+    # a single line
+    assert clean({**lines, 'last_line': 41}) == {**lines, 'last_line': 41}
     assert len(clean({**lines, 'quote': 'x' * 5000})['quote']) == 1000
     for bad in ({'first_line': 0}, {'first_line': 47}, {'first_line': None}, {'last_line': 46.5}, {'last_line': True}, {'last_line': '46'}, {'last_line': 10**400}, {'quote': 3},
                 {'x': 1}, {'image_width': 5, 'image_height': 5}):
@@ -245,8 +250,10 @@ def test_lines():
   assert clean_region({'last_line': 50}, quoted) == {**lines, 'last_line': 50}
   assert clean_region({'last_line': 50, 'quote': 'more'}, quoted) == {**lines, 'last_line': 50, 'quote': 'more'}
   # what they said doesn't tell which lines
-  assert region_key(quoted) == region_key(lines)
-  assert changes_since({**quoted, 'annotation': {'labels': [], 'version': 1}}, {'id': 1, 'region': lines, 'labels': [], 'version': 2, 'deleted_at': None}) == []
+  others = {**lines, 'last_line': 47}
+  assert region_key(quoted) == region_key(lines) != region_key(others)
+  for now, changes in ((lines, []), (others, ['moved'])):
+    assert changes_since({**quoted, 'annotation': {'labels': [], 'version': 1}}, {'id': 1, 'region': now, 'labels': [], 'version': 2, 'deleted_at': None}) == changes
 
 
 def test_intervals():
@@ -343,6 +350,9 @@ def test_what_is_kept_of_a_box():
   run = {'id': 'abcdefghijklmnop', 'labels': ['car'], 'description': 'why', 'color': 'tomato', 'attributes': {'score': 0.5}, 'version': 2}
   assert annotations_of_run([run]) == [run]
   assert annotations_of_run([{**run, 'description': 4, 'color': 'url(x)', 'attributes': {'a': 'x' * 2000}}]) == [{'id': 'abcdefghijklmnop', 'labels': ['car'], 'version': 2}]
+  # a long outline: of the first only, that the run can be about
+  long = {**run, 'region': {'type': 'polygon', 'points': [[i, i] for i in range(1000)]}}
+  assert annotations_of_run([long, long]) == [long, run]
 
 
 def test_what_a_run_says_of_all_its_annotations():
@@ -1075,6 +1085,10 @@ def test_imports_of_every_kind():
   # one about the whole input doesn't become a region's: how a set was at a date reads which it is
   plan = planned([{'id': 1, 'region': point, 'labels': ['car']}], [imported_row('1', region=None)])
   assert [new['region'] for new in plan.add] == [point] and [a['id'] for a in plan.delete] == [40] and not plan.update
+  # another one about it is another one, not the first with other words
+  hum, = [row for row in rows if row['description'] == 'Hum']
+  plan = planned([{'region': None, 'description': 'Buzz'}], [hum])
+  assert [new['description'] for new in plan.add] == ['Buzz'] and plan.delete == [hum] and not plan.update
   # those about the whole input say something, and that they are about it
   from backend.inputs.annotation_imports import clean_import
   of_input = clean_import({'inputs': [{'input': 5, 'annotations': [{'region': None}, {'labels': ['car']}, {'region': None, 'labels': ['car']}]}]})[0][0]
@@ -1206,7 +1220,9 @@ def test_imports_learn_the_sizes_of_images_nobody_looked_at(importing, dummy_app
   apis.sql.record_image_size.assert_called_once_with(5, 640, 480)
   # no region in a picture: its file isn't read
   monkeypatch.setattr(apis.api, 'probe_image_size', lambda row: pytest.fail('read'))
-  assert do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [{'region': None, 'labels': ['dark']}]}]).get_json()['added'] == 1
+  for sizes in ({}, {5: (640, 480)}):
+    apis.sizes = sizes
+    assert do_import(dummy_app, apis, inputs=[{'input': 5, 'annotations': [{'region': None, 'labels': ['dark']}]}]).get_json()['added'] == 1
 
 
 def test_imports_make_their_set(importing, dummy_app):
@@ -1296,6 +1312,12 @@ def test_moved_boxes_are_checked_against_the_inputs_size(apis, dummy_app):
   apis.sql.image_size_of.return_value = (640, 480)
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 600}}).status_code == 200
   response = edit(dummy_app, apis, {'version': 3, 'region': {'x': 611}})
+  assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
+  # an outline, drawn without a size
+  points = [[10, 10], [600, 10], [600, 300]]
+  apis.annotations.annotation_by_id.return_value = annotation_row(region={'type': 'polygon', 'points': points, 'x': 10, 'y': 10, 'w': 590, 'h': 290})
+  assert edit(dummy_app, apis, {'version': 3, 'region': {'points': [*points, [10, 300]]}}).status_code == 200
+  response = edit(dummy_app, apis, {'version': 3, 'region': {'points': [*points, [10, 481]]}})
   assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
   # drawn without a size: it gets the input's, and stays inside it
   apis.annotations.annotation_by_id.return_value = annotation_row(region={'x': 10, 'y': 20, 'w': 30, 'h': 40})

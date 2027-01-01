@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 
 import {
-  centeredRect, clampRect, copyRect, describeRect, dragRect, dragTo, edgePan, flippedHandle, moveRect, nextInStack, nudgeRect, rectFromDrag,
+  centeredRect, clampRect, copyRect, describeRect, dragRect, dragShape, dragTo, edgePan, flippedHandle, moveRect, nextInStack, nudgeRect, rectFromDrag,
   rectToScreen, regionsAt, regionFrame, resizeRect, roomToPan, sameRect, sayRegion, screenToFrame, snapRect, startDrag,
 } from '../regionEditing';
 
@@ -154,6 +154,8 @@ describe('what a click selects', () => {
     expect(regionsAt(regions, { x: 13, y: 13 }, bounds)).toEqual([2, 1, 0]);
     expect(regionsAt(regions, { x: 17, y: 17 }, bounds)).toEqual([1, 0]);
     expect(regionsAt(regions, { x: 17, y: 17 }, bounds, 10)).toEqual([2, 1, 0]);
+    // those that only show let clicks through
+    expect(regionsAt([regions[0], { ...regions[1], passive: true }], { x: 13, y: 13 }, bounds)).toEqual([0]);
   });
 
   it('the smallest, then the next at each click there', () => {
@@ -174,16 +176,22 @@ describe('drags', () => {
   const frame = regionFrame({}, size);
   const transform = { origin: { x: 0, y: 0 }, scale: 0.5 };
   const start = (drag, at) => startDrag({ frame, ...drag }, at, transform);
+  const outline = { type: 'polygon', points: [[100, 100], [150, 100], [150, 150]] };
 
   it('nothing moves before 4 pixels', () => {
     const drag = start({ kind: 'move', original: { x: 100, y: 100, w: 50, h: 50 } }, { x: 60, y: 60 });
     expect(dragRect(dragTo(drag, { x: 62, y: 62 }, transform), transform)).toEqual({ x: 100, y: 100, w: 50, h: 50 });
     expect(dragRect(dragTo(drag, { x: 65, y: 60 }, transform), transform)).toEqual({ x: 110, y: 100, w: 50, h: 50 });
+    // once it moved, it can go back near where it was
+    expect(dragRect(dragTo(dragTo(drag, { x: 65, y: 60 }, transform), { x: 61, y: 60 }, transform), transform)).toEqual({ x: 102, y: 100, w: 50, h: 50 });
+    expect(dragShape(dragTo(start({ kind: 'move', original: outline }, { x: 60, y: 60 }), { x: 62, y: 62 }, transform), transform)).toBe(outline);
   });
 
   it('moves along one direction with Shift', () => {
     const drag = dragTo(start({ kind: 'move', original: { x: 100, y: 100, w: 50, h: 50 } }, { x: 60, y: 60 }), { x: 80, y: 65 }, transform);
     expect(dragRect({ ...drag, straight: true }, transform)).toEqual({ x: 140, y: 100, w: 50, h: 50 });
+    const down = dragTo(start({ kind: 'move', original: outline }, { x: 60, y: 60 }), { x: 65, y: 80 }, transform);
+    expect(dragShape({ ...down, straight: true }, transform).points).toEqual([[100, 140], [150, 140], [150, 190]]);
   });
 
   it('stays at its place in the picture when it zooms or pans', () => {

@@ -247,9 +247,9 @@ class TestRuns(unittest.TestCase):
     self.addCleanup(tmp.cleanup)
     self.tmp = Path(tmp.name)
 
-  def context(self, annotations=None, annotation=None, **parameters):
+  def context(self, annotations=None, annotation=None, whole_input_annotations=None, **parameters):
     return RunContext(type='default', input_path=self.tmp / 'a.png', database=self.tmp, platform='linux', configurations=[], output_dir=self.tmp / 'run',
-                      extra_parameters=parameters, annotation=annotation, annotations=annotations)
+                      extra_parameters=parameters, annotation=annotation, annotations=annotations, whole_input_annotations=whole_input_annotations)
 
   def annotation(self, id='a', **more):
     return {'id': id, 'set': 'labels/cars', 'labels': ['car'], 'version': 1, 'region': BOX, **more}
@@ -287,6 +287,8 @@ class TestRuns(unittest.TestCase):
     self.assertFalse(same(self.annotation(attributes={'occluded': True}), self.annotation('b')))
     self.assertTrue(same(self.annotation(attributes={}), self.annotation('b')))
     self.assertFalse(same())
+    # what's said of the whole input counts
+    self.assertFalse(same_as(replace(before, whole_input_annotations=[self.annotation('c', region=None)]), known))
     # what the digest reads changed
     self.assertFalse(same_as(before, {'data': {'annotations_used': {**known['data']['annotations_used'], 'version': 0}}}))
     # it didn't use any, or a script made its region: nothing to compare
@@ -303,6 +305,9 @@ class TestRuns(unittest.TestCase):
     self.assertEqual([a['id'] for a in told(about, [other, about])['annotations']], ['b', 'a'])
     many = told(None, [self.annotation(str(i)) for i in range(150)])
     self.assertEqual((len(many['annotations']), many['annotations_used']['count']), (100, 150))
+    # those about the whole input are always there
+    said = self.context([self.annotation(str(i)) for i in range(150)], whole_input_annotations=[self.annotation('whole', region=None)]).obj
+    self.assertEqual((said['annotations'][0]['id'], said['annotations_used']['count']), ('whole', 151))
     # long attributes: their digest, that says whether they changed
     long, longer = self.annotation(attributes={'mask': 'x' * 5000}), self.annotation(attributes={'mask': 'y' * 5000})
     kept, changed = told(None, [long]), told(None, [longer])
@@ -310,6 +315,9 @@ class TestRuns(unittest.TestCase):
     self.assertEqual(told(None, [self.annotation(attributes={'score': 0.5})])['annotations'][0]['attributes'], {'score': 0.5})
     self.assertEqual(annotations_change({'data': changed}, {'data': kept}), {'added': 0, 'removed': 0, 'changed': 1})
     self.assertEqual(long['attributes'], {'mask': 'x' * 5000})
+    # a long outline: its box, but for the one the run is about
+    long, longer = (self.annotation(id, region={**BOX, 'type': 'polygon', 'points': [[i, i % 7] for i in range(900)]}) for id in 'ab')
+    self.assertEqual(['points' in a['region'] for a in told(long, [longer, long])['annotations']], [True, False])
     # none on this input isn't the same as none asked
     self.assertEqual(told(None, [])['annotations_used']['count'], 0)
     self.assertEqual({k: v for k, v in self.context([other]).obj.items() if k.startswith('annotation')}, told(None, [other]))
@@ -392,19 +400,21 @@ each: {inputs: [a.txt, b.txt], annotations: {sets: labels/cars}, one_run_per: an
     return sorted((run['input_path'], metrics['n'], metrics['x'], run['annotations_used']['count']) for run, metrics in found)
 
   def test_all_of_them(self):
-    self.qa('batch', 'all')
-    self.assertEqual(self.results(), [('a.txt', 3, -1, 3), ('b.txt', 0, -1, 0)])
+    # too many for a command: in a file
+    self.annotations.annotations = [annotation(i, 'a.txt', '.', x=i) for i in range(500)]
+    self.assertRegex(self.qa('batch', 'all'), r'--annotations \S+/annotations/[0-9a-f]{16}\.json')
+    self.assertEqual(self.results(), [('a.txt', 500, -1, 500), ('b.txt', 0, -1, 0)])
     # someone removes one: only its input runs again, in the same folder
     del self.annotations.annotations[0]
     said = self.qa('batch', '--action-on-existing', 'skip', 'all')
     self.assertIn('--input a.txt', said)
     self.assertNotIn('--input b.txt', said)
-    self.assertEqual(self.results(), [('a.txt', 2, -1, 2), ('b.txt', 0, -1, 0)])
+    self.assertEqual(self.results(), [('a.txt', 499, -1, 499), ('b.txt', 0, -1, 0)])
     self.assertNotIn('--input', self.qa('batch', '--action-on-existing', 'skip', 'all'))
     # a score computed again, against the annotations of now
     del self.annotations.annotations[0]
     self.qa('batch', '--action-on-existing', 'postprocess', 'all')
-    self.assertEqual([(n, count) for _, n, _, count in self.results()], [(1, 1), (0, 0)])
+    self.assertEqual([(n, count) for _, n, _, count in self.results()], [(498, 498), (0, 0)])
 
   def fails(self, *args):
     env = {**outside_ci(prefixes=('QA', 'CI')), 'PYTHONPATH': str(ROOT), 'QABOARD_URL': self.url, 'NO_PROXY': '*'}
@@ -420,12 +430,6 @@ each: {inputs: [a.txt, b.txt], annotations: {sets: labels/cars}, one_run_per: an
     # without them, it would replace the run that had some with one scored against nothing
     self.assertIn("doesn't have them", self.fails('--tuning', '{"input_annotations": {"sets": ["labels/cars"]}}', 'run', '--input', 'a.txt'))
     self.assertIn('is for `qa run`', self.fails('--annotations', '[]', 'batch', 'all'))
-
-  def test_a_long_list(self):
-    self.annotations.annotations = [annotation(i, 'a.txt', '.', x=i) for i in range(500)]
-    said = self.qa('batch', 'all')
-    self.assertRegex(said, r'--annotations \S+/annotations/[0-9a-f]{16}\.json')
-    self.assertEqual(self.results()[0], ('a.txt', 500, -1, 500))
 
   def test_each(self):
     self.qa('batch', 'each')

@@ -215,7 +215,7 @@ Ids are integer or public ids.
 | GET | `/inputs/annotated?project=` | `{inputs: [public id]}` that have annotations, null over 10,000 |
 | GET | `/inputs/<id>/annotations?project=&sets=` | `{annotations, sets (those with annotations, and their count, on this input), image_width, image_height}` |
 | POST | `/annotations/find` `{project, sets?, labels?, inputs?, after?, limit?}` | `{annotations, sets, inputs, missing, renamed, at, next}`: those of many inputs, by page. Reads only |
-| POST | `/inputs/<id>/annotations` `{set?, region, labels?, description?, color?, attributes?, method?, project?}` | 201 `Annotation` |
+| POST | `/inputs/<id>/annotations` `{set?, region, labels?, description?, color?, attributes?, method?, project?, public_id?}` | 201 `Annotation`. Sent again with the same `public_id`: 200, the one it made |
 | POST | `/annotations/import` `{project, set, inputs: [{input, annotations}], method?, and a new set's visibility, color...}` | `{set, created, added, updated, deleted, unchanged, kept, kept_annotations, refused}`: see Imports |
 | PATCH | `/annotations/<id>` `{version, region?, labels?, description?, color?, attributes?, project?}` | what isn't sent stays as it was. 409 `stale_version` with the current `annotation` |
 | DELETE | `/annotations/<id>?version=&project=` | soft delete; `POST /annotations/<id>/restore` undoes it |
