@@ -25,6 +25,7 @@ project looked from sees its inputs' annotations, whichever project they were ma
 another project or personal. Anyone signed in makes sets. Who created a set edits it, and says whether everyone who sees
 it edits its annotations; the set's name, color and archiving stay theirs. Server admins do all of it too. Every change is audited, and kept in the annotation's history.
 """
+import time
 from typing import Any, Dict, Mapping, Optional, Sequence
 
 from flask import request, jsonify
@@ -34,18 +35,20 @@ from backend.flask_app import app
 from backend.database import db_session
 from ..inputs import catalog, annotation_catalog
 from ..inputs.scopes import is_relative, scope_of
-from ..inputs.collections import CollectionError, clean_project, clean_text, flag, iso, user_of
+from ..inputs.collections import CollectionError, clean_project, clean_text, flag, iso, refuse_unreadable, user_of
 from ..inputs.annotation_imports import clean_import, plan_import, AUTO
 from ..inputs.annotations import (
   AnnotationError, clean_strings, clean_asked_inputs, choose_sets, name_and_date, names_of_file, MAX_SETS_ASKED, MAX_LABELS_ASKED, MAX_ANNOTATIONS_FOUND,
-  normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_said, clean_labels, require_said, clean_method,
+  normalize_set_name, clean_ref, clean_region, with_input_size, clean_said, clean_labels, require_said, clean_method,
   clean_version, clean_label_query, clean_visibility, clean_editors, refuse_renamed, clean_path, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_annotation,
-  serialize_change, stale_error, snapshot, scope_of as scope_of_sets, MAX_ANNOTATIONS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
+  serialize_change, stale_error, snapshot, scope_of as scope_of_sets, MAX_ANNOTATIONS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED,
 )
+from ..inputs.asked import asked_list, refuse_unknown
+from ..inputs.regions import BOX
 from ..access import can, current_actor
 from ..access.policy import prefixes
 from ..audit import audit, capped, diff
-from ..public_ids import resolves, id_of, ids_of, is_public_id, MISSING
+from ..public_ids import resolves, id_of, ids_of, is_public_id, parse_ref, MISSING
 from ..models import AnnotationSet, Annotation, TestInput
 from .auth import login_required, reads_only, require_project_access, hidden_refusal
 from .inputs import error_response, current_user_info, readable_scope, input_seen_from, known_image_size, probe_image_size, record_image_size, size_for
@@ -137,15 +140,17 @@ def is_known(annotation_set, project_id: str, viewer: Viewer) -> bool:
 
 def set_asked(ref: str, project_id: str, viewer: Viewer, listed: Mapping[int, dict]) -> Optional[dict]:
   """
-  The set that who looks from the project names, None when they don't see it: the one with this name (also one it had), else with this id.
-  Names come first, some look like an id. `listed`: {id: set} of those the project lists, which it knows
+  The set that who looks from the project names, None when they don't see it: the one with this name (also one it had), else with this id, else with this name in
+  other capitals. Names come first, some look like an id. `listed`: {id: set} of those the project lists, which it knows
   """
   def seen(annotation_set: Optional[dict]) -> bool:
     return annotation_set is not None and (annotation_set['id'] in listed or (sees(annotation_set, project_id, viewer.user_id) and is_known(annotation_set, project_id, viewer)))
-  if seen(named := annotation_catalog.set_named(clean_path(ref), scope_of_sets(project_id))):
+  name, scope = clean_path(ref), scope_of_sets(project_id)
+  if seen(named := annotation_catalog.set_named(name, scope)):
     return named
-  with_id = annotation_catalog.set_by_id(set_id) if (set_id := id_of(AnnotationSet, ref)) else None
-  return with_id if seen(with_id) else None
+  if seen(with_id := annotation_catalog.set_by_id(set_id) if (set_id := id_of(AnnotationSet, ref)) else None):
+    return with_id
+  return alike if seen(alike := annotation_catalog.set_with_case(name, scope)) else None
 
 
 def get_annotation_set(set_id: int, viewer: Viewer, project_id: Optional[str] = None, of_an_input: bool = False):
@@ -465,12 +470,13 @@ def region_to_edit(annotation: dict, sent) -> dict:
 def input_annotations(input_id):
   """
   {annotations: [Annotation], sets: [Set], image_width, image_height}: the input's annotations (not deleted) in the sets seen from the
-  project (?sets=: only those). `sets`: those with annotations of the input, archived ones too, each with `count`, its annotations
+  project (?sets=: only those, by their names or ids). `sets`: those with annotations of the input, archived ones too, each with `count`, its annotations
   of the input. `image_width`, `image_height`: the input's size, when the server knows it (boxes are in its pixels).
   """
   try:
     project_id = clean_project(request.args.get('project'))
-    only = clean_refs(request.args.get('sets'))
+    refuse_unreadable(request.args)
+    only = asked_list(request.args.getlist('sets'), 'sets', MAX_SETS_ASKED)
   except CollectionError as e:
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
@@ -483,9 +489,14 @@ def input_annotations(input_id):
   if not sets and not viewer.user_id:
     # nothing to show, nor anyone to draw: the input's file isn't read for its size
     return jsonify({"annotations": [], "sets": [], "image_width": width, "image_height": height})
-  wanted = None if only is None else {id_of(AnnotationSet, ref) for ref in only}
+  on_input = {s['id']: s for s in sets}
+  asked = {ref: set_asked(ref, project_id, viewer, on_input) for ref in only}
+  # the id of a set that's gone has no annotations (pages may still ask for it), but a name that no set has is a mistake
+  if unknown := [ref for ref, annotation_set in asked.items() if annotation_set is None and parse_ref(ref) is None]:
+    return not_found(f"No set {unknown[0][:200]} in {project_id}: it was deleted, or you don't see it.")
+  wanted = {annotation_set['id'] for annotation_set in asked.values() if annotation_set is not None}
   editable = {s['id']: viewer.can_edit(s) for s in sets}
-  found = annotation_catalog.annotations_of_input(input_id, [set_id for set_id in editable if wanted is None or set_id in wanted])
+  found = annotation_catalog.annotations_of_input(input_id, [set_id for set_id in editable if not only or set_id in wanted])
   if width is None and (row := catalog.input_by_id(input_id)) is not None and (size := probe_image_size(row)) is not None:
     # inputs decoded before sizes were recorded: their header says it (failures are remembered: probe_image_size)
     record_image_size(input_id, size)
@@ -517,12 +528,12 @@ def asked_input_ids(names, project_id: str, scope, viewer: Viewer):
 @reads_only
 def find_annotations():
   """
-  {project, sets?, labels?, inputs?, whole_inputs?, after?, limit?} => {annotations: [Annotation], sets: [Set], inputs: [{id, database, path, metadata}], missing, renamed, at, next}
+  {project, sets?, labels?, inputs?, whole_inputs?, after?, limit?} => {annotations: [Annotation], sets: [Set], inputs: [{id, database, path, metadata}], whole_inputs_left_out, missing, renamed, at, next}
   The annotations seen from the project, by input. It only reads: a POST because `inputs` can be long. As open as an input's annotations (GET).
   `sets`: names (also those that sets had before they were renamed), public ids, or patterns like `noise/*`, by default all but the archived. With a date, `labels/cars@2027-09-01`,
   their annotations as they were then (annotations.name_and_date). `labels`: the annotations with one of them. `inputs`:
   [{database, path}], as runs name them, by default all those the project sees. `whole_inputs`: true to also get the annotations about whole inputs (`region`
-  null): not by default, as versions of `qa` that don't know them would stop their batches. In the answer, `sets` and `inputs` are those of the
+  null): not by default, as versions of `qa` that don't know them would stop their batches: `whole_inputs_left_out` is then how many there are, null after the first page. In the answer, `sets` and `inputs` are those of the
   page's annotations, `missing` the `sets` asked that don't exist, `renamed` {name asked: name now} of the sets asked by a name they had, `at` the server's time (UTC) of the answer, and `next` what to send as `after` for the next page.
   """
   try:
@@ -553,6 +564,7 @@ def in_process_finder(project_id: str):
 
 def annotations_found(body: dict):
   """What find_annotations answers, as (body, None), or (None, an error response)"""
+  refuse_unknown(body, ('project', 'sets', 'labels', 'inputs', 'whole_inputs', 'personal_sets', 'after', 'limit'))
   project_id = clean_project(body.get('project'))
   names = clean_strings(body.get('sets'), 'sets', MAX_SETS_ASKED)
   labels = clean_strings(body.get('labels'), 'labels', MAX_LABELS_ASKED)
@@ -578,11 +590,11 @@ def annotations_found(body: dict):
   old_names = annotation_catalog.names_of_before([name for _, name, _ in bare_names], scope_of_sets(project_id))
   names_ever = annotation_catalog.names_ever(list(known), [name for _, name, _ in bare_names], scope_of_sets(project_id)) if dated else []
   chosen, missing = choose_sets(list(known.values()), names, personal_sets, old_names, names_ever, at)
+  seen_as = ([row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id)
+  asked_for: Dict[str, Any] = {"input_ids": input_ids, "labels": labels, **({"at": dates} if (dates := {row['id']: row['at'] for row in chosen if row.get('at') is not None}) else {})}
   # an empty list of labels asks for none
   found = [] if labels == [] else annotation_catalog.find_annotations(
-    [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels, whole_inputs=whole_inputs,
-    after=None if after is None else id_of(Annotation, after) or MISSING, limit=limit + 1,
-    **({"at": dates} if (dates := {row['id']: row['at'] for row in chosen if row.get('at') is not None}) else {}))
+    *seen_as, whole_inputs=whole_inputs, after=None if after is None else id_of(Annotation, after) or MISSING, limit=limit + 1, **asked_for)
   if found is None:
     return None, (jsonify({"error": "`after` must be the `next` of the page before, for the same request: start again from the first page.", "reason": "invalid_after"}), 400)
   page = found[:limit]
@@ -592,6 +604,7 @@ def annotations_found(body: dict):
     "sets": [viewer.set(row, project_id) for row in chosen if row['id'] in on_page],
     "inputs": list({f['input_id']: {"id": f['input_id'], "public_id": f['input_public_id'], "database": f['input_database'], "path": f['input_path'],
                                     "metadata": f['input_metadata']} for f in page}.values()),
+    "whole_inputs_left_out": None if after is not None else 0 if whole_inputs or labels == [] else annotation_catalog.whole_inputs_among(*seen_as, **asked_for),
     "missing": missing,
     "renamed": {asked: known[old_names[name]]['name'] for asked, name, _ in bare_names if asked not in missing and old_names.get(name) in known},
     "at": iso(at),
@@ -638,11 +651,12 @@ def set_with_id(ref: str) -> Optional[dict]:
 @login_required
 def import_annotations():
   """
-  {project, set, inputs: [{input, annotations: [{id?, region (null: the whole input), labels?, description?, color?, attributes?}]}], method?,
-  description?, color?, visibility?, editors?} => {set, created, added, updated, deleted, unchanged, kept, kept_annotations, refused}
+  {project, set, inputs: [{input, annotations: [{id?, region (null: the whole input), labels?, description?, color?, attributes?}], whole_input?}], method?,
+  description?, color?, visibility?, editors?} => {set, created, added, updated, deleted, unchanged, kept, kept_annotations, whole_inputs_kept, refused}
   `set`: its name, one it had, or its public id. Made if there's none, with this description, color, visibility and editors: those of an existing set don't change.
   `input`: an id (POST /inputs registers files, and answers their ids). Each comes with all its annotations: those that earlier imports made
-  and that aren't there anymore are deleted. `id`: what the file or tool calls the annotation, unique for its input. It can give new ones at each export:
+  and that aren't there anymore are deleted. `whole_input`: false when its list doesn't say what's known of the whole input, as it's made of regions only (POST /annotations/find
+  without `whole_inputs`): those about the whole of it stay, `whole_inputs_kept` is how many. `id`: what the file or tool calls the annotation, unique for its input. It can give new ones at each export:
   an annotation that says the same is the same (annotation_imports.pair).
   What people drew, changed or deleted stays as it is, and so does what one that's refused may be: `kept`, how many, and `kept_annotations`, the first 100: [{input, id, annotation: its public id}].
   `refused`: [{input, id, index, error}], those that aren't valid; the others are saved. When one has no `id`, nothing is deleted on its input.
@@ -672,7 +686,7 @@ def import_annotations():
     fit_inputs(by_id)
     if not any(of_input.annotations for of_input in asked) and annotation_catalog.set_named(normalize_set_name(body.get('set')), scope_of_sets(project_id)) is None:
       # not an empty set for a file that's empty or all wrong
-      return jsonify({"set": None, "created": False, "added": 0, "updated": 0, "deleted": 0, "unchanged": 0, "kept": 0, "kept_annotations": [], "refused": all_refused(asked)})
+      return jsonify({"set": None, "created": False, "added": 0, "updated": 0, "deleted": 0, "unchanged": 0, "kept": 0, "kept_annotations": [], "whole_inputs_kept": 0, "refused": all_refused(asked)})
     annotation_set, created, error = set_to_import_in(body, viewer, project_id)
   except CollectionError as e:
     return error_response(e)
@@ -708,6 +722,7 @@ def import_annotations():
   return jsonify({"set": viewer.set(annotation_set, project_id), "created": created, **done, "unchanged": plan.unchanged, "kept": len(plan.kept),
                   "kept_annotations": [{"input": by_id[a['input_id']].input_ref, "id": None if a['external_id'].startswith(AUTO) else a['external_id'], "annotation": a['public_id'] or a['id']}
                                        for a in plan.kept[:MAX_KEPT_LISTED]],
+                  "whole_inputs_kept": plan.whole_inputs_kept,
                   "refused": all_refused(asked)})
 
 
@@ -715,10 +730,19 @@ def all_refused(asked) -> list:
   return [refused for of_input in asked for refused in of_input.refused]
 
 
+# reading the headers of the images that nobody looked at yet, for an import (seconds). Those left are saved without their size
+MAX_PROBING = 5
+
+
 def fit_inputs(by_id: dict):
   """The regions checked against their input's size, and with it, like those people draw (with_input_size): what goes out of it is refused"""
   sizes = {row['id']: (row['image_width'], row['image_height']) for row in catalog.image_sizes_of(list(by_id))}
+  deadline = time.monotonic() + MAX_PROBING
   for input_id, of_input in by_id.items():
+    in_picture = any((values['region'] or {}).get('x') is not None for values in of_input.annotations.values())
+    if in_picture and input_id not in sizes and time.monotonic() < deadline and (row := catalog.input_by_id(input_id)) is not None and (size := probe_image_size(row)) is not None:
+      record_image_size(input_id, size)
+      sizes[input_id] = size
     known, checked = sizes.get(input_id, (None, None)), False
     for external_id, values in list(of_input.annotations.items()):
       if values['region'] is None:
@@ -903,7 +927,7 @@ def edit_annotation(annotation_id):
       # size, or without one, is checked against it), and inside the size it was drawn on
       region = clean_region(body['region'], region_to_edit(annotation, body['region']))
       # new times leave its box where it is: nothing to check
-      moved = any(key in body['region'] for key in (*REGION_COORDINATES, 'points'))
+      moved = any(key in body['region'] for key in (*BOX, 'points'))
       values['region'] = with_input_size(region, *size_for(annotation['input_id'], region)) if moved else region
     values.update(clean_said(body))
     require_said(annotation.get('region'), {**annotation, **values})

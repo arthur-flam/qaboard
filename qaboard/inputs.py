@@ -46,6 +46,8 @@ class AddedInputs:
   known: int = 0
   # new ones that the server looked for and didn't find: added too. It can't tell for files it doesn't see
   not_found: List[str] = field(default_factory=list)
+  # how many new ones it had no time to look for
+  not_checked: int = 0
 
   def __len__(self) -> int:
     return len(self.inputs)
@@ -170,7 +172,8 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   `metadata`: for every input, merged into theirs, like runs' input metadata (qaboard.yaml inputs.metadata).
   `project`: by default the project of the current directory's qaboard.yaml. `server`/`token`: by default those `qa` uses.
   Inputs the project already has stay as they are (their metadata is merged). Raises CollectionError when it can't.
-  Files the server looks for and doesn't find are added too: they're in the answer's `not_found`, with a warning.
+  Files the server looks for and doesn't find are added too: they're in the answer's `not_found`, with a warning. It stops looking
+  after some seconds: `not_checked` is how many it didn't look for.
   """
   project, items = _to_send(inputs, project, database, metadata, server, token)
   result = AddedInputs(project=project)
@@ -180,9 +183,12 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
     result.added += int(answer.get('added') or 0)
     result.known += int(answer.get('known') or 0)
     result.not_found.extend(str(item.absolute_path) for item, i in zip(added, answer.get('inputs') or []) if i.get('not_found'))
+    result.not_checked += int(answer.get('not_checked') or 0)
   if result.not_found:
     more = f" and {len(result.not_found) - 5:,} more" if len(result.not_found) > 5 else ''
     click.secho(f"qaboard: not found on the server: {', '.join(result.not_found[:5])}{more}. Added to {project}'s inputs anyway: check the paths", fg='yellow', err=True)
+  if result.not_checked:
+    click.secho(f"qaboard: the server had no time to look for {result.not_checked:,} of the files: they may not be there", dim=True, err=True)
   return result
 
 

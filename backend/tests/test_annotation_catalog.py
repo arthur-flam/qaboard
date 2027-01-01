@@ -705,6 +705,12 @@ def test_find_annotations_about_whole_inputs(db, inputs, sets):
   assert found() == found(at={sets.cars: day(1)}) == {region: (10, ['car'])}
   assert found(whole_inputs=True) == {region: (10, ['car']), whole: (None, ['sharp'])}
   assert found(whole_inputs=True, at={sets.cars: day(1)}) == {region: (10, ['car']), whole: (None, ['blurry'])}
+  # else how many there are
+  left_out = lambda **kwargs: annotations.whole_inputs_among([sets.cars, sets.night], ['a'], ['a'], **kwargs)
+  assert [left_out(), left_out(labels=['sharp']), left_out(labels=['car']), left_out(input_ids=[inputs.street]), left_out(input_ids=[])] == [1, 1, 0, 1, 0]
+  assert annotations.whole_inputs_among([sets.cars], ['elsewhere'], ['elsewhere']) == 0
+  annotations.change_annotation(annotations.annotation_by_id(whole), 'delete', {}, 1, day(4))
+  assert [left_out(), left_out(at={sets.cars: day(3)}), left_out(at={sets.cars: day(-1)}), left_out(at={sets.night: day(3)})] == [0, 1, 0, 0]
 
 
 def test_imports_as_they_were(db, inputs, sets):

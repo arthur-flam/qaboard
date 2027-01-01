@@ -35,7 +35,8 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union, 
 import click
 
 from .conventions import is_id
-from .matching import is_region, region_words
+from .matching import region_words
+from .regions import is_region
 
 
 class CollectionError(click.ClickException, ValueError):

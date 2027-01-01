@@ -253,7 +253,7 @@ export const GalleryView = ({ project, query }) => {
           <label className={styles.choose}><span className={Classes.TEXT_MUTED}>Sort</span><HTMLSelect value={view.sort} onChange={event => write({ sort: event.target.value })} options={Object.entries(sorts).map(([value, label]) => ({ value, label }))}/></label>
           <HTMLSelect aria-label="Group" value={view.group} onChange={event => write({ group: event.target.value })} options={Object.entries(groupings).filter(([value]) => value || !filters.disagree).map(([value, label]) => ({ value, label }))}/>
           <SegmentedControl size="small" aria-label="Size of the tiles" value={view.tiles} onValueChange={tiles => write({ tiles }, { replace: true })} options={[{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }]}/>
-          {has_drawn && <Switch role="switch" aria-checked={view.whole} checked={view.whole} label="Whole image" title="Each region in all of its image, instead of cut out of it" style={{ margin: 0 }} onChange={() => write({ whole: view.whole ? '' : '1' }, { replace: true })}/>}
+          {has_drawn && <Switch role="switch" aria-checked={view.uncropped} checked={view.uncropped} label="Whole image" title="Each region in all of its image, instead of cut out of it" style={{ margin: 0 }} onChange={() => write({ uncropped: view.uncropped ? '' : '1' }, { replace: true })}/>}
         </div>
         {(filtered > 0 || changed !== 0) && <div className={styles.chips}>
           <Chips project={project} filters={filters} summary={summary} toggle={toggle}/>
@@ -262,7 +262,7 @@ export const GalleryView = ({ project, query }) => {
         </div>}
         {paged.isPending || count > 0
           ? <Gallery
-              key={`${view.group}`} project={project} items={items} count={paged.isPending ? 24 : count} loadMore={loadMore} set_of={set_of} is_deleted={is_deleted} group={view.group} size={view.tiles} whole={view.whole}
+              key={`${view.group}`} project={project} items={items} count={paged.isPending ? 24 : count} loadMore={loadMore} set_of={set_of} is_deleted={is_deleted} group={view.group} size={view.tiles} whole={view.uncropped}
               selection={selection} onSelectionChange={setSelection} onSelectAll={selectAll} one_set={filters.sets.length === 1} onOpen={open} onOnly={onOnly} onHover={onHover} viewed={index >= 0 ? index : null} busy={paged.isPlaceholderData}
             />
           : <NonIdealState

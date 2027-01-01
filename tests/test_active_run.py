@@ -491,15 +491,26 @@ item = CollectionInput(id=1, database='/data', path='street/a.jpg', region=box, 
 whole = {'labels': ['blurry'], 'region': None}
 for given in (iter([item, {'labels': ['mine'], 'region': box}, whole]), [], None):
   with qaboard.start_run('street/a.jpg', database='/data', annotations=given, capture_output=False) as run: pass
-  print(json.dumps([run.annotations, dict(run.params), run.input_labels]))
-try:
-  qaboard.start_run('street/a.jpg', annotations=['car'])
-except TypeError as e:
-  print(json.dumps(str(e)))
+  print(json.dumps([run.annotations, dict(run.params), run.whole_input_annotations]))
+import dataclasses, pathlib
+from qaboard.active_run import plan_run
+other = dataclasses.replace(item, path='street/b.jpg')
+pathlib.Path('here.jpg').touch()
+for input, given in (('street/a.jpg', ['car']), ('street/a.jpg', [item, other]), ('here.jpg', [other])):
+  try:
+    qaboard.start_run(input, database=pathlib.Path.cwd(), annotations=given)
+  except TypeError as e:
+    print(json.dumps(str(e)))
+# a run about a dataset: of all its files. Or as the code says
+for input, given in (('street', [item, other]), ('street/a.jpg', [item.annotation, other.annotation])):
+  print(json.dumps(len(plan_run(input, annotations=given).annotations)))
 """
     result = self.python(code=code, server=server, QA_STORAGE='upload')
     self.assertEqual(result.returncode, 0, result.stderr)
-    *runs, refused = [json.loads(line) for line in result.stdout.splitlines()]
+    *runs, refused, mixed, elsewhere, dataset, told = [json.loads(line) for line in result.stdout.splitlines()]
+    self.assertRegex(mixed, r"has 1 of other files than /\S+/street/a\.jpg, e\.g\. /data/street/b\.jpg\. Ask for those of the run's: list\(qaboard\.annotations\.find\(\.\.\., inputs=\[")
+    self.assertRegex(elsewhere, r"has 1 of other files than /\S+/here\.jpg, e\.g\. /data/street/b\.jpg")
+    self.assertEqual((dataset, told), (2, 2))
     self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, *_ in runs], [[['car'], ['mine']], [], None])
     # the same run whatever they are
     self.assertEqual([params for _, params, _ in runs], [{}, {}, {}])
@@ -510,10 +521,10 @@ except TypeError as e:
     self.assertIn("a list of what qaboard.annotations.find() gives", refused)
 
   def test_a_region_is_a_box_or_some_time(self):
-    for region in ('[0, 0, 10, 10]', "{'start': 5, 'end': 5}", "{'start': 5}"):
+    for region, why in (('[0, 0, 10, 10]', "it's a mapping"), ("{'start': 5, 'end': 5}", '`end` must be after `start`'), ("{'start': 5}", '`end` is missing'), ("{'points': [[0, 0], [5, 5]]}", 'An outline has 3 to 1,000 points: this one has 2')):
       result = self.python(code=f"import qaboard\nqaboard.start_run('a.jpg', region={region})")
-      self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, in seconds, "
-                    f"like {{'start': 12.4, 'end': 15}}, or in lines, like {{'first_line': 41, 'last_line': 46}}, not {region}", result.stderr)
+      self.assertIn("start_run(region=...) is a region of the input: in its pixels, a box like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, an outline like", result.stderr)
+      self.assertIn(f"Not {region}: {why}", result.stderr)
 
 
 class TestMissedTargets(ActiveRunTestCase):

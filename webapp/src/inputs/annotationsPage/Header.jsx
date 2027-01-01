@@ -31,8 +31,8 @@ const listed_in = (project, { set, kinds, filters, sort, shared_paths }) => {
 };
 
 // Annotated inputs that aren't counted: why the page says two numbers
-const Unlisted = ({ count, missing }) => {
-  const is_missing = missing === count;
+const Unlisted = ({ count, missing_files }) => {
+  const is_missing = missing_files === count;
   return <span className={Classes.TEXT_MUTED} title={`Annotated too, but ${count === 1 ? "it isn't" : "they aren't"} counted here: ${is_missing ? `the server found ${count === 1 ? 'its file' : 'their files'} missing` : "Inputs doesn't list them (their file is missing, the server doesn't reach it, or their runs were deleted)"}`}>
     and {count.toLocaleString('en')} {is_missing ? 'whose file is missing' : 'not listed in Inputs'}
   </span>;
@@ -63,7 +63,7 @@ const Coverage = ({ project, summary, set, filters, linked, every_kind, onEveryK
   const user = useUser();
   // the button that looks for the next input
   const [finding, setFinding] = useState(null);
-  const { annotated, to_annotate, all_inputs = to_annotate, kinds = [], unlisted } = summary;
+  const { coverage: { annotated, of: to_annotate, all_inputs, kinds }, unlisted } = summary;
   if (!to_annotate) return null;
   const left = to_annotate - annotated;
   // for a set only: people annotate for one

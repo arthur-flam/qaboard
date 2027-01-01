@@ -24,7 +24,7 @@ Personal collections (`shared` false) are seen and edited by their creator only:
 them. Sharing one with the project (its creator only) needs collections.write; pins are for shared ones.
 """
 import re
-from typing import Optional
+from typing import Optional, Sequence
 
 from flask import request, jsonify, Response, g, has_request_context
 from sqlalchemy.exc import IntegrityError
@@ -35,17 +35,20 @@ from ..inputs import catalog, collection_contents
 from ..inputs.collections import (
   CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref, lookup_projects,
   is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
-  is_shared, is_owner, is_visible_to, name_taken_message, region_key, annotation_id, goes_out, MAX_DESCRIPTION, MAX_NOTES,
-  clean_metadata_filters, normalize_folder, refuse_unreadable, serialize_cover, iso,
+  is_shared, is_owner, is_visible_to, name_taken_message, region_key, annotation_id, MAX_DESCRIPTION, MAX_NOTES,
+  clean_metadata_filters, normalize_folder, refuse_unreadable, serialize_brief, iso,
 )
+from ..inputs.asked import asked_page, refuse_unknown
 from ..inputs.file_kinds import clean_kinds
+from ..inputs.regions import goes_out
 from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes
 from .auth import login_required, require_project_access, hidden_refusal
 from .inputs import error_response, current_user_info, readable_scope, size_for, with_annotation_counts, with_annotation_filters, clean_missing
-from ..public_ids import id_of, ref_of as row_ref, resolves
-from ..models import Batch, Collection
+from ..public_ids import resolves
+from ..cursors import cursor_of, read_cursor
+from ..models import Collection
 
 
 def not_found(message="This collection doesn't exist, or it's someone's personal one.", reason='collection_not_found'):
@@ -86,12 +89,14 @@ def viewing_project():
   return clean_project(project_id)
 
 
-def get_collection(collection_id: int, permission: Optional[str] = None, for_update: bool = False):
+def get_collection(collection_id: int, permission: Optional[str] = None, for_update: bool = False, parameters: Sequence[str] = ()):
   """
   (collection row, the project it's seen from, None) or (None, None, an error response).
-  `permission` 'collections.write': to edit it, which for a personal collection is its creator's only.
+  `permission` 'collections.write': to edit it, which for a personal collection is its creator's only. `parameters`: those of the query string, others are refused.
   """
   try:
+    if parameters:
+      refuse_unknown(request.args, parameters)
     project_id = viewing_project()
   except CollectionError as e:
     return None, None, error_response(e)
@@ -119,7 +124,7 @@ def get_collection(collection_id: int, permission: Optional[str] = None, for_upd
 def version_param(row, name='version'):
   """The version asked (?version=, by default the latest): (row, None) or (None, error response)"""
   try:
-    number = clean_version(request.args.get(name))
+    number = clean_version(request.args.get(name), name)
   except CollectionError as e:
     return None, error_response(e)
   version = catalog.version_of(row['id'], number or row['latest_version'])
@@ -306,7 +311,7 @@ def list_collections():
     if not covers_asked:
       return {}
     last_at = last_runs.get(row['id'])
-    return {"covers": [serialize_cover(cover, project_id) for cover in covers.get(row['id'], [])], "last_run": {"at": iso(last_at)} if last_at else None}
+    return {"covers": [{"input": serialize_brief(cover, project_id), "region": cover.get('region')} for cover in covers.get(row['id'], [])], "last_run": {"at": iso(last_at)} if last_at else None}
   my_groups = [{"id": g['id'], "public_id": g.get('public_id'), "name": g['name']} for g in catalog.groups_of(user_id)]
   group_ids: list = [g['id'] for g in my_groups]
   projects = {row['project_id'] for row in rows} | {project_id}
@@ -561,6 +566,9 @@ def edit_collection(collection_id):
   return jsonify(answer(catalog.collection_by_id(collection_id), project_id, user_id))
 
 
+FILTERS = ('q', 'folder', 'meta', 'missing', 'annotation_set', 'label', 'has_annotations', 'without_annotations', 'kind', 'never_run', 'region_label')
+
+
 def filters_of(project_id: str):
   """
   (the filters of the query string, the annotation sets shown, None), or (None, None, an error response). The Inputs page's: q, folder,
@@ -573,7 +581,7 @@ def filters_of(project_id: str):
     if region_label is not None and len(region_label) > 200:
       raise CollectionError("`region_label` is a label of a region")
     filters = collection_contents.MemberFilters(
-      kinds=clean_kinds(request.args.get('kind')), never_run=flag(request.args.get('never_run'), False), region_label=region_label,
+      kinds=clean_kinds(request.args.getlist('kind')), never_run=flag(request.args.get('never_run'), False), region_label=region_label,
       tokens=search_tokens(request.args.get('q')), folder=normalize_folder(request.args.get('folder')), live=False,
       metadata=clean_metadata_filters(request.args.get('meta')), missing=clean_missing(request.args.get('missing') or 'show'),
     )
@@ -589,7 +597,7 @@ def collection_summary(collection_id):
   What's in a version, to read before its list and to filter it (filters_of): {inputs, regions, kinds, folders, metadata, annotations,
   region_types, region_labels, missing_files, never_run} (collection_contents.summary). Each is counted without its own filter.
   """
-  row, project_id, error = get_collection(collection_id)
+  row, project_id, error = get_collection(collection_id, parameters=('project', 'version', *FILTERS))
   if error:
     return error
   version, error = version_param(row)
@@ -609,26 +617,25 @@ def collection_batches(collection_id):
   their runs on it: how many, how they went, and the versions they ran. ?limit=10&before=<next>: the next ones, null when there are none. A page can be
   empty and have a `next`: many batches of other projects ran on it.
   """
-  row, project_id, error = get_collection(collection_id)
+  row, project_id, error = get_collection(collection_id, parameters=('project', 'limit', 'before'))
   if error:
     return error
   try:
-    limit, _ = clean_page(request.args.get('limit') or '10', None)
-    before = id_of(Batch, request.args['before']) if request.args.get('before') else None
+    limit, _ = asked_page(request.args, 10, 100)
+    before = read_cursor(request.args['before'], 'batches of a collection') if request.args.get('before') else None
     if before is None and request.args.get('before'):
-      raise CollectionError("`before` is a batch's id")
+      raise CollectionError("`before` is the `next` of the page before: start again from the first page")
   except CollectionError as e:
     return error_response(e)
-  limit = min(limit, 100)
   rows, following = collection_contents.batches_on(row, readable_scope(project_id), limit, before)
   return jsonify({"batches": [{
     "id": b['id'], "public_id": b['public_id'], "label": b['label'], "project": b['project_id'], "commit": b['hexsha'], "branch": b['branch'],
     # its first line
-    "message": (b['message'] or '').strip().split('\n')[0][:200], "user": b['user_name'] or b['committer_name'],
-    "at": iso(b['latest_output_datetime'] or b['created_date']),
+    "message": (b['message'] or '').strip().split('\n')[0][:200], "user_name": b['user_name'], "committer_name": b['committer_name'],
+    "last_run_at": iso(b['latest_output_datetime'] or b['created_date']),
     "runs": int(b['runs']), "pending": int(b['pending']), "failed": int(b['failed']), "deleted": int(b['deleted']),
     "versions": sorted(int(v) for v in b['versions'] or [] if v.isdecimal()),
-  } for b in rows], "next": None if following is None else row_ref(db_session.get(Batch, following))})
+  } for b in rows], "next": None if following is None else cursor_of(following, 'batches of a collection')})
 
 
 @app.route("/api/v1/collections/<ref:collection_id>/compare", methods=['GET'])
@@ -638,7 +645,7 @@ def compare_collection_versions(collection_id):
   ?from=2&to=5 (by default the latest, and the one before it): {from, to, counts: {added, removed, moved, changed}, added: [{input, region}], removed,
   moved: [{input, region, was}], changed}: the first 200 of each. A region that moved is its annotation's, elsewhere.
   """
-  row, project_id, error = get_collection(collection_id)
+  row, project_id, error = get_collection(collection_id, parameters=('project', 'from', 'to'))
   if error:
     return error
   to, error = version_param(row, 'to')
@@ -650,7 +657,7 @@ def compare_collection_versions(collection_id):
     return error or not_found("This version doesn't exist.", 'version_not_found')
   found = collection_contents.compare_versions(since['id'], to['id'])
   def said(item):
-    return {"input": serialize_input(item['input'], project_id), "region": item['region'], **({"was": item['was']} if 'was' in item else {})}
+    return {"input": serialize_brief(item['input'], project_id), "region": item['region'], **({"was": item['was']} if 'was' in item else {})}
   return jsonify({"from": since['version'], "to": to['version'], "counts": found['counts'],
                   **{name: [said(item) for item in found[name]] for name in collection_contents.DIFFERENCES}})
 

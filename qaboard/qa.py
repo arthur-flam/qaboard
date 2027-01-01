@@ -562,7 +562,7 @@ def annotations_in_folder(run_context) -> dict:
   """In the run's run.json: all the annotations it got, that QA-Board keeps in part, and what tells whether they changed (run_annotations.same_as)"""
   from .run_annotations import all_of, told
   used = told(run_context.annotation, all_of(run_context), run_context.annotations_at)['annotations_used']
-  return {'annotation': run_context.annotation, 'annotations': run_context.annotations, 'input_labels': run_context.input_labels, 'annotations_used': used} if used else {}
+  return {'annotation': run_context.annotation, 'annotations': run_context.annotations, 'whole_input_annotations': run_context.whole_input_annotations, 'annotations_used': used} if used else {}
 
 
 def choose_public_id(ctx, run_context) -> None:
@@ -1230,7 +1230,7 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
     saved = json.loads(run_json.read_text())
     if 'annotations' not in ctx.meta: # by hand: those the run got
       run_context.annotation, run_context.annotations = saved.get('annotation') or run_context.annotation, saved.get('annotations')
-      run_context.input_labels = saved.get('input_labels')
+      run_context.whole_input_annotations = saved.get('whole_input_annotations')
       run_context.annotations_at = (saved.get('annotations_used') or {}).get('at')
     elif given := annotations_in_folder(run_context):
       run_json.write_text(json.dumps({**saved, **given}, sort_keys=True, indent=2, separators=(',', ': ')))

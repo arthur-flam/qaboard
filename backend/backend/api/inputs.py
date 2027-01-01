@@ -31,7 +31,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from urllib.parse import quote
 
 from flask import request, jsonify, send_file, make_response, g
@@ -43,9 +43,11 @@ from backend.database import db_session, end_transaction
 from ..inputs import catalog, annotation_browse, annotation_catalog
 from ..inputs.collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
-  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, refuse_unreadable, goes_out, user_of, MAX_INPUTS, MAX_RUNS,
+  input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, is_unreadable, refuse_unreadable, user_of, MAX_INPUTS, MAX_INPUT_PATH, MAX_RUNS,
 )
+from ..inputs.asked import refuse_unknown
 from ..inputs.file_kinds import clean_kinds
+from ..inputs.regions import goes_out
 from ..access import can
 from ..access.policy import prefixes
 from .. import locations, projects, storage
@@ -55,8 +57,8 @@ from ..inputs import dates as input_dates, files as input_files, folders as inpu
 from .auth import get_current_user, require_project_access, login_required, reads_only, ingest_access
 from .files import readable_file, check_read_access
 from ..server_timing import timed
-from ..public_ids import resolves, ref_of, id_of, MISSING
-from ..models import TestInput, AnnotationSet
+from ..public_ids import resolves, ref_of, id_of
+from ..models import TestInput
 
 
 logger = logging.getLogger(__name__)
@@ -66,10 +68,7 @@ BROWSER_IMAGES = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.avif'}
 
 
 def error_response(e: CollectionError):
-  body = {"error": str(e)}
-  if e.reason:
-    body["reason"] = e.reason
-  return jsonify(body), e.status
+  return jsonify({"error": str(e), "reason": e.reason or 'invalid_parameter'}), e.status
 
 
 def current_user_info():
@@ -114,7 +113,7 @@ def filters_from_args() -> catalog.InputFilters:
   origin = request.args.get('origin') or None
   if origin is not None and origin not in input_lineage.ORIGINS:
     raise CollectionError(f"`origin` is one of: {', '.join(input_lineage.ORIGINS)}")
-  kinds = clean_kinds(request.args.get('kind'))
+  kinds = clean_kinds(request.args.getlist('kind'))
   with timed('folders'):
     readable, unreachable = input_files.readable_folders(), input_files.unreachable_folders()
   return catalog.InputFilters(
@@ -137,21 +136,6 @@ def filters_from_args() -> catalog.InputFilters:
   )
 
 
-def shown_annotation_sets(project_id: str, user_id: Optional[int], selected: Optional[int] = None) -> Optional[List[dict]]:
-  """
-  The sets whose annotations the Inputs page counts and filters by: those listed in the project (annotation_catalog.sets_of), not
-  archived, and the set `selected` by a filter, even archived. None if `selected` isn't one the user sees from the project.
-  """
-  from ..inputs.annotations import sees
-  sets = annotation_catalog.sets_of(prefixes(project_id), readable_scope(project_id), user_id)
-  if selected is not None and selected not in {s['id'] for s in sets}:
-    annotation_set = annotation_catalog.set_by_id(selected) if selected != MISSING else None
-    if annotation_set is None or not sees(annotation_set, project_id, user_id):
-      return None
-    sets = [*sets, annotation_set]
-  return sets
-
-
 # on a tile there's room for one or two
 MAX_WHOLE_LABELS = 10
 
@@ -169,7 +153,7 @@ def with_annotation_counts(inputs: List[dict], set_ids: List[int]) -> List[dict]
   for i in inputs:
     if i['id'] in differing:
       i['disagreements'] = [{"set_id": one['set_id'], "said": [
-        {"by": user_of(people[said['user_id']]) if said['user_id'] in people else None, "labels": said['labels']} for said in one['said']
+        {"user": user_of(people[said['user_id']]) if said['user_id'] in people else None, "labels": said['labels']} for said in one['said']
       ]} for one in differing[i['id']]]
     i['annotations'] = counts.get(i['id'], 0)
     i['whole_labels'] = whole.get(i['id'], [])[:MAX_WHOLE_LABELS]
@@ -179,26 +163,27 @@ def with_annotation_counts(inputs: List[dict], set_ids: List[int]) -> List[dict]
 def with_annotation_filters(filters: catalog.InputFilters, project_id: str):
   """
   (filters with the annotations' filters of the query string, the sets shown, None), or (None, None, an error response):
-  ?annotation_set= (an integer or public id), ?label=, ?has_annotations=1, ?without_annotations=1, on the sets the user sees.
+  ?annotation_set= (a name or an id), ?label=, ?has_annotations=1, ?without_annotations=1, on the sets listed in the project (annotation_catalog.sets_of), not
+  archived, and the one that `annotation_set` names, even archived.
   """
-  from ..inputs.annotations import clean_ref, clean_label_filter
+  from ..inputs.annotations import clean_label_filter
+  from .input_annotations import Viewer, set_asked
   try:
-    set_ref = request.args.get('annotation_set')
-    set_id = None
-    if set_ref:
-      set_id = id_of(AnnotationSet, clean_ref(set_ref, 'annotation_set'))
-      set_id = MISSING if set_id is None else set_id
     label = clean_label_filter(request.args.get('label'))
     has_annotations, without_annotations = flag(request.args.get('has_annotations'), False), flag(request.args.get('without_annotations'), False)
     if has_annotations and without_annotations:
       raise CollectionError("`has_annotations` or `without_annotations`: no input passes both")
   except CollectionError as e:
     return None, None, error_response(e)
-  sets = shown_annotation_sets(project_id, current_user_info()[1], set_id)
-  if sets is None:
-    return None, None, (jsonify({"error": f"No set {set_ref} in {project_id}.", "reason": "annotation_set_not_found"}), 404)
-  filters = filters.but(annotation_sets=[s['id'] for s in sets], annotation_set=set_id, label=label, has_annotations=has_annotations, without_annotations=without_annotations)
-  return filters, sets, None
+  viewer, asked = Viewer(), request.args.get('annotation_set')
+  sets = {row['id']: row for row in annotation_catalog.sets_of(prefixes(project_id), readable_scope(project_id), viewer.user_id)}
+  chosen = set_asked(asked, project_id, viewer, sets) if asked else None
+  if asked and chosen is None:
+    return None, None, (jsonify({"error": f"No set {asked} in {project_id}: it was deleted, or you don't see it.", "reason": "annotation_set_not_found"}), 404)
+  if chosen is not None:
+    sets.setdefault(chosen['id'], chosen)
+  filters = filters.but(annotation_sets=list(sets), annotation_set=chosen['id'] if chosen else None, label=label, has_annotations=has_annotations, without_annotations=without_annotations)
+  return filters, list(sets.values()), None
 
 
 def known_image_size(input_id: int) -> tuple:
@@ -298,7 +283,6 @@ MAX_SMART_CANDIDATES = 500_000
 def smart_query():
   """(ask, similar): the text of a smart search, or the id of the input to find others like. Raises CollectionError."""
   from .. import embeddings
-  from ..public_ids import id_of
   ask = (request.args.get('ask') or '').strip()
   similar_ref = (request.args.get('similar') or '').strip()
   if ask and similar_ref:
@@ -415,11 +399,12 @@ def list_metadata_values():
 @login_required
 def add_inputs():
   """
-  {project, inputs: [{database, path, metadata?}]} => {inputs: [{id, database, path, new, not_found?}], added, known}: the
+  {project, inputs: [{database, path, metadata?}]} => {inputs: [{id, database, path, new, not_found?}], added, known, not_checked}: the
   project has the inputs before any run, to browse them and save collections of them. `path` is relative to
   `database`, like runs send them. Metadata is merged into the input's (data.metadata, where runs write theirs).
   At most 10,000 inputs per request. Needs collections.write, like saving a collection.
   `not_found`: true for a new one whose file isn't there, when the server is able to look (backend/inputs/files.py). It's added anyway: its file can be elsewhere.
+  `not_checked`: how many new ones it had no time to look for (ADDED_CHECK_SECONDS).
   """
   body = request.get_json(silent=True)
   try:
@@ -449,11 +434,11 @@ def add_inputs():
     catalog.metadata_changed(project_id)
   # their grid thumbnails, in the background: the first visit of their folder doesn't wait for decodes
   warm_thumbnails(new)
-  gone = not_found_among(new)
+  gone, not_checked = not_found_among(new)
   return jsonify({
     "inputs": [{"id": row['id'], "public_id": row.get('public_id'), "database": row['database'], "path": row['path'], "new": row['new'],
                 **({"not_found": True} if row['id'] in gone else {})} for row in added],
-    "added": len(new), "known": len(added) - len(new),
+    "added": len(new), "known": len(added) - len(new), "not_checked": not_checked,
   })
 
 
@@ -469,6 +454,7 @@ def find_inputs():
   try:
     if not isinstance(body, dict):
       raise CollectionError("Expected a JSON object: {project, inputs: [{database, path}]}")
+    refuse_unknown(body, ('project', 'inputs'))
     project_id = clean_project(body.get('project'))
     inputs = clean_new_inputs(body.get('inputs'))
   except CollectionError as e:
@@ -481,14 +467,14 @@ def find_inputs():
   return jsonify({"inputs": [row if row['id'] in seen else {**row, "id": None, "public_id": None} for row in rows], "known": sum(row['id'] in seen for row in rows)})
 
 
-# how long adding inputs may look for their files. Those left aren't said
+# how long adding inputs may look for their files
 ADDED_CHECK_SECONDS = 3
 
 
-def not_found_among(rows: List[dict]) -> set:
-  """The ids of those whose file isn't there. They aren't marked as missing: someone just said they're inputs. Best effort: adding them doesn't fail for it"""
+def not_found_among(rows: List[dict]) -> Tuple[set, int]:
+  """(the ids of those whose file isn't there, how many we didn't look for). They aren't marked as missing: someone just said they're inputs. Best effort: adding them doesn't fail for it"""
   import time
-  deadline, gone = time.monotonic() + ADDED_CHECK_SECONDS, set()
+  deadline, gone, checked = time.monotonic() + ADDED_CHECK_SECONDS, set(), 0
   try:
     resolve, reach = file_resolver(), input_files.Reachability(input_files.server_folders())
     for start in range(0, len(rows), 100):
@@ -500,10 +486,11 @@ def not_found_among(rows: List[dict]) -> set:
       end_transaction(db_session)
       states = input_files.check(chunk, lambda row, paths=paths: paths[row['id']], reach)
       gone |= {input_id for input_id, state in states.items() if state == input_files.MISSING}
+      checked += len(chunk)
   except Exception as e:
     logger.warning("Could not check the files of inputs that were added: %s", e)
     db_session.rollback()
-  return gone
+  return gone, len(rows) - checked
 
 
 def file_resolver():
@@ -572,8 +559,8 @@ def get_inputs_by_path():
   path, database = request.args.get('path'), request.args.get('database')
   if path is None:
     return error_response(CollectionError("`path` is required: an input's path in its database"))
-  if '\x00' in f"{path}{database}":
-    # no input has it, and PostgreSQL refuses it
+  if is_unreadable(f"{path}{database}") or len(path) > 2 * MAX_INPUT_PATH:
+    # no input has it, and PostgreSQL refuses it, or tries each of its folders as a database (inputs_at_full_path)
     return input_not_found(project_id)
   seen_from = (readable_scope(project_id), prefixes(project_id), current_user_info()[1])
   rows = catalog.inputs_at(path, database, *seen_from)

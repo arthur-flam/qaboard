@@ -294,7 +294,7 @@ def summary(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence
             label_query: str = '', rare_first: bool = False) -> dict:
   """
   {total, inputs, sets: [{id, count, inputs}], labels: [{label, count, inputs}], labels_total, unlabeled, types: [{type, count}], people: [{user_id, count}],
-  weeks: [[monday, count]], disagreements: {count, inputs}, last_at: when the last of those that match was made}, each list without its own filter. `labels`: MAX_LABELS at most, those that contain `label_query`, the most used first (`rare_first`: the least)
+  weeks: [{week: its monday, count}], disagreements: {count, inputs}, last_at: when the last of those that match was made}, each list without its own filter. `labels`: MAX_LABELS at most, those that contain `label_query`, the most used first (`rare_first`: the least)
   """
   today = today or catalog.utcnow().date()
   first = today - datetime.timedelta(days=today.weekday() + 7 * (WEEKS - 1))
@@ -324,7 +324,7 @@ def summary(filters: AnnotationFilters, scope: Sequence[str], projects: Sequence
     answer.update({key: value for key, value in row.items() if value is not None})
   by_week = {week['week']: week['count'] for week in answer['weeks']}
   mondays = [(first + datetime.timedelta(days=7 * i)).isoformat() for i in range(WEEKS)]
-  return {**answer, "weeks": [[monday, by_week.get(monday, 0)] for monday in mondays]}
+  return {**answer, "weeks": [{"week": monday, "count": by_week.get(monday, 0)} for monday in mondays]}
 
 
 def kept_when_slow(count: Callable[[], dict], scope: Sequence[str], *asked) -> dict:
@@ -344,7 +344,7 @@ def kept_when_slow(count: Callable[[], dict], scope: Sequence[str], *asked) -> d
 
 def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequence[int], version: Optional[int] = None, by_kind: bool = False) -> dict:
   """
-  {to_annotate, annotated, all_inputs, kinds}: how many inputs the Inputs page lists with these filters, or a version of a collection has, and how many of
+  {annotated, of, all_inputs, kinds}: how many inputs the Inputs page lists with these filters, or a version of a collection has, and how many of
   them have annotations in the sets. The others are those that it lists with `without_annotations`: the same filters, for the same count.
   `by_kind`: only the kinds of files that some of those annotated have, `kinds` ([]: that's all of them). `all_inputs`: of any kind
   """
@@ -361,7 +361,7 @@ def coverage(scope: Sequence[str], inputs: catalog.InputFilters, set_ids: Sequen
   kinds = row.get('kinds') or []
   shown = [kind for kind in kinds if kind['annotated']] or kinds
   return {
-    "to_annotate": sum(kind['inputs'] for kind in shown), "annotated": sum(kind['annotated'] for kind in shown), "all_inputs": sum(kind['inputs'] for kind in kinds),
+    "annotated": sum(kind['annotated'] for kind in shown), "of": sum(kind['inputs'] for kind in shown), "all_inputs": sum(kind['inputs'] for kind in kinds),
     "kinds": sorted(kind['kind'] for kind in shown) if len(shown) < len(kinds) else [],
   }
 

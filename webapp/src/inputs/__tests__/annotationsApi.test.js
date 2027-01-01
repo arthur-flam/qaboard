@@ -182,7 +182,7 @@ describe('helpers', () => {
     // in another order
     expect(disagreements_of([says(1, 1, ['a', 'b']), says(1, 2, ['b', 'a'])])).toEqual([]);
     expect(disagreements_of([says(1, 1, ['good']), says(1, 2, ['nothing to mark'])])).toEqual([
-      { set_id: 1, said: [{ by: { id: 1 }, labels: ['good'] }, { by: { id: 2 }, labels: ['nothing to mark'] }] },
+      { set_id: 1, said: [{ user: { id: 1 }, labels: ['good'] }, { user: { id: 2 }, labels: ['nothing to mark'] }] },
     ]);
   });
 

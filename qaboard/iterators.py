@@ -5,7 +5,6 @@ import os
 import re
 import sys
 import json
-import math
 import numbers
 import fnmatch
 import traceback
@@ -26,7 +25,7 @@ from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext, INPUT_REGION
 from .run_annotations import annotation_of, asked_by, with_annotations
-from .matching import MAX_POINTS, MAX_TIME, knows_region
+from .regions import knows_region, region_of
 from . import pipelines
 from .yaml_files import safe_load
 
@@ -454,85 +453,6 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     click.secho(f'WARNING: The collection "{entry.ref}" (version {collection.version}) has no inputs.', fg='yellow', err=True)
   elif not contexts and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
-
-
-def pixels(value) -> int | float:
-  """A coordinate, written like the server does (clean_pixels in backend/inputs/collections.py): to 1/100th of a pixel, 12 and not 12.0"""
-  if isinstance(value, (bool, str)):
-    raise TypeError("a coordinate is a number")
-  number = round(float(value), 2)
-  if not math.isfinite(number):
-    raise ValueError("a coordinate is a number")
-  return int(number) if number % 1 == 0 else number
-
-
-def _box(region: dict) -> dict:
-  box = {key: pixels(region[key]) for key in ('x', 'y', 'w', 'h')}
-  if not (box['x'] >= 0 and box['y'] >= 0 and box['w'] > 0 and box['h'] > 0):
-    raise ValueError("a box is in the picture, and isn't empty")
-  return box
-
-
-def outline_of(points) -> dict:
-  """{points, x, y, w, h} of an outline: the box is the whole pixels around it, as the server computes it (clean_outline in backend/inputs/collections.py)"""
-  kept = [[pixels(x), pixels(y)] for x, y in points]
-  if len(kept) > 1 and kept[0] == kept[-1]:
-    kept.pop()
-  xs, ys = [x for x, _ in kept], [y for _, y in kept]
-  if not 3 <= len(kept) <= MAX_POINTS or not (min(*xs, *ys) >= 0 and min(xs) < max(xs) and min(ys) < max(ys)):
-    raise ValueError("an outline has 3 to 1000 points, in the picture, not on a line")
-  x, y = math.floor(min(xs)), math.floor(min(ys))
-  return {'points': kept, 'x': x, 'y': y, 'w': math.ceil(max(xs)) - x, 'h': math.ceil(max(ys)) - y}
-
-
-def _line(value) -> int:
-  if isinstance(value, (bool, str)) or value != int(value):
-    raise TypeError("a line has a whole number")
-  return int(value)
-
-
-def type_of(region) -> str:
-  """What a region written without a `type` is, from what it has: a script's {x, y, w, h}, {start, end}, {points}, {first_line, last_line}, or {x, y} alone, a point. Not with a `w` or an `h` that has no value: it's a box that misses it"""
-  has = lambda *keys: any(region.get(key) is not None for key in keys)  # noqa: E731
-  if has('start', 'end'):
-    return 'interval'
-  if has('points'):
-    return 'polygon'
-  if has('first_line', 'last_line'):
-    return 'lines'
-  return 'point' if has('x') and has('y') and 'w' not in region and 'h' not in region else 'bbox'
-
-
-def region_of(region) -> dict | None:
-  """
-  The region of a collection's member as runs get it, None for a whole input: {type: 'bbox', x, y, w, h} (the input's pixels),
-  {type: 'interval', start, end} in seconds, with x, y, w, h when it has a box, {type: 'polygon', points, x, y, w, h}, {type: 'point', x, y} or
-  {type: 'lines', first_line, last_line}. Without a `type`, its keys say which it is (type_of)
-  """
-  if not isinstance(region, dict):
-    return None
-  # the type is part of the run's parameters, so of its identity, like the numbers: always written the same way
-  kind = region.get('type') or type_of(region)
-  try:
-    if kind == 'polygon':
-      return {'type': kind, **outline_of(region['points'])}
-    if kind == 'point':
-      x, y = pixels(region['x']), pixels(region['y'])
-      return {'type': kind, 'x': x, 'y': y} if x >= 0 and y >= 0 else None
-    if kind == 'lines':
-      first, last = _line(region['first_line']), _line(region['last_line'])
-      return {'type': kind, 'first_line': first, 'last_line': last} if 1 <= first <= last else None
-    if kind != 'interval':
-      return {'type': kind, **_box(region)}
-    if any(isinstance(region[k], (bool, str)) for k in ('start', 'end')):
-      return None
-    start, end = (round(float(region[k]), 6) for k in ('start', 'end'))
-    if not (0 <= start < end <= MAX_TIME):
-      return None
-    has_box = any(region.get(k) is not None for k in ('x', 'y', 'w', 'h'))
-    return {'type': kind, 'start': start, 'end': end, **(_box(region) if has_box else {})}
-  except (KeyError, TypeError, ValueError, OverflowError):
-    return None
 
 
 def annotation_in(run: dict[str, Any]) -> dict[str, Any] | None:
