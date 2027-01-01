@@ -177,7 +177,7 @@ export const CollectionsPanel = ({ project, current, onPick, docs_root = '/', on
     {!isPending && !error && list.length === 0 && <MenuItem disabled multiline icon="info-sign" text={<span className={Classes.TEXT_MUTED}>
       {archived_count
         ? <>No collections in use: {archived_count} archived, on the Collections page.</>
-        : <>No collections yet. A collection is a named, versioned set of inputs that batches and scripts run on. {on_inputs_page ? 'Select inputs on this page' : 'Select inputs on the Inputs page'}, then <strong>Save as collection</strong>.</>}
+        : <>No collections yet. A collection is a named, versioned set of inputs that batches and scripts run on. {on_inputs_page ? 'Select inputs on this page' : 'Select inputs on the Inputs page'}, then <strong>Collection</strong>, <strong>Save as collection…</strong></>}
     </span>}/>}
     {is_searching && matching.length === 0 && list.length > 0 && <MenuItem disabled icon="search" text={<>No collection matches “{search}”</>}/>}
 

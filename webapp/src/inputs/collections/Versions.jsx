@@ -9,6 +9,7 @@ import { collection_path, collection_ref, creator_name, is_conflict, members_wor
 import { version_change } from "../CollectionChanges";
 import { full_date, relative } from "../dates";
 import { useCollectionActions } from "../hooks";
+import { Word } from "../page";
 import styles from "./page.module.css";
 
 export const RestoreAlert = ({ project, collection, version, onClose, onRestored }) => {
@@ -70,7 +71,7 @@ export const Versions = ({ project, collection, versions, version, can_write, on
           </div>
           <div className={Classes.TEXT_MUTED} title={full_date(v.created_at)}>
             {relative(v.created_at)}{creator_name(v) && ` by ${creator_name(v)}`}
-            {!!change && <> · <button type="button" className={styles.word} aria-label={`${change}: what @${v.version} changed`} title={`What it changed of @${v.version - 1}`} onClick={() => onCompare(v.version - 1, v.version)}>{change}</button></>}
+            {!!change && <> · <Word aria-label={`${change}: what @${v.version} changed`} title={`What it changed of @${v.version - 1}`} onClick={() => onCompare(v.version - 1, v.version)}>{change}</Word></>}
           </div>
           {!!v.notes && <p>{v.notes}</p>}
         </li>;

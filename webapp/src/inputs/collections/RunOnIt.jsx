@@ -1,4 +1,4 @@
-// "Run on it": what to write for a batch, a script or the shell to use the collection. ?tab=yaml|python|shell opens it
+// "How to run on it": what to write for a batch, a script or the shell to use the collection. ?tab=yaml|python|shell opens it
 import { useState } from "react";
 import { Button, Classes, Dialog, DialogBody, SegmentedControl, Tab, Tabs, Tooltip } from "@blueprintjs/core";
 
@@ -32,7 +32,7 @@ export const RunOnIt = ({ project, collection, version, types, whole, tab, onTab
   const name = which === 'pinned' ? collection_ref(collection, version) : collection_ref(collection);
   const batch = batch_name(collection.name);
   const regions = types?.length > 0;
-  return <Dialog isOpen onClose={onClose} icon="play" title={`Run on ${collection_ref(collection)}`} style={{ width: 760, maxWidth: 'calc(100vw - 32px)' }}>
+  return <Dialog isOpen onClose={onClose} icon="code" title={`How to run on ${collection_ref(collection)}`} style={{ width: 760, maxWidth: 'calc(100vw - 32px)' }}>
     <DialogBody>
       <div className={styles.run}>
         <Tabs id="run-on-it" selectedTabId={tab} onChange={onTab}>

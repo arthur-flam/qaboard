@@ -8,7 +8,7 @@ import { inputQuery, input_name, thumbnail_url, is_browser_image, file_kind } fr
 import { input_pictures, may_be_served } from "./pictures";
 import { PreviewTag } from "./PreviewTag";
 import { is_preloaded, loadInputImage } from "./preload";
-import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
+import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here, reason_icon } from "./InputGrid";
 import { ref } from '../publicIds';
 import FolderFiles from "./FolderFiles";
 import { NonIdealState } from "../components/states";
@@ -63,7 +63,7 @@ const NoPreview = ({ input, url, attempt, onRetry, refusal }) => {
   const [title, why] = no_preview_words(problem, { shared_paths });
   return <NonIdealState
     className={Classes.DARK}
-    icon={about_format || problem.reason === 'busy' || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
+    icon={not_read_here(problem, { shared_paths }) ? 'media' : reason_icon(problem.reason)}
     title={about_format ? 'No preview' : title}
     description={<>
       {refusal && <>The image server didn't show this file: {refusal.message}. </>}

@@ -14,21 +14,21 @@ import { plural_number } from "../utils/plural";
 const same_input = (a, b) => String(a?.id) === String(b?.id);
 
 // {index: in `items` (-1: not there), input: the one opened (undefined while asked for), choices: several inputs have this path, missing}
-// `write(address, {replace})`: changes the URL. `items`: the inputs the page lists.
+// `write(address, {replace})`: changes the URL. `items`: the inputs the page lists, `undefined` where they aren't loaded.
 export const useOpenedInput = ({ project, query, items, write }) => {
   const queryClient = useQueryClient();
   const asked = parse_address(query);
   const by_path = !!asked && asked.id === undefined;
   // with its database, the page's own list can have it: no request
-  const listed = !asked ? null : items.find(item => by_path
+  const listed = !asked ? null : items.find(item => !!item && (by_path
     ? asked.database !== undefined && item.path === asked.path && item.database === asked.database
-    : is_named(item, asked.id));
+    : is_named(item, asked.id)));
   const found = useQuery({ ...inputsByPathQuery(project, asked?.path, asked?.database), enabled: by_path && !listed && !!project });
   const candidates = by_path && !listed ? found.data?.inputs ?? [] : [];
   // never one of several: people choose
   const choices = candidates.length > 1 ? candidates : null;
   const named = listed ?? (candidates.length === 1 ? candidates[0] : null);
-  const here = item => named ? same_input(item, named) : false;
+  const here = item => !!item && !!named && same_input(item, named);
   const with_region = asked?.region ? items.findIndex(item => here(item) && item.region && region_text(item.region) === asked.region) : -1;
   const index = with_region >= 0 ? with_region : items.findIndex(here);
   const id = named ? ref(named) : asked?.id ?? null;

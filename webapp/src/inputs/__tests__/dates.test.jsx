@@ -110,7 +110,7 @@ describe('the Date section', () => {
   };
   const Page = ({ onFilters, initial = {}, answer = dates }) => {
     const [filters, setFilters] = useState({ recorded: '', modified: '', ...initial });
-    return <Dates dates={answer} filters={filters} setFilters={changes => { onFilters?.(changes); setFilters({ ...filters, ...changes }); }}/>;
+    return <Dates explain dates={answer} filters={filters} setFilters={changes => { onFilters?.(changes); setFilters({ ...filters, ...changes }); }}/>;
   };
 
   test('all on one day: the day, unless the filter says others', () => {

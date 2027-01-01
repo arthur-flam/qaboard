@@ -5,7 +5,7 @@ import { Colors, Icon } from "@blueprintjs/core";
 import { useRouter } from "../routing/router";
 import { NavDisclosure, NavPanelList } from "./SiderNav";
 import { useCollections } from "../inputs/hooks";
-import { annotation_sets_path, collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "../inputs/api";
+import { annotations_page_path, collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "../inputs/api";
 import { inputs_icon, annotations_icon, collections_icon, data_icon } from "../inputs/icons";
 import { useComparison } from "../comparison/useComparison";
 import { parse_ref, is_named } from "../publicIds";
@@ -36,7 +36,7 @@ export const SiderData = ({ project }) => {
     style={collapsed ? undefined : page}
   />;
   const annotations = <NavRouterItem
-    to={annotation_sets_path(project)}
+    to={annotations_page_path(project)}
     icon={annotations_icon}
     text="Annotations"
     title="The regions people and tools marked on the inputs, in sets: whose they are, who sees them, how many"

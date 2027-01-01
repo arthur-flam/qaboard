@@ -1,0 +1,63 @@
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tree {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.toggle {
+  display: inline-flex;
+  flex: none;
+  padding: 6px 3px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--qa-text-muted);
+  cursor: pointer;
+}
+.toggle:disabled {
+  cursor: default;
+}
+.toggle:not(:disabled):hover {
+  background: var(--qa-hover);
+}
+.toggle:focus-visible {
+  outline: 2px solid var(--qa-intent-primary);
+  outline-offset: -2px;
+}
+.folder {
+  flex: 1;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+}
+/* no folder is filtered by: where people are, not a filter to notice */
+.folder.everything[aria-pressed="true"] {
+  background: var(--qa-hover);
+  color: inherit;
+  font-weight: 600;
+}
+.folder.everything[aria-pressed="true"] :global(.bp6-text-muted) {
+  color: inherit;
+}
+.folder:focus-visible {
+  outline-offset: -2px;
+}
+/* cut at its start: its end says which folder it is */
+.path {
+  font-size: 12px;
+  direction: rtl;
+  text-align: left;
+}
+.shared {
+  display: block;
+  padding: 2px 6px;
+}

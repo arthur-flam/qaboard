@@ -50,7 +50,7 @@ export const Empty = ({ project, onNew, signed_out, sets = 0 }) => <div classNam
   <div className={styles.starts}>
     <section aria-labelledby="qa-draw-some">
       <h2 id="qa-draw-some">Draw some</h2>
-      <p className={Classes.TEXT_MUTED}>Double-click an input to open it, press <strong>R</strong> and drag. Your first region makes a set of yours.</p>
+      <p className={Classes.TEXT_MUTED}>Open an input, press <strong>R</strong> and drag. Your first region makes a set of yours.</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <LinkButton to={inputs_path(project)} role="link" intent={Intent.PRIMARY} icon="media" text="Browse inputs"/>
         {sets > 0 && <LinkButton to={manage_sets_path(project)} role="link" icon="folder-close" text={`See ${plural_number(sets, 'set')}`}/>}

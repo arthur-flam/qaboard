@@ -1,9 +1,13 @@
 // A tile of the gallery: the region, then what it says, why, and where it is
-import { Checkbox, Classes, Icon, Tag } from "@blueprintjs/core";
+import { useId } from "react";
+import { Classes, Icon, Tag } from "@blueprintjs/core";
 
 import { without_marks } from "../../utils/withoutMarks";
 import { person, size_words, type_of } from "../annotations";
-import { full_path, input_name } from "../api";
+import { file_kind, full_path, input_name } from "../api";
+import { Swatch } from "../facets";
+import { TilePick } from "../TilePick";
+import tiles from "../tiles.module.css";
 import { kinds } from "./browse";
 import { caption_height } from "./layout";
 import { RegionPicture } from "./RegionPicture";
@@ -19,23 +23,29 @@ const about = (annotation, set) => [
 ].filter(Boolean).join('\n');
 
 // `one_set`: the page has the annotations of one set: its name isn't repeated
-export const Tile = ({ project, annotation, set, one_set, color, group, picture, width, whole, selected, deleted, onToggle, ...props }) => {
+export const Tile = ({ project, annotation, set, one_set, color, group, picture, width, whole, selected, deleted, pick, ...props }) => {
   const { input } = annotation;
   const type = type_of(annotation);
   const file = input_name(input);
   // in the group of a set or an input, all of them have it
-  const where = [group !== 'input' && <span key="input" title={full_path(input)}>{file}</span>, group !== 'set' && !one_set && !!set && <span key="set" className={styles.of_set} title={`In the set ${set.name}`}><span className={styles.swatch} style={{ background: color }}/>{set.name}</span>].filter(Boolean);
+  const where = [group !== 'input' && <span key="input" title={full_path(input)}>{file}</span>, group !== 'set' && !one_set && !!set && <span key="set" className={styles.of_set} title={`In the set ${set.name}`}><Swatch color={color}/>{set.name}</span>].filter(Boolean);
+  const id = useId();
+  // a sound has a button to play it. Else, what says what it is comes first: not a page of text, for who listens to the page
+  const plays = type === 'interval' && file_kind(input.path) === 'audio';
   return <div
     role="gridcell"
     aria-selected={selected}
-    className={`${styles.tile}${deleted ? ` ${styles.deleted}` : ''}`}
+    aria-label={`${tile_name(annotation)}${deleted ? ', deleted' : ''}`}
+    aria-describedby={id}
+    className={`${tiles.tile} ${styles.tile}${deleted ? ` ${styles.deleted}` : ''}`}
     {...props}
   >
-    <div className={styles.picture} style={{ height: picture }} title={about(annotation, set)}>
-      <RegionPicture project={project} input={input} region={annotation} color={annotation.color ?? color} pixels={width * (globalThis.devicePixelRatio || 1)} whole={whole} label={tile_name(annotation)}/>
+    <div className={styles.picture} style={{ height: picture }} title={about(annotation, set)} aria-hidden={!plays || undefined}>
+      <RegionPicture project={project} input={input} region={annotation} color={annotation.color ?? color} pixels={width * (globalThis.devicePixelRatio || 1)} whole={whole} label={plays ? tile_name(annotation) : undefined}/>
       {deleted && <Tag className={styles.deleted_tag}>deleted</Tag>}
     </div>
-    <div className={styles.caption} style={{ height: caption_height }}>
+    {/* (the tile's name and its description say it: not twice) */}
+    <div id={id} aria-hidden className={styles.caption} style={{ height: caption_height }}>
       <span className={styles.labels} title={annotation.labels.join(', ')}>
         {annotation.labels.length > 0 ? annotation.labels.join(', ') : <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>no label</span>}
       </span>
@@ -46,10 +56,6 @@ export const Tile = ({ project, annotation, set, one_set, color, group, picture,
       </span>
       <span className={`${styles.line} ${styles.where} ${Classes.TEXT_MUTED}`}>{where}</span>
     </div>
-    {/* after what it's about, for who hears it. Its clicks don't open the tile */}
-    {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops clicks, the checkbox inside is the control */}
-    <span className={styles.pick} onClick={event => event.stopPropagation()}>
-      <Checkbox checked={selected} aria-label={`Select ${tile_name(annotation)}`} tabIndex={-1} onChange={onToggle}/>
-    </span>
+    <TilePick checked={selected} label={`Select ${tile_name(annotation)}`} pick={pick}/>
   </div>;
 };

@@ -15,7 +15,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { collection_path, collection_ref, inputs_path, is_inherited, python_snippet, yaml_snippet } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
-import { Page, who_can_create } from "./InputsPage";
+import { Page, Word, who_can_create } from "./page";
 import { ViewError, NonIdealState } from "../components/states";
 import { Callout } from "../components/headings";
 import { Covers, Table } from "./collections/List";
@@ -64,7 +64,7 @@ export const EmptyCollections = ({ project, inherited = [], archived_count = 0, 
 // Collections are made from inputs: how, with a link to the Inputs page
 const NewCollection = ({ project, can_create, onClose }) => <Callout intent={Intent.PRIMARY} icon="info-sign" title="New collection" role="region" aria-label="New collection">
   <p>
-    A collection is made from inputs: on the <strong>Inputs</strong> page, search or pick a folder, select inputs, then <strong>Save as collection</strong>.
+    A collection is made from inputs: on the <strong>Inputs</strong> page, search or pick a folder, select inputs, then <strong>Collection</strong>, <strong>Save as collection…</strong>
     {' '}To change one, open it and add or remove inputs: that saves a new version.
   </p>
   {can_create === false && <p>{who_can_create}</p>}
@@ -107,7 +107,7 @@ const CollectionsPage = () => {
   const matching = is_searching ? search_collections(list, search, sort) : list;
   const archived_matches = looks_in_archived ? search_collections(with_archived.list.filter(c => c.archived), search).length : 0;
   const show_archived = archived_matches > 0 && <span className={Classes.TEXT_MUTED} role="status">
-    {archived_matches} archived {archived_matches === 1 ? 'matches' : 'match'}: <button type="button" className={styles.word} onClick={() => set({ archived: '1' })}>show {archived_matches === 1 ? 'it' : 'them'}</button>
+    {archived_matches} archived {archived_matches === 1 ? 'matches' : 'match'}: <Word onClick={() => set({ archived: '1' })}>show {archived_matches === 1 ? 'it' : 'them'}</Word>
   </span>;
   const props = {
     project, actions, is_logged: !!user?.is_logged, onRename: setRenamed, expand: is_searching, search: is_searching ? search : '',

@@ -4,9 +4,10 @@ import { Button, Classes, Menu, MenuDivider, MenuItem, PopoverNext } from "@blue
 import { ref } from "../../publicIds";
 import { history } from "../../routing/router";
 import { usePrefsStore } from "../../stores/prefs";
-import { set_color } from "../../viewers/images/regionProviders";
 import { copy_fields, default_draw_group, drawable_groups, group_owner, own_group, OWN_GROUP } from "../annotations";
+import { Swatch } from "../facets";
 import { annotations_path } from "./browse";
+import { useSetColor } from "./SetColors";
 import { draw_into } from "./useSetActions";
 import styles from "./page.module.css";
 
@@ -32,6 +33,7 @@ const SetLink = ({ project, set }) => {
 // `picked`: as PickedRegions.jsx has them. `set_of(annotation)`, `store`: useInputAnnotations'. `actions`: useSetActions'
 export const CopyTo = ({ project, picked, set_of, store, actions, user }) => {
   const targets = useTargets(project, actions.group_info, user);
+  const set_color = useSetColor();
   if (targets.length === 0 && !actions.create) return null;
   const not_in = set => picked.filter(({ annotation }) => annotation.group !== set.id);
   const copy = set => {
@@ -45,7 +47,7 @@ export const CopyTo = ({ project, picked, set_of, store, actions, user }) => {
   const item = set => {
     const count = not_in(set).length;
     return <MenuItem
-      key={set.id} icon={<span className={styles.swatch} style={{ background: set_color(set) }}/>} text={set.name} disabled={count === 0} onClick={() => copy(set)}
+      key={set.id} icon={<Swatch color={set_color(set)}/>} text={set.name} disabled={count === 0} onClick={() => copy(set)}
       label={count === 0 ? 'they are in it' : set.id === OWN_GROUP ? 'new' : count < picked.length ? `${count} of ${picked.length}` : set.mine ? undefined : `by ${group_owner(set)}`}
       title={count === 0 ? undefined : count < picked.length ? 'The others are in it' : set.id === OWN_GROUP ? 'A set of your own, made with these copies' : set.description || undefined}
     />;
@@ -57,6 +59,6 @@ export const CopyTo = ({ project, picked, set_of, store, actions, user }) => {
       <MenuItem icon="folder-new" text="New set…" onClick={() => actions.create_for(copy, 'Copy to')}/>
     </>}
   </Menu>}>
-    <Button size="small" icon="duplicate" endIcon="caret-up" text="Copy to…"/>
+    <Button icon="duplicate" endIcon="caret-up" text="Copy to"/>
   </PopoverNext>;
 };

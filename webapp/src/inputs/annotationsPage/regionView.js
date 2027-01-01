@@ -25,15 +25,17 @@ export const region_view = (region, size, aspect = 4 / 3) => {
 };
 
 const thumbnail_sizes = [256, 512, 1024];
-// files browsers can hold many of at once
+// files browsers can hold many of at once. Only the formats that compress photos: a PNG of that many pixels is several MB, for each tile, and the list
+// doesn't say how big files are
 const max_file_pixels = 2.5e6;
+const is_light = path => /\.(jpe?g|webp|avif)$/i.test(path ?? '');
 // The picture to cut the region out of: a preview with enough pixels for the frame, `pixels` wide on the screen, or the file when no preview has
 export const picture_for = (project, input, view, size, pixels) => {
   const longest = Math.max(size.width, size.height);
   const needed = Math.min(longest, pixels * longest / view.w);
   const enough = thumbnail_sizes.find(candidate => candidate >= needed * 0.8);
   if (enough) return thumbnail_url(project, input, enough);
-  return is_browser_image(input?.path) && size.width * size.height <= max_file_pixels ? input_file_url(project, input) : thumbnail_url(project, input, 1024);
+  return is_light(input?.path) && is_browser_image(input?.path) && size.width * size.height <= max_file_pixels ? input_file_url(project, input) : thumbnail_url(project, input, 1024);
 };
 
 // The size of the image that the region's pixels are of

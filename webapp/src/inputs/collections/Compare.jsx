@@ -1,11 +1,10 @@
 // What differs between any two versions of a collection: ?compare=2..4. What people ask is "what changed since the version we released with?"
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, Intent } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect } from "@blueprintjs/core";
 
-import { errorMessage } from "../../api/http";
 import { Link } from "../../routing/router";
-import { Callout } from "../../components/headings";
+import { QueryError } from "../../components/states";
 import { ref } from "../../publicIds";
 import { compareVersionsQuery, input_name, members_words } from "../api";
 import { input_link } from "../address";
@@ -40,7 +39,7 @@ const said_of = (key, { input, was }) => {
 // `onShown`: once an older version was made the latest again
 export const CompareDialog = ({ project, collection, versions, compared: [from, to], can_write, onChange, onClose, onShown }) => {
   useFocusBack();
-  const { data, error, isPending, isPlaceholderData } = useQuery({ ...compareVersionsQuery(ref(collection), from, to, project), placeholderData: previous => previous });
+  const { data, error, isPending, isPlaceholderData, refetch } = useQuery({ ...compareVersionsQuery(ref(collection), from, to, project), placeholderData: previous => previous });
   const choices = versions.map(v => ({ value: v.version, label: `@${v.version}${v.version === collection.latest_version ? ', the latest' : ''} · ${relative(v.created_at)}` }));
   const [restored, setRestored] = useState(null);
   // the one people compare the latest with
@@ -53,7 +52,7 @@ export const CompareDialog = ({ project, collection, versions, compared: [from, 
         <Button variant="minimal" icon="swap-horizontal" aria-label="Swap them" title="Swap them" onClick={() => onChange([to, from])}/>
         <HTMLSelect aria-label="To version" value={to} options={choices} onChange={event => onChange([from, Number(event.target.value)])}/>
       </div>
-      {error ? <Callout intent={Intent.DANGER} icon="error">Could not compare them: {errorMessage(error)}</Callout>
+      {error ? <QueryError error={error} refetch={refetch} what="what changed" compact/>
         : isPending ? <p className={Classes.SKELETON}>Comparing the two versions</p>
         : total === 0 ? <p className={Classes.TEXT_MUTED}>{from === to ? 'The same version: pick another one to compare it with.' : `@${from} and @${to} have the same inputs.`}</p>
         : <div className={isPlaceholderData ? styles.busy : undefined}>
@@ -73,7 +72,8 @@ export const CompareDialog = ({ project, collection, versions, compared: [from, 
             <p className={`${Classes.TEXT_MUTED} ${styles.kept}`}>{members_words(versions.find(v => v.version === from))} in @{from}, {members_words(versions.find(v => v.version === to))} in @{to}.</p>
           </div>}
     </DialogBody>
-    {can_write && older !== undefined && <DialogFooter actions={<Button text="Close" onClick={onClose}/>}>
+    {/* (not when they have the same inputs: nothing would change) */}
+    {can_write && older !== undefined && (isPending || total > 0) && <DialogFooter actions={<Button text="Close" onClick={onClose}/>}>
       <Button icon="history" text={`Make @${older} the latest again…`} onClick={() => setRestored(older)}/>
     </DialogFooter>}
     {restored !== null && <RestoreAlert project={project} collection={collection} version={restored} onClose={() => setRestored(null)} onRestored={onShown}/>}

@@ -187,7 +187,7 @@ describe("a collection's page", () => {
     const calls = stub({ 'GET /api/v1/collections/7/changed-regions': { total: 0, counts: {}, regions: [] } });
     render(<CollectionPage/>);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.click((await screen.findAllByRole('gridcell', { name: /street\.png/ }))[1]);
+    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /street\.png/ }))[1]).getByRole('checkbox'));
     const bar = screen.getByRole('region', { name: 'Editing' });
     expect(bar).toHaveTextContent('1 selected');
     fireEvent.click(within(bar).getByRole('button', { name: 'Remove 1' }));
@@ -241,8 +241,9 @@ describe('from the Inputs page, filtered by a set or a label', () => {
     return calls;
   };
   const save = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Select all' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save as collection' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Select all/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Collection' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Save as collection…' }));
     const dialog = await screen.findByRole('dialog', { name: /Save as a collection/ });
     fireEvent.change(within(dialog).getByRole('textbox', { name: /Collection name/ }), { target: { value: 'cars' } });
     return dialog;

@@ -542,8 +542,8 @@ export const parse_ref = ref => {
 export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${typeof collection === 'object' ? ref(collection) : collection}${version ? `?version=${version}` : ''}`;
 export const collection_path_with = (project, collection, query) => with_query(collection_path(project, collection), query);
 export const collections_index_path = project => `/${path_segment(project)}/collections`;
-// the sets of annotations (AnnotationSetsPage.jsx)
-export const annotation_sets_path = project => `/${path_segment(project)}/annotations`;
+// the annotations, and their sets (AnnotationsPage.jsx)
+export const annotations_page_path = project => `/${path_segment(project)}/annotations`;
 export const inputs_path = (project, query) => with_query(`/${path_segment(project)}/inputs`, query);
 
 // -- Code for the collection's page. `types`: of its regions (its summary's `region_types`), `whole`: it has whole inputs too.
@@ -722,11 +722,11 @@ export const collectionInputsQuery = (id, version, { project, ...filters } = {})
   staleTime: 5 * 60 * 1000,
 });
 
-// Every member of a version, in order: Inputs, those about a region with their `region` and `member_key`
-export const fetchMembers = async (id, version, { page = 5000, project } = {}) => {
+// Every member of a version, or those that `filters` keep (filters_params), in order: Inputs, those about a region with their `region` and `member_key`
+export const fetchMembers = async (id, version, { page = 5000, project, filters } = {}) => {
   const members = [];
   for (let offset = 0; ; offset += page) {
-    const { inputs, total } = as_members((await http.get(`/api/v1/collections/${id}/inputs`, { params: { version: version || undefined, project: project || undefined, limit: page, offset } })).data);
+    const { inputs, total } = as_members((await http.get(`/api/v1/collections/${id}/inputs`, { params: { ...filters, version: version || undefined, project: project || undefined, limit: page, offset } })).data);
     members.push(...inputs);
     if (inputs.length === 0 || members.length >= total) return members;
   }

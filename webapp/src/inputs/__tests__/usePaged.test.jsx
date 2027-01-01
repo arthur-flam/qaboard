@@ -8,12 +8,12 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 import { collectionInputsQuery, inputsQuery } from '../api';
 import { InputViewer } from '../InputViewer';
-import { NextPageError } from '../NextPageError';
+import { PageNotices } from '../PageNotices';
 import { usePagedInputs } from '../usePaged';
 
 const queryFn = vi.fn();
 const List = () => {
-  const { items, count, loadMore, error, next_error, fetchNextPage } = usePagedInputs({
+  const { items, count, loadMore, error, next_error, retryNext } = usePagedInputs({
     queryKey: ['inputs', 'p'], queryFn, initialPageParam: 0, getNextPageParam: (_, pages) => pages.length < 2 ? pages.length : undefined,
   });
   // like the grid: on every render
@@ -21,7 +21,7 @@ const List = () => {
   return <>
     <ul>{items.map(({ id }) => <li key={id}>{id}</li>)}</ul>
     {error && <p>nothing loaded</p>}
-    <NextPageError error={next_error} what="inputs" retry={() => fetchNextPage()}/>
+    <PageNotices error={next_error} what="inputs" retry={retryNext}/>
   </>;
 };
 
@@ -149,5 +149,79 @@ describe('people annotate the inputs without annotations', () => {
     await load_all();
     expect(ids(shown.paged.items)).toEqual(ids(rows));
     expect(new Set(loaded()).size).toBe(300);
+  });
+
+  describe('they scroll far from those loaded', () => {
+    const at = index => shown.paged.item_at(index)?.id;
+    const scroll = async (first, last = first + 40) => {
+      await act(async () => shown.paged.loadMore(last, first));
+      await waitFor(() => expect(shown.paged.isFetching || shown.paged.item_at(Math.min(last, shown.paged.count - 1)) === undefined).toBe(false), { timeout: 3000 });
+    };
+    // no row twice, and none skipped among those that touch
+    const check = (rows, annotated) => {
+      const known = shown.paged.loaded.map(row => row.id);
+      expect(new Set(known).size).toBe(known.length);
+      for (let i = 1; i < shown.paged.items.length; i++) if (at(i) && at(i - 1)) expect(rows.slice(at(i - 1), at(i) - 1).filter(row => !annotated?.has(row.id))).toEqual([]);
+    };
+
+    test('those there load at once, then those around, until the two parts touch', async () => {
+      const rows = folders(4990), { asked } = serve(rows);
+      renderWithProviders(<Walk query={without} total={4990}/>);
+      await waitFor(() => expect(shown.paged.items).toHaveLength(200));
+      await scroll(4950, 4989);
+      expect(asked).toEqual([[0, 200], [4900, 200]]);
+      expect([at(199), at(200), at(4899), at(4900), at(4989)]).toEqual([200, undefined, undefined, 4901, 4990]);
+      expect(shown.paged).toMatchObject({ count: 4990, hasNextPage: true });
+      await scroll(4700);
+      expect(asked.at(-1)).toEqual([4700, 201]);
+      // another place: what's between isn't asked for
+      await scroll(1000);
+      expect(asked.at(-1)).toEqual([900, 200]);
+      await scroll(700);
+      await scroll(500);
+      expect(at(500)).toBe(501);
+      await scroll(350);
+      check(rows);
+      expect(asked.length).toBeLessThan(10);
+    });
+
+    test.each([0, 30, 260])('%i of those there annotated: none of those before or after is skipped', async count => {
+      const rows = folders(5000), { annotated } = serve(rows);
+      renderWithProviders(<Walk query={without} total={5000}/>);
+      await waitFor(() => expect(shown.paged.items).toHaveLength(200));
+      await scroll(2100);
+      for (const row of rows.slice(2000, 2000 + count)) annotated.set(row.id, []);
+      await scroll(2190, 2230);
+      await scroll(2390, 2430);
+      check(rows, annotated);
+      await scroll(1950, 1990);
+      await scroll(1750, 1790);
+      check(rows, annotated);
+    });
+
+    test('others add some before, and delete some: the same', async () => {
+      const rows = folders(3000), { annotated } = serve(rows);
+      for (const row of rows.slice(0, 50)) annotated.set(row.id, []);
+      renderWithProviders(<Walk query={without} total={2950}/>);
+      await waitFor(() => expect(shown.paged.items).toHaveLength(200));
+      await scroll(1100);
+      annotated.clear();
+      await scroll(1000, 1020);
+      await scroll(1190, 1230);
+      check(rows);
+      for (const row of rows.slice(0, 120)) annotated.set(row.id, []);
+      for (const first of [900, 750, 600, 450, 300, 180]) await scroll(first); // oxlint-disable-line no-await-in-loop -- one after the other
+      check(rows, annotated);
+    });
+
+    test('the list got shorter than where they are: its end', async () => {
+      const rows = folders(3000), { annotated } = serve(rows);
+      renderWithProviders(<Walk query={without} total={3000}/>);
+      await waitFor(() => expect(shown.paged.items).toHaveLength(200));
+      for (const row of rows.slice(1000)) annotated.set(row.id, []);
+      await act(async () => shown.paged.loadMore(2999, 2950));
+      await waitFor(() => expect(shown.paged.count).toBe(1000));
+      expect(at(999)).toBe(1000);
+    });
   });
 });

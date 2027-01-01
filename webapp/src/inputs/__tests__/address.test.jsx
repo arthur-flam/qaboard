@@ -109,7 +109,7 @@ describe('opening', () => {
 
   test('from the grid: at once, then the shortest address that is right', async () => {
     open('/p/inputs');
-    fireEvent.click(await screen.findByRole('button', { name: 'Open a.png' }));
+    fireEvent.click(await screen.findByRole('gridcell', { name: 'a.png' }));
     expect(search()).toBe('?input=night/a.png&in=/data/street');
     await screen.findByRole('dialog', { name: /^a\.png/ });
     await waitFor(() => expect(search()).toBe('?input=night/a.png'));
@@ -119,13 +119,10 @@ describe('opening', () => {
   });
 
   // bug: opening replaced the address, Back left the page
-  test('Back closes the viewer, whichever input people went to; the name opens it, next to it selects', async () => {
+  test('Back closes the viewer, whichever input people went to; the name opens it too', async () => {
     open('/p/inputs?q=night', { rows: [street, { ...street, id: 2, public_id: undefined, path: 'night/b.png', name: 'b.png' }] });
     const name = await screen.findByRole('link', { name: 'a.png' });
     expect(name).toHaveAttribute('href', expect.stringContaining('/p/inputs?input=night/a.png'));
-    fireEvent.click(name.parentElement);
-    expect(screen.getByRole('gridcell', { name: 'a.png' })).toHaveAttribute('aria-selected', 'true');
-    expect(search()).toBe('?q=night');
     fireEvent.click(name);
     await screen.findByRole('dialog', { name: /^a\.png/ });
     fireEvent.click(await screen.findByRole('button', { name: /^Next/ }));

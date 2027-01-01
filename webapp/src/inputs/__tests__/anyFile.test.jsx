@@ -10,7 +10,7 @@ import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
 import { usePrefsStore } from '../../stores/prefs';
 import { InputViewer } from '../InputViewer';
-import { annotations_badge } from '../InputsPage';
+import { annotations_badge } from '../page';
 
 const monaco = vi.hoisted(() => ({ editor: null, decorations: [] }));
 vi.mock('../../components/MonacoEditor', () => ({

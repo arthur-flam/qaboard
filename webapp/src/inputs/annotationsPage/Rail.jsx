@@ -1,33 +1,17 @@
 // What there is to filter by, on the left: sets, labels, types, people, each with how many annotations it has now. Each list ignores its own filter
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, Icon, InputGroup } from "@blueprintjs/core";
+import { Button, Classes, InputGroup } from "@blueprintjs/core";
 
 import { useUrlText } from "../../hooks/useUrlText";
 import { Link } from "../../routing/router";
 import { plural_number } from "../../utils/plural";
-import { set_color } from "../../viewers/images/regionProviders";
 import { group_owner, person, sharing_summary } from "../annotations";
+import { Choice, Choices, Facet, Note, most_of } from "../facets";
+import { Word } from "../page";
 import { kinds, manage_sets_path, names_set, ref_of, summaryQuery } from "./browse";
+import { useSetColor } from "./SetColors";
 import styles from "./page.module.css";
-
-// `share`: of the most in its list, 0 to 1. `within`: what comes before its name, said above it
-const Choice = ({ name, within, detail, count, share, icon, swatch, pressed, onClick, title, indent }) => <li>
-  <button type="button" className={styles.choice} aria-pressed={pressed} title={title} onClick={onClick} style={{ '--share': `${100 * share}%`, paddingLeft: indent ? 22 : undefined }}>
-    {swatch && <span className={styles.swatch} style={{ background: swatch }}/>}
-    {icon && <Icon icon={icon} size={12} className={Classes.TEXT_MUTED}/>}
-    <span className={styles.choice_name}>{within && <span className="qa-sr-only">{within}</span>}{name}{detail && <span className={Classes.TEXT_MUTED}> {detail}</span>}</span>
-    {' '}
-    <span className={styles.choice_count}>{count.toLocaleString('en')}</span>
-  </button>
-</li>;
-
-const Facet = ({ title, aside, children }) => <section className={styles.facet} aria-label={title}>
-  <div className={styles.facet_title}><h2>{title}</h2>{aside}</div>
-  {children}
-</section>;
-
-const most_of = rows => Math.max(1, ...rows.map(row => row.count));
 
 // "noise/flat", "noise/texture" => under "noise/", once several sets share it
 export const by_namespace = sets => {
@@ -38,19 +22,20 @@ export const by_namespace = sets => {
 };
 
 const Sets = ({ project, sets, filters, toggle }) => {
+  const set_color = useSetColor();
   const most = most_of(sets);
   const chosen = set => filters.sets.find(value => names_set(value, set));
   return <Facet title="Sets" aside={<Link to={manage_sets_path(project)} title="Whose each is, who sees it, rename it, archive it">Manage</Link>}>
-    {sets.length === 0 && <p className={Classes.TEXT_MUTED}>None has what matches.</p>}
-    <ul>
+    {sets.length === 0 && <Note>None has what matches.</Note>}
+    <Choices>
       {by_namespace(sets).map(({ name, sets: members }) => <li key={name || members[0].id}>
         {name && <span className={`${styles.namespace} ${Classes.TEXT_MUTED}`}>{name}</span>}
-        <ul>{members.map(set => <Choice
+        <Choices>{members.map(set => <Choice
           key={set.id} within={name} name={name ? set.name.slice(name.length) : set.name} indent={!!name} swatch={set_color(set)} detail={set.mine ? null : `· ${group_owner(set)}`} count={set.count} share={set.count / most}
           title={[set.name, set.description, sharing_summary(set)].filter(Boolean).join('\n')} pressed={!!chosen(set)} onClick={() => toggle('set', chosen(set) ?? ref_of(set))}
-        />)}</ul>
+        />)}</Choices>
       </li>)}
-    </ul>
+    </Choices>
   </Facet>;
 };
 
@@ -78,15 +63,15 @@ const Labels = ({ project, summary, filters, toggle, setUnlabeled, declared = []
   const shown = [...missing, ...(all || words ? sorted : sorted.slice(0, labels_shown))];
   const most = most_of(summary.labels);
   if (labels_total === 0 && unlabeled === 0 && missing.length === 0 && unused.length === 0) return null;
-  return <Facet title="Labels" aside={labels_total > 5 && <button type="button" className={styles.link} aria-pressed={rare} onClick={() => setRare(!rare)} title={rare ? 'Now: the least used first' : 'Now: the most used first'}>{rare ? 'Rarest first' : 'Most used first'}</button>}>
+  return <Facet title="Labels" aside={labels_total > 5 && <Word aria-pressed={rare} onClick={() => setRare(!rare)} title={rare ? 'Now: the least used first' : 'Now: the most used first'}>{rare ? 'Rarest first' : 'Most used first'}</Word>}>
     {labels_total > labels_shown && <InputGroup type="search" size="small" leftIcon="search" placeholder={`Search ${plural_number(labels_total, 'label')}`} aria-label="Search labels" value={search} onChange={setSearch}/>}
-    <ul>
+    <Choices>
       {shown.map(({ label, count, inputs }) => <Choice
         key={label} name={label} count={count} share={count / most} pressed={filters.labels.includes(label)} title={inputs ? `${label}: ${plural_number(count, 'annotation')} on ${plural_number(inputs, 'input')}` : label} onClick={() => toggle('label', label)}
       />)}
       {!words && (unlabeled > 0 || filters.unlabeled) && <Choice name={<i>No label</i>} count={unlabeled} share={unlabeled / most} pressed={filters.unlabeled} onClick={setUnlabeled}/>}
-    </ul>
-    {words && sorted.length === 0 && <p className={Classes.TEXT_MUTED}>No label has “{search.trim()}”.</p>}
+    </Choices>
+    {words && sorted.length === 0 && <Note>No label has “{search.trim()}”.</Note>}
     {!words && sorted.length > labels_shown && <Button size="small" variant="minimal" text={all ? 'Show fewer' : `Show ${sorted.length > labels_listed - 1 ? `the first ${labels_listed}` : `all ${sorted.length}`}`} onClick={() => setAll(!all)}/>}
   </Facet>;
 };
@@ -96,9 +81,9 @@ const Types = ({ summary, filters, toggle }) => {
   const most = most_of(rows);
   // one kind only: nothing to choose
   if (rows.length < 2 && filters.types.length === 0) return null;
-  return <Facet title="What's marked"><ul>
+  return <Facet title="What's marked"><Choices>
     {rows.map(({ type, count }) => <Choice key={type} name={kinds[type].name} icon={kinds[type].icon} count={count} share={count / most} pressed={filters.types.includes(type)} onClick={() => toggle('type', type)}/>)}
-  </ul></Facet>;
+  </Choices></Facet>;
 };
 
 const People = ({ summary, filters, toggle, setDisagree }) => {
@@ -107,20 +92,22 @@ const People = ({ summary, filters, toggle, setDisagree }) => {
   const { count: disagreeing = 0, inputs: disagreed = 0 } = summary.disagreements ?? {};
   if (people.length < 2 && filters.by.length === 0 && !disagreeing && !filters.disagree) return null;
   const chosen = one => filters.by.find(value => value === one.ref || value === String(one.id) || value === one.user_name);
-  return <Facet title="People"><ul>
+  return <Facet title="People"><Choices>
     {people.map(one => <Choice key={one.ref} name={one.name} icon="person" count={one.count} share={one.count / most} pressed={!!chosen(one)} onClick={() => toggle('by', chosen(one) ?? one.ref)}/>)}
     {(disagreeing > 0 || filters.disagree) && <Choice
       name="People disagree" icon="not-equal-to" count={disagreeing} share={disagreeing / most} pressed={filters.disagree} onClick={setDisagree}
       title={`What people of one set said of ${plural_number(disagreed, 'input')}, and don't agree on: good and bad, or a label and “nothing to mark”`}
     />}
-  </ul></Facet>;
+  </Choices></Facet>;
 };
 
-export const Rail = ({ project, summary, filters, toggle, setUnlabeled, setDisagree, declared, open }) => <aside className={styles.rail} aria-label="Filters" data-open={open || undefined}>
-  {!summary ? Array.from({ length: 8 }, (_, i) => <div key={i} className={Classes.SKELETON} style={{ height: 24, marginBottom: 6 }}/>) : <>
-    <Sets project={project} sets={summary.sets} filters={filters} toggle={toggle}/>
-    <Labels project={project} summary={summary} filters={filters} toggle={toggle} setUnlabeled={setUnlabeled} declared={declared}/>
-    <Types summary={summary} filters={filters} toggle={toggle}/>
-    <People summary={summary} filters={filters} toggle={toggle} setDisagree={setDisagree}/>
-  </>}
+// `not_counted`: the counts failed, the page's header says it
+export const Rail = ({ project, summary, not_counted, filters, toggle, write, declared, open }) => <aside className={styles.rail} aria-label="Filters" data-open={open || undefined}>
+  {not_counted ? <Note>The sets and the labels to filter by come with the counts.</Note>
+    : !summary ? Array.from({ length: 8 }, (_, i) => <div key={i} className={Classes.SKELETON} style={{ height: 24, marginBottom: 6 }}/>) : <>
+      <Sets project={project} sets={summary.sets} filters={filters} toggle={toggle}/>
+      <Labels project={project} summary={summary} filters={filters} toggle={toggle} setUnlabeled={() => write({ unlabeled: filters.unlabeled ? '' : '1' })} declared={declared}/>
+      <Types summary={summary} filters={filters} toggle={toggle}/>
+      <People summary={summary} filters={filters} toggle={toggle} setDisagree={() => write({ disagree: filters.disagree ? '' : '1' })}/>
+    </>}
 </aside>;

@@ -59,7 +59,7 @@ const render = (ui = <CollectionPage/>, url = '/p/collections/7', route = 'colle
 const personal = { 'GET /api/v1/collections/7': { ...collection({ shared: false }), version: versions[0], versions } };
 const editing = () => screen.getByRole('region', { name: 'Editing' });
 const remove_second = async () => {
-  fireEvent.click(await screen.findByRole('gridcell', { name: '2.png' }));
+  fireEvent.click(within(await screen.findByRole('gridcell', { name: '2.png' })).getByRole('checkbox'));
   fireEvent.click(within(await screen.findByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Remove…' }));
   if (within(editing()).queryByRole('button', { name: 'Remove 1' })) fireEvent.click(within(editing()).getByRole('button', { name: 'Remove 1' }));
   await waitFor(() => expect(editing()).toHaveTextContent('1 to remove'));
@@ -144,7 +144,7 @@ describe('what was removed and not saved', () => {
     const counted = () => calls.filter(c => c.url.startsWith('/api/v1/collections/7/summary')).length;
     const before = counted();
     fireEvent.click(within(asked).getByRole('button', { name: 'Reload' }));
-    expect(await screen.findByRole('button', { name: 'Version 3, the latest: pick another' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '@3 · latest: pick another version' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Editing' })).toBeNull();
     await waitFor(() => expect(counted()).toBeGreaterThan(before));
   });
@@ -181,7 +181,7 @@ describe('what was removed and not saved', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
       act(() => history.push('/p/collections/7'));
       await screen.findByRole('gridcell', { name: '3.png' });
-      fireEvent.click(screen.getByRole('gridcell', { name: '2.png' }));
+      fireEvent.click(within(screen.getByRole('gridcell', { name: '2.png' })).getByRole('checkbox'));
       fireEvent.click(await within(editing()).findByRole('button', { name: 'Remove 1' }));
       fireEvent.click(within(editing()).getByRole('button', { name: 'Save version 3' }));
       await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ inputs: [1, 3], base_version: 2 }));
@@ -220,9 +220,9 @@ test('filtering keeps the panels and their order, and dims what has none (bug: t
   render();
   const values = () => within(screen.getByRole('region', { name: 'scene' })).getAllByRole('button').map(b => b.textContent);
   await screen.findByRole('region', { name: 'scene' });
-  expect(values()).toEqual(['indoor1', 'night2']);
+  expect(values()).toEqual(['indoor 1', 'night 2']);
   fireEvent.click(within(screen.getByRole('region', { name: 'scene' })).getByRole('button', { name: /night/ }));
-  await waitFor(() => expect(values()).toEqual(['indoor0', 'night2']));
+  await waitFor(() => expect(values()).toEqual(['indoor 0', 'night 2']));
   expect(within(screen.getByRole('region', { name: 'scene' })).getByRole('button', { name: /indoor/ })).toBeDisabled();
   expect(await screen.findByText('2 of 3')).toBeInTheDocument();
 });
@@ -252,12 +252,12 @@ test('batches of the project behind many of other projects: a page without any i
 test('inputs can be selected without Edit; Edit stays where it was', async () => {
   stub();
   render();
-  fireEvent.click(await screen.findByRole('gridcell', { name: '2.png' }));
+  fireEvent.click(within(await screen.findByRole('gridcell', { name: '2.png' })).getByRole('checkbox'));
   const bar = await screen.findByRole('region', { name: 'Selection' });
   expect(bar).toHaveTextContent('1 input selected');
-  for (const name of ['Copy path', 'Annotate', 'Remove…', 'Add to collection…', 'Save as collection']) expect(within(bar).getByRole('button', { name })).toBeEnabled();
+  expect(within(bar).getAllByRole('button').map(button => button.textContent)).toEqual(['Clear', 'Select all 3', 'Annotate', 'Copy path', 'Collection', 'Remove…']);
   fireEvent.click(within(bar).getByRole('button', { name: 'Clear' }));
-  // a second click on it used to be on "Run on it"
+  // a second click on it used to be on the button next to it
   const edit = screen.getByRole('button', { name: 'Edit' });
   fireEvent.click(edit);
   expect(edit).toBeInTheDocument();

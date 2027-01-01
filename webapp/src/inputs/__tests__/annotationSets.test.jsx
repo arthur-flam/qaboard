@@ -13,7 +13,7 @@ import { usePrefsStore } from '../../stores/prefs';
 import { toaster } from '../../toaster';
 import { inputs_like } from '../api';
 import { set_color } from '../../viewers/images/regionProviders';
-import AnnotationSetsPage from '../AnnotationSetsPage';
+import AnnotationsPage from '../AnnotationsPage';
 
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
@@ -45,7 +45,7 @@ const renderPage = (served = answers(), user = alice, address = '/p/annotations?
   }));
   history.replace(address);
   renderWithProviders(
-    <HistoryRouter history={history}><RouteMatch match={{ path: route_paths.annotations, url: '/p/annotations', params: { project_id: 'p' } }}><AnnotationSetsPage/></RouteMatch></HistoryRouter>,
+    <HistoryRouter history={history}><RouteMatch match={{ path: route_paths.annotations, url: '/p/annotations', params: { project_id: 'p' } }}><AnnotationsPage/></RouteMatch></HistoryRouter>,
     { user, siteConfig: {} },
   );
   return calls;

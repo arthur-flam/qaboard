@@ -11,6 +11,7 @@ import { ref } from "../../publicIds";
 import { experiment_of } from "../../runs/tree";
 import { collectionBatchesQuery } from "../api";
 import { full_date, relative } from "../dates";
+import { Word } from "../page";
 import styles from "./page.module.css";
 
 const results_path = batch => `/${path_segment(batch.project)}/commit/${path_segment(batch.commit)}?${stringify_query({ batch: batch.label === 'default' ? undefined : batch.label })}`;
@@ -41,30 +42,43 @@ const Batch = ({ batch, project, latest }) => {
   </li>;
 };
 
+const useBatches = (project, collection) => {
+  const answer = useInfiniteQuery(collectionBatchesQuery(ref(collection), project));
+  return { ...answer, batches: answer.data?.pages.flatMap(page => page.batches ?? []) ?? [] };
+};
+
+// Runs from before they said their version: we can't tell
+const has_not_run = (version, batches) => batches.length > 0 && batches.every(batch => batch.versions?.length > 0 && !batch.versions.map(Number).includes(version));
+
+// Said over the inputs, when this is under them. `onShow`: goes there
+export const RunsWords = ({ project, collection, version, onShow }) => {
+  const { batches, hasNextPage, isPending } = useBatches(project, collection);
+  const words = isPending ? 'Batches' : batches.length === 0 ? 'No batch ran on it' : has_not_run(version, batches) && !hasNextPage ? `@${version} has not run yet` : `Last run ${relative(batches[0].at)}`;
+  return <p className={`${styles.aside_words} ${Classes.TEXT_MUTED}`}><Word onClick={onShow}>{words} · {plural_number(collection.latest_version, 'version')}</Word></p>;
+};
+
 // The numbers people look at may be about another version than the one on the page: "@5 has not run yet. Last: @4, 50 minutes ago"
 const NotRunYet = ({ version, batches, more, onRun }) => {
-  // runs from before they said their version: we can't tell
-  if (batches.some(batch => !batch.versions?.length) || batches.some(batch => batch.versions.map(Number).includes(version))) return null;
+  if (!has_not_run(version, batches)) return null;
   const last = batches[0];
   return <p className={styles.not_run} role="status">
     <Icon icon="issue" size={14}/>
     <span>
       <strong>{more ? `None of the last ${batches.length} ran on @${version}.` : `@${version} has not run yet.`}</strong>{' '}
-      Last: @{Math.max(...last.versions.map(Number))}, {relative(last.at)}. <button type="button" className={styles.word} onClick={onRun}>Run on it</button>
+      Last: @{Math.max(...last.versions.map(Number))}, {relative(last.at)}. <Word onClick={onRun}>How to run on it</Word>
     </span>
   </p>;
 };
 
 export const RunsOnIt = ({ project, collection, version, onRun }) => {
-  const { data, error, refetch, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } = useInfiniteQuery(collectionBatchesQuery(ref(collection), project));
-  const batches = data?.pages.flatMap(page => page.batches ?? []) ?? [];
+  const { batches, error, refetch, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } = useBatches(project, collection);
   return <section aria-label="Batches that ran on it">
     <h2 className={styles.aside_title}>Batches that ran on it</h2>
     {error ? <QueryError error={error} refetch={refetch} what="the batches" compact/>
-      : isPending ? <p className={Classes.SKELETON}>Looking for the batches that ran on it</p>
+      : isPending ? <div className={`${styles.batches_loading} ${Classes.SKELETON}`} aria-busy="true" aria-label="Looking for the batches that ran on it"/>
       // many batches of other projects ran on it since: we ask before we look further
       : batches.length === 0 && hasNextPage ? <p className={Classes.TEXT_MUTED}>None lately from {project}: other projects ran on it since.</p>
-      : batches.length === 0 ? <p className={Classes.TEXT_MUTED}>None yet. <button type="button" className={styles.word} onClick={onRun}>How to run on it</button></p>
+      : batches.length === 0 ? <p className={Classes.TEXT_MUTED}>None yet. <Word onClick={onRun}>How to run on it</Word></p>
       : <>
           <NotRunYet version={version} batches={batches} more={hasNextPage} onRun={onRun}/>
           <ul className={styles.batches}>{batches.map(batch => <Batch key={batch.id} batch={batch} project={project} latest={collection.latest_version}/>)}</ul>

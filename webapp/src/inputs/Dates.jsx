@@ -6,23 +6,18 @@ import { Button, Classes, Colors, ControlGroup, InputGroup, RangeSlider, Segment
 
 import { format_local_date, parse_local_date } from "../utils/dateRange";
 import { narrow_window_query } from "../narrowWindow";
+import { FacetTitle, Note } from "./facets";
 import { date_kinds, date_shortcuts, default_kind, describe_days, describe_estimated, from_day, parse_days, slid_days, slider_of, stringify_days, timeline, to_day, today } from "./dates";
 
 // ~130 kB, loaded with the first dates
 const DateRangeInput = lazy(() => import("../components/DateRangeInput"));
 
 const Section = styled.section`
-  .qa-dates-title {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    margin-bottom: 6px;
-  }
-  .qa-dates-title .qa-facet-title {
-    margin: 0;
-  }
-  .qa-dates-title .${Classes.BUTTON} {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  .${Classes.SEGMENTED_CONTROL} .${Classes.BUTTON} {
     min-height: 20px;
     padding: 0 6px;
     font-size: 12px;
@@ -193,7 +188,8 @@ const RangePicker = ({ range, days, words, onPick }) => {
 };
 
 // `dates`: the server's counts (GET /inputs' `dates`), undefined on older servers: nothing to filter with
-export const Dates = ({ dates, filters, setFilters }) => {
+// `explain`: why there are none, when that's not because of the filters
+export const Dates = ({ dates, filters, setFilters, explain }) => {
   const [chosen, setChosen] = useState(null);
   if (!dates) return null;
   const kind = chosen ?? default_kind(filters);
@@ -207,9 +203,9 @@ export const Dates = ({ dates, filters, setFilters }) => {
     setFilters({ [kind]: value });
   };
   const none = !dates.recorded?.count && !dates.modified?.count && !filters.recorded && !filters.modified;
+  if (none && !explain) return null;
   return <Section aria-label="Date">
-    <div className="qa-dates-title">
-      <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Date</h2>
+    <FacetTitle title="Date">
       {!none && <SegmentedControl
         size="small"
         aria-label="Which date"
@@ -217,19 +213,19 @@ export const Dates = ({ dates, filters, setFilters }) => {
         onValueChange={setChosen}
         options={date_kinds.map(({ kind: value, label, title }) => ({ value, label, title }))}
       />}
-    </div>
+    </FacetTitle>
     {none
-      ? <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>No dates yet: QA-Board reads them in the background, from the files on the server and the inputs’ metadata.</p>
+      ? <Note>No dates yet: QA-Board reads them in the background, from the files on the server and the inputs’ metadata.</Note>
       : <>
         {/* all on one day: nothing to choose */}
         {days.length === 1 && !range ? <p className="qa-the-day">{describe_days(days[0][0])}</p> : <>
           <Timeline days={days} range={range} words={words} onPick={onPick}/>
           <RangePicker key={kind} range={range} days={days} words={words} onPick={onPick}/>
         </>}
-        {!!estimates && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`} title="They don't say when they were recorded, in their metadata or EXIF: this is when their file was created, or their first run">{estimates}</p>}
-        {unknown > 0 && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
+        {!!estimates && <Note title="They don't say when they were recorded, in their metadata or EXIF: this is when their file was created, or their first run">{estimates}</Note>}
+        {unknown > 0 && <Note>
           {count === 0 ? `No input here has a ${words} date` : `${inputs_count(unknown)} with no ${words} date${range ? ': left out' : ''}`}
-        </p>}
+        </Note>}
       </>}
   </Section>;
 };

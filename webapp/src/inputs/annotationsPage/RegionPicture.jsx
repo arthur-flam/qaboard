@@ -56,7 +56,7 @@ const Sound = ({ project, input, region, color, label }) => {
     // (paused before it started: not a failure)
     audio.current.play().catch(error => { if (error?.name !== 'AbortError') setFailed(true); });
   };
-  const play = <button type="button" className={styles.play} tabIndex={-1} aria-label={`${playing ? 'Pause' : 'Play'} ${label}`} disabled={failed || !sound?.url} onClick={toggle} onDoubleClick={event => event.stopPropagation()}>
+  const play = <button type="button" className={styles.play} tabIndex={-1} aria-label={`${playing ? 'Pause' : 'Play'} ${label}`} disabled={failed || !sound?.url} onClick={toggle}>
     <Icon icon={playing ? 'pause' : 'play'} size={sound?.levels ? 14 : 20}/>
   </button>;
   const long = <span className={Classes.TEXT_MUTED}>{failed ? "Your browser can't play this file" : no_file ? "The server can't read this file" : `${Math.round((end - start) * 10) / 10} s long`}</span>;

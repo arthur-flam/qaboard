@@ -17,8 +17,10 @@ import { resetAfterEachTest } from "../testState";
 
 export const loadInputImage = () => import("./InputImage");
 
+export const loadInputViewer = () => import("./InputViewer");
+
 // it's only sooner: opening an input tries again, and says when it fails
-const load = () => { loadInputImage().catch(() => {}); };
+const load = () => { for (const ask of [loadInputViewer, loadInputImage]) ask().catch(() => {}); };
 
 export const can_preload = (connection = navigator.connection) => !connection?.saveData && !/(^|-)[23]g$/.test(connection?.effectiveType ?? '');
 

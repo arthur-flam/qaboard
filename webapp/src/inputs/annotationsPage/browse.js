@@ -7,7 +7,7 @@ import { http } from "../../api/http";
 import { ref } from "../../publicIds";
 import { with_query } from "../../routing/selection";
 import { from_annotation, from_set } from "../annotations";
-import { annotation_sets_path } from "../api";
+import { annotations_page_path } from "../api";
 import { region_icons } from "../icons";
 import { pages_of_changing } from "../pagesOfChanging";
 
@@ -68,7 +68,7 @@ export const toggled = (filters, name, value) => {
 export const count_filters = f => f.sets.length + f.labels.length + f.unlabeled + f.types.length + f.by.length + f.disagree + [f.week, f.q.trim(), f.folder, f.collection].filter(Boolean).length;
 
 // A link to the page, filtered: {set, label, type, by, q...}
-export const annotations_path = (project, query) => with_query(annotation_sets_path(project), query);
+export const annotations_path = (project, query) => with_query(annotations_page_path(project), query);
 export const manage_sets_path = project => annotations_path(project, { view: 'sets' });
 
 const params_of = (project, f) => ({

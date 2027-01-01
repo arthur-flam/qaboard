@@ -10,15 +10,18 @@ import { RouteMatch, history } from '../../routing/router';
 import { toaster } from '../../toaster';
 import { route_paths } from '../../routing/route_paths';
 import { code, makeQueryClient, renderWithProviders } from '../../test-utils';
+import { usePrefsStore } from '../../stores/prefs';
 import { inputAnnotationsKey } from '../annotations';
 import { annotated_from, note_annotated_from, useAnnotatedFrom } from '../annotatedFrom';
 import { is_default_database } from '../api';
-import AnnotationSetsPage from '../AnnotationSetsPage';
+import AnnotationsPage from '../AnnotationsPage';
 import { annotations_path, annotationsQuery, count_filters, filters_from_query, toggled, view_from_query } from '../annotationsPage/browse';
 import { gallery_layout, gallery_rows, move_in_rows } from '../annotationsPage/layout';
 import { picture_for, region_view } from '../annotationsPage/regionView';
+import { useUnsavedStore } from '../keepTrying';
 import { by_namespace } from '../annotationsPage/Rail';
 import { without_marks } from '../../utils/withoutMarks';
+import { Described } from '../Described';
 import { import_command, save_snippet } from '../annotationsPage/UseIt';
 
 // the image viewer needs a canvas, that jsdom doesn't have: it loads after some tests, not others
@@ -62,14 +65,14 @@ const renderPage = (search = '', overrides = {}, user = alice, options = {}) => 
   }));
   history.replace(`/p/annotations${search}`);
   renderWithProviders(
-    <HistoryRouter history={history}><RouteMatch match={{ path: route_paths.annotations, url: '/p/annotations', params: { project_id: 'p' } }}><AnnotationSetsPage/></RouteMatch></HistoryRouter>,
+    <HistoryRouter history={history}><RouteMatch match={{ path: route_paths.annotations, url: '/p/annotations', params: { project_id: 'p' } }}><AnnotationsPage/></RouteMatch></HistoryRouter>,
     { user, siteConfig: {}, ...options },
   );
   return calls;
 };
 const params = () => new URLSearchParams(window.location.search);
 const tile = name => screen.findByRole('gridcell', { name: named(name) });
-const named = name => new RegExp(`Select ${name}$`);
+const named = name => new RegExp(`^${name}$`);
 
 beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()));
 afterEach(() => { vi.unstubAllGlobals(); vi.mocked(toaster.show).mockClear(); });
@@ -97,6 +100,16 @@ test('links written by hand have names', async () => {
   fireEvent.click(within(people).getByRole('button', { name: /Bob B/ }));
   await waitFor(() => expect(params().get('by')).toBe(null));
   expect(params().get('set')).toBe('labels/road-users');
+});
+
+// (they took from seconds to minutes, with the gallery frozen: each letter was the start of another search)
+test.each([
+  ['newlines', '\n'.repeat(100_000)], ['brackets', '['.repeat(100_000)], ['links that never end', '[x]('.repeat(25_000)], ['marks that open', '~~a '.repeat(25_000)], ['stars', '*'.repeat(100_000)], ['one word', 'a'.repeat(100_000)],
+])('a description of 100,000 characters is read at once: %s', (_, text) => {
+  const start = performance.now();
+  without_marks(text);
+  render(<Described text={text.replaceAll('\n', ' ')}/>);
+  expect(performance.now() - start).toBeLessThan(1000);
 });
 
 test('descriptions show without Markdown marks', () => {
@@ -133,11 +146,45 @@ test('one set filtered says what it is for, and how to use it', async () => {
   renderPage(`?set=${truth.public_id}`);
   const set = await screen.findByRole('region', { name: 'The set labels/road-users' });
   expect(set).toHaveTextContent('Every car and cyclist');
-  expect(within(set).getByRole('link', { name: 'Annotate in it' })).toHaveAttribute('href', '/p/inputs');
   expect(within(set).queryByText(code(/annotations\.find/))).not.toBeInTheDocument();
   fireEvent.click(within(set).getByRole('button', { name: 'Use it' }));
   expect(within(set).getByText(code(/annotations\.find\(\n {4}"labels\/road-users"/))).toBeInTheDocument();
   expect(screen.getByRole('link', { name: '6 without any' })).toHaveAttribute('href', `/p/inputs?annotation_set=${truth.public_id}&without_annotations=1`);
+});
+
+// bug: "Annotate the next one" there saved in another set than the one shown, without a word
+test("in a set that only its owner edits, the button says that people annotate in their own", async () => {
+  const theirs = { ...truth, mine: false, can_edit: false, can_share: false, created_by: bob };
+  const own = { ...truth, id: 5, public_id: 'mineminemineminem', name: 'alice/annotations' };
+  renderPage(`?set=${truth.public_id}`, {
+    '/api/v1/annotations/summary': { ...summary, sets: [theirs] }, '/api/v1/annotation-sets': { sets: [theirs, own], can_create: true, own_set_name: 'alice/annotations' }, '/api/v1/inputs?': { inputs: [note], total: 1 },
+  });
+  const button = await screen.findByRole('button', { name: 'Annotate in my own set' });
+  expect(screen.queryByRole('button', { name: 'Annotate the next one' })).not.toBeInTheDocument();
+  usePrefsStore.setState({ annotationDrawInto: {} });
+  fireEvent.click(button);
+  await waitFor(() => expect(window.location.pathname).toBe('/p/inputs'));
+  expect(usePrefsStore.getState().annotationDrawInto.p).toBe(own.public_id);
+});
+
+test('when they cannot be counted, the annotations are there all the same', async () => {
+  let fails = true;
+  renderPage('', { '/api/v1/annotations/summary': () => fails ? [404, { error: 'down' }] : [200, summary] });
+  expect(await tile('car, box on 1.jpg')).toBeInTheDocument();
+  expect(await screen.findByText(/Could not count/)).toBeInTheDocument();
+  fails = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('region', { name: 'Labels' })).toBeInTheDocument();
+  expect(screen.queryByText(/Could not count/)).not.toBeInTheDocument();
+});
+
+test('what is not saved yet is said once the viewer is closed', async () => {
+  renderPage();
+  await tile('car, box on 1.jpg');
+  act(() => useUnsavedStore.setState({ waiting: 2, why: 'The server does not answer.' }));
+  expect(screen.getByRole('status')).toHaveTextContent('2 changes not saved yet: The server does not answer. Trying again…');
+  act(() => useUnsavedStore.setState({ waiting: 0 }));
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 test('the keyboard goes through the tiles, and selects them', async () => {
@@ -149,13 +196,19 @@ test('the keyboard goes through the tiles, and selects them', async () => {
   fireEvent.keyDown(first, { key: 'End' });
   await waitFor(() => expect(screen.getByRole('gridcell', { name: named('overheating, lines on a.log') })).toHaveFocus());
   fireEvent.keyDown(document.activeElement, { key: ' ' });
-  const bar = screen.getByRole('group', { name: 'Selected regions' });
-  fireEvent.click(within(bar).getByRole('button', { name: 'Collection…' }));
+  const bar = screen.getByRole('region', { name: 'Selection' });
+  fireEvent.click(within(bar).getByRole('button', { name: 'Collection' }));
   expect((await within(await screen.findByRole('menu', { name: 'Collection' })).findAllByRole('menuitem')).map(item => item.textContent)).toEqual(['Save as collection…', 'Add to collection…']);
   // they are on two inputs
   expect(within(bar).queryByRole('link', { name: 'Open in Inputs' })).not.toBeInTheDocument();
+  // a dialog of the menu closes: the focus is on the menu's button
+  const item = screen.getByRole('menuitem', { name: 'Save as collection…' });
+  act(() => item.focus());
+  fireEvent.click(item);
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(within(bar).getByRole('button', { name: 'Collection' })).toHaveFocus());
   fireEvent.keyDown(first, { key: 'Escape' });
-  expect(screen.queryByRole('group', { name: 'Selected regions' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
 });
 
 describe('copied to a set', () => {
@@ -200,7 +253,7 @@ describe('copied to a set', () => {
   };
   const select = async (...names) => {
     for (const name of names) fireEvent.click(within(await tile(name)).getByRole('checkbox'));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Selected regions' })).getByRole('button', { name: 'Copy to…' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Copy to' }));
     return within(await screen.findByRole('menu', { name: 'Copy to' }));
   };
   const all = ['car, box on 1.jpg', 'overheating, lines on a.log', 'good, whole input on a.log, by Bob B'];
@@ -240,7 +293,7 @@ describe('copied to a set', () => {
     // bug: the copy, added to what the viewer knew of the image, made that list look newer than the gallery's
     expect(queryClient.getQueryData(inputAnnotationsKey(10, 'p')).annotations).toHaveLength(1);
     expect(screen.queryByText('deleted')).not.toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Selected regions' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Selection' })).toBeInTheDocument();
   });
 
   test('those that could not be are said', async () => {
@@ -380,7 +433,7 @@ describe('selecting them all', () => {
     const calls = renderPage('', pages);
     fireEvent.click(await checkbox());
     fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
-    expect(await screen.findByText('70 regions of 1 input selected')).toBeInTheDocument();
+    expect(await screen.findByText('70 annotations selected')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select all 70' })).not.toBeInTheDocument();
     // counted once
     expect(calls.filter(url => url.includes('offset=') && url.includes('total=0'))).toHaveLength(1);
@@ -391,9 +444,9 @@ describe('selecting them all', () => {
     const box = await checkbox();
     fireEvent.click(box);
     fireEvent.keyDown(box, { key: 'a', ctrlKey: true });
-    expect(await screen.findByText('70 regions of 1 input selected')).toBeInTheDocument();
+    expect(await screen.findByText('70 annotations selected')).toBeInTheDocument();
     fireEvent.keyDown(box, { key: 'Escape' });
-    expect(screen.queryByRole('group', { name: 'Selected regions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
   });
 });
 
@@ -449,7 +502,7 @@ describe('the next pages', () => {
     const { all, loaded, calls } = await load({}, () => rows);
     await all();
     expect(checked(loaded(), rows)).toEqual(all_once);
-    expect(calls).toEqual([[0, 60], [59, 61], [119, 61]]);
+    expect(calls).toEqual([[0, 60], [59, 61], [119, 121]]);
   });
 
   test.each([60, 30, 1])('%i of those loaded do not match anymore: none of the others is skipped', async changed => {
@@ -493,7 +546,7 @@ describe('the next pages', () => {
         return [200, { annotations: rows.slice(from, from + limit), sets: [truth], total: from ? null : rows.length }];
       },
     });
-    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /Select car/ }))[0]).getByRole('checkbox'));
+    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /^car/ }))[0]).getByRole('checkbox'));
     rows = list(200);
     fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
     // those loaded, and at least another: it loads when people get there, not before
@@ -514,7 +567,7 @@ describe('the next pages', () => {
         return from && fails ? [404, { error: 'This set is gone' }] : [200, { annotations: many.slice(from, from + 61), sets: [truth], total: from ? null : 70 }];
       },
     });
-    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /Select car/ }))[0]).getByRole('checkbox'));
+    fireEvent.click(within((await screen.findAllByRole('gridcell', { name: /^car/ }))[0]).getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Select all 70' }));
     expect(await screen.findByText(/Could not load the next annotations: This set is gone/)).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(1000));

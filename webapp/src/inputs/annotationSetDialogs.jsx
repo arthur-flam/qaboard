@@ -1,5 +1,5 @@
 // Sets of annotations, wherever people manage them: the panel of the image viewer (AnnotationsPanel.jsx) and the project's page of
-// sets (AnnotationSetsPage.jsx). Making or editing one, who sees it and who edits it, its color. They're "groups" in the code (annotations.js).
+// sets (AnnotationsPage.jsx). Making or editing one, who sees it and who edits it, its color. They're "groups" in the code (annotations.js).
 // `dark`: over an image, whatever the app's theme.
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";

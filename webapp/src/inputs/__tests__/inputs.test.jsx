@@ -19,7 +19,7 @@ import {
   selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
   member_key,
 } from '../api';
-import { click_selection, toggle_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
+import { pick_in_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
 import { crop_badge, grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice, folder_end } from '../InputGrid';
 import { check_summary } from '../CheckFiles';
 import InputsPage from '../InputsPage';
@@ -430,31 +430,26 @@ describe('selecting in the grid', () => {
   const item_at = i => loaded[i];
   const ids = state => [...state.selected.keys()];
 
-  test('click, ctrl+click, shift+click, ctrl+shift+click', () => {
-    let state = click_selection(empty_selection, 0, item_at);
+  test('one by one, and up to another', () => {
+    const pick = (state, index, options) => pick_in_selection(state, index, item_at, options);
+    let state = pick(empty_selection, 0);
     expect(ids(state)).toEqual([1]);
-    // once something is selected, a plain click adds or removes, like ctrl+click
-    expect(ids(click_selection(state, 1, item_at))).toEqual([1, 2]);
-    expect(ids(click_selection(click_selection(state, 1, item_at), 0, item_at))).toEqual([2]);
-    state = click_selection(state, 1, item_at, { toggle: true });
+    state = pick(state, 1);
     expect(ids(state)).toEqual([1, 2]);
-    state = click_selection(state, 1, item_at, { toggle: true });
+    state = pick(state, 1);
     expect(ids(state)).toEqual([1]);
     expect(state.anchor).toBe(1);
     // the range skips what isn't loaded
-    state = click_selection(click_selection(empty_selection, 0, item_at), 4, item_at, { shift: true });
+    state = pick(pick(empty_selection, 0), 4, { shift: true });
     expect(ids(state)).toEqual([1, 2, 4, 5]);
-    // the anchor stays; with inputs selected, shift+click adds the range
-    state = click_selection(state, 1, item_at, { shift: true });
+    // its start stays, for another range
+    state = pick(state, 1, { shift: true });
     expect(ids(state)).toEqual([1, 2, 4, 5]);
     expect(state.anchor).toBe(0);
-    state = click_selection(click_selection(empty_selection, 4, item_at), 3, item_at, { toggle: true });
-    expect(ids(state).sort()).toEqual([4, 5]);
-    // ctrl+shift+click adds the range to what was selected
-    state = click_selection({ ...state, anchor: 0 }, 1, item_at, { shift: true, toggle: true });
+    // a range adds to what was selected
+    state = pick({ ...pick(pick(empty_selection, 4), 3), anchor: 0 }, 1, { shift: true });
     expect(ids(state).sort()).toEqual([1, 2, 4, 5]);
-    expect(click_selection(state, 2, item_at)).toBe(state);
-    expect(ids(toggle_selection(state, 0, item_at)).sort()).toEqual([2, 4, 5]);
+    expect(pick(state, 2)).toBe(state);
     expect(ids(select_all(5, item_at))).toEqual([1, 2, 4, 5]);
   });
 
@@ -465,11 +460,10 @@ describe('selecting in the grid', () => {
     expect(ids(state)).toEqual([9, 1, 2, 7]);
     expect(state.matching).toEqual({ ...matching, count: 4 });
     expect(selected_inputs(state, new Map([[2, input(2)]])).map(i => i.id)).toEqual([1, 2]);
-    // ctrl+click, and a click now that inputs are selected, keep where the selection came from
-    const toggled = toggle_selection(state, 0, item_at);
+    // without one of them, it's still said where the selection came from
+    const toggled = pick_in_selection(state, 0, item_at);
     expect(ids(toggled)).toEqual([9, 2, 7]);
     expect(toggled.matching.count).toBe(4);
-    expect(click_selection(state, 0, item_at)).toEqual(toggled);
   });
 
   test('arrows move in rows and columns', () => {
@@ -487,6 +481,13 @@ describe('selecting in the grid', () => {
   });
 });
 
+
+// A click opens a tile: its checkbox selects it
+const tick = async (name, options) => fireEvent.click(within(await screen.findByRole('gridcell', { name })).getByRole('checkbox'), options);
+const from_collection_menu = async (bar, item) => {
+  fireEvent.click(within(bar).getByRole('button', { name: 'Collection' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+};
 
 const inputs_answer = (list = inputs, fields = {}) => ({
   inputs: list, total: list.length, databases: [{ database: '/data/captures', count: 6 }, { database: '/data/lab', count: 2 }],
@@ -678,19 +679,16 @@ describe('the Inputs page', () => {
     const tile = await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
     // the thumbnails say the project they're seen from: the server checks it sees the input
     expect(tile.querySelector('img')).toHaveAttribute('src', '/api/v1/inputs/1/thumbnail?project=p');
-    fireEvent.click(screen.getByRole('button', { name: /^Select the \d+ shown$/ }));
-    const banner = await screen.findByText('All 200 loaded inputs are selected.');
-    fireEvent.click(within(banner.parentElement).getByRole('button', { name: 'Select all 450 matching' }));
-    expect(await screen.findByText(/matching inputs are selected/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all 450' }));
+    expect(await screen.findByText('450 inputs selected')).toBeInTheDocument();
     const ids_call = calls.find(c => c.url.includes('fields=id'));
     expect(ids_call.url).toContain('folder=night');
     expect(ids_call.url).toContain('q=street');
     const bar = screen.getByRole('region', { name: 'Selection' });
-    expect(within(bar).getByText('450 inputs selected')).toBeInTheDocument();
     // their paths aren't all loaded
     expect(within(bar).getByRole('button', { name: 'Copy paths' })).toHaveAttribute('aria-disabled', 'true');
 
-    fireEvent.click(within(bar).getByRole('button', { name: 'Save as collection' }));
+    await from_collection_menu(bar, 'Save as collection…');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('450 inputs')).toBeInTheDocument();
     const notes = 'search "street", folder night — 450 inputs';
@@ -718,10 +716,8 @@ describe('the Inputs page', () => {
   test('Shift and a click on a checkbox select up to it', async () => {
     stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
-    const checkbox = name => within(screen.getByRole('gridcell', { name })).getByRole('checkbox');
-    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    fireEvent.click(checkbox('IMG_0001.raw'));
-    fireEvent.click(checkbox('IMG_0003.raw'), { shiftKey: true });
+    await tick('IMG_0001.raw');
+    await tick('IMG_0003.raw', { shiftKey: true });
     expect(within(screen.getByRole('region', { name: 'Selection' })).getByText('3 inputs selected')).toBeInTheDocument();
   });
 
@@ -742,23 +738,29 @@ describe('the Inputs page', () => {
   });
 
   const shown_place = () => within(screen.getByRole('dialog')).getAllByText(/ of \d+$/)[0].textContent;
-  test('selected: Open for one, Annotate goes through several', async () => {
+  test('a click opens, whatever is selected', async () => {
     stubApi({ 'GET /api/v1/inputs?': inputs_answer(), ...Object.fromEntries(inputs.map(i => [`GET /api/v1/inputs/${i.id}`, { ...i, runs: [], same_path: [] }])), 'GET /api/v1/collections': { collections: [] } });
     renderAt('project-inputs', '/p/inputs', <InputsPage/>);
-    fireEvent.click(await screen.findByRole('gridcell', { name: /IMG_0002/ }));
-    const bar = within(screen.getByRole('region', { name: 'Selection' }));
-    // the first of what to do with it
-    expect(bar.getAllByRole('button').map(button => button.textContent)).toEqual(['Clear', 'Open', 'Copy path', 'Add to collection…', 'Save as collection']);
-    fireEvent.click(bar.getByRole('button', { name: 'Open' }));
-    await waitFor(() => expect(query_of().input).toBe(input(2).path));
-    expect(shown_place()).toBe('IMG_0002.raw, 2 of 6');
+    await tick(/IMG_0002/);
+    expect(query_of().input).toBeUndefined();
+    fireEvent.click(screen.getByRole('gridcell', { name: /IMG_0004/ }));
+    await waitFor(() => expect(query_of().input).toBe(input(4).path));
+    // among all of them
+    expect(shown_place()).toBe('IMG_0004.raw, 4 of 6');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Close/ }));
     await waitFor(() => expect(query_of().input).toBeUndefined());
+    expect(within(screen.getByRole('region', { name: 'Selection' })).getByText('1 input selected')).toBeInTheDocument();
+  });
+
+  test('selected: Annotate goes through them', async () => {
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(), ...Object.fromEntries(inputs.map(i => [`GET /api/v1/inputs/${i.id}`, { ...i, runs: [], same_path: [] }])), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('project-inputs', '/p/inputs', <InputsPage/>);
     // in the order of the list, whatever was selected first
-    for (const name of [/IMG_0002/, /IMG_0005/, /IMG_0002/]) fireEvent.click(screen.getByRole('gridcell', { name }));
-    const bar_of_two = within(screen.getByRole('region', { name: 'Selection' }));
-    expect(bar_of_two.queryByRole('button', { name: 'Open' })).toBeNull();
-    fireEvent.click(bar_of_two.getByRole('button', { name: 'Annotate' }));
+    for (const name of [/IMG_0005/, /IMG_0002/]) await tick(name);
+    const bar = within(screen.getByRole('region', { name: 'Selection' }));
+    // the same order on every page
+    expect(bar.getAllByRole('button').map(button => button.textContent)).toEqual(['Clear', 'Select all 6', 'Annotate', 'Copy paths', 'Collection']);
+    fireEvent.click(bar.getByRole('button', { name: 'Annotate' }));
     await waitFor(() => expect(query_of().input).toBe(input(2).path));
     expect(shown_place()).toBe('IMG_0002.raw, 1 of 2');
     fireEvent.keyDown(window, { key: 'PageDown' });
@@ -777,7 +779,7 @@ describe('the Inputs page', () => {
     const box = screen.getByRole('searchbox', { name: 'Search inputs' });
     act(() => box.focus());
     fireEvent.keyDown(box, { key: 'ArrowDown' });
-    expect(first).toHaveFocus();
+    await waitFor(() => expect(first).toHaveFocus());
     act(() => box.focus());
     fireEvent.change(box, { target: { value: 'night' } });
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -801,7 +803,7 @@ describe('the Inputs page', () => {
     stubApi({ 'GET /api/v1/inputs?': matching_api(450), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Select all 450 matching' })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all 450' }));
     const bar = await screen.findByRole('region', { name: 'Selection' });
     await waitFor(() => expect(within(bar).getByText('450 inputs selected')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('gridcell', { name: 'IMG_0002.raw' }), { ctrlKey: true });
@@ -814,9 +816,10 @@ describe('the Inputs page', () => {
     const calls = stubApi({ 'GET /api/v1/inputs?': matching_api(60000), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    expect(screen.getByRole('button', { name: 'Select all 60,000 matching' })).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByRole('button', { name: /^Select the \d+ shown$/ }));
-    expect(await screen.findByText(/more than a collection holds \(50,000\): narrow them/)).toBeInTheDocument();
+    const button = await screen.findByRole('button', { name: 'Select all 60,000' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.mouseEnter(button);
+    expect(await screen.findByText(/A collection holds at most 50,000 inputs/)).toBeInTheDocument();
     expect(calls.some(c => c.url.includes('fields=id'))).toBe(false);
   });
 
@@ -824,7 +827,7 @@ describe('the Inputs page', () => {
     stubApi({ 'GET /api/v1/inputs?': matching_api(450, { too_many: true }), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Select all 450 matching' })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all 450' }));
     await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ intent: 'warning' })));
     expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
   });
@@ -837,10 +840,8 @@ describe('the Inputs page', () => {
     });
     renderAt('inputs', '/p/inputs?live=0', <InputsPage/>);
     await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    // nothing more to load: no "matching" button
-    expect(screen.queryByRole('button', { name: /matching/ })).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole('grid'), { key: 'a', ctrlKey: true });
-    fireEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Save as collection' }));
+    await from_collection_menu(screen.getByRole('region', { name: 'Selection' }), 'Save as collection…');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText(/Notes for version 1/)).toHaveValue('all inputs — 6 inputs');
     expect(calls.some(c => c.url.includes('fields=id'))).toBe(false);
@@ -1051,8 +1052,7 @@ describe('the Inputs page', () => {
     ];
     const calls = stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
-    // the button on a tile opens it, without selecting it
-    fireEvent.click(await screen.findByRole('button', { name: 'Open IMG_0002.raw' }));
+    fireEvent.click(await screen.findByRole('gridcell', { name: 'IMG_0002.raw' }));
     await waitFor(() => expect(query_of().input).toBe('night/street/IMG_0002.raw'));
     expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Close the viewer' }));
@@ -1102,7 +1102,7 @@ describe('the Inputs page', () => {
     expect(screen.queryByRole('button', { name: /^Select all/ })).not.toBeInTheDocument();
     count();
     expect(await screen.findByRole('region', { name: 'Metadata' })).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Select all' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Select all 6' })).toBeInTheDocument();
   });
 
   test('many folders: a filter, the metadata still in view', async () => {
@@ -1123,14 +1123,14 @@ describe('the Inputs page', () => {
       'POST /api/v1/collections': () => [201, collection({ id: 9, name: 'night/hard', latest_version: 1 })],
     });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
-    fireEvent.click(await screen.findByRole('gridcell', { name: 'IMG_0001.raw' }));
+    await tick('IMG_0001.raw');
     fireEvent.click(screen.getByRole('gridcell', { name: 'IMG_0003.raw' }), { shiftKey: true });
     const bar = screen.getByRole('region', { name: 'Selection' });
     expect(within(bar).getByText('3 inputs selected')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('gridcell', { name: 'IMG_0002.raw' }), { ctrlKey: true });
     expect(within(bar).getByText('2 inputs selected')).toBeInTheDocument();
 
-    fireEvent.click(within(bar).getByRole('button', { name: 'Save as collection' }));
+    await from_collection_menu(bar, 'Save as collection…');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('p:')).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText('Collection name'), { target: { value: ' night / hard ' } });
@@ -1148,8 +1148,8 @@ describe('the Inputs page', () => {
       'POST /api/v1/collections': () => [201, collection({ id: 9, name: 'night/hard', latest_version: 1, shared: true })],
     });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
-    fireEvent.click(await screen.findByRole('gridcell', { name: 'IMG_0001.raw' }));
-    fireEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Save as collection' }));
+    await tick('IMG_0001.raw');
+    await from_collection_menu(screen.getByRole('region', { name: 'Selection' }), 'Save as collection…');
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Collection name'), { target: { value: 'night/hard' } });
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Everyone on the project' }));
@@ -1160,13 +1160,12 @@ describe('the Inputs page', () => {
   test('users who can\'t create collections (signed out) see why', async () => {
     stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [], can_create: false } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
-    fireEvent.click(await screen.findByRole('gridcell', { name: 'IMG_0001.raw' }));
+    await tick('IMG_0001.raw');
     const bar = screen.getByRole('region', { name: 'Selection' });
-    await waitFor(() => expect(within(bar).getByRole('button', { name: 'Save as collection' })).toHaveAttribute('aria-disabled', 'true'));
-    expect(within(bar).getByRole('button', { name: 'Add to collection…' })).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(within(bar).getByRole('button', { name: 'Save as collection' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    fireEvent.mouseEnter(within(bar).getByRole('button', { name: 'Save as collection' }));
+    await waitFor(() => expect(within(bar).getByRole('button', { name: 'Collection' })).toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(within(bar).getByRole('button', { name: 'Collection' }));
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+    fireEvent.mouseEnter(within(bar).getByRole('button', { name: 'Collection' }));
     expect(await screen.findByText(/Sign in to save collections/)).toBeInTheDocument();
     // copying paths needs nothing: their full path
     fireEvent.click(within(bar).getByRole('button', { name: 'Copy path' }));
@@ -1207,7 +1206,8 @@ describe('the Inputs page', () => {
     stubApi({ 'GET /api/v1/inputs?': () => [500, { error: 'The database is down' }], 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     expect(await screen.findByText('The database is down')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    // the folders too
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(2);
   });
 });
 
@@ -1312,14 +1312,15 @@ describe('a collection', () => {
     const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(breadcrumb).getByRole('link', { name: /Collections/ })).toHaveAttribute('href', '/p/collections');
     expect(within(breadcrumb).queryByRole('link', { name: /Inputs/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Version 2, the latest: pick another' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '@2 · latest: pick another version' })).toBeInTheDocument();
     expect(screen.getByText('Hard night scenes')).toBeInTheDocument();
     const tile = await screen.findByRole('gridcell', { name: 'IMG_0003.raw' });
     expect(tile.querySelector('img')).toHaveAttribute('src', '/api/v1/inputs/3/thumbnail?project=p');
     expect(screen.getByText('Removed blurry ones')).toBeInTheDocument();
 
-    screen.getByRole('button', { name: 'Run on it' }).focus();
-    fireEvent.click(screen.getByRole('button', { name: 'Run on it' }));
+    const how = () => screen.getAllByRole('button', { name: 'How to run on it' })[0];
+    how().focus();
+    fireEvent.click(how());
     expect(await screen.findByLabelText('qa/batches.yaml')).toHaveTextContent('collections: - night/hard-cases@2');
     fireEvent.click(screen.getByRole('button', { name: 'Copy the YAML' }));
     expect(copyWithToast).toHaveBeenCalledWith(expect.stringContaining('  collections:\n    - night/hard-cases@2'), { what: 'the YAML' });
@@ -1333,7 +1334,7 @@ describe('a collection', () => {
 
     // closed: the focus is back where it was
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Run on it' })).toHaveFocus());
+    await waitFor(() => expect(how()).toHaveFocus());
   });
 
   test('favorite', async () => {
@@ -1469,7 +1470,7 @@ describe('a collection', () => {
     });
     renderAt('collection', '/p/collections/7', <CollectionPage/>);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    fireEvent.click(await screen.findByRole('gridcell', { name: 'IMG_0002.raw' }));
+    await tick('IMG_0002.raw');
     const bar = screen.getByRole('region', { name: 'Editing' });
     fireEvent.click(within(bar).getByRole('button', { name: 'Remove 1' }));
     expect(screen.getByRole('gridcell', { name: 'IMG_0002.raw, removed' })).toBeInTheDocument();
@@ -1497,7 +1498,7 @@ describe('a collection', () => {
     expect(await screen.findByText('2 of 3')).toBeInTheDocument();
     expect(calls.some(c => c.url.includes('/summary?') && c.url.includes('scene'))).toBe(true);
     expect(within(screen.getByRole('region', { name: 'scene' })).getByRole('button', { name: /night/ })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(within(screen.getByRole('region', { name: 'To check' })).getByRole('button', { name: /Never run/ }));
+    fireEvent.click(screen.getByRole('button', { name: '2 never run' }));
     await waitFor(() => expect(calls.some(c => c.url.includes('/inputs?') && c.url.includes('scene') && c.url.includes('never_run=1'))).toBe(true));
     fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
     await waitFor(() => expect(query_of().meta).toBe(undefined));
@@ -1556,7 +1557,7 @@ describe('a collection', () => {
     });
     const { unmount } = renderAt('collection', '/p/collections/7?version=1', <CollectionPage/>);
     expect(await screen.findByText(/You're looking at/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Version 1: pick another' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '@1: pick another version' })).toBeInTheDocument();
     unmount();
     renderAt('collection', '/p/collections/8', <CollectionPage/>);
     expect(await screen.findByText('Could not find the collection')).toBeInTheDocument();
@@ -1656,7 +1657,7 @@ describe('the Collections page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'New collection' }));
     const help = screen.getByRole('region', { name: 'New collection' });
-    expect(help).toHaveTextContent('select inputs, then Save as collection');
+    expect(help).toHaveTextContent('select inputs, then Collection, Save as collection…');
     expect(within(help).getByRole('link', { name: /Select inputs/ })).toHaveAttribute('href', '/p/inputs');
   });
 

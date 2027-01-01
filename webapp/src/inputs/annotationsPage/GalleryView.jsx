@@ -1,72 +1,47 @@
 // /<project>/annotations: what's annotated on the inputs of the project, seen: how much of it there is (Header.jsx), what to filter it by (Rail.jsx), and the
 // regions side by side (Gallery.jsx). One opens over the page, in the viewer of inputs. The filters, and the one opened, are in the address (browse.js).
-import { useEffect, useMemo, useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useStore } from "zustand";
-import { Button, Classes, HTMLSelect, InputGroup, Intent, SegmentedControl, Switch, Tag } from "@blueprintjs/core";
+import { Button, Intent } from "@blueprintjs/core";
 
 import { errorStatus } from "../../api/http";
 import { LinkButton, NonIdealState, ViewError } from "../../components/states";
-import { usePerson } from "../../hooks/person";
 import { useUser } from "../../hooks/server";
 import { useUrlText } from "../../hooks/useUrlText";
 import { history } from "../../routing/router";
 import { updateSelected } from "../../routing/selection";
-import { is_typing, modal_open } from "../../utils/keyboard";
 import { plural_number } from "../../utils/plural";
-import { set_color } from "../../viewers/images/regionProviders";
 import { input_link } from "../address";
-import { inputAnnotationsKey, person } from "../annotations";
-import { collectionQuery, inputs_path, pretty_name } from "../api";
-import { empty_selection, select_all } from "../gridSelection";
-import { Page } from "../InputsPage";
+import { inputs_path } from "../api";
 import { FiltersButton } from "../FiltersButton";
-import { InputViewer } from "../InputViewer";
-import { NextPageError } from "../NextPageError";
-import { pending_annotations } from "../pendingAnnotations";
+import { InputViewer } from "../LazyViewer";
+import { Page, SkipTo } from "../page";
+import { PageNotices } from "../PageNotices";
 import { PickedRegions } from "../PickedRegions";
 import { usePreloadedViewer } from "../preload";
+import { SelectAll } from "../SelectAll";
 import { useInputAnnotations } from "../useAnnotations";
 import { usePaged } from "../usePaged";
-import { close_viewer, open_viewer } from "../viewerHistory";
-import { week_words } from "./Activity";
-import {
-  annotationQuery, annotationsQuery, browse_key, count_filters, defaults, filters_from_query, groupings, kinds, names_set, no_filters, ref_of, sorts,
-  summaryQuery, toggled, view_from_query,
-} from "./browse";
+import { focus_grid } from "../useTileGrid";
+import { annotationsQuery, browse_key, count_filters, defaults, filters_from_query, names_set, no_filters, ref_of, summaryQuery, toggled, view_from_query } from "./browse";
 import { CopyTo } from "./CopyTo";
 import { Empty } from "./Empty";
 import { Gallery } from "./Gallery";
 import { Header } from "./Header";
-import { OneSet } from "./OneSet";
+import { OneSet, OneSetLoading } from "./OneSet";
 import { Rail } from "./Rail";
 import { image_size, is_drawn } from "./regionView";
+import { SetColors } from "./SetColors";
+import { Chips, Toolbar } from "./Toolbar";
 import { ImportDialog } from "./UseIt";
+import { max_selected, useGallerySelection } from "./useGallerySelection";
+import { useGalleryViewer } from "./useGalleryViewer";
+import { useLatest } from "./useLatest";
 import { draw_into, useSetActions } from "./useSetActions";
+import { useUndoKeys } from "./useUndoKeys";
 import styles from "./page.module.css";
 
 const write = (changes, options) => updateSelected(changes, { defaults, ...options });
-
-// The list as people have changed it since it was loaded: relabeled, moved, or deleted. It isn't asked again: what they fix stays where it was
-const useLatest = (project, items, loaded_at) => {
-  const queryClient = useQueryClient();
-  const person = usePerson();
-  const changes = useStore(pending_annotations(queryClient, project, person).store);
-  return useMemo(() => {
-    const pending = pending_annotations(queryClient, project, person);
-    const is_deleted = a => {
-      if (pending.is_deleted(a.id)) return true;
-      const state = queryClient.getQueryState(inputAnnotationsKey(a.input_id, project));
-      return !!state?.data && state.dataUpdatedAt > loaded_at && !state.data.annotations.some(other => other.id === a.id);
-    };
-    const latest = a => {
-      const known = pending.find(a.input_id, a.id);
-      return known && known.version >= a.version ? { ...a, ...known, input: a.input, input_id: a.input_id, group_count: a.group_count } : a;
-    };
-    // `changes` is what `pending` reads: nothing to lay over the list without any
-    return { items: changes ? items.map(latest) : items, is_deleted };
-  }, [items, loaded_at, changes, project, person, queryClient]);
-};
 
 // The sets are those with something that matches, and people's own that have nothing yet: they just made one, or are looking for it. Once something else is filtered
 // by, theirs with nothing aren't listed. `groups`: every set they see
@@ -77,28 +52,10 @@ const with_empty = (summary, groups, filters, filtered) => {
   return empty.length > 0 ? { ...summary, sets: [...summary.sets, ...empty] } : summary;
 };
 
-// "Select all" loads them, a page after the other
-const max_selected = 1000;
-
-const Chips = ({ project, filters, summary, toggle }) => {
-  const { data: collection } = useQuery({ ...collectionQuery(filters.collection, undefined, project), enabled: !!filters.collection });
-  const chip = (key, text, onRemove, props) => <Tag key={key} minimal round onRemove={onRemove} {...props}>{text}</Tag>;
-  const user_of = value => summary?.people.find(({ user }) => user ? names_set(value, user) : value === 'none')?.user;
-  return <>
-    {filters.sets.map(value => {
-      const set = summary?.sets.find(s => names_set(value, s));
-      return chip(`set-${value}`, set?.name ?? 'a set', () => toggle('set', value), { icon: set ? <span className={styles.swatch} style={{ background: set_color(set) }}/> : 'folder-close' });
-    })}
-    {filters.labels.map(label => chip(`label-${label}`, label, () => toggle('label', label), { icon: 'tag' }))}
-    {filters.unlabeled && chip('unlabeled', 'no label', () => write({ unlabeled: '' }), { icon: 'tag' })}
-    {filters.types.map(type => chip(`type-${type}`, kinds[type].name, () => toggle('type', type), { icon: kinds[type].icon }))}
-    {filters.by.map(value => chip(`by-${value}`, person(user_of(value)) ?? (value === 'none' ? 'people who left' : 'someone'), () => toggle('by', value), { icon: 'person' }))}
-    {filters.disagree && chip('disagree', 'people disagree', () => write({ disagree: '' }), { icon: 'not-equal-to' })}
-    {filters.week && chip('week', week_words(filters.week), () => write({ week: '' }), { icon: 'calendar' })}
-    {filters.folder && chip('folder', filters.folder, () => write({ folder: '' }), { icon: 'folder-close' })}
-    {filters.collection && chip('collection', collection ? pretty_name(collection.name) : 'a collection', () => write({ collection: '' }), { icon: 'projects' })}
-  </>;
-};
+// What's counted now and isn't in the list, in words: what people fix stays where it was until they refresh it. `changed`: how many more, or fewer
+const changed_words = (changed, filtered) => changed < 0
+  ? filtered ? `${-changed} here ${changed === -1 ? "doesn't" : "don't"} match anymore` : `${-changed} of these ${changed === -1 ? 'was' : 'were'} deleted`
+  : filtered ? `${changed} more ${changed === 1 ? 'matches' : 'match'}` : plural_number(changed, 'new annotation');
 
 export const GalleryView = ({ project, query }) => {
   const queryClient = useQueryClient();
@@ -106,187 +63,123 @@ export const GalleryView = ({ project, query }) => {
   const filters = filters_from_query(query), view = view_from_query(query);
   const filtered = count_filters(filters);
   const toggle = (name, value) => write(toggled(filters, name, value));
-  const clear = () => write(no_filters);
   const [search, setSearch] = useUrlText(filters.q, q => write({ q }, { replace: true }), 300);
+  const clear = () => { setSearch(''); write(no_filters); };
   const [rail_open, setRailOpen] = useState(false);
   const [importing, setImporting] = useState(false);
+  const grid = useRef(null);
   const actions = useSetActions(project, undefined, { opens_new: true });
 
+  // -- The list, and the counts: apart, the list doesn't wait for them, and shows without them when they fail
   const counts = useQuery(summaryQuery(project, filters, { every_kind: view.every_kind }));
   const list = annotationsQuery(project, filters, view);
+  const list_key = JSON.stringify(list.queryKey);
   const paged = usePaged(list, { rows: 'annotations' });
-  const { items: loaded, count, loadMore, hasNextPage, isFetching, next_error, fetchNextPage } = paged;
+  const { count, loadMore } = paged;
+  const { items, is_deleted } = useLatest(project, paged.items, paged.dataUpdatedAt);
   const latest = counts.data;
   const total = paged.first?.total ?? 0;
-  const { items, is_deleted } = useLatest(project, loaded, paged.dataUpdatedAt);
   // What people fix stays where it was until they refresh the list: so do the counts, they're about what's shown
   const is_new = !!latest && !!paged.first && !counts.isPlaceholderData && !paged.isPlaceholderData;
   const of_list = JSON.stringify(list.queryKey.slice(0, 4));
   const [counted, setCounted] = useState(null);
   if (is_new && latest.total === total && counted?.summary !== latest) setCounted({ of_list, summary: latest });
   const differs = is_new && latest.total !== total;
+  const changed = differs && !counts.isFetching && !paged.isFetching ? latest.total - total : 0;
   const summary = with_empty(differs && counted?.of_list === of_list ? counted.summary : latest, actions.group_info.groups, filters, filtered);
-  const sets = new Map([...paged.pages.flatMap(page => page.sets), ...(summary?.sets ?? [])].map(set => [set.id, set]));
+  const not_counted = counts.error && !summary ? { refetch: counts.refetch, busy: counts.isFetching } : null;
+
+  // -- The sets
+  const sets = new Map([...(summary?.sets ?? []), ...paged.pages.flatMap(page => page.sets)].map(set => [set.id, set]));
+  for (const set of summary?.sets ?? []) sets.set(set.id, set);
   const set_of = annotation => sets.get(annotation?.group);
   const only_set = filters.sets.length === 1 ? summary?.sets.find(set => names_set(filters.sets[0], set)) : null;
-
+  // it's about a set that has nothing yet: what to do is in the middle of the page
+  const is_empty_set = !!only_set && filtered === 1 && !paged.isPending && count === 0;
   const declared = [...new Set((summary?.sets ?? []).filter(set => filters.sets.some(value => names_set(value, set))).flatMap(set => set.labels ?? []))];
   // texts and sounds aren't cut out of anything
-  const has_drawn = items.some(is_drawn) || !!summary?.types.some(({ type }) => ['bbox', 'polygon', 'point'].includes(type) && (filters.types.length === 0 || filters.types.includes(type)));
+  const has_drawn = items.some(a => a && is_drawn(a)) || !!summary?.types.some(({ type }) => ['bbox', 'polygon', 'point'].includes(type) && (filters.types.length === 0 || filters.types.includes(type)));
 
-  const list_key = JSON.stringify(list.queryKey);
-  const [selection, setSelection] = useState(empty_selection);
-  const [seen_key, setSeenKey] = useState(list_key);
-  // where people go in the viewer while it isn't loaded yet
-  const [going, setGoing] = useState(null);
-  // how many to select, once they are loaded
-  const [selecting, setSelecting] = useState(null);
-  if (seen_key !== list_key) {
-    setSeenKey(list_key);
-    setSelection(empty_selection);
-    setGoing(null);
-    setSelecting(null);
-  }
-  const selectable = Math.min(count, max_selected);
-  const selectAll = () => {
-    if (paged.isPlaceholderData || count === 0) return;
-    if (next_error) fetchNextPage();
-    setSelecting(selectable);
-    loadMore(selectable - 1);
-  };
-  if (selecting !== null && (loaded.length >= selecting || !hasNextPage || (next_error && !isFetching))) {
-    setSelecting(null);
-    setSelection(select_all(Math.min(selecting, loaded.length), at => items[at] && !is_deleted(items[at]) ? items[at] : undefined));
-  }
+  const { selection, setSelection, selected, ...select } = useGallerySelection({ list_key, paged, items, is_deleted });
+  const { viewer, ...viewing } = useGalleryViewer({ project, query, list_key, paged, items, set: only_set, write });
+  const onHover = usePreloadedViewer(project, count > 0);
 
-  // -- The one opened: ?annotation=. The pages have it, else it's asked for alone
-  const opened = query.annotation ?? '';
-  const open_index = !opened ? -1 : items.findIndex(a => names_set(opened, a));
-  const index = going ?? open_index;
-  const alone = useQuery({ ...annotationQuery(project, opened), enabled: !!opened && going === null && open_index < 0 && !paged.isPending });
-  const open = at => {
-    const annotation = items[at];
-    if (annotation) return open_viewer({ annotation: ref_of(annotation) }, { is_open: !!opened, defaults });
-    if (next_error) fetchNextPage();
-    setGoing(at);
-    loadMore(at);
-  };
-  const arrived = going !== null && items[going] ? ref_of(items[going]) : null;
-  if (going !== null && (open_index === going || (next_error && !isFetching))) setGoing(null);
-  useEffect(() => {
-    if (arrived) write({ annotation: arrived }, { replace: true });
-  }, [arrived]);
-  // selected in the viewer: it's where people are now, if the list has it
-  const onLink = value => value && going === null && items.some(a => names_set(value, a)) ? write({ annotation: value }, { replace: true }) : false;
-  const close = () => {
-    setGoing(null);
-    close_viewer({ annotation: '' }, { defaults });
-  };
-  // annotated in the viewer: the counts follow, and the list when people ask for it again
-  useEffect(() => {
-    if (!opened) return undefined;
-    return () => { queryClient.invalidateQueries({ queryKey: [...browse_key(project), 'summary'] }); };
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- when it closes
-  }, [!!opened, project]);
-  const changed = differs && !counts.isFetching && !isFetching ? latest.total - total : 0;
-  const changed_words = changed < 0 ? filtered ? `${-changed} here ${changed === -1 ? "doesn't" : "don't"} match anymore` : `${-changed} of these ${changed === -1 ? 'was' : 'were'} deleted`
-    : filtered ? `${changed} more ${changed === 1 ? 'matches' : 'match'}` : plural_number(changed, 'new annotation');
-
-  const onHover = usePreloadedViewer(project, items.length > 0);
   const me = user?.is_logged ? { id: user.user_id, user_name: user.user_name, full_name: user.full_name } : null;
   const store = useInputAnnotations(project, undefined, {
     user: me, own_set_name: actions.group_info.own_set_name, set_of, onMany: () => queryClient.invalidateQueries({ queryKey: [...browse_key(project), 'summary'] }),
   });
-  // Ctrl+Z: what was done to those selected. The viewer has its own, of the image it shows
-  const { can_undo, can_redo, undoLast, redoLast } = store;
-  useEffect(() => {
-    if (opened || !(can_undo || can_redo)) return undefined;
-    const onKeyDown = event => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || is_typing(event.target) || modal_open()) return;
-      const key = event.key.toLowerCase();
-      const redoes = key === 'y' || (key === 'z' && event.shiftKey);
-      if (redoes ? !can_redo : key !== 'z' || !can_undo) return;
-      event.preventDefault();
-      (redoes ? redoLast : undoLast)();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [opened, can_undo, can_redo, undoLast, redoLast]);
-  const picked = [...selection.selected.values()].map(a => items.find(item => item.id === a.id) ?? a).filter(a => !is_deleted(a)).map(annotation => ({ input: annotation.input, annotation: { ...annotation, input: annotation.input_id }, frame: image_size(annotation, annotation.input), set_name: set_of(annotation)?.name }));
-  const picked_input = picked.length > 0 && picked.every(pick => pick.input.id === picked[0].input.id) ? picked[0].input : null;
+  useUndoKeys(store, !viewing.is_open);
 
-  const error = paged.error ?? counts.error;
-  if (error && !(paged.first && summary)) {
+  if (paged.error && !paged.first) {
     // a link with a set they don't see, or that's gone
-    const gone = [400, 404].includes(errorStatus(error)) && filtered > 0;
+    const gone = [400, 404].includes(errorStatus(paged.error)) && filtered > 0;
     return <Page><ViewError
-      level={1} error={error} what="the annotations" refetch={() => { paged.refetch(); counts.refetch(); }}
+      level={1} error={paged.error} what="the annotations" refetch={() => { paged.refetch(); counts.refetch(); }}
       action={gone ? <Button icon="filter-remove" intent={Intent.PRIMARY} text="All the annotations" onClick={clear}/> : undefined}
     /></Page>;
   }
-  if (!filtered && summary?.total === 0 && !counts.isPlaceholderData && !opened) return <Page><Empty project={project} signed_out={actions.signed_out} onNew={actions.create} sets={actions.group_info.groups.length}/>{actions.dialogs}</Page>;
+  if (!filtered && summary?.total === 0 && !counts.isPlaceholderData && !viewing.is_open) return <Page><Empty project={project} signed_out={actions.signed_out} onNew={actions.create} sets={actions.group_info.groups.length}/>{actions.dialogs}</Page>;
 
   const onOnly = (row, item) => view.group === 'input' ? history.push(input_link(project, item.input))
     : view.group === 'set' ? write({ set: ref_of(set_of(item)), group: '' })
     : write(row.header ? { label: [row.header], unlabeled: '', group: '' } : { label: '', unlabeled: '1', group: '' });
-  const alone_one = alone.data?.annotations[0];
-  const viewer = index >= 0
-    ? { count, index, item_at: at => items[at]?.input, onIndexChange: open, loadMore, linked: ref_of(items[index]) }
-    : alone_one ? { count: 1, index: 0, item_at: () => alone_one.input, onIndexChange: () => {}, linked: ref_of(alone_one) }
-    : null;
-  // the Inputs page filters by one set: it can't say the same as several
-  const coverage_linked = filters.sets.length <= 1;
-  return <Page className={styles.page}>
+  const picked = selected.map(annotation => ({ input: annotation.input, annotation: { ...annotation, input: annotation.input_id }, frame: image_size(annotation, annotation.input), set_name: set_of(annotation)?.name }));
+  const picked_input = picked.length > 0 && picked.every(pick => pick.input.id === picked[0].input.id) ? picked[0].input : null;
+  const deselect = () => { select.clear(); focus_grid(grid); };
+  const editor = {
+    can_change: pick => pick.annotation.can_edit && !set_of(pick.annotation)?.archived,
+    relabelMany: (picks, labels_of) => store.relabelMany(picks, a => labels_of(a.labels)),
+    removeMany: picks => { focus_grid(grid); return store.removeMany(picks); },
+    label_keys: { keys: only_set?.labels?.length > 0 ? only_set.labels.slice(0, 9) : (summary?.labels ?? []).slice(0, 8).map(({ label }) => label) },
+  };
+  return <SetColors sets={[...sets.values()]}><Page className={styles.page}>
     <Header
-      project={project} summary={summary} filtered={filtered > 0} set={only_set} filters={filters} actions={actions} onWeek={week => write({ week })} onImport={() => setImporting(true)} linked={coverage_linked}
-      every_kind={view.every_kind} onEveryKind={every => write({ coverage: every ? 'all' : '' }, { replace: true })}
+      project={project} summary={summary} total={paged.first?.total} not_counted={not_counted} filtered={filtered > 0} set={only_set} is_empty_set={is_empty_set} filters={filters} actions={actions} write={write} onImport={() => setImporting(true)}
+      // the Inputs page filters by one set: it can't say the same as several
+      linked={filters.sets.length <= 1} every_kind={view.every_kind}
     />
-    {opened && alone.data?.annotations.length === 0 && <NonIdealState icon="search" title="This annotation isn't here anymore" description="It was deleted, its set was archived, or you don't see it." action={<Button text="Dismiss" onClick={close}/>}/>}
+    {viewing.is_gone && <NonIdealState icon="search" title="This annotation isn't here anymore" description="It was deleted, its set was archived, or you don't see it." action={<Button text="Dismiss" onClick={viewing.close}/>}/>}
+    {count > 0 && <SkipTo what="annotations" onSkip={() => focus_grid(grid)}/>}
     <div className={styles.layout}>
-      <FiltersButton className={styles.rail_toggle} count={filtered} is_open={rail_open} onToggle={setRailOpen}/>
-      <Rail project={project} summary={summary} filters={filters} toggle={toggle} setUnlabeled={() => write({ unlabeled: filters.unlabeled ? '' : '1' })} setDisagree={() => write({ disagree: filters.disagree ? '' : '1' })} declared={declared} open={rail_open}/>
+      <Rail project={project} summary={summary} not_counted={!!not_counted} filters={filters} toggle={toggle} write={write} declared={declared} open={rail_open}/>
       <div className={styles.main}>
-        {only_set && <OneSet key={only_set.id} project={project} group={only_set} actions={actions} labels={filters.labels} more={filtered > 1 + filters.labels.length}/>}
-        <div className={styles.toolbar}>
-          <InputGroup className={styles.search} type="search" leftIcon="search" placeholder="Search labels, reasons, quotes, paths" aria-label="Search annotations" value={search} onChange={setSearch}/>
-          <span style={{ flex: 1 }}/>
-          <label className={styles.choose}><span className={Classes.TEXT_MUTED}>Sort</span><HTMLSelect value={view.sort} onChange={event => write({ sort: event.target.value })} options={Object.entries(sorts).map(([value, label]) => ({ value, label }))}/></label>
-          <HTMLSelect aria-label="Group" value={view.group} onChange={event => write({ group: event.target.value })} options={Object.entries(groupings).filter(([value]) => value || !filters.disagree).map(([value, label]) => ({ value, label }))}/>
-          <SegmentedControl size="small" aria-label="Size of the tiles" value={view.tiles} onValueChange={tiles => write({ tiles }, { replace: true })} options={[{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }]}/>
-          {has_drawn && <Switch role="switch" aria-checked={view.whole} checked={view.whole} label="Whole image" title="Each region in all of its image, instead of cut out of it" style={{ margin: 0 }} onChange={() => write({ whole: view.whole ? '' : '1' }, { replace: true })}/>}
-        </div>
-        {(filtered > 0 || changed !== 0) && <div className={styles.chips}>
-          <Chips project={project} filters={filters} summary={summary} toggle={toggle}/>
-          {filtered > 0 && (count > 0 || paged.isPending) && <Button size="small" variant="minimal" text="Clear filters" onClick={() => { setSearch(''); clear(); }}/>}
-          {changed !== 0 && <Button size="small" variant="minimal" intent={Intent.PRIMARY} icon="refresh" text={`${changed_words}: refresh the list`} onClick={() => paged.refetch()}/>}
-        </div>}
+        {only_set ? <OneSet key={only_set.id} project={project} group={only_set} actions={actions} labels={filters.labels} more={filtered > 1 + filters.labels.length}/>
+          : filters.sets.length === 1 && !summary && !not_counted && <OneSetLoading/>}
+        <Toolbar search={search} onSearch={setSearch} view={view} filters={filters} has_drawn={has_drawn} write={write}>
+          <FiltersButton className={styles.rail_toggle} count={filtered} is_open={rail_open} onToggle={setRailOpen}/>
+        </Toolbar>
+        {(filtered > 0 || changed !== 0) && <Chips project={project} filters={filters} summary={summary} toggle={toggle} write={write}>
+          {filtered > 0 && (count > 0 || paged.isPending) && <Button size="small" variant="minimal" text="Clear filters" onClick={clear}/>}
+          {changed !== 0 && <Button size="small" variant="minimal" intent={Intent.PRIMARY} icon="refresh" text={`${changed_words(changed, filtered)}: refresh the list`} onClick={() => paged.refetch()}/>}
+        </Chips>}
         {paged.isPending || count > 0
           ? <Gallery
-              key={`${view.group}`} project={project} items={items} count={paged.isPending ? 24 : count} loadMore={loadMore} set_of={set_of} is_deleted={is_deleted} group={view.group} size={view.tiles} whole={view.whole}
-              selection={selection} onSelectionChange={setSelection} onSelectAll={selectAll} one_set={filters.sets.length === 1} onOpen={open} onOnly={onOnly} onHover={onHover} viewed={index >= 0 ? index : null} busy={paged.isPlaceholderData}
+              key={`${view.group}`} grid_ref={grid} project={project} items={items} count={paged.isPending ? 24 : count} loadMore={loadMore} set_of={set_of} is_deleted={is_deleted} group={view.group} size={view.tiles} whole={view.whole}
+              selection={selection} onSelectionChange={setSelection} onSelectAll={select.selectAll} one_set={filters.sets.length === 1} onOpen={viewing.open} onOnly={onOnly} onHover={onHover} viewed={viewing.viewed} busy={paged.isPlaceholderData}
+            />
+          : is_empty_set ? <NonIdealState
+              icon="draw" title={`Nothing in ${only_set.name} yet`} description={only_set.can_edit ? 'Open an input, then label it or mark something in it.' : undefined}
+              action={only_set.can_edit && !only_set.archived ? <LinkButton to={inputs_path(project)} role="link" intent={Intent.PRIMARY} icon="media" text="Browse inputs" onClick={() => draw_into(project, only_set)}/> : undefined}
             />
           : <NonIdealState
-              icon="search" title={only_set && filtered === 1 ? `Nothing in ${only_set.name} yet` : 'No annotation matches'}
-              description={only_set && filtered === 1 ? (only_set.can_edit ? 'Open an input, then label it or mark something in it.' : undefined) : filters.q ? <>Nothing has “{filters.q}” with these filters.</> : 'None has all of these filters.'}
-              action={only_set && filtered === 1 && only_set.can_edit ? <LinkButton to={inputs_path(project)} role="link" icon="media" text="Browse inputs" onClick={() => draw_into(project, only_set)}/> : <Button icon="filter-remove" text="Clear filters" onClick={() => { setSearch(''); clear(); }}/>}
+              icon="search" title="No annotation matches" description={filters.q ? <>Nothing has “{filters.q}” with these filters.</> : 'None has all of these filters.'}
+              action={<Button icon="filter-remove" text="Clear filters" onClick={clear}/>}
             />}
-        <NextPageError error={next_error} what="annotations" retry={() => fetchNextPage()} busy={isFetching} raised={picked.length > 0}/>
-        {picked.length > 0 && <div className={`${styles.selection} ${Classes.DARK}`}>
-          <PickedRegions
-            project={project} ticks={{ picked, clear: () => setSelection(empty_selection) }} style={{ display: 'contents' }} said="selected" wide
-            select_all={(selecting !== null || picked.length < selectable - items.slice(0, selectable).filter(is_deleted).length) && <Button
-              size="small" variant="minimal" loading={selecting !== null} onClick={selectAll} text={`Select ${count > max_selected ? `the first ${max_selected.toLocaleString('en')}` : `all ${count.toLocaleString('en')}`}`}
-              title={`${filtered > 0 ? 'All that match the filters' : 'All of the project'}${count > max_selected ? `: ${count.toLocaleString('en')}. ${max_selected.toLocaleString('en')} at most can be selected at once` : ''} (Ctrl+A)`}
-            />}
-            copy_to={<CopyTo project={project} picked={picked} set_of={set_of} store={store} actions={actions} user={me}/>}
-            editor={{ can_change: pick => pick.annotation.can_edit && !set_of(pick.annotation)?.archived, relabelMany: (picks, labels_of) => store.relabelMany(picks, a => labels_of(a.labels)), removeMany: store.removeMany, label_keys: { keys: only_set?.labels?.length > 0 ? only_set.labels.slice(0, 9) : (summary?.labels ?? []).slice(0, 8).map(({ label }) => label) } }}
-          />
-          {picked_input && <LinkButton size="small" to={input_link(project, picked_input)} icon="media" variant="minimal" aria-label="Open in Inputs" title={`Open ${picked_input.path} in Inputs`}/>}
-        </div>}
+        <PageNotices error={paged.next_error} what="annotations" retry={paged.retryNext} busy={paged.isFetching} raised={picked.length > 0} viewing={viewing.is_open}/>
+        {picked.length > 0 && <PickedRegions
+          project={project} ticks={{ picked, clear: deselect }} said="selected" in_bar editor={editor}
+          more={!select.is_all && <SelectAll
+            count={Math.min(count, max_selected)} first={count > max_selected} loading={select.selecting} onSelect={select.selectAll}
+            title={count > max_selected ? `${count.toLocaleString('en')} ${filtered > 0 ? 'match the filters' : 'in the project'}: ${max_selected.toLocaleString('en')} at most can be selected at once (Ctrl+A)` : undefined}
+          />}
+        >
+          {picked_input && <LinkButton to={input_link(project, picked_input)} role="link" icon="media" text="Open in Inputs" title={`Open ${picked_input.path} in Inputs`}/>}
+          <CopyTo project={project} picked={picked} set_of={set_of} store={store} actions={actions} user={me}/>
+        </PickedRegions>}
       </div>
     </div>
-    {viewer && <InputViewer project={project} {...viewer} noun="annotation" onLink={onLink} onClose={close}/>}
+    {viewer && <InputViewer project={project} {...viewer} noun="annotation" onClose={viewing.close}/>}
     <ImportDialog project={project} name={only_set?.name} isOpen={importing} onClose={() => setImporting(false)}/>
     {actions.dialogs}
-  </Page>;
+  </Page></SetColors>;
 };

@@ -5,7 +5,7 @@ import { SetsView } from "./annotationsPage/SetsView";
 import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { useSelected } from "../routing/selection";
 
-const AnnotationSetsPage = () => {
+const AnnotationsPage = () => {
   const { project, query } = useSelected();
   usePageTitle(join_title('Annotations', project_name(project)));
   // links from when the page was only the table: ?open=<sets>, ?archived=1
@@ -13,4 +13,4 @@ const AnnotationSetsPage = () => {
   return manages ? <SetsView key={project} project={project} query={query}/> : <GalleryView key={project} project={project} query={query}/>;
 };
 
-export default AnnotationSetsPage;
+export default AnnotationsPage;

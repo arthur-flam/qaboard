@@ -33,12 +33,6 @@
   align-items: baseline;
   gap: 8px;
 }
-.swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-}
 .line {
   display: block;
   max-width: 420px;

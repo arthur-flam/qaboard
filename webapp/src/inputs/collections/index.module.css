@@ -124,17 +124,6 @@ tr.searched .link {
   max-width: none;
   white-space: normal;
 }
-.word {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--qa-link);
-  font: inherit;
-  cursor: pointer;
-}
-.word:hover {
-  text-decoration: underline;
-}
 .found {
   border-radius: 2px;
   background: rgba(236, 154, 60, 0.35);

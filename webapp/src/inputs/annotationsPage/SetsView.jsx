@@ -12,18 +12,18 @@ import { Link } from "../../routing/router";
 import { updateSelected } from "../../routing/selection";
 import { plural_number } from "../../utils/plural";
 import { match_query } from "../../utils/runFilters";
-import { set_color } from "../../viewers/images/regionProviders";
 import { group_owner, groupLabelsQuery, max_labels_listed } from "../annotations";
-import { annotation_sets_path, inputs_path } from "../api";
+import { annotations_page_path, inputs_path } from "../api";
 import { full_date, relative } from "../dates";
-import { Page } from "../InputsPage";
+import { Swatch } from "../facets";
+import { Lede, Page } from "../page";
 import { annotations_path, ref_of } from "./browse";
 import { Empty } from "./Empty";
+import { SetColors, useSetColor } from "./SetColors";
 import { SetButtons, SetSharing } from "./SetParts";
 import { draw_into, useSetActions } from "./useSetActions";
 import { UseIt } from "./UseIt";
 import styles from "./SetsView.module.css";
-
 
 // labels shown first: a set can have hundreds
 const some_labels = 30;
@@ -55,13 +55,14 @@ const Details = ({ project, group }) => {
 
 const Row = ({ project, group, opened, onOpen, actions }) => {
   const open = opened.includes(ref_of(group));
+  const set_color = useSetColor();
   const { count = 0, inputs = 0, elsewhere = 0 } = group;
   const details_id = `qa-set-${group.id}`;
   return <>
     <tr className={group.archived ? styles.archived : undefined}>
       <td aria-label={group.name}>
         <div className={styles.name}>
-          <span className={styles.swatch} style={{ background: set_color(group) }}/>
+          <Swatch color={set_color(group)}/>
           <span style={{ minWidth: 0 }}>
             <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={open ? details_id : undefined} title={open ? undefined : 'Its labels, and how to use it'} onClick={() => onOpen(ref_of(group), !open)}>
               {group.name}<Icon icon={open ? 'chevron-down' : 'chevron-right'} size={12} className={Classes.TEXT_MUTED}/>
@@ -124,12 +125,12 @@ export const SetsView = ({ project, query }) => {
   const matcher = match_query(search);
   const found = groups.filter(g => matcher([g.name, g.description, g.mine ? '' : group_owner(g)].filter(Boolean).join(' ')));
   const props = { project, searching: !!search.trim(), opened, onOpen, actions };
-  return <Page>
+  return <SetColors sets={groups}><Page>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
       <div style={{ marginRight: 'auto', maxWidth: 720 }}>
-        <Link to={annotation_sets_path(project)} className={styles.back}><Icon icon="arrow-left" size={12}/> Annotations</Link>
+        <Link to={annotations_page_path(project)} className={styles.back}><Icon icon="arrow-left" size={12}/> Annotations</Link>
         <h1 className={Classes.HEADING}>Sets of annotations</h1>
-        <p className={`qa-lede ${Classes.TEXT_MUTED}`}>Whose each is, and who sees and edits it. A set is like a folder: <code>labels/road-users</code>, <code>review/flare</code>.</p>
+        <Lede>Whose each is, and who sees and edits it. A set is like a folder: <code>labels/road-users</code>, <code>review/flare</code>.</Lede>
       </div>
       {actions.create && <Button icon="add" intent={Intent.PRIMARY} text="New set…" onClick={actions.create}/>}
       {actions.signed_out && <Button icon="log-in" text="Sign in to make sets and draw" onClick={requestLogin}/>}
@@ -142,5 +143,5 @@ export const SetsView = ({ project, query }) => {
     <Sets title="Others' sets" groups={found.filter(g => !g.mine)} {...props}/>
     {found.length === 0 && <NonIdealState icon="search" title="No set matches" description={search ? <>Nothing matches “{search}”</> : undefined}/>}
     {actions.dialogs}
-  </Page>;
+  </Page></SetColors>;
 };

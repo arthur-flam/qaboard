@@ -19,6 +19,7 @@ import { useCollections, useCollectionActions } from "./hooks";
 import { MemberPicture } from "./collections/MemberPicture";
 import { draftOf, removed_words, setDraft, useDraft } from "./collections/draft";
 import { changed_at } from "./collections/order";
+import { useFocusBack } from "./collections/useFocusBack";
 import { useImagesOrRegions } from "./ImagesOrRegions";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
@@ -121,6 +122,7 @@ const visibility_options = can_share => [
 
 // `filters`: the Inputs page's, when `ids` come from it: people say whether they want the images or their regions (ImagesOrRegions.jsx)
 export const SaveCollectionDialog = ({ project, ids: given_ids, inputs: given_inputs = [], notes: given_notes = '', filters, isOpen, onClose, onSaved }) => {
+  useFocusBack();
   const { ids, inputs, notes: initial_notes, choice, loading } = useImagesOrRegions({ project, ids: ids_of(given_ids, given_inputs), inputs: given_inputs, notes: given_notes, filters });
   const id = useId();
   const actions = useCollectionActions(project);
@@ -284,6 +286,7 @@ export const addInputs = async ({ actions, project, collection, ids, notes }) =>
 
 // Picks a collection, then adds the inputs to it. `ids`, `inputs`, `notes`: like SaveCollectionDialog's
 export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_inputs = [], notes: given_notes = '', filters, isOpen, onClose, onSaved, initial }) => {
+  useFocusBack();
   const { ids, inputs, notes: initial_notes, choice, loading } = useImagesOrRegions({ project, ids: ids_of(given_ids, given_inputs), inputs: given_inputs, notes: given_notes, filters });
   const id = useId();
   const actions = useCollectionActions(project);
