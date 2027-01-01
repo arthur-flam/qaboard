@@ -106,7 +106,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Comparisons count the annotations that changed only up to 100 per run**: beyond, they say that they differ.
 - **More than about 120 KB of annotations, once compressed, for one run on a runner that shares no folder** (Kubernetes with uploads): `qa batch` refuses, and says to choose fewer.
 - **The warning that `run()` never read its region stays silent when unsure**, e.g. for code that passes all its parameters on (`qaboard/region_use.py`). A false alarm would be worse.
-- **There are ten automatic colors for sets**, one per set everywhere: two sets of an image can have the same, choose one's. Labels are written for up to 60 regions on an image.
+- **There are ten automatic colors for sets**: when two sets of an input or of a page would have the same, the newer one gets a free one there, so its color can differ elsewhere. Over runs' images and sounds (`set_color` in `regionProviders.js`, `timedAnnotations.js`), they can have the same: choose one's. Labels are written for up to 60 regions on an image.
 - **What was copied by a run or a collection doesn't follow the annotation**: a collection says what changed since, and updates in one click.
 - **Regions saved in collections before December 2026** only say if they moved or were deleted.
 - **With a date, who sees a set is as now**: a pattern leaves out one made personal since. When it was archived is only known for the last time. An import that was still saving at that time can count or not. Sets renamed before September 2027 only know their name of then.
