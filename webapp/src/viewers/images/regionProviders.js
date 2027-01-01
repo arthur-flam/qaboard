@@ -314,7 +314,8 @@ export const groupColors = groups => {
 };
 
 // The color of a set of annotations: people's, else an automatic one. It only depends on the set, never on the others of the image, the project
-// or those people see: a set has one color, everywhere and for everyone. So two sets can have the same: people choose one's.
+// or those people see: a set has one color for everyone. So two sets can have the same: pages that show many tell them apart (distinct_colors),
+// and people can choose one's.
 // `color_index`: the server gives ten sets made in a row the ten colors, easy to tell apart as thin lines, also from those of new and the reference
 const SET_COLORS = ['#fbb360', '#ee66ee', '#72ca9b', '#f5498b', '#d1f26d', '#c0b0ff', '#bb8877', '#50b8f5', '#22d022', '#80f8f8'];
 // ...of a name, e.g. a group of boxes
@@ -324,6 +325,21 @@ export const set_color = set => is_color(set?.color) ? set.color : Number.isInte
 export const free_color = sets => {
   const taken = new Set(sets.map(set => set_color(set).toLowerCase()));
   return SET_COLORS.find(color => !taken.has(color));
+};
+// More of them, for the pages that show more than ten sets
+const MORE_SET_COLORS = ['#7961db', '#e8590c', '#1f9e9e', '#9b9b26', '#a8b3c5', '#ffc9d6'];
+// The colors of the sets that one page shows, by id: each its own, but for those whose color another one before it has: one that's free, while there
+// are some. The colors people chose stay. `known`: what this said for those that were there before: they keep it
+export const distinct_colors = (sets, known = new Map()) => {
+  const colors = new Map(), taken = new Set();
+  const give = (set, color) => { colors.set(set.id, color); taken.add(color.toLowerCase()); };
+  const first = color => !taken.has(color.toLowerCase());
+  for (const set of sets) if (is_color(set.color)) give(set, set.color);
+  for (const [id, color] of known) if (!colors.has(id)) give({ id }, color);
+  const left = sets.filter(set => !colors.has(set.id));
+  for (const set of left) if (first(set_color(set))) give(set, set_color(set));
+  for (const set of left) if (!colors.has(set.id)) give(set, [...SET_COLORS, ...MORE_SET_COLORS].find(first) ?? set_color(set));
+  return colors;
 };
 
 // { groups, annotations } (from the server) as { groups, regions } (for the viewer). Groups get a color, their count,
