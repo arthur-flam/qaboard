@@ -33,6 +33,7 @@ from sqlalchemy.exc import IntegrityError
 
 from backend.flask_app import app
 from backend.database import db_session
+from qaboard.conventions import Reason
 from ..inputs import catalog, annotation_catalog
 from ..inputs.scopes import is_relative, scope_of
 from ..inputs.collections import CollectionError, clean_project, clean_text, flag, iso, refuse_unreadable, user_of
@@ -49,12 +50,14 @@ from ..access import can, current_actor
 from ..access.policy import prefixes
 from ..audit import audit, capped, diff
 from ..public_ids import resolves, id_of, ids_of, is_public_id, parse_ref, MISSING
-from ..models import AnnotationSet, Annotation, TestInput
+from ..models import AnnotationSet, Annotation, TestInput, User
 from .auth import login_required, reads_only, require_project_access, hidden_refusal
 from .inputs import error_response, current_user_info, readable_scope, input_seen_from, known_image_size, probe_image_size, record_image_size, size_for
 
 # more annotated inputs than that in a project: the viewers ask for each input's annotations
 MAX_ANNOTATED_INPUTS = 10_000
+# who the web app thinks is signed in, with each change of annotations: see not_who_they_think
+SIGNED_IN_AS_HEADER = 'X-QABoard-Signed-In-As'
 # annotations an import says it left as they were
 MAX_KEPT_LISTED = 100
 
@@ -81,6 +84,27 @@ def token_scope_error():
   except Exception:
     return None
   return None
+
+
+def not_who_they_think(viewer: 'Viewer'):
+  """
+  409 when the web app says who's signed in (SIGNED_IN_AS_HEADER), and it's someone else since, in another tab: what the one before
+  marked isn't theirs. It asks who is, and keeps it until they're back. Not a 403: whoever it is may well have the right. Scripts say nothing
+  """
+  said = request.headers.get(SIGNED_IN_AS_HEADER)
+  if said is None or id_of(User, said) == viewer.user_id:
+    return None
+  return jsonify({"error": "Someone else signed in since: this wasn't saved as them.", "reason": Reason.SIGNED_IN_AS_ANOTHER}), 409
+
+
+def write_refused(viewer: 'Viewer'):
+  """Why they can't change any annotation, or None"""
+  return sign_in_error() if not viewer.user_id else token_scope_error() or not_who_they_think(viewer)
+
+
+def invalid_public_id():
+  """The one answer to a public id we don't take, whatever the reason: it says nothing of who has it"""
+  return jsonify({"error": "public_id must be 16 characters of a-z and 2-7, not only digits, and not another annotation's.", "reason": Reason.INVALID_PUBLIC_ID}), 400
 
 
 def json_body() -> dict:
@@ -790,27 +814,48 @@ def set_to_draw_in(value, project_id: Optional[str]):
     raise AnnotationError("`set` is the id of a set, or its name with the `project` it's seen from: there's none with this one", reason='annotation_set_not_found', status=404)
 
 
+def made_with(public_id: Optional[str], input_id: int, viewer: Viewer, project_id: Optional[str]):
+  """
+  The answer to who adds an annotation with a public id that exists: theirs, as it is now, changed or deleted since (`deleted_at`) or not.
+  None when it's free
+  """
+  annotation_id = id_of(Annotation, public_id)
+  annotation = annotation_catalog.annotation_by_id(annotation_id) if annotation_id is not None else None
+  if annotation is None:
+    return None
+  if annotation['created_by_id'] != viewer.user_id or annotation['input_id'] != input_id:
+    return invalid_public_id()
+  annotation, annotation_set, error = get_annotation(annotation['id'], viewer, project_id)
+  return error or jsonify(serialize_annotation(annotation, viewer.can_edit(annotation_set)))
+
+
 @app.route("/api/v1/inputs/<ref:input_id>/annotations", methods=['POST'])
 @app.route("/api/v1/inputs/<ref:input_id>/annotations/", methods=['POST'])
 @login_required
 @resolves(TestInput, 'input_id')
 def create_annotation(input_id):
   """
-  {set?, region: {x, y, w, h, image_width?, image_height?} or null, labels?, description?, color?, attributes?, method?, project?} => the
+  {set?, region: {x, y, w, h, image_width?, image_height?} or null, labels?, description?, color?, attributes?, method?, project?, public_id?} => the
   Annotation, 201. `set`: its id, or its name (`project` is then required). In the input's pixels; inside the image
   when its size is known (sent, or recorded by the server: then they must be the same).
   Of a sound or a video, `region` can be {type: 'interval', start, end} in seconds, with a box or not (annotations.clean_region). An outline is {type: 'polygon', points},
   a point {type: 'point', x, y}, lines of a text {type: 'lines', first_line, last_line, quote?}. null (not left out): about the whole input, with a label or a description.
   Without `set` (`project` is then required), it goes to the user's own set (own_set), made if it's their first box.
+  `public_id`: the one the client chose, to send it again when it got no answer: once it's made, 200 with the annotation (made_with).
   """
   viewer = Viewer()
-  if not viewer.user_id:
-    return sign_in_error()
-  if error := token_scope_error():
+  if error := write_refused(viewer):
     return error
   try:
     body = json_body()
     project_id = looked_from(body)
+    public_id = body.get('public_id')
+    if public_id is not None:
+      if not is_public_id(public_id):
+        return invalid_public_id()
+      # before anything else: its set can be archived since
+      if made := made_with(public_id, input_id, viewer, project_id):
+        return made
     set_ref = None if body.get('set') is None else set_to_draw_in(body['set'], project_id)
   except CollectionError as e:
     return error_response(e)
@@ -847,7 +892,10 @@ def create_annotation(input_id):
     return error_response(e)
   if annotation_catalog.count_live(annotation_set['id'], input_id) >= MAX_ANNOTATIONS:
     return jsonify({"error": f"An input has at most {MAX_ANNOTATIONS:,} annotations per set.", "reason": "too_many_annotations"}), 413
-  annotation_id = annotation_catalog.create_annotation(annotation_set['id'], input_id, values, viewer.user_id)
+  annotation_id = annotation_catalog.create_annotation(annotation_set['id'], input_id, values, viewer.user_id, public_id=public_id)
+  if annotation_id is None:
+    # the same request, at the same time
+    return made_with(public_id, input_id, viewer, project_id) or invalid_public_id()
   audit('annotation.create', 'annotation', annotation_id, annotation_set['name'], project_id=annotation_set['project_id'] or project_id,
         meta=capped({"annotation_set_id": annotation_set['id'], "input_id": input_id, "region": values['region'], "labels": values['labels'], "method": values['method']}))
   db_session.commit()
@@ -873,9 +921,7 @@ def get_annotation(annotation_id: int, viewer: Viewer, project_id: Optional[str]
 
 def editable_annotation(annotation_id: int, viewer: Viewer, project_id: Optional[str]):
   """(annotation locked, set, None) or (None, None, an error response): an annotation the user changes"""
-  if not viewer.user_id:
-    return None, None, sign_in_error()
-  if error := token_scope_error():
+  if error := write_refused(viewer):
     return None, None, error
   annotation, annotation_set, error = get_annotation(annotation_id, viewer, project_id, for_update=True)
   if error:

@@ -42,9 +42,6 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **"Compare with flat" when it's already the reference** leads nowhere. [S, behaviour]
 - **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
 - **A phone's video whose size was recorded sideways** keeps it in `GET /inputs/<id>/annotations` until its thumbnail is made again or a box doesn't fit it (`size_for`), a box saved with it cannot be moved in the web app (which does not send the size, that the API takes), and goes in a collection only once it's moved. [S, behaviour]
-- **A region can be made twice when a proxy gives up on a request the server is still working on** (504): the editor asks what's there before it sends it again, and it isn't there yet. Or
-  when its answer got lost, and someone else moved or relabeled it before we ask: it doesn't look like ours anymore. A
-  key made by the browser, unique on the server (a column of `annotations`), would settle both. Seen with a simulated server only. [S, API]
 - **A part of a sound or lines of a text opened from a collection**, changed since they were saved, don't show as they were: only images do (`webapp/src/inputs/useOpenedRegion.js`). [S, behaviour]
 
 ### Python and `qa`
@@ -71,8 +68,6 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Someone who can open an input but not a project** can learn the names of its sets, their authors, and the project's when a run used a set restricted to it (`data.annotations`). Accepted for
   on-premise servers, whose people read the same storage. For servers where they don't: hide them like `made_from` hides runs (`backend/inputs/lineage.py`), or share by namespace like
   `inputs.shared_by`. [S, behaviour]
-- **Someone else signs in, in another tab, while people mark**: until this tab asks who is signed in, what they do is saved as the other person. The browser would send who it thinks is signed in with
-  each change, and the server refuse it when it isn't them: for annotations only, or for every endpoint that changes something? [S, API]
 
 ### From results to marking
 - **Drawing on the results' pages.** Today a link opens the input's page (*Annotate this input*), on purpose: ask people who review results first. Look too at the tools that teams already have: some

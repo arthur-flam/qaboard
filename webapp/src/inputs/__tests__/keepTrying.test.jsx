@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { HttpError } from '../../api/http';
 import { keep_trying, try_now, useUnsavedStore } from '../keepTrying';
-import { inputAnnotationsQuery } from '../annotations';
+import { inputAnnotationsQuery, signed_in_as_another, signed_in_as_header } from '../annotations';
 import { useInputAnnotations } from '../useAnnotations';
 import { usePersonStore } from '../../hooks/person';
 import { logged_out_user, setUser, userQuery } from '../../api/queries';
@@ -38,8 +38,7 @@ test('tries again later, or now, and says why', async () => {
   expect(useUnsavedStore.getState().why).toBe("QA-Board doesn't answer.");
   window.dispatchEvent(new Event('online'));
   expect(await saved).toBe('saved');
-  // the first try, then the others, that check what the first ones did
-  expect(task.mock.calls).toEqual([[false], [true], [true], [true]]);
+  expect(task).toHaveBeenCalledTimes(4);
   expect(useUnsavedStore.getState()).toEqual({ waiting: 0, why: '', held: 0 });
 });
 
@@ -62,6 +61,8 @@ test('a region drawn stays, with its label; it is not made twice when only the a
   const annotations = [];
   let down = true;
   const answer = (method, body) => {
+    const made = method === 'POST' && annotations.find(a => a.public_id === body.public_id);
+    if (made) return made;
     if (method === 'POST') annotations.push({ id: 100 + annotations.length, set_id: 2, input_id: 5, labels: [], version: 1, can_edit: true, created_by: { id: 1 }, ...body });
     if (method === 'PATCH') Object.assign(annotations[0], { labels: body.labels, version: 2 });
     return method === 'GET' ? { annotations, sets: [], image_width: null, image_height: null } : annotations.at(-1);
@@ -102,10 +103,11 @@ describe('someone else signs in, in the same tab', () => {
     vi.spyOn(toaster, 'show').mockImplementation(() => '');
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(userQuery.queryKey, alice);
-    vi.stubGlobal('fetch', vi.fn(async (url, { method = 'GET', body } = {}) => {
+    vi.stubGlobal('fetch', vi.fn(async (url, { method = 'GET', body, headers } = {}) => {
       if (url.includes('/user/me')) return json(session ? { ...session, is_authenticated: true } : { is_authenticated: false });
       if (method === 'GET') return json({ annotations: [], sets: [] });
       if (!session) return json({ error: 'Sign in.' }, 401);
+      if (headers[signed_in_as_header] !== String(session.user_id)) return json({ error: 'Someone else signed in.', reason: signed_in_as_another }, 409);
       made.push([session.user_name, JSON.parse(body).labels]);
       return json({ id: 9, set_id: 2, input_id: 5, version: 1, created_by: { id: session.user_id }, ...JSON.parse(body) });
     }));
@@ -153,6 +155,20 @@ describe('someone else signs in, in the same tab', () => {
     await waitFor(() => expect(made).toEqual([['Alice', ['secret']]]));
   });
 
+  test("in another tab, and this one doesn't know: the server refuses it, it waits, and who is there now is told", async () => {
+    const { result } = renderHook(() => useInputAnnotations('p', 5, { user: { id: 1 } }), { wrapper });
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    session = bob;
+    act(() => { result.current.create({ group: 2, x: 1, y: 2, w: 3, h: 4, image_width: 10, image_height: 10, labels: ['secret'] }); });
+    await waitFor(() => expect(useUnsavedStore.getState().waiting).toBe(1));
+    act(() => try_now());
+    await waitFor(() => expect(useUnsavedStore.getState()).toMatchObject({ waiting: 0, held: 1 }));
+    expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringMatching(/^Not saved: 1 change of Alice/) }), 'changes-held');
+    expect([made, result.current.annotations]).toEqual([[], []]);
+    await sign_in(alice);
+    await waitFor(() => expect(made).toEqual([['Alice', ['secret']]]));
+  });
+
   test('once they signed out, nobody sees it', async () => {
     const { result } = await draw();
     await act(async () => { client.setQueryData(userQuery.queryKey, logged_out_user); usePersonStore.setState({ id: '' }); });
@@ -171,7 +187,7 @@ describe('someone else signs in, in the same tab', () => {
     expect(toaster.show).not.toHaveBeenCalled();
   });
 
-  test('those waiting for their turn behind others are not sent as the next person either', async () => {
+  test('those on their way, or waiting for their turn behind others, are not saved as the next person either', async () => {
     const pending = pending_annotations(client, 'p', '1');
     let release;
     const gate = new Promise(resolve => { release = resolve; });
@@ -183,10 +199,12 @@ describe('someone else signs in, in the same tab', () => {
     });
     for (let id = 1; id <= 8; id++) pending.change(5, id, { labels: [`${id}`] });
     await waitFor(() => expect(asked).toHaveLength(6));
-    client.setQueryData(userQuery.queryKey, bob);
+    session = bob;
     release();
-    await waitFor(() => expect(useUnsavedStore.getState().held).toBe(2));
-    expect(asked).toHaveLength(6);
+    await waitFor(() => expect(useUnsavedStore.getState().waiting).toBe(8));
+    act(() => try_now());
+    await waitFor(() => expect(useUnsavedStore.getState().held).toBe(8));
+    expect(made).toEqual([]);
   });
 
   test('queued before they signed in, and not tried yet: not sent either', async () => {

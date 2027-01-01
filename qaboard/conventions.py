@@ -159,10 +159,13 @@ class Reason:
   NO_EXPORTS_BUCKET = 'no_exports_bucket'                      # the project connected no bucket for exports (Admin → Storage)
   NO_EXPORT_AGENT = 'no_export_agent'                          # the export's agent doesn't exist, has no such folder (--export-to), or isn't running
   # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
-  # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
+  # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it.
+  # The web app chooses those of the annotations people make (backend/api/input_annotations.py)
   INVALID_PUBLIC_ID = 'invalid_public_id'
   # 409: `qa sync` sends a run later, and another attempt of it started since: the server keeps that one (backend/attempts.py)
   NEWER_ATTEMPT = 'newer_attempt'
+  # 409: the web app says who it thinks is signed in when it changes annotations, and someone else is since (backend/api/input_annotations.py)
+  SIGNED_IN_AS_ANOTHER = 'signed_in_as_another'
   NOT_UPLOADED = 'not_uploaded'                                # the run (or commit's artifacts) is in a shared storage, not sent
   # a commit's artifacts were sent by someone else: only they, the project's owners and its service accounts replace them
   ARTIFACTS_OWNED = 'artifacts_owned'

@@ -61,7 +61,11 @@ on a server that ignores the field. `Run.url` is None until then, as before.
 | Storage import (`storage_actions` job: folders without a run) | the server: a folder's *run.json* is whatever was written in the storage |
 | `qa sync`, runs settled by `qa batch` | nobody: they update runs that exist |
 
-No migration: the unique index `ix_outputs_public_id` of `a7c3e5f1b9d2` is all it needs.
+The web app chooses those of the annotations people make, for the same reason (`create_annotation` in `api/input_annotations.py`, `new_public_id` in `webapp/src/inputs/annotations.js`). What differs: a known id answers
+`200` with the annotation as it is now, maybe changed or deleted since, only to who made it and about the same input. To anyone else, it's refused like a malformed one. During a rolling upgrade, an older
+server process ignores the field: then a request sent again can still make two. `POST /annotations/import` has its own ids (`external_id`).
+
+No migration: the unique indexes on `public_id` (`a7c3e5f1b9d2`, `a6c8e0f2b4d6` for annotations) are all it needs.
 
 | `qa` / SDK | Server | Result |
 |---|---|---|

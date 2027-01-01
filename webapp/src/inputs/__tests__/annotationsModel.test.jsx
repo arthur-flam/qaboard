@@ -42,21 +42,25 @@ const make_server = (random, { refuses }) => {
   const server = { annotations: new Map(), session: alice, calm: true, writes: [], story: [], known: new Map() };
   let next = 100;
   const copy = a => structuredClone(a);
-  server.add = (x, labels, by = alice) => {
+  server.add = (x, labels, by = alice, public_id = `here${next}`) => {
     const a = {
-      id: next++, set_id: 2, input_id: 5, region: { type: 'bbox', x, y: 0, ...size }, labels, description: '', version: 1, can_edit: true,
+      id: next++, public_id, set_id: 2, input_id: 5, region: { type: 'bbox', x, y: 0, ...size }, labels, description: '', version: 1, can_edit: true,
       created_by: { id: by.user_id }, updated_by: { id: by.user_id },
     };
     server.annotations.set(a.id, a);
     return a;
   };
   server.live = () => [...server.annotations.values()].filter(a => !a.deleted);
-  const answer = (method, path, params, body, who) => {
+  // `as`: who the browser says is signed in
+  const answer = (method, path, params, body, who, as) => {
     if (path.includes('/user/me')) return [200, who ? { ...who, is_authenticated: true } : { is_authenticated: false }];
     if (method === 'GET') return [200, { annotations: path.startsWith('/api/v1/inputs/5/') ? server.live().map(copy) : [], sets: [SET] }];
     if (!who) return [401, { error: 'Sign in.' }];
+    if (as !== String(who.user_id)) return [409, { reason: 'signed_in_as_another', error: 'Someone else signed in.' }];
     if (path.startsWith('/api/v1/inputs/')) {
-      const a = server.add(body.region.x, body.labels, who);
+      const made = [...server.annotations.values()].find(({ public_id }) => public_id === body.public_id);
+      if (made) return [200, { ...copy(made), deleted_at: made.deleted ? 'now' : null }];
+      const a = server.add(body.region.x, body.labels, who, body.public_id);
       server.writes.push({ method, id: a.id, who, body });
       return [201, copy(a)];
     }
@@ -66,9 +70,11 @@ const make_server = (random, { refuses }) => {
       Object.assign(a, fields, { version: a.version + 1, updated_by: { id: who.user_id } });
       return [200, copy(a)];
     };
-    if (path.endsWith('/restore')) return a.deleted ? saved({ deleted: false }) : [409, { reason: 'not_deleted', annotation: copy(a) }];
+    const stale = [409, { reason: 'stale_version', annotation: copy(a) }];
+    if (path.endsWith('/restore') && !a.deleted) return [409, { reason: 'not_deleted', annotation: copy(a) }];
+    if (path.endsWith('/restore')) return a.version === (body.version ?? a.version) ? saved({ deleted: false }) : stale;
     if (a.deleted) return [409, method === 'DELETE' ? { reason: 'already_deleted', annotation: copy(a) } : { reason: 'deleted', error: 'This annotation was deleted: restore it first.' }];
-    if (Number(method === 'DELETE' ? params.get('version') : body.version) !== a.version) return [409, { reason: 'stale_version', annotation: copy(a) }];
+    if (Number(method === 'DELETE' ? params.get('version') : body.version) !== a.version) return stale;
     if (method === 'DELETE') return saved({ deleted: true });
     const { region, labels = a.labels, description = a.description } = body;
     return saved({ region: { ...a.region, ...region }, labels, description });
@@ -78,7 +84,7 @@ const make_server = (random, { refuses }) => {
     signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); });
   });
   const json = (data, status) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-  server.fetch = async (url, { method = 'GET', body: text, signal } = {}) => {
+  server.fetch = async (url, { method = 'GET', body: text, signal, headers } = {}) => {
     const [path, query] = url.split('?'), params = new URLSearchParams(query), body = text ? JSON.parse(text) : undefined;
     if (!path.includes('annotations') && !path.includes('/user/me')) return json({}, 200);
     const who = server.session, name = [method, path.replace('/api/v1/', ''), text, params.get('version') && `v${params.get('version')}`].filter(Boolean).join(' ');
@@ -93,7 +99,12 @@ const make_server = (random, { refuses }) => {
       server.story.push(`   x  ${name}: 403`);
       return json({ error: 'No.' }, 403);
     }
-    const [status, data] = answer(method, path, params, body, who);
+    if (method !== 'GET' && fate > 0.16 && fate < 0.24) {
+      server.story.push(`   x  ${name}: 504, done later`);
+      setTimeout(() => server.story.push(`   *  ${name}, late: ${answer(method, path, params, body, who, headers['X-QABoard-Signed-In-As'])[0]}`), 1 + Math.floor(random() * max_late));
+      return json({ error: 'Gateway timeout.' }, 504);
+    }
+    const [status, data] = answer(method, path, params, body, who, headers['X-QABoard-Signed-In-As']);
     server.story.push(`   *  ${name}: ${status} ${data.reason ?? ''}`);
     await some_time(signal);
     if (method !== 'GET' && fate < 0.16) {
@@ -106,6 +117,9 @@ const make_server = (random, { refuses }) => {
   };
   return server;
 };
+
+// the longest the server goes on with a request that a proxy gave up on
+const max_late = 3000;
 
 // In short, to compare: the screen, the server, and what people did
 const look = list => list.map(a => `${a.x ?? a.region.x} ${a.labels.join('+')} ${a.description}`).sort().join(' | ');
@@ -229,12 +243,17 @@ const tell = async (seed, kind, steps) => {
   };
   const someone_else_for_a_while = async () => {
     await pass(pick([0, 1, 15, 60]));
-    const who = pick([bob, bob, null]);
-    await sign_in(who, { heard: who !== null || random() < 0.5 });
+    const who = pick([bob, bob, null]), is_alices = () => client.getQueryData(userQuery.queryKey).user_id === alice.user_id;
+    await sign_in(who, { heard: random() < 0.5 });
+    // in another tab: Alice goes on in hers
+    for (let i = pick([0, 1, 3]); i > 0 && is_alices(); i--) {
+      actions[pick(often)]();
+      await pass(pick([0, 1]));
+    }
     await pass(pick([0, 15, 500, 5000]));
-    if (who) {
+    if (who && !is_alices()) {
       server.calm = true;
-      await pass(1000);
+      await pass(1000 + max_late);
       refetch();
       await pass(1000);
       server.calm = false;
@@ -273,9 +292,8 @@ const tell = async (seed, kind, steps) => {
   for (const { method, id, who } of server.writes) if (who !== alice) problem(method, id, 'was sent as', who.full_name);
   // (refused once it was done, by a try whose answer was lost: nobody can tell)
   if ((kind === 'alone' || kind === 'sign in') && look(server.live()) !== look([...wanted.values()])) problem('the server has', look(server.live()), 'they did', look([...wanted.values()]));
-  // (when others change a region before we ask whether it was made, we can't know it's ours: docs/todo/annotations.md)
   const made = server.writes.filter(({ body, was }) => body?.region && !was).map(({ body }) => body.region.x);
-  if (kind !== 'others' && new Set(made).size !== made.length) problem('made twice:', made.join());
+  if (new Set(made).size !== made.length) problem('made twice:', made.join());
 
   // Nothing of Bob's went away but what Alice saw when she did it. Undoing isn't for what he did since
   for (const { method, id, who, body, was } of server.writes) {
